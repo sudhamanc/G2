@@ -11,7 +11,7 @@ value is reported in the right phase.
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -21,6 +21,7 @@ from pydantic import (
     StrictFloat,
     StrictInt,
     StrictStr,
+    field_validator,
 )
 
 __all__ = [
@@ -54,6 +55,7 @@ _SYSTEM = r"^[a-z][a-z0-9-]{0,31}$"
 _OPERATION = r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$"
 _ROLE = r"^[A-Za-z][A-Za-z0-9_-]{0,63}$"
 _EVENT = r"^[A-Za-z][A-Za-z0-9_.-]{0,127}$"
+_CAPABILITY = r"^[a-z][A-Za-z0-9]{0,63}$"
 
 type Number = StrictInt | StrictFloat
 type Literal_ = StrictStr | StrictBool | StrictInt | StrictFloat
@@ -87,15 +89,33 @@ class _StepBase(BaseModel):
 
 
 class CallSystemStep(_StepBase):
+    """A call step declares exactly one target form (ADR-0036).
+
+    The model keeps both forms parseable: exclusivity and per-form completeness
+    are reported by validation phase 3 (``ConflictingTarget``/``MissingField``),
+    not by Pydantic, so the 400 carries the DSL issue shape in delivered phase
+    order. Invalid ``capability`` syntax fails the field pattern in phase 1.
+    """
+
     kind: Literal["callSystem"]
-    system: StrictStr = Field(pattern=_SYSTEM)
-    operation: StrictStr = Field(pattern=_OPERATION)
-    completionMode: Literal["sync", "callback", "poll"]
+    system: StrictStr | None = Field(default=None, pattern=_SYSTEM)
+    operation: StrictStr | None = Field(default=None, pattern=_OPERATION)
+    completionMode: Literal["sync", "callback", "poll"] | None = None
     pollInterval: StrictStr | None = None
+    capability: StrictStr | None = Field(default=None, pattern=_CAPABILITY)
     mappingId: StrictStr | None = Field(default=None, max_length=128)
     parameters: (
         dict[StrictStr, Annotated[Literal_, Field(union_mode="left_to_right")]] | None
     ) = Field(default=None, max_length=20)
+
+    @field_validator(
+        "system", "operation", "completionMode", "pollInterval", "capability"
+    )
+    @classmethod
+    def _reject_explicit_null(cls, value: Any) -> Any:
+        if value is None:
+            raise ValueError("must not be null; omit the field when not used")
+        return value
 
 
 class WaitForEventStep(_StepBase):

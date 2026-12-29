@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T03:33:04.633Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: review-security PASS from security-reviewer",
+  "body": "Implementation security review of add-capability-registry at digest 55cea4054316d3235ae2234564aa118e93d89cd501516213e049eaaaa96bf235 (verified identical before and after review) against threat model F-1..F-5/V-1..V-12, LLD sections 10-12, contracts and ADRs. Verified in the built code: handler-side Cognito JWT required-by-default with TMF-shaped 401 on all new hub/orchestration routes; fail-closed Cedar (manageCapabilityRouting/viewCapabilityRouting for integrationEngineer User only, resolveCapability User + named-Client for orchestrationM2mClientId only, viewOrchestrationData/orchestrationCommand on ManualTask with CPM denied, VP outage 503 + audit); hub F-2 fix (resolution resource_id=None, path ids UUID-bounded, no unvalidated caller string in Cedar/audit); principal-scoped idempotency on the three creates and the completion command (failure does not consume key, replay returns original); SSRF-free bounded hub resolution client (2s connect/5s read, no retry, 1 MiB bound, closed response model, stack-config URL); completionData confined to orchestration_plan_item.completion_data (absent from logs/events/audit/callback/step results/ManualTask resource, returned only by authorized job read); guarded manual-task state machine with partial unique open-task index; parameterized SQL only, non-indexed jsonb, migration numbering and 15/15 byte-identical bundles; transactional outbox with assert_no_secrets and no hub events; no new secret/IAM grant/stack/API/Lambda/queue/schedule/table/VPC, us-east-2, synth nag-clean; audits clean and secret grep 0 new matches. F-1/F-2/F-3/F-4 verified fixed; F-5 accepted fail-closed and tested. One minor advisory S-1 remains (new orchestration manualTask routes pass the raw path id as Cedar resource_id; audit/log pollution only, no data disclosure) posted to backend-developer as m-3937; non-blocking. Residual risks R-1 (order-supplied routing context) and R-2 (internal-global manual-task visibility) recorded. Remaining risk: operator-gated dev deploy, live smoke and p50/p95/p99 perf were not executed (automatic deployment OFF), recorded as a verification gap in the test report. No blocker or major finding.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "cf421992-f317-4679-9452-feac91fbee7f",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3939"
+}

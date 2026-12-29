@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-26T23:17:17.307Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "@factory: add-capability-registry LLD — GALAXY_HUB_URL added to orchestration router and coordinator envs",
+  "body": "LLD §11: the plan builder now calls the hub capabilityResolution query from both the sync trigger (orchestration router) and the async branch (coordinator). The delivered orchestration router and coordinator environments do not set GALAXY_HUB_URL (only the plan-item durable function does for /invoke), so orchestration-stack.ts adds GALAXY_HUB_URL: props.hubUrl to both. No new IAM grant (outbound HTTPS only; existing M2M token/secret grants reused). No new stack/function/queue/schedule/secret/DynamoDB table; idle cost stays ~/bin/zsh.",
+  "refs": [
+    "openspec/changes/add-capability-registry/design.md",
+    "infra/lib/orchestration-stack.ts"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3114"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:19:09.722Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: build PASS from backend-developer",
+  "body": "Task 3.2 complete: added orchestration config context constants and HubClient.resolve_capability (percent-encoded allow-listed query, M2M bearer, 2 s connect / 5 s read, no in-request retry, 1 MiB bound, closed Pydantic response with extra=ignore, full error mapping incl. missing completionMode -> 400 UnknownReference naming adapter/system/operation). 31 new tests red->green; 34 hub-client tests and full orchestration suite 600 passed; ruff check, ruff format --check and mypy --strict src clean.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "58622e33-853c-40c5-98c1-cf39b9af3cce",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3455"
+}

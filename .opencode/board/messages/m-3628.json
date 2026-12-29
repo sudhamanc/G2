@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-28T00:57:08.191Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: Review operator-gated smoke/perf harness scripts/smoke_capability_routing.py (task 4.4)",
+  "body": "New file scripts/smoke_capability_routing.py (task 4.4) is ready for review: operator-gated deploy smoke + performance harness, not executed in build.\n\nWhat it covers: §10.5 rows 1-5 mapped to checks (integrationEngineer capability/adapter/route CRUD 201/200 + route versions + resolution; CPM 403 on hub create/read/resolve and GET /manualTask + POST /manualTask/{id}/completion, no-token 401; orchestration M2M 200 on GET /capabilityResolution and 403 on capability create/read; Cedar outage guard: test-only flag off + invalid token 401; demo story: two adapters, effective-dated R1/R2 with half-open boundary, context resolution, unmatched capability -> one manual task with zero simulator workRecords delta, completion with serial number, dependents start, in-flight item keeps pinned routing after R2, next order picks adapter B with same pattern version, fixed-system pattern unchanged). §15.5: N=20 warm-Lambda timing loop p50/p95/p99 for resolution, CRUD (7 operations), manual-task read, completion, and plan-build overhead (10 distinct contexts capability vs fixed-system), plus CloudWatch Logs call-count assertions (10 distinct -> 10 calls, identical pair -> 1 call, duplicate trigger -> 0 calls).\n\nRisky spots to check: (1) call-count probe parses integration-hub router CloudWatch logs for 'request received' JSON events with path ending /capabilityResolution; requires logs read permissions and the hub router LoggingConfig LogGroup; (2) demo/perf seeds assume registered cosmos/oso systems with declared operations and CosmosSimulator/OsoSimulator stacks for workRecords; overrides --system-a/-b and --operation-a/-b; (3) perf plan-build timing creates ~42 orders with 10 items each and CRUD timing creates 20 capability/adapter/route sets (run-suffixed; no DELETE routes), so operator-gated and slow by design; (4) throwaway Cognito users smoke-ie-<run>/smoke-ops-<run> need cognito-idp admin grants and are cleaned up unless --keep-users; (5) only scripts/smoke_capability_routing.py changed.\n\nChecks run: python3 -m py_compile scripts/smoke_capability_routing.py -> exit 0; env cleared of AWS vars python3 scripts/smoke_capability_routing.py --help -> exit 0 and lists smoke legs and timing budgets. Operator release step will run the harness against dev and record perf numbers in factory/test-report.md.",
+  "refs": [
+    "scripts/smoke_capability_routing.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3628"
+}

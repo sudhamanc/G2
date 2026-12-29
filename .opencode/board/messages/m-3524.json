@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:55:12.765Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: build PASS from backend-developer",
+  "body": "Task 2.2 complete: routing models/validation, TMF630 serialization/fields/paging/filter validation, parameterized repository helpers on extended fake, route create/patch head+version+actor+changed_fields in one OCC transaction, and side-effect-free resolve_capability. Risk: changedFields are sorted top-level field names per design §3.2.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "608e9b3b-4209-4bd3-b518-6603016f8816",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3524"
+}

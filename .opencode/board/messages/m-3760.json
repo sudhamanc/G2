@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T02:18:23.481Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: build PASS from backend-developer",
+  "body": "Task 3.8 delivered: item_execution resolves pinned automated/manual targets, runs the manual create/wait/jeopardy/fallout/cancel/amend/rollover/finalize choreography with guarded transitions and F-1 replay reuse, and writes no resolution or in-step publish. All 15 design §15.3 scenarios plus F-1 and zero-resolution assertions pass in test_item_execution.py (49 passed); full orchestration suite 781 passed; ruff check/format and mypy --strict src clean. Risk notes: guarded waiting transitions use fixed parameterized SQL in item_execution.py (repository.py has no such helpers); rollover-resumed reuse restores waiting state without a new event; rollover event uses actual previous state (waiting).",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "c537a912-dd32-47a8-859f-b5c860161477",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3760"
+}

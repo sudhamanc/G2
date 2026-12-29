@@ -77,7 +77,7 @@ export interface IntegrationHubStackProps extends cdk.StackProps {
   /**
    * The orchestration M2M client id (ComponentIdentities PUBLISHER_REGISTRY,
    * add-orchestration task 7.1; design › Migration Plan 5). When set, this
-   * stack adds TWO additive entries:
+   * stack adds THREE additive entries:
    *  1. the `hub_caller` seed row for orchestration with `mode='durable'`
    *     (the delivered ADR-0017 registry; the hub then honors `callbackId`
    *     and completes durable waits) — `function_arn` is the orchestration
@@ -90,7 +90,10 @@ export interface IntegrationHubStackProps extends cdk.StackProps {
    *     `lambda:InvokeFunction`. A deterministic ARN string, NOT a
    *     cross-stack token reference (board m-0751 precedent): Orchestration
    *     consumes this stack's API endpoint as its `GALAXY_HUB_URL`, so a
-   *     token reference here would close a CFN cycle.
+   *     token reference here would close a CFN cycle;
+   *  3. add-capability-registry task 1.8: the named-`Client` Cedar policy
+   *     `name/orchestrationCapabilityResolution` permitting only this M2M
+   *     client the `resolveCapability` action (design › §10.2).
    * The orchestration client id must ALSO be included in
    * {@link hubAudienceClientIds} (wired in `bin/galaxy.ts`) or its /invoke
    * tokens fail the audience gate.
@@ -236,6 +239,29 @@ export class IntegrationHubStack extends cdk.Stack {
       name: 'name/integrationHubPublishBinding',
       definition: { static: { statement: integrationHubPublishBindingStatement } },
     });
+
+    // add-capability-registry task 1.8 (design › §10.2; threat-model S-3/E-1/
+    // V-2): the additive named-`Client` Cedar policy in the EXISTING policy
+    // store, emitted ONLY when `props.orchestrationM2mClientId` is set — the
+    // same pattern as the publish binding above. It permits ONLY orchestration's
+    // M2M client to call the resolution query (`resolveCapability`);
+    // orchestration cannot read or mutate routing configuration, and no other
+    // M2M client or User is granted the action. It references the already-passed
+    // stack prop verbatim (this stack already depends on ComponentIdentities —
+    // no new stack edge, no CFN cycle; board m-1333). No other resource, IAM
+    // grant or secret is added.
+    if (props.orchestrationM2mClientId) {
+      const orchestrationCapabilityResolutionStatement =
+        `permit(principal == Client::"${props.orchestrationM2mClientId}", ` +
+        'action == GalaxyIdentity::Action::"resolveCapability", resource);';
+
+      new verifiedpermissions.CfnPolicy(this, 'OrchestrationCapabilityResolution', {
+        policyStoreId: props.policyStoreId,
+        // The Verified Permissions API requires the `name/` prefix (ICA fix).
+        name: 'name/orchestrationCapabilityResolution',
+        definition: { static: { statement: orchestrationCapabilityResolutionStatement } },
+      });
+    }
 
     // --------------------------------------------------------------- tables
     // The completion/correlation store (design › §2.2; D3/ADR-0017). One item

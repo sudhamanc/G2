@@ -147,6 +147,21 @@ info:
     archetype/modifier create **and** retirement (content edits, rejections, resolution
     and seeding publish nothing); and `PromotionStateChangeEvent` fires per promotion
     state change.
+
+    **Capability-target call steps (add-capability-registry, ADR-0036).** A
+    `callSystem` step may declare a capability target (`capability`, optional
+    `mappingId`/`parameters`) instead of the delivered system target; the two
+    target forms are mutually exclusive and declaring both or neither is a
+    `400 InvalidPattern` naming the step and the conflicting or missing fields.
+    Pattern save, dry run and publish validate the capability-name syntax and
+    target exclusivity only — registry membership is validated at routing
+    resolution at plan-item creation (which rejects an unregistered capability
+    with a TMF-shaped 400 on the synchronous build; the asynchronous build logs
+    the rejection and acknowledges the event). Dry run previews a
+    capability-target step unresolved (the `capability` attribute, no adapter,
+    routing rule, system, operation or completion mode) and makes no
+    integration-hub call. `dslVersion` stays `1.0`; existing system-targeted
+    patterns and plans built from them are unchanged.
 servers:
   - url: /tmf-api/serviceCatalogManagement/v5
     description: >
@@ -4309,6 +4324,7 @@ components:
             - CompensationOnPonr
             - DuplicateCompensation
             - DependsOnCompensation
+            - ConflictingTarget
         stepId:
           type: string
         field:
@@ -4875,25 +4891,60 @@ components:
           readOnly: true
           description: "Read-only: the id of the compensation step that compensates this step, when one exists."
     CallSystemStep:
+      description: >
+        A call step declaring exactly one of two target forms — the delivered
+        system-target form (`system`, `operation`, `completionMode`, optional
+        `pollInterval`, `mappingId`, `parameters`) or the capability-target
+        form (`capability`, optional `mappingId`, `parameters`; no `system`,
+        `operation`, `completionMode` or `pollInterval`; the target system and
+        completion mode come from the adapter resolved at plan-item creation).
+        Declaring both forms, declaring a capability alongside any system-target
+        field, or declaring neither is a TMF-shaped 400 (`reason:
+        InvalidPattern`; `errors[]` naming the step and the conflicting or
+        missing fields). The exclusivity and per-form completeness rules are
+        enforced by the shared DSL validator (validation phase 3); the allOf
+        composition below is the delivered shape (closed objects cannot be
+        expressed by an allOf), so absent target fields are allowed here and
+        validated by the component.
       allOf:
         - $ref: "#/components/schemas/StepBase"
         - type: object
-          required: [system, operation, completionMode]
+          required: [kind]
           properties:
             kind:
               const: callSystem
+            # ---- system-target form (delivered, unchanged) ----
             system:
               type: string
               pattern: "^[a-z][a-z0-9-]{0,31}$"
-              description: A known system id (stack configuration list until the integration-hub registry exists).
+              description: >
+                System-target form only (required with `operation` and
+                `completionMode` when `capability` is absent): a known system
+                id (the known-systems / integration-hub registry list).
             operation:
               type: string
               pattern: "^[A-Za-z][A-Za-z0-9_.-]{0,63}$"
+              description: System-target form only (required with `system` and `completionMode`).
             completionMode:
               type: string
               enum: [sync, callback, poll]
+              description: System-target form only (required with `system` and `operation`); `poll` requires `pollInterval`.
             pollInterval:
               $ref: "#/components/schemas/Duration"
+              description: System-target form only — required when `completionMode` is `poll`.
+            # ---- capability-target form (add-capability-registry) ----
+            capability:
+              type: string
+              pattern: "^[a-z][A-Za-z0-9]{0,63}$"
+              description: >
+                Capability-target form only: a capability name from the
+                integration-hub capability registry. Save, dry run and publish
+                validate the name syntax only; registry membership is validated
+                at routing resolution at plan-item creation (an unregistered
+                capability is a 400 on the synchronous plan build). Must not be
+                declared with `system`, `operation`, `completionMode` or
+                `pollInterval`.
+            # ---- shared optional fields ----
             mappingId:
               type: string
               maxLength: 128
@@ -5176,6 +5227,13 @@ components:
           type: string
         completionMode:
           type: string
+        capability:
+          type: string
+          pattern: "^[a-z][A-Za-z0-9]{0,63}$"
+          description: >
+            Present for a capability-target call step. The preview stays
+            unresolved: no adapter id, routing-rule id, system id, operation or
+            completion mode is reported and no integration-hub call is made.
         eventType:
           type: string
         assigneeRole:

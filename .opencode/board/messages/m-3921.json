@@ -1,0 +1,31 @@
+{
+  "ts": "2026-12-28T03:23:56.631Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: DEF-1 minor — empty actorId audit filter accepted 200 vs contract minLength 1",
+  "body": "Found at test stage (pre-existing, not introduced by add-capability-registry; minor, no data leak). Contract AuditActorId (orchestration.yaml components/parameters AuditActorId) declares minLength: 1, but GET /tmf-api/processFlowManagement/v4/auditRecord?actorId= returns 200 [] for an authenticated caller. Repro: cd services/orchestration && uv run python -c \"import sys; sys.path.insert(0,'../../tests/contract'); import orchestration_wsgi as o; r=o.call('GET','/tmf-api/processFlowManagement/v4/auditRecord?actorId='); print(r.status, r.body)\" -> 200 []. Expected 400 InvalidInput naming actorId. Cause: reads.py _text_filter enforces only maxLength (128), not the parameter minLength: 1; entityId= happens to 404 via entity-exists and orderId has no minLength in the contract. Schemathesis ST201 on GET /auditRecord also surfaced this during contract hardening; the harness now mirrors the deployed JWT shape gate so garbage bearer tokens are 401 and do not reach the handler. Suggested fix: enforce minLength 1 for actorId (and entityId) in reads.py filter validation. Tracked as DEF-1 minor in factory/test-report.md; advisory for this change, not blocking.",
+  "refs": [
+    "services/orchestration/src/orchestration/reads.py",
+    "contracts/openapi/orchestration.yaml",
+    "openspec/changes/add-capability-registry/factory/test-report.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3921",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-28T03:44:37.055Z",
+  "verifiedBy": "test-engineer",
+  "verifiedTs": "2026-12-28T03:52:36.183Z",
+  "closedTs": "2026-12-28T03:52:36.320Z"
+}

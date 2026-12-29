@@ -91,7 +91,12 @@ export interface paths {
          *     views need cross-plan item retrieval): filterable by `planId`,
          *     `orderId`, `state` and `siteId`, paginated with TMF630 conventions.
          *     Served from the event-fed projections. Reads require the
-         *     `viewOrchestrationData` Cedar action (D14, m-1129).
+         *     `viewOrchestrationData` Cedar action (D14, m-1129). Each job reports
+         *     its pinned capability routing when it was created from a capability
+         *     call step (`capability`, `adapterKind`, `adapterId`, `routingRuleId`,
+         *     `systemId`, `operation`, `manualTaskId`) and its `completionData` once
+         *     a manual task recorded it; fixed-system items report none of these.
+         *     `fields=` selection accepts the extended attribute set.
          */
         get: operations["listJob"];
         put?: never;
@@ -111,7 +116,7 @@ export interface paths {
         };
         /**
          * Retrieve a plan item (job) by id
-         * @description Returns the job with its service-order-item ref, pattern version, attempt, execution refs, external refs, jeopardy flag and last error. Unknown id → TMF-shaped 404. Reads require the `viewOrchestrationData` Cedar action (D14, m-1129).
+         * @description Returns the job with its service-order-item ref, pattern version, attempt, execution refs, external refs, jeopardy flag and last error. A capability call item additionally reports its pinned resolved target (`capability`, `adapterKind`, and for an automated adapter `adapterId`, `routingRuleId`, `systemId`, `operation`; or `manualTaskId` for a manual adapter) and `completionData` once a manual task recorded it; fixed- system items report none of these and complete within the delivered shape. Unknown id → TMF-shaped 404. Reads require the `viewOrchestrationData` Cedar action (D14, m-1129); completion data is returned only under that authorization.
          */
         get: operations["retrieveJob"];
         put?: never;
@@ -342,6 +347,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/manualTask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * (Galaxy extension) List or find manual tasks
+         * @description **Galaxy extension** (add-capability-registry, ADR-0038). The manual
+         *     tasks created for plan items resolved to the generic manual adapter,
+         *     served from the plan tables (`orchestration_manual_task`) — the read
+         *     model; never by querying durable executions. Filterable by `state`,
+         *     `orderId` and `capability`, paginated with TMF630 conventions
+         *     (`offset`/`limit`, `X-Total-Count`/`X-Result-Count`, `fields=`
+         *     attribute selection). Reads require the `viewOrchestrationData` Cedar
+         *     action against the `ManualTask` resource type (fail closed;
+         *     `customerProjectManager` is not granted it).
+         */
+        get: operations["listManualTask"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/manualTask/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * (Galaxy extension) Retrieve a manual task by id
+         * @description Returns one manual task with its capability, plan-item, order and site references and the order item's characteristics snapshot. Unknown id → TMF-shaped `404` with a non-empty `code` and `reason`. Reads require the `viewOrchestrationData` Cedar action against the `ManualTask` resource type (fail closed; `customerProjectManager` is not granted it). Completion data is not part of this resource — it is stored on the plan item and returned only by authorized job reads.
+         */
+        get: operations["retrieveManualTask"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/manualTask/{id}/completion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * (Galaxy extension) Complete an open manual task
+         * @description **Galaxy extension — not a published TMF701 operation** (ADR-0038).
+         *     The synchronous completion command for an open manual task. Requires
+         *     `orchestrationCommand`: a missing or invalid token is `401`, a caller
+         *     holding only `customerProjectManager` is `403`, both TMF-shaped with no
+         *     state change; a policy-store outage is `503`.
+         *
+         *     The body must carry a non-empty `completionData` JSON object bounded to
+         *     64 KiB — missing, empty, non-object or oversized data is `400`. An
+         *     unknown task id is `404`; a task that is not `open` (already completed
+         *     or cancelled) is `409`. The command owns the atomic transition: it
+         *     completes the task and its waiting plan item, stores `completionData`
+         *     on the plan item only (never in logs, published events, audit values,
+         *     callback payloads or durable step results), writes the audit entries
+         *     (state changes only) and exactly one `PlanItemStateChangeEvent`
+         *     (`completed`, no completion data) outbox row, publishes post-commit,
+         *     returns `200` and signals the waiting execution with a data-free result
+         *     callback. Requires `Idempotency-Key`: a resubmission with the same key
+         *     returns the original `200` result without a second completion or
+         *     event; rejections publish nothing.
+         */
+        post: operations["completeManualTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/orderStatus/{orderId}": {
         parameters: {
             query?: never;
@@ -431,10 +522,10 @@ export interface components {
             "@type"?: string;
         };
         /**
-         * @description The audited entity type (orchestration vocabulary).
+         * @description The audited entity type (orchestration vocabulary). `manualTask` is the manual-task entity (add-capability-registry — its state changes are audited with the existing `stateChange` action).
          * @enum {string}
          */
-        AuditEntityType: "plan" | "planItem";
+        AuditEntityType: "plan" | "planItem" | "manualTask";
         /**
          * @description The audit action (orchestration vocabulary): `stateChange` (a plan or plan-item state transition — including the cancellation flow and the saga states), `retry` / `skip` / `compensate` / `cancel` (fallout operator actions, naming the acting operator), `jeopardyRaised` / `jeopardyCleared` (timer- or recovery-driven, system actor), and the amendment-diff classifications materialized one entry per plan item per revision — `revisionUntouched`, `revisionAdded`, `revisionAmended` (changed fields old/new), `revisionCancelled`, `revisionRejected` (post-PONR, with reason).
          * @enum {string}
@@ -461,7 +552,7 @@ export interface components {
             /** @description A URI to a JSON-Schema file defining additional attributes. */
             "@schemaLocation"?: string;
             entityType: components["schemas"]["AuditEntityType"];
-            /** @description The audited entity's id — a plan (`processFlow`) id or a plan item (`job`) id. */
+            /** @description The audited entity's id — a plan (`processFlow`) id, a plan item (`job`) id or a manual task id (`manualTask`). */
             entityId: string;
             /** @description The product order the entry relates to — the typed join key for order-filtered history (every plan item carries its order). */
             orderId?: string | null;
@@ -617,6 +708,36 @@ export interface components {
             completedAt?: string | null;
             /** Format: date-time */
             stateChangedAt?: string | null;
+            /** @description The capability name this item resolves for (present only when the pattern step invoked a capability; fixed-system steps report none). Pinned at plan-item creation and never recomputed. */
+            capability?: string;
+            /**
+             * @description The resolved adapter kind — automated target or the built-in generic manual adapter.
+             * @enum {string}
+             */
+            adapterKind?: "automated" | "manual";
+            /**
+             * Format: uuid
+             * @description The resolved capability adapter (automated items only).
+             */
+            adapterId?: string;
+            /**
+             * Format: uuid
+             * @description The winning routing rule at the resolution instant (automated items only).
+             */
+            routingRuleId?: string;
+            /** @description The resolved adapter's registered system (automated items only). */
+            systemId?: string;
+            /** @description The resolved adapter's registered operation (automated items only). */
+            operation?: string;
+            /**
+             * Format: uuid
+             * @description The manual task created for a manual-adapter item (manual items only).
+             */
+            manualTaskId?: string;
+            /** @description The completion data recorded by the manual-task completion command (present only when recorded). Business-confidential: returned only by authorized job reads, and never present in logs, published events, audit values, callback payloads or durable step results. */
+            completionData?: {
+                [key: string]: unknown;
+            };
         };
         /**
          * Fallout task (Galaxy extension)
@@ -657,6 +778,55 @@ export interface components {
             createdAt?: string;
             /** Format: date-time */
             updatedAt?: string;
+        };
+        /**
+         * Manual task (Galaxy extension)
+         * @description A human task for a plan item resolved to the built-in generic manual adapter (add-capability-registry, ADR-0038). It carries the capability, the plan-item, order and site references and the order item's characteristics snapshot; the plan item waits until the task is completed (or cancelled on timeout/cancellation before PONR). It calls no external system. Completion data is stored on the plan item and is not part of this resource.
+         */
+        ManualTask: {
+            /** Format: uuid */
+            id: string;
+            href: string;
+            /** @constant */
+            "@type": "ManualTask";
+            /** @enum {string} */
+            state: "open" | "completed" | "cancelled";
+            /**
+             * Format: uuid
+             * @description The job (plan item) this task is for; one task exists per item at a time.
+             */
+            planItemId: string;
+            /** Format: uuid */
+            planId: string;
+            productOrderId: string;
+            serviceOrderId: string;
+            serviceOrderItemId: string;
+            siteId?: string | null;
+            /** @description The capability that resolved to the manual adapter. */
+            capability: string;
+            /** @description Snapshot of the order item's service characteristics (opaque). */
+            characteristics: components["schemas"]["Characteristic"][];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /**
+             * Format: date-time
+             * @description When the task was completed (absent/null while open or cancelled).
+             */
+            completedAt?: string | null;
+            /** @description The acting operator's identity (Cognito `sub`) that completed the task. */
+            completedBy?: string | null;
+        };
+        /**
+         * Manual-task completion command
+         * @description The completion body for `POST /manualTask/{id}/completion`. The `completionData` value is a non-empty JSON object (bounded to 64 KiB); it is recorded on the plan item and never included in logs, events, audit values or callback payloads.
+         */
+        ManualTaskCompletion: {
+            /** @description Business data captured by the operator (e.g. a serial number or a circuit id). Non-empty object; schema-based required-output validation is deferred. */
+            completionData: {
+                [key: string]: unknown;
+            };
         };
         /**
          * Order status roll-up projection (Galaxy extension)
@@ -737,7 +907,7 @@ export interface components {
         };
     };
     responses: {
-        /** @description Malformed request (validation failure, missing Idempotency-Key). */
+        /** @description Malformed request (validation failure, missing Idempotency-Key), an unregistered capability on the synchronous plan-building trigger (`reason: UnknownCapability`, naming the capability), or missing, empty, non-object or oversized `completionData` on manual-task completion (`reason: InvalidInput`). */
         BadRequest: {
             headers: {
                 [name: string]: unknown;
@@ -773,7 +943,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description State conflict (TMF-shaped 409) — e.g. an amendment rejected past PONR, or a transition the state machine does not allow. */
+        /** @description State conflict (TMF-shaped 409) — e.g. an amendment rejected past PONR, a transition the state machine does not allow, or completing a manual task that is not open (already completed or cancelled). */
         Conflict: {
             headers: {
                 [name: string]: unknown;
@@ -808,6 +978,8 @@ export interface components {
         JobId: string;
         /** @description The fallout task id. */
         FalloutTaskId: string;
+        /** @description The manual task id (server-generated UUID; an unknown or malformed id is a TMF-shaped 404). */
+        ManualTaskId: string;
         /** @description The product order id. */
         OrderId: string;
         /** @description Comma-separated properties to be provided in response (TMF630 attribute selection). */
@@ -1375,6 +1547,126 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listManualTask: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated properties to be provided in response (TMF630 attribute selection). */
+                fields?: components["parameters"]["Fields"];
+                /** @description Requested index for start of resources to be provided in response. */
+                offset?: components["parameters"]["Offset"];
+                /** @description Requested number of resources to be provided in response. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Filter by manual-task state. */
+                state?: "open" | "completed" | "cancelled";
+                /** @description Filter by the product order id. */
+                orderId?: string;
+                /** @description Filter by capability name (exact match). */
+                capability?: string;
+            };
+            header?: {
+                /** @description The caller's correlation id; propagated end to end and echoed in the `X-Correlation-Id` response header (substituted, never echoed raw). The bound is a substitution rule, not a rejection: an over-length or malformed value is never rejected (ST201), so no `maxLength` is declared (m-0139/m-0168 precedent). */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of manual tasks. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-Correlation-Id": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManualTask"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    retrieveManualTask: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated properties to be provided in response (TMF630 attribute selection). */
+                fields?: components["parameters"]["Fields"];
+            };
+            header?: {
+                /** @description The caller's correlation id; propagated end to end and echoed in the `X-Correlation-Id` response header (substituted, never echoed raw). The bound is a substitution rule, not a rejection: an over-length or malformed value is never rejected (ST201), so no `maxLength` is declared (m-0139/m-0168 precedent). */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The manual task id (server-generated UUID; an unknown or malformed id is a TMF-shaped 404). */
+                id: components["parameters"]["ManualTaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The manual task. */
+            200: {
+                headers: {
+                    "X-Correlation-Id": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManualTask"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    completeManualTask: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The caller's correlation id; propagated end to end and echoed in the `X-Correlation-Id` response header (substituted, never echoed raw). The bound is a substitution rule, not a rejection: an over-length or malformed value is never rejected (ST201), so no `maxLength` is declared (m-0139/m-0168 precedent). */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Required on every command (AGENTS.md §8.2). A resubmission with the same key returns the original result; absent → 400 `MissingIdempotencyKey`. The gateway hashes the key, so no length bound is enforced (an over-length key is accepted); none is declared (m-0139/m-0168 precedent). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The manual task id (server-generated UUID; an unknown or malformed id is a TMF-shaped 404). */
+                id: components["parameters"]["ManualTaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManualTaskCompletion"];
+            };
+        };
+        responses: {
+            /** @description The manual task after completion (state `completed`, with completion metadata), or the original result on a resubmission. */
+            200: {
+                headers: {
+                    "X-Correlation-Id": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManualTask"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];

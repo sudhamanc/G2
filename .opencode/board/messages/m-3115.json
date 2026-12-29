@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-26T23:17:17.376Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "@factory: add-capability-registry LLD — outbox publication: durable steps via event-hub sweeper, completion command post-commit",
+  "body": "LLD §7/§8.3: the durable execution's manual-task waiting/fallout/jeopardy/rolled_over outbox rows follow the delivered durable-execution convention (in-transaction row; published by the event-hub outbox sweeper which already lists orchestration_outbox), because publish_rows inside a durable step is not replay-safe. The manual-task completion command is a normal Lambda handler and publishes its single completed event post-commit via events.publish_rows with absorbed failure (commands.py pattern). Exactly one completed event per completion; rejected commands publish nothing.",
+  "refs": [
+    "openspec/changes/add-capability-registry/design.md"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3115"
+}

@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-27T23:17:30.541Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review add-capability-registry task 3.2",
+  "body": "task 3.2 done on branch change/add-capability-registry",
+  "refs": [
+    "services/orchestration/src/orchestration/config.py",
+    "services/orchestration/src/orchestration/hub_client.py",
+    "services/orchestration/tests/test_hub_client.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3452"
+}

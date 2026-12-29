@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:55:26.054Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: hld PASS from solution-architect",
+  "body": "Wrote openspec/changes/add-capability-registry/design.md (ownership note, Context, Goals/Non-Goals, Decisions D1-D12, Risks/Trade-offs, Migration Plan, Open Questions, ## High-level design with Mermaid component view, responsibilities/TMF mapping, 5 key-flow sequence diagrams covering sync config/resolution, sync plan build pinning, async coordinator + durable execution, manual-task fallback/completion, and the main failure paths, events/interfaces, error model, data ownership, integration, agents/MCP, security, NFRs with measurable latency/throughput/cost/durable budgets, AWS fit and test criteria, then ## For detailed design Q1-Q11) and docs/adr/0034-0036. Resolved m-2847 (answer m-2939 + fixed) and VAL-A2: capability-target call step is an additive capability form on the delivered callSystem step (syntax/exclusivity at save, registry membership validated at resolution at plan-item creation, dry run previews unresolved, dslVersion stays 1.0); a fulfillment-patterns ADDED spec delta IS required and is recorded as board decision m-2941 and challenge m-2945 for the director to assign product-analyst (author) and spec-validator before archive (not written by this role). Key choices: integration-hub owns capability/adapter/route registry + pure effective-dated resolution (DSQL typed columns, jsonb conditions, immutable route versions as audit, built-in per-capability manual adapter, additive Cedar actions, named-Client resolveCapability for orchestration M2M, no hub events, no cache); orchestration resolves at plan-item creation with one instant per plan, pins typed nullable columns, pre-checks existing plan before resolution, re-resolves only amendment-added items, maps hub 404 to 400 naming the capability (permanent log+ack on async) and hub outage to transient 503/SQS redelivery; manual fallback runs as a manualTask whose synchronous completion command owns the atomic transition and keeps completionData only in orchestration_plan_item.completion_data (never logs/events/audit/callback/step results), with a data-free result callback and state re-check; existing event types only with additive payload fields; no new stack/API/Lambda/queue/schedule (idle cost ~$0, us-east-2, no VPC). Remaining risks: context carrier convention (country/vendor service-order-item characteristics, no site/vendor master delivered), hub on the plan-build critical path, two-writer item state resolved by guards, adapter pointing at a soft-deleted system, and the pending fulfillment-patterns delta. Left for LLD: answer Q1-Q11 in ## Detailed design (contracts/paths/schemas, DSL model+validation+expander mechanics and backward-compat tests, hub and orchestration DSQL DDL/migrations, resolution implementation details, context/resolution client wiring, plan-item columns/reads/audit CHECK additions, durable manual-wait and capability-target step choreography, completion handler/idempotency/callback-send failure handling, Cedar policy texts/schema/smoke assertions, config wiring and test design hooks).",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "c2a6309c-14a2-4faf-a858-da895977f127",
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2951"
+}

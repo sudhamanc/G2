@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:31:12.751Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: validate-spec PASS from spec-validator",
+  "body": "PASS: revised proposal and all three spec deltas (integration-hub: 11 ADDED requirements; orchestration: 8 ADDED requirements; fulfillment-patterns: 5 ADDED requirements plus MODIFIED 'Step kinds carry the fields their kind requires') are consistent with the confirmed source OM-FUL-01/02/03 and OM-TTM-09/11/13 (docs/requirements/order-manager-requirements.md §5.1, §10.1) and with the delivered specs after archive. VAL-1 verified fixed: the fulfillment-patterns delta now carries a ## MODIFIED Requirements section with the exact delivered heading, differentiates system-target and capability-target call-system forms, preserves all four delivered scenarios verbatim, and proposal.md no longer claims ADDED-only/unchanged fulfillment-patterns wording. VAL-2 verified fixed: the orchestration delta and its split scenarios state the synchronous 400 (no plan, no event) versus asynchronous logged TMF-shaped rejection and acknowledgement (no redelivery, no plan, no event) explicitly, with fulfillment-patterns and proposal aligned. Digests verified before and after review and match the assignment (specDigest bc0d9df3fef1adf8749954c503b7e0febf3bf7f9a646f1a8d7bd4c0a4e31aebc; sourceDigest 9c1750dbd85f7c85b63fe9030b0c159ee837dfa2c64d9653ab8edaff7782a676); intake confirmed true, stale false. Counterexample (order accepted before a routing rule's effective instant whose async plan build runs after it) failed to disprove because the spec fixes pinning at plan-item creation; residual risk is the acceptance-vs-plan-creation boundary of 'in-flight orders' (source silent). npx openspec validate add-capability-registry --strict could not run (shell permission denied to this read-only session): SKIP; structural and semantic review performed by file inspection. Two advisory minors (VAL-3 manual-task state on timeout unspecified in the spec though defined in design D6; VAL-4 stale 'two spec deltas'/'ADDED delta not yet written' wording in design.md HLD sections).",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "e08c5d04-ac9b-4b14-9acf-b3899aec3f55",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3006"
+}

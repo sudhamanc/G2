@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:23:42.396Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3514",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified at test stage: contract test_manual_task__sync_plan_build_pins_resolved_routing_on_items and integration plan-build tests confirm one instant/dedupe, existing-plan pre-check with zero hub calls, duplicate trigger zero extra hub calls, unregistered 400 no plan/outbox/event, hub outage 503, manual vs automated pinning, F-3 overlong/empty context omitted while resolving, and second-vendor same pattern/version. No finding.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3909"
+}

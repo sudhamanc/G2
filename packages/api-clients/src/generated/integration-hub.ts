@@ -288,6 +288,182 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tmf-api/integrationHubManagement/v5/capability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List registered capabilities
+         * @description Paginated collection of the capability vocabulary ordered by `name` (stable paging), with TMF630 paging headers and top-level `fields=` selection. Requires a Cognito JWT and the Cedar action `viewCapabilityRouting` (fail closed; `admin` inherits).
+         */
+        get: operations["listCapability"];
+        put?: never;
+        /**
+         * Register a capability
+         * @description Creates a capability definition with a server-generated UUID `id`. `name` is a unique lowerCamelCase capability name matching `^[a-z][A-Za-z0-9]{0,63}$`: an invalid name is `400` naming the value and a duplicate name is `409` naming the value — nothing is stored. `Idempotency-Key` is required: a re-submission with the same key returns the original `201` and resource identity without a second entry. Requires the `manageCapabilityRouting` Cedar action.
+         */
+        post: operations["createCapability"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/integrationHubManagement/v5/capability/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a capability by id
+         * @description Returns one registered capability. An unknown or malformed id is a TMF-shaped `404`. Requires the `viewCapabilityRouting` Cedar action.
+         */
+        get: operations["retrieveCapability"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/integrationHubManagement/v5/capabilityAdapter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List capability adapters
+         * @description Paginated collection of capability adapters, optionally filtered by `capability` (exact capability name). TMF630 paging headers and top-level `fields=` selection. Requires the `viewCapabilityRouting` Cedar action.
+         */
+        get: operations["listCapabilityAdapter"];
+        put?: never;
+        /**
+         * Create a capability adapter
+         * @description Binds one registered capability to one declared operation of one registered (live, non-deleted) system. A save naming an unregistered capability, an unregistered system or an operation the system does not declare is `400 UnknownReference` naming the offending value; nothing is stored. `Idempotency-Key` is required: a re-submission with the same key returns the original `201` and adapter id without a second entry. Requires the `manageCapabilityRouting` Cedar action.
+         */
+        post: operations["createCapabilityAdapter"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/integrationHubManagement/v5/capabilityAdapter/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a capability adapter by id
+         * @description Returns one capability adapter. An unknown or malformed id is a TMF-shaped `404`. Requires the `viewCapabilityRouting` Cedar action.
+         */
+        get: operations["retrieveCapabilityAdapter"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/integrationHubManagement/v5/capabilityRoute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List capability routing rules
+         * @description Paginated collection of routing rules, optionally filtered by `capability` (exact capability name) — every returned rule belongs to the filter when one is supplied. TMF630 paging headers and top-level `fields=` selection. Requires the `viewCapabilityRouting` Cedar action.
+         */
+        get: operations["listCapabilityRoute"];
+        put?: never;
+        /**
+         * Create a capability routing rule
+         * @description Creates an effective-dated routing rule (version 1) and its immutable version/audit row in one transaction. Validation is `400` naming the offending value for an unknown condition attribute, an empty or non-string condition value, an unregistered capability, an unknown adapter, an adapter of another capability, a non-positive or non-integer priority, a malformed `effectiveFrom`/`effectiveTo` or an `effectiveTo` not after `effectiveFrom`. A priority already used by another rule of the same capability is `409` naming the conflicting rule. `Idempotency-Key` is required. Requires the `manageCapabilityRouting` Cedar action.
+         */
+        post: operations["createCapabilityRoute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/integrationHubManagement/v5/capabilityRoute/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a capability routing rule by id
+         * @description Returns the current version of one routing rule. An unknown or malformed id is a TMF-shaped `404`. Requires the `viewCapabilityRouting` Cedar action.
+         */
+        get: operations["retrieveCapabilityRoute"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update a capability routing rule (merge-patch)
+         * @description `application/merge-patch+json` against the closed mutable-field allow-list (`conditions`, `priority`, `adapterId`, `effectiveFrom`, `effectiveTo`). The update re-validates the merged rule (same validation as create) and, in one transaction, updates the head, appends a new immutable version and records the acting identity, timestamp and changed fields. `capability` is immutable: patching it is `400` naming `capability` and the current version stays in force; unknown keys are `400`; `null` is rejected. A duplicate priority within the capability is `409`. Requires the `manageCapabilityRouting` Cedar action.
+         */
+        patch: operations["patchCapabilityRoute"];
+        trace?: never;
+    };
+    "/tmf-api/integrationHubManagement/v5/capabilityRoute/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a routing rule's immutable versions (audit trail)
+         * @description The rule's immutable versions, newest first (the audit trail): each entry carries the version number, action, acting identity, changed fields and the full content snapshot at that version. Prior versions remain readable and never change. An unknown route id is a TMF-shaped `404`. Requires the `viewCapabilityRouting` Cedar action.
+         */
+        get: operations["listCapabilityRouteVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/integrationHubManagement/v5/capabilityResolution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Resolve a capability for a context and instant (side-effect-free)
+         * @description Deterministic routing resolution: given a registered capability, an optional context (any subset of `vendor`, `productSpecificationId`, `region`, `customerId`) and an optional `instant` (RFC 3339; default the current time), considers only current rules for the capability effective at the instant (`effectiveFrom <= instant < effectiveTo`) whose every declared condition equals the corresponding context value exactly; the matching rule with the smallest priority wins (unique priority per capability); no matching rule resolves to the capability's built-in generic manual adapter (`adapterKind: manual`, no ids). An absent context attribute matches only rules that do not declare it; `{}` (a default rule) matches every context. The same inputs always yield the same result. The query performs no write, calls no target and publishes no event. An unregistered capability is `404`; a malformed instant, an empty context value or an unknown query attribute is `400`. Requires the `resolveCapability` Cedar action, also permitted to orchestration's M2M client only.
+         */
+        get: operations["resolveCapability"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/invoke": {
         parameters: {
             query?: never;
@@ -783,6 +959,161 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** @description A capability name — lowerCamelCase, one to 64 characters (for example `activateService`, `provisionDevice`, `assignLicense`, `portNumbers`). The same pattern is used by the fulfillment-pattern capability-target call step. */
+        CapabilityName: string;
+        /** @description A registered capability (TMF630-style resource, Galaxy extension). Capabilities are the abstract vocabulary fulfillment-pattern call steps invoke; adapters and routing rules bind them to registered systems. */
+        Capability: {
+            /**
+             * Format: uuid
+             * @description Server-generated opaque id.
+             */
+            id: string;
+            href: string;
+            /** @constant */
+            "@type": "Capability";
+            name: components["schemas"]["CapabilityName"];
+            description?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        /** @description The create body for a capability. */
+        CapabilityCreate: {
+            name: components["schemas"]["CapabilityName"];
+            description?: string;
+        };
+        /** @description A capability adapter (TMF630-style resource, Galaxy extension): one registered capability bound to one declared operation of one registered (live, non-deleted) system. */
+        CapabilityAdapter: {
+            /** Format: uuid */
+            id: string;
+            href: string;
+            /** @constant */
+            "@type": "CapabilityAdapter";
+            capability: components["schemas"]["CapabilityName"];
+            /** @description The registered system id (a live, non-deleted `hub_system` entry). */
+            systemId: string;
+            /** @description The operation name the system declares. */
+            operation: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        /** @description The create body for a capability adapter. */
+        CapabilityAdapterCreate: {
+            capability: components["schemas"]["CapabilityName"];
+            systemId: string;
+            operation: string;
+        };
+        CapabilityRouteConditionValue: string;
+        /** @description Context conditions: every declared key must equal the corresponding context value exactly (case-sensitive). `{}` is a default rule that matches every context. Allowed keys: `vendor`, `productSpecificationId`, `region`, `customerId`; an unknown key, an empty or non-string value is `400` naming the key. */
+        CapabilityRouteConditions: {
+            [key: string]: components["schemas"]["CapabilityRouteConditionValue"];
+        };
+        /** @description An effective-dated capability routing rule (TMF630-style resource, Galaxy extension). `priority` is a positive integer unique per capability; the matching rule with the smallest priority wins. `effectiveFrom` is inclusive and `effectiveTo` (when not null) is exclusive. `version` is the current immutable version; prior versions are readable at `/capabilityRoute/{id}/versions`. */
+        CapabilityRoute: {
+            /** Format: uuid */
+            id: string;
+            href: string;
+            /** @constant */
+            "@type": "CapabilityRoute";
+            capability: components["schemas"]["CapabilityName"];
+            conditions: components["schemas"]["CapabilityRouteConditions"];
+            priority: number;
+            /**
+             * Format: uuid
+             * @description The capability adapter this rule routes to (must belong to `capability`).
+             */
+            adapterId: string;
+            /** Format: date-time */
+            effectiveFrom: string;
+            /**
+             * Format: date-time
+             * @description Exclusive end of the effective window; null = open-ended.
+             */
+            effectiveTo: string | null;
+            version: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        /** @description The create body for a routing rule. */
+        CapabilityRouteCreate: {
+            capability: components["schemas"]["CapabilityName"];
+            conditions?: components["schemas"]["CapabilityRouteConditions"];
+            priority: number;
+            /** Format: uuid */
+            adapterId: string;
+            /** Format: date-time */
+            effectiveFrom: string;
+            /** Format: date-time */
+            effectiveTo?: string | null;
+        };
+        /** @description `application/merge-patch+json` against the closed mutable-field allow-list (`conditions`, `priority`, `adapterId`, `effectiveFrom`, `effectiveTo`). `capability` is immutable — a patch naming it is `400` naming `capability`; unknown keys are `400`; `null` is rejected; each accepted patch writes a new immutable version and audit record. */
+        CapabilityRoutePatch: {
+            conditions?: components["schemas"]["CapabilityRouteConditions"];
+            priority?: number;
+            /** Format: uuid */
+            adapterId?: string;
+            /** Format: date-time */
+            effectiveFrom?: string;
+            /** Format: date-time */
+            effectiveTo?: string;
+        };
+        /** @description An immutable routing-rule version — the audit record. `changedFields` names what the update touched (the create row lists every mutable field); `snapshot` is the full rule content at this version. */
+        CapabilityRouteVersion: {
+            /** Format: uuid */
+            routeId: string;
+            version: number;
+            /** @enum {string} */
+            action: "created" | "updated";
+            /** @description The acting identity (user sub). */
+            actor: string;
+            changedFields: string[];
+            /** Format: date-time */
+            createdAt: string;
+            /** @description The rule content at this version (capability, conditions, priority, adapterId, effectiveFrom, effectiveTo). */
+            snapshot: {
+                [key: string]: unknown;
+            };
+        };
+        /** @description The side-effect-free resolution outcome for one capability, context and instant: the winning automated adapter (with its routing rule, system and operation) or the capability's built-in generic manual adapter (`adapterKind: manual`, no ids). `instant` and `resolvedAt` carry the same resolution instant (RFC 3339, UTC). */
+        CapabilityResolution: {
+            capability: components["schemas"]["CapabilityName"];
+            /**
+             * Format: date-time
+             * @description The resolution instant the effective window was evaluated at.
+             */
+            instant: string;
+            /**
+             * Format: date-time
+             * @description The resolved instant, echoed under the name used by the resolution-query requirement.
+             */
+            resolvedAt: string;
+            /** @enum {string} */
+            adapterKind: "automated" | "manual";
+            /**
+             * Format: uuid
+             * @description Present only for an automated adapter.
+             */
+            adapterId?: string;
+            /**
+             * Format: uuid
+             * @description Present only for an automated adapter.
+             */
+            routingRuleId?: string;
+            /** @description The winning rule's version at the instant (automated only). */
+            routingRuleVersion?: number;
+            /** @description The resolved adapter's registered system (automated only). */
+            systemId?: string;
+            /** @description The resolved adapter's registered operation (automated only). */
+            operation?: string;
+            /**
+             * @description The bound operation's declared completion mode at the resolution instant (automated only); the plan item pins it as `resolvedCompletionMode`.
+             * @enum {string}
+             */
+            completionMode?: "sync" | "callback" | "poll";
+        };
         /** @description A versioned JSONata mapping template (TMF630-style resource). At most one version per mapping is `active`; calls resolve the active version at call time. `proposed` mappings (the agent-proposal write path) are not used until a human activates them. */
         Mapping: {
             id: string;
@@ -939,7 +1270,7 @@ export interface components {
         };
     };
     responses: {
-        /** @description Validation failure — TMF `Error` with `code: "400"` and a `reason` from the catalogue: `InvalidInput`, `MissingIdempotencyKey`, `InlineSecretValue`, `InvalidMappingExpression`, `InvalidOpenApiDescription`, `InvalidCallbackPayload`, `MissingExternalRef`, `SsrfBlocked`, `UnknownReference`. The message names the offending field or reference. Nothing is stored. */
+        /** @description Validation failure — TMF `Error` with `code: "400"` and a `reason` from the catalogue: `InvalidInput`, `MissingIdempotencyKey`, `InlineSecretValue`, `InvalidMappingExpression`, `InvalidOpenApiDescription`, `InvalidCallbackPayload`, `MissingExternalRef`, `SsrfBlocked`, `UnknownReference`. Capability routing validates `InvalidInput` (invalid capability name, unknown or empty condition key/value, non-positive or non-integer priority, malformed effective time, `effectiveTo` not after `effectiveFrom`, merge-patch changing `capability`, malformed resolution instant or context value) and `UnknownReference` (unregistered capability, unregistered system, undeclared operation, unknown adapter, adapter of another capability). The message names the offending field or reference. Nothing is stored or changed. */
         BadRequest: {
             headers: {
                 [name: string]: unknown;
@@ -957,7 +1288,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description Authenticated but not permitted — TMF `Error` with `code: "403"`, `reason: Forbidden` (management: the caller lacks the integration- engineer role) or `reason: CallerNotRegistered` (seam: the M2M client is not a registered, enabled caller). */
+        /** @description Authenticated but not permitted — TMF `Error` with `code: "403"`, `reason: Forbidden` (management: the caller lacks the integration- engineer role or the required capability-routing action — `manageCapabilityRouting`, `viewCapabilityRouting` or `resolveCapability`) or `reason: CallerNotRegistered` (seam: the M2M client is not a registered, enabled caller). */
         Forbidden: {
             headers: {
                 [name: string]: unknown;
@@ -966,7 +1297,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description Unknown resource — TMF Error with code "404", reason NotFound. */
+        /** @description Unknown resource — TMF Error with code "404", reason NotFound (an unknown capability, adapter or route id, or an unregistered capability on the resolution query). */
         NotFound: {
             headers: {
                 [name: string]: unknown;
@@ -975,7 +1306,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description State conflict — TMF `Error` with `code: "409"`, `reason: StateConflict` (e.g. an `id` that already exists, or activating a version that is not `proposed`). Nothing is stored. */
+        /** @description State conflict — TMF `Error` with `code: "409"`, `reason: StateConflict` (e.g. an `id` that already exists, activating a version that is not `proposed`, a duplicate capability name, or a duplicate route priority within a capability). Nothing is stored. */
         Conflict: {
             headers: {
                 [name: string]: unknown;
@@ -1033,6 +1364,34 @@ export interface components {
         MappingIdFilter: string;
         MappingStatusFilter: "proposed" | "active" | "retired";
         MappingDirectionFilter: "request" | "response" | "notification";
+        /** @description The capability id (server-generated UUID; an unknown or malformed id is a TMF-shaped 404). */
+        CapabilityId: string;
+        /** @description The capability adapter id (server-generated UUID; an unknown or malformed id is a TMF-shaped 404). */
+        CapabilityAdapterId: string;
+        /** @description The capability route id (server-generated UUID; an unknown or malformed id is a TMF-shaped 404). */
+        CapabilityRouteId: string;
+        /** @description Comma-separated **top-level** attributes (TMF630). Allow-list: `id, href, @type, name, description, createdAt, updatedAt`. `id`, `href` and `@type` are always included. A nested path or unknown attribute is `400 InvalidInput`. */
+        CapabilityFields: string;
+        /** @description Top-level attributes. Allow-list: `id, href, @type, capability, systemId, operation, createdAt`. `id`, `href` and `@type` are always included. Nested paths are `400`. */
+        CapabilityAdapterFields: string;
+        /** @description Top-level attributes. Allow-list: `id, href, @type, capability, conditions, priority, adapterId, effectiveFrom, effectiveTo, version, createdAt, updatedAt`. `id`, `href` and `@type` are always included. Nested paths are `400`. */
+        CapabilityRouteFields: string;
+        /** @description Top-level attributes of a route version. Allow-list: `routeId, version, action, actor, changedFields, createdAt, snapshot`. Nested paths are `400`. */
+        CapabilityRouteVersionFields: string;
+        /** @description Filter by capability name (exact match). */
+        CapabilityFilter: components["schemas"]["CapabilityName"];
+        /** @description The capability to resolve (the capability name, not its id). */
+        ResolutionCapability: components["schemas"]["CapabilityName"];
+        /** @description Optional resolution context attribute — exact (case-sensitive) string match against rules declaring `vendor`. An absent attribute matches only rules that do not declare it; an empty value is `400`. */
+        ResolutionVendor: string;
+        /** @description Optional resolution context attribute — the product specification id (`productSpecificationId`), exact match against rules declaring it. */
+        ResolutionProductSpecification: string;
+        /** @description Optional resolution context attribute — the site region (ISO 3166-1 alpha-2 country code), exact match against rules declaring `region`. */
+        ResolutionRegion: string;
+        /** @description Optional resolution context attribute — the customer id, exact match against rules declaring `customerId`. */
+        ResolutionCustomer: string;
+        /** @description RFC 3339 date-time at which the effective window is evaluated (`effectiveFrom <= instant < effectiveTo`); defaults to the current time. A naive value is normalized to UTC; a malformed value is `400`. */
+        ResolutionInstant: string;
     };
     requestBodies: never;
     headers: {
@@ -1667,6 +2026,473 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InvokeResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listCapability: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item (an empty value is `400`). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum items per page (an empty value is `400`). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Comma-separated **top-level** attributes (TMF630). Allow-list: `id, href, @type, name, description, createdAt, updatedAt`. `id`, `href` and `@type` are always included. A nested path or unknown attribute is `400 InvalidInput`. */
+                fields?: components["parameters"]["CapabilityFields"];
+            };
+            header?: {
+                /** @description Correlation id (`^[A-Za-z0-9._-]{1,64}$`). When absent or not matching, a generated id is substituted; the effective value is echoed in the `X-Correlation-Id` response header. On `/invoke` the request body's `correlationId` is what gets propagated to the target. The bound is a substitution rule, not a rejection, so no `maxLength` is declared. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of registered capabilities. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-Correlation-Id": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        capability: components["schemas"]["Capability"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    createCapability: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id (`^[A-Za-z0-9._-]{1,64}$`). When absent or not matching, a generated id is substituted; the effective value is echoed in the `X-Correlation-Id` response header. On `/invoke` the request body's `correlationId` is what gets propagated to the target. The bound is a substitution rule, not a rejection, so no `maxLength` is declared. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Idempotency key for the creation command. A duplicate with the same key returns the original status and body and creates nothing; scoped to the authenticated principal. Absent → `400 MissingIdempotencyKey`. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CapabilityCreate"];
+            };
+        };
+        responses: {
+            /** @description The capability was created. */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    "X-Correlation-Id": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Capability"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    retrieveCapability: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated **top-level** attributes (TMF630). Allow-list: `id, href, @type, name, description, createdAt, updatedAt`. `id`, `href` and `@type` are always included. A nested path or unknown attribute is `400 InvalidInput`. */
+                fields?: components["parameters"]["CapabilityFields"];
+            };
+            header?: {
+                /** @description Correlation id (`^[A-Za-z0-9._-]{1,64}$`). When absent or not matching, a generated id is substituted; the effective value is echoed in the `X-Correlation-Id` response header. On `/invoke` the request body's `correlationId` is what gets propagated to the target. The bound is a substitution rule, not a rejection, so no `maxLength` is declared. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The capability id (server-generated UUID; an unknown or malformed id is a TMF-shaped 404). */
+                id: components["parameters"]["CapabilityId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The capability. */
+            200: {
+                headers: {
+                    "X-Correlation-Id": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Capability"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listCapabilityAdapter: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item (an empty value is `400`). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum items per page (an empty value is `400`). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Top-level attributes. Allow-list: `id, href, @type, capability, systemId, operation, createdAt`. `id`, `href` and `@type` are always included. Nested paths are `400`. */
+                fields?: components["parameters"]["CapabilityAdapterFields"];
+                /** @description Filter by capability name (exact match). */
+                capability?: components["parameters"]["CapabilityFilter"];
+            };
+            header?: {
+                /** @description Correlation id (`^[A-Za-z0-9._-]{1,64}$`). When absent or not matching, a generated id is substituted; the effective value is echoed in the `X-Correlation-Id` response header. On `/invoke` the request body's `correlationId` is what gets propagated to the target. The bound is a substitution rule, not a rejection, so no `maxLength` is declared. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of capability adapters. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-Correlation-Id": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        capabilityAdapter: components["schemas"]["CapabilityAdapter"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    createCapabilityAdapter: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id (`^[A-Za-z0-9._-]{1,64}$`). When absent or not matching, a generated id is substituted; the effective value is echoed in the `X-Correlation-Id` response header. On `/invoke` the request body's `correlationId` is what gets propagated to the target. The bound is a substitution rule, not a rejection, so no `maxLength` is declared. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Idempotency key for the creation command. A duplicate with the same key returns the original status and body and creates nothing; scoped to the authenticated principal. Absent → `400 MissingIdempotencyKey`. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CapabilityAdapterCreate"];
+            };
+        };
+        responses: {
+            /** @description The adapter was created. */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    "X-Correlation-Id": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapabilityAdapter"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    retrieveCapabilityAdapter: {
+        parameters: {
+            query?: {
+                /** @description Top-level attributes. Allow-list: `id, href, @type, capability, systemId, operation, createdAt`. `id`, `href` and `@type` are always included. Nested paths are `400`. */
+                fields?: components["parameters"]["CapabilityAdapterFields"];
+            };
+            header?: {
+                /** @description Correlation id (`^[A-Za-z0-9._-]{1,64}$`). When absent or not matching, a generated id is substituted; the effective value is echoed in the `X-Correlation-Id` response header. On `/invoke` the request body's `correlationId` is what gets propagated to the target. The bound is a substitution rule, not a rejection, so no `maxLength` is declared. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The capability adapter id (server-generated UUID; an unknown or malformed id is a TMF-shaped 404). */
+                id: components["parameters"]["CapabilityAdapterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The capability adapter. */
+            200: {
+                headers: {
+                    "X-Correlation-Id": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapabilityAdapter"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listCapabilityRoute: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item (an empty value is `400`). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum items per page (an empty value is `400`). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Top-level attributes. Allow-list: `id, href, @type, capability, conditions, priority, adapterId, effectiveFrom, effectiveTo, version, createdAt, updatedAt`. `id`, `href` and `@type` are always included. Nested paths are `400`. */
+                fields?: components["parameters"]["CapabilityRouteFields"];
+                /** @description Filter by capability name (exact match). */
+                capability?: components["parameters"]["CapabilityFilter"];
+            };
+            header?: {
+                /** @description Correlation id (`^[A-Za-z0-9._-]{1,64}$`). When absent or not matching, a generated id is substituted; the effective value is echoed in the `X-Correlation-Id` response header. On `/invoke` the request body's `correlationId` is what gets propagated to the target. The bound is a substitution rule, not a rejection, so no `maxLength` is declared. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of routing rules. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-Correlation-Id": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        capabilityRoute: components["schemas"]["CapabilityRoute"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    createCapabilityRoute: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id (`^[A-Za-z0-9._-]{1,64}$`). When absent or not matching, a generated id is substituted; the effective value is echoed in the `X-Correlation-Id` response header. On `/invoke` the request body's `correlationId` is what gets propagated to the target. The bound is a substitution rule, not a rejection, so no `maxLength` is declared. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Idempotency key for the creation command. A duplicate with the same key returns the original status and body and creates nothing; scoped to the authenticated principal. Absent → `400 MissingIdempotencyKey`. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CapabilityRouteCreate"];
+            };
+        };
+        responses: {
+            /** @description The routing rule was created. */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    "X-Correlation-Id": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapabilityRoute"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    retrieveCapabilityRoute: {
+        parameters: {
+            query?: {
+                /** @description Top-level attributes. Allow-list: `id, href, @type, capability, conditions, priority, adapterId, effectiveFrom, effectiveTo, version, createdAt, updatedAt`. `id`, `href` and `@type` are always included. Nested paths are `400`. */
+                fields?: components["parameters"]["CapabilityRouteFields"];
+            };
+            header?: {
+                /** @description Correlation id (`^[A-Za-z0-9._-]{1,64}$`). When absent or not matching, a generated id is substituted; the effective value is echoed in the `X-Correlation-Id` response header. On `/invoke` the request body's `correlationId` is what gets propagated to the target. The bound is a substitution rule, not a rejection, so no `maxLength` is declared. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The capability route id (server-generated UUID; an unknown or malformed id is a TMF-shaped 404). */
+                id: components["parameters"]["CapabilityRouteId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The routing rule (current version). */
+            200: {
+                headers: {
+                    "X-Correlation-Id": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapabilityRoute"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    patchCapabilityRoute: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Correlation id (`^[A-Za-z0-9._-]{1,64}$`). When absent or not matching, a generated id is substituted; the effective value is echoed in the `X-Correlation-Id` response header. On `/invoke` the request body's `correlationId` is what gets propagated to the target. The bound is a substitution rule, not a rejection, so no `maxLength` is declared. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The capability route id (server-generated UUID; an unknown or malformed id is a TMF-shaped 404). */
+                id: components["parameters"]["CapabilityRouteId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/merge-patch+json": components["schemas"]["CapabilityRoutePatch"];
+            };
+        };
+        responses: {
+            /** @description The routing rule after the patch (new version). */
+            200: {
+                headers: {
+                    "X-Correlation-Id": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapabilityRoute"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listCapabilityRouteVersions: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item (an empty value is `400`). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum items per page (an empty value is `400`). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Top-level attributes of a route version. Allow-list: `routeId, version, action, actor, changedFields, createdAt, snapshot`. Nested paths are `400`. */
+                fields?: components["parameters"]["CapabilityRouteVersionFields"];
+            };
+            header?: {
+                /** @description Correlation id (`^[A-Za-z0-9._-]{1,64}$`). When absent or not matching, a generated id is substituted; the effective value is echoed in the `X-Correlation-Id` response header. On `/invoke` the request body's `correlationId` is what gets propagated to the target. The bound is a substitution rule, not a rejection, so no `maxLength` is declared. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The capability route id (server-generated UUID; an unknown or malformed id is a TMF-shaped 404). */
+                id: components["parameters"]["CapabilityRouteId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of immutable route versions. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-Correlation-Id": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        capabilityRouteVersion: components["schemas"]["CapabilityRouteVersion"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    resolveCapability: {
+        parameters: {
+            query: {
+                /** @description The capability to resolve (the capability name, not its id). */
+                capability: components["parameters"]["ResolutionCapability"];
+                /** @description Optional resolution context attribute — exact (case-sensitive) string match against rules declaring `vendor`. An absent attribute matches only rules that do not declare it; an empty value is `400`. */
+                vendor?: components["parameters"]["ResolutionVendor"];
+                /** @description Optional resolution context attribute — the product specification id (`productSpecificationId`), exact match against rules declaring it. */
+                productSpecificationId?: components["parameters"]["ResolutionProductSpecification"];
+                /** @description Optional resolution context attribute — the site region (ISO 3166-1 alpha-2 country code), exact match against rules declaring `region`. */
+                region?: components["parameters"]["ResolutionRegion"];
+                /** @description Optional resolution context attribute — the customer id, exact match against rules declaring `customerId`. */
+                customerId?: components["parameters"]["ResolutionCustomer"];
+                /** @description RFC 3339 date-time at which the effective window is evaluated (`effectiveFrom <= instant < effectiveTo`); defaults to the current time. A naive value is normalized to UTC; a malformed value is `400`. */
+                instant?: components["parameters"]["ResolutionInstant"];
+            };
+            header?: {
+                /** @description Correlation id (`^[A-Za-z0-9._-]{1,64}$`). When absent or not matching, a generated id is substituted; the effective value is echoed in the `X-Correlation-Id` response header. On `/invoke` the request body's `correlationId` is what gets propagated to the target. The bound is a substitution rule, not a rejection, so no `maxLength` is declared. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The resolution outcome — an automated adapter or the manual fallback. */
+            200: {
+                headers: {
+                    "X-Correlation-Id": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapabilityResolution"];
                 };
             };
             400: components["responses"]["BadRequest"];

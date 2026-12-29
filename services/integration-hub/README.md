@@ -18,7 +18,13 @@ at order intake — and the registry's system-kind enum gains `agreement`.
 Change `add-installed-base-read-and-adopt` adds the sibling capability
 (ADR-0025): **invoke query-parameter substitution**, so a registered operation
 can express a filtered, paginated collection read — the TMF637/638/639 reads
-the installed-base surface rides.
+the installed-base surface rides. Change `add-capability-registry` adds the
+**capability routing registry** (ADR-0037): three Galaxy-extension TMF630
+resource families — `capability`, `capabilityAdapter` and `capabilityRoute` —
+plus the side-effect-free `capabilityResolution` query, so fulfillment-pattern
+call steps invoke an abstract capability resolved by deterministic,
+effective-dated context routing, with a built-in per-capability manual
+fallback.
 
 Components never call external systems directly (design D1): orchestration
 plan items (change 6) and inventory-sync reach fulfillment, billing and
@@ -34,7 +40,7 @@ below). The hub still consumes no events.
 
 Contracts:
 [`contracts/openapi/integration-hub.yaml`](../../contracts/openapi/integration-hub.yaml)
-1.2.0 (21 operations, OpenAPI 3.1) and
+1.3.0 (33 operations, OpenAPI 3.1) and
 [`contracts/asyncapi/integration-hub.yaml`](../../contracts/asyncapi/integration-hub.yaml)
 (the two hub-produced event channels — new with `add-appointment-flowback`).
 Spec deltas:
@@ -45,18 +51,23 @@ and
 [`openspec/changes/add-appointment-flowback/specs/integration-hub/spec.md`](../../openspec/changes/add-appointment-flowback/specs/integration-hub/spec.md)
 (3 ADDED requirements / 8 scenarios — the notification ingress) and
 [`openspec/changes/add-installed-base-read-and-adopt/specs/integration-hub/spec.md`](../../openspec/changes/add-installed-base-read-and-adopt/specs/integration-hub/spec.md)
-(1 ADDED requirement / 6 scenarios — query-parameter substitution). Designs:
+(1 ADDED requirement / 6 scenarios — query-parameter substitution) and
+[`openspec/changes/add-capability-registry/specs/integration-hub/spec.md`](../../openspec/changes/add-capability-registry/specs/integration-hub/spec.md)
+(the capability routing registry — ADDED requirements only). Designs:
 [`openspec/changes/archive/2026-12-08-add-integration-hub/design.md`](../../openspec/changes/archive/2026-12-08-add-integration-hub/design.md)
 and
-[`openspec/changes/add-appointment-flowback/design.md`](../../openspec/changes/add-appointment-flowback/design.md).
+[`openspec/changes/add-appointment-flowback/design.md`](../../openspec/changes/add-appointment-flowback/design.md)
+and
+[`openspec/changes/add-capability-registry/design.md`](../../openspec/changes/add-capability-registry/design.md).
 ADRs:
 [0011 — the GALAXY_HUB_SEAM contract](../../docs/adr/0016-galaxy-hub-seam-contract.md),
 [0012 — callback completion routing](../../docs/adr/0017-hub-callback-completion-routing.md),
 [0018 — invoke path-parameter substitution](../../docs/adr/0018-hub-invoke-path-parameter-substitution.md),
 [0025 — invoke query-parameter substitution](../../docs/adr/0025-hub-invoke-query-parameter-substitution.md),
-[0030 — inbound notifications published as TMF646 events](../../docs/adr/0030-hub-inbound-notifications-published-as-tmf646-events.md).
+[0030 — inbound notifications published as TMF646 events](../../docs/adr/0030-hub-inbound-notifications-published-as-tmf646-events.md),
+[0035 — capability registry and effective-dated routing](../../docs/adr/0037-capability-registry-and-effective-dated-routing-in-integration-hub.md).
 
-## The 21-operation API surface
+## The 33-operation API surface
 
 One HTTP API (`galaxy-dev-integration-hub`), dispatched by the single router
 Lambda entry point `integration_hub.router.handler` (handler-side auth — 401s
@@ -64,9 +75,12 @@ keep the TMF `Error` body; unknown routes get a TMF-shaped 404). Four path
 families:
 
 **Management** — `/tmf-api/integrationHubManagement/v5` (Cognito JWT; every
-operation behind a fail-closed Cedar decision — commands `manageIntegrationSystem`
-/ `manageMapping`, reads `viewIntegrationSystem` / `viewMapping`; the read
-actions are **not** granted to `customerProjectManager`, F-01):
+operation behind a fail-closed Cedar decision — commands
+`manageIntegrationSystem` / `manageMapping` / `manageCapabilityRouting` (the
+capability-routing commands), reads `viewIntegrationSystem` / `viewMapping` /
+`viewCapabilityRouting` (the capability-routing config reads), resolution
+`resolveCapability`; the read actions are **not** granted to
+`customerProjectManager`, F-01):
 
 | Operation | Method + path | Idempotency-Key | Cedar action |
 |---|---|---|---|
@@ -87,6 +101,11 @@ actions are **not** granted to `customerProjectManager`, F-01):
 | `getOpenApiDescription` | `GET /openApiDescription/{id}` (metadata) | n/a (read) | `viewIntegrationSystem` |
 | `getOpenApiDescriptionContent` | `GET /openApiDescription/{id}/content` (explicit `application/yaml`/`application/json` + `X-Content-Type-Options: nosniff` — never `text/html`) | n/a (read) | `viewIntegrationSystem` |
 | `createTestCall` | `POST /testCall` (runs the invoke pipeline with the engineer's principal; audited — F-08) | **required** | `manageIntegrationSystem` |
+
+The 12 capability-routing operations (`capability`, `capabilityAdapter`,
+`capabilityRoute`, `capabilityRoute/{id}/versions`, `capabilityResolution`)
+are described in [Capability routing registry](#capability-routing-registry-add-capability-registry)
+below.
 
 **Seam (Galaxy extensions — not published TMF operations; M2M bearer + the
 `hub_caller` gate):**
@@ -111,6 +130,242 @@ actions are **not** granted to `customerProjectManager`, F-01):
 TMF630 conventions throughout: `id`/`href`/`@type`, paging with totals
 headers, top-level-only `fields=`, merge-patch, the TMF `Error` schema,
 `X-Correlation-Id` on every request/response.
+
+## Capability routing registry (`add-capability-registry`)
+
+Additive (ADR-0037): three Galaxy-extension TMF630 resource families under the
+existing management base `/tmf-api/integrationHubManagement/v5`, served by the
+same router Lambda (no new API, Lambda, stack or event type), plus the
+side-effect-free resolution query:
+
+- **`capability`** — the abstract capability vocabulary fulfillment-pattern
+  call steps invoke (`activateService`, `provisionDevice`, `assignLicense`,
+  `portNumbers`, …), each a unique lowerCamelCase name with an optional
+  description.
+- **`capabilityAdapter`** — binds one registered capability to one declared
+  operation of one registered, live (non-deleted) system, by the capability
+  **name** (`capability`, `systemId`, `operation`).
+- **`capabilityRoute`** — effective-dated, priority-ordered, context-keyed
+  routing rules with immutable versions that double as the audit trail.
+- **`capabilityResolution`** — the side-effect-free resolution query: resolves
+  a capability, context and instant to an automated adapter or the built-in
+  generic manual adapter.
+
+**Routing configuration publishes no events.** Capability, adapter and route
+changes are versioned and audited instead; no outbox row is written, no bus
+event is produced, and `contracts/asyncapi/integration-hub.yaml` is unchanged.
+
+### Operations
+
+| Operation | Method + path | Idempotency-Key | Cedar action (resource) |
+|---|---|---|---|
+| `listCapability` | `GET /capability` (`offset`/`limit`, `fields=`; `X-Total-Count`/`X-Result-Count`) | n/a (read) | `viewCapabilityRouting` (`Capability`) |
+| `createCapability` | `POST /capability` → `201` + `Location` | **required** | `manageCapabilityRouting` (`Capability`) |
+| `retrieveCapability` | `GET /capability/{id}` | n/a (read) | `viewCapabilityRouting` (`Capability`, id) |
+| `listCapabilityAdapter` | `GET /capabilityAdapter` (`?capability=`, `offset`/`limit`, `fields=`) | n/a (read) | `viewCapabilityRouting` (`CapabilityAdapter`) |
+| `createCapabilityAdapter` | `POST /capabilityAdapter` → `201` + `Location` | **required** | `manageCapabilityRouting` (`CapabilityAdapter`) |
+| `retrieveCapabilityAdapter` | `GET /capabilityAdapter/{id}` | n/a (read) | `viewCapabilityRouting` (`CapabilityAdapter`, id) |
+| `listCapabilityRoute` | `GET /capabilityRoute` (`?capability=`, `offset`/`limit`, `fields=`) | n/a (read) | `viewCapabilityRouting` (`CapabilityRoute`) |
+| `createCapabilityRoute` | `POST /capabilityRoute` → `201` + `Location` | **required** | `manageCapabilityRouting` (`CapabilityRoute`) |
+| `retrieveCapabilityRoute` | `GET /capabilityRoute/{id}` | n/a (read) | `viewCapabilityRouting` (`CapabilityRoute`, id) |
+| `patchCapabilityRoute` | `PATCH /capabilityRoute/{id}` (`application/merge-patch+json`, closed allow-list) | n/a | `manageCapabilityRouting` (`CapabilityRoute`, id) |
+| `listCapabilityRouteVersions` | `GET /capabilityRoute/{id}/versions` (newest first — the audit trail) | n/a (read) | `viewCapabilityRouting` (`CapabilityRoute`, id) |
+| `resolveCapability` | `GET /capabilityResolution` (`?capability=&vendor=&productSpecificationId=&region=&customerId=&instant=`) | n/a (read) | `resolveCapability` (`Capability`) |
+
+`capability`, `capabilityAdapter` and `capabilityRoute` ids are server-generated
+UUIDs (unknown or malformed → TMF-shaped `404`). No `DELETE` exists and no
+`PATCH` exists on `capability` or `capabilityAdapter`; the negative
+method/route matrix answers TMF-shaped `404`/`405` and no delete SQL exists.
+Paging follows the delivered hub: `offset ≥ 0` default 0, `limit` 1..1000
+default 50, `X-Total-Count`/`X-Result-Count`; stable collection order —
+`capability`: `name`; `capabilityAdapter`: `id`; `capabilityRoute`:
+`(capability_name, priority)`; versions: `version DESC`.
+
+### Validation and routing rules
+
+- **Capability name** matches `^[a-z][A-Za-z0-9]{0,63}$` (lowerCamelCase, 1–64
+  characters); a malformed name is `400 InvalidInput` naming the field/value;
+  a duplicate name is `409 StateConflict` naming the name. `description` ≤ 2000
+  characters.
+- **Adapter references** are validated inside the mutation transaction:
+  `capability` must be registered, `systemId` must be a registered and
+  non-deleted `hub_system` entry, and `operation` must be declared by that
+  system's `operations`. An unregistered capability/system or an undeclared
+  operation is `400 UnknownReference` naming the offending value.
+- **Route conditions** are restricted to the four keys `vendor`,
+  `productSpecificationId`, `region` and `customerId`; every value is a
+  non-empty string of at most 256 characters. `{}` is allowed and is a
+  **default rule** that matches every context. An unknown key, an empty/
+  non-string/over-long value is `400 InvalidInput` naming the key.
+- **Priority** is a positive integer, **unique per capability**; a duplicate
+  priority within the capability is `409 StateConflict` naming the conflicting
+  rule id. The matching rule with the **smallest** priority wins.
+- **Effective window** — `effectiveFrom` is required and `effectiveTo` is
+  optional (`null` = open-ended); both are RFC 3339. A malformed instant or a
+  window with `effectiveTo` not after `effectiveFrom` is `400 InvalidInput`.
+  The window is **half-open**: a rule is effective when
+  `effectiveFrom <= instant < effectiveTo`.
+- **Route references**: `adapterId` must be a registered adapter that belongs
+  to the same `capability`; an unknown adapter or an adapter of another
+  capability is `400 UnknownReference` naming the value.
+- **Merge-patch** (`PATCH /capabilityRoute/{id}`) is against the closed
+  mutable-field allow-list `conditions`, `priority`, `adapterId`,
+  `effectiveFrom`, `effectiveTo`. `capability` is **immutable** — a patch
+  naming it is `400` naming `capability` and the current version stays in
+  force. Unknown keys are `400`, `null` is rejected, and the merged rule is
+  re-validated with the same rules as create. A patch that changes nothing
+  returns the current rule and writes **no new version**; an accepted patch
+  writes a new immutable version.
+- **Versioning and audit** — route create/patch writes the head, the immutable
+  version row and the actor + `changedFields` audit in **one OCC-guarded
+  transaction**. Prior versions stay readable at
+  `/capabilityRoute/{id}/versions` (newest first); each `capabilityRouteVersion`
+  carries `routeId`, `version`, `action` (`created` | `updated`), `actor`
+  (the acting identity), `changedFields` and the full `snapshot` at that
+  version.
+
+**Resolution** (`GET /capabilityResolution`) is pure and deterministic: only
+effective rules for the capability whose **every** declared condition equals
+the corresponding context value **exactly** (case-sensitive, ANDed) are
+considered — an absent context attribute matches only rules that do not
+declare it, and `{}` matches every context. The smallest-priority matching rule
+wins (unique per capability, so the winner is unique); **no matching rule
+resolves to the capability's built-in generic manual adapter**
+(`adapterKind: "manual"`, no adapter/rule/system/operation ids). Resolution for
+one capability never alters how another capability resolves.
+
+**Side-effect-free query** — the resolution query performs **no write, calls
+no target and publishes no event**. `instant` defaults to the current time
+(UTC); a naive `instant` is normalized to UTC. The response returns both
+`instant` and `resolvedAt` with the **identical** RFC 3339 UTC `Z` value.
+Automated results add `adapterId`, `routingRuleId`, `systemId`, `operation` and
+the additive `routingRuleVersion` (the winning rule's current version) and
+`completionMode` (the bound operation's declared `sync` | `callback` | `poll`,
+when the system/operation can be loaded); manual results carry only
+`capability`, `instant`, `resolvedAt` and `adapterKind`. The allowed query keys
+are exactly `capability`, `vendor`, `productSpecificationId`, `region`,
+`customerId` and `instant`; an unknown query attribute, an empty context value,
+an over-length value or a malformed `instant` is `400` naming it, and an
+unregistered capability is `404`.
+
+### Authorization (fail closed)
+
+- **`manageCapabilityRouting`** — capability, adapter and route creates and
+  route merge-patch. Granted to the `integrationEngineer` role (`User` only;
+  `admin` rides the delivered `adminFullAccess` blanket).
+- **`viewCapabilityRouting`** — all capability/adapter/route config reads,
+  including `/capabilityRoute/{id}/versions`.
+- **`resolveCapability`** — the resolution query. Granted to the
+  `integrationEngineer` role **and** to orchestration's M2M client only, via
+  one additive named-`Client` policy (`orchestrationCapabilityResolution`) in
+  the IntegrationHub stack; the M2M client cannot enumerate or mutate routing
+  configuration.
+- `customerProjectManager` holds none of the three actions and gets `403`
+  TMF-shaped on every new route. Deny → `403` + audit; policy-store
+  unavailable → `503 PolicyServiceUnavailable` + audit (fail closed, nothing
+  changed). The resolution query is authorized **before** any existence
+  lookup, with no caller-supplied resource id (F-2): an unauthorized caller
+  gets `403` before any `404` disclosure, and a malformed capability name is
+  `400`.
+
+### Idempotent creates
+
+`Idempotency-Key` is **required** on the three creates (`POST /capability`,
+`POST /capabilityAdapter`, `POST /capabilityRoute`) through the shared
+`galaxy-idempotency` table (principal-scoped): a replay with the same key
+returns the original `201` + `Location` + body with **no second row or
+version**, and a failed command does not consume the key. The unique
+constraints (`UNIQUE (name)` on capabilities, `UNIQUE (capability_name,
+priority)` and CHECKs on routes) are the race-safe backstop (`23505` → `409`).
+
+### Error rows
+
+| Condition | Status | `reason` |
+|---|---|---|
+| Missing / invalid access token | 401 | `Unauthorized` |
+| Cedar deny (missing role; CPM; M2M without the named-Client permit) | 403 | `Forbidden` (+ denied audit) |
+| Policy store error / unavailable | 503 | `PolicyServiceUnavailable` (fail closed, audited) |
+| Malformed body or query — capability name syntax, unknown condition key, empty/non-string/over-long condition value, non-positive/non-integer priority, malformed `effectiveFrom`/`effectiveTo`, `effectiveTo` not after `effectiveFrom`, malformed resolution `instant`, empty context value, unknown query attribute, merge-patch unknown key/`null`/`capability` | 400 | `InvalidInput` (message names the offending field/value) |
+| Unregistered capability, unregistered/deleted system, undeclared operation, unknown adapter, adapter of another capability | 400 | `UnknownReference` (message names the value) |
+| Missing `Idempotency-Key` on a create | 400 | `MissingIdempotencyKey` |
+| Duplicate capability name; duplicate route priority within a capability | 409 | `StateConflict` (message names the name or conflicting rule id) |
+| Unknown or malformed capability/adapter/route id; unregistered capability on the resolution query | 404 | `NotFound` |
+| OCC retries exhausted / DSQL unavailable | 503 | `ServiceUnavailable` |
+| Any unexpected failure | 500 | `InternalServerError` |
+
+Validation always precedes mutation; rejected commands store nothing and
+publish nothing.
+
+### Examples (contract-shaped; no secret values)
+
+```bash
+HUB_BASE="$HUB_URL/tmf-api/integrationHubManagement/v5"
+IE_TOKEN=<integrationEngineer Cognito access token>   # never stored in config or logs
+```
+
+Register a capability and an adapter bound to a registered system's declared
+operation (`acme-fulfillment` is the contract's illustrative system id — use a
+registered system such as `cosmos` or `oso` in dev):
+
+```bash
+curl -s -X POST "$HUB_BASE/capability" \
+  -H "Authorization: Bearer $IE_TOKEN" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"name": "activateService", "description": "Activate a service on a vendor platform"}'
+# -> 201 + Location; body: id, href, @type Capability, name, createdAt, updatedAt
+
+curl -s -X POST "$HUB_BASE/capabilityAdapter" \
+  -H "Authorization: Bearer $IE_TOKEN" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"capability": "activateService", "systemId": "acme-fulfillment", "operation": "activateService"}'
+# -> 201 + Location; body: id, href, @type CapabilityAdapter, capability, systemId, operation, createdAt
+```
+
+Create an effective-dated routing rule (ACME/US, priority 10) and close its
+window with a merge-patch (version 2; version 1 stays readable):
+
+```bash
+curl -s -X POST "$HUB_BASE/capabilityRoute" \
+  -H "Authorization: Bearer $IE_TOKEN" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"capability": "activateService", "conditions": {"vendor": "ACME", "region": "US"},
+       "priority": 10, "adapterId": "<adapterId>",
+       "effectiveFrom": "2026-12-01T00:00:00Z"}'
+# -> 201 + Location; body includes conditions {vendor, region}, priority 10,
+#    adapterId, effectiveFrom, effectiveTo null, version 1
+
+curl -s -X PATCH "$HUB_BASE/capabilityRoute/<routeId>" \
+  -H "Authorization: Bearer $IE_TOKEN" \
+  -H "Content-Type: application/merge-patch+json" \
+  -d '{"conditions": {"vendor": "ACME", "region": "US"}, "effectiveTo": "2027-01-01T00:00:00Z"}'
+# -> 200; body includes effectiveTo 2027-01-01T00:00:00Z, version 2
+
+curl -s "$HUB_BASE/capabilityRoute/<routeId>/versions?limit=50" \
+  -H "Authorization: Bearer $IE_TOKEN"
+# -> 200 {capabilityRouteVersion: [version 2 (updated), version 1 (created), ...]}
+```
+
+Resolve a capability for a context and instant (automated result, or the
+manual fallback when no rule matches):
+
+```bash
+curl -s -G "$HUB_BASE/capabilityResolution" \
+  -H "Authorization: Bearer $IE_TOKEN" \
+  --data-urlencode "capability=activateService" \
+  --data-urlencode "vendor=ACME" \
+  --data-urlencode "region=US" \
+  --data-urlencode "customerId=customer-b" \
+  --data-urlencode "instant=2026-12-15T10:00:00Z"
+# -> 200 {capability, instant, resolvedAt (same value), adapterKind: "automated",
+#         adapterId, routingRuleId, routingRuleVersion, systemId, operation, completionMode}
+
+curl -s -G "$HUB_BASE/capabilityResolution" \
+  -H "Authorization: Bearer $IE_TOKEN" \
+  --data-urlencode "capability=provisionDevice" \
+  --data-urlencode "vendor=ACME" \
+  --data-urlencode "instant=2026-12-15T10:00:00Z"
+# -> 200 {capability, instant, resolvedAt, adapterKind: "manual"} — no ids
+```
 
 ## The GALAXY_HUB_SEAM contract (ADR-0016)
 
@@ -546,7 +801,7 @@ compromised registry secret cannot forge caller completions and vice versa.
 
 ## Data model
 
-Seven DSQL tables (shared cluster, migrations in `migrations/`, all enums
+Eleven DSQL tables (shared cluster, migrations in `migrations/`, all enums
 `text` + `CHECK`, `CREATE INDEX ASYNC`, soft delete on `hub_system`):
 
 | Table | Purpose |
@@ -558,6 +813,10 @@ Seven DSQL tables (shared cluster, migrations in `migrations/`, all enums
 | `hub_caller` | the CDK-seeded caller registry (above) |
 | `hub_notification` | **append-only** notification audit + dedupe (`add-appointment-flowback`, migrations 0017–0018): every received notification with its outcome (`accepted` / `rejected_mapping`), the event type + `event_id` link, SHA-256 `payload_hash` (never the body) and correlation id; the unique `(system_id, external_ref, notification_id)` key **is** the dedupe mechanism |
 | `hub_outbox` | the hub's transactional outbox (migrations 0019–0020, statement-for-statement from py-common's `OUTBOX_DDL` — parity-tested), so the event-hub sweeper covers it with **zero code change** (`GALAXY_OUTBOX_TABLES` config only) |
+| `hub_capability` | the capability vocabulary (`add-capability-registry`, migrations 0024–0029): server UUID PK, `name` UNIQUE non-empty CHECK + lowerCamelCase pattern, `description`, `created_by`/timestamps |
+| `hub_capability_adapter` | capability adapter: server UUID PK, typed `capability_name` (indexed), `system_id`, `operation`, timestamps/actor; save-time checks reference the delivered `hub_system` (registered, non-deleted) and its `operations` in Python — no JSON filter in SQL |
+| `hub_capability_route` | routing-rule head: server UUID PK, typed `capability_name`, `adapter_id`, `priority`, `effective_from`, `effective_to`, `current_version`, timestamps; `conditions` jsonb (never filtered/sorted — matched by the pure Python `select_route`); `UNIQUE (capability_name, priority)`, CHECKs `priority > 0` and `effective_to IS NULL OR effective_to > effective_from`; `CREATE INDEX ASYNC` on the capability/window lookup |
+| `hub_capability_route_version` | immutable append-only version rows (PK `(route_id, version)`): `action` CHECK `created` \| `updated`, `snapshot` jsonb, `changed_fields` jsonb, `actor`, `created_at` — the audit trail (head + version + audit commit in one OCC transaction) |
 
 Plus two hub-owned DynamoDB tables (`galaxy-hub-callback-correlation` with
 TTL, `galaxy-hub-rate-limit`) and the shared `galaxy-idempotency` table.
@@ -605,6 +864,12 @@ The health sweeper additionally reads the DSQL connection vars; the delivery
 sweeper reads `GALAXY_HUB_CORRELATION_TABLE`, the DSQL vars (it resolves
 `hub_caller` rows) and the receiver-secret ARNs.
 
+**Capability routing** (`add-capability-registry`) adds **no** environment
+variable, secret, IAM grant, stack, Lambda or queue — the new routes run in the
+existing router Lambda and the new tables live in the existing shared DSQL
+cluster (`hub_capability_*`, migrations `0024`–`0029` applied by the existing
+migrations custom resource).
+
 ## Run and test locally
 
 From this directory (the workspace is discovered automatically):
@@ -631,7 +896,10 @@ Deploy/teardown procedure: `docs/runbooks/deploy-dev.md` (§3j, §5).
 Flowback operations (DLQ redrive, `hub_outbox` quarantine):
 `docs/runbooks/appointment-flowback.md`.
 Demo scripts: `docs/demo/add-integration-hub.md`,
-`docs/demo/add-appointment-flowback.md`.
+`docs/demo/add-appointment-flowback.md`,
+`docs/demo/add-capability-registry.md`. The capability-routing deploy smoke
+and performance harness (operator-gated, run after the approved dev deploy) is
+`scripts/smoke_capability_routing.py`.
 
 ## TM-IH-26 forward obligation (agents/MCP)
 
@@ -669,22 +937,27 @@ Gateway without rework. When that agent lands:
 
 ## Links
 
-- Contract: `contracts/openapi/integration-hub.yaml` (1.2.0); event contract:
-  `contracts/asyncapi/integration-hub.yaml`
+- Contract: `contracts/openapi/integration-hub.yaml` (1.3.0); event contract:
+  `contracts/asyncapi/integration-hub.yaml` (unchanged by
+  `add-capability-registry` — capability routing emits no events)
 - Spec deltas: `openspec/changes/archive/2026-12-08-add-integration-hub/specs/integration-hub/spec.md`,
   `openspec/changes/add-intake-routing-and-agreement/specs/integration-hub/spec.md`,
   `openspec/changes/add-appointment-flowback/specs/integration-hub/spec.md`,
-  `openspec/changes/add-installed-base-read-and-adopt/specs/integration-hub/spec.md`
+  `openspec/changes/add-installed-base-read-and-adopt/specs/integration-hub/spec.md`,
+  `openspec/changes/add-capability-registry/specs/integration-hub/spec.md`
 - Changes: `openspec/changes/archive/2026-12-08-add-integration-hub/`,
   `openspec/changes/add-intake-routing-and-agreement/`,
   `openspec/changes/add-appointment-flowback/` (proposal, design,
   tasks, `factory/threat-model.md`, `factory/test-report.md`),
-  `openspec/changes/add-installed-base-read-and-adopt/`
+  `openspec/changes/add-installed-base-read-and-adopt/`,
+  `openspec/changes/add-capability-registry/` (proposal, design, tasks,
+  `factory/threat-model.md`)
 - ADRs: `docs/adr/0016-galaxy-hub-seam-contract.md`,
   `docs/adr/0017-hub-callback-completion-routing.md`,
   `docs/adr/0018-hub-invoke-path-parameter-substitution.md`,
   `docs/adr/0025-hub-invoke-query-parameter-substitution.md`,
-  `docs/adr/0030-hub-inbound-notifications-published-as-tmf646-events.md`
+  `docs/adr/0030-hub-inbound-notifications-published-as-tmf646-events.md`,
+  `docs/adr/0037-capability-registry-and-effective-dated-routing-in-integration-hub.md`
 - Runbook (agreement-system registry, repoint-to-live):
   `docs/runbooks/intake-routing-and-agreement.md`; flowback operations:
   `docs/runbooks/appointment-flowback.md`

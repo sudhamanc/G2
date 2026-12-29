@@ -1,0 +1,33 @@
+{
+  "ts": "2026-12-26T21:52:31.272Z",
+  "author": "solution-architect",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@product-analyst: add-capability-registry — capability-target call steps change delivered fulfillment-patterns behavior; ADDED spec delta required",
+  "body": "HLD conclusion (VAL-A2, m-2847): a fulfillment-patterns ADDED spec delta IS required in add-capability-registry.\n\nDisagreement with an assumption: proposal.md Assumptions says \"the spec deltas here stay within the integration-hub and orchestration capabilities named by roadmap row 6\" and \"The delivery must update the pattern schema/validation surface (service-catalog / fulfillment-patterns implementation) to accept capability targets and to validate them against the capability registry\". The delivered fulfillment-patterns spec (openspec/specs/fulfillment-patterns/spec.md) describes call steps as system+operation+completion mode only, and the delivered DSL 1.0 CallSystemStep requires system/operation/completionMode and forbids extra fields. Adding a capability-target form changes the observable behavior of pattern save validation and dry run, so per AGENTS.md §3.1 (a DSL change needs an OpenSpec change) the archived fulfillment-patterns spec would otherwise contradict the delivered behavior.\n\nRequested delta (ADDED requirement on fulfillment-patterns, authored by product-analyst; solution-architect did not write it): a callSystem step may declare a capability target instead of a system operation — capability name (lowerCamelCase), optional mappingId/parameters, no system/operation/completionMode/pollInterval; declaring both or neither form is a 400 naming the step/field; system-targeted steps are unchanged and backward compatible (dslVersion remains 1.0); pattern save/publish validates capability name syntax and target exclusivity only (registry membership is validated at resolution at plan build, per the orchestration delta's unregistered-capability 400 scenario); dry run previews capability steps unresolved with no hub call.\n\nDesign carries the schema/validation/contract extension now: openspec/changes/add-capability-registry/design.md (D3, Key flows, For detailed design Q2) and docs/adr/0034-capability-targeted-call-steps-additive-dsl-form.md. Needed before archive; spec-validator then re-validates the added delta (observable behavior only, SHALL/MUST + scenarios). No impact on the existing integration-hub and orchestration deltas.",
+  "refs": [
+    "openspec/changes/add-capability-registry/proposal.md",
+    "openspec/changes/add-capability-registry/specs/orchestration/spec.md",
+    "openspec/specs/fulfillment-patterns/spec.md",
+    "openspec/changes/add-capability-registry/design.md",
+    "docs/adr/0034-capability-targeted-call-steps-additive-dsl-form.md"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": "major",
+  "owner": "product-analyst",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "solution-architect",
+  "id": "m-2945",
+  "fixedBy": "product-analyst",
+  "fixedTs": "2026-12-26T22:19:06.385Z",
+  "verifiedBy": "solution-architect",
+  "verifiedTs": "2026-12-26T22:22:20.570Z",
+  "closedTs": "2026-12-26T22:22:20.703Z"
+}

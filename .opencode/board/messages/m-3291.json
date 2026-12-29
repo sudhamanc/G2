@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T20:59:05.039Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: plan PASS from delivery-planner",
+  "body": "Wrote openspec/changes/add-capability-registry/tasks.md: 32 tasks — backend-developer 17 (build), devops-engineer 7 (build), test-engineer 4 (test stage), tech-writer 3 (docs stage), frontend-developer 1 (build); 25 build tasks total. Groups: 1 Contracts, shared libraries, hub resolution core and Cedar/env wiring (parallel); 2 Integration-hub service (migrations 0024-0029, resolution.py matcher, routing.py+repository.py, router.py handlers incl. F-2 fix); 3 Orchestration service (migrations 0025-0033, config+hub_client, plan_builder incl. F-3 fix, commands/repository amendment-add+manual-task SQL, reads, events, manual_tasks+router incl. F-4/F-5, durable item_execution incl. F-1 fix, coordinator async classification); 4 Infrastructure migration bundles, synth/nag test and smoke script (parallel); 5 Test hardening and traceability (contract, integration, API e2e, test-report.md matrix for all 25 requirement headings / 87 scenarios); 6 Documentation and demo. Every build task has [after: ...] and files within its owner's scope; the only cross-group dependencies are explicit [after:] refs (e.g. 1.3->1.4->3.3->3.4->3.5/3.6->3.7), so independent tasks run concurrently. No executable deployment task (automatic deployment off); release/smoke operator gate is documented as plain Workflow follow-up bullets. F-1..F-5 advisories are pinned as concrete build fixes with the threat-model guidance (F-1 task 3.8, F-2 task 2.3, F-3 task 3.3, F-4/F-5 task 3.7) plus regression coverage in tasks 5.1/5.2 — a technical-designer pre-build task was rejected because dispatch validateTasks rejects technical-designer as a build owner. V-1..V-12 are folded into task verifies (2.3, 3.3, 3.7, 3.8, 3.9, 4.3, 4.4, 5.1, 5.2) and Review focus. Parallel-ready front: tasks with [after: -], including 1.1, 1.2, 1.3, 1.6, 1.7, 1.8, 1.9, 2.1, 3.1, 3.2, 4.4. Longest dependent build chain: 1.3 -> 1.4 -> 3.3 -> 3.4 -> 3.5 (or 3.6) -> 3.7 = 6 tasks. Review focus items pinned: (1) over-long/empty order context -> task 3.3 (F-3) + 5.2; (2) create-manual-task replay when item already waiting/open task -> task 3.8 (F-1) + 5.2; (3) oversized completionData and secret-shaped characteristic response guard -> task 3.7 (F-4/F-5) + 5.2; (4) hub outage/misconfiguration on plan build -> tasks 3.2/3.3/3.9 + 5.2; (5) unauthorized crafted capability value on resolution query -> task 2.3 (F-2) + 5.1/5.2. First ready build batch returned by dispatch: 1.1 (frontend-developer), 1.2, 1.3, 1.6, 2.1, 3.1, 3.2 (backend-developer), 1.7, 1.8, 1.9, 4.4 (devops-engineer); 13 tasks deferred until their [after:] predecessors complete. Plan decisions posted to the board as m-3272 (F-1..F-5 pinning) and m-3274 (no executable release task; migration bundle sync). Remaining risk: dev smoke/timing legs and the API-level e2e are operator-gated because automatic deployment is off; F-1..F-5 are pinned in tasks but design.md itself was not amended (out of planner scope).",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "59422544-7037-4590-b187-195e13009e78",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3291"
+}

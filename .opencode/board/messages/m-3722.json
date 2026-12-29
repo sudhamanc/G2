@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-28T01:49:58.581Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 3.5: resolved capability reads and FakeDSQL extensions ready for review",
+  "body": "Files: services/orchestration/src/orchestration/reads.py, services/orchestration/tests/fakedb.py, services/orchestration/tests/test_reads.py. reads.py adds the eight resolved-routing/completion fields to _JOB_FIELDS and maps them in job_to_resource(item) only when the item row carries them (absent for fixed-system and for manual items without adapter ids); completionData is exposed only through the existing viewOrchestrationData-gated job/processFlow reads and nothing in reads.py logs it; _audit_entity_exists now also probes repository.load_manual_task; _AUDIT_ENTITY_TYPES picks up manualTask from py-common (task 1.2). fakedb.py: completion_data and characteristics added to _JSONB_COLUMNS; _SELECT_RE and _parse_order_by accept multi-key ORDER BY with per-key ASC|DESC (ORDER BY created_at DESC, id DESC) and keep single-key ordering; orchestration_manual_task DDL defaults added to _DEFAULTS (state open, characteristics [], null completed_at/completed_by, id uuid(), created_at/updated_at now()). Risky spots: test_repository.py's manual_task_fake monkeypatch still passes because _select parses the ORDER BY clause from the SQL body rather than named regex groups; the audit 404 message now reads 'No plan, plan item or manual task'. Checks from services/orchestration: uv run pytest tests/test_reads.py -q (43 passed), uv run pytest -q (690 passed), uv run ruff check . clean, uv run ruff format --check . clean, uv run mypy --strict src clean. Please cover the two 'Resolved capability routing is exposed on plan-item reads' scenarios, completionData confinement (logs sentinel) and manual-task list ordering through the extended FakeDSQL (3.7).",
+  "refs": [
+    "services/orchestration/src/orchestration/reads.py",
+    "services/orchestration/tests/fakedb.py",
+    "services/orchestration/tests/test_reads.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3722"
+}

@@ -15,6 +15,7 @@ post-PONR-reported) and the auth gates.
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -23,6 +24,7 @@ from galaxy_common import db
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 from orchestration import commands, deps, domain, repository
+from orchestration.hub_client import ResolutionOutcome
 
 from .conftest import (
     ITEM_ID,
@@ -1123,3 +1125,740 @@ def test_missing_token_is_401_on_commands(
         provider=deps.get_provider(),
     )
     assert task is not None and task["state"] == "open"
+
+
+# ==========================================================================
+# Amendment-add capability resolution (task 3.4)
+# ==========================================================================
+
+CAP_AMEND = "provisionDevice"
+CAP_AMEND_ADAPTER = "2b3c4d5e-0000-4000-8000-000000000012"
+CAP_AMEND_RULE = "3c4d5e6f-0000-4000-8000-000000000013"
+CAP_AMEND_SYSTEM = "acme-fulfillment"
+CAP_AMEND_OPERATION = "provisionDevice"
+AMENDMENT_INSTANT = datetime(2027, 1, 2, 0, 0, 0, 123456, tzinfo=UTC)
+AMENDMENT_INSTANT_TEXT = "2027-01-02T00:00:00.123456Z"
+OLD_PINNED_AT = "2026-12-15T00:00:00+00:00"
+CONTEXT = {
+    "customerId": "cust-1",
+    "productSpecificationId": "ps-sdwan-100",
+    "region": "US",
+    "vendor": "ACME",
+}
+
+
+def _capability_steps(capability: str = CAP_AMEND) -> list[dict[str, Any]]:
+    """A published pattern with one capability-target call step."""
+    return [
+        {
+            "id": "provision",
+            "kind": "callSystem",
+            "capability": capability,
+            "dependsOn": [],
+            "retryPolicy": {
+                "maxAttempts": 3,
+                "initialInterval": "PT30S",
+                "backoffCoefficient": 2.0,
+                "maxInterval": "PT15M",
+            },
+            "timeout": "P10D",
+            "ponr": False,
+        }
+    ]
+
+
+def _capability_soi(
+    *,
+    item_id: str = "soi-2",
+    vendor: str = "ACME",
+    country: str = "US",
+    product_order_item_id: str = "poi-1",
+) -> dict[str, Any]:
+    soi = service_order_item(
+        item_id=item_id,
+        spec_id=SPEC_ID,
+        characteristics={"country": country, "vendor": vendor},
+    )
+    soi["productOrderItemId"] = product_order_item_id
+    return soi
+
+
+def _capability_product_order() -> dict[str, Any]:
+    return {
+        "id": PRODUCT_ORDER_ID,
+        "productOrderItem": [
+            {
+                "id": "poi-1",
+                "product": {"productSpecification": {"id": "ps-sdwan-100"}},
+            }
+        ],
+    }
+
+
+def _automated_outcome(
+    capability: str,
+    instant: str,
+    *,
+    adapter_id: str = CAP_AMEND_ADAPTER,
+    routing_rule_id: str = CAP_AMEND_RULE,
+    system_id: str = CAP_AMEND_SYSTEM,
+    operation: str = CAP_AMEND_OPERATION,
+    completion_mode: str | None = "callback",
+) -> ResolutionOutcome:
+    return ResolutionOutcome(
+        capability=capability,
+        instant=instant,
+        resolved_at=instant,
+        adapter_kind="automated",
+        adapter_id=adapter_id,
+        routing_rule_id=routing_rule_id,
+        routing_rule_version=1,
+        system_id=system_id,
+        operation=operation,
+        completion_mode=completion_mode,
+    )
+
+
+class _FakeCapabilityHub:
+    """The resolution seam fake: records calls and returns a scripted
+    outcome per capability (a ``ResolutionOutcome`` or a factory
+    ``(context, instant) -> ResolutionOutcome``); unlisted capabilities fall
+    back to manual; ``raises`` injects an error on every call."""
+
+    def __init__(
+        self,
+        *,
+        outcomes: dict[str, Any] | None = None,
+        raises: Exception | None = None,
+    ) -> None:
+        self.outcomes: dict[str, Any] = outcomes or {}
+        self.raises = raises
+        self.calls: list[dict[str, Any]] = []
+
+    def resolve_capability(
+        self, *, capability: str, context: dict[str, str], instant: str
+    ) -> ResolutionOutcome:
+        self.calls.append(
+            {"capability": capability, "context": dict(context), "instant": instant}
+        )
+        if self.raises is not None:
+            raise self.raises
+        scripted = self.outcomes.get(capability)
+        if scripted is None:
+            return ResolutionOutcome(
+                capability=capability,
+                instant=instant,
+                resolved_at=instant,
+                adapter_kind="manual",
+            )
+        if isinstance(scripted, ResolutionOutcome):
+            return scripted
+        return scripted(context, instant)
+
+
+@pytest.fixture
+def capability_hub() -> _FakeCapabilityHub:
+    hub = _FakeCapabilityHub()
+    deps.set_hub_client(hub)
+    return hub
+
+
+@pytest.fixture
+def amendment_clock(monkeypatch: pytest.MonkeyPatch) -> type[datetime]:
+    """Freeze ``commands.datetime`` at the amendment instant (one capture per
+    amendment batch)."""
+
+    class FixedClock(datetime):
+        now_calls = 0
+
+        @classmethod
+        def now(cls, tz: Any = None) -> datetime:
+            cls.now_calls += 1
+            return AMENDMENT_INSTANT
+
+    monkeypatch.setattr(commands, "datetime", FixedClock, raising=False)
+    return FixedClock
+
+
+def _seed_pinned_existing_item(
+    dsql: Any,
+    *,
+    input_fingerprint: str | None = None,
+    adapter_kind: str = "manual",
+) -> dict[str, Any]:
+    """Seed the plan's existing soi-1 item with pinned manual routing
+    (created earlier) so the amendment must never re-resolve it."""
+    seed_item(
+        dsql,
+        state="waiting",
+        step_id="provision",
+        input_fingerprint=(
+            input_fingerprint
+            if input_fingerprint is not None
+            else plan_fingerprint(service_order_item(spec_id=SPEC_ID))
+        ),
+    )
+    row = dsql.tables["orchestration_plan_item"][0]
+    row.update(
+        {
+            "capability_name": CAP_AMEND,
+            "adapter_kind": adapter_kind,
+            "adapter_id": None,
+            "routing_rule_id": None,
+            "resolved_system_id": None,
+            "resolved_operation": None,
+            "resolved_completion_mode": None,
+            "resolved_at": OLD_PINNED_AT,
+            "manual_task_id": None,
+            "completion_data": None,
+        }
+    )
+    return row
+
+
+@pytest.fixture
+def capability_amendment_setup(
+    dsql: Any, upstream: Any, catalog: Any, product_ordering: Any
+) -> dict[str, Any]:
+    """A running plan with soi-1 pinned to manual routing and a post-revision
+    service order that adds soi-2 (a capability-target item)."""
+    seed_plan(dsql)
+    existing = _seed_pinned_existing_item(dsql)
+    catalog.spec_refs[SPEC_ID] = PATTERN_ID
+    catalog.patterns[PATTERN_ID] = resolved_pattern(
+        version=1, steps=_capability_steps()
+    )
+    order = service_order(
+        items=[service_order_item(spec_id=SPEC_ID), _capability_soi()],
+        relatedParty=[{"role": "customer", "id": "cust-1"}],
+    )
+    upstream.orders[SERVICE_ORDER_ID] = order
+    product_ordering.orders[PRODUCT_ORDER_ID] = _capability_product_order()
+    return existing
+
+
+def _amend(commands_module_key: str) -> dict[str, Any]:
+    return commands.submit_amendment_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/processFlow/{PLAN_ID}/amendment",
+            headers={"Idempotency-Key": commands_module_key},
+            body={"revisionRef": "rev-2"},
+        ),
+        None,
+    )
+
+
+def _load_items() -> list[dict[str, Any]]:
+    return db.transaction(
+        lambda conn: repository.load_items_for_plan(conn, PLAN_ID),
+        provider=deps.get_provider(),
+    )
+
+
+def test_amendment_added_capability_item_resolves_at_amendment_instant(
+    dsql: Any,
+    capability_amendment_setup: dict[str, Any],
+    product_ordering: Any,
+    capability_hub: _FakeCapabilityHub,
+    amendment_clock: type[datetime],
+    publisher: Any,
+    moto_table: Any,
+) -> None:
+    """Spec scenario "An amendment-added item resolves with the routing
+    effective at addition": the added item resolves once at one amendment
+    instant; the existing item keeps its pinned manual routing and the plan
+    generation increments."""
+    capability_hub.outcomes[CAP_AMEND] = lambda ctx, instant: _automated_outcome(
+        CAP_AMEND, instant
+    )
+    result = _amend("amend-cap-1")
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert body["generation"] == 2
+    assert body["lastAppliedRevisionRef"] == "rev-2"
+
+    # One amendment instant; one product-order read; one resolution call.
+    assert amendment_clock.now_calls == 1
+    assert product_ordering.calls == [PRODUCT_ORDER_ID]
+    assert len(capability_hub.calls) == 1
+    call = capability_hub.calls[0]
+    assert call["capability"] == CAP_AMEND
+    assert call["context"] == CONTEXT
+    assert call["instant"] == AMENDMENT_INSTANT_TEXT
+
+    plan = db.transaction(
+        lambda conn: repository.load_plan(conn, PLAN_ID),
+        provider=deps.get_provider(),
+    )
+    assert plan is not None
+    assert plan["generation"] == 2
+    assert plan["last_applied_revision_ref"] == "rev-2"
+
+    items = _load_items()
+    assert len(items) == 2
+    by_soi = {item["service_order_item_id"]: item for item in items}
+    existing = by_soi["soi-1"]
+    assert existing["id"] == ITEM_ID
+    assert existing["state"] == "waiting"
+    assert existing["capability_name"] == CAP_AMEND
+    assert existing["adapter_kind"] == "manual"
+    assert existing["adapter_id"] is None
+    assert existing["routing_rule_id"] is None
+    assert existing["resolved_system_id"] is None
+    assert existing["resolved_operation"] is None
+    assert existing["resolved_completion_mode"] is None
+    assert existing["resolved_at"] == OLD_PINNED_AT
+
+    added = by_soi["soi-2"]
+    assert added["state"] == "pending"
+    assert added["capability_name"] == CAP_AMEND
+    assert added["adapter_kind"] == "automated"
+    assert added["adapter_id"] == CAP_AMEND_ADAPTER
+    assert added["routing_rule_id"] == CAP_AMEND_RULE
+    assert added["resolved_system_id"] == CAP_AMEND_SYSTEM
+    assert added["resolved_operation"] == CAP_AMEND_OPERATION
+    assert added["resolved_completion_mode"] == "callback"
+    assert added["resolved_at"] == AMENDMENT_INSTANT.isoformat()
+
+    revisions = db.transaction(
+        lambda conn: repository.load_revisions_for_plan(conn, PLAN_ID),
+        provider=deps.get_provider(),
+    )
+    assert len(revisions) == 1
+    assert revisions[0]["outcome"] == "applied"
+    assert len(dsql.tables.get("orchestration_outbox", [])) == 1
+    assert len(publisher.published) == 1
+
+
+def test_amendment_added_items_dedupe_resolution_by_capability_and_context(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    capability_hub: _FakeCapabilityHub,
+    amendment_clock: type[datetime],
+    moto_table: Any,
+) -> None:
+    """Added items sharing ``(capability, context)`` call the hub once and
+    are pinned from the same outcome at the same amendment instant."""
+    seed_plan(dsql)
+    _seed_pinned_existing_item(dsql)
+    catalog.spec_refs[SPEC_ID] = PATTERN_ID
+    catalog.patterns[PATTERN_ID] = resolved_pattern(
+        version=1, steps=_capability_steps()
+    )
+    order = service_order(
+        items=[
+            service_order_item(spec_id=SPEC_ID),
+            _capability_soi(item_id="soi-2"),
+            _capability_soi(item_id="soi-3"),
+        ],
+        relatedParty=[{"role": "customer", "id": "cust-1"}],
+    )
+    upstream.orders[SERVICE_ORDER_ID] = order
+    product_ordering.orders[PRODUCT_ORDER_ID] = _capability_product_order()
+    capability_hub.outcomes[CAP_AMEND] = lambda ctx, instant: _automated_outcome(
+        CAP_AMEND, instant
+    )
+
+    result = _amend("amend-cap-dedupe")
+    assert result["statusCode"] == 200
+
+    assert len(capability_hub.calls) == 1
+    assert capability_hub.calls[0]["context"] == CONTEXT
+    assert product_ordering.calls == [PRODUCT_ORDER_ID]
+
+    items = _load_items()
+    added = [
+        item for item in items if item["service_order_item_id"] in {"soi-2", "soi-3"}
+    ]
+    assert len(added) == 2
+    for item in added:
+        assert item["capability_name"] == CAP_AMEND
+        assert item["adapter_kind"] == "automated"
+        assert item["adapter_id"] == CAP_AMEND_ADAPTER
+        assert item["routing_rule_id"] == CAP_AMEND_RULE
+        assert item["resolved_system_id"] == CAP_AMEND_SYSTEM
+        assert item["resolved_operation"] == CAP_AMEND_OPERATION
+        assert item["resolved_completion_mode"] == "callback"
+        assert item["resolved_at"] == AMENDMENT_INSTANT.isoformat()
+
+
+def test_amendment_added_capability_with_no_route_pins_manual_kind(
+    dsql: Any,
+    capability_amendment_setup: dict[str, Any],
+    capability_hub: _FakeCapabilityHub,
+    amendment_clock: type[datetime],
+    moto_table: Any,
+) -> None:
+    """An added capability whose resolution falls back to manual pins
+    ``adapter_kind`` manual with the ids NULL and the resolution instant."""
+    result = _amend("amend-cap-manual")
+    assert result["statusCode"] == 200
+    assert len(capability_hub.calls) == 1
+    assert capability_hub.calls[0]["capability"] == CAP_AMEND
+
+    added = next(
+        item for item in _load_items() if item["service_order_item_id"] == "soi-2"
+    )
+    assert added["capability_name"] == CAP_AMEND
+    assert added["adapter_kind"] == "manual"
+    assert added["adapter_id"] is None
+    assert added["routing_rule_id"] is None
+    assert added["resolved_system_id"] is None
+    assert added["resolved_operation"] is None
+    assert added["resolved_completion_mode"] is None
+    assert added["resolved_at"] == AMENDMENT_INSTANT.isoformat()
+
+
+def test_amendment_amended_in_place_item_keeps_routing_and_is_not_resolved(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    capability_hub: _FakeCapabilityHub,
+    amendment_clock: type[datetime],
+    lambda_client: Any,
+    moto_table: Any,
+) -> None:
+    """A pre-PONR changed item (amended in place) keeps its pinned routing
+    and is not re-resolved; only the added item resolves."""
+    seed_plan(dsql)
+    seed_item(
+        dsql,
+        state="running",
+        step_id="provision",
+        callback_id="cb-1",
+        ponr=False,
+        input_fingerprint="stale-fingerprint",
+    )
+    row = dsql.tables["orchestration_plan_item"][0]
+    row.update(
+        {
+            "capability_name": CAP_AMEND,
+            "adapter_kind": "manual",
+            "adapter_id": None,
+            "routing_rule_id": None,
+            "resolved_system_id": None,
+            "resolved_operation": None,
+            "resolved_completion_mode": None,
+            "resolved_at": OLD_PINNED_AT,
+        }
+    )
+    catalog.spec_refs[SPEC_ID] = PATTERN_ID
+    catalog.patterns[PATTERN_ID] = resolved_pattern(
+        version=1, steps=_capability_steps()
+    )
+    order = service_order(
+        items=[
+            service_order_item(spec_id=SPEC_ID, characteristics={"bandwidthMbps": 900}),
+            _capability_soi(),
+        ],
+        relatedParty=[{"role": "customer", "id": "cust-1"}],
+    )
+    upstream.orders[SERVICE_ORDER_ID] = order
+    product_ordering.orders[PRODUCT_ORDER_ID] = _capability_product_order()
+    capability_hub.outcomes[CAP_AMEND] = lambda ctx, instant: _automated_outcome(
+        CAP_AMEND, instant
+    )
+
+    result = _amend("amend-cap-inplace")
+    assert result["statusCode"] == 200
+    assert _body(result)["generation"] == 2
+
+    # Resolution ran once, for the added item only.
+    assert len(capability_hub.calls) == 1
+    items = _load_items()
+    by_soi = {item["service_order_item_id"]: item for item in items}
+    existing = by_soi["soi-1"]
+    assert existing["id"] == ITEM_ID
+    assert existing["state"] == "running"
+    assert existing["capability_name"] == CAP_AMEND
+    assert existing["adapter_kind"] == "manual"
+    assert existing["adapter_id"] is None
+    assert existing["resolved_at"] == OLD_PINNED_AT
+
+    added = by_soi["soi-2"]
+    assert added["adapter_kind"] == "automated"
+    assert added["adapter_id"] == CAP_AMEND_ADAPTER
+    assert added["resolved_at"] == AMENDMENT_INSTANT.isoformat()
+
+    # The pre-PONR changed item received the amend control callback.
+    assert len(lambda_client.callbacks) == 1
+    assert lambda_client.callbacks[0]["CallbackId"] == "cb-1"
+    assert json.loads(lambda_client.callbacks[0]["Result"]) == {
+        "kind": "control",
+        "command": "amend",
+    }
+
+
+def test_amendment_duplicate_revision_is_idempotent_with_no_second_resolution(
+    dsql: Any,
+    capability_amendment_setup: dict[str, Any],
+    product_ordering: Any,
+    capability_hub: _FakeCapabilityHub,
+    amendment_clock: type[datetime],
+    publisher: Any,
+    moto_table: Any,
+) -> None:
+    """Spec scenario "Duplicate revision notification changes nothing": the
+    second amendment call with the same ref returns the original result with
+    no second resolution, no new items, revision or event."""
+    capability_hub.outcomes[CAP_AMEND] = lambda ctx, instant: _automated_outcome(
+        CAP_AMEND, instant
+    )
+    first = _amend("amend-cap-dup-1")
+    assert first["statusCode"] == 200
+    assert len(capability_hub.calls) == 1
+    assert len(_load_items()) == 2
+
+    second = _amend("amend-cap-dup-2")
+    assert second["statusCode"] == 200
+    assert _body(second)["generation"] == 2
+    assert _body(second)["lastAppliedRevisionRef"] == "rev-2"
+    assert len(capability_hub.calls) == 1
+    assert product_ordering.calls == [PRODUCT_ORDER_ID]
+    assert amendment_clock.now_calls == 1
+    assert len(_load_items()) == 2
+    revisions = db.transaction(
+        lambda conn: repository.load_revisions_for_plan(conn, PLAN_ID),
+        provider=deps.get_provider(),
+    )
+    assert len(revisions) == 1
+    assert len(dsql.tables.get("orchestration_outbox", [])) == 1
+    assert len(publisher.published) == 1
+
+
+def test_amendment_seeded_applied_ref_skips_resolution(
+    dsql: Any,
+    capability_amendment_setup: dict[str, Any],
+    product_ordering: Any,
+    capability_hub: _FakeCapabilityHub,
+    amendment_clock: type[datetime],
+    publisher: Any,
+    moto_table: Any,
+) -> None:
+    """A revision ref already applied (the sync entry after the async branch)
+    returns the original plan with zero hub/product-order reads."""
+    dsql.tables["orchestration_plan"][0].update(
+        {"last_applied_revision_ref": "rev-2", "generation": 2}
+    )
+    result = _amend("amend-cap-already")
+    assert result["statusCode"] == 200
+    assert _body(result)["generation"] == 2
+    assert capability_hub.calls == []
+    assert product_ordering.calls == []
+    assert amendment_clock.now_calls == 0
+    assert dsql.tables.get("orchestration_outbox", []) == []
+    assert publisher.published == []
+
+
+def test_amendment_past_ponr_rejection_keeps_pinned_routing_and_skips_resolution(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    capability_hub: _FakeCapabilityHub,
+    publisher: Any,
+    moto_table: Any,
+) -> None:
+    """Spec scenario "A past-PONR change leaves the resolved routing
+    unchanged": the amendment is rejected with a TMF-shaped error naming the
+    item; the pinned routing is unchanged and no resolution runs for the
+    added capability item."""
+    seed_plan(dsql)
+    seed_item(
+        dsql,
+        state="waiting",
+        step_id="provision",
+        ponr=True,
+        past_ponr=True,
+        input_fingerprint="stale-fingerprint",
+    )
+    row = dsql.tables["orchestration_plan_item"][0]
+    row.update(
+        {
+            "capability_name": CAP_AMEND,
+            "adapter_kind": "automated",
+            "adapter_id": CAP_AMEND_ADAPTER,
+            "routing_rule_id": CAP_AMEND_RULE,
+            "resolved_system_id": CAP_AMEND_SYSTEM,
+            "resolved_operation": CAP_AMEND_OPERATION,
+            "resolved_completion_mode": "callback",
+            "resolved_at": OLD_PINNED_AT,
+        }
+    )
+    catalog.spec_refs[SPEC_ID] = PATTERN_ID
+    catalog.patterns[PATTERN_ID] = resolved_pattern(
+        version=1, steps=_capability_steps()
+    )
+    order = service_order(
+        items=[
+            service_order_item(spec_id=SPEC_ID, characteristics={"bandwidthMbps": 900}),
+            _capability_soi(),
+        ],
+        relatedParty=[{"role": "customer", "id": "cust-1"}],
+    )
+    upstream.orders[SERVICE_ORDER_ID] = order
+    product_ordering.orders[PRODUCT_ORDER_ID] = _capability_product_order()
+
+    result = _amend("amend-cap-past-ponr")
+    assert result["statusCode"] == 409
+    body = _body(result)
+    assert body["code"] == "409"
+    assert body["reason"] == "AmendmentRejectedPastPONR"
+    assert ITEM_ID in body["message"]
+
+    # Nothing resolved, nothing published, nothing added.
+    assert capability_hub.calls == []
+    assert product_ordering.calls == []
+    assert dsql.tables.get("orchestration_outbox", []) == []
+    assert publisher.published == []
+    items = _load_items()
+    assert len(items) == 1
+    existing = items[0]
+    assert existing["id"] == ITEM_ID
+    assert existing["capability_name"] == CAP_AMEND
+    assert existing["adapter_kind"] == "automated"
+    assert existing["adapter_id"] == CAP_AMEND_ADAPTER
+    assert existing["routing_rule_id"] == CAP_AMEND_RULE
+    assert existing["resolved_system_id"] == CAP_AMEND_SYSTEM
+    assert existing["resolved_operation"] == CAP_AMEND_OPERATION
+    assert existing["resolved_completion_mode"] == "callback"
+    assert existing["resolved_at"] == OLD_PINNED_AT
+    plan = db.transaction(
+        lambda conn: repository.load_plan(conn, PLAN_ID),
+        provider=deps.get_provider(),
+    )
+    assert plan is not None
+    assert plan["generation"] == 1
+    assert plan["last_applied_revision_ref"] is None
+
+
+def test_amendment_unregistered_capability_is_400_and_changes_nothing(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    capability_hub: _FakeCapabilityHub,
+    publisher: Any,
+    moto_table: Any,
+) -> None:
+    """Hub resolution 404 (unregistered capability) maps to a TMF 400
+    ``UnknownCapability`` naming the capability before the transaction: no
+    plan change, no added item, no outbox row, nothing published."""
+    seed_plan(dsql)
+    _seed_pinned_existing_item(dsql)
+    catalog.spec_refs[SPEC_ID] = PATTERN_ID
+    catalog.patterns[PATTERN_ID] = resolved_pattern(
+        version=1, steps=_capability_steps("teleportCustomer")
+    )
+    order = service_order(
+        items=[service_order_item(spec_id=SPEC_ID), _capability_soi()],
+        relatedParty=[{"role": "customer", "id": "cust-1"}],
+    )
+    upstream.orders[SERVICE_ORDER_ID] = order
+    product_ordering.orders[PRODUCT_ORDER_ID] = _capability_product_order()
+    capability_hub.raises = TmfApiError(
+        TmfErrorKind.VALIDATION,
+        reason="UnknownCapability",
+        message=(
+            "capability 'teleportCustomer' is not registered in the integration hub"
+        ),
+    )
+
+    result = _amend("amend-cap-unknown")
+    assert result["statusCode"] == 400
+    body = _body(result)
+    assert body["code"] == "400"
+    assert body["reason"] == "UnknownCapability"
+    assert "teleportCustomer" in body["message"]
+
+    assert len(capability_hub.calls) == 1
+    assert capability_hub.calls[0]["capability"] == "teleportCustomer"
+    assert product_ordering.calls == [PRODUCT_ORDER_ID]
+    plan = db.transaction(
+        lambda conn: repository.load_plan(conn, PLAN_ID),
+        provider=deps.get_provider(),
+    )
+    assert plan is not None
+    assert plan["generation"] == 1
+    assert plan["last_applied_revision_ref"] is None
+    items = _load_items()
+    assert len(items) == 1
+    assert items[0]["adapter_kind"] == "manual"
+    assert items[0]["resolved_at"] == OLD_PINNED_AT
+    revisions = db.transaction(
+        lambda conn: repository.load_revisions_for_plan(conn, PLAN_ID),
+        provider=deps.get_provider(),
+    )
+    assert revisions == []
+    assert dsql.tables.get("orchestration_outbox", []) == []
+    assert publisher.published == []
+
+
+def test_amendment_hub_outage_is_503_and_changes_nothing(
+    dsql: Any,
+    capability_amendment_setup: dict[str, Any],
+    publisher: Any,
+    capability_hub: _FakeCapabilityHub,
+    moto_table: Any,
+) -> None:
+    """A hub outage/timeout during amendment-add resolution is transient:
+    sync entry answers 503 ``DependencyUnavailable`` and nothing is stored or
+    published."""
+    capability_hub.raises = TmfApiError(
+        TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+        reason="DependencyUnavailable",
+        message="Integration hub resolution is unavailable; retry the trigger",
+    )
+    result = _amend("amend-cap-outage")
+    assert result["statusCode"] == 503
+    body = _body(result)
+    assert body["code"] == "503"
+    assert body["reason"] == "DependencyUnavailable"
+    assert len(capability_hub.calls) == 1
+    plan = db.transaction(
+        lambda conn: repository.load_plan(conn, PLAN_ID),
+        provider=deps.get_provider(),
+    )
+    assert plan is not None
+    assert plan["generation"] == 1
+    assert plan["last_applied_revision_ref"] is None
+    assert len(_load_items()) == 1
+    revisions = db.transaction(
+        lambda conn: repository.load_revisions_for_plan(conn, PLAN_ID),
+        provider=deps.get_provider(),
+    )
+    assert revisions == []
+    assert dsql.tables.get("orchestration_outbox", []) == []
+    assert publisher.published == []
+
+
+def test_amendment_fixed_system_addition_makes_no_resolution_call(
+    dsql: Any,
+    amendment_setup: Any,
+    product_ordering: Any,
+    capability_hub: _FakeCapabilityHub,
+    publisher: Any,
+    moto_table: Any,
+) -> None:
+    """Fixed-system additions keep the delivered behavior: no product-order
+    read, no resolution call and all capability columns NULL."""
+    result = _amend("amend-fixed")
+    assert result["statusCode"] == 200
+    assert capability_hub.calls == []
+    assert product_ordering.calls == []
+    items = _load_items()
+    new_items = [item for item in items if item["service_order_item_id"] == "soi-2"]
+    assert len(new_items) == 3
+    for item in new_items:
+        assert item["capability_name"] is None
+        assert item["adapter_kind"] is None
+        assert item["adapter_id"] is None
+        assert item["routing_rule_id"] is None
+        assert item["resolved_system_id"] is None
+        assert item["resolved_operation"] is None
+        assert item["resolved_completion_mode"] is None
+        assert item["resolved_at"] is None

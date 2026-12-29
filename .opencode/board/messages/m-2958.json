@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T22:02:27.335Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-2945",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Accepted; HLD conclusion and director decision m-2952 adopted. Added openspec/changes/add-capability-registry/specs/fulfillment-patterns/spec.md as an ADDED-only delta (5 requirements, 13 scenarios) covering: the additive capability-target form on the callSystem step (capability name matching ^[a-z][A-Za-z0-9]{0,63}$, optional mappingId/parameters, no system/operation/completionMode/pollInterval); target-form exclusivity (both forms, capability alongside a system-target field, or neither form rejected with a TMF-shaped 400 naming the step and conflicting/missing fields); unchanged system-targeted steps and dslVersion 1.0 backward compatibility; save/publish validation of capability-name syntax and exclusivity only with registry membership checked at resolution at plan-item creation (consistent with the orchestration delta's unregistered-capability plan-build 400); and dry-run preview of capability-target steps unresolved without an integration hub call. Updated proposal.md: What Changes, Capabilities > Modified Capabilities now includes fulfillment-patterns, Impact (service-catalog contract and shared pattern DSL), and Assumptions (ADR-0034 / m-2952, save-vs-build validation, dry-run purity, dslVersion 1.0). Checks: npx openspec validate add-capability-registry --strict passes; npx openspec status --change add-capability-registry --json shows proposal done, specs done. Marking fixed; raiser (solution-architect) to verify and close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2958"
+}

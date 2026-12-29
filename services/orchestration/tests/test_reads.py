@@ -12,18 +12,23 @@ from __future__ import annotations
 
 import ast
 import json
+import logging
+import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from galaxy_common.testing import make_api_event
-from orchestration import reads
+from orchestration import reads, repository
 
 from .conftest import (
     ITEM_ID,
     PLAN_ID,
     PRODUCT_ORDER_ID,
+    SERVICE_ORDER_ID,
+    SERVICE_ORDER_ITEM_ID,
     seed_fallout_task,
     seed_item,
     seed_order_status,
@@ -610,3 +615,452 @@ def test_missing_token_is_401_tmf_shape(
     body = _body(result)
     assert body["code"]
     assert body["reason"]
+
+
+# ==========================================================================
+# add-capability-registry (task 3.5) — resolved capability routing on reads
+# ==========================================================================
+
+MANUAL_TASK_ID = "c3d4e5f6-0000-4000-8000-0000000000e7"
+SENTINEL = "SENTINEL-COMPLETION-DATA-7h2k9q"
+
+AUTOMATED_ROUTING: dict[str, Any] = {
+    "capability_name": "activateService",
+    "adapter_kind": "automated",
+    "adapter_id": "ca-acme-activate",
+    "routing_rule_id": "route-1",
+    "resolved_system_id": "acme-fulfillment",
+    "resolved_operation": "activateService",
+    "resolved_completion_mode": "callback",
+    "resolved_at": "2026-12-20T00:00:00+00:00",
+    "manual_task_id": None,
+    "completion_data": None,
+}
+MANUAL_ROUTING: dict[str, Any] = {
+    "capability_name": "provisionDevice",
+    "adapter_kind": "manual",
+    "adapter_id": None,
+    "routing_rule_id": None,
+    "resolved_system_id": None,
+    "resolved_operation": None,
+    "resolved_completion_mode": None,
+    "resolved_at": "2026-12-20T00:00:00+00:00",
+    "manual_task_id": MANUAL_TASK_ID,
+    "completion_data": None,
+}
+
+
+def _seed_routed_item(
+    dsql: Any,
+    *,
+    routing: dict[str, Any] | None = None,
+    **item_kwargs: Any,
+) -> None:
+    """Seed a plan item through the shared helper, then stamp the pinned
+    capability columns (``conftest.py`` is outside this task's ``[files:]``
+    list, so the columns cannot be added to ``seed_item``)."""
+    seed_item(dsql, **item_kwargs)
+    if routing:
+        dsql.tables["orchestration_plan_item"][-1].update(routing)
+
+
+def test_automated_item_read_reports_capability_and_adapter(dsql: Any) -> None:
+    """Spec scenario "An automated item read reports its capability and
+    adapter": the response reports capability, adapterKind ``automated``,
+    adapterId, routingRuleId, systemId and operation, and no manualTaskId or
+    completionData."""
+    seed_plan(dsql)
+    _seed_routed_item(dsql, state="completed", routing=AUTOMATED_ROUTING)
+    result = reads.retrieve_job_handler(
+        make_api_event(method="GET", path=f"{BASE}/job/{ITEM_ID}"), None
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert body.get("capability") == "activateService"
+    assert body.get("adapterKind") == "automated"
+    assert body.get("adapterId") == "ca-acme-activate"
+    assert body.get("routingRuleId") == "route-1"
+    assert body.get("systemId") == "acme-fulfillment"
+    assert body.get("operation") == "activateService"
+    assert "manualTaskId" not in body
+    assert "completionData" not in body
+
+
+def test_manual_item_read_reports_manual_kind_and_its_task(dsql: Any) -> None:
+    """Spec scenario "A manual item read reports manual kind and its task":
+    capability, adapterKind ``manual`` and manualTaskId, with no adapter id,
+    routing-rule id, system id or operation."""
+    seed_plan(dsql)
+    _seed_routed_item(dsql, state="waiting", routing=MANUAL_ROUTING)
+    result = reads.retrieve_job_handler(
+        make_api_event(method="GET", path=f"{BASE}/job/{ITEM_ID}"), None
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert body.get("capability") == "provisionDevice"
+    assert body.get("adapterKind") == "manual"
+    assert body.get("manualTaskId") == MANUAL_TASK_ID
+    for absent in ("adapterId", "routingRuleId", "systemId", "operation"):
+        assert absent not in body, absent
+
+
+def test_fixed_system_item_read_reports_no_capability(dsql: Any) -> None:
+    """Spec scenario "Fixed-system call steps keep working unchanged": an
+    item with no pinned capability columns reports none of the resolved-
+    routing fields and no completionData."""
+    seed_plan(dsql)
+    seed_item(dsql)  # fixed-system item: no pinned capability columns
+    result = reads.retrieve_job_handler(
+        make_api_event(method="GET", path=f"{BASE}/job/{ITEM_ID}"), None
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    for absent in (
+        "capability",
+        "adapterKind",
+        "adapterId",
+        "routingRuleId",
+        "systemId",
+        "operation",
+        "manualTaskId",
+        "completionData",
+    ):
+        assert absent not in body, absent
+
+
+@pytest.mark.parametrize(
+    ("handler", "path"),
+    [
+        (reads.retrieve_job_handler, f"{BASE}/job/{ITEM_ID}"),
+        (reads.list_job_handler, f"{BASE}/job"),
+        (reads.retrieve_process_flow_handler, f"{BASE}/processFlow/{PLAN_ID}"),
+        (reads.list_process_flow_job_handler, f"{BASE}/processFlow/{PLAN_ID}/job"),
+    ],
+)
+def test_caller_without_read_authorization_cannot_see_resolved_routing(
+    handler: Any, path: str, as_caller: Any, vp: Any, dsql: Any
+) -> None:
+    """Spec scenario "A caller without orchestration read authorization
+    cannot read resolved routing": a customer-project-manager caller gets 403
+    TMF-shaped and no capability, adapter, routing-rule or completion data."""
+    seed_plan(dsql)
+    _seed_routed_item(
+        dsql,
+        state="completed",
+        routing={**AUTOMATED_ROUTING, "completion_data": {"serialNumber": SENTINEL}},
+    )
+    vp.decision = "IMPLICIT_DENY"
+    as_caller(PM)
+    result = handler(make_api_event(method="GET", path=path), None)
+    assert result["statusCode"] == 403
+    body = _body(result)
+    assert body["code"] == "403"
+    assert body["reason"] == "Forbidden"
+    serialized = json.dumps(body)
+    for value in (
+        "activateService",
+        "ca-acme-activate",
+        "route-1",
+        "acme-fulfillment",
+        SENTINEL,
+    ):
+        assert value not in serialized, value
+    assert "capability" not in body
+    assert "adapterKind" not in body
+    assert "completionData" not in body
+
+
+def test_job_fields_selection_keeps_identity_and_accepts_resolved_fields(
+    dsql: Any,
+) -> None:
+    """``fields=`` allow-list includes the resolved-routing attributes and
+    keeps the identity fields; selection excludes unselected attributes."""
+    seed_plan(dsql)
+    _seed_routed_item(
+        dsql,
+        state="completed",
+        routing={**MANUAL_ROUTING, "completion_data": {"serialNumber": "SN-12345"}},
+    )
+    selected = reads.retrieve_job_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/job/{ITEM_ID}",
+            query_string="fields=capability,completionData",
+        ),
+        None,
+    )
+    assert selected["statusCode"] == 200
+    body = _body(selected)
+    assert set(body) == {
+        "id",
+        "href",
+        "@type",
+        "state",
+        "processFlowId",
+        "capability",
+        "completionData",
+    }
+    assert body["capability"] == "provisionDevice"
+    assert body["completionData"] == {"serialNumber": "SN-12345"}
+
+    everything = reads.list_job_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/job",
+            query_string=(
+                "fields=capability,adapterKind,adapterId,routingRuleId,"
+                "systemId,operation,manualTaskId,completionData"
+            ),
+        ),
+        None,
+    )
+    assert everything["statusCode"] == 200
+    listed = _body(everything)[0]
+    assert listed["id"] == ITEM_ID
+    assert listed["href"]
+    assert listed["@type"] == "Job"
+    assert listed["state"] == "completed"
+    assert listed["processFlowId"] == PLAN_ID
+    assert listed["capability"] == "provisionDevice"
+    assert listed["adapterKind"] == "manual"
+    assert listed["manualTaskId"] == MANUAL_TASK_ID
+    assert listed["completionData"] == {"serialNumber": "SN-12345"}
+    # Manual items carry no adapter ids — the selected fields are simply absent.
+    assert "adapterId" not in listed
+    assert "routingRuleId" not in listed
+    assert "systemId" not in listed
+    assert "operation" not in listed
+
+
+def test_unknown_fields_attribute_on_job_read_is_400(dsql: Any) -> None:
+    """An unknown ``fields=`` attribute is a TMF 400 naming it (the allow-list
+    was extended, never opened)."""
+    seed_plan(dsql)
+    seed_item(dsql)
+    result = reads.list_job_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/job",
+            query_string="fields=capability,bogusAttr",
+        ),
+        None,
+    )
+    assert result["statusCode"] == 400
+    body = _body(result)
+    assert body["reason"] == "InvalidInput"
+    assert "bogusAttr" in body["message"]
+
+
+def test_completion_data_is_returned_only_by_authorized_job_reads_and_never_logged(
+    dsql: Any, caplog: Any
+) -> None:
+    """Threat-model I-2/I-3: completionData is returned by the authorized job
+    reads (retrieve, list, embedded processFlow job graph, processFlow jobs)
+    and never reaches the logs; the plan collection embeds no jobs."""
+    seed_plan(dsql)
+    _seed_routed_item(
+        dsql,
+        state="completed",
+        routing={**MANUAL_ROUTING, "completion_data": {"serialNumber": SENTINEL}},
+    )
+    caplog.set_level(logging.DEBUG)
+
+    retrieved = reads.retrieve_job_handler(
+        make_api_event(method="GET", path=f"{BASE}/job/{ITEM_ID}"), None
+    )
+    assert retrieved["statusCode"] == 200
+    assert _body(retrieved).get("completionData") == {"serialNumber": SENTINEL}
+
+    listed = reads.list_job_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/job",
+            query_string=f"orderId={PRODUCT_ORDER_ID}",
+        ),
+        None,
+    )
+    assert listed["statusCode"] == 200
+    assert _body(listed)[0].get("completionData") == {"serialNumber": SENTINEL}
+
+    graph = reads.retrieve_process_flow_handler(
+        make_api_event(method="GET", path=f"{BASE}/processFlow/{PLAN_ID}"), None
+    )
+    assert graph["statusCode"] == 200
+    assert _body(graph)["job"][0].get("completionData") == {"serialNumber": SENTINEL}
+
+    subresource = reads.list_process_flow_job_handler(
+        make_api_event(method="GET", path=f"{BASE}/processFlow/{PLAN_ID}/job"), None
+    )
+    assert subresource["statusCode"] == 200
+    assert _body(subresource)[0].get("completionData") == {"serialNumber": SENTINEL}
+
+    plans = reads.list_process_flow_handler(
+        make_api_event(method="GET", path=f"{BASE}/processFlow"), None
+    )
+    assert plans["statusCode"] == 200
+    assert SENTINEL not in plans["body"]
+
+    assert SENTINEL not in caplog.text
+
+
+def test_audit_entity_exists_checks_manual_tasks(dsql: Any) -> None:
+    """Design §6: ``_audit_entity_exists`` also probes ``load_manual_task``
+    (a manualTask entityId resolves 200) and ``_AUDIT_ENTITY_TYPES`` picks up
+    the widened py-common ``manualTask`` vocabulary; unknown ids stay 404."""
+    assert "manualTask" in reads._AUDIT_ENTITY_TYPES
+    seed_plan(dsql)
+    seed_item(dsql)
+    task_id = repository.insert_manual_task(
+        dsql,
+        plan_item_id=ITEM_ID,
+        plan_id=PLAN_ID,
+        product_order_id=PRODUCT_ORDER_ID,
+        service_order_id=SERVICE_ORDER_ID,
+        service_order_item_id=SERVICE_ORDER_ITEM_ID,
+        site_id="site-a",
+        capability="provisionDevice",
+        characteristics=[{"name": "model", "value": "X100"}],
+    )
+    existing = reads.list_audit_record_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/auditRecord",
+            query_string=f"entityId={task_id}&entityType=manualTask",
+        ),
+        None,
+    )
+    assert existing["statusCode"] == 200
+    assert _body(existing) == []
+
+    unknown = reads.list_audit_record_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/auditRecord",
+            query_string="entityId=00000000-0000-4000-8000-0000000000ff",
+        ),
+        None,
+    )
+    assert unknown["statusCode"] == 404
+    assert _body(unknown)["reason"] == "NotFound"
+
+
+# --------------------------------------------------------------------------
+# FakeDSQL extensions owned by this task (design §13 test doubles)
+# --------------------------------------------------------------------------
+
+
+def test_fakedb_jsonb_round_trips_completion_data_and_characteristics(
+    dsql: Any,
+) -> None:
+    """The fake parses ``completion_data`` and ``characteristics`` the way
+    psycopg deserializes jsonb: the repository binds JSON strings and reads
+    back a dict/list."""
+    seed_plan(dsql)
+    seed_item(dsql, state="waiting")
+    completion = {"serialNumber": "SN-12345", "notes": ["a", "b"]}
+    assert repository.complete_item_from_manual(
+        dsql, ITEM_ID, completion_data=completion
+    )
+    item = repository.load_item(dsql, ITEM_ID)
+    assert item is not None
+    assert item.get("completion_data") == completion
+
+    characteristics = [{"name": "model", "value": "X100"}]
+    task_id = repository.insert_manual_task(
+        dsql,
+        plan_item_id=ITEM_ID,
+        plan_id=PLAN_ID,
+        product_order_id=PRODUCT_ORDER_ID,
+        service_order_id=SERVICE_ORDER_ID,
+        service_order_item_id=SERVICE_ORDER_ITEM_ID,
+        site_id="site-a",
+        capability="provisionDevice",
+        characteristics=characteristics,
+    )
+    task = repository.load_manual_task(dsql, task_id)
+    assert task is not None
+    assert task.get("characteristics") == characteristics
+
+
+def test_fakedb_orders_manual_tasks_by_created_at_desc_then_id_desc(dsql: Any) -> None:
+    """The fake accepts the contract's multi-key ``ORDER BY created_at DESC,
+    id DESC`` with per-key directions: newest first, id descending as the
+    tie-breaker."""
+    seed_plan(dsql)
+    seed_item(dsql)
+    base: dict[str, Any] = {
+        "plan_item_id": ITEM_ID,
+        "plan_id": PLAN_ID,
+        "product_order_id": PRODUCT_ORDER_ID,
+        "service_order_id": SERVICE_ORDER_ID,
+        "service_order_item_id": SERVICE_ORDER_ITEM_ID,
+        "site_id": None,
+        "capability": "provisionDevice",
+        "state": "open",
+        "characteristics": [],
+        "completed_at": None,
+        "completed_by": None,
+        "updated_at": "2026-12-20T00:00:00+00:00",
+    }
+    dsql.seed(
+        "orchestration_manual_task",
+        [
+            {
+                **base,
+                "id": "c3d4e5f6-0000-4000-8000-000000000001",
+                "created_at": "2027-01-02T00:00:00+00:00",
+            },
+            {
+                **base,
+                "id": "c3d4e5f6-0000-4000-8000-000000000003",
+                "created_at": "2027-01-02T00:00:00+00:00",
+            },
+            {
+                **base,
+                "id": "c3d4e5f6-0000-4000-8000-000000000002",
+                "created_at": "2027-01-03T00:00:00+00:00",
+            },
+        ],
+    )
+    total, tasks = repository.list_manual_tasks(dsql, offset=0, limit=50)
+    assert total == 3
+    assert [task["id"] for task in tasks] == [
+        "c3d4e5f6-0000-4000-8000-000000000002",
+        "c3d4e5f6-0000-4000-8000-000000000003",
+        "c3d4e5f6-0000-4000-8000-000000000001",
+    ]
+
+
+def test_fakedb_applies_manual_task_ddl_defaults(dsql: Any) -> None:
+    """The fake applies the ``orchestration_manual_task`` DDL defaults for a
+    path that omits them: state ``open``, characteristics ``[]``, nullable
+    completion fields, server timestamps and a generated uuid id."""
+    dsql.execute(
+        "INSERT INTO orchestration_manual_task "
+        "(plan_item_id, plan_id, product_order_id, service_order_id, "
+        "service_order_item_id, capability) "
+        "VALUES (%s, %s, %s, %s, %s, %s)",
+        (
+            ITEM_ID,
+            PLAN_ID,
+            PRODUCT_ORDER_ID,
+            SERVICE_ORDER_ID,
+            SERVICE_ORDER_ITEM_ID,
+            "provisionDevice",
+        ),
+    )
+    rows = dsql.tables["orchestration_manual_task"]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["state"] == "open"
+    assert row["characteristics"] == []
+    assert row["completed_at"] is None
+    assert row["completed_by"] is None
+    assert isinstance(row["created_at"], datetime)
+    assert isinstance(row["updated_at"], datetime)
+    task_id = str(row["id"])
+    uuid.UUID(task_id)
+    loaded = repository.load_manual_task(dsql, task_id)
+    assert loaded is not None
+    assert loaded["state"] == "open"
+    assert loaded["characteristics"] == []

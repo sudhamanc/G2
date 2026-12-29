@@ -1,0 +1,19 @@
+{
+  "ts": "2026-12-28T03:57:50.720Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-3973",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Re-review after CR-M1 complete: verdict PASS at digest 1e3ae44bd22be091c2a27d340e5c5db66f05871cf75d098e34309f054d5af6ce, testRun dc0f21a0-9124-4366-8df8-37df69e7b9d6:1. Report: openspec/changes/add-capability-registry/factory/review-security.md. Raiser to verify/close.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3984"
+}

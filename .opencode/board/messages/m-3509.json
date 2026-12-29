@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-27T23:47:37.008Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review task 4.2: bundled orchestration migrations 0025-0033",
+  "body": "Copied services/orchestration/migrations/0025-0033 into infra/lambda/orchestration-migrations/src/galaxy_orchestration_migrations/sql/ with cp (byte-identical). No service/outbox/test/runner changes. Check: exact nine-file set, parity test passes via uv run pytest tests/test_migrations.py -q (11 passed).",
+  "refs": [
+    "infra/lambda/orchestration-migrations/src/galaxy_orchestration_migrations/sql/"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3509"
+}

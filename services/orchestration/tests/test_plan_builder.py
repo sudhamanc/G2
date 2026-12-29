@@ -11,21 +11,26 @@ never re-resolved mid-flight).
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
-from orchestration import plan_builder
+from orchestration import deps, plan_builder, repository
+from orchestration.hub_client import ResolutionOutcome
 
 from .conftest import (
     PATTERN_ID,
+    PLAN_ID,
     PRODUCT_ORDER_ID,
     SERVICE_ORDER_ID,
     SERVICE_ORDER_ITEM_ID,
     SPEC_ID,
     default_steps,
     resolved_pattern,
+    seed_plan,
     service_order,
     service_order_item,
 )
@@ -390,3 +395,1111 @@ def test_site_of_reads_id_or_code() -> None:
     assert plan_builder.sites_of(
         {"service": {"place": [{"code": "s1"}, {"id": "s2"}, {"code": "s1"}]}}
     ) == ["s1", "s2"]
+
+
+# ==========================================================================
+# Capability resolution at plan-item creation (task 3.3)
+# ==========================================================================
+
+ADAPTER_ID = "2b3c4d5e-0000-4000-8000-000000000002"
+RULE_ID = "3c4d5e6f-0000-4000-8000-000000000003"
+SYSTEM_ID = "acme-fulfillment"
+CAPABILITY = "activateService"
+MANUAL_CAPABILITY = "provisionDevice"
+
+
+def _capability_order(
+    *,
+    vendor: Any = "ACME",
+    country: Any = "US",
+    customer: Any = "cust-1",
+    product_spec: Any = "ps-sdwan-100",
+    service_order_id: str = SERVICE_ORDER_ID,
+    product_order_id: str = PRODUCT_ORDER_ID,
+    item_id: str = SERVICE_ORDER_ITEM_ID,
+    product_order_item_id: str = "poi-1",
+    sites: list[str] | None = None,
+    extra_related_party: list[dict[str, Any]] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A service order + product order pair carrying the order context
+    attributes (design §5.1): customer relatedParty, item characteristics
+    country/vendor, and the matching product order item's specification id."""
+    characteristics: dict[str, Any] = {}
+    if vendor is not None:
+        characteristics["vendor"] = vendor
+    if country is not None:
+        characteristics["country"] = country
+    item = service_order_item(
+        item_id=item_id, spec_id=SPEC_ID, characteristics=characteristics, sites=sites
+    )
+    item["productOrderItemId"] = product_order_item_id
+    related_party: list[dict[str, Any]] = [
+        {
+            "role": "customer",
+            "id": customer,
+            "@type": "RelatedPartyRefOrPartyRoleRef",
+        }
+    ]
+    if extra_related_party:
+        related_party.extend(extra_related_party)
+    order = service_order(
+        service_order_id=service_order_id,
+        product_order_id=product_order_id,
+        items=[item],
+        relatedParty=related_party,
+    )
+    product_order = {
+        "id": product_order_id,
+        "productOrderItem": [
+            {
+                "id": product_order_item_id,
+                "product": {
+                    "productSpecification": {
+                        "id": product_spec,
+                        "name": "SD-WAN",
+                    }
+                },
+            }
+        ],
+    }
+    return order, product_order
+
+
+# --------------------------------------------------------------------------
+# order_context — pure context derivation (design §5.1, F-3)
+# --------------------------------------------------------------------------
+
+
+def test_order_context_derives_customer_product_spec_region_and_vendor() -> None:
+    """design §5.1: customerId from the relatedParty role customer,
+    productSpecificationId from the matching product order item,
+    region/vendor from the service order item characteristics."""
+    order, product_order = _capability_order(
+        vendor="ACME", country="US", customer="cust-1", product_spec="ps-sdwan-100"
+    )
+    soi = order["serviceOrderItem"][0]
+    assert plan_builder.order_context(order, product_order, soi) == {
+        "customerId": "cust-1",
+        "productSpecificationId": "ps-sdwan-100",
+        "region": "US",
+        "vendor": "ACME",
+    }
+
+
+def test_order_context_omits_absent_attributes() -> None:
+    """An absent attribute is omitted from the context (never None), so it
+    matches only rules that do not declare it."""
+    order: dict[str, Any] = {
+        "id": "so-1",
+        "relatedParty": [{"role": "productOrder", "id": "po-1"}],
+        "serviceOrderItem": [{"id": "soi-1", "service": {"serviceCharacteristic": []}}],
+    }
+    soi = order["serviceOrderItem"][0]
+    assert plan_builder.order_context(order, None, soi) == {}
+    assert plan_builder.order_context(order, {"productOrderItem": []}, soi) == {}
+
+
+def test_order_context_ignores_unmatched_product_order_item() -> None:
+    order, _product_order = _capability_order()
+    soi = order["serviceOrderItem"][0]
+    other_product_order = {
+        "id": PRODUCT_ORDER_ID,
+        "productOrderItem": [{"id": "poi-other", "product": {}}],
+    }
+    context = plan_builder.order_context(order, other_product_order, soi)
+    assert "productSpecificationId" not in context
+    assert context == {
+        "customerId": "cust-1",
+        "region": "US",
+        "vendor": "ACME",
+    }
+
+
+@pytest.mark.parametrize("bad_value", ["", "v" * 257, 123, None, ["ACME"]])
+def test_order_context_omits_invalid_vendor_and_country_values(bad_value: Any) -> None:
+    """F-3: a characteristic value that the hub resolution query would reject
+    (empty, over 256 characters, non-string) is omitted so the item still
+    resolves on the remaining context (possibly manual fallback)."""
+    order, product_order = _capability_order(vendor=bad_value, country=bad_value)
+    soi = order["serviceOrderItem"][0]
+    context = plan_builder.order_context(order, product_order, soi)
+    assert "vendor" not in context
+    assert "region" not in context
+    assert context["customerId"] == "cust-1"
+    assert context["productSpecificationId"] == "ps-sdwan-100"
+
+
+def test_order_context_keeps_a_256_character_value() -> None:
+    """The hub accepts values up to 256 characters (inclusive)."""
+    exactly_256 = "v" * 256
+    order, product_order = _capability_order(vendor=exactly_256, country="US")
+    soi = order["serviceOrderItem"][0]
+    assert (
+        plan_builder.order_context(order, product_order, soi)["vendor"] == exactly_256
+    )
+
+
+def test_order_context_omits_overlong_and_empty_customer_and_product_spec() -> None:
+    """F-3 applies to every context attribute: an over-long or empty
+    customerId / productSpecificationId is omitted too, keeping the query
+    valid rather than failing the plan build permanently."""
+    order, product_order = _capability_order(customer="c" * 257, product_spec="p" * 257)
+    soi = order["serviceOrderItem"][0]
+    context = plan_builder.order_context(order, product_order, soi)
+    assert "customerId" not in context
+    assert "productSpecificationId" not in context
+    assert context["region"] == "US"
+    assert context["vendor"] == "ACME"
+
+    empty_order, empty_product_order = _capability_order(customer="", product_spec="")
+    empty_soi = empty_order["serviceOrderItem"][0]
+    empty_context = plan_builder.order_context(
+        empty_order, empty_product_order, empty_soi
+    )
+    assert "customerId" not in empty_context
+    assert "productSpecificationId" not in empty_context
+
+
+# --------------------------------------------------------------------------
+# Fakes and fixtures for resolution
+# --------------------------------------------------------------------------
+
+ADAPTER_ACME = ADAPTER_ID
+RULE_ACME = RULE_ID
+ADAPTER_BETA = "2b3c4d5e-0000-4000-8000-000000000004"
+RULE_BETA = "3c4d5e6f-0000-4000-8000-000000000005"
+
+_PINNED_KEYS = (
+    "capability_name",
+    "adapter_kind",
+    "adapter_id",
+    "routing_rule_id",
+    "resolved_system_id",
+    "resolved_operation",
+    "resolved_completion_mode",
+    "resolved_at",
+)
+
+FIXED_INSTANT = datetime(2026, 12, 20, 10, 0, 0, 123456, tzinfo=UTC)
+FIXED_INSTANT_TEXT = "2026-12-20T10:00:00.123456Z"
+
+OutcomeFactory = Callable[[dict[str, str], str], ResolutionOutcome]
+
+
+def _instant_text(value: datetime) -> str:
+    return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _automated_outcome(
+    capability: str,
+    instant: str,
+    *,
+    adapter_id: str = ADAPTER_ID,
+    routing_rule_id: str = RULE_ID,
+    system_id: str = SYSTEM_ID,
+    operation: str = "activateService",
+    completion_mode: str | None = "callback",
+) -> ResolutionOutcome:
+    return ResolutionOutcome(
+        capability=capability,
+        instant=instant,
+        resolved_at=instant,
+        adapter_kind="automated",
+        adapter_id=adapter_id,
+        routing_rule_id=routing_rule_id,
+        routing_rule_version=2,
+        system_id=system_id,
+        operation=operation,
+        completion_mode=completion_mode,
+    )
+
+
+def _manual_outcome(capability: str, instant: str) -> ResolutionOutcome:
+    return ResolutionOutcome(
+        capability=capability,
+        instant=instant,
+        resolved_at=instant,
+        adapter_kind="manual",
+    )
+
+
+class FakeHubClient:
+    """The resolution seam fake (design §13): records calls and returns a
+    scripted outcome per capability — a ``ResolutionOutcome`` or a factory
+    ``(context, instant) -> ResolutionOutcome``. An unlisted capability falls
+    back to manual; ``raises`` injects an error on every call."""
+
+    def __init__(
+        self,
+        *,
+        outcomes: dict[str, ResolutionOutcome | OutcomeFactory] | None = None,
+        raises: Exception | None = None,
+    ) -> None:
+        self.outcomes = outcomes or {}
+        self.raises = raises
+        self.calls: list[dict[str, Any]] = []
+
+    def resolve_capability(
+        self, *, capability: str, context: dict[str, str], instant: str
+    ) -> ResolutionOutcome:
+        self.calls.append(
+            {"capability": capability, "context": dict(context), "instant": instant}
+        )
+        if self.raises is not None:
+            raise self.raises
+        scripted = self.outcomes.get(capability)
+        if scripted is None:
+            return _manual_outcome(capability, instant)
+        if isinstance(scripted, ResolutionOutcome):
+            return scripted
+        return scripted(context, instant)
+
+
+@pytest.fixture
+def install_hub() -> Callable[..., FakeHubClient]:
+    def _install(
+        *,
+        outcomes: dict[str, ResolutionOutcome | OutcomeFactory] | None = None,
+        raises: Exception | None = None,
+    ) -> FakeHubClient:
+        client = FakeHubClient(outcomes=outcomes, raises=raises)
+        deps.set_hub_client(client)
+        return client
+
+    return _install
+
+
+class RecordingInsertItem:
+    """Emulates the task 3.4 extended ``repository.insert_item`` signature (the
+    eight pinned routing columns) and records the pinned values per inserted
+    item; delegates the row write to the delivered ``insert_item`` (task 3.4
+    extends ``repository.insert_item`` to persist these columns)."""
+
+    def __init__(self, original: Callable[..., str]) -> None:
+        self._original = original
+        self.calls: list[dict[str, Any]] = []
+
+    def __call__(self, conn: Any, **kwargs: Any) -> str:
+        pinned = {key: kwargs.pop(key, None) for key in _PINNED_KEYS}
+        self.calls.append(
+            {
+                "step_id": kwargs.get("step_id"),
+                "site_id": kwargs.get("site_id"),
+                "service_order_item_id": kwargs.get("service_order_item_id"),
+                "pinned": pinned,
+            }
+        )
+        return self._original(conn, **kwargs)
+
+
+@pytest.fixture(autouse=True)
+def insert_item_spy(monkeypatch: pytest.MonkeyPatch) -> RecordingInsertItem:
+    spy = RecordingInsertItem(repository.insert_item)
+    monkeypatch.setattr(repository, "insert_item", spy)
+    return spy
+
+
+@pytest.fixture
+def frozen_clock(monkeypatch: pytest.MonkeyPatch) -> type[datetime]:
+    class FixedClock(datetime):
+        now_calls = 0
+
+        @classmethod
+        def now(cls, tz: Any = None) -> datetime:
+            cls.now_calls += 1
+            return FIXED_INSTANT
+
+    monkeypatch.setattr(plan_builder, "datetime", FixedClock)
+    return FixedClock
+
+
+def _capability_step(
+    step_id: str,
+    capability: str,
+    *,
+    depends_on: list[str] | None = None,
+    ponr: bool = False,
+) -> dict[str, Any]:
+    return {
+        "id": step_id,
+        "kind": "callSystem",
+        "capability": capability,
+        "dependsOn": depends_on or [],
+        "retryPolicy": RETRY,
+        "timeout": "P10D",
+        "ponr": ponr,
+    }
+
+
+def _two_capability_steps() -> list[dict[str, Any]]:
+    return [
+        _capability_step("activate", CAPABILITY),
+        _capability_step("provision", MANUAL_CAPABILITY),
+    ]
+
+
+def _per_site_capability_steps() -> list[dict[str, Any]]:
+    return [
+        _capability_step("activate", CAPABILITY),
+        _capability_step("provision", MANUAL_CAPABILITY),
+        {
+            "id": "per-site",
+            "kind": "fanOut",
+            "repeats": ["activate"],
+            "dependsOn": [],
+            "retryPolicy": RETRY,
+            "timeout": "P10D",
+            "ponr": False,
+        },
+    ]
+
+
+def _seed_capability_pattern(
+    catalog: Any, steps: list[dict[str, Any]], *, version: int = 1
+) -> None:
+    catalog.spec_refs[SPEC_ID] = PATTERN_ID
+    catalog.patterns[PATTERN_ID] = resolved_pattern(version=version, steps=steps)
+
+
+# --------------------------------------------------------------------------
+# Pinning: automated, manual and fixed-system items
+# --------------------------------------------------------------------------
+
+
+def test_automated_capability_pins_resolved_routing(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    publisher: Any,
+    insert_item_spy: RecordingInsertItem,
+    install_hub: Callable[..., FakeHubClient],
+) -> None:
+    """Spec scenario "An automated capability call resolves by order context":
+    the item records the capability, automated adapter kind, adapter/rule id,
+    system id and operation, and the resolution instant as resolved_at."""
+    _seed_capability_pattern(
+        catalog, [_capability_step("activate", CAPABILITY, ponr=True)]
+    )
+    order, product_order = _capability_order()
+    upstream.orders[SERVICE_ORDER_ID] = order
+    product_ordering.orders[PRODUCT_ORDER_ID] = product_order
+    hub = install_hub(
+        outcomes={
+            CAPABILITY: lambda ctx, instant: _automated_outcome(CAPABILITY, instant)
+        }
+    )
+
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-cap"
+    )
+
+    assert result.created is True
+    assert len(hub.calls) == 1
+    call = hub.calls[0]
+    assert call["capability"] == CAPABILITY
+    assert call["context"] == {
+        "customerId": "cust-1",
+        "productSpecificationId": "ps-sdwan-100",
+        "region": "US",
+        "vendor": "ACME",
+    }
+    assert len(insert_item_spy.calls) == 1
+    pinned = insert_item_spy.calls[0]["pinned"]
+    assert pinned["capability_name"] == CAPABILITY
+    assert pinned["adapter_kind"] == "automated"
+    assert pinned["adapter_id"] == ADAPTER_ID
+    assert pinned["routing_rule_id"] == RULE_ID
+    assert pinned["resolved_system_id"] == SYSTEM_ID
+    assert pinned["resolved_operation"] == "activateService"
+    assert pinned["resolved_completion_mode"] == "callback"
+    assert pinned["resolved_at"] is not None
+    assert _instant_text(pinned["resolved_at"]) == call["instant"]
+
+
+def test_manual_fallback_pins_manual_kind_without_adapter_ids(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    insert_item_spy: RecordingInsertItem,
+    install_hub: Callable[..., FakeHubClient],
+) -> None:
+    """Spec scenario "A capability with no matching route becomes a manual
+    task" (resolution side): manual outcome pins capability_name and
+    adapter_kind manual with no adapter/rule/system/operation ids."""
+    _seed_capability_pattern(
+        catalog, [_capability_step("provision", MANUAL_CAPABILITY)]
+    )
+    order, product_order = _capability_order()
+    upstream.orders[SERVICE_ORDER_ID] = order
+    product_ordering.orders[PRODUCT_ORDER_ID] = product_order
+    hub = install_hub()
+
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-manual"
+    )
+
+    assert result.created is True
+    assert len(hub.calls) == 1
+    assert hub.calls[0]["capability"] == MANUAL_CAPABILITY
+    pinned = insert_item_spy.calls[0]["pinned"]
+    assert pinned["capability_name"] == MANUAL_CAPABILITY
+    assert pinned["adapter_kind"] == "manual"
+    assert pinned["adapter_id"] is None
+    assert pinned["routing_rule_id"] is None
+    assert pinned["resolved_system_id"] is None
+    assert pinned["resolved_operation"] is None
+    assert pinned["resolved_completion_mode"] is None
+    assert pinned["resolved_at"] is not None
+    assert _instant_text(pinned["resolved_at"]) == hub.calls[0]["instant"]
+
+
+def test_fixed_system_items_pin_all_null_and_make_no_calls(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    publisher: Any,
+    insert_item_spy: RecordingInsertItem,
+    install_hub: Callable[..., FakeHubClient],
+    three_step_pattern: Any,
+    three_step_order: Any,
+) -> None:
+    """Spec scenario "Fixed-system call steps keep working unchanged": every
+    fixed-system item pins all routing columns null, with no product-order read
+    and no resolution call."""
+    hub = install_hub()
+
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-fixed"
+    )
+
+    assert result.created is True
+    assert len(result.items) == 3
+    assert len(insert_item_spy.calls) == 3
+    for call in insert_item_spy.calls:
+        assert call["pinned"] == {key: None for key in _PINNED_KEYS}
+    assert hub.calls == []
+    assert product_ordering.calls == []
+
+
+def test_product_order_is_read_once_when_capability_steps_exist(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    insert_item_spy: RecordingInsertItem,
+    install_hub: Callable[..., FakeHubClient],
+) -> None:
+    """One product-ordering read per plan build when capability steps exist."""
+    _seed_capability_pattern(catalog, _two_capability_steps())
+    order, product_order = _capability_order()
+    upstream.orders[SERVICE_ORDER_ID] = order
+    product_ordering.orders[PRODUCT_ORDER_ID] = product_order
+    install_hub()
+
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-po-once"
+    )
+
+    assert result.created is True
+    assert product_ordering.calls == [PRODUCT_ORDER_ID]
+
+
+def test_product_order_read_is_skipped_without_capability_steps(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    insert_item_spy: RecordingInsertItem,
+    install_hub: Callable[..., FakeHubClient],
+    three_step_pattern: Any,
+    three_step_order: Any,
+) -> None:
+    hub = install_hub()
+    plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-no-po"
+    )
+    assert product_ordering.calls == []
+    assert hub.calls == []
+
+
+# --------------------------------------------------------------------------
+# Instant, dedupe, pre-check and context selection
+# --------------------------------------------------------------------------
+
+
+def test_one_resolution_instant_is_captured_and_used_for_every_call(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    insert_item_spy: RecordingInsertItem,
+    install_hub: Callable[..., FakeHubClient],
+    frozen_clock: type[datetime],
+) -> None:
+    """One ``resolution_instant = now(UTC)`` is captured per build and passed
+    as ``instant`` to every resolution call and persisted as ``resolved_at``."""
+    _seed_capability_pattern(catalog, _two_capability_steps())
+    order, product_order = _capability_order()
+    upstream.orders[SERVICE_ORDER_ID] = order
+    product_ordering.orders[PRODUCT_ORDER_ID] = product_order
+    hub = install_hub(
+        outcomes={
+            CAPABILITY: lambda ctx, instant: _automated_outcome(
+                CAPABILITY, instant, operation="activateService"
+            ),
+            MANUAL_CAPABILITY: lambda ctx, instant: _automated_outcome(
+                MANUAL_CAPABILITY,
+                instant,
+                adapter_id="2b3c4d5e-0000-4000-8000-000000000007",
+                routing_rule_id="3c4d5e6f-0000-4000-8000-000000000008",
+                operation="provisionDevice",
+            ),
+        }
+    )
+
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-instant"
+    )
+
+    assert result.created is True
+    assert frozen_clock.now_calls == 1
+    assert len(hub.calls) == 2
+    assert {call["instant"] for call in hub.calls} == {FIXED_INSTANT_TEXT}
+    assert len(insert_item_spy.calls) == 2
+    for call in insert_item_spy.calls:
+        assert call["pinned"]["resolved_at"] == FIXED_INSTANT
+
+
+def test_identical_capability_and_context_resolve_once(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    insert_item_spy: RecordingInsertItem,
+    install_hub: Callable[..., FakeHubClient],
+) -> None:
+    """Spec scenario "Multi-site fan-out" + dedupe: per-site instances sharing
+    ``(capability, context)`` call the hub once; a different capability calls
+    again."""
+    _seed_capability_pattern(catalog, _per_site_capability_steps())
+    order, product_order = _capability_order(
+        sites=["site-a", "site-b", "site-c"], vendor="ACME"
+    )
+    upstream.orders[SERVICE_ORDER_ID] = order
+    product_ordering.orders[PRODUCT_ORDER_ID] = product_order
+    hub = install_hub(
+        outcomes={
+            CAPABILITY: lambda ctx, instant: _automated_outcome(CAPABILITY, instant)
+        }
+    )
+
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-dedupe"
+    )
+
+    assert result.created is True
+    assert len(hub.calls) == 2
+    assert {call["capability"] for call in hub.calls} == {
+        CAPABILITY,
+        MANUAL_CAPABILITY,
+    }
+    assert sum(1 for call in hub.calls if call["capability"] == CAPABILITY) == 1
+    activate_calls = [
+        call for call in insert_item_spy.calls if call["step_id"] == "activate"
+    ]
+    assert len(activate_calls) == 3
+    assert {call["site_id"] for call in activate_calls} == {
+        "site-a",
+        "site-b",
+        "site-c",
+    }
+    for call in activate_calls:
+        pinned = call["pinned"]
+        assert pinned["capability_name"] == CAPABILITY
+        assert pinned["adapter_kind"] == "automated"
+        assert pinned["adapter_id"] == ADAPTER_ID
+        assert pinned["routing_rule_id"] == RULE_ID
+
+
+def test_order_context_selects_between_vendor_adapters(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    insert_item_spy: RecordingInsertItem,
+    install_hub: Callable[..., FakeHubClient],
+) -> None:
+    """Spec scenario "Order context selects between vendor adapters": two
+    items whose vendor differs resolve to different adapters."""
+    _seed_capability_pattern(catalog, [_capability_step("activate", CAPABILITY)])
+    item_acme = service_order_item(
+        item_id="soi-acme",
+        spec_id=SPEC_ID,
+        characteristics={"country": "US", "vendor": "ACME"},
+    )
+    item_acme["productOrderItemId"] = "poi-1"
+    item_beta = service_order_item(
+        item_id="soi-beta",
+        spec_id=SPEC_ID,
+        characteristics={"country": "US", "vendor": "BETA"},
+    )
+    item_beta["productOrderItemId"] = "poi-1"
+    order = service_order(
+        items=[item_acme, item_beta],
+        relatedParty=[{"role": "customer", "id": "cust-1"}],
+    )
+    product_order = {
+        "id": PRODUCT_ORDER_ID,
+        "productOrderItem": [
+            {
+                "id": "poi-1",
+                "product": {"productSpecification": {"id": "ps-sdwan-100"}},
+            }
+        ],
+    }
+    upstream.orders[SERVICE_ORDER_ID] = order
+    product_ordering.orders[PRODUCT_ORDER_ID] = product_order
+
+    def _by_vendor(context: dict[str, str], instant: str) -> ResolutionOutcome:
+        if context["vendor"] == "ACME":
+            return _automated_outcome(
+                CAPABILITY, instant, adapter_id=ADAPTER_ACME, routing_rule_id=RULE_ACME
+            )
+        return _automated_outcome(
+            CAPABILITY, instant, adapter_id=ADAPTER_BETA, routing_rule_id=RULE_BETA
+        )
+
+    hub = install_hub(outcomes={CAPABILITY: _by_vendor})
+
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-vendor"
+    )
+
+    assert result.created is True
+    assert len(hub.calls) == 2
+    assert {call["context"]["vendor"] for call in hub.calls} == {"ACME", "BETA"}
+    pinned_by_item = {
+        call["service_order_item_id"]: call["pinned"] for call in insert_item_spy.calls
+    }
+    assert pinned_by_item["soi-acme"]["adapter_id"] == ADAPTER_ACME
+    assert pinned_by_item["soi-acme"]["routing_rule_id"] == RULE_ACME
+    assert pinned_by_item["soi-beta"]["adapter_id"] == ADAPTER_BETA
+    assert pinned_by_item["soi-beta"]["routing_rule_id"] == RULE_BETA
+
+
+def test_identical_context_resolves_to_the_same_adapter(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    insert_item_spy: RecordingInsertItem,
+    install_hub: Callable[..., FakeHubClient],
+) -> None:
+    """Spec scenario "Identical context resolves to the same adapter"."""
+    _seed_capability_pattern(catalog, [_capability_step("activate", CAPABILITY)])
+    product_order = {
+        "id": PRODUCT_ORDER_ID,
+        "productOrderItem": [
+            {
+                "id": "poi-1",
+                "product": {"productSpecification": {"id": "ps-sdwan-100"}},
+            }
+        ],
+    }
+    product_ordering.orders[PRODUCT_ORDER_ID] = product_order
+    for order_id, item_id in (("so-order-1", "soi-1"), ("so-order-2", "soi-2")):
+        order, _ = _capability_order(
+            service_order_id=order_id,
+            item_id=item_id,
+            product_order_id=PRODUCT_ORDER_ID,
+        )
+        upstream.orders[order_id] = order
+    hub = install_hub(
+        outcomes={
+            CAPABILITY: lambda ctx, instant: _automated_outcome(CAPABILITY, instant)
+        }
+    )
+
+    first = plan_builder.build_plan_for_service_order(
+        "so-order-1", correlation_id="corr-one"
+    )
+    second = plan_builder.build_plan_for_service_order(
+        "so-order-2", correlation_id="corr-two"
+    )
+
+    assert first.created is True and second.created is True
+    p1 = insert_item_spy.calls[0]["pinned"]
+    p2 = insert_item_spy.calls[1]["pinned"]
+    for key in (
+        "capability_name",
+        "adapter_kind",
+        "adapter_id",
+        "routing_rule_id",
+        "resolved_system_id",
+        "resolved_operation",
+        "resolved_completion_mode",
+    ):
+        assert p1[key] == p2[key]
+    assert len(hub.calls) == 2
+
+
+def test_duplicate_trigger_returns_original_plan_with_zero_hub_calls(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    publisher: Any,
+    insert_item_spy: RecordingInsertItem,
+    install_hub: Callable[..., FakeHubClient],
+) -> None:
+    """Pre-check (design §5.2): a duplicate trigger returns the original plan
+    with zero additional resolution, upstream/catalog/product reads or
+    publish."""
+    _seed_capability_pattern(catalog, [_capability_step("activate", CAPABILITY)])
+    order, product_order = _capability_order()
+    upstream.orders[SERVICE_ORDER_ID] = order
+    product_ordering.orders[PRODUCT_ORDER_ID] = product_order
+    hub = install_hub(
+        outcomes={
+            CAPABILITY: lambda ctx, instant: _automated_outcome(CAPABILITY, instant)
+        }
+    )
+
+    first = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-first"
+    )
+    assert first.created is True
+    assert len(hub.calls) == 1
+
+    counts = (
+        len(upstream.calls),
+        len(catalog.spec_calls),
+        len(product_ordering.calls),
+        len(publisher.published),
+        len(insert_item_spy.calls),
+    )
+
+    second = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-second"
+    )
+
+    assert second.created is False
+    assert second.plan["id"] == first.plan["id"]
+    assert len(hub.calls) == 1
+    assert (
+        len(upstream.calls),
+        len(catalog.spec_calls),
+        len(product_ordering.calls),
+        len(publisher.published),
+        len(insert_item_spy.calls),
+    ) == counts
+    assert len(dsql.tables.get("orchestration_plan", [])) == 1
+    assert len(dsql.tables.get("orchestration_outbox", [])) == 1
+
+
+def test_existing_plan_precheck_returns_original_with_zero_hub_calls(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    publisher: Any,
+    insert_item_spy: RecordingInsertItem,
+    install_hub: Callable[..., FakeHubClient],
+) -> None:
+    seed_plan(dsql, plan_id=PLAN_ID)
+    hub = install_hub()
+
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-existing"
+    )
+
+    assert result.created is False
+    assert result.plan["id"] == PLAN_ID
+    assert hub.calls == []
+    assert product_ordering.calls == []
+    assert upstream.calls == []
+    assert catalog.spec_calls == []
+    assert insert_item_spy.calls == []
+    assert publisher.published == []
+    assert dsql.tables.get("orchestration_outbox", []) == []
+
+
+# --------------------------------------------------------------------------
+# F-3 integration: invalid context value omitted, item still resolves
+# --------------------------------------------------------------------------
+
+
+def test_overlong_vendor_is_omitted_and_the_item_still_resolves(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    insert_item_spy: RecordingInsertItem,
+    install_hub: Callable[..., FakeHubClient],
+) -> None:
+    _seed_capability_pattern(catalog, [_capability_step("activate", CAPABILITY)])
+    order, product_order = _capability_order(vendor="v" * 257, country="US")
+    upstream.orders[SERVICE_ORDER_ID] = order
+    product_ordering.orders[PRODUCT_ORDER_ID] = product_order
+    hub = install_hub(
+        outcomes={
+            CAPABILITY: lambda ctx, instant: _automated_outcome(CAPABILITY, instant)
+        }
+    )
+
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-f3"
+    )
+
+    assert result.created is True
+    assert hub.calls[0]["context"] == {
+        "customerId": "cust-1",
+        "productSpecificationId": "ps-sdwan-100",
+        "region": "US",
+    }
+    pinned = insert_item_spy.calls[0]["pinned"]
+    assert pinned["adapter_kind"] == "automated"
+    assert pinned["adapter_id"] == ADAPTER_ID
+
+
+# --------------------------------------------------------------------------
+# Error paths
+# --------------------------------------------------------------------------
+
+
+def _assert_nothing_stored(
+    dsql: Any,
+    publisher: Any,
+    insert_item_spy: RecordingInsertItem,
+) -> None:
+    assert dsql.tables.get("orchestration_plan", []) == []
+    assert dsql.tables.get("orchestration_outbox", []) == []
+    assert publisher.published == []
+    assert insert_item_spy.calls == []
+
+
+def test_unregistered_capability_is_400_naming_it_with_no_plan_outbox_or_event(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    publisher: Any,
+    insert_item_spy: RecordingInsertItem,
+    install_hub: Callable[..., FakeHubClient],
+) -> None:
+    """Spec scenario "The synchronous trigger rejects an unregistered
+    capability with a 400": TMF 400 UnknownCapability naming the capability,
+    raised before the transaction (no plan, no outbox row, no published event).
+    """
+    _seed_capability_pattern(
+        catalog, [_capability_step("activate", "teleportCustomer")]
+    )
+    order, product_order = _capability_order()
+    upstream.orders[SERVICE_ORDER_ID] = order
+    product_ordering.orders[PRODUCT_ORDER_ID] = product_order
+    hub = install_hub(
+        raises=TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="UnknownCapability",
+            message=(
+                "capability 'teleportCustomer' is not registered in the integration hub"
+            ),
+        )
+    )
+
+    with pytest.raises(TmfApiError) as excinfo:
+        plan_builder.build_plan_for_service_order(
+            SERVICE_ORDER_ID, correlation_id="corr-unknown"
+        )
+
+    error = excinfo.value
+    assert error.kind == TmfErrorKind.VALIDATION
+    assert error.code == "400"
+    assert error.reason == "UnknownCapability"
+    assert error.message is not None
+    assert "teleportCustomer" in error.message
+    assert len(hub.calls) == 1
+    assert hub.calls[0]["capability"] == "teleportCustomer"
+    _assert_nothing_stored(dsql, publisher, insert_item_spy)
+
+
+def test_hub_outage_maps_to_503_dependency_unavailable(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    publisher: Any,
+    insert_item_spy: RecordingInsertItem,
+    install_hub: Callable[..., FakeHubClient],
+) -> None:
+    _seed_capability_pattern(catalog, [_capability_step("activate", CAPABILITY)])
+    order, product_order = _capability_order()
+    upstream.orders[SERVICE_ORDER_ID] = order
+    product_ordering.orders[PRODUCT_ORDER_ID] = product_order
+    install_hub(
+        raises=TmfApiError(
+            TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+            reason="DependencyUnavailable",
+            message="Integration hub resolution is unavailable; retry the trigger",
+        )
+    )
+
+    with pytest.raises(TmfApiError) as excinfo:
+        plan_builder.build_plan_for_service_order(
+            SERVICE_ORDER_ID, correlation_id="corr-timeout"
+        )
+
+    error = excinfo.value
+    assert error.kind == TmfErrorKind.DOWNSTREAM_UNAVAILABLE
+    assert error.reason == "DependencyUnavailable"
+    assert error.code == "503"
+    _assert_nothing_stored(dsql, publisher, insert_item_spy)
+
+
+def test_hub_query_rejected_is_400_invalid_input(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    publisher: Any,
+    insert_item_spy: RecordingInsertItem,
+    install_hub: Callable[..., FakeHubClient],
+) -> None:
+    _seed_capability_pattern(catalog, [_capability_step("activate", CAPABILITY)])
+    order, product_order = _capability_order()
+    upstream.orders[SERVICE_ORDER_ID] = order
+    product_ordering.orders[PRODUCT_ORDER_ID] = product_order
+    install_hub(
+        raises=TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message="resolution query rejected by the integration hub",
+        )
+    )
+
+    with pytest.raises(TmfApiError) as excinfo:
+        plan_builder.build_plan_for_service_order(
+            SERVICE_ORDER_ID, correlation_id="corr-invalid"
+        )
+
+    assert excinfo.value.kind == TmfErrorKind.VALIDATION
+    assert excinfo.value.reason == "InvalidInput"
+    assert excinfo.value.code == "400"
+    _assert_nothing_stored(dsql, publisher, insert_item_spy)
+
+
+def test_automated_resolution_without_completion_mode_is_400_unknown_reference(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    publisher: Any,
+    insert_item_spy: RecordingInsertItem,
+    install_hub: Callable[..., FakeHubClient],
+) -> None:
+    """An automated result missing completionMode (the bound operation was
+    removed by a later system patch) is a permanent 400 UnknownReference naming
+    adapter/system/operation — nothing stored or published."""
+    _seed_capability_pattern(catalog, [_capability_step("activate", CAPABILITY)])
+    order, product_order = _capability_order()
+    upstream.orders[SERVICE_ORDER_ID] = order
+    product_ordering.orders[PRODUCT_ORDER_ID] = product_order
+    install_hub(
+        outcomes={
+            CAPABILITY: lambda ctx, instant: _automated_outcome(
+                CAPABILITY, instant, completion_mode=None
+            )
+        }
+    )
+
+    with pytest.raises(TmfApiError) as excinfo:
+        plan_builder.build_plan_for_service_order(
+            SERVICE_ORDER_ID, correlation_id="corr-mode"
+        )
+
+    error = excinfo.value
+    assert error.kind == TmfErrorKind.VALIDATION
+    assert error.reason == "UnknownReference"
+    assert error.code == "400"
+    assert error.message is not None
+    assert ADAPTER_ID in error.message
+    assert SYSTEM_ID in error.message
+    assert "activateService" in error.message
+    _assert_nothing_stored(dsql, publisher, insert_item_spy)
+
+
+def test_product_order_not_found_is_404_and_no_plan(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    publisher: Any,
+    insert_item_spy: RecordingInsertItem,
+    install_hub: Callable[..., FakeHubClient],
+) -> None:
+    """A missing product order is the delivered permanent 404; no resolution
+    proceeds and nothing is stored."""
+    _seed_capability_pattern(catalog, [_capability_step("activate", CAPABILITY)])
+    order, _ = _capability_order()
+    upstream.orders[SERVICE_ORDER_ID] = order
+    hub = install_hub(
+        outcomes={
+            CAPABILITY: lambda ctx, instant: _automated_outcome(CAPABILITY, instant)
+        }
+    )
+
+    with pytest.raises(TmfApiError) as excinfo:
+        plan_builder.build_plan_for_service_order(
+            SERVICE_ORDER_ID, correlation_id="corr-po-404"
+        )
+
+    assert excinfo.value.kind == TmfErrorKind.NOT_FOUND
+    assert hub.calls == []
+    _assert_nothing_stored(dsql, publisher, insert_item_spy)
+
+
+def test_product_order_outage_maps_to_503(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    publisher: Any,
+    insert_item_spy: RecordingInsertItem,
+    install_hub: Callable[..., FakeHubClient],
+) -> None:
+    class _OutageProductOrdering:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def get_product_order(self, product_order_id: str) -> dict[str, Any]:
+            self.calls.append(product_order_id)
+            raise TmfApiError(
+                TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+                reason="DependencyUnavailable",
+                message="upstream unavailable",
+            )
+
+    outage = _OutageProductOrdering()
+    deps.set_product_ordering_client(outage)
+    _seed_capability_pattern(catalog, [_capability_step("activate", CAPABILITY)])
+    order, _ = _capability_order()
+    upstream.orders[SERVICE_ORDER_ID] = order
+    hub = install_hub(
+        outcomes={
+            CAPABILITY: lambda ctx, instant: _automated_outcome(CAPABILITY, instant)
+        }
+    )
+
+    with pytest.raises(TmfApiError) as excinfo:
+        plan_builder.build_plan_for_service_order(
+            SERVICE_ORDER_ID, correlation_id="corr-po-503"
+        )
+
+    assert excinfo.value.kind == TmfErrorKind.DOWNSTREAM_UNAVAILABLE
+    assert excinfo.value.reason == "DependencyUnavailable"
+    assert excinfo.value.code == "503"
+    assert outage.calls == [PRODUCT_ORDER_ID]
+    assert hub.calls == []
+    _assert_nothing_stored(dsql, publisher, insert_item_spy)

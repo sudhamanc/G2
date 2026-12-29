@@ -161,13 +161,20 @@ class _ScriptedPolicyClient:
     default.
     """
 
-    #: The four hub Cedar actions (design D11).
+    #: The hub Cedar actions: the four delivered (design D11) plus the three
+    #: capability-routing actions (add-capability-registry, design §10.2:
+    #: ``manageCapabilityRouting``/``viewCapabilityRouting`` for
+    #: integrationEngineer User only and ``resolveCapability`` for
+    #: integrationEngineer User plus the named orchestration M2M Client).
     HUB_ACTIONS = frozenset(
         {
             "manageIntegrationSystem",
             "manageMapping",
             "viewIntegrationSystem",
             "viewMapping",
+            "manageCapabilityRouting",
+            "viewCapabilityRouting",
+            "resolveCapability",
         }
     )
 

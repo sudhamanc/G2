@@ -13,7 +13,7 @@ Route families (the contract's three path families):
 
 | Family | Routes | Auth |
 |---|---|---|
-| Management ``/tmf-api/integrationHubManagement/v5`` | ``integrationSystem[/{id}[/versions]]``, ``mapping[/{id}[/versions|/activate|/retire]]``, ``openApiDescription[/{id}[/content]]``, ``testCall`` | Cognito JWT; **fail-closed Cedar on every operation — commands and reads alike** (F-01: deny → 403 + audit, VP error → 503 + audit) |
+| Management ``/tmf-api/integrationHubManagement/v5`` | ``integrationSystem[/{id}[/versions]]``, ``mapping[/{id}[/versions|/activate|/retire]]``, ``openApiDescription[/{id}[/content]]``, ``testCall``, ``capability[/{id}]``, ``capabilityAdapter[/{id}]``, ``capabilityRoute[/{id}[/versions]]``, ``capabilityResolution`` | Cognito JWT; **fail-closed Cedar on every operation — commands and reads alike** (F-01: deny → 403 + audit, VP error → 503 + audit); add-capability-registry: mutations ``manageCapabilityRouting``, config reads ``viewCapabilityRouting``, resolution ``resolveCapability`` (F-2: authorized with no caller-supplied resource id) |
 | Seam ``/invoke``, ``/poll`` | POST | M2M bearer + ``hub_caller`` gate (``enabled=true`` → else ``403 CallerNotRegistered``) |
 | Receiver ``/callbacks/{systemId}`` | POST | per-entry HMAC or OAuth bearer — **never user tokens** (TM-IH-03: no JWT fallback path exists) |
 
@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -54,6 +55,7 @@ from integration_hub import (
     poll,
     receiver,
     registry,
+    routing,
 )
 from integration_hub import (
     mappings as mapping_service,
@@ -68,14 +70,39 @@ _MANAGE_MAPPING = "manageMapping"
 _VIEW_SYSTEM = "viewIntegrationSystem"
 _VIEW_MAPPING = "viewMapping"
 
+#: The capability-routing Cedar actions (add-capability-registry, design §10.2).
+_MANAGE_ROUTING = "manageCapabilityRouting"
+_VIEW_ROUTING = "viewCapabilityRouting"
+_RESOLVE_ROUTING = "resolveCapability"
+
 #: The Cedar resource entity types.
 _RESOURCE_SYSTEM = "IntegrationSystem"
 _RESOURCE_MAPPING = "Mapping"
+_RESOURCE_CAPABILITY = "Capability"
+_RESOURCE_ADAPTER = "CapabilityAdapter"
+_RESOURCE_ROUTE = "CapabilityRoute"
+
+#: The server-generated id shape (UUID). Path ids are bounded to this shape
+#: before they are passed as the Cedar ``resource_id`` so a malformed
+#: caller-supplied segment never becomes an audit target (F-2).
+_UUID_PATTERN = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+    r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
 
 _Handler = Callable[[dict[str, Any], Any], dict[str, Any]]
 
 #: The management families this router serves.
-_FAMILIES = ("integrationSystem", "mapping", "openApiDescription", "testCall")
+_FAMILIES = (
+    "integrationSystem",
+    "mapping",
+    "openApiDescription",
+    "testCall",
+    "capability",
+    "capabilityAdapter",
+    "capabilityRoute",
+    "capabilityResolution",
+)
 
 
 # --------------------------------------------------------------------------
@@ -176,6 +203,16 @@ def _authorize(action: str, resource: str, resource_id: str | None = None) -> No
         vp_client=deps.get_vp_client(),
         provider=deps.get_provider(),
     )
+
+
+def _bounded_resource_id(value: str | None) -> str | None:
+    """Bound a caller-supplied path id to the server-generated UUID shape
+    before passing it to Cedar/audit (F-2). A value outside the shape (or no
+    value) yields None — the collection decision resource, never the raw
+    caller-supplied string."""
+    if value is None or _UUID_PATTERN.fullmatch(value) is None:
+        return None
+    return value
 
 
 # --------------------------------------------------------------------------
@@ -421,6 +458,155 @@ def _test_call(request: TmfRequest) -> TmfResponse:
 
 
 # --------------------------------------------------------------------------
+# Capability routing handlers (add-capability-registry, design §4.1)
+# --------------------------------------------------------------------------
+
+
+def _json_body(
+    request: TmfRequest, message: str = "a JSON body is required"
+) -> dict[str, Any]:
+    if request.json is None:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION, reason="InvalidInput", message=message
+        )
+    return request.json
+
+
+def _capability_list(request: TmfRequest) -> TmfResponse:
+    _authorize(_VIEW_ROUTING, _RESOURCE_CAPABILITY)
+    offset, limit = routing.parse_paging(request.query)
+    items, total = routing.list_capabilities(
+        offset=offset, limit=limit, fields=request.query.get("fields")
+    )
+    return TmfResponse(
+        status=200,
+        body={"capability": items},
+        headers=_paging_headers(total, len(items)),
+    )
+
+
+def _capability_create(request: TmfRequest) -> TmfResponse:
+    _authorize(_MANAGE_ROUTING, _RESOURCE_CAPABILITY)
+    payload = _json_body(request)
+    resource = routing.create_capability(payload, actor=_actor())
+    return TmfResponse(
+        status=201, body=resource, headers={"Location": resource["href"]}
+    )
+
+
+def _capability_item(request: TmfRequest, capability_id: str) -> TmfResponse:
+    _authorize(_VIEW_ROUTING, _RESOURCE_CAPABILITY, _bounded_resource_id(capability_id))
+    return TmfResponse(
+        status=200,
+        body=routing.get_capability(capability_id, fields=request.query.get("fields")),
+    )
+
+
+def _capability_adapter_list(request: TmfRequest) -> TmfResponse:
+    _authorize(_VIEW_ROUTING, _RESOURCE_ADAPTER)
+    offset, limit = routing.parse_paging(request.query)
+    capability_filter = routing.parse_capability_filter(request.query)
+    items, total = routing.list_adapters(
+        capability=capability_filter,
+        offset=offset,
+        limit=limit,
+        fields=request.query.get("fields"),
+    )
+    return TmfResponse(
+        status=200,
+        body={"capabilityAdapter": items},
+        headers=_paging_headers(total, len(items)),
+    )
+
+
+def _capability_adapter_create(request: TmfRequest) -> TmfResponse:
+    _authorize(_MANAGE_ROUTING, _RESOURCE_ADAPTER)
+    payload = _json_body(request)
+    resource = routing.create_adapter(payload, actor=_actor())
+    return TmfResponse(
+        status=201, body=resource, headers={"Location": resource["href"]}
+    )
+
+
+def _capability_adapter_item(request: TmfRequest, adapter_id: str) -> TmfResponse:
+    _authorize(_VIEW_ROUTING, _RESOURCE_ADAPTER, _bounded_resource_id(adapter_id))
+    return TmfResponse(
+        status=200,
+        body=routing.get_adapter(adapter_id, fields=request.query.get("fields")),
+    )
+
+
+def _capability_route_list(request: TmfRequest) -> TmfResponse:
+    _authorize(_VIEW_ROUTING, _RESOURCE_ROUTE)
+    offset, limit = routing.parse_paging(request.query)
+    capability_filter = routing.parse_capability_filter(request.query)
+    items, total = routing.list_routes(
+        capability=capability_filter,
+        offset=offset,
+        limit=limit,
+        fields=request.query.get("fields"),
+    )
+    return TmfResponse(
+        status=200,
+        body={"capabilityRoute": items},
+        headers=_paging_headers(total, len(items)),
+    )
+
+
+def _capability_route_create(request: TmfRequest) -> TmfResponse:
+    _authorize(_MANAGE_ROUTING, _RESOURCE_ROUTE)
+    payload = _json_body(request)
+    resource = routing.create_route(payload, actor=_actor())
+    return TmfResponse(
+        status=201, body=resource, headers={"Location": resource["href"]}
+    )
+
+
+def _capability_route_item(request: TmfRequest, route_id: str) -> TmfResponse:
+    resource_id = _bounded_resource_id(route_id)
+    if request.method == "GET":
+        _authorize(_VIEW_ROUTING, _RESOURCE_ROUTE, resource_id)
+        return TmfResponse(
+            status=200,
+            body=routing.get_route(route_id, fields=request.query.get("fields")),
+        )
+    if request.method == "PATCH":
+        _authorize(_MANAGE_ROUTING, _RESOURCE_ROUTE, resource_id)
+        payload = _json_body(request, "a merge-patch body is required")
+        return TmfResponse(
+            status=200,
+            body=routing.patch_route(route_id, payload, actor=_actor()),
+        )
+    raise TmfApiError(
+        TmfErrorKind.VALIDATION, reason="InvalidInput", message="unsupported method"
+    )
+
+
+def _capability_route_versions(request: TmfRequest, route_id: str) -> TmfResponse:
+    _authorize(_VIEW_ROUTING, _RESOURCE_ROUTE, _bounded_resource_id(route_id))
+    offset, limit = routing.parse_paging(request.query)
+    items, total = routing.list_route_versions(
+        route_id=route_id,
+        offset=offset,
+        limit=limit,
+        fields=request.query.get("fields"),
+    )
+    return TmfResponse(
+        status=200,
+        body={"capabilityRouteVersion": items},
+        headers=_paging_headers(total, len(items)),
+    )
+
+
+def _capability_resolution(request: TmfRequest) -> TmfResponse:
+    # F-2: authorize first with no caller-supplied resource id — the capability
+    # query value is validated only after the allow, so an unvalidated string
+    # never becomes the Cedar resource_id or the deny audit target.
+    _authorize(_RESOLVE_ROUTING, _RESOURCE_CAPABILITY)
+    return TmfResponse(status=200, body=routing.resolve_capability(request.query))
+
+
+# --------------------------------------------------------------------------
 # Seam handlers (/invoke, /poll) — M2M bearer + hub_caller gate
 # --------------------------------------------------------------------------
 
@@ -636,6 +822,34 @@ def _openapi_get_with_path(request: TmfRequest) -> TmfResponse:
     return _openapi_get(request, rest[0])
 
 
+def _capability_item_with_path(request: TmfRequest) -> TmfResponse:
+    rest = _family_path(request, "capability")
+    if len(rest) != 1:
+        raise _route_not_found()
+    return _capability_item(request, rest[0])
+
+
+def _capability_adapter_item_with_path(request: TmfRequest) -> TmfResponse:
+    rest = _family_path(request, "capabilityAdapter")
+    if len(rest) != 1:
+        raise _route_not_found()
+    return _capability_adapter_item(request, rest[0])
+
+
+def _capability_route_item_with_path(request: TmfRequest) -> TmfResponse:
+    rest = _family_path(request, "capabilityRoute")
+    if len(rest) != 1:
+        raise _route_not_found()
+    return _capability_route_item(request, rest[0])
+
+
+def _capability_route_versions_with_path(request: TmfRequest) -> TmfResponse:
+    rest = _family_path(request, "capabilityRoute")
+    if len(rest) != 2 or rest[1] != "versions":
+        raise _route_not_found()
+    return _capability_route_versions(request, rest[0])
+
+
 def _route_not_found() -> TmfApiError:
     return TmfApiError(
         TmfErrorKind.NOT_FOUND, reason="NotFound", message="no such route"
@@ -708,6 +922,62 @@ openapi_create_handler = tmf_handler(
 )
 openapi_get_handler = tmf_handler(
     _openapi_get_with_path, auth=_AUTH, handler_name="hub.openApiDescription.get"
+)
+
+# add-capability-registry (task 2.3): the capability-routing routes. The three
+# creates are idempotency-wrapped (required key; principal-scoped replay;
+# design §4.1 / D9); reads and the route merge-patch are not.
+capability_list_handler = tmf_handler(
+    _capability_list, auth=_AUTH, handler_name="hub.capability.list"
+)
+capability_create_handler = tmf_handler(
+    _capability_create,
+    auth=_AUTH,
+    idempotency=IdempotencySpec(required=True),
+    handler_name="hub.capability.create",
+)
+capability_item_handler = tmf_handler(
+    _capability_item_with_path, auth=_AUTH, handler_name="hub.capability.get"
+)
+
+capability_adapter_list_handler = tmf_handler(
+    _capability_adapter_list, auth=_AUTH, handler_name="hub.capabilityAdapter.list"
+)
+capability_adapter_create_handler = tmf_handler(
+    _capability_adapter_create,
+    auth=_AUTH,
+    idempotency=IdempotencySpec(required=True),
+    handler_name="hub.capabilityAdapter.create",
+)
+capability_adapter_item_handler = tmf_handler(
+    _capability_adapter_item_with_path,
+    auth=_AUTH,
+    handler_name="hub.capabilityAdapter.get",
+)
+
+capability_route_list_handler = tmf_handler(
+    _capability_route_list, auth=_AUTH, handler_name="hub.capabilityRoute.list"
+)
+capability_route_create_handler = tmf_handler(
+    _capability_route_create,
+    auth=_AUTH,
+    idempotency=IdempotencySpec(required=True),
+    handler_name="hub.capabilityRoute.create",
+)
+capability_route_item_handler = tmf_handler(
+    _capability_route_item_with_path,
+    auth=_AUTH,
+    handler_name="hub.capabilityRoute.item",
+)
+capability_route_versions_handler = tmf_handler(
+    _capability_route_versions_with_path,
+    auth=_AUTH,
+    handler_name="hub.capabilityRoute.versions",
+)
+capability_resolution_handler = tmf_handler(
+    _capability_resolution,
+    auth=_AUTH,
+    handler_name="hub.capabilityResolution.resolve",
 )
 
 
@@ -897,6 +1167,36 @@ def _match_handler(path: str, method: str) -> _Handler | None:
     if family == "testCall":
         if not rest and method == "POST":
             return test_call_handler
+        return None
+    if family == "capability":
+        if not rest and method == "GET":
+            return capability_list_handler
+        if not rest and method == "POST":
+            return capability_create_handler
+        if len(rest) == 1 and method == "GET":
+            return capability_item_handler
+        return None
+    if family == "capabilityAdapter":
+        if not rest and method == "GET":
+            return capability_adapter_list_handler
+        if not rest and method == "POST":
+            return capability_adapter_create_handler
+        if len(rest) == 1 and method == "GET":
+            return capability_adapter_item_handler
+        return None
+    if family == "capabilityRoute":
+        if not rest and method == "GET":
+            return capability_route_list_handler
+        if not rest and method == "POST":
+            return capability_route_create_handler
+        if len(rest) == 1 and method in ("GET", "PATCH"):
+            return capability_route_item_handler
+        if len(rest) == 2 and rest[1] == "versions" and method == "GET":
+            return capability_route_versions_handler
+        return None
+    if family == "capabilityResolution":
+        if not rest and method == "GET":
+            return capability_resolution_handler
         return None
     return None
 

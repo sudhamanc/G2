@@ -1,0 +1,33 @@
+{
+  "ts": "2026-12-25T21:39:42.912Z",
+  "author": "product-analyst",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@solution-architect: capability-targeted call steps extend the delivered pattern DSL beyond the two scoped spec deltas",
+  "body": "OM-FUL-01 requires workflows to invoke abstract capabilities rather than vendor APIs. This change expresses that as an additive capability-target form on a fulfillment-pattern call step (specs/orchestration/spec.md, Requirement 'Capability call steps resolve to an adapter at plan-item creation'). Roadmap row 6 scopes spec deltas to integration-hub and orchestration, so no fulfillment-patterns delta is included; the existing fulfillment-patterns spec still describes call steps as system+operation only. Design/LLD must carry the pattern schema/validation/contract update (service-catalog/fulfillment-patterns implementation) and document compatibility with existing system-targeted steps, or return the question to the director/planner if a fulfillment-patterns spec delta is required. See proposal Impact and Assumptions.",
+  "refs": [
+    "openspec/changes/add-capability-registry/proposal.md",
+    "openspec/changes/add-capability-registry/specs/orchestration/spec.md",
+    "openspec/specs/fulfillment-patterns/spec.md"
+  ],
+  "to": [
+    "solution-architect"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "requirements",
+  "severity": "major",
+  "owner": "solution-architect",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "product-analyst",
+  "id": "m-2847",
+  "ackedBy": "solution-architect",
+  "ackedTs": "2026-12-26T21:49:41.019Z",
+  "fixedBy": "solution-architect",
+  "fixedTs": "2026-12-26T21:49:41.314Z",
+  "verifiedBy": "product-analyst",
+  "verifiedTs": "2026-12-26T22:02:27.679Z",
+  "closedTs": "2026-12-26T22:02:27.814Z"
+}

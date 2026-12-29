@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:23:41.683Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3436",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified at test stage: orchestration migrations 0025-0033 apply in tests/test_migrations.py (781 orchestration tests pass) and bundled copies parity 11 passed; audit CHECK widening matches the py-common vocabulary pinned by test_manual_task__audit_vocabulary_includes_manual_task; completion_data confined to orchestration_plan_item (test_completion_data_exists_only_on_orchestration_plan_item); manual_task one-open-task partial unique + async indexes asserted. No finding.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3905"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T03:45:16.707Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: build PASS from backend-developer",
+  "body": "Fixed CR-M1 by rejecting explicit null on CallSystemStep target fields (system, operation, completionMode, pollInterval, capability) via a Pydantic field_validator: omitted fields keep default None so phase-3 key-presence rules stay sound, while explicit null fails phase 1 with InvalidStep naming the step and field (message includes 'null'); capability:null alongside a valid system target is rejected naming capability, not ConflictingTarget; null-target documents no longer canonicalize to a target-less step. Tests added in fulfillment-dsl (validate + canonical) and service-catalog (service + API save 400, valid capability 201 unchanged). Board m-3947 replied+fixed; m-3921 replied with out-of-scope pre-existing advisory disposition and fixed for raiser closure.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "7272ecad-4ac1-4af7-8737-34be03eecb05",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3963"
+}

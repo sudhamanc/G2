@@ -347,7 +347,10 @@ def test_project_management_vocabularies_match_the_ddl_check_enums() -> None:
 
 
 def test_orchestration_vocabularies_match_the_ddl_check_enums() -> None:
-    assert ORCHESTRATION_ENTITY_TYPES == frozenset({"plan", "planItem"})
+    # add-capability-registry: the entity_type vocabulary widened with
+    # ``manualTask`` (orchestration audit CHECK 0032 and the contract
+    # ``AuditEntityType`` enum stay in lock-step); actions are unchanged.
+    assert ORCHESTRATION_ENTITY_TYPES == frozenset({"plan", "planItem", "manualTask"})
     # The 12-value action vocabulary INCLUDING cancel (the LLD refinement).
     assert ORCHESTRATION_ACTIONS == frozenset(
         {
@@ -366,6 +369,51 @@ def test_orchestration_vocabularies_match_the_ddl_check_enums() -> None:
         }
     )
     assert len(ORCHESTRATION_ACTIONS) == 12
+
+
+def test_orchestration_writer_accepts_manual_task_state_change() -> None:
+    """add-capability-registry: a ``manualTask`` ``stateChange`` entry validates
+    against the orchestration vocabulary (the entity_type was widened; the
+    action vocabulary is unchanged)."""
+    writer = AuditWriter(
+        "orchestration_audit_record",
+        entity_types=ORCHESTRATION_ENTITY_TYPES,
+        actions=ORCHESTRATION_ACTIONS,
+    )
+    conn = FakeExecutor()
+    writer.write(
+        conn,
+        _entry(
+            entity_type="manualTask",
+            entity_id="mt-1",
+            action="stateChange",
+            order_id="ord-1",
+            new_values={"state": "open"},
+        ),
+    )
+    assert len(conn.executed) == 1
+    sql, params = conn.executed[0]
+    assert sql.startswith("INSERT INTO orchestration_audit_record (")
+    assert params is not None
+    assert params[0] == "manualTask"
+    assert params[1] == "mt-1"
+    assert params[2] == "ord-1"
+    assert params[3] == "stateChange"
+    assert json.loads(str(params[8])) == {"state": "open"}
+
+
+def test_orchestration_writer_rejects_unknown_entity_type() -> None:
+    """The widened vocabulary is still closed: an unknown entity type raises
+    before any SQL."""
+    writer = AuditWriter(
+        "orchestration_audit_record",
+        entity_types=ORCHESTRATION_ENTITY_TYPES,
+        actions=ORCHESTRATION_ACTIONS,
+    )
+    conn = FakeExecutor()
+    with pytest.raises(ValueError):
+        writer.write(conn, _entry(entity_type="unknownEntity", action="stateChange"))
+    assert conn.executed == []
 
 
 def test_actor_type_vocabulary() -> None:

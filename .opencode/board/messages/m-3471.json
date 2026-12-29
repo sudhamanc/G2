@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:33:36.894Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: plan PASS from delivery-planner",
+  "body": "Amended openspec/changes/add-capability-registry/tasks.md only; 32 tasks and dependency order unchanged. [files:] list changes and reasons: (1) 1.7 — added infra/test/identity-stack.test.ts because the source change makes its pre-existing assertions fail (policy count 10->12, role-keyed 8->10, action== 8->9, orchestration resourceTypes arrays now include ManualTask); description and verify now state those exact expected values (12 AWS::VerifiedPermissions::Policy resources, 10 role-keyed statements, 9 action== statements, ManualTask appended to orchestrationCommand and viewOrchestrationData resourceTypes) and require existing tests updated accordingly. (2) 1.8 — added infra/test/integration-hub-stack.test.ts (no pre-existing count assertion fails; the file is added so the new policy assertion required by the verify is test-backed); verify now states the new name/orchestrationCapabilityResolution policy is present with orchestrationM2mClientId and absent from the prop-absent template. (3) 1.9 — added infra/test/orchestration-stack.test.ts (no pre-existing count assertion fails; file added so the new router/coordinator GALAXY_HUB_URL assertion is test-backed); verify now states both env objects contain GALAXY_HUB_URL === hubUrl. (4) 4.1 — added infra/lambda/integration-hub-migrations/tests/test_migrations.py because its hard-coded EXPECTED_MIGRATION_COUNT=23, EXPECTED_DDL_COUNT=16, EXPECTED_ASYNC_INDEX_COUNT=9 fail after copying 0024-0029; description and verify now require 29 migrations / 22 DDL statements / 11 async indexes (EXPECTED_VALIDATE_JOB_COUNT stays 2, 13 waited jobs) plus stale count-comment cleanup. (5) 5.1 (test-engineer) — added tests/contract/test_service_catalog_dsl_contract.py because the updated CallSystemStep contract requires only kind plus StepBase, so the pre-existing mutation test dropping operation no longer fails; verify now requires that check to mutate a still-required field and add capability-target/PlanPreviewItem assertions. Task 4.2 inspected and left unchanged: its bundled orchestration migration test derives counts dynamically (len(expected), len(async_ddl)); no hard-coded count failure, so no file added as instructed. First ready build batch returned by dispatch: 1.7, 1.8, 1.9, 4.1, 4.2, 4.4 (devops-engineer); 2.2, 3.3 (backend-developer); deferred 2.3, 3.4, 3.5, 3.6, 3.7, 3.8, 3.9, 4.3. Board decision m-3466 records the amendment.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "0dfd0aab-81f5-49d3-8039-a2e35b8b73f0",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3471"
+}

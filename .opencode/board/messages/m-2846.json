@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-25T21:39:42.857Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-capability-registry: manual fallback is a manual task whose completion captures data and advances the unchanged workflow",
+  "body": "When resolution returns manual, orchestration runs the plan item as a manualTask for order operations carrying capability, order/site/item refs and characteristics, makes no external call, and waits. Completion requires a non-empty completionData object (stored on the item, excluded from logs/events), marks task and item completed, starts dependents and keeps the same pattern version and steps. Completion is a synchronous idempotent (Idempotency-Key) command gated by orchestration command authorization; unknown task 404, non-open task 409, bad data 400, unauthorized 401/403. Existing PlanItemStateChangeEvent/PlanItemFalloutEvent/PlanJeopardyRaisedEvent and PONR cancellation rules are reused; completion data schema validation is deferred to roadmap #24.",
+  "refs": [
+    "openspec/changes/add-capability-registry/specs/orchestration/spec.md"
+  ],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "requirements",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2846"
+}

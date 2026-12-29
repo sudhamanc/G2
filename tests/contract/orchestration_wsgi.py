@@ -209,6 +209,8 @@ ITEM_ID = "9a8b7c6d-0000-4000-8000-00000000000a"
 ITEM_B_ID = "9a8b7c6d-0000-4000-8000-00000000000b"
 ITEM_C_ID = "9a8b7c6d-0000-4000-8000-00000000000c"
 TASK_ID = "c3d4e5f6-0000-4000-8000-00000000000d"
+#: The manual-task id the contract's examples use (add-capability-registry).
+MANUAL_TASK_ID = "7d8e9f10-0000-4000-8000-000000000007"
 SERVICE_ORDER_ID = "b1c2d3e4-0000-4000-8000-000000000001"
 PRODUCT_ORDER_ID = "a1b2c3d4-0000-4000-8000-000000000001"
 SERVICE_ORDER_ITEM_ID = "soi-1"
@@ -323,8 +325,13 @@ def service_order_item(
     spec_id: str = SPEC_ID,
     sites: list[str] | None = None,
     characteristics: dict[str, Any] | None = None,
+    product_order_item_id: str | None = None,
 ) -> dict[str, Any]:
-    """One ``serviceOrderItem`` (the shape service-ordering serves)."""
+    """One ``serviceOrderItem`` (the shape service-ordering serves).
+
+    ``product_order_item_id`` links the item to its product order item so the
+    plan builder can derive the ``productSpecificationId`` resolution context
+    attribute (design §5.1)."""
     service: dict[str, Any] = {
         "@type": "Service",
         "serviceSpecification": {"id": spec_id, "@type": "ServiceSpecificationRef"},
@@ -337,7 +344,15 @@ def service_order_item(
         service["serviceCharacteristic"] = [
             {"name": name, "value": value} for name, value in characteristics.items()
         ]
-    return {"id": item_id, "action": "add", "state": "acknowledged", "service": service}
+    item: dict[str, Any] = {
+        "id": item_id,
+        "action": "add",
+        "state": "acknowledged",
+        "service": service,
+    }
+    if product_order_item_id is not None:
+        item["productOrderItemId"] = product_order_item_id
+    return item
 
 
 class _ScriptedPolicyClient:
@@ -553,12 +568,110 @@ class _FakeProductOrderingClient:
 
 
 class _FakeHubClient:
-    """The integration-hub seam (the router surface never reaches it; the
-    durable plan-item execution does)."""
+    """The integration-hub seam: capability resolution (the plan builder and
+    the amendment-add path call it) plus the delivered invoke/poll seam (the
+    router surface never reaches invoke/poll; the durable plan-item execution
+    does). Capability resolution is scriptable per capability
+    (``resolution_outcomes``) and records every call (``resolutions``) so the
+    one-resolution-per-distinct-context contract can be asserted."""
 
     def __init__(self) -> None:
         self.invokes: list[dict[str, Any]] = []
         self.polls: list[dict[str, Any]] = []
+        self.resolutions: list[dict[str, Any]] = []
+        #: capability name → ``ResolutionOutcome`` (default: manual fallback).
+        self.resolution_outcomes: dict[str, Any] = {}
+        #: Optional context-aware script: called as
+        #: ``fn(capability=..., context=..., instant=...)`` before the map.
+        self.resolution_fn: Any = None
+        #: ``scripted_error`` may also be a dict ``{capability: exc}``.
+        self.raise_on_resolve: dict[str, Exception] | None = None
+        self._invoke_results: list[Any] = []
+        self._poll_results: list[Any] = []
+
+    def resolve_capability(
+        self, *, capability: str, context: dict[str, str], instant: str
+    ) -> Any:
+        from orchestration.hub_client import ResolutionOutcome
+
+        self.resolutions.append(
+            {"capability": capability, "context": dict(context), "instant": instant}
+        )
+        if self.raise_on_resolve is not None:
+            exc = self.raise_on_resolve.get(capability)
+            if exc is not None:
+                raise exc
+            if "*" in self.raise_on_resolve:
+                raise self.raise_on_resolve["*"]
+        if self.resolution_fn is not None:
+            return self.resolution_fn(
+                capability=capability, context=context, instant=instant
+            )
+        outcome = self.resolution_outcomes.get(capability)
+        if outcome is None:
+            outcome = ResolutionOutcome(
+                capability=capability,
+                instant=instant,
+                resolved_at=instant,
+                adapter_kind="manual",
+            )
+        return outcome
+
+    def queue_invoke(self, result: Any) -> None:
+        self._invoke_results.append(result)
+
+    def queue_poll(self, result: Any) -> None:
+        self._poll_results.append(result)
+
+    def invoke(
+        self,
+        *,
+        system_id: str,
+        operation: str,
+        payload: dict[str, Any],
+        idempotency_key: str,
+        correlation_id: str,
+        callback_id: str | None = None,
+    ) -> Any:
+        from orchestration.hub_client import HubInvokeResult
+
+        self.invokes.append(
+            {
+                "systemId": system_id,
+                "operation": operation,
+                "payload": payload,
+                "idempotencyKey": idempotency_key,
+                "correlationId": correlation_id,
+                "callbackId": callback_id,
+            }
+        )
+        if self._invoke_results:
+            return self._invoke_results.pop(0)
+        return HubInvokeResult(
+            status="accepted", external_ref="ext-1", data=None, error=None
+        )
+
+    def poll(
+        self,
+        *,
+        system_id: str,
+        operation: str,
+        external_ref: str,
+        correlation_id: str,
+    ) -> Any:
+        from orchestration.hub_client import HubPollResult
+
+        self.polls.append(
+            {
+                "systemId": system_id,
+                "operation": operation,
+                "externalRef": external_ref,
+                "correlationId": correlation_id,
+            }
+        )
+        if self._poll_results:
+            return self._poll_results.pop(0)
+        return HubPollResult(status="pending", data=None, error=None)
 
 
 class _FakeSecrets:
@@ -856,9 +969,18 @@ def set_upstream(raises: Exception | None = None) -> None:
 
 def set_catalog(raises: Exception | None = None) -> None:
     """Script the catalog fake (the 503 leg). ``raises=<exception>`` → every
-    pattern resolution raises it. ``reset_harness()`` restores the default."""
+    pattern resolution raises it. ``reset_harness()`` restores the default.
+
+    The plan-build pre-check returns an existing plan before any catalog read
+    (add-capability-registry, design §5.2 / task 3.3), so a scripted catalog
+    failure only reaches the catalog on a fresh plan build: when ``raises`` is
+    set, the default seeded plan and items are cleared so the trigger builds
+    (and the catalog is consulted)."""
     assert _catalog is not None
     _catalog.raises = raises
+    if raises is not None and _conn is not None:
+        _conn.tables["orchestration_plan"] = []
+        _conn.tables["orchestration_plan_item"] = []
 
 
 def set_caller(caller: Caller) -> None:
@@ -883,6 +1005,107 @@ def lambda_client() -> _FakeLambdaClient:
     """The current fake Lambda client (control-callback assertions)."""
     assert _lambda is not None
     return _lambda
+
+
+def hub() -> _FakeHubClient:
+    """The current fake integration-hub client (script resolution outcomes on
+    it and read the recorded resolution/invoke calls)."""
+    assert _hub is not None
+    return _hub
+
+
+def product_ordering() -> _FakeProductOrderingClient:
+    """The current fake product-ordering client (seed product orders on it)."""
+    assert _product_ordering is not None
+    return _product_ordering
+
+
+def seed_product_order(
+    *,
+    product_order_id: str = PRODUCT_ORDER_ID,
+    item_id: str = "poi-1",
+    product_specification_id: str = "ps-1",
+    **extra: Any,
+) -> dict[str, Any]:
+    """Seed a product order the plan builder reads for the
+    ``productSpecificationId`` resolution context attribute (design §5.1)."""
+    assert _product_ordering is not None
+    order: dict[str, Any] = {
+        "id": product_order_id,
+        "@type": "ProductOrder",
+        "productOrderItem": [
+            {
+                "id": item_id,
+                "action": "add",
+                "product": {
+                    "@type": "Product",
+                    "productSpecification": {
+                        "id": product_specification_id,
+                        "@type": "ProductSpecificationRef",
+                    },
+                },
+            }
+        ],
+    }
+    order.update(extra)
+    _product_ordering.orders[product_order_id] = order
+    return order
+
+
+def seed_manual_task(
+    conn: Any,
+    *,
+    task_id: str = MANUAL_TASK_ID,
+    plan_item_id: str = ITEM_B_ID,
+    plan_id: str = PLAN_ID,
+    product_order_id: str = PRODUCT_ORDER_ID,
+    service_order_id: str = SERVICE_ORDER_ID,
+    service_order_item_id: str = SERVICE_ORDER_ITEM_ID,
+    site_id: str | None = "site-a",
+    capability: str = "provisionDevice",
+    state: str = "open",
+    characteristics: list[dict[str, Any]] | None = None,
+    created_at: str = "2026-12-20T09:00:00+00:00",
+    updated_at: str = "2026-12-20T09:00:00+00:00",
+    completed_at: str | None = None,
+    completed_by: str | None = None,
+    stamp_item: bool = True,
+) -> dict[str, Any]:
+    """Seed a ``manualTask`` row and (optionally) point its plan item at it,
+    stamping the pinned manual routing columns (add-capability-registry
+    design §6/§8)."""
+    row: dict[str, Any] = {
+        "id": task_id,
+        "plan_item_id": plan_item_id,
+        "plan_id": plan_id,
+        "product_order_id": product_order_id,
+        "service_order_id": service_order_id,
+        "service_order_item_id": service_order_item_id,
+        "site_id": site_id,
+        "capability": capability,
+        "state": state,
+        "characteristics": characteristics if characteristics is not None else [],
+        "completed_at": completed_at,
+        "completed_by": completed_by,
+        "created_at": created_at,
+        "updated_at": updated_at,
+    }
+    conn.seed("orchestration_manual_task", [row])
+    if stamp_item:
+        for item in conn.tables.get("orchestration_plan_item", []):
+            if item["id"] == plan_item_id:
+                item["state"] = "waiting"
+                item["capability_name"] = capability
+                item["adapter_kind"] = "manual"
+                item["adapter_id"] = None
+                item["routing_rule_id"] = None
+                item["resolved_system_id"] = None
+                item["resolved_operation"] = None
+                item["resolved_completion_mode"] = None
+                item["resolved_at"] = created_at
+                item["manual_task_id"] = task_id
+                item["callback_id"] = item.get("callback_id") or "cb-1"
+    return row
 
 
 def dedupe() -> _FakeDedupeTable:
@@ -952,6 +1175,19 @@ def caller_injection() -> Iterator[None]:
         handler_module.authenticate = previous  # type: ignore[attr-defined]
 
 
+#: A JWT-shaped bearer token the harness accepts (three non-empty
+#: ``.``-separated segments). The explicit shape tests send this through
+#: ``call``; the token's signature is not verified (the harness injects the
+#: configured caller).
+TEST_TOKEN = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJvcHMtY29udHJhY3Qtc3ViIn0.signature"
+
+
+def _looks_like_jwt(token: str) -> bool:
+    """True when the token has a JWT's shape (header.payload.signature)."""
+    parts = token.split(".")
+    return len(parts) == 3 and all(part for part in parts)
+
+
 def _inject_caller() -> None:
     """Replace JWT verification with the fixed verified caller.
 
@@ -963,8 +1199,13 @@ def _inject_caller() -> None:
     It still mirrors the deployed behaviour for a **missing** bearer token:
     no ``Authorization: Bearer …`` header raises the TMF 401 ``MissingToken``
     (so the contract's 401 path and Schemathesis's negative-auth checks see
-    the deployed behaviour). The token's *content* is not verified here —
-    signature/expiry/audience validation is proven in py-common's unit suites.
+    the deployed behaviour). It also mirrors the deployed **shape gate**: a
+    bearer that is not a JWT (three non-empty ``.``-separated segments) is
+    rejected 401 ``InvalidToken`` — Schemathesis's generated *garbage* bearer
+    tokens stay on the deployed 401 path instead of reaching the business
+    logic (the same gate the integration-hub harness applies). The token's
+    *content* is not verified here — signature/expiry/audience validation is
+    proven in py-common's unit suites.
     """
     from galaxy_common.tmf import TmfApiError as _TmfApiError
     from galaxy_common.tmf import TmfErrorKind as _TmfErrorKind
@@ -980,6 +1221,8 @@ def _inject_caller() -> None:
         scheme, _, token = authorization.partition(" ")
         if scheme.lower() != "bearer" or not token.strip():
             raise _TmfApiError(_TmfErrorKind.AUTHENTICATION, reason="MissingToken")
+        if not _looks_like_jwt(token.strip()):
+            raise _TmfApiError(_TmfErrorKind.AUTHENTICATION, reason="InvalidToken")
         auth_module._current_caller.set(_caller)
         return _caller
 
@@ -1120,7 +1363,7 @@ def call(
         "QUERY_STRING": query,
         "wsgi.input": io.BytesIO(payload),
     }
-    all_headers: dict[str, str | None] = {"Authorization": "Bearer contract-token"}
+    all_headers: dict[str, str | None] = {"Authorization": f"Bearer {TEST_TOKEN}"}
     if headers:
         all_headers.update(headers)
     for key, value in all_headers.items():

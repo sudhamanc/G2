@@ -308,6 +308,9 @@ describe('OrchestrationStack — role/env split (7.2, design Security and IAM)',
     expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain(M2M_CLIENT_ID);
     expect(env.IDEMPOTENCY_TABLE_NAME).toBe('galaxy-idempotency');
     expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
+    // The hub management seam (task 1.9; design §11): resolution queries reuse
+    // the plan-item function's GALAXY_HUB_URL contract.
+    expect(env.GALAXY_HUB_URL).toBe(HUB_URL);
     expect(env.GALAXY_M2M_CLIENT_ID).toBe(M2M_CLIENT_ID);
     expect(env.GALAXY_POLICY_FORCE_FAIL).toBeUndefined();
   });
@@ -371,6 +374,9 @@ describe('OrchestrationStack — role/env split (7.2, design Security and IAM)',
     expect(env.GALAXY_DEDUPE_TABLE).toBe('galaxy-event-dedupe');
     expect(env.IDEMPOTENCY_TABLE_NAME).toBe('galaxy-idempotency');
     expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
+    // The hub management seam (task 1.9; design §11): the async plan build
+    // resolves capabilities through the same GALAXY_HUB_URL contract.
+    expect(env.GALAXY_HUB_URL).toBe(HUB_URL);
     expect(env.GALAXY_SERVICE_ORDERING_API_URL).toBe(
       `${SERVICE_ORDERING_API_URL}/tmf-api/serviceOrderingManagement/v5`,
     );

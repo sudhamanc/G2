@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:23:43.762Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3722",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified: contract test_manual_task__job_reads_report_resolved_routing_and_completion_data and test_reads.py pass; completionData is returned only by authorized job read, fixed-system items report no capability fields, manual items report capability/adapterKind/manualTaskId; FakeDSQL JSONB round-trip, multi-key ORDER BY created_at DESC id DESC and manual_task defaults tests pass. No finding.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3917"
+}

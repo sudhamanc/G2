@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T02:33:42.719Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: docs PASS from tech-writer",
+  "body": "Delivered tasks 6.1, 6.2 and 6.3 across five docs: integration-hub README documents the capability routing registry (12 operations under /tmf-api/integrationHubManagement/v5, capability name regex ^[a-z][A-Za-z0-9]{0,63}$, condition keys/values, priority/half-open window rules, manual fallback, side-effect-free resolution query with instant/resolvedAt aliases and additive routingRuleVersion/completionMode, Cedar manageCapabilityRouting/viewCapabilityRouting/resolveCapability, idempotent creates, no hub events, error rows, contract-shaped curl examples); orchestration README documents capability resolution/pinning at plan-item creation, resolved fields on job reads, manualTask reads/completion and idempotency, durable manual wait/jeopardy/fallout/cancel/rollover, GALAXY_HUB_URL on router+coordinator, and completion-data confinement; fulfillment-dsl README documents the additive capability-target callSystem form and service-catalog README the syntax-only save/dry-run/publish behavior (example validated and dry-run through the DSL); docs/demo/add-capability-registry.md scripts the proposal demo story against real endpoints/fields and smoke legs with operator-gated release/smoke note and perf budgets. Remaining risk: contract/integration/e2e suites (tasks 5.1-5.3), the approved dev deploy and the operator-gated smoke run (scripts/smoke_capability_routing.py legs 1-5 + perf) are still pending and are explicitly marked operator-gated in the demo; a minor pre-existing docstring drift in services/orchestration/src/orchestration/router.py ('17 operations' vs 18 in the contract) is outside my write scope and reported as advisory.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "3c68e3e1-a60d-40fc-95e0-0fbdde4ab587",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3818"
+}

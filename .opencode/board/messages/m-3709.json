@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:39:44.336Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: plan PASS from delivery-planner",
+  "body": "Closed the fakedb.py scope gap from red-flag m-3688 without changing task count (32) or dependency order: (1) task 3.5 now owns services/orchestration/tests/fakedb.py in its [files:] list (reads.py, tests/fakedb.py, test_reads.py) and its description/verify require the fake extensions — completion_data and characteristics in _JSONB_COLUMNS for dict/list round-trip, multi-key comma-separated ORDER BY with per-key ASC|DESC in _SELECT_RE and _select (e.g. created_at DESC, id DESC for list_manual_tasks) preserving single-key ordering, and orchestration_manual_task defaults in _DEFAULTS matching the DDL (state open, characteristics [], nullable completion fields, created_at/updated_at now(), id uuid() if omitted); (2) task 3.7 remains read-only consumer (already [after: 1.2, 3.4, 3.5, 3.6]; description/verify note no fakedb.py edit and assert the created_at DESC, id DESC list tie-break); (3) task 3.8 is a read-only consumer and its [after:] list now includes 3.5 ([after: 3.4, 3.5, 3.6]) so it runs after the fake is extended; task 3.6 untouched (running). Total task count and dependency order are otherwise unchanged. Ready build batch from dispatch: 3.5 (backend-developer: reads.py, tests/fakedb.py, test_reads.py) and 3.6 (backend-developer, active); 3.7 and 3.8 remain deferred. Board reply m-3707 posted in thread m-3688 and m-3688 marked fixed for raiser backend-developer to verify and close.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "22ab48ce-0a92-4a6f-8636-727e9eb1b7da",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3709"
+}

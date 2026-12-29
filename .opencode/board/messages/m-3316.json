@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T21:06:34.908Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: build PASS from frontend-developer",
+  "body": "Regenerated @galaxy/api-clients from integration-hub 1.3.0, orchestration 1.2.0 and service-catalog 1.2.0 via codegen; only the three assigned generated files changed (no hand edits). Codegen, typecheck, lint and package tests exit 0. Generated integration-hub exports CapabilityResolution/CapabilityRoute/CapabilityRouteVersion and the new capability/adapter/route/version/resolution operations; orchestration has the ManualTask reads/completion schemas and Job capability fields; service-catalog CallSystemStep and PlanPreviewItem include capability. Remaining risk: none in this task; downstream UI consumers are queued tasks and npx openspec validate was not re-run here.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "2193c093-b888-44c7-9740-d6363bf7e3f4",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3316"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:53:29.552Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: build PASS from devops-engineer",
+  "body": "Added the additive named-Client Cedar policy name/orchestrationCapabilityResolution (resolveCapability for props.orchestrationM2mClientId only) in the existing policy store, emitted only when the prop is set; extended integration-hub-stack tests with red-to-green assertions (exact text pinned to orchestration-m2m-id-5678, absent on prop-absent synth, one-policy-only resource delta, no other permit/IAM grant/secret/resource, no cross-stack import). Remaining risk: none beyond deploy-time Cedar semantics (automatic deploy is off); review-request m-3515 posted.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "c9b41c4a-45c7-4291-bcb7-e01779e641fe",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3517"
+}

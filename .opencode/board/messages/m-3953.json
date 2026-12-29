@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-28T03:41:36.011Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-A6 (backend-developer): DEF-1 pre-existing auditRecord?actorId= empty filter accepted 200",
+  "body": "Minor advisory from review-code (digest 55cea405). Pre-existing (not introduced by add-capability-registry): GET /tmf-api/processFlowManagement/v4/auditRecord?actorId= returns 200 [] while contract AuditActorId declares minLength 1; reads.py _text_filter enforces maxLength only (128). Repro confirmed. No data leak. Tracked by m-3921; align validation or contract with a regression test. Non-actionable for this change.",
+  "refs": [
+    "services/orchestration/src/orchestration/reads.py",
+    "contracts/openapi/orchestration.yaml"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3953"
+}

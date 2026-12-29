@@ -5,7 +5,7 @@ Proves, with an in-memory fake connection (no AWS, no cluster):
 - every bundled migration is applied in version order, one statement per
   transaction (DSQL rule 9), and recorded in ``schema_migrations``;
 - re-running applies nothing (idempotent — the deploy re-run gate holds);
-- async DDL jobs (``CREATE INDEX ASYNC`` and the 0015
+- async DDL jobs (``CREATE INDEX ASYNC`` and the 0015 / 0023
   ``ALTER TABLE ASYNC … VALIDATE CONSTRAINT``) are waited on via
   ``sys.wait_for_job`` (RC-IA-4);
 - the bundled ``sql/`` directory is byte-identical to
@@ -40,17 +40,17 @@ SERVICE_MIGRATIONS_DIR = (
     Path(__file__).resolve().parents[4] / "services" / "integration-hub" / "migrations"
 )
 
-#: Eight ``hub_*`` tables + ten async indexes + the three kind-CHECK-widening
-#: migrations (0013 drop / 0014 add NOT VALID / 0015 async validate —
-#: add-intake-routing-and-agreement task 5.2; RC-IA-1) + the eight
-#: add-appointment-flowback migrations (0016 inbound column / 0017
-#: hub_notification / 0018 dedupe unique index / 0019 hub_outbox / 0020
-#: published_at index / 0021–0023 direction-CHECK widening).
-EXPECTED_MIGRATION_COUNT = 23
-#: The CREATE TABLE / CREATE INDEX statements (0013–0015 and 0016/0021/0022/
-#: 0023 are ALTER TABLE statements).
-EXPECTED_DDL_COUNT = 16
-EXPECTED_ASYNC_INDEX_COUNT = 9
+#: Eleven ``hub_*`` tables (0001–0005, 0017, 0019, 0024–0027) + eleven async
+#: indexes (0006–0012, 0018, 0020, 0028, 0029) + the two async
+#: validate-constraint jobs (0015, 0023 — RC-IA-4; 0023 validates the widened
+#: ``hub_mapping.direction`` CHECK) + the CHECK-widening alter migrations
+#: (0013/0014, 0021/0022) + the 0016 inbound column ALTER = 29 bundled
+#: migrations (0024–0029 are add-capability-registry, design §3.1).
+EXPECTED_MIGRATION_COUNT = 29
+#: The CREATE TABLE / CREATE INDEX statements (0013–0016 and 0021–0023 are
+#: ALTER TABLE statements).
+EXPECTED_DDL_COUNT = 22
+EXPECTED_ASYNC_INDEX_COUNT = 11
 #: The 0015 + 0023 async validate-constraint jobs (RC-IA-4 — waited on like an
 #: index; 0023 validates the widened ``hub_mapping.direction`` CHECK).
 EXPECTED_VALIDATE_JOB_COUNT = 2
@@ -133,8 +133,8 @@ def test_applies_all_bundled_migrations_in_order() -> None:
         .upper()
         .startswith(("CREATE TABLE", "CREATE INDEX", "CREATE UNIQUE INDEX"))
     ]
-    # 0013–0015 are ALTER TABLE statements (not CREATE), so the DDL count is
-    # below the migration count (RC-IA-1).
+    # 0013–0016 and 0021–0023 are ALTER TABLE statements (not CREATE), so the
+    # DDL count is below the migration count (RC-IA-1).
     assert len(ddl_statements) == EXPECTED_DDL_COUNT
     assert conn.applied == set(expected)
     # Never nested: each statement commits in its own transaction.
@@ -178,10 +178,11 @@ def test_async_index_jobs_are_waited_on() -> None:
         for sql, params in zip(conn.statements, conn.params, strict=True)
         if sql.startswith("CALL sys.wait_for_job")
     ]
-    # The nine async-index migrations (0006–0012, 0018, 0020) each return a
-    # job id that is waited on before the version is recorded — plus the 0015
-    # + 0023 async validate-constraint jobs (RC-IA-4: the CHECK validations are
-    # waited on too, so a failing validation fails the migration).
+    # The eleven async-index migrations (0006–0012, 0018, 0020, 0028, 0029)
+    # each return a job id that is waited on before the version is recorded —
+    # plus the 0015 + 0023 async validate-constraint jobs (RC-IA-4: the CHECK
+    # validations are waited on too, so a failing validation fails the
+    # migration).
     assert len(waits) == EXPECTED_ASYNC_INDEX_COUNT + EXPECTED_VALIDATE_JOB_COUNT
     assert all(params == (f"job-{i + 1}",) for i, (_, params) in enumerate(waits))
 

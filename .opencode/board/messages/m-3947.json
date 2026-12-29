@@ -1,0 +1,30 @@
+{
+  "ts": "2026-12-28T03:41:26.695Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: CR-M1 major — null callSystem target fields pass DSL/service-catalog validation and store a target-less step",
+  "body": "Major finding in review-code (openspec/changes/add-capability-registry/factory/review-code.md, digest 55cea405). CallSystemStep made system/operation/completionMode/capability nullable, but validate.py phase 3 still uses key presence (if 'capability' in step, if field not in step). Repros: validate({dslVersion:'1.0', steps:[{id:'activate', kind:'callSystem', capability:null, retryPolicy:{...}, timeout:'P10D'}]}, known) -> [] (accepted); {'system':null,'operation':null,'completionMode':null} -> [] (regression vs base where these were required StrictStr); service_catalog.patterns._validated accepts capability:null and canonicalization strips the null, storing a callSystem step with no target at all. Violates fulfillment-patterns 'CallSystem target forms are mutually exclusive' (neither form MUST be 400 naming the step and missing fields, storing nothing) and MODIFIED 'Step kinds carry the fields their kind requires'; a null capability alongside a valid system target is also misclassified as ConflictingTarget. Fix: treat null as absent and reject explicit null target values (400 naming the field), so capability:null alone yields MissingField 400; add unit tests in packages/fulfillment-dsl/tests/test_validate.py and API tests in services/service-catalog/tests/test_api_patterns.py. Re-run both reviews after fix.",
+  "refs": [
+    "packages/fulfillment-dsl/src/galaxy_fulfillment_dsl/validate.py",
+    "packages/fulfillment-dsl/src/galaxy_fulfillment_dsl/models.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-3947",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-28T03:44:37.055Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-28T04:01:01.542Z",
+  "closedTs": "2026-12-28T04:01:01.676Z"
+}

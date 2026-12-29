@@ -28,7 +28,7 @@ Secret values never reach this module — the registry stores ARNs only (D12).
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
@@ -37,32 +37,50 @@ from galaxy_common.db import Executor, count_from, select_from
 __all__ = [
     "ActivationOutcome",
     "activate_mapping",
+    "count_adapters",
+    "count_capabilities",
     "count_mappings",
     "count_openapi_descriptions",
+    "count_route_versions",
+    "count_routes",
     "count_system_versions",
     "count_systems",
     "create_system",
+    "insert_adapter",
+    "insert_capability",
     "insert_mapping",
     "insert_mapping_version",
     "insert_notification",
     "insert_openapi",
+    "insert_route_with_version",
     "insert_system",
+    "list_adapters",
+    "list_capabilities",
     "list_health_due",
     "list_mappings",
     "list_openapi_descriptions",
+    "list_route_versions",
+    "list_routes",
     "list_system_versions",
     "list_systems",
     "load_active_mapping",
+    "load_adapter",
     "load_caller_by_client_id",
     "load_caller_by_component",
+    "load_capability",
+    "load_capability_by_name",
     "load_mapping",
     "load_notification_by_triple",
     "load_openapi",
     "load_outbox_row",
+    "load_route",
     "load_system",
+    "load_system_any",
     "retire_mapping",
+    "select_effective_routes",
     "soft_delete_system",
     "update_health_status",
+    "update_route_with_version",
     "update_system",
 ]
 
@@ -1151,3 +1169,488 @@ def update_health_status(
     retries via the OCC wrapper — design §2.4)."""
     result = conn.execute(_UPDATE_HEALTH_STATUS, (health_status, checked_at, system_id))
     return _rowcount_of(result) > 0
+
+
+# --------------------------------------------------------------------------
+# Capability routing work functions (add-capability-registry, design §3.1/§4.1)
+# --------------------------------------------------------------------------
+
+_CAPABILITY_COLUMNS: tuple[str, ...] = (
+    "id",
+    "name",
+    "description",
+    "created_by",
+    "created_at",
+    "updated_at",
+)
+_INSERT_CAPABILITY = (
+    "INSERT INTO hub_capability (id, name, description, created_by) "
+    "VALUES (%s, %s, %s, %s)"
+)
+_SELECT_CAPABILITY_BY_ID = select_from(
+    _CAPABILITY_COLUMNS, "hub_capability", where=("id = %s",)
+)
+_SELECT_CAPABILITY_BY_NAME = select_from(
+    _CAPABILITY_COLUMNS, "hub_capability", where=("name = %s",)
+)
+_SELECT_CAPABILITIES = select_from(
+    _CAPABILITY_COLUMNS, "hub_capability", order_by=("name",), limit_offset=True
+)
+_COUNT_CAPABILITIES = "SELECT COUNT(*) FROM hub_capability"
+
+_ADAPTER_COLUMNS: tuple[str, ...] = (
+    "id",
+    "capability_name",
+    "system_id",
+    "operation",
+    "created_by",
+    "created_at",
+)
+_INSERT_ADAPTER = (
+    "INSERT INTO hub_capability_adapter "
+    "(id, capability_name, system_id, operation, created_by) "
+    "VALUES (%s, %s, %s, %s, %s)"
+)
+_SELECT_ADAPTER_BY_ID = select_from(
+    _ADAPTER_COLUMNS, "hub_capability_adapter", where=("id = %s",)
+)
+_ADAPTER_LIST_CONDITIONS: dict[str, str] = {"capability_name": "capability_name = %s"}
+_ADAPTER_LIST_ORDER: tuple[str, ...] = ("id",)
+
+_ROUTE_COLUMNS: tuple[str, ...] = (
+    "id",
+    "capability_name",
+    "adapter_id",
+    "priority",
+    "effective_from",
+    "effective_to",
+    "conditions",
+    "current_version",
+    "created_by",
+    "updated_by",
+    "created_at",
+    "updated_at",
+)
+_INSERT_ROUTE_HEAD = (
+    "INSERT INTO hub_capability_route "
+    "(id, capability_name, adapter_id, priority, effective_from, effective_to, "
+    "conditions, current_version, created_by, updated_by) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+)
+_INSERT_ROUTE_VERSION = (
+    "INSERT INTO hub_capability_route_version "
+    "(route_id, version, action, snapshot, changed_fields, actor) "
+    "VALUES (%s, %s, %s, %s, %s, %s)"
+)
+_SELECT_ROUTE_BY_ID = select_from(
+    _ROUTE_COLUMNS, "hub_capability_route", where=("id = %s",)
+)
+_ROUTE_LIST_CONDITIONS: dict[str, str] = {"capability_name": "capability_name = %s"}
+_ROUTE_LIST_ORDER: tuple[str, ...] = ("capability_name", "priority")
+_ROUTE_VERSION_COLUMNS: tuple[str, ...] = (
+    "route_id",
+    "version",
+    "action",
+    "snapshot",
+    "changed_fields",
+    "actor",
+    "created_at",
+)
+_SELECT_ROUTE_VERSIONS = select_from(
+    _ROUTE_VERSION_COLUMNS,
+    "hub_capability_route_version",
+    where=("route_id = %s",),
+    order_by=("version DESC",),
+    limit_offset=True,
+)
+_COUNT_ROUTE_VERSIONS = (
+    "SELECT COUNT(*) FROM hub_capability_route_version WHERE route_id = %s"
+)
+_UPDATE_ROUTE_HEAD = (
+    "UPDATE hub_capability_route SET adapter_id = %s, priority = %s, "
+    "effective_from = %s, effective_to = %s, conditions = %s, "
+    "updated_by = %s, current_version = %s, updated_at = now() WHERE id = %s"
+)
+#: The resolution prefilter: typed columns only (capability_name and the
+#: half-open effective window), ordered by priority ASC so the first match in
+#: Python is the smallest-priority winner; the jsonb conditions blob is never
+#: in a predicate (design §4.1).
+_SELECT_EFFECTIVE_ROUTES = (
+    "SELECT id, capability_name, adapter_id, priority, effective_from, "
+    "effective_to, conditions, current_version "
+    "FROM hub_capability_route "
+    "WHERE capability_name = %s "
+    "AND effective_from <= %s "
+    "AND (effective_to IS NULL OR %s < effective_to) "
+    "ORDER BY priority"
+)
+
+
+def _capability_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
+    return {
+        "id": str(row[0]),
+        "name": str(row[1]),
+        "description": row[2],
+        "created_by": str(row[3]),
+        "created_at": _iso(row[4]),
+        "updated_at": _iso(row[5]),
+    }
+
+
+def _adapter_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
+    return {
+        "id": str(row[0]),
+        "capability_name": str(row[1]),
+        "system_id": str(row[2]),
+        "operation": str(row[3]),
+        "created_by": str(row[4]),
+        "created_at": _iso(row[5]),
+    }
+
+
+def _route_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
+    return {
+        "id": str(row[0]),
+        "capability_name": str(row[1]),
+        "adapter_id": str(row[2]),
+        "priority": int(row[3]),
+        "effective_from": _iso(row[4]),
+        "effective_to": _iso(row[5]),
+        "conditions": row[6] if isinstance(row[6], dict) else {},
+        "current_version": int(row[7]),
+        "created_by": str(row[8]),
+        "updated_by": str(row[9]),
+        "created_at": _iso(row[10]),
+        "updated_at": _iso(row[11]),
+    }
+
+
+def _route_version_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
+    return {
+        "route_id": str(row[0]),
+        "version": int(row[1]),
+        "action": str(row[2]),
+        "snapshot": row[3] if isinstance(row[3], dict) else {},
+        "changed_fields": row[4] if isinstance(row[4], list) else [],
+        "actor": str(row[5]),
+        "created_at": _iso(row[6]),
+    }
+
+
+def _effective_route_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
+    """The 8-column projection of the effective-window prefilter (§4.1)."""
+    return {
+        "id": str(row[0]),
+        "capability_name": str(row[1]),
+        "adapter_id": str(row[2]),
+        "priority": int(row[3]),
+        "effective_from": _iso(row[4]),
+        "effective_to": _iso(row[5]),
+        "conditions": row[6] if isinstance(row[6], dict) else {},
+        "current_version": int(row[7]),
+    }
+
+
+def _iso_z(value: datetime | None) -> str | None:
+    """RFC 3339 UTC ``Z`` rendering for stored route snapshots."""
+    if value is None:
+        return None
+    moment = value.replace(tzinfo=UTC) if value.tzinfo is None else value
+    return moment.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _route_snapshot(
+    *,
+    capability_name: str,
+    adapter_id: str,
+    priority: int,
+    effective_from: datetime,
+    effective_to: datetime | None,
+    conditions: dict[str, str],
+) -> dict[str, Any]:
+    return {
+        "capability": capability_name,
+        "conditions": conditions,
+        "priority": priority,
+        "adapterId": adapter_id,
+        "effectiveFrom": _iso_z(effective_from),
+        "effectiveTo": _iso_z(effective_to),
+    }
+
+
+def insert_capability(
+    conn: Executor,
+    *,
+    capability_id: str,
+    name: str,
+    description: str | None,
+    actor: str,
+) -> None:
+    """Insert one capability row (head; capabilities are insert-only)."""
+    conn.execute(
+        _INSERT_CAPABILITY,
+        (capability_id, name, description, actor),
+    )
+
+
+def load_capability(conn: Executor, capability_id: str) -> dict[str, Any] | None:
+    rows = _rows_of(conn.execute(_SELECT_CAPABILITY_BY_ID, (capability_id,)))
+    return _capability_from_row(rows[0]) if rows else None
+
+
+def load_capability_by_name(conn: Executor, name: str) -> dict[str, Any] | None:
+    rows = _rows_of(conn.execute(_SELECT_CAPABILITY_BY_NAME, (name,)))
+    return _capability_from_row(rows[0]) if rows else None
+
+
+def list_capabilities(
+    conn: Executor, *, offset: int = 0, limit: int = 50
+) -> list[dict[str, Any]]:
+    """Capabilities ordered by ``name`` (stable collection order, §1.1)."""
+    rows = _rows_of(conn.execute(_SELECT_CAPABILITIES, (limit, offset)))
+    return [_capability_from_row(row) for row in rows]
+
+
+def count_capabilities(conn: Executor) -> int:
+    rows = _rows_of(conn.execute(_COUNT_CAPABILITIES, ()))
+    return int(rows[0][0]) if rows else 0
+
+
+def insert_adapter(
+    conn: Executor,
+    *,
+    adapter_id: str,
+    capability_name: str,
+    system_id: str,
+    operation: str,
+    actor: str,
+) -> None:
+    """Insert one capability adapter row (insert-only)."""
+    conn.execute(
+        _INSERT_ADAPTER,
+        (adapter_id, capability_name, system_id, operation, actor),
+    )
+
+
+def load_adapter(conn: Executor, adapter_id: str) -> dict[str, Any] | None:
+    rows = _rows_of(conn.execute(_SELECT_ADAPTER_BY_ID, (adapter_id,)))
+    return _adapter_from_row(rows[0]) if rows else None
+
+
+def list_adapters(
+    conn: Executor,
+    *,
+    capability_name: str | None = None,
+    offset: int = 0,
+    limit: int = 50,
+) -> list[dict[str, Any]]:
+    """Adapters (optionally filtered by capability), ordered by ``id``."""
+    filters: dict[str, str] = {}
+    if capability_name is not None:
+        filters["capability_name"] = capability_name
+    clauses, params = _filter_clauses(filters, _ADAPTER_LIST_CONDITIONS)
+    sql = select_from(
+        _ADAPTER_COLUMNS,
+        "hub_capability_adapter",
+        where=clauses,
+        order_by=_ADAPTER_LIST_ORDER,
+        limit_offset=True,
+    )
+    rows = _rows_of(conn.execute(sql, (*params, limit, offset)))
+    return [_adapter_from_row(row) for row in rows]
+
+
+def count_adapters(conn: Executor, *, capability_name: str | None = None) -> int:
+    filters: dict[str, str] = {}
+    if capability_name is not None:
+        filters["capability_name"] = capability_name
+    clauses, params = _filter_clauses(filters, _ADAPTER_LIST_CONDITIONS)
+    rows = _rows_of(
+        conn.execute(count_from("hub_capability_adapter", where=clauses), tuple(params))
+    )
+    return int(rows[0][0]) if rows else 0
+
+
+def insert_route_with_version(
+    conn: Executor,
+    *,
+    route_id: str,
+    capability_name: str,
+    adapter_id: str,
+    priority: int,
+    effective_from: datetime,
+    effective_to: datetime | None,
+    conditions: dict[str, str],
+    actor: str,
+) -> None:
+    """Insert the route head (version 1) **and** its immutable version row in
+    the caller's one OCC transaction (design §3.2). ``changed_fields`` is the
+    sorted mutable-field set (``effectiveTo`` included only when non-null)."""
+    conn.execute(
+        _INSERT_ROUTE_HEAD,
+        (
+            route_id,
+            capability_name,
+            adapter_id,
+            priority,
+            effective_from,
+            effective_to,
+            _jsonb(conditions),
+            1,
+            actor,
+            actor,
+        ),
+    )
+    changed_fields = sorted(
+        ["capability", "conditions", "priority", "adapterId", "effectiveFrom"]
+        + (["effectiveTo"] if effective_to is not None else [])
+    )
+    snapshot = _route_snapshot(
+        capability_name=capability_name,
+        adapter_id=adapter_id,
+        priority=priority,
+        effective_from=effective_from,
+        effective_to=effective_to,
+        conditions=conditions,
+    )
+    conn.execute(
+        _INSERT_ROUTE_VERSION,
+        (
+            route_id,
+            1,
+            "created",
+            _jsonb(snapshot),
+            _jsonb(changed_fields),
+            actor,
+        ),
+    )
+
+
+def load_route(conn: Executor, route_id: str) -> dict[str, Any] | None:
+    rows = _rows_of(conn.execute(_SELECT_ROUTE_BY_ID, (route_id,)))
+    return _route_from_row(rows[0]) if rows else None
+
+
+def update_route_with_version(
+    conn: Executor,
+    *,
+    route_id: str,
+    capability_name: str,
+    adapter_id: str,
+    priority: int,
+    effective_from: datetime,
+    effective_to: datetime | None,
+    conditions: dict[str, str],
+    actor: str,
+    changed_fields: list[str],
+    new_version: int,
+) -> bool:
+    """Update the route head and append the new immutable version row in the
+    caller's one OCC transaction (design §3.2). ``capability_name`` is
+    immutable and never rewritten; it is carried only for the snapshot.
+    Returns False when no route matched (the service maps that to 404)."""
+    result = conn.execute(
+        _UPDATE_ROUTE_HEAD,
+        (
+            adapter_id,
+            priority,
+            effective_from,
+            effective_to,
+            _jsonb(conditions),
+            actor,
+            new_version,
+            route_id,
+        ),
+    )
+    if _rowcount_of(result) == 0:
+        return False
+    snapshot = _route_snapshot(
+        capability_name=capability_name,
+        adapter_id=adapter_id,
+        priority=priority,
+        effective_from=effective_from,
+        effective_to=effective_to,
+        conditions=conditions,
+    )
+    conn.execute(
+        _INSERT_ROUTE_VERSION,
+        (
+            route_id,
+            new_version,
+            "updated",
+            _jsonb(snapshot),
+            _jsonb(sorted(changed_fields)),
+            actor,
+        ),
+    )
+    return True
+
+
+def list_routes(
+    conn: Executor,
+    *,
+    capability_name: str | None = None,
+    offset: int = 0,
+    limit: int = 50,
+) -> list[dict[str, Any]]:
+    """Routes (optionally filtered by capability), ordered
+    ``capability_name, priority`` (§1.1)."""
+    filters: dict[str, str] = {}
+    if capability_name is not None:
+        filters["capability_name"] = capability_name
+    clauses, params = _filter_clauses(filters, _ROUTE_LIST_CONDITIONS)
+    sql = select_from(
+        _ROUTE_COLUMNS,
+        "hub_capability_route",
+        where=clauses,
+        order_by=_ROUTE_LIST_ORDER,
+        limit_offset=True,
+    )
+    rows = _rows_of(conn.execute(sql, (*params, limit, offset)))
+    return [_route_from_row(row) for row in rows]
+
+
+def count_routes(conn: Executor, *, capability_name: str | None = None) -> int:
+    filters: dict[str, str] = {}
+    if capability_name is not None:
+        filters["capability_name"] = capability_name
+    clauses, params = _filter_clauses(filters, _ROUTE_LIST_CONDITIONS)
+    rows = _rows_of(
+        conn.execute(count_from("hub_capability_route", where=clauses), tuple(params))
+    )
+    return int(rows[0][0]) if rows else 0
+
+
+def list_route_versions(
+    conn: Executor, *, route_id: str, offset: int = 0, limit: int = 50
+) -> list[dict[str, Any]]:
+    """Immutable route versions, newest first (the audit trail, §3.2)."""
+    rows = _rows_of(conn.execute(_SELECT_ROUTE_VERSIONS, (route_id, limit, offset)))
+    return [_route_version_from_row(row) for row in rows]
+
+
+def count_route_versions(conn: Executor, *, route_id: str) -> int:
+    rows = _rows_of(conn.execute(_COUNT_ROUTE_VERSIONS, (route_id,)))
+    return int(rows[0][0]) if rows else 0
+
+
+def select_effective_routes(
+    conn: Executor, *, capability_name: str, instant: datetime
+) -> list[dict[str, Any]]:
+    """The effective-window prefilter: ``capability_name = %s AND
+    effective_from <= %s AND (effective_to IS NULL OR %s < effective_to)
+    ORDER BY priority`` — typed columns only, bound parameters, half-open
+    window, smallest priority first (design §4.1)."""
+    rows = _rows_of(
+        conn.execute(_SELECT_EFFECTIVE_ROUTES, (capability_name, instant, instant))
+    )
+    return [_effective_route_from_row(row) for row in rows]
+
+
+def load_system_any(conn: Executor, system_id: str) -> dict[str, Any] | None:
+    """Load a registry entry **including soft-deleted rows** — the resolution
+    lookup (design §4.1: no live-check at resolution; a soft-deleted system
+    still resolves so the invoke fails cleanly through the delivered hub
+    classification)."""
+    rows = _rows_of(conn.execute(_SELECT_SYSTEM_ANY_BY_ID, (system_id,)))
+    return _system_from_row(rows[0]) if rows else None

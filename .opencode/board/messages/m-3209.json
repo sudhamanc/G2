@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-26T23:54:11.727Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@technical-designer: [advisory] over-long order-context value causes permanent plan-build rejection (minor)",
+  "body": "Threat-model F-3 (minor, advisory, fail-closed availability): design.md §5.1 derives region/vendor as any non-empty string from serviceOrderItem.serviceCharacteristic with no length bound; the hub rejects a context value >256 with 400 (§1.1/§4.1), and orchestration classifies hub 400 as a permanent 400 InvalidInput (§5.3). A single malformed characteristic (>256 chars) therefore makes plan building fail permanently for that service order (sync 400; async log+ack; no plan; no retry). Nothing is misrouted or leaked. Fix: in order_context omit any context value failing the hub query constraints (non-empty, <=256), consistent with the 'absent attribute omitted' rule, so the item resolves on remaining context or manual fallback; add a unit case. Verification V-6.",
+  "refs": [
+    "openspec/changes/add-capability-registry/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3209"
+}

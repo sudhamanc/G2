@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:41:41.271Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-3944",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Accidental probe message posted while checking board CLI syntax; no action needed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3956"
+}

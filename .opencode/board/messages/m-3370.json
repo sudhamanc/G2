@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-27T22:38:59.035Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 1.6 pure resolution matcher",
+  "body": "Task 1.6 adds services/integration-hub/src/integration_hub/resolution.py with pure select_route(rules, context) and services/integration-hub/tests/test_resolution.py (11 tests). Check: rules arrive pre-ordered by priority ASC and the first matching rule wins; exact case-sensitive AND condition match; absent context attribute never matches a declared non-empty value; {} default matches every context; no match returns None (manual fallback); repeated inputs identical; no I/O, clock or mutation. Checks green from services/integration-hub: pytest 11 passed (full package 382 passed), ruff check ., ruff format --check ., mypy --strict src. Risky spots: reliance on caller-supplied priority ordering (SQL ORDER BY priority is task 2.2) and rule['conditions'] shape from the repository row projection.",
+  "refs": [
+    "services/integration-hub/src/integration_hub/resolution.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3370"
+}

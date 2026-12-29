@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:44:36.852Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-3947",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed CR-M1. Root cause: CallSystemStep's optional target fields accepted explicit JSON null (system/operation/completionMode/capability/pollInterval), while validate.py phase 3 decided the target form and completeness by key presence (if 'capability' in step; if field not in step), so null counted as declared and canonicalization (which drops None) produced a target-less callSystem step. Fix (packages/fulfillment-dsl/src/galaxy_fulfillment_dsl/models.py): a CallSystemStep field_validator rejects explicit null for system, operation, completionMode, pollInterval and capability with ValueError 'must not be null; omit the field when not used'; omitted fields keep default None and phase-3 key-presence rules are now sound. Result: capability:null alone, system/operation/completionMode null and pollInterval null each yield 400/InvalidStep naming the step and field (message includes 'null'); capability:null alongside a valid system target yields InvalidStep field capability (no ConflictingTarget misclassification); absent target fields keep the delivered MissingField rules; valid capability and system targets unchanged; canonical_document on a null-target document now raises ValidationError instead of stripping to no target. Tests added: packages/fulfillment-dsl/tests/test_validate.py (null matrix, all-null system regression, null capability + system target, delivered rules), tests/test_canonical.py (null target docs not canonicalized), services/service-catalog/tests/test_patterns.py and test_api_patterns.py (400 InvalidPattern naming step+field at save; null capability alongside system target 400 not conflict; valid capability pattern 201 still green). Checks: packages/fulfillment-dsl uv run pytest -q -> 199 passed; ruff check . + ruff format --check . + mypy --strict src clean; services/service-catalog uv run pytest -q -> 730 passed; ruff/format/mypy --strict src clean. Marking fixed for verification and close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3960"
+}

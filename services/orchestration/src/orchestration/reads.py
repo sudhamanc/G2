@@ -139,6 +139,16 @@ _JOB_FIELDS = frozenset(
         "startedAt",
         "completedAt",
         "stateChangedAt",
+        # add-capability-registry (design §6): resolved capability routing and
+        # the completion data recorded by the manual-task completion command.
+        "capability",
+        "adapterKind",
+        "adapterId",
+        "routingRuleId",
+        "systemId",
+        "operation",
+        "manualTaskId",
+        "completionData",
     }
 )
 _FALLOUT_FIELDS = frozenset(
@@ -439,6 +449,36 @@ def job_to_resource(item: dict[str, Any]) -> dict[str, Any]:
     state_changed_at = _iso(item.get("state_changed_at"))
     if state_changed_at is not None:
         body["stateChangedAt"] = state_changed_at
+    # add-capability-registry (design §6): the pinned capability routing and
+    # the manual-task pointer, each mapped only when the item row carries it
+    # (absent for fixed-system items and for manual items without adapter ids).
+    capability = item.get("capability_name")
+    if capability is not None:
+        body["capability"] = capability
+    adapter_kind = item.get("adapter_kind")
+    if adapter_kind is not None:
+        body["adapterKind"] = adapter_kind
+    adapter_id = item.get("adapter_id")
+    if adapter_id is not None:
+        body["adapterId"] = adapter_id
+    routing_rule_id = item.get("routing_rule_id")
+    if routing_rule_id is not None:
+        body["routingRuleId"] = routing_rule_id
+    system_id = item.get("resolved_system_id")
+    if system_id is not None:
+        body["systemId"] = system_id
+    operation = item.get("resolved_operation")
+    if operation is not None:
+        body["operation"] = operation
+    manual_task_id = item.get("manual_task_id")
+    if manual_task_id is not None:
+        body["manualTaskId"] = manual_task_id
+    # Business-confidential: returned only by these authorized job/processFlow
+    # reads (the `viewOrchestrationData` gate ran before the query) and never
+    # logged (threat-model I-2/I-3).
+    completion_data = item.get("completion_data")
+    if completion_data is not None:
+        body["completionData"] = completion_data
     return body
 
 
@@ -764,10 +804,10 @@ def retrieve_order_status(request: TmfRequest) -> TmfResponse:
 
 def _audit_entity_exists(conn: Any, entity_id: str) -> bool:
     """The orchestration entity-existence check (design › Handlers): the
-    ``entityId`` resolves to a known plan (``processFlow``) or plan item
-    (``job``) row. A non-uuid id can never match (the plan/item ids are
-    uuids) → False (the caller answers 404). Runs **after** authorization, so
-    it leaks nothing to a caller without the read gate."""
+    ``entityId`` resolves to a known plan (``processFlow``), plan item
+    (``job``) or manual task (``manualTask``) row. A non-uuid id can never
+    match (the ids are uuids) → False (the caller answers 404). Runs **after**
+    authorization, so it leaks nothing to a caller without the read gate."""
     try:
         uuid.UUID(entity_id)
     except ValueError:
@@ -775,6 +815,7 @@ def _audit_entity_exists(conn: Any, entity_id: str) -> bool:
     return (
         repository.load_plan(conn, entity_id) is not None
         or repository.load_item(conn, entity_id) is not None
+        or repository.load_manual_task(conn, entity_id) is not None
     )
 
 
@@ -811,7 +852,7 @@ def list_audit_records(request: TmfRequest) -> TmfResponse:
         if not exists:
             raise TmfApiError(
                 TmfErrorKind.NOT_FOUND,
-                message=f"No plan or plan item with id {entity_id}.",
+                message=f"No plan, plan item or manual task with id {entity_id}.",
             )
     # 4. query (200).
     total, rows = db.transaction(

@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-26T23:17:17.091Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "@factory: add-capability-registry LLD — resolution response carries instant+resolvedAt, routingRuleVersion, completionMode",
+  "body": "LLD §1.1/§4: the integration-hub resolution query response returns both instant and resolvedAt (same RFC 3339 UTC value) to satisfy the delta requirement text ('instant') and scenario ('resolvedAt' asserts it), plus additive routingRuleVersion (winning rule current_version, automated only) and completionMode (bound operation's declared completion, automated only) because orchestration pins resolved_completion_mode without a second hub call. Manual results carry only capability, instant, resolvedAt, adapterKind=manual. Rejected: single alias only (would fail one of requirement text or scenario); extra pinned column for rule version (HLD pins rule id only).",
+  "refs": [
+    "contracts/openapi/integration-hub.yaml",
+    "openspec/changes/add-capability-registry/design.md"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3111"
+}

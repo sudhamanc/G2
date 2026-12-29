@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:33:37.101Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: dispatched build to devops-engineer",
+  "body": "Assigned: 1.7",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "5f156b29-d5dd-4924-a388-31d572083bc1",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3472"
+}

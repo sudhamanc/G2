@@ -113,6 +113,56 @@ response. Empty `offset=`/`limit=` → 400.
     attach bumps the pattern row and the spec row; pattern create/delete bumps
     the owning spec row.
 
+## Capability-target call steps (`add-capability-registry`)
+
+The fulfillment-pattern DSL 1.0 `callSystem` step gains an **additive
+capability-target form** (`capability` matching `^[a-z][A-Za-z0-9]{0,63}$`,
+optional `mappingId`/`parameters`, and no `system`, `operation`,
+`completionMode` or `pollInterval`) alongside the unchanged delivered
+system-target form (ADR-0036, contract 1.2.0). **No service-catalog source
+changed** — pattern save, publish and dry run already call the shared
+`galaxy_fulfillment_dsl` validator/expander, which now understand both target
+forms.
+
+- **Save / publish / dry-run validate syntax and target exclusivity only.**
+  `POST /fulfillmentPattern`, content `PATCH`, the lifecycle transitions and
+  `POST /fulfillmentPattern/{id}/dryRun` call the shared validator:
+  - an invalid capability name (`ActivateService`, `activate_service`) is
+    `400 InvalidPattern` with `errors[]` naming the step and
+    `field: capability` (`InvalidStep`);
+  - a `capability` declared alongside `system`, `operation`, `completionMode`
+    or `pollInterval` is `400 InvalidPattern` with one `ConflictingTarget`
+    issue per conflicting field (naming the step and the field);
+  - a `callSystem` step declaring neither target form is `400 InvalidPattern`
+    with `MissingField` naming `system`, `operation` and `completionMode`;
+  - **an unregistered capability is accepted at save, `test` movement, dry run
+    and publish — save and dry run make NO integration-hub call and never
+    check capability-registry membership.** Registry membership is validated
+    at routing resolution when the orchestration plan item is created (an
+    unregistered capability is then `400 UnknownCapability` on the sync plan
+    build, or a logged + acknowledged rejection on the async path). This keeps
+    pattern authoring decoupled from registry state.
+- **Dry run previews capability steps unresolved.** A capability-target step
+  appears in the plan preview carrying `capability` only — no `adapterId`,
+  `routingRuleId`, `system`, `operation`, `completionMode` or `pollInterval`
+  — even when a matching routing rule exists in the hub (the dry run never
+  calls the hub and stays pure/side-effect-free). `PlanPreviewItem.capability`
+  is the additive contract field.
+- **Backward compatible.** `dslVersion` stays `1.0` (`dslVersion` `1.1` is
+  rejected `400 InvalidPattern` naming `dslVersion`); existing system-targeted
+  patterns read and dry-run unchanged, with the delivered canonical shape and
+  golden content hash unchanged; no re-publication or rebuild is needed.
+- **Contract (`contracts/openapi/service-catalog.yaml` 1.2.0):**
+  `CallSystemStep` documents the two exclusive target forms (the `allOf`
+  composition keeps the delivered shape; exclusivity/completeness are enforced
+  by the shared validator), `PlanPreviewItem` gains optional `capability`
+  (`^[a-z][A-Za-z0-9]{0,63}$`), `PatternValidationError.code` gains
+  `ConflictingTarget`, and `info.description` states syntax-only save
+  validation and the unresolved dry-run preview.
+
+Tests: `services/service-catalog/tests/test_patterns.py` and
+`test_api_patterns.py` cover the capability-target scenarios.
+
 ## Reference-data registry (`add-reference-data-management`)
 
 The operational vocabulary for service design and fulfillment — **milestone
@@ -532,13 +582,15 @@ creates it).
     `GET /productSpecification/{id}`; a peer `404` becomes `404 NotFound`
     naming the version, any other failure `503 UpstreamUnavailable` naming
     product-catalog. No result is cached.
-- **Known systems (design › D6):** call-step `system` values are names
-  validated against the `KnownSystems` provider interface
+- **Known systems (design › D6):** system-targeted call-step `system` values
+  are names validated against the `KnownSystems` provider interface
   (`known_systems.py`). The only implementation today is `ConfigKnownSystems`,
   reading `GALAXY_KNOWN_SYSTEMS` (default `cosmos,oso,nrm,cpq`; stack-level,
   non-secret). Change 7 (integration-hub) swaps in a registry-backed
   implementation without touching validation code or the contract. Mapping ids
-  and operations are opaque strings.
+  and operations are opaque strings. A **capability-target** step bypasses this
+  check (its name is validated for syntax only — see
+  [Capability-target call steps](#capability-target-call-steps-add-capability-registry)).
 - **Event hub** (`services/event-hub`, consumed as-is): publish boundary
   (ADR-0001) + the additive `GALAXY_OUTBOX_TABLES` registry entry
   (`service_catalog_outbox`).
@@ -559,7 +611,7 @@ creates it).
 | Reference-data: unknown/missing or cross-component `type`, reserved catch-all `code`/`name` (case-insensitive, create or patch), empty/oversized `code`/`name`, `description` > 2000, serialized `attributes` > 16 KB, `code` outside `^[A-Za-z0-9._-]{1,128}$`, create carrying `status`, immutable `type`/`code` on patch | 400 | `InvalidInput` — `message` names the offending value/key (OM-CAT-19) |
 | Archetype/modifier validation failure at create or guarded edit: key outside a closed create/PATCH allow-list (incl. `status` on create, immutable `code`, immutable `valueType`), `null` patch value, malformed code, unknown/unpublished pattern (names pattern and state), pattern without exactly one named PONR step, `ponrMilestone`/variant override not naming the pattern's PONR step, unknown/retired `applicableModifiers`, invalid modifier domain (empty/duplicate `allowedValues`, missing bounds, `minimum` > `maximum`, domain-field mismatch), empty/non-applicable/integer/duplicate/disallowed variant condition value, overlapping variant conditions, pattern reserved by another active archetype, missing/empty `productSpecificationVersionId`, unknown `fields=` attribute | 400 | `InvalidInput` — `message` names the offending item |
 | Creation without `Idempotency-Key` (spec, rule, pattern, reference-data entry, archetype, modifier) | 400 | `MissingIdempotencyKey` |
-| DSL validator failure | 400 | `InvalidPattern` + `errors[]` (`stepId`, `field`, `code` — the six-phase catalogue in the [DSL README](../../packages/fulfillment-dsl/README.md)) |
+| DSL validator failure (incl. `ConflictingTarget` for a `capability` alongside a system-target field, and `MissingField` for a `callSystem` with neither target form) | 400 | `InvalidPattern` + `errors[]` (`stepId`, `field`, `code` — the six-phase catalogue in the [DSL README](../../packages/fulfillment-dsl/README.md)) |
 | Dry-run sample invalid (empty sites with fan-out, duplicate/oversize site ids, > 500 items) | 400 | `InvalidSample` |
 | Predicate or mapping not valid against declared characteristics | 400 | `InvalidCondition` / `InvalidMapping` — names the characteristic |
 | Product spec version / service spec / pattern / `copyFrom` not found | 400 | `UnknownReference` — names the id |
@@ -657,7 +709,8 @@ Demo notes: `docs/demo/add-service-catalog.md`.
 
 ## Links
 
-- Contracts: `contracts/openapi/service-catalog.yaml`,
+- Contracts: `contracts/openapi/service-catalog.yaml` (1.2.0 — documents both
+  `callSystem` target forms and `PlanPreviewItem.capability`),
   `contracts/asyncapi/service-catalog.yaml`
 - Specs: `openspec/changes/add-service-catalog/specs/service-catalog/spec.md`,
   `openspec/changes/add-service-catalog/specs/fulfillment-patterns/spec.md`;
@@ -667,12 +720,15 @@ Demo notes: `docs/demo/add-service-catalog.md`.
   `openspec/changes/add-catalog-effective-dates-and-promotion/specs/service-catalog/spec.md`;
   archetype-registry deltas:
   `openspec/changes/add-archetype-registry/specs/service-catalog/spec.md`,
-  `openspec/changes/add-archetype-registry/specs/fulfillment-patterns/spec.md`
+  `openspec/changes/add-archetype-registry/specs/fulfillment-patterns/spec.md`,
+  capability-target call-step delta:
+  `openspec/changes/add-capability-registry/specs/fulfillment-patterns/spec.md`
 - Change: `openspec/changes/add-service-catalog/` (proposal, design, tasks,
   `factory/threat-model.md`);
   `openspec/changes/add-reference-data-management/` (proposal, design, tasks,
   `factory/threat-model.md`);
   `openspec/changes/add-archetype-registry/` (proposal, design, tasks,
+  `openspec/changes/add-capability-registry/` (proposal, design, tasks,
   `factory/threat-model.md`)
 - ADRs: `docs/adr/0021-reference-data-registry-per-component-tmf630.md` (the
   registry lives per component, TMF630-style),
@@ -687,8 +743,9 @@ Demo notes: `docs/demo/add-service-catalog.md`.
   `docs/adr/0005-catalog-to-catalog-reads-forward-caller-token.md`
   (product-catalog reads), `docs/adr/0006-fulfillment-pattern-dsl-versioned-data-contract.md`
   (the DSL contract), `docs/adr/0007-decomposition-rule-conditions-restricted-predicates.md`
-  (rule conditions); plus the platform ADRs 0001/0003/0004 (publish boundary,
-  M2M identity, identities stack)
+  (rule conditions), `docs/adr/0036-capability-targeted-call-steps-additive-dsl-form.md`
+  (capability-target call steps); plus the platform ADRs 0001/0003/0004 (publish
+  boundary, M2M identity, identities stack)
 - Shared library: `packages/fulfillment-dsl` (`galaxy_fulfillment_dsl`);
   shared reference-data validator: `packages/py-common`
   (`galaxy_common.reference_data`)
@@ -702,4 +759,5 @@ Demo notes: `docs/demo/add-service-catalog.md`.
 - Demo notes: `docs/demo/add-service-catalog.md`,
   `docs/demo/add-reference-data-management.md`,
   `docs/demo/add-catalog-effective-dates-and-promotion.md`,
-  `docs/demo/add-archetype-registry.md`
+  `docs/demo/add-archetype-registry.md`,
+  `docs/demo/add-capability-registry.md`

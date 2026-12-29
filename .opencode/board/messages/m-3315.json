@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-27T21:05:11.093Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 1.1: regenerated API clients from updated contracts",
+  "body": "Regenerated generated API clients with npm run codegen --workspace @galaxy/api-clients. Changed only packages/api-clients/src/generated/{integration-hub,orchestration,service-catalog}.ts; no hand edits. Typecheck, lint and package tests pass. Check that the generated capability/capabilityAdapter/capabilityRoute/capabilityRouteVersion/capabilityResolution operations, ManualTask reads/completion, Job capability fields and CallSystemStep.capability match the 1.3.0/1.2.0/1.2.0 contracts.",
+  "refs": [
+    "packages/api-clients/src/generated/integration-hub.ts"
+  ],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3315"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:20:08.952Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: requirements PASS from product-analyst",
+  "body": "VAL-1 fixed: specs/fulfillment-patterns/spec.md now has a ## MODIFIED Requirements section with the exact delivered heading 'Step kinds carry the fields their kind requires'. Its call-system clause differentiates the system-target form (system, operation, completion mode sync/callback/poll, pollInterval for poll; unchanged validation) from the capability-target form (capability, no system/operation/completion mode/pollInterval); all four delivered scenarios are preserved verbatim and a clarifying scenario 'Unknown-system validation applies only to the system-target form' was added. proposal.md no longer claims all deltas are ADDED-only or that fulfillment-patterns wording is unchanged; What Changes, Capabilities, Impact, Out of scope and Assumptions now describe the MODIFIED requirement and its preserved scenarios. VAL-2 fixed: orchestration delta requirement and scenarios now state the split explicitly — synchronous trigger returns a TMF-shaped 400 naming the capability with no plan and no event; asynchronous plan build from the service-order creation event logs the TMF-shaped rejection and acknowledges the event with no redelivery, no plan and no event (no HTTP response). Fulfillment-patterns and proposal sync/async wording were aligned. Replied in m-2945 (reply m-2996) and marked it fixed for raiser verification. npx openspec validate add-capability-registry --strict passes and status shows proposal/specs done. Independent source of user intent remains docs/requirements/order-manager-requirements.md (digest 9c1750dbd85f7c85b63fe9030b0c159ee837dfa2c64d9653ab8edaff7782a676). Prior validation receipt is stale; Stage 2a cycle 2 re-validation follows.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "f20792be-cefc-4396-96d2-3333768b59d1",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2997"
+}

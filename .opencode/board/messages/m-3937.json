@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-28T03:32:00.903Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: [advisory] orchestration manualTask routes pass the raw path id as Cedar resource_id (minor)",
+  "body": "[advisory, non-actionable; allows PASS] review-security S-1. manual_tasks.py:268-269 (retrieve) and :739-740 (completion) pass reads.path_id(request, \"manualTask\") directly as resource_id to authorize before UUID validation. policy.authorize writes target = f\"{resource}:{resource_id}\" to identity_audit_entry and logs it (policy.py:356,392,410/419/427) on deny/VP-error, so an authenticated but unauthorized caller (e.g. CPM) can inject an arbitrary, unvalidated path string into the shared audit target and logs once per request. No data disclosed, no state change; same class as threat-model F-2, which the hub fixed via resource_id=None on resolution and UUID-bounded path ids (router.py:208-215). Delivered orchestration reads pass no resource_id and commands pass raw path ids, so the new retrieve route deviates from the read pattern. Fix guidance: bound resource_id to the UUID shape (else None) before authorize on both routes, keeping authorization before UUID validation so 403 still precedes 404 (policies are role-only and do not condition on resource id). Add a test asserting crafted/over-long path id -> 403 with audit target \"ManualTask\" (no raw id) and no crafted value in audit/logs. Full report: openspec/changes/add-capability-registry/factory/review-security.md (digest 55cea4054316d3235ae2234564aa118e93d89cd501516213e049eaaaa96bf235).",
+  "refs": [
+    "services/orchestration/src/orchestration/manual_tasks.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3937"
+}

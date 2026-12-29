@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:52:36.471Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3954",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "CR-A7 addressed: factory/test-report.md refreshed after the CR-M1 re-test with measured warning counts in the Suites table (py-common 1, fulfillment-dsl 0, service-catalog 150, integration-hub 67, orchestration 91, contract 107, integration 24) and a note that all are pre-existing Powertools IdempotencyConfig.register_lambda_context / metrics dimension-overwrite harness noise (test_capability_api.py 66, test_capability_routing_contract.py 19, test_manual_task_contract.py 5, test_coordinator.py 12; service-catalog rose 144->150 with the 12 new CR-M1 tests). No tests skipped or quarantined. Re-test also added the CR-M1 contract pin tests/contract/test_service_catalog_dsl_contract.py::test_explicit_null_target_fields_are_rejected_by_the_dsl_validator and refreshed the digest to 1e3ae44bd22be091c2a27d340e5c5db66f05871cf75d098e34309f054d5af6ce (verified before/after final run).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3971"
+}

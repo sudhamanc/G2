@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-26T23:17:17.167Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "@factory: add-capability-registry LLD — one OPEN manual task per item (partial unique index) + manual_task_id pointer column",
+  "body": "LLD §3.3: orchestration_manual_task uniqueness is one open task per plan item via partial unique index orchestration_manual_task_open_uk (plan_item_id) WHERE state='open' (the delivered fallout_task_open_uk precedent), NOT a global plan_item_id UNIQUE: D6/ADR-0036 require a fallout retry to start a fresh attempt with a fresh manual task, which a global unique constraint would block. Completed/cancelled rows stay as history. The nullable orchestration_plan_item.manual_task_id pointer (not a pinned routing column; written only by create-manual-task transition, overwritten on retry) backs Job.manualTaskId without a read join. No spec change.",
+  "refs": [
+    "openspec/changes/add-capability-registry/design.md"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3112"
+}

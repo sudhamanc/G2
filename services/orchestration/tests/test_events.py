@@ -22,6 +22,7 @@ Covers the task's verify criteria:
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import UTC, datetime
 from typing import Any
@@ -88,7 +89,37 @@ def item_row(**overrides: Any) -> dict[str, Any]:
         "step_id": "activate-security",
         "site_id": None,
         "due_date": DUE_DATE,
+        # add-capability-registry (design §3.3): nullable pinned routing
+        # columns; absent/None is the fixed-system (delivered) item shape.
+        "capability_name": None,
+        "adapter_kind": None,
+        "manual_task_id": None,
+        "completion_data": None,
     }
+    row.update(overrides)
+    return row
+
+
+def manual_item_row(**overrides: Any) -> dict[str, Any]:
+    """A plan item resolved to the manual adapter for a capability
+    (capability + adapterKind ``manual`` + manualTaskId)."""
+    row = item_row(
+        capability_name="provisionDevice",
+        adapter_kind="manual",
+        manual_task_id=TASK_ID,
+    )
+    row.update(overrides)
+    return row
+
+
+def automated_item_row(**overrides: Any) -> dict[str, Any]:
+    """A plan item resolved to an automated capability adapter (capability +
+    adapterKind ``automated``; no manualTaskId)."""
+    row = item_row(
+        capability_name="activateService",
+        adapter_kind="automated",
+        manual_task_id=None,
+    )
     row.update(overrides)
     return row
 
@@ -258,6 +289,301 @@ def test_the_module_covers_exactly_the_seven_contracted_types() -> None:
     source = inspect.getsource(events)
     for event_type in SEVEN_EVENT_TYPES:
         assert f'event_type="{event_type}"' in source, event_type
+
+
+# ==========================================================================
+# add-capability-registry (task 3.6): additive capability fields on the
+# plan-item event payloads (contracts/asyncapi/orchestration.yaml 1.1.0)
+# ==========================================================================
+
+#: Completion data must never reach an event payload (threat-model I-2/V-9).
+COMPLETION_SENTINEL = "SN-SENTINEL-COMPLETION-DATA-do-not-leak"
+
+
+def test_state_change_event_capability_manual_item_adds_capability_fields(
+    dsql: Any,
+) -> None:
+    """A manual-adapter capability item carries capability, adapterKind
+    ``manual`` and manualTaskId; the event type is unchanged."""
+    envelope = write(
+        events.item_state_change_spec(
+            manual_item_row(state="waiting"), previous_state="running"
+        ),
+        dsql,
+    )
+    assert_envelope_invariants(
+        envelope, event_type="PlanItemStateChangeEvent", subject=ITEM_ID
+    )
+    body = envelope["data"]["event"]["planItem"]
+    assert body["state"] == "waiting"
+    assert body["previousState"] == "running"
+    assert body["capability"] == "provisionDevice"
+    assert body["adapterKind"] == "manual"
+    assert body["manualTaskId"] == TASK_ID
+
+
+def test_state_change_event_capability_automated_item_adds_kind_only(
+    dsql: Any,
+) -> None:
+    """An automated capability item carries capability + adapterKind only
+    (never a manualTaskId); the event type is unchanged."""
+    envelope = write(
+        events.item_state_change_spec(
+            automated_item_row(state="completed"), previous_state="waiting"
+        ),
+        dsql,
+    )
+    assert_envelope_invariants(
+        envelope, event_type="PlanItemStateChangeEvent", subject=ITEM_ID
+    )
+    body = envelope["data"]["event"]["planItem"]
+    assert body["capability"] == "activateService"
+    assert body["adapterKind"] == "automated"
+    assert "manualTaskId" not in body
+
+
+def test_state_change_event_fixed_system_item_is_unchanged(dsql: Any) -> None:
+    """A fixed-system (or pre-existing) item adds no capability fields."""
+    envelope = write(
+        events.item_state_change_spec(
+            item_row(state="running"), previous_state="pending"
+        ),
+        dsql,
+    )
+    assert_envelope_invariants(
+        envelope, event_type="PlanItemStateChangeEvent", subject=ITEM_ID
+    )
+    body = envelope["data"]["event"]["planItem"]
+    assert "capability" not in body
+    assert "adapterKind" not in body
+    assert "manualTaskId" not in body
+
+
+def test_fallout_event_capability_manual_item_adds_capability_fields(
+    dsql: Any,
+) -> None:
+    """A manual-adapter fallout names capability, adapterKind and the
+    (cancelled) manual task; the fallout task and event type are unchanged."""
+    envelope = write(
+        events.item_fallout_spec(manual_item_row(state="fallout"), fallout_task_row()),
+        dsql,
+    )
+    assert_envelope_invariants(
+        envelope, event_type="PlanItemFalloutEvent", subject=ITEM_ID
+    )
+    body = envelope["data"]["event"]
+    assert body["planItem"]["state"] == "fallout"
+    assert body["planItem"]["capability"] == "provisionDevice"
+    assert body["planItem"]["adapterKind"] == "manual"
+    assert body["planItem"]["manualTaskId"] == TASK_ID
+    assert body["falloutTask"]["attempts"] == 5
+
+
+def test_fallout_event_capability_automated_item_adds_kind_only(dsql: Any) -> None:
+    """An automated capability fallout carries capability + adapterKind only."""
+    envelope = write(
+        events.item_fallout_spec(
+            automated_item_row(state="fallout"), fallout_task_row()
+        ),
+        dsql,
+    )
+    assert_envelope_invariants(
+        envelope, event_type="PlanItemFalloutEvent", subject=ITEM_ID
+    )
+    plan_item = envelope["data"]["event"]["planItem"]
+    assert plan_item["capability"] == "activateService"
+    assert plan_item["adapterKind"] == "automated"
+    assert "manualTaskId" not in plan_item
+
+
+def test_fallout_event_fixed_system_item_is_unchanged(dsql: Any) -> None:
+    """A fixed-system fallout adds no capability fields."""
+    envelope = write(
+        events.item_fallout_spec(item_row(state="fallout"), fallout_task_row()),
+        dsql,
+    )
+    assert envelope["data"]["event"]["planItem"] == {
+        "id": ITEM_ID,
+        "planId": PLAN_ID,
+        "state": "fallout",
+    }
+
+
+def test_jeopardy_raised_event_capability_manual_item_adds_capability_fields(
+    dsql: Any,
+) -> None:
+    """A waiting manual item's jeopardy raise names capability, adapterKind
+    ``manual`` and manualTaskId; the event type is unchanged."""
+    envelope = write(
+        events.jeopardy_raised_spec(
+            manual_item_row(jeopardy=True), reason="wait-timeout"
+        ),
+        dsql,
+    )
+    assert_envelope_invariants(
+        envelope, event_type="PlanJeopardyRaisedEvent", subject=ITEM_ID
+    )
+    body = envelope["data"]["event"]["planItem"]
+    assert body["jeopardy"] is True
+    assert body["reason"] == "wait-timeout"
+    assert body["capability"] == "provisionDevice"
+    assert body["adapterKind"] == "manual"
+    assert body["manualTaskId"] == TASK_ID
+
+
+def test_jeopardy_cleared_event_capability_manual_item_adds_capability_fields(
+    dsql: Any,
+) -> None:
+    """A manual item's jeopardy clear carries the same additive fields."""
+    envelope = write(
+        events.jeopardy_cleared_spec(
+            manual_item_row(), reason="completed-within-due-date"
+        ),
+        dsql,
+    )
+    assert_envelope_invariants(
+        envelope, event_type="PlanJeopardyClearedEvent", subject=ITEM_ID
+    )
+    body = envelope["data"]["event"]["planItem"]
+    assert body["jeopardy"] is False
+    assert body["reason"] == "completed-within-due-date"
+    assert body["capability"] == "provisionDevice"
+    assert body["adapterKind"] == "manual"
+    assert body["manualTaskId"] == TASK_ID
+
+
+def test_jeopardy_events_capability_automated_item_adds_kind_only(
+    dsql: Any,
+) -> None:
+    """Automated capability jeopardy events carry capability + adapterKind
+    only, on both the raise and the clear."""
+    raised = write(
+        events.jeopardy_raised_spec(
+            automated_item_row(jeopardy=True), reason="wait-timeout"
+        ),
+        dsql,
+    )
+    cleared = write(
+        events.jeopardy_cleared_spec(
+            automated_item_row(), reason="completed-within-due-date"
+        ),
+        dsql,
+    )
+    for envelope, event_type in (
+        (raised, "PlanJeopardyRaisedEvent"),
+        (cleared, "PlanJeopardyClearedEvent"),
+    ):
+        assert_envelope_invariants(envelope, event_type=event_type, subject=ITEM_ID)
+        body = envelope["data"]["event"]["planItem"]
+        assert body["capability"] == "activateService"
+        assert body["adapterKind"] == "automated"
+        assert "manualTaskId" not in body
+
+
+def test_jeopardy_events_fixed_system_item_has_no_capability_fields(
+    dsql: Any,
+) -> None:
+    """Fixed-system jeopardy events are unchanged (no capability fields)."""
+    raised = write(
+        events.jeopardy_raised_spec(item_row(jeopardy=True), reason="wait-timeout"),
+        dsql,
+    )
+    cleared = write(
+        events.jeopardy_cleared_spec(item_row(), reason="completed-within-due-date"),
+        dsql,
+    )
+    for envelope in (raised, cleared):
+        body = envelope["data"]["event"]["planItem"]
+        assert "capability" not in body
+        assert "adapterKind" not in body
+        assert "manualTaskId" not in body
+
+
+def test_capability_transition_writes_exactly_one_outbox_row(dsql: Any) -> None:
+    """One state transition writes exactly one outbox row; the envelope
+    carries both extensions and the event type name is unchanged."""
+    row = events.write_outbox(
+        dsql,
+        events.item_state_change_spec(
+            manual_item_row(state="waiting"), previous_state="running"
+        ),
+        correlation_id=CORR,
+    )
+    outbox = dsql.tables["orchestration_outbox"]
+    assert len(outbox) == 1
+    assert outbox[0]["id"] == row.id
+    assert outbox[0]["aggregate_id"] == ITEM_ID
+    assert outbox[0]["event_type"] == "PlanItemStateChangeEvent"
+    assert outbox[0]["payload"] == row.envelope
+    assert row.envelope["type"] == "galaxy.orchestration.PlanItemStateChangeEvent"
+    assert row.envelope["orderid"] == PRODUCT_ORDER_ID
+    assert row.envelope["correlationid"] == CORR
+
+
+class _CompletionDataGuard(dict[str, Any]):
+    """A row dict that fails the test if any builder reads ``completion_data``
+    (completion data must never be read by an event builder)."""
+
+    def __getitem__(self, key: str) -> Any:
+        if key == "completion_data":
+            raise AssertionError("event builder read completion_data")
+        return super().__getitem__(key)
+
+    def get(self, key: str, default: Any = None) -> Any:
+        if key == "completion_data":
+            raise AssertionError("event builder read completion_data")
+        return super().get(key, default)
+
+
+def test_completion_data_sentinel_is_absent_from_every_plan_item_payload(
+    dsql: Any,
+) -> None:
+    """Every plan-item event payload (all four builders) excludes the
+    completion-data sentinel, for manual, automated and fixed-system items,
+    and no builder reads the ``completion_data`` column."""
+    rows = [
+        _CompletionDataGuard(
+            manual_item_row(
+                state="waiting", completion_data={"serialNumber": COMPLETION_SENTINEL}
+            )
+        ),
+        _CompletionDataGuard(
+            automated_item_row(
+                state="completed", completion_data={"serialNumber": COMPLETION_SENTINEL}
+            )
+        ),
+        _CompletionDataGuard(
+            item_row(completion_data={"serialNumber": COMPLETION_SENTINEL})
+        ),
+    ]
+    for item in rows:
+        specs = [
+            events.item_state_change_spec(item, previous_state="waiting"),
+            events.item_fallout_spec(item, fallout_task_row()),
+            events.jeopardy_raised_spec(item, reason="wait-timeout"),
+            events.jeopardy_cleared_spec(item, reason="completed-within-due-date"),
+        ]
+        for spec in specs:
+            assert COMPLETION_SENTINEL not in json.dumps(spec.event)
+            envelope = write(spec, dsql)
+            assert COMPLETION_SENTINEL not in json.dumps(envelope)
+
+
+def test_secret_in_a_capability_field_is_rejected_and_never_logged(
+    dsql: Any, caplog: Any
+) -> None:
+    """``assert_no_secrets`` guards the full envelope, including the new
+    capability fields: a secret-shaped capability name raises
+    ``SecretLeakError`` before the row write."""
+    caplog.set_level(logging.DEBUG)
+    spec = events.item_state_change_spec(
+        manual_item_row(capability_name=f"token={SENTINEL}", state="waiting"),
+        previous_state="running",
+    )
+    with pytest.raises(SecretLeakError):
+        events.write_outbox(dsql, spec, correlation_id=CORR)
+    assert dsql.tables.get("orchestration_outbox", []) == []
+    assert "SENTINEL-SECRET-VALUE" not in caplog.text
 
 
 # ==========================================================================

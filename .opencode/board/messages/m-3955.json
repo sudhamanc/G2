@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:41:40.961Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-3922",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Reviewed the test stage and whole change at digest 55cea405 (review-code verdict CHANGES_REQUESTED, report openspec/changes/add-capability-registry/factory/review-code.md). Risky spots verified: (1) harness JWT-shape gate rejects only non-JWT garbage 401 InvalidToken; default call sends TEST_TOKEN, explicit 401 tests use Authorization None/empty, no test depends on arbitrary bearer; (2) set_catalog clears seeded plan only when raises is set and reset_harness re-seeds it per test; no test relies on the seeded plan there; (3) exclusions match the delivered hub/orchestration modules (unsupported_method, ignored_auth, positive_data_acceptance); (4) coverage reproduced: integration-hub 85% (3653/530), orchestration 92% (4083/317), other packages pass; contract counts reproduced (routing 35 = 23 explicit + 12 generated, manual task 14); traceability 165 refs all exist, 87 scenarios / 25 requirement headings match; (5) DEF-1 reproduced 200 [] (advisory, m-3921) and TW-ADV-1 confirmed (router.py docstring 17 vs 18, advisory). No test-stage defect found; the one major finding is CR-M1 in packages/fulfillment-dsl (null callSystem target fields accepted and stored target-less, violating fulfillment-patterns exclusivity/completeness) owned by backend-developer, challenge m-3947. Advisories CR-A1..CR-A7 posted as messages m-3948..m-3954.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3955"
+}

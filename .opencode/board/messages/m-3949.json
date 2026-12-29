@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-28T03:41:35.738Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-A2 (backend-developer): deeply nested completionData returns 500 instead of 400",
+  "body": "Minor advisory from review-code (digest 55cea405). manual_tasks.py:347-354 catches only json.JSONDecodeError; a <64 KiB body with deeply nested arrays in completionData makes json.loads (and json.dumps at :394) raise RecursionError (reproduced) → contained 500 InternalServerError instead of 400 InvalidInput. No state change and key not consumed (fail-closed). Suggested: catch RecursionError/ValueError and map to 400 naming completionData, or bound nesting depth. Non-actionable.",
+  "refs": [
+    "services/orchestration/src/orchestration/manual_tasks.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3949"
+}

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from helpers import act1, call, doc, retry
+from helpers import act1, call, doc, retry, without
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -175,6 +175,57 @@ def test_fan_out_with_only_compensation_members_keeps_its_own_dependencies() -> 
     preview = expand(doc(call("a"), comp, fan), Sample.of(["A"]))
     join = next(i for i in preview.items if i.item_id == "f")
     assert list(join.depends_on) == ["a"]
+
+
+def test_dry_run_previews_capability_target_unresolved() -> None:
+    activate = without(
+        call(
+            "activate",
+            dependsOn=["prepare"],
+            timeout="P10D",
+            jeopardyAfter="P7D",
+            ponr=True,
+        ),
+        "system",
+        "operation",
+        "completionMode",
+    )
+    activate["capability"] = "activateService"
+    activate["mappingId"] = "map-activate"
+    activate["parameters"] = {"region": "US"}
+    document = doc(call("prepare", operation="createDesign"), activate)
+    preview = expand(document, Sample())
+    item = next(i for i in preview.items if i.item_id == "activate")
+    assert list(item.depends_on) == ["prepare"]
+    assert (item.ponr, item.timeout, item.jeopardy_after) == (True, "P10D", "P7D")
+    assert item.attributes == {"capability": "activateService"}
+    out = item.to_dict()
+    assert out["capability"] == "activateService"
+    for absent in (
+        "adapterId",
+        "routingRuleId",
+        "system",
+        "operation",
+        "completionMode",
+        "pollInterval",
+        "systemId",
+        "mappingId",
+        "parameters",
+    ):
+        assert absent not in out
+
+
+def test_system_target_preview_keeps_delivered_shape_without_capability() -> None:
+    item = expand(doc(call("activate")), Sample()).items[0]
+    assert item.attributes == {
+        "system": "oso",
+        "operation": "doIt",
+        "completionMode": "callback",
+    }
+    assert "capability" not in item.to_dict()
+    assert all(
+        "capability" not in i.to_dict() for i in expand(act1(), Sample.of(["A"])).items
+    )
 
 
 @given(

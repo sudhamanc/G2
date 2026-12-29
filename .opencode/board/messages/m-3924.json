@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T03:24:30.695Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: test PASS from test-engineer",
+  "body": "Tasks 5.1-5.4 delivered: new hub capability-routing and manual-task contract tests (Schemathesis + pinned matrix), updated service-catalog DSL contract test, local integration suites for hub and orchestration (including durable local-runner jeopardy/timeout/cancel/rollover and F-1..F-5 regressions), operator-gated Playwright API e2e (skips with explicit reason because dev outputs/tokens are absent), and factory/test-report.md with full 87-scenario traceability, review-focus rows, suites, coverage (80%+ per changed package), audits and one minor pre-existing defect (DEF-1). Validation receipt echoed; implementation digest verified identical before and after the final full run. Remaining risk: approved dev deploy, live smoke and p50/p95/p99 performance remain operator-gated (automatic deployment OFF).",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "6b3a8ab6-3d36-4dea-8160-7a63a6e83fe5",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3924"
+}

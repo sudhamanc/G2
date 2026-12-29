@@ -274,7 +274,7 @@ def test_code_envelopes_validate_against_the_asyncapi_schemas(
 def test_hub_contract_version_and_notification_route(
     hub_openapi: dict[str, Any],
 ) -> None:
-    assert hub_openapi["info"]["version"] == "1.2.0"
+    assert hub_openapi["info"]["version"] == "1.3.0"
     path = hub_openapi["paths"]["/notifications/{systemId}"]
     post = path["post"]
     assert post["operationId"] == "receiveNotification"

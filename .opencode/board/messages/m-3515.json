@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-27T23:52:34.760Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 1.8 — named-Client Cedar policy orchestrationCapabilityResolution",
+  "body": "Task 1.8 complete: added the additive named-Client Cedar policy name/orchestrationCapabilityResolution in infra/lib/integration-hub-stack.ts, emitted only when props.orchestrationM2mClientId is set (statement: permit(principal == Client::\"<prop>\", action == GalaxyIdentity::Action::\"resolveCapability\", resource);). Extended infra/test/integration-hub-stack.test.ts: policy present in the orchestration-prop template pinned to orchestration-m2m-id-5678 with exact text; absent from the prop-absent template; only one VP policy added (2 total); no other Client/User permit; resource-type delta is the delivered add-orchestration seed entries plus exactly 1 AWS::VerifiedPermissions::Policy (no new IAM grant, secret, store or other resource); no Fn::ImportValue in the policy and no Orchestration/ComponentIdentities import introduced. Checks: npm run typecheck --workspace @galaxy/infra exit 0; npx jest test/integration-hub-stack.test.ts 33 passed (30 existing + 3 new); npx eslint on both files exit 0; npx cdk synth Galaxy-dev-IntegrationHub exit 0 nag-clean, template contains name/orchestrationCapabilityResolution. TDD red observed (two new tests failed: policy absent) then green. Risky spots: the resource-type-delta assertion pins the delivered add-orchestration 7.1 seed delta, so a future change adding resources to the orchestration prop path must update it; in the full app synth the prop is the existing ComponentIdentities token (same as the delivered seed env) so the statement renders via Fn::Join with the existing import.",
+  "refs": [
+    "infra/lib/integration-hub-stack.ts",
+    "infra/test/integration-hub-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3515"
+}

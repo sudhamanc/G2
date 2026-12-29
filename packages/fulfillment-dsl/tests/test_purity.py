@@ -8,8 +8,10 @@ import pkgutil
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 import galaxy_fulfillment_dsl
+from galaxy_fulfillment_dsl.expand import Sample, expand
 
 FORBIDDEN = {"boto3", "botocore", "galaxy_common", "psycopg"}
 SRC = Path(galaxy_fulfillment_dsl.__file__).parent
@@ -43,3 +45,39 @@ def test_importing_every_module_loads_no_forbidden_package() -> None:
     )
     assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0
     assert importlib.import_module("galaxy_fulfillment_dsl")
+
+
+def test_capability_dry_run_performs_no_io() -> None:
+    step = {
+        "id": "activate",
+        "kind": "callSystem",
+        "capability": "activateService",
+        "dependsOn": [],
+        "retryPolicy": {
+            "maxAttempts": 3,
+            "initialInterval": "PT5S",
+            "backoffCoefficient": 2,
+            "maxInterval": "PT1M",
+        },
+        "timeout": "P10D",
+        "ponr": False,
+    }
+
+    def forbidden(*args: object, **kwargs: object) -> None:
+        raise AssertionError("dry run performed I/O or read the clock")
+
+    with (
+        patch("builtins.open", forbidden),
+        patch("socket.socket", forbidden),
+        patch("socket.create_connection", forbidden),
+        patch("socket.getaddrinfo", forbidden),
+        patch("urllib.request.urlopen", forbidden),
+        patch("time.time", forbidden),
+        patch("time.monotonic", forbidden),
+    ):
+        preview = expand({"dslVersion": "1.0", "steps": [step]}, Sample())
+
+    assert preview.item_count == 1
+    item = preview.items[0]
+    assert item.attributes == {"capability": "activateService"}
+    assert "system" not in item.to_dict()

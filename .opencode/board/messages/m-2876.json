@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:11:43.690Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: validate-spec PASS from spec-validator",
+  "body": "PASS: proposal and all 19 ADDED requirements / 67 scenarios in integration-hub and orchestration are consistent with the confirmed source OM-FUL-01/02/03 and OM-TTM-09/11/13 (docs/requirements/order-manager-requirements.md §5.1, §10.1) with no contradiction. Digests verified before and after review and match the assignment; intake confirmed true, not stale. Counterexample (in-flight order amended after a routing effective date, with timeout/cancellation cutoffs) did not disprove the proposal; residual interpretation risk on amendment-added items (m-2844 is an analyst decision, source silent) and vendor-context carrier (design decision). Open dependency m-2847 (major, owner solution-architect): capability-targeted call steps extend the delivered fulfillment-patterns DSL, which currently requires system+operation and forbids extra fields; proposal Impact/Assumptions declare the pattern schema/validation/contract update, and design/LLD must carry it or the orchestration GIVEN cannot exist. Advisory: sync-only coverage for hub mutations and manual-task completion versus openspec/config.yaml spec rule 30; unregistered-capability 400 on the async plan-build path is undefined. npx openspec validate --strict could not run (shell denied to this read-only session): SKIP; structural inspection and digest checks passed.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "cc8e25ed-381b-42e3-af8f-a2a4e347e0a8",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2876"
+}

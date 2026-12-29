@@ -28,7 +28,9 @@ from galaxy_common.testing import FakeExecutor
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 
 #: The hub tables the design's data model defines (design §2.1 + the
-#: add-appointment-flowback data model: hub_notification, hub_outbox).
+#: add-appointment-flowback data model: hub_notification, hub_outbox +
+#: the add-capability-registry data model: hub_capability,
+#: hub_capability_adapter, hub_capability_route, hub_capability_route_version).
 EXPECTED_TABLES = {
     "hub_system",
     "hub_system_version",
@@ -37,14 +39,20 @@ EXPECTED_TABLES = {
     "hub_caller",
     "hub_notification",
     "hub_outbox",
+    "hub_capability",
+    "hub_capability_adapter",
+    "hub_capability_route",
+    "hub_capability_route_version",
 }
 
 #: The async index statements (design §2.1's six + the hub_caller client_id
 #: index + the add-appointment-flowback two: the dedupe unique key and the
-#: hub_outbox published_at index — the latter derives from OUTBOX_DDL).
-EXPECTED_ASYNC_INDEXES = 9
+#: hub_outbox published_at index — the latter derives from OUTBOX_DDL + the
+#: add-capability-registry two: adapter capability_name and route window).
+EXPECTED_ASYNC_INDEXES = 11
 
-#: The CHECK enums the typed filter columns must carry (design §2.1).
+#: The CHECK enums the typed filter columns must carry (design §2.1 +
+#: add-capability-registry design §3.1).
 EXPECTED_CHECKS = {
     "hub_system": (
         "check (kind in ('fulfillment','billing','inventory','party','cpq'))",
@@ -58,6 +66,16 @@ EXPECTED_CHECKS = {
     ),
     "hub_openapi": ("check (format in ('json','yaml'))",),
     "hub_caller": ("check (mode in ('durable','http'))",),
+    "hub_capability": ("check (name <> '')",),
+    "hub_capability_adapter": (
+        "check (capability_name <> '' and system_id <> '' and operation <> '')",
+    ),
+    "hub_capability_route": (
+        "check (priority > 0)",
+        "check (effective_to is null or effective_to > effective_from)",
+        "check (current_version >= 1)",
+    ),
+    "hub_capability_route_version": ("check (action in ('created','updated'))",),
 }
 
 #: The typed filter/sort columns per table (jsonb is never filtered on).
@@ -67,6 +85,35 @@ EXPECTED_TYPED_COLUMNS = {
     "hub_mapping": ("id", "version", "system_id", "direction", "status"),
     "hub_openapi": ("system_id", "version", "format", "created_at"),
     "hub_caller": ("component", "client_id", "mode", "enabled"),
+    "hub_capability": ("name", "description", "created_by", "created_at", "updated_at"),
+    "hub_capability_adapter": (
+        "id",
+        "capability_name",
+        "system_id",
+        "operation",
+        "created_by",
+        "created_at",
+    ),
+    "hub_capability_route": (
+        "id",
+        "capability_name",
+        "adapter_id",
+        "priority",
+        "effective_from",
+        "effective_to",
+        "current_version",
+        "created_by",
+        "updated_by",
+        "created_at",
+        "updated_at",
+    ),
+    "hub_capability_route_version": (
+        "route_id",
+        "version",
+        "action",
+        "actor",
+        "created_at",
+    ),
 }
 
 
@@ -89,11 +136,11 @@ def _statements() -> list[str]:
 
 
 def _table_statement(table: str) -> str:
-    return next(
-        stmt
-        for stmt in _statements()
-        if stmt.lower().startswith(f"create table {table} ")
+    prefixes = (
+        f"create table {table} ",
+        f"create table if not exists {table} ",
     )
+    return next(stmt for stmt in _statements() if stmt.lower().startswith(prefixes))
 
 
 # --------------------------------------------------------------------------
@@ -168,6 +215,7 @@ def test_jsonb_columns_are_never_indexed() -> None:
         "queue",
         "snapshot",
         "changed_fields",
+        "conditions",
     )
     index_statements = [
         stmt
@@ -463,3 +511,181 @@ def test_mapping_direction_widening_keeps_existing_rows_valid() -> None:
     assert match
     values = {part.strip().strip("'") for part in match.group(1).split(",")}
     assert {"request", "response"} <= values
+
+
+# ---------------------------------------------------------------------------
+# add-capability-registry (task 2.1, design §3.1): hub_capability,
+# hub_capability_adapter, hub_capability_route,
+# hub_capability_route_version and the two async indexes.
+# ---------------------------------------------------------------------------
+
+CAPABILITY_TABLES = (
+    "hub_capability",
+    "hub_capability_adapter",
+    "hub_capability_route",
+    "hub_capability_route_version",
+)
+
+
+def _normalized_table(table: str) -> str:
+    return " ".join(_table_statement(table).lower().split())
+
+
+def test_hub_capability_schema_guarantees() -> None:
+    """Task 2.1: UUID PK, unique non-empty name, optional description and the
+    actor/timestamp columns (design §3.1)."""
+    stmt = _normalized_table("hub_capability")
+    assert "id uuid primary key default gen_random_uuid()" in stmt
+    assert "name text not null" in stmt
+    assert "description text" in stmt
+    assert "created_by text not null" in stmt
+    assert "created_at timestamptz not null default now()" in stmt
+    assert "updated_at timestamptz not null default now()" in stmt
+    assert "constraint hub_capability_name_uk unique (name)" in stmt
+    assert "check (name <> '')" in stmt
+    assert "references" not in stmt
+
+
+def test_hub_capability_name_unique_constraint_is_inline() -> None:
+    """The unique name constraint is declared inside CREATE TABLE so it is
+    race-safe from the first write (design §3.1) — never a separate index."""
+    stmt = _normalized_table("hub_capability")
+    assert "unique (name)" in stmt
+    index_statements = [
+        " ".join(s.lower().split())
+        for s in _statements()
+        if s.lower().startswith(("create index", "create unique index"))
+    ]
+    assert not any("hub_capability_name" in s for s in index_statements), (
+        "capability name uniqueness must stay an inline UNIQUE constraint"
+    )
+
+
+def test_hub_capability_adapter_schema_guarantees() -> None:
+    """Task 2.1: UUID PK plus typed capability_name/system_id/operation with
+    the non-empty CHECK; no FK on capability/system names (validated in
+    Python at save time — a system soft delete must not block an adapter)."""
+    stmt = _normalized_table("hub_capability_adapter")
+    assert "id uuid primary key default gen_random_uuid()" in stmt
+    assert "capability_name text not null" in stmt
+    assert "system_id text not null" in stmt
+    assert "operation text not null" in stmt
+    assert "created_by text not null" in stmt
+    assert "created_at timestamptz not null default now()" in stmt
+    assert (
+        "constraint ck_hub_capability_adapter_fields "
+        "check (capability_name <> '' and system_id <> '' and operation <> '')" in stmt
+    )
+    assert "references" not in stmt
+
+
+def test_hub_capability_route_schema_guarantees() -> None:
+    """Task 2.1: head row with typed priority/window, opaque jsonb conditions
+    defaulting to '{}' and the CHECKs + UNIQUE (capability_name, priority)."""
+    stmt = _normalized_table("hub_capability_route")
+    assert "id uuid primary key default gen_random_uuid()" in stmt
+    assert "capability_name text not null" in stmt
+    assert "adapter_id uuid not null" in stmt
+    assert "priority integer not null" in stmt
+    assert "effective_from timestamptz not null" in stmt
+    assert "effective_to timestamptz" in stmt
+    assert "effective_to timestamptz not null" not in stmt
+    assert "conditions jsonb not null default '{}'" in stmt
+    assert "current_version integer not null default 1" in stmt
+    assert "created_by text not null" in stmt
+    assert "updated_by text not null" in stmt
+    assert "created_at timestamptz not null default now()" in stmt
+    assert "updated_at timestamptz not null default now()" in stmt
+    assert "constraint ck_hub_capability_route_priority check (priority > 0)" in stmt
+    assert (
+        "constraint ck_hub_capability_route_window "
+        "check (effective_to is null or effective_to > effective_from)" in stmt
+    )
+    assert (
+        "constraint ck_hub_capability_route_version check (current_version >= 1)"
+        in stmt
+    )
+    assert (
+        "constraint hub_capability_route_priority_uk unique (capability_name, priority)"
+        in stmt
+    )
+    assert "references" not in stmt
+
+
+def test_hub_capability_route_version_schema_guarantees() -> None:
+    """Task 2.1: append-only immutable versions with PK (route_id, version),
+    FK to the route head, action CHECK, jsonb snapshot/changed_fields and the
+    acting identity (design §3.1)."""
+    stmt = _normalized_table("hub_capability_route_version")
+    assert "route_id uuid not null references hub_capability_route (id)" in stmt
+    assert "version integer not null" in stmt
+    assert "action text not null check (action in ('created','updated'))" in stmt
+    assert "snapshot jsonb not null" in stmt
+    assert "changed_fields jsonb not null default '[]'" in stmt
+    assert "actor text not null" in stmt
+    assert "created_at timestamptz not null default now()" in stmt
+    assert "primary key (route_id, version)" in stmt
+    assert "on delete cascade" not in stmt
+
+
+def test_capability_tables_carry_no_fk_on_names_or_adapter() -> None:
+    """Only route_version.route_id -> route(id) is a FK; capability_name,
+    system_id and adapter_id are validated in Python at save time (design
+    §3.1 notes)."""
+    references = " ".join(
+        _normalized_table(table) for table in CAPABILITY_TABLES
+    ).count("references")
+    assert references == 1
+    for table in ("hub_capability", "hub_capability_adapter", "hub_capability_route"):
+        assert "references" not in _normalized_table(table), table
+
+
+def test_capability_indexes_are_async_on_typed_columns() -> None:
+    """Task 2.1: the adapter-capability filter index and the route effective
+    window prefilter index, both CREATE INDEX ASYNC (DSQL rule 6)."""
+    indexes = [
+        " ".join(s.lower().split()).rstrip(";")
+        for s in _statements()
+        if s.lower().startswith(("create index", "create unique index"))
+    ]
+    assert (
+        "create index async hub_capability_adapter_capability_idx on "
+        "hub_capability_adapter (capability_name)" in indexes
+    ), indexes
+    assert (
+        "create index async hub_capability_route_window_idx on "
+        "hub_capability_route (capability_name, effective_from, effective_to)"
+        in indexes
+    ), indexes
+
+
+def test_capability_jsonb_columns_are_never_predicated() -> None:
+    """Task 2.1: `conditions`, `snapshot` and `changed_fields` are opaque
+    jsonb payloads — never in an index, WHERE, ORDER BY or CHECK predicate
+    (design §3.1: the resolution prefilter uses only typed columns)."""
+    jsonb = ("conditions", "snapshot", "changed_fields")
+    for path in _migration_files():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            lowered = line.lower()
+            if not lowered.strip() or lowered.strip().startswith("--"):
+                continue
+            for column in jsonb:
+                if re.search(rf"\b{column}\b", lowered):
+                    assert "jsonb" in lowered, (
+                        f"{path.name}: jsonb column {column!r} used outside a "
+                        "column definition"
+                    )
+                    assert "check" not in lowered and "index" not in lowered, (
+                        f"{path.name}: jsonb column {column!r} must not be "
+                        "predicated or indexed"
+                    )
+    index_statements = [
+        " ".join(s.lower().split())
+        for s in _statements()
+        if s.lower().startswith(("create index", "create unique index"))
+    ]
+    for stmt in index_statements:
+        for column in jsonb:
+            assert not re.search(rf"\b{column}\b", stmt), (
+                f"jsonb column {column!r} must never be indexed: {stmt}"
+            )
