@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-28T03:27:47.471Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory (nit, no action required): document combined product-catalog + py-common pytest capture artifact",
+  "body": "Code review of add-archetype-registry (review-code PASS; RC-4). Running services/product-catalog and packages/py-common in one pytest process fails the unchanged test packages/py-common/tests/test_common_handler.py::test_correlation_inherited_and_echoed (Powertools logger/capsys stream binding across packages); it passes standalone and under --capture=tee-sys (572 + 439 per-package suites pass). No changed file touches logging/handler/testing. Suggest recording this invocation caveat in test-report.md Notes on invocation alongside the existing root-collection note. Not required for PASS.",
+  "refs": [
+    "openspec/changes/add-archetype-registry/factory/test-report.md",
+    "packages/py-common/tests/test_common_handler.py"
+  ],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3929"
+}

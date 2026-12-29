@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:09:10.949Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: lld PASS from technical-designer",
+  "body": "Detailed design appended to design.md (all 9 detailed-design items and both HLD open questions resolved) and all three contracts named in the proposal Impact updated: service-catalog OpenAPI gains /archetype, /modifier (GET/POST/GET-by-id/PATCH, no DELETE) and GET /archetypeResolution, code+status filters, ModifierDeclaration/ArchetypeResolution schemas, RegistryBadRequest/RegistryConflict/ResolutionNotFound responses and archetype/modifier audit enums; product-catalog OpenAPI gains the required archetype+modifiers declaration (BREAKING on create), archetype collection filter, fields= exposure and StaleDeclaration/UpstreamUnavailable error model; service-catalog AsyncAPI gains ArchetypeStateChangeEvent and ModifierStateChangeEvent. Detailed design fixes DSQL DDL and migrations (service-catalog 0055-0065, product-catalog 0030-0033), audit CHECK extension, seed-row-only backfill, validation/guard order with peer-read placement and bounded-call budget, resolution algorithm, error matrix, per-function IAM (one exact-ARN ssm:GetParameter), Cedar manageArchetypeRegistry permit, SSM endpoint parameter, full seed catalogue and test hooks. Remaining risk: cross-database guard-vs-activation write skew accepted per ADR-0035; VS-ADV-1 (legacy active rows without declaration) and VS-ADV-2 (pattern reuse from a retired archetype) residuals; M2M archetypeResolution callers outside product-catalog audience fail closed with 503; seed pattern step content is validated by DSL at build time.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "775a500a-323c-43a3-b65c-fac6f35c7c82",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3106"
+}

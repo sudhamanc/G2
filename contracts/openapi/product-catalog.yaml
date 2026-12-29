@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Galaxy Product Catalog Management API
-  summary: TMF620 v5 productSpecification management — versioned product specifications, enforced lifecycle, typed characteristics and service-specification links
-  version: 1.1.0
+  summary: TMF620 v5 productSpecification management — versioned product specifications, enforced lifecycle, typed characteristics, service-specification links and the archetype/modifier declaration
+  version: 1.2.0
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -44,6 +44,22 @@ info:
       `RFS`), stored and readable on the specification. Existence checking of
       the referenced service spec arrives with the service catalog (change 2);
       until then links are shape-validated only.
+    - **Archetype and modifier declaration (OM-CAT-02 — additive, BREAKING on
+      creation):** every product specification version **must** declare one
+      `active` archetype by code and, for every modifier that archetype applies,
+      exactly one declaration — a `value` for an enumerated modifier or
+      `minimum`/`maximum` integer bounds for the quantity modifier — validated
+      synchronously against the `service-catalog` archetype/modifier registry
+      with the caller's forwarded bearer token (ADR-0035). The declaration is
+      content: patchable only while `draft`/`test`, immutable once `active` or
+      `retired` (`409`), copied verbatim by an approved promotion, exposed under
+      `fields=` and filterable by `archetype`, and audited with prior and new
+      values. Transitions to `test`/`active` and promotion rollback revalidate
+      it against the current registry (a stale declaration is a `409`
+      `StaleDeclaration` naming the item, state unchanged, no event); an
+      unreachable registry fails closed with `503 UpstreamUnavailable` naming the
+      archetype and modifier registry, storing/changing nothing and writing no
+      audit record or event.
     - **Reference data (Galaxy extension, TMF630-style custom resource
       family):** an operational vocabulary registry — `vendor`, `accessProvider`
       and `reasonCode` entries — maintained by order operations without a code
@@ -133,9 +149,9 @@ paths:
       description: >
         Returns a paginated list of product specification versions. Supports
         `offset` / `limit` paging, `fields=` attribute selection and filtering
-        by `lifecycleStatus`, `name` (exact match) and `environment` (exact
-        match). Authentication only — any caller with a valid access token may
-        read the catalog.
+        by `lifecycleStatus`, `name`, `environment` and `archetype` (all exact
+        match; combinable). Authentication only — any caller with a valid
+        access token may read the catalog.
       tags: [productSpecification]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -145,6 +161,7 @@ paths:
         - $ref: "#/components/parameters/LifecycleStatusFilter"
         - $ref: "#/components/parameters/NameFilter"
         - $ref: "#/components/parameters/EnvironmentFilter"
+        - $ref: "#/components/parameters/ArchetypeFilter"
       responses:
         "200":
           description: A page of product specifications.
@@ -171,6 +188,25 @@ paths:
                       lifecycleStatus: "active"
                       version: 1
                       familyName: "OTT Security + DIA Bundle"
+                      archetype: "managed-hardware-service"
+                      modifiers:
+                        - modifier: "siteBound"
+                          value: "yes"
+                        - modifier: "equipmentOwnership"
+                          value: "rental"
+                        - modifier: "delivery"
+                          value: "onNet"
+                        - modifier: "buildRequired"
+                          value: "no"
+                        - modifier: "billingModel"
+                          value: "flatRecurring"
+                        - modifier: "install"
+                          value: "self"
+                        - modifier: "highAvailability"
+                          value: "no"
+                        - modifier: "quantitySeat"
+                          minimum: 1
+                          maximum: 50
                       createdAt: "2026-12-05T10:00:00Z"
                       updatedAt: "2026-12-05T10:05:00Z"
                     - id: "6b1c2d3e-0000-4000-8000-000000000002"
@@ -181,6 +217,25 @@ paths:
                       lifecycleStatus: "draft"
                       version: 2
                       familyName: "OTT Security + DIA Bundle"
+                      archetype: "managed-hardware-service"
+                      modifiers:
+                        - modifier: "siteBound"
+                          value: "yes"
+                        - modifier: "equipmentOwnership"
+                          value: "rental"
+                        - modifier: "delivery"
+                          value: "offNet"
+                        - modifier: "buildRequired"
+                          value: "yes"
+                        - modifier: "billingModel"
+                          value: "flatRecurring"
+                        - modifier: "install"
+                          value: "pro"
+                        - modifier: "highAvailability"
+                          value: "no"
+                        - modifier: "quantitySeat"
+                          minimum: 1
+                          maximum: 100
                       createdAt: "2026-12-05T11:00:00Z"
                       updatedAt: "2026-12-05T11:00:00Z"
         "400":
@@ -207,6 +262,18 @@ paths:
         existing version of the family is rejected with a TMF `409`
         (`AlreadyProcessed`). Creating a version never mutates prior versions.
 
+        **Archetype and modifier declaration (BREAKING):** the payload must
+        declare an active archetype (`archetype`) and one declaration per
+        modifier that archetype applies (`modifiers`). The declaration is
+        validated synchronously against the archetype/modifier registry
+        (`service-catalog`, caller's forwarded bearer token, bounded, no cache):
+        an unknown/retired archetype or modifier, a non-applicable or duplicate
+        modifier, a missing applicable modifier, a value outside the modifier's
+        allowed values, or missing/out-of-range/inverted quantity bounds is a
+        TMF `400` naming the offending item; an unreachable registry is a
+        fail-closed `503` naming the archetype and modifier registry. Nothing
+        is stored and no audit record is written on failure.
+
         Requires an `Idempotency-Key`; a duplicate submission with the same key
         returns the original result (same status and resource id) and creates
         exactly one specification. Requires the `catalogManager` role (Cedar,
@@ -231,6 +298,25 @@ paths:
                   name: "OTT Security + DIA Bundle"
                   description: "Enterprise bundle: OTT security cameras plus dedicated internet access."
                   familyName: "OTT Security + DIA Bundle"
+                  archetype: "managed-hardware-service"
+                  modifiers:
+                    - modifier: "siteBound"
+                      value: "yes"
+                    - modifier: "equipmentOwnership"
+                      value: "rental"
+                    - modifier: "delivery"
+                      value: "onNet"
+                    - modifier: "buildRequired"
+                      value: "no"
+                    - modifier: "billingModel"
+                      value: "flatRecurring"
+                    - modifier: "install"
+                      value: "self"
+                    - modifier: "highAvailability"
+                      value: "no"
+                    - modifier: "quantitySeat"
+                      minimum: 1
+                      maximum: 50
                   characteristics:
                     - name: "bandwidthMbps"
                       valueType: "integer"
@@ -272,6 +358,25 @@ paths:
                     lifecycleStatus: "draft"
                     version: 1
                     familyName: "OTT Security + DIA Bundle"
+                    archetype: "managed-hardware-service"
+                    modifiers:
+                      - modifier: "siteBound"
+                        value: "yes"
+                      - modifier: "equipmentOwnership"
+                        value: "rental"
+                      - modifier: "delivery"
+                        value: "onNet"
+                      - modifier: "buildRequired"
+                        value: "no"
+                      - modifier: "billingModel"
+                        value: "flatRecurring"
+                      - modifier: "install"
+                        value: "self"
+                      - modifier: "highAvailability"
+                        value: "no"
+                      - modifier: "quantitySeat"
+                        minimum: 1
+                        maximum: 50
                     characteristics:
                       - name: "bandwidthMbps"
                         valueType: "integer"
@@ -339,6 +444,25 @@ paths:
                     lifecycleStatus: "active"
                     version: 1
                     familyName: "OTT Security + DIA Bundle"
+                    archetype: "managed-hardware-service"
+                    modifiers:
+                      - modifier: "siteBound"
+                        value: "yes"
+                      - modifier: "equipmentOwnership"
+                        value: "rental"
+                      - modifier: "delivery"
+                        value: "onNet"
+                      - modifier: "buildRequired"
+                        value: "no"
+                      - modifier: "billingModel"
+                        value: "flatRecurring"
+                      - modifier: "install"
+                        value: "self"
+                      - modifier: "highAvailability"
+                        value: "no"
+                      - modifier: "quantitySeat"
+                        minimum: 1
+                        maximum: 50
                     characteristics:
                       - name: "bandwidthMbps"
                         valueType: "integer"
@@ -373,29 +497,44 @@ paths:
       description: >
         Updates the specification with `application/merge-patch+json`. The
         payload is **closed** against the explicit mutable-field allowlist
-        `{name, description, characteristics, serviceLinks, lifecycleStatus}`:
-        any other key — including the immutable-after-creation fields
-        `familyName`, `version`, `id`, `href`, `createdAt`, `updatedAt` — is
-        rejected with a TMF `400` (`InvalidInput`) naming the offending key, in
-        **every** lifecycle state; keys are never silently ignored. Two kinds
-        of change travel on this operation:
+        `{name, description, validFrom, validTo, characteristics, serviceLinks,
+        archetype, modifiers, lifecycleStatus}`: any other key — including the
+        immutable-after-creation fields `familyName`, `version`, `environment`,
+        `id`, `href`, `createdAt`, `updatedAt` — is rejected with a TMF `400`
+        (`InvalidInput`) naming the offending key, in **every** lifecycle state;
+        keys are never silently ignored. Two kinds of change travel on this
+        operation:
 
-        - **Content edits** (`name`, `description`, `characteristics`,
-          `serviceLinks`): allowed only while the version is in state `draft`
-          or `test`. A content edit on an `active` **or** `retired` version is
-          rejected with a TMF `409` stating that active versions are immutable
-          and a new draft version must be created; the stored version is
-          unchanged. Arrays are **replaced** wholesale when present (merge-patch
+        - **Content edits** (`name`, `description`, `validFrom`, `validTo`,
+          `characteristics`, `serviceLinks`, `archetype`, `modifiers`): allowed
+          only while the version is in state `draft` or `test`. A content edit
+          on an `active` **or** `retired` version — including any change to the
+          archetype or modifier declaration — is rejected with a TMF `409`
+          (`StateConflict`) stating that active versions are immutable and a new
+          draft version must be created; the stored version is unchanged.
+          Arrays are **replaced** wholesale when present (merge-patch
           semantics); `null` values are rejected with a TMF `400` (no
-          partial-delete semantics in this change).
+          partial-delete semantics in this change). Any change to the archetype
+          or modifier declaration is revalidated synchronously against the
+          registry (caller's forwarded token, bounded, no cache): an invalid
+          declaration is a `400` naming the item, an unreachable registry is a
+          fail-closed `503` naming the archetype and modifier registry, and
+          nothing is stored or audited on failure.
         - **Lifecycle transitions** (`lifecycleStatus`): the only allowed
           transitions are `draft → test`, `test → active` and `active →
           retired`. Any other transition (including a no-op or a backwards
           move) is rejected with a TMF `409` (`StateConflict`) and the state
-          remains unchanged. Every **successful** transition publishes exactly
-          one `ProductSpecificationStateChangeEvent` (written to the
-          transactional outbox in the same transaction as the state change);
-          a rejected transition publishes nothing.
+          remains unchanged. Transitions to `test` and `active` revalidate the
+          stored archetype and modifier declaration against the current
+          registry before committing: a stale declaration (retired or unknown
+          archetype or modifier, a missing applicable modifier, a disallowed
+          value or out-of-range/inverted bounds) is rejected with a TMF `409`
+          (`StaleDeclaration`) naming the item, the state remains unchanged and
+          no event is published; an unreachable registry is a fail-closed `503`
+          naming the registry, state unchanged, no event. Every **successful**
+          transition publishes exactly one `ProductSpecificationStateChangeEvent`
+          (written to the transactional outbox in the same transaction as the
+          state change); a rejected transition publishes nothing.
 
         The `Idempotency-Key` header is optional on this operation (the state
         change is idempotent by domain design); when present, a duplicate
@@ -441,6 +580,25 @@ paths:
                     lifecycleStatus: "active"
                     version: 1
                     familyName: "OTT Security + DIA Bundle"
+                    archetype: "managed-hardware-service"
+                    modifiers:
+                      - modifier: "siteBound"
+                        value: "yes"
+                      - modifier: "equipmentOwnership"
+                        value: "rental"
+                      - modifier: "delivery"
+                        value: "onNet"
+                      - modifier: "buildRequired"
+                        value: "no"
+                      - modifier: "billingModel"
+                        value: "flatRecurring"
+                      - modifier: "install"
+                        value: "self"
+                      - modifier: "highAvailability"
+                        value: "no"
+                      - modifier: "quantitySeat"
+                        minimum: 1
+                        maximum: 50
                     createdAt: "2026-12-05T10:00:00Z"
                     updatedAt: "2026-12-05T10:06:00Z"
         "400":
@@ -556,6 +714,25 @@ paths:
                     lifecycleStatus: "draft"
                     version: 1
                     familyName: "OTT Security + DIA Bundle"
+                    archetype: "managed-hardware-service"
+                    modifiers:
+                      - modifier: "siteBound"
+                        value: "yes"
+                      - modifier: "equipmentOwnership"
+                        value: "rental"
+                      - modifier: "delivery"
+                        value: "onNet"
+                      - modifier: "buildRequired"
+                        value: "no"
+                      - modifier: "billingModel"
+                        value: "flatRecurring"
+                      - modifier: "install"
+                        value: "self"
+                      - modifier: "highAvailability"
+                        value: "no"
+                      - modifier: "quantitySeat"
+                        minimum: 1
+                        maximum: 50
                     serviceLinks:
                       - id: "9d2e3f4a-0000-4000-8000-000000000001"
                         serviceSpecification:
@@ -1083,7 +1260,9 @@ paths:
       description: >
         Approves a `pendingApproval` request and **applies the promotion
         synchronously and atomically in one transaction**: the source
-        configuration (and its child rows) is copied into the target
+        configuration (and its child rows, including the archetype and
+        modifier declaration, copied verbatim with no registry read — the
+        delivered residual VS-ADV-1) is copied into the target
         environment as a new version of the same family — continuing the
         version numbering there — immediately `active`; the target
         environment's active predecessor (if any) is retired in the same
@@ -1297,7 +1476,14 @@ paths:
         of the family in the target environment can be rolled back (an older
         one is a `409` `NotMostRecentPromotion` naming the newer request); a
         non-empty `reason` is required (a missing or empty reason is a `400`
-        `InvalidInput`). If the applied version is no longer `active` (e.g.
+        `InvalidInput`). Before restoring a rollback point, its archetype and
+        modifier declaration is revalidated synchronously against the current
+        registry: a stale declaration is refused with a `409` `StaleDeclaration`
+        naming the item (the promotion stays `promoted`, the rollback point
+        stays `retired`, the promoted version stays `active`, no event or audit
+        record); an unreachable registry fails closed with a `503`
+        `UpstreamUnavailable` naming the registry (nothing changed, no event).
+        If the applied version is no longer `active` (e.g.
         the expiry sweep already retired it because its copied `validTo`
         passed), the state swap is a TMF `409` `StateConflict` and nothing
         changes — the request stays `promoted`. Requires the
@@ -1585,10 +1771,12 @@ components:
       required: false
       description: >
         Comma-separated list of attributes to include in each item (TMF630
-        attribute selection), for example `name,lifecycleStatus`. The allow-list
-        is every attribute of the `ProductSpecification` schema (including
-        nested `characteristics` and `serviceLinks` members); an unknown
-        attribute is rejected with a TMF `400`.
+        attribute selection), for example `name,lifecycleStatus,archetype,modifiers`.
+        The allow-list is every attribute of the `ProductSpecification` schema
+        (including the top-level `archetype` and `modifiers` declaration and
+        nested `characteristics`, `serviceLinks` members); an unknown attribute
+        is rejected with a TMF `400`. `id`, `href`, `@type` and the required
+        attributes (including `archetype` and `modifiers`) are always included.
       schema:
         type: string
     LifecycleStatusFilter:
@@ -1619,6 +1807,20 @@ components:
       schema:
         type: string
         enum: [dev, test, prod]
+    ArchetypeFilter:
+      name: archetype
+      in: query
+      required: false
+      description: >
+        Filter the collection by declared archetype code (exact match). Every
+        returned item reports this archetype; no specification of another
+        archetype is returned. Used by the service-catalog registry guards with
+        `lifecycleStatus=active` across all environments.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 64
+        pattern: "^[a-z][a-z0-9-]{0,63}$"
     PromotionRequestId:
       name: id
       in: path
@@ -1814,9 +2016,15 @@ components:
         `lifecycleStatus` — the message names the offending key), an
         `X-Correlation-Id` longer than 128 characters, or a creation command
         submitted without its required `Idempotency-Key` header — reason
-        `MissingIdempotencyKey`, per AGENTS.md §8.2). TMF-shaped `400` with
-        non-empty `code` and `reason`; the error message names the offending
-        field or characteristic. Nothing is stored.
+        `MissingIdempotencyKey`, per AGENTS.md §8.2). Also the archetype/modifier
+        declaration failures: a missing `archetype` or missing/empty
+        `modifiers`, a modifier declaration missing, duplicated, or not
+        applicable to the declared archetype, an unknown or `retired` archetype
+        or modifier code (the message names the code and state), a value
+        outside the modifier's allowed values, or missing/out-of-range/inverted
+        quantity bounds. TMF-shaped `400` with non-empty `code` and `reason`;
+        the error message names the offending field, characteristic, archetype
+        or modifier. Nothing is stored and no audit record is written.
       content:
         application/json:
           schema:
@@ -1842,6 +2050,41 @@ components:
                 code: "400"
                 reason: InvalidInput
                 message: "characteristic 'bandwidthMbps' has unsupported valueType 'image'; allowed: string, integer, decimal, boolean"
+                status: "400"
+            missingArchetype:
+              summary: Declaration missing the archetype
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "archetype is required"
+                status: "400"
+            missingApplicableModifier:
+              summary: Declaration missing an applicable modifier
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "modifier 'install' is required by archetype 'managed-hardware-service'"
+                status: "400"
+            unknownArchetype:
+              summary: Unknown archetype code
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "Archetype 'smart-toaster' does not exist"
+                status: "400"
+            disallowedModifierValue:
+              summary: Disallowed enumerated value
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "Modifier 'install' value 'sneaky' is not allowed; allowed: self, pro, takeover, none"
+                status: "400"
+            invalidQuantityBounds:
+              summary: Invalid quantity bounds
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "Modifier 'quantitySeat' bounds minimum 100 maximum 10 are invalid"
                 status: "400"
     Unauthorized:
       description: >
@@ -1905,9 +2148,16 @@ components:
           `test → active`, `active → retired`); the state remains unchanged and
           no event is published.
         - **Active-version immutability** — reason `StateConflict`: a content
-          edit (or link) on an `active` or `retired` version; the message
+          edit (or link) on an `active` or `retired` version, including any
+          change to its `archetype` or `modifiers` declaration; the message
           states that active versions are immutable and a new draft version
           must be created.
+        - **Stale declaration** — reason `StaleDeclaration`: a transition to
+          `test` or `active` or a promotion rollback finds the declaration no
+          longer matches the current registry (retired or unknown archetype or
+          modifier, missing applicable modifier, disallowed value, or invalid
+          bounds); the message names the offending item, the state/promotion
+          and versions are unchanged and no event or audit record is published.
         - **Referenced or active deletion** — reason `StateConflict`: the
           specification is referenced by an order (usage registry) or is
           `active`; the specification still exists and is readable.
@@ -2012,6 +2262,13 @@ components:
                 reason: SourceExpired
                 message: "Source version validTo 2026-11-01T00:00:00Z has already passed"
                 status: "409"
+            staleDeclaration:
+              summary: Stale declaration on activation or rollback
+              value:
+                code: "409"
+                reason: StaleDeclaration
+                message: "Cannot activate: archetype 'ship-and-bill' is in state 'retired'"
+                status: "409"
     InternalServerError:
       description: >
         An unexpected failure, contained as a TMF-shaped `500` with a generic
@@ -2034,8 +2291,12 @@ components:
         A downstream dependency is unavailable or timed out: the policy service
         (decisions **fail closed** — access is never granted without an explicit
         allow, so the request is denied), the database (OCC retries exhausted),
-        or a concurrent duplicate command still in progress
-        (reason `CommandInProgress`). TMF-shaped `503`.
+        the archetype and modifier registry (`UpstreamUnavailable`: declaration
+        validation at create/patch, lifecycle transition revalidation and
+        promotion rollback revalidation; the message names the archetype and
+        modifier registry and nothing is stored, changed, audited or published),
+        or a concurrent duplicate command still in progress (reason
+        `CommandInProgress`). TMF-shaped `503`.
       content:
         application/json:
           schema:
@@ -2047,6 +2308,13 @@ components:
                 code: "503"
                 reason: PolicyServiceUnavailable
                 message: "Authorization decision unavailable; request denied"
+                status: "503"
+            registryUnavailable:
+              summary: Archetype and modifier registry unavailable (fail closed)
+              value:
+                code: "503"
+                reason: UpstreamUnavailable
+                message: "archetype and modifier registry is unavailable (upstream status 5xx); the product specification was not saved"
                 status: "503"
     ReferenceDataBadRequest:
       description: >
@@ -2208,6 +2476,8 @@ components:
         - lifecycleStatus
         - version
         - familyName
+        - archetype
+        - modifiers
       properties:
         id:
           type: string
@@ -2253,6 +2523,26 @@ components:
             on creation). All versions of a family share it; the internal
             `family_key` (a slug of the family name) is not exposed. Version
             numbering is per `(family, environment)`.
+        archetype:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: "^[a-z][a-z0-9-]{0,63}$"
+          description: >
+            The code of the active archetype this specification declares
+            (OM-CAT-02). Validated against the service-catalog archetype registry
+            at creation and on revalidation; filterable on the collection.
+        modifiers:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: >
+            One declaration per modifier the declared archetype applies — an
+            enumerated `value` or `minimum`/`maximum` integer bounds. Validated
+            against the archetype's applicable modifiers and the active modifier
+            definitions; normalised by modifier code.
+          items:
+            $ref: "#/components/schemas/ModifierDeclaration"
         environment:
           type: string
           enum: [dev, test, prod]
@@ -2319,15 +2609,23 @@ components:
         are reached only through the enforced transitions). The payload is
         **closed** (`additionalProperties: false`): any key outside
         `{name, description, familyName, version, environment, validFrom,
-        validTo, characteristics, serviceLinks}` — including `lifecycleStatus`,
-        `id`, `href`, `createdAt` and `updatedAt` — is rejected with a TMF
-        `400` (`InvalidInput`) naming the offending key; keys are never
-        silently ignored. `familyName` defaults to `name`; `version` is
-        server-assigned (`max + 1` in the family) when omitted; `environment`
-        defaults to `dev` and naming `test`/`prod` is rejected with a `403`
-        (direct authoring is dev-only).
+        validTo, archetype, modifiers, characteristics, serviceLinks}` —
+        including `lifecycleStatus`, `id`, `href`, `createdAt` and `updatedAt` —
+        is rejected with a TMF `400` (`InvalidInput`) naming the offending key;
+        keys are never silently ignored. `familyName` defaults to `name`;
+        `version` is server-assigned (`max + 1` in the family) when omitted;
+        `environment` defaults to `dev` and naming `test`/`prod` is rejected
+        with a `403` (direct authoring is dev-only).
+
+        **BREAKING:** `archetype` and `modifiers` are required. The declaration
+        is validated synchronously against the archetype/modifier registry (see
+        createProductSpecification); a missing or invalid declaration is a
+        `400` naming the item and an unreachable registry is a fail-closed `503`
+        naming the archetype and modifier registry.
       required:
         - name
+        - archetype
+        - modifiers
       additionalProperties: false
       properties:
         name:
@@ -2343,6 +2641,21 @@ components:
           description: >
             The specification family (defaults to `name`). Versions sharing a
             family name are versions of one specification.
+        archetype:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: "^[a-z][a-z0-9-]{0,63}$"
+          description: The code of the active archetype this specification declares (required).
+        modifiers:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: >
+            One declaration per modifier the archetype applies — an enumerated
+            `value` or `minimum`/`maximum` integer bounds (required).
+          items:
+            $ref: "#/components/schemas/ModifierDeclaration"
         version:
           type: integer
           minimum: 1
@@ -2389,22 +2702,29 @@ components:
         Merge-patch payload (`application/merge-patch+json`). The payload is
         **closed** (`additionalProperties: false`) against the explicit
         mutable-field allowlist `{name, description, validFrom, validTo,
-        characteristics, serviceLinks, lifecycleStatus}`: any other key —
-        including the immutable-after-creation fields `familyName`, `version`,
-        `environment`, `id`, `href`, `createdAt`, `updatedAt` — is rejected
-        with a TMF `400` (`InvalidInput`) naming the offending key, in **every**
-        lifecycle state; keys are never silently ignored, so a client cannot
-        assume a key applied. Content fields (`name`, `description`,
-        `characteristics`, `serviceLinks`) and the effective dates (`validFrom`,
-        `validTo`) are editable only while the version is `draft` or `test`; a
-        change to `validFrom`/`validTo` on an `active` (or `retired`) version is
-        rejected with a TMF `409` and the stored dates are unchanged; arrays
-        are replaced wholesale when present; `null` values are rejected with a
-        TMF `400`. `lifecycleStatus` carries the lifecycle transition (allowed
-        set: `draft → test`, `test → active`, `active → retired`); the
-        `test → active` transition is refused with a TMF `409` naming the
-        `validFrom` date while the current time is before it (state unchanged,
-        no event published).
+        archetype, modifiers, characteristics, serviceLinks, lifecycleStatus}`:
+        any other key — including the immutable-after-creation fields
+        `familyName`, `version`, `environment`, `id`, `href`, `createdAt`,
+        `updatedAt` — is rejected with a TMF `400` (`InvalidInput`) naming the
+        offending key, in **every** lifecycle state; keys are never silently
+        ignored, so a client cannot assume a key applied. Content fields (`name`,
+        `description`, `archetype`, `modifiers`, `characteristics`,
+        `serviceLinks`) and the effective dates (`validFrom`, `validTo`) are
+        editable only while the version is `draft` or `test`; a change to the
+        declaration (`archetype`, `modifiers`) or to `validFrom`/`validTo` on an
+        `active` (or `retired`) version is rejected with a TMF `409` and the
+        stored values are unchanged; arrays are replaced wholesale when present;
+        `null` values are rejected with a TMF `400`. Any change to `archetype`
+        or `modifiers` is revalidated synchronously against the registry (invalid
+        declaration → `400` naming the item; unreachable registry → fail-closed
+        `503` naming the registry; nothing stored or audited). `lifecycleStatus`
+        carries the lifecycle transition (allowed set: `draft → test`,
+        `test → active`, `active → retired`); the `test → active` transition is
+        refused with a TMF `409` naming the `validFrom` date while the current
+        time is before it (state unchanged, no event published); transitions to
+        `test` or `active` revalidate the declaration and refuse a stale one with
+        a `409` `StaleDeclaration` naming the item (state unchanged, no event)
+        and an unreachable registry with a fail-closed `503` naming the registry.
       additionalProperties: false
       properties:
         name:
@@ -2430,6 +2750,23 @@ components:
             the version is `draft` or `test`). A `validTo` at or before
             `validFrom` is rejected with a TMF `400`; a change on an `active`
             version is a TMF `409`.
+        archetype:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: "^[a-z][a-z0-9-]{0,63}$"
+          description: >
+            The new declared archetype code (content edit; editable only while
+            `draft`/`test`, revalidated against the registry).
+        modifiers:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: >
+            The full replacement set of modifier declarations (content edit;
+            editable only while `draft`/`test`, revalidated against the registry).
+          items:
+            $ref: "#/components/schemas/ModifierDeclaration"
         characteristics:
           type: array
           description: >
@@ -2580,6 +2917,53 @@ components:
         "@type":
           type: string
           description: The referenced resource's type (for example `ServiceSpecification`).
+    EnumeratedModifierDeclaration:
+      type: object
+      description: >
+        A declaration of an enumerated modifier's single allowed value. The
+        `modifier` must be listed in the declared archetype's
+        `applicableModifiers` and reference an active `enumerated` modifier
+        definition; `value` must be one of that definition's allowed values.
+      required: [modifier, value]
+      additionalProperties: false
+      properties:
+        modifier:
+          type: string
+          pattern: "^[a-z][A-Za-z0-9]{0,63}$"
+          description: The modifier code.
+        value:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The declared value (one of the definition's allowed values).
+    IntegerModifierDeclaration:
+      type: object
+      description: >
+        A declaration of an integer (quantity/seat) modifier's cardinality
+        bounds. Both bounds are required, must lie within the active modifier
+        definition's own bounds and `minimum` must not exceed `maximum`.
+      required: [modifier, minimum, maximum]
+      additionalProperties: false
+      properties:
+        modifier:
+          type: string
+          pattern: "^[a-z][A-Za-z0-9]{0,63}$"
+          description: The modifier code.
+        minimum:
+          type: integer
+          description: The declared inclusive lower bound.
+        maximum:
+          type: integer
+          description: The declared inclusive upper bound (not below `minimum`).
+    ModifierDeclaration:
+      description: >
+        One modifier declaration on a product specification version: a `value`
+        for an enumerated modifier or `minimum`/`maximum` bounds for the integer
+        modifier. The declared set must cover exactly the declared archetype's
+        applicable modifiers (no missing, non-applicable or duplicate modifier).
+      oneOf:
+        - $ref: "#/components/schemas/EnumeratedModifierDeclaration"
+        - $ref: "#/components/schemas/IntegerModifierDeclaration"
     ReferenceData:
       type: object
       description: >

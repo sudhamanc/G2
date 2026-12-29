@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:16:14.183Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: review-security PASS from security-reviewer",
+  "body": "PASS — no blocker or major finding on merged implementation digest 239ed07e (verified equal before and after review; test receipt 14530967-7c64-4019-bd97-c0abc9bb6e2b:1). Merge delta verified: between feature commit 9ef50409 and merge 03f81517, 98 files changed but none in services/service-catalog/src, services/product-catalog/src, packages/py-common/src, contracts/ or the change's stacks/identity-stack; only infra/lib/constructs/galaxy-python-function.ts under infra/lib (bundling perf cache and source-copy excludes — no IAM/role/env/secret change), test conftests, scripts/docs/tooling and unrelated components from main. Task-10.1 runbook and task-10.2 smoke script are byte-identical to the prior review; smoke script has no embedded secrets or host literals, py_compile OK, --list-checks exit 0 listing C01-C12, and no automated test references it. Whole change re-verified in code: F-1..F-4 fixes present, V-1..V-8 evidence checked, residuals R-1..R-10 accepted. Fresh runs on merged digest: service-catalog 1228, product-catalog 572, py-common 439, security 51, local integration 71, concurrency/registry subsets 265+293, product-catalog subsets 238+173, infra 32 suites/653 tests, migration lambdas 16+16, cdk synth exit 0 with cdk-nag active, pip-audit and npm audit clean, secret grep clean, openspec --strict valid. Advisories SEC-A1/SEC-A2/SEC-A3 carry forward non-blocking; code-reviewer RC-7 (smoke script URL allowlist) noted as low-risk advisory. Remaining risk: accepted residuals only; dev deploy and live smoke remain human-gated and unexecuted.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "37c9e28f-645a-4d26-97f4-93bd1028e259",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4265"
+}

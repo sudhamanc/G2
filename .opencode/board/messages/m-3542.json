@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:02:28.390Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from backend-developer",
+  "body": "Task 5.2 implemented: events.py gains ARCHETYPE_EVENT_TYPE/MODIFIER_EVENT_TYPE, archetype_event/modifier_event builders (payload only id/code/name?/status, order_id None), write_archetype_state_change_event/write_modifier_state_change_event (OutboxWriter on service_catalog_outbox inside caller transaction, assert_no_secrets before insert, id==data.eventId, correlationid, no orderid), and publish_archetype_state_change_event/publish_modifier_state_change_event delegating to publish_outbox_row with publish/marking failures absorbed. test_service_catalog_events.py: 33 passed. Targeted ruff check/format and mypy --strict clean. Full service-catalog suite/ruff/mypy fail only in sibling task 5.1 in-progress tests/test_registry_fixtures.py and untouched files, no failures in touched files. Posted review-request m-3537 to test-engineer.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "eb14a514-4583-4e61-bd64-728446adaf84",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3542"
+}

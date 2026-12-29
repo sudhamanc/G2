@@ -368,6 +368,82 @@ def test_retiring_a_referenced_version_is_rejected(env: Env) -> None:
     )
 
 
+def _archetype_record(
+    store: MemStore,
+    code: str,
+    *,
+    base_pattern: str | None = None,
+    variant_pattern: str | None = None,
+    status: str = "active",
+) -> dict[str, Any]:
+    """Insert an archetype (and optional variant) directly into the mem store."""
+    aid = str(uuid.uuid4())
+    variants: list[dict[str, Any]] = []
+    if variant_pattern is not None:
+        variants.append(
+            {
+                "id": str(uuid.uuid4()),
+                "archetype_id": aid,
+                "position": 0,
+                "pattern_id": variant_pattern,
+                "ponr_milestone_override": None,
+                "condition": [{"modifier": "buildRequired", "value": "yes"}],
+            }
+        )
+    record: dict[str, Any] = {
+        "id": aid,
+        "code": code,
+        "name": code,
+        "description": None,
+        "status": status,
+        "pattern_id": base_pattern or str(uuid.uuid4()),
+        "ponr_milestone": "Service activated",
+        "applicable_modifiers": ["buildRequired"],
+        "created_by": "user-1",
+        "created_at": "2026-01-01T00:00:00+00:00",
+        "updated_at": "2026-01-01T00:00:00+00:00",
+        "variants": variants,
+    }
+    store.archetypes[aid] = record
+    return record
+
+
+@pytest.mark.parametrize(
+    ("reference", "status", "code"),
+    [
+        ("base", "active", "managed-hardware-service"),
+        ("variant", "active", "shared-connectivity"),
+        ("base", "retired", "legacy-service"),
+        ("variant", "retired", "legacy-variant-service"),
+    ],
+)
+def test_retiring_a_pattern_referenced_by_an_archetype_is_refused(
+    env: Env, reference: str, status: str, code: str
+) -> None:
+    pid = env.publish(env.pattern()["id"])["id"]
+    if reference == "base":
+        _archetype_record(env.store, code, base_pattern=pid, status=status)
+    else:
+        _archetype_record(env.store, code, variant_pattern=pid, status=status)
+    before = env.patterns.get(pid)
+    events_before = list(env.sink.events)
+    e = err(lambda: env.patterns.update(pid, {"lifecycleStatus": "retired"}))
+    assert e.kind is TmfErrorKind.STATE_CONFLICT and e.reason == "StateConflict"
+    assert e.message == f"Cannot retire: referenced by archetype '{code}'"
+    assert env.patterns.get(pid) == before
+    assert before[0]["lifecycleStatus"] == "published"
+    assert env.sink.events == events_before  # no FulfillmentPatternStateChangeEvent
+
+
+def test_retiring_an_unreferenced_pattern_upserts_the_registry_guard(env: Env) -> None:
+    pid = env.publish(env.pattern()["id"])["id"]
+    out = env.patterns.update(pid, {"lifecycleStatus": "retired"})
+    assert out["lifecycleStatus"] == "retired"
+    assert env.store.registry_guard == {"archetype-registry": 1}
+    assert env.store.writes[-2:] == ["upsert_registry_guard", "set_pattern_lifecycle"]
+    assert env.sink.events[-1] == ("pattern", pid, "published", "retired")
+
+
 def test_only_published_patterns_may_be_referenced(env: Env) -> None:
     sid = env.spec()
     for state in ("test", "active"):

@@ -1,0 +1,19 @@
+{
+  "ts": "2026-12-28T03:28:04.716Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-3886",
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Code review complete: PASS (no blocker/major; 5 advisory minor/nit items in openspec/changes/add-archetype-registry/factory/review-code.md; implementation digest e20aabd90b0d932e1ab92901db4c0fd0fa7c6963f623bfa2cdcd236e473d0a7a, testRun 5060fc95-5101-4166-a80d-4421a386d001:1). Verified fresh in this checkout: 1228 service-catalog + 572 product-catalog + 439 py-common passed (coverage 96/93/94%); contract 358 passed with Schemathesis (bare 17 passed/27 skipped); integration 71 (21+50 fail-closed); security 51 (28+23); infra stacks 112; api-clients 3; ruff/format/mypy src clean; openspec validate --strict valid; Redocly 0 errors; AsyncAPI 0 errors; traceability matrix 119 scenarios + 5 RF rows PASS with all 236 unique/308 total test refs resolving to definitions; generated clients byte-identical to fresh codegen. Test assertions assert observable spec behavior (TMF reason/message, state, audit/outbox/event counts) and error paths are covered; no production/contract changes in the test-stage paths; no skip/xfail. One advisory nit to you (RC-4, board m-3929): the combined product-catalog + py-common one-process invocation fails the unchanged py-common test_correlation_inherited_and_echoed due to Powertools logger/capsys binding (passes standalone and with --capture=tee-sys) - suggest noting the caveat in test-report.md invocation notes. Advisory items need no code change; this thread can be verified/closed by the raiser.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3933"
+}

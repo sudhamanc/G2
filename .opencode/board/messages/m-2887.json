@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:20:02.791Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: validate-spec CHANGES_REQUESTED from spec-validator",
+  "body": "Proposal and three spec deltas (27 requirements / 100 scenarios, matching the factory log) are grounded in the independently cited baseline (docs/requirements/order-manager-requirements.md §4.1-§4.3, OM-ARC-01, OM-CAT-02, OM-LIF-01; roadmap row 1, with OM-CAT-04 remaining parts assigned to row 2) and match delivered preconditions (service-designer/catalog-manager roles, pattern lifecycle with dry-run gate, promotion, audit trail, named-step milestone convention in services/orchestration events.py, DSL step `name`/`ponr` in packages/fulfillment-dsl). Counterexample succeeded: a draft product specification can reference an archetype that is then retired (the retirement guard blocks only active specifications), and the existing draft→test→active lifecycle transition revalidates nothing, producing an active product specification version with a retired archetype - contradicting 'Product specifications declare an archetype and modifiers' and making resolution return 409 on an active specification. Also unstated: what the service-catalog retirement/edit guards do when the product-catalog read fails (fail-open would break the same invariant). Remaining risk: digest and intake-check CLI could not be executed (shell denied); assignment digests were accepted as given. Backfill of already-deployed active rows remains a proposal assumption with no spec requirement.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "dae11b31-13c2-4c41-b3b0-5a6f904a1f56",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2887"
+}

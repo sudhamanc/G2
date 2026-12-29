@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:07:24.926Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: dispatched review-security to security-reviewer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "37c9e28f-645a-4d26-97f4-93bd1028e259",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4228"
+}

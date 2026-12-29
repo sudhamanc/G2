@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
+from typing import Any
 
 import psycopg
 import pytest
@@ -493,12 +494,14 @@ def test_load_specification_reads_link_href() -> None:
 
 _SPEC_SELECT_BY_ID_SQL = (
     "SELECT id, family_key, family_name, version_number, name, description, "
-    "lifecycle_status, environment, valid_from, valid_to, created_at, updated_at "
+    "lifecycle_status, environment, valid_from, valid_to, created_at, updated_at, "
+    "archetype_code, modifiers "
     "FROM product_specification WHERE id = %s"
 )
 _SPEC_LIST_NO_FILTER_SQL = (
     "SELECT id, family_key, family_name, version_number, name, description, "
-    "lifecycle_status, environment, valid_from, valid_to, created_at, updated_at "
+    "lifecycle_status, environment, valid_from, valid_to, created_at, updated_at, "
+    "archetype_code, modifiers "
     "FROM product_specification ORDER BY created_at LIMIT %s OFFSET %s"
 )
 _SPEC_COUNT_FILTERED_SQL = (
@@ -507,7 +510,8 @@ _SPEC_COUNT_FILTERED_SQL = (
 )
 _SPEC_LIST_FILTERED_SQL = (
     "SELECT id, family_key, family_name, version_number, name, description, "
-    "lifecycle_status, environment, valid_from, valid_to, created_at, updated_at "
+    "lifecycle_status, environment, valid_from, valid_to, created_at, updated_at, "
+    "archetype_code, modifiers "
     "FROM product_specification "
     "WHERE lifecycle_status = %s AND name = %s AND environment = %s "
     "ORDER BY created_at LIMIT %s OFFSET %s"
@@ -724,3 +728,280 @@ def test_repository_composes_sql_through_validated_helpers(
             True,
         ),
     ]
+
+
+# --------------------------------------------------------------------------
+# Declaration: archetype_code + modifiers jsonb (add-archetype-registry
+# task 6.1 — design › Handlers; threat-model T-2/R-3)
+# --------------------------------------------------------------------------
+
+#: Unsorted on purpose: the repository normalises by modifier code on write.
+_DECLARATION: list[dict[str, Any]] = [
+    {"modifier": "siteBound", "value": "yes"},
+    {"modifier": "quantitySeat", "minimum": 1, "maximum": 50},
+    {"modifier": "install", "value": "self"},
+]
+
+_NORMALISED_CODES: list[str] = ["install", "quantitySeat", "siteBound"]
+
+
+def test_create_and_read_carry_the_declaration_normalised() -> None:
+    conn = FakeDSQL()
+    spec = repository.create_specification(
+        conn,
+        family_key="family-a",
+        family_name="Family A",
+        version=None,
+        name="Spec A",
+        description=None,
+        characteristics=[],
+        service_links=[],
+        archetype_code="managed-hardware-service",
+        modifiers=list(_DECLARATION),
+    )
+    assert spec["archetype"] == "managed-hardware-service"
+    assert [m["modifier"] for m in spec["modifiers"]] == _NORMALISED_CODES
+    stored = conn.tables[_SPEC][0]
+    assert stored["archetype_code"] == "managed-hardware-service"
+    # jsonb is deserialised by the connector (and by the fake) — never a raw string.
+    assert isinstance(stored["modifiers"], list)
+    # The caller's list is not mutated by normalisation.
+    assert [m["modifier"] for m in _DECLARATION] == [
+        "siteBound",
+        "quantitySeat",
+        "install",
+    ]
+    loaded = repository.load_specification(conn, spec["id"])
+    assert loaded is not None
+    assert loaded["archetype"] == "managed-hardware-service"
+    assert [m["modifier"] for m in loaded["modifiers"]] == _NORMALISED_CODES
+    assert loaded["modifiers"] == [
+        {"modifier": "install", "value": "self"},
+        {"modifier": "quantitySeat", "minimum": 1, "maximum": 50},
+        {"modifier": "siteBound", "value": "yes"},
+    ]
+
+
+def test_legacy_row_without_declaration_reads_none_and_empty() -> None:
+    conn = FakeDSQL()
+    spec_id = _seed_spec(conn)  # no archetype_code / modifiers columns
+    loaded = repository.load_specification(conn, spec_id)
+    assert loaded is not None
+    assert loaded["archetype"] is None
+    assert loaded["modifiers"] == []
+    summary = repository.load_spec_summary(conn, spec_id)
+    assert summary is not None
+    assert summary["archetype"] is None
+    assert summary["modifiers"] == []
+    _total, specs = repository.list_specifications(
+        conn, lifecycle_status=None, name=None, environment=None, offset=0, limit=10
+    )
+    assert specs[0]["archetype"] is None
+    assert specs[0]["modifiers"] == []
+
+
+def test_update_content_replaces_declaration_wholesale_and_normalises() -> None:
+    conn = FakeDSQL()
+    spec_id = _seed_spec(
+        conn,
+        lifecycle_status="draft",
+        archetype_code="pure-service",
+        modifiers=[{"modifier": "billingModel", "value": "usage"}],
+    )
+    repository.update_specification_content(
+        conn,
+        spec_id,
+        name=None,
+        description=None,
+        characteristics=None,
+        service_links=None,
+        archetype_code="managed-hardware-service",
+        modifiers=list(reversed(_DECLARATION)),
+    )
+    loaded = repository.load_specification(conn, spec_id)
+    assert loaded is not None
+    assert loaded["name"] == "Spec A"  # untouched
+    assert loaded["archetype"] == "managed-hardware-service"
+    assert [m["modifier"] for m in loaded["modifiers"]] == _NORMALISED_CODES
+
+
+def test_update_content_declaration_side_is_unchanged_when_absent() -> None:
+    conn = FakeDSQL()
+    spec_id = _seed_spec(
+        conn,
+        lifecycle_status="draft",
+        archetype_code="pure-service",
+        modifiers=[{"modifier": "billingModel", "value": "usage"}],
+    )
+    repository.update_specification_content(
+        conn,
+        spec_id,
+        name=None,
+        description=None,
+        characteristics=None,
+        service_links=None,
+        modifiers=[{"modifier": "highAvailability", "value": "no"}],
+    )
+    loaded = repository.load_specification(conn, spec_id)
+    assert loaded is not None
+    assert loaded["archetype"] == "pure-service"  # archetype not patched
+    assert loaded["modifiers"] == [{"modifier": "highAvailability", "value": "no"}]
+
+
+def test_copy_carries_the_declaration_verbatim() -> None:
+    conn = FakeDSQL()
+    source_id = _seed_spec(
+        conn,
+        family_key="family-a",
+        lifecycle_status="active",
+        archetype_code="managed-hardware-service",
+        modifiers=[
+            {"modifier": "billingModel", "value": "flatRecurring"},
+            {"modifier": "quantitySeat", "minimum": 1, "maximum": 50},
+        ],
+    )
+    copied = repository.copy_specification(conn, source_id, "test")
+    assert copied is not None
+    assert copied["archetype"] == "managed-hardware-service"
+    assert copied["modifiers"] == [
+        {"modifier": "billingModel", "value": "flatRecurring"},
+        {"modifier": "quantitySeat", "minimum": 1, "maximum": 50},
+    ]
+    source = repository.load_specification(conn, source_id)
+    assert source is not None
+    assert source["archetype"] == "managed-hardware-service"
+    assert source["modifiers"] == copied["modifiers"]
+
+
+def test_copy_of_declaration_less_row_stays_declaration_less() -> None:
+    conn = FakeDSQL()
+    source_id = _seed_spec(conn, family_key="family-a", lifecycle_status="active")
+    copied = repository.copy_specification(conn, source_id, "test")
+    assert copied is not None
+    assert copied["archetype"] is None
+    assert copied["modifiers"] == []
+
+
+def test_load_spec_summary_carries_the_declaration() -> None:
+    conn = FakeDSQL()
+    spec_id = _seed_spec(
+        conn,
+        archetype_code="pure-service",
+        modifiers=[{"modifier": "billingModel", "value": "usage"}],
+    )
+    summary = repository.load_spec_summary(conn, spec_id)
+    assert summary is not None
+    assert summary["archetype"] == "pure-service"
+    assert summary["modifiers"] == [{"modifier": "billingModel", "value": "usage"}]
+
+
+def test_list_carries_declaration_and_archetype_filter_returns_only_matching() -> None:
+    conn = FakeDSQL()
+    _seed_spec(
+        conn,
+        name="A",
+        archetype_code="managed-hardware-service",
+        modifiers=[{"modifier": "install", "value": "self"}],
+    )
+    _seed_spec(
+        conn,
+        name="B",
+        archetype_code="pure-service",
+        modifiers=[{"modifier": "billingModel", "value": "usage"}],
+    )
+    _seed_spec(conn, name="C")  # legacy row, no declaration
+
+    total, specs = repository.list_specifications(
+        conn,
+        lifecycle_status=None,
+        name=None,
+        environment=None,
+        archetype="pure-service",
+        offset=0,
+        limit=10,
+    )
+    assert total == 1  # filtered total
+    assert [s["name"] for s in specs] == ["B"]
+    assert specs[0]["archetype"] == "pure-service"
+    assert specs[0]["modifiers"] == [{"modifier": "billingModel", "value": "usage"}]
+
+    total_all, all_specs = repository.list_specifications(
+        conn, lifecycle_status=None, name=None, environment=None, offset=0, limit=10
+    )
+    assert total_all == 3
+    assert {s["archetype"] for s in all_specs} == {
+        "managed-hardware-service",
+        "pure-service",
+        None,
+    }
+
+
+def test_archetype_filter_is_parameterized_and_modifiers_is_never_filtered_or_sorted() -> (
+    None
+):
+    conn = FakeDSQL()
+    _seed_spec(
+        conn,
+        name="pure",
+        archetype_code="pure-service",
+        modifiers=[{"modifier": "billingModel", "value": "usage"}],
+    )
+    evil = "EVIL'; DROP TABLE--"
+    repository.list_specifications(
+        conn,
+        lifecycle_status=None,
+        name=None,
+        environment=None,
+        archetype=evil,
+        offset=0,
+        limit=10,
+    )
+    assert conn.executed
+    for sql, params in conn.executed:
+        assert evil not in sql
+        assert "DROP TABLE" not in sql
+        if params:
+            assert "%s" in sql
+        upper = sql.upper()
+        where_clause = upper.split("WHERE", 1)[1] if "WHERE" in upper else ""
+        order_clause = upper.split("ORDER BY", 1)[1] if "ORDER BY" in upper else ""
+        # jsonb `modifiers` is evaluated in memory, never filtered or sorted.
+        assert "MODIFIERS" not in where_clause
+        assert "MODIFIERS" not in order_clause
+    assert any("archetype_code = %s" in sql for sql, _params in conn.executed)
+    assert any(params and evil in params for _sql, params in conn.executed)
+
+
+def test_declaration_writes_are_parameterized() -> None:
+    conn = FakeDSQL()
+    marker = "EVIL_MARKER"
+    repository.create_specification(
+        conn,
+        family_key="f",
+        family_name="F",
+        version=None,
+        name="N",
+        description=None,
+        characteristics=[],
+        service_links=[],
+        archetype_code="pure-service",
+        modifiers=[{"modifier": "billingModel", "value": marker}],
+    )
+    spec_id = conn.tables[_SPEC][0]["id"]
+    repository.update_specification_content(
+        conn,
+        spec_id,
+        name=None,
+        description=None,
+        characteristics=None,
+        service_links=None,
+        archetype_code="pure-service",
+        modifiers=[{"modifier": "billingModel", "value": marker}],
+    )
+    for sql, _params in conn.executed:
+        assert marker not in sql
+        assert "pure-service" not in sql
+    assert any(
+        params and any(marker in str(param) for param in params)
+        for _sql, params in conn.executed
+    )

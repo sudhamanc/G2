@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-28T00:00:33.695Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 5.2: service-catalog registry event builders/writers/publishers",
+  "body": "Task 5.2 complete. Changed: services/service-catalog/src/service_catalog/events.py and services/service-catalog/tests/test_service_catalog_events.py. Added ARCHETYPE_EVENT_TYPE/MODIFIER_EVENT_TYPE consts, pure archetype_event/modifier_event builders (payload id/code/name?/status only, order_id None), same-transaction writers write_archetype_state_change_event/write_modifier_state_change_event (keyword fields, name optional, OutboxWriter on service_catalog_outbox -> assert_no_secrets before insert), and post-commit helpers publish_archetype_state_change_event/publish_modifier_state_change_event delegating to publish_outbox_row (publish/marking failures absorbed). Checks: test_service_catalog_events.py 33 passed (new: builders, one row per create/retirement with envelope consts/subject/correlationid/no orderid/id==eventId, assert_no_secrets spy, SecretLeakError refusal zero rows, transaction commit/rollback, publish success/failure/marking/no-publisher); ruff check + format and mypy --strict on both files clean; mypy --strict src clean. Full package pytest has 9 failures and ruff/mypy findings only in sibling task 5.1 tests/test_registry_fixtures.py (in progress), no failures in touched files. Risky spots: payload key omission when name is None, writer signature used by tasks 5.4/5.5, rollback discards outbox row, publish failure leaves row unpublished for sweeper.",
+  "refs": [
+    "services/service-catalog/src/service_catalog/events.py",
+    "services/service-catalog/tests/test_service_catalog_events.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3537",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:20:49.394Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-28T03:08:54.456Z"
+}

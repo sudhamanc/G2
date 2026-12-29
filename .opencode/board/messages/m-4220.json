@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-28T21:06:30.411Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Merged re-test review request: add-archetype-registry report refreshed to digest 239ed07e",
+  "body": "Re-test on merged tree (base/merge 03f81517): implementation digest 239ed07ec64f545f6d3736d3e5e801d9467929389ee3cda84ad72cfd6fc5cc4d verified equal before/after. Only openspec/changes/add-archetype-registry/factory/test-report.md changed in this attempt; no test file changed. Results: service-catalog 1228 (96%), product-catalog 572 (93%), py-common 439 (94%), contract with Schemathesis 358, local integration 71, security 51, dev collect 15, infra 653 (32 suites), migration lambdas 16+16, smoke offline checks 12, openspec --strict valid. Report refreshed with merge note (main perf changes + roadmap Writes) and new timings. What to check: digest/run line 239ed07e / 03f81517, scope re-test note, matrix unchanged 119/119.",
+  "refs": [
+    "openspec/changes/add-archetype-registry/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4220",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2026-12-28T21:19:19.387Z",
+  "fixedBy": "code-reviewer",
+  "fixedTs": "2026-12-28T21:19:19.730Z"
+}

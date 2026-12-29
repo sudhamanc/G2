@@ -309,10 +309,32 @@ def _pattern_doc(pattern_id: str = "7f1c2d3e-0000-4000-8000-000000000001") -> di
     }
 
 
+def _archetype_doc(archetype_id: str = "a1c2d3e4-0000-4000-8000-000000000001") -> dict[str, Any]:
+    """A repository-shaped archetype definition row (the registry event sink)."""
+    return {
+        "id": archetype_id,
+        "code": "managed-hardware-service",
+        "name": "Managed Hardware + Service",
+        "status": "active",
+    }
+
+
+def _modifier_doc(modifier_id: str = "8d4e5f6a-0000-4000-8000-000000000001") -> dict[str, Any]:
+    """A repository-shaped modifier definition row."""
+    return {
+        "id": modifier_id,
+        "code": "delivery",
+        "name": "Delivery",
+        "status": "active",
+    }
+
+
 _EVENT_BUILDERS = {
     "ServiceSpecificationStateChangeEvent": lambda: sc_events.spec_event(_spec_doc()),
     "DecompositionRuleStateChangeEvent": lambda: sc_events.rule_event(_rule_doc()),
     "FulfillmentPatternStateChangeEvent": lambda: sc_events.pattern_event(_pattern_doc()),
+    "ArchetypeStateChangeEvent": lambda: sc_events.archetype_event(_archetype_doc()),
+    "ModifierStateChangeEvent": lambda: sc_events.modifier_event(_modifier_doc()),
 }
 
 
@@ -381,10 +403,74 @@ def test_mutation_wrong_source_breaks_validation(asyncapi_doc: dict[str, Any]) -
 
 
 def test_event_specs_are_order_free_and_subject_is_the_version_id() -> None:
-    """The three EventSpec builders carry ``order_id=None`` (no ``orderid``
-    extension) and the resource **version** id as subject."""
+    """The EventSpec builders carry ``order_id=None`` (no ``orderid``
+    extension) and the resource id as subject."""
     for builder in _EVENT_BUILDERS.values():
         spec = builder()
         assert spec.order_id is None
         assert spec.subject
-        uuid.UUID(spec.subject)  # the subject is a version id
+        uuid.UUID(spec.subject)  # the subject is a definition or version id
+
+
+_REGISTRY_EVENT_CASES = {
+    "ArchetypeStateChangeEvent": (_archetype_doc(), "archetype", sc_events.archetype_event),
+    "ModifierStateChangeEvent": (_modifier_doc(), "modifier", sc_events.modifier_event),
+}
+
+
+@pytest.mark.parametrize("event_type", sorted(_REGISTRY_EVENT_CASES))
+def test_registry_event_payload_names_only_identity_code_name_and_status(
+    event_type: str,
+    asyncapi_doc: dict[str, Any],
+) -> None:
+    """The registry event payload carries only ``id``, ``code``, the optional
+    ``name`` and ``status`` (req: service-catalog › Registry changes are
+    published as events; design › Events and interfaces)."""
+    doc, key, builder = _REGISTRY_EVENT_CASES[event_type]
+    spec = builder(doc)
+    envelope = build_envelope(spec, correlation_id="corr-7")
+    payload = envelope["data"]["event"][key]
+    assert set(payload) <= {"id", "code", "name", "status"}
+    assert payload["id"] == doc["id"]
+    assert payload["code"] == doc["code"]
+    assert payload["name"] == doc["name"]
+    assert payload["status"] == "active"
+    assert envelope["subject"] == doc["id"], "subject is the definition id"
+    assert envelope["type"] == f"galaxy.service-catalog.{event_type}"
+
+    event_hub_doc = _load(EVENT_HUB_ASYNC_PATH)
+    validator = _asyncapi_validator(asyncapi_doc, event_hub_doc, event_type)
+    assert not list(validator.iter_errors(envelope))
+
+
+@pytest.mark.parametrize("event_type", sorted(_REGISTRY_EVENT_CASES))
+def test_registry_event_name_is_optional_and_omitted_when_absent(
+    event_type: str,
+    asyncapi_doc: dict[str, Any],
+) -> None:
+    """``name`` is optional in the payload: absent when the definition has
+    none, and the envelope still validates."""
+    doc, key, builder = _REGISTRY_EVENT_CASES[event_type]
+    without_name = {**doc, "name": None}
+    envelope = build_envelope(builder(without_name), correlation_id="corr-8")
+    payload = envelope["data"]["event"][key]
+    assert "name" not in payload
+    assert payload["status"] == "active"
+    assert "orderid" not in envelope
+    event_hub_doc = _load(EVENT_HUB_ASYNC_PATH)
+    validator = _asyncapi_validator(asyncapi_doc, event_hub_doc, event_type)
+    assert not list(validator.iter_errors(envelope))
+
+
+def test_mutation_a_bad_status_breaks_registry_event_validation(
+    asyncapi_doc: dict[str, Any],
+) -> None:
+    """Mutation check: a status outside ``active|retired`` must fail the
+    AsyncAPI enum — the drift test detects a payload status drift."""
+    doc = {**_archetype_doc(), "status": "archived"}
+    envelope = build_envelope(sc_events.archetype_event(doc), correlation_id="corr-1")
+    event_hub_doc = _load(EVENT_HUB_ASYNC_PATH)
+    validator = _asyncapi_validator(
+        asyncapi_doc, event_hub_doc, "ArchetypeStateChangeEvent"
+    )
+    assert list(validator.iter_errors(envelope))

@@ -1,0 +1,30 @@
+{
+  "ts": "2026-12-28T03:45:23.420Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Re-test review request: add-archetype-registry refreshed test report on digest aee2fc8c",
+  "body": "Re-test after tasks 10.1/10.2 (docs/runbooks/archetype-registry-release.md, scripts/smoke_archetype_registry.py) on implementation digest aee2fc8c90a0efc4e624d9e7e4a7528c5fb1d96c03ecbc36a782c2b1ded9d0fa. Only openspec/changes/add-archetype-registry/factory/test-report.md changed in this attempt; no test file changed. Re-run results: service-catalog 1228 (96%), product-catalog 572 (93%), py-common 439 (94%), Schemathesis contract 358, local integration 71, security 51, dev collect 15, infra 653, migration lambdas 16+16, smoke py_compile + --list-checks 12 (offline only), openspec --strict valid. Digest verified equal before and after. Risky spots: report scope paragraph still references prior digest e20aabd9 as the previous PASS; advisory m-3929 recorded in Notes on invocation; V-6 row updated with 10.1 runbook + 10.2 smoke offline checks. What to check: refreshed digest/run line, suite timings and V-6/observations accuracy; no production code or contracts changed.",
+  "refs": [
+    "openspec/changes/add-archetype-registry/factory/test-report.md",
+    "docs/runbooks/archetype-registry-release.md",
+    "scripts/smoke_archetype_registry.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3965",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2026-12-28T03:56:00.914Z",
+  "fixedBy": "code-reviewer",
+  "fixedTs": "2026-12-28T03:56:01.220Z"
+}

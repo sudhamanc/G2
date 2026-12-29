@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-28T01:07:16.117Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: Review task 5.6 — archetype resolution (resolution.py)",
+  "body": "Task 5.6 built: services/service-catalog/src/service_catalog/resolution.py and services/service-catalog/tests/test_resolution.py. Implements the read-only GET /archetypeResolution (Workflow C): authn only (no Cedar/idempotency); missing/empty productSpecificationVersionId -> 400 InvalidInput, non-UUID/malformed -> 404 NotFound naming the version; single no-cache peer read via ProductCatalogClient.get_product_spec with the forwarded bearer token (404 -> 404 naming the version, any other failure -> fail-closed 503 UpstreamUnavailable naming product-catalog); local read transaction loads archetype by code, variants, applicable modifier definitions and base/variant patterns via repository.load_pattern; retired archetype -> 409 StateConflict naming it; missing archetype/stale declaration -> 409 StaleDeclaration naming the code or offending modifier/value; variant match requires every condition pair and only enumerated declarations participate (none -> base, one -> variant); PONR stepId derived from the resolved pattern's single ponr=true named step with defensive 409 StateConflict on invalid content or milestone mismatch; no writes, outbox, events or audit. Checks run: uv run pytest services/service-catalog/tests/test_resolution.py -q (37 passed); uv run ruff check . and uv run ruff format --check . clean; uv run mypy --strict src (and src plus test file) clean. Please review resolution.py and the test coverage for contract and threat-model alignment (T-9/V-3).",
+  "refs": [
+    "services/service-catalog/src/service_catalog/resolution.py",
+    "services/service-catalog/tests/test_resolution.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3650",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:20:50.779Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-28T03:08:57.497Z"
+}

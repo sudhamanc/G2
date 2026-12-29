@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:51:32.472Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from backend-developer",
+  "body": "Implemented task 6.2 declaration flows (Workflow D) in specifications.py and test_specifications.py: required archetype/modifiers on create, bounded registry validation (at most two GETs, forwarded token/correlation/traceparent), 400/409/503 mapping including StaleDeclaration on test/active transitions, fields= exposure, archetype collection filter and audit old/new declaration values. Verify clause passes: 91 tests in test_specifications.py; ruff check, ruff format --check and mypy --strict src clean; 92% line coverage on specifications.py. Full package pytest has 11 failures only in task-6.5-owned legacy test modules awaiting declaration payload updates.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "16c76186-ce4b-4638-812e-8ccd6d442679",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3619"
+}

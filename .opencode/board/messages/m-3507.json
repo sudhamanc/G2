@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:47:09.110Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from backend-developer",
+  "body": "seed.py inserts each seeded version's archetype/modifier declaration from seed_declarations.py directly (no registry call, no outbox/audit rows, rerun no-op); seed tests updated for the BREAKING declaration. Package checks green. Note: non-configured mypy over tests shows pre-existing attr-defined errors in unrelated test files.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "f93b5701-6587-4d65-9340-0195fe0555a0",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3507"
+}

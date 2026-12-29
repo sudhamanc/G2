@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:39:12.250Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from devops-engineer",
+  "body": "Registered GalaxyIdentity::Action manageArchetypeRegistry in the Identity Cedar reference schema (principalTypes ['User'], resourceTypes ['ArchetypeRegistryResource']) plus the ArchetypeRegistryResource entityType; no permit added in Identity (permit lives in ServiceCatalogStack task 7.1). Added schema assertion test; red then green. Typecheck, lint and synth pass; cdk-nag clean, zero new acknowledgments. Remaining risk: none for 7.3; the enforcement permit is verified under task 7.1.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "18241d97-59db-4ea4-8971-fbfb6960ac67",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3595"
+}

@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-28T03:55:52.829Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory (nit, no action required): smoke run leaves created CFS/pattern/retired archetype in dev (retire-never-delete)",
+  "body": "Code review of add-archetype-registry re-test on digest aee2fc8c (review-code PASS; RC-9). The smoke script's finally teardown deletes only the draft product specification and the throwaway Cognito users. Each run leaves the created active CFS, the published pattern (referenced by the retired archetype), the dry-run record and the retired archetype in dev, because published patterns cannot be deleted and archetypes are retire-never-delete (R-9 pattern accumulation). Unique per-run names make reruns safe; suggest noting the accumulation/cleanup in the runbook cleanup section or script output. Advisory only.",
+  "refs": [
+    "scripts/smoke_archetype_registry.py",
+    "docs/runbooks/archetype-registry-release.md"
+  ],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3979"
+}

@@ -28,10 +28,16 @@ EXPECTED_TABLES = {
     "service_catalog_promotion_request",
     "service_catalog_promotion_family_guard",
     "service_catalog_audit_record",
+    # add-archetype-registry (task 2.1):
+    "service_catalog_archetype",
+    "service_catalog_archetype_variant",
+    "service_catalog_modifier",
+    "service_catalog_registry_guard",
 }
 #: The async index names of the design (16 delivered + 2 reference-data + the
 #: effective-dates/promotion/audit indexes of add-catalog-effective-dates-and-
-#: promotion; the outbox index lives in outbox/).
+#: promotion + the five registry indexes of add-archetype-registry; the outbox
+#: index lives in outbox/).
 EXPECTED_INDEXES = {
     "idx_sc_spec_lifecycle",
     "idx_sc_spec_role",
@@ -59,6 +65,12 @@ EXPECTED_INDEXES = {
     "idx_sc_promotion_recency",
     "idx_sc_audit_entity",
     "idx_sc_audit_actor",
+    # add-archetype-registry (task 2.1):
+    "idx_sc_archetype_status",
+    "idx_sc_archetype_pattern",
+    "idx_sc_variant_archetype",
+    "idx_sc_variant_pattern",
+    "idx_sc_modifier_status",
 }
 
 
@@ -80,10 +92,10 @@ def test_files_match_runner_pattern_and_are_contiguous() -> None:
     names = [p.name for p in _files()]
     assert all(re.match(r"^\d{4}_.+\.sql$", n) for n in names)
     assert [int(n[:4]) for n in names] == list(range(1, len(names) + 1))
-    # 54 migration files: 24 delivered + 30 from add-catalog-effective-dates-
+    # 66 migration files: 24 delivered + 30 from add-catalog-effective-dates-
     # and-promotion (tasks 3.1 columns/re-key, 3.2 rule-head copy-swap, 3.3 new
-    # tables + indexes).
-    assert len(names) == 54
+    # tables + indexes) + 12 from add-archetype-registry (task 2.1, 0055–0066).
+    assert len(names) == 66
 
 
 def test_each_file_is_exactly_one_static_statement() -> None:
@@ -141,6 +153,9 @@ def test_uuid_primary_keys_and_text_check_enums() -> None:
         elif head.startswith("create table service_catalog_promotion_family_guard"):
             # The guard row is keyed by family_key (text), not a uuid id.
             assert "family_key text primary key" in s.lower()
+        elif head.startswith("create table service_catalog_registry_guard"):
+            # The shared registry write-skew guard is keyed by guard_key (text).
+            assert "guard_key text primary key" in re.sub(r"\s+", " ", s.lower())
         elif head.startswith("create table "):
             assert "id uuid primary key default gen_random_uuid()" in re.sub(
                 r"\s+", " ", s.lower()
@@ -150,6 +165,9 @@ def test_uuid_primary_keys_and_text_check_enums() -> None:
     assert "lifecycle_status IN ('draft','test','published','retired')" in all_sql
     assert "lifecycle_status IN ('draft','active','retired')" in all_sql
     assert "service_role IN ('CFS','RFS')" in all_sql
+    all_sql_norm = re.sub(r"\s+", " ", " ".join(_statements()).lower())
+    assert "status in ('active', 'retired')" in all_sql_norm
+    assert "value_type in ('enumerated', 'integer')" in all_sql_norm
 
 
 def test_key_constraints_and_guard_row() -> None:
@@ -240,6 +258,7 @@ def test_indexes_are_async_one_each_and_never_on_jsonb() -> None:
             "content ",
             "condition",
             "allowed_values",
+            "applicable_modifiers",
             "mappings",
             "payload",
             "old_values",
@@ -551,6 +570,225 @@ def test_sc_promotion_and_audit_indexes_are_async() -> None:
         "create index async idx_sc_audit_actor on service_catalog_audit_record "
         "(actor_id, recorded_at);" in targets
     )
+
+
+REGISTRY_MIGRATION_FILES = [
+    "0055_service_catalog_archetype.sql",
+    "0056_service_catalog_archetype_variant.sql",
+    "0057_service_catalog_modifier.sql",
+    "0058_idx_sc_archetype_status.sql",
+    "0059_idx_sc_archetype_pattern.sql",
+    "0060_idx_sc_variant_archetype.sql",
+    "0061_idx_sc_variant_pattern.sql",
+    "0062_idx_sc_modifier_status.sql",
+    "0063_sc_audit_entity_type_check_drop.sql",
+    "0064_sc_audit_entity_type_check_add.sql",
+    "0065_sc_audit_entity_type_check_validate.sql",
+    "0066_service_catalog_registry_guard.sql",
+]
+
+
+def test_registry_migration_files_are_contiguous_0055_0066() -> None:
+    """Task 2.1: the twelve add-archetype-registry migrations land in order
+    immediately after delivered 0054."""
+    names = [p.name for p in _files()]
+    assert names[54:] == REGISTRY_MIGRATION_FILES
+    assert [int(n[:4]) for n in names[-12:]] == list(range(55, 67))
+
+
+def _statement_for(prefix: str) -> str:
+    matches = [s for s in _statements() if s.lower().startswith(prefix)]
+    assert matches, f"no migration statement starts with {prefix!r}"
+    return matches[0]
+
+
+def test_sc_archetype_table_constraints() -> None:
+    """Task 2.1 (design › Data model 0055): archetype definition table with a
+    uuid PK, unique immutable code, bounded text columns, active-default status
+    text+CHECK, typed pattern reference and jsonb applicable_modifiers (never
+    indexed)."""
+    lowered = _norm(_statement_for("create table service_catalog_archetype ("))
+    assert "id uuid primary key default gen_random_uuid()" in lowered
+    assert "code text not null check (char_length(code) between 1 and 64)" in lowered
+    assert "name text not null check (char_length(name) between 1 and 256)" in lowered
+    assert "description text check (char_length(description) <= 2000)" in lowered
+    assert (
+        "status text not null default 'active' check (status in ('active', 'retired'))"
+        in lowered
+    )
+    assert "pattern_id uuid not null" in lowered
+    assert (
+        "ponr_milestone text not null check (char_length(ponr_milestone) "
+        "between 1 and 200)" in lowered
+    )
+    assert "applicable_modifiers jsonb not null default '[]'::jsonb" in lowered
+    assert "created_by text not null" in lowered
+    assert "created_at timestamptz not null default now()" in lowered
+    assert "updated_at timestamptz not null default now()" in lowered
+    assert "constraint uq_sc_archetype_code unique (code)" in lowered
+
+
+def test_sc_archetype_variant_table_constraints() -> None:
+    """Task 2.1 (design › Data model 0056): child variant rows keyed per
+    archetype with a non-negative ordered position, typed pattern reference and
+    jsonb condition (never indexed)."""
+    lowered = _norm(_statement_for("create table service_catalog_archetype_variant ("))
+    assert "id uuid primary key default gen_random_uuid()" in lowered
+    assert "archetype_id uuid not null" in lowered
+    assert "position integer not null" in lowered
+    assert "pattern_id uuid not null" in lowered
+    assert (
+        "ponr_milestone_override text check (char_length(ponr_milestone_override) "
+        "between 1 and 200)" in lowered
+    )
+    assert "condition jsonb not null default '[]'::jsonb" in lowered
+    assert (
+        "constraint uq_sc_archetype_variant_position unique (archetype_id, position)"
+        in lowered
+    )
+    assert (
+        "constraint ck_sc_archetype_variant_position check (position >= 0)" in lowered
+    )
+
+
+def test_sc_modifier_table_constraints() -> None:
+    """Task 2.1 (design › Data model 0057): modifier definition domain checks —
+    enumerated forbids bounds, integer requires ordered bounds; code is unique
+    and status is active-default text+CHECK."""
+    lowered = _norm(_statement_for("create table service_catalog_modifier ("))
+    assert "id uuid primary key default gen_random_uuid()" in lowered
+    assert "code text not null check (char_length(code) between 1 and 64)" in lowered
+    assert "name text not null check (char_length(name) between 1 and 256)" in lowered
+    assert "description text check (char_length(description) <= 2000)" in lowered
+    assert (
+        "effect text not null check (char_length(effect) between 1 and 2000)" in lowered
+    )
+    assert (
+        "value_type text not null check (value_type in ('enumerated', 'integer'))"
+        in lowered
+    )
+    assert "minimum integer" in lowered
+    assert "maximum integer" in lowered
+    assert "allowed_values jsonb not null default '[]'::jsonb" in lowered
+    assert (
+        "status text not null default 'active' check (status in ('active', 'retired'))"
+        in lowered
+    )
+    assert "created_by text not null" in lowered
+    assert "created_at timestamptz not null default now()" in lowered
+    assert "updated_at timestamptz not null default now()" in lowered
+    assert "constraint uq_sc_modifier_code unique (code)" in lowered
+    assert "constraint ck_sc_modifier_domain check (" in lowered
+    assert (
+        "value_type = 'enumerated' and minimum is null and maximum is null" in lowered
+    )
+    assert (
+        "value_type = 'integer' and minimum is not null and maximum is not null"
+        in lowered
+    )
+    assert "minimum <= maximum" in lowered
+
+
+def test_sc_registry_indexes_are_async_on_typed_columns_only() -> None:
+    """Task 2.1 (design › Data model 0058–0062): one ASYNC index per guarded
+    typed lookup; code uses its UNIQUE constraint index; the jsonb columns
+    (applicable_modifiers, condition, allowed_values) are never indexed."""
+    stmts = {_norm(s) for s in _statements()}
+    targets = {
+        (
+            "create index async idx_sc_archetype_status on "
+            "service_catalog_archetype (status);"
+        ),
+        (
+            "create index async idx_sc_archetype_pattern on "
+            "service_catalog_archetype (pattern_id);"
+        ),
+        (
+            "create index async idx_sc_variant_archetype on "
+            "service_catalog_archetype_variant (archetype_id);"
+        ),
+        (
+            "create index async idx_sc_variant_pattern on "
+            "service_catalog_archetype_variant (pattern_id);"
+        ),
+        (
+            "create index async idx_sc_modifier_status on "
+            "service_catalog_modifier (status);"
+        ),
+    }
+    registry_indexes = {
+        s
+        for s in stmts
+        if s.startswith("create index")
+        and ("service_catalog_archetype" in s or "service_catalog_modifier" in s)
+    }
+    assert registry_indexes == targets
+    for stmt in registry_indexes:
+        for jsonb_col in ("applicable_modifiers", "condition", "allowed_values"):
+            assert f"({jsonb_col}" not in stmt, stmt
+        assert "(code)" not in stmt, stmt
+
+
+def test_sc_audit_entity_type_check_rekey() -> None:
+    """Task 2.1 (design › Data model 0063–0065): drop the inline auto-named
+    entity_type check, re-add it as ck_sc_audit_entity_type with archetype and
+    modifier appended NOT VALID, then validate asynchronously — in that order."""
+    stmts = [_norm(s) for s in _statements()]
+    drop = (
+        "alter table service_catalog_audit_record drop constraint "
+        "service_catalog_audit_record_entity_type_check;"
+    )
+    # 0050's inline check is auto-named <table>_<column>_check.
+    assert any(
+        "entity_type text not null check (" in s
+        and s.startswith("create table service_catalog_audit_record ")
+        for s in stmts
+    )
+    assert drop in stmts
+    adds = [
+        s
+        for s in stmts
+        if s.startswith(
+            "alter table service_catalog_audit_record add constraint "
+            "ck_sc_audit_entity_type "
+        )
+    ]
+    assert adds, "no ck_sc_audit_entity_type ADD CONSTRAINT statement"
+    add = adds[0]
+    assert (
+        "check (entity_type in ('servicespecification', 'decompositionrule', "
+        "'promotionrequest', 'archetype', 'modifier')) not valid;" in add
+    )
+    validate = (
+        "alter table async service_catalog_audit_record validate constraint "
+        "ck_sc_audit_entity_type;"
+    )
+    assert validate in stmts
+    assert stmts.index(drop) < stmts.index(add) < stmts.index(validate)
+
+
+def test_sc_registry_guard_table() -> None:
+    """Task 2.1 (design › Data model 0066, threat-model F-1): the shared
+    write-skew guard row table with guard_key PK, row_version and updated_at;
+    no seed row (the first write upserts (guard_key, 1))."""
+    lowered = _norm(_statement_for("create table service_catalog_registry_guard ("))
+    assert "guard_key text primary key" in lowered
+    assert "row_version integer not null default 0" in lowered
+    assert "updated_at timestamptz not null default now()" in lowered
+    assert not any(
+        _norm(s).startswith("insert into service_catalog_registry_guard")
+        for s in _statements()
+    )
+
+
+def test_registry_migrations_never_delete_definition_rows() -> None:
+    """Task 2.1 (governance integrity): retire-never-delete is structural — no
+    DELETE or TRUNCATE statement targets archetype, variant or modifier rows."""
+    for s in _statements():
+        lowered = _norm(s)
+        assert not lowered.startswith("delete from service_catalog_archetype"), s
+        assert not lowered.startswith("delete from service_catalog_modifier"), s
+        assert not lowered.startswith("truncate "), s
 
 
 def test_migrate_applies_everything_once_and_rerun_is_noop() -> None:

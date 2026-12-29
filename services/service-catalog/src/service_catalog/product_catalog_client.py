@@ -24,8 +24,9 @@ from __future__ import annotations
 import http.client
 import json
 import logging
+import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 from urllib.parse import quote, urlsplit
@@ -36,6 +37,7 @@ from service_catalog.common import canonical_uuid, unknown_reference
 
 __all__ = [
     "MAX_RESPONSE_BYTES",
+    "ModifierDeclarationView",
     "ProductCatalogClient",
     "ProductCatalogPort",
     "ProductSpecView",
@@ -48,6 +50,25 @@ _CONNECT_TIMEOUT_S = 1.0
 _TOTAL_TIMEOUT_S = 3.0
 _STATES = ("draft", "test", "active", "retired")
 _ROLES = ("CFS", "RFS")
+#: The guard collection read (design › Integration): ≤ 10 pages of 100 items.
+_PAGE_LIMIT = 100
+_MAX_PAGES = 10
+_ARCHETYPE_CODE_RE = re.compile(r"[a-z][a-z0-9-]{0,63}")
+
+
+@dataclass(frozen=True)
+class ModifierDeclarationView:
+    """One modifier declaration on a product specification version.
+
+    An enumerated declaration carries ``value``; the integer (quantity/seat)
+    declaration carries ``minimum`` and ``maximum``. Missing or unrecognized
+    declaration fields parse to ``None`` (defensive view of legacy rows).
+    """
+
+    modifier: str
+    value: str | None = None
+    minimum: int | None = None
+    maximum: int | None = None
 
 
 @dataclass(frozen=True)
@@ -60,6 +81,10 @@ class ProductSpecView:
     characteristics: dict[str, str] = field(default_factory=dict)
     #: ``(service specification id, role)`` pairs; set semantics (duplicates tolerated)
     service_links: tuple[tuple[str, str], ...] = ()
+    #: declared archetype code (``None`` for a legacy row without a declaration)
+    archetype: str | None = None
+    #: declared modifiers (empty for a legacy row without a declaration)
+    modifiers: tuple[ModifierDeclarationView, ...] = ()
 
 
 class ProductCatalogPort(Protocol):
@@ -85,11 +110,67 @@ def _bad_header(value: str) -> bool:
     return any(ch in value for ch in "\r\n\x00")
 
 
+def _str_or_none(value: object) -> str | None:
+    if isinstance(value, str) and value:
+        return value
+    return None
+
+
+def _int_or_none(value: object) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return None
+
+
+def _header_int(value: str | None) -> int | None:
+    """Strict non-negative decimal integer header, else ``None``."""
+    if value is None:
+        return None
+    text = value.strip()
+    if not text or not text.isascii() or not text.isdigit():
+        return None
+    return int(text)
+
+
+def _parse_archetype(raw: object) -> str | None:
+    return _str_or_none(raw)
+
+
+def _parse_modifiers(raw: object) -> tuple[ModifierDeclarationView, ...]:
+    """Parse declared modifiers defensively; unknown entries are ignored."""
+    if not isinstance(raw, list):
+        return ()
+    parsed: list[ModifierDeclarationView] = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        code = _str_or_none(entry.get("modifier"))
+        if code is None:
+            continue
+        parsed.append(
+            ModifierDeclarationView(
+                modifier=code,
+                value=_str_or_none(entry.get("value")),
+                minimum=_int_or_none(entry.get("minimum")),
+                maximum=_int_or_none(entry.get("maximum")),
+            )
+        )
+    return tuple(parsed)
+
+
+@dataclass(frozen=True)
+class _Fetched:
+    status: int
+    body: bytes
+    total_count: str | None = None
+    result_count: str | None = None
+
+
 type ConnectionFactory = Callable[[str, int, float], http.client.HTTPConnection]
 
 
 class ProductCatalogClient:
-    """``GET {base}/productSpecification/{id}`` with the forwarded bearer token."""
+    """Bounded reads of product-catalog with the forwarded bearer token."""
 
     def __init__(
         self,
@@ -139,6 +220,76 @@ class ProductCatalogClient:
             raise unknown_reference(
                 "productSpecificationVersionId must be a UUID of an existing product specification version"
             )
+        headers = self._headers(authorization, correlation_id, traceparent)
+        path = f"{self._base_path}/productSpecification/{quote(canonical, safe='')}"
+        fetched = self._fetch(path, headers, time.monotonic() + self._total)
+        if fetched.status == 404:
+            raise unknown_reference(
+                f"Product specification version {canonical} not found"
+            )
+        if fetched.status != 200:
+            logger.warning(
+                "product-catalog lookup failed",
+                extra={"upstream_status": fetched.status},
+            )
+            raise _unavailable(f"upstream status {fetched.status // 100}xx")
+        return self._parse(canonical, fetched.body)
+
+    def list_active_product_specs(
+        self,
+        *,
+        archetype: str | None,
+        authorization: str,
+        correlation_id: str | None = None,
+        traceparent: str | None = None,
+    ) -> tuple[ProductSpecView, ...]:
+        """Active product specification declarations across every environment.
+
+        Paged under one shared deadline and the 10-page budget; the collection is
+        returned only when exhausted (``remaining == 0``). A partial collection is
+        never returned: any failure maps to ``503 UpstreamUnavailable`` naming
+        product-catalog (threat-model T-13 / F-2).
+        """
+        if archetype is not None and not _ARCHETYPE_CODE_RE.fullmatch(archetype):
+            raise _unavailable("invalid archetype filter")
+        headers = self._headers(authorization, correlation_id, traceparent)
+        deadline = time.monotonic() + self._total
+        collected: list[ProductSpecView] = []
+        expected_total: int | None = None
+        for _ in range(_MAX_PAGES):
+            path = self._collection_path(archetype, len(collected))
+            fetched = self._fetch(path, headers, deadline)
+            if fetched.status != 200:
+                logger.warning(
+                    "product-catalog collection lookup failed",
+                    extra={"upstream_status": fetched.status},
+                )
+                raise _unavailable(f"upstream status {fetched.status // 100}xx")
+            page = self._parse_collection(fetched.body)
+            total = _header_int(fetched.total_count)
+            result_count = _header_int(fetched.result_count)
+            if total is None or result_count is None or result_count != len(page):
+                raise _unavailable("inconsistent collection paging")
+            if expected_total is None:
+                expected_total = total
+            elif total != expected_total:
+                raise _unavailable("inconsistent collection paging")
+            collected.extend(page)
+            remaining = total - len(collected)
+            if remaining < 0:
+                raise _unavailable("inconsistent collection paging")
+            if remaining == 0:
+                return tuple(collected)
+            if not page:
+                raise _unavailable("incomplete collection")
+        raise _unavailable("collection not exhausted within page budget")
+
+    def _headers(
+        self,
+        authorization: str,
+        correlation_id: str | None,
+        traceparent: str | None,
+    ) -> dict[str, str]:
         headers = {"Authorization": authorization, "Accept": "application/json"}
         if correlation_id:
             headers["X-Correlation-Id"] = correlation_id
@@ -146,27 +297,27 @@ class ProductCatalogClient:
             headers["traceparent"] = traceparent
         if any(_bad_header(v) for v in headers.values()):
             raise _unavailable("invalid request header")
-        path = f"{self._base_path}/productSpecification/{quote(canonical, safe='')}"
-        status, body = self._fetch(path, headers)
-        if status == 404:
-            raise unknown_reference(
-                f"Product specification version {canonical} not found"
-            )
-        if status != 200:
-            logger.warning(
-                "product-catalog lookup failed", extra={"upstream_status": status}
-            )
-            raise _unavailable(f"upstream status {status // 100}xx")
-        return self._parse(canonical, body)
+        return headers
+
+    def _collection_path(self, archetype: str | None, offset: int) -> str:
+        query = [
+            "lifecycleStatus=active",
+            f"limit={_PAGE_LIMIT}",
+            f"offset={offset}",
+            "fields=archetype,modifiers",
+        ]
+        if archetype is not None:
+            query.append(f"archetype={quote(archetype, safe='')}")
+        return f"{self._base_path}/productSpecification?{'&'.join(query)}"
 
     # -- transport ------------------------------------------------------------
 
-    def _fetch(self, path: str, headers: dict[str, str]) -> tuple[int, bytes]:
+    def _fetch(self, path: str, headers: dict[str, str], deadline: float) -> _Fetched:
         """One bounded GET. Failures are raised *outside* the ``except`` blocks so no
         exception context (which could carry request headers) is ever attached."""
         failure: str
         try:
-            return self._fetch_once(path, headers)
+            return self._fetch_once(path, headers, deadline)
         except TmfApiError:
             raise
         except TimeoutError:
@@ -179,8 +330,9 @@ class ProductCatalogClient:
             failure = "unreachable"
         raise _unavailable(failure)
 
-    def _fetch_once(self, path: str, headers: dict[str, str]) -> tuple[int, bytes]:
-        deadline = time.monotonic() + self._total
+    def _fetch_once(
+        self, path: str, headers: dict[str, str], deadline: float
+    ) -> _Fetched:
         conn = self._connection()
         try:
             conn.connect()
@@ -190,7 +342,7 @@ class ProductCatalogClient:
             response = conn.getresponse()
             status = response.status
             if status != 200:
-                return status, b""
+                return _Fetched(status=status, body=b"")
             chunks: list[bytes] = []
             size = 0
             while True:
@@ -203,7 +355,12 @@ class ProductCatalogClient:
                     logger.warning("product-catalog response too large")
                     raise _unavailable("response too large")
                 chunks.append(chunk)
-            return status, b"".join(chunks)
+            return _Fetched(
+                status=status,
+                body=b"".join(chunks),
+                total_count=response.getheader("X-Total-Count"),
+                result_count=response.getheader("X-Result-Count"),
+            )
         finally:
             conn.close()
 
@@ -220,7 +377,9 @@ class ProductCatalogClient:
     @staticmethod
     def _parse(requested_id: str, body: bytes) -> ProductSpecView:
         try:
-            view = ProductCatalogClient._build_view(requested_id, body)
+            view: ProductSpecView | None = ProductCatalogClient._build_view(
+                requested_id, body
+            )
         except (ValueError, KeyError, TypeError, AttributeError):
             view = None
         if view is None:
@@ -233,6 +392,10 @@ class ProductCatalogClient:
         data: Any = json.loads(body)
         if not isinstance(data, dict):
             raise TypeError
+        return ProductCatalogClient._parse_item(requested_id, data)
+
+    @staticmethod
+    def _parse_item(spec_id: str, data: Mapping[str, Any]) -> ProductSpecView:
         state = data["lifecycleStatus"]
         if state not in _STATES:
             raise ValueError
@@ -249,8 +412,38 @@ class ProductCatalogClient:
             if isinstance(ref, str):
                 links.append((canonical_uuid(ref) or ref, role))
         return ProductSpecView(
-            id=requested_id,
+            id=spec_id,
             lifecycle_status=str(state),
             characteristics=characteristics,
             service_links=tuple(dict.fromkeys(links)),
+            archetype=_parse_archetype(data.get("archetype")),
+            modifiers=_parse_modifiers(data.get("modifiers")),
         )
+
+    @staticmethod
+    def _parse_collection(body: bytes) -> tuple[ProductSpecView, ...]:
+        try:
+            views: tuple[ProductSpecView, ...] | None = (
+                ProductCatalogClient._build_collection(body)
+            )
+        except (ValueError, KeyError, TypeError, AttributeError):
+            views = None
+        if views is None:
+            logger.warning("product-catalog returned a malformed collection body")
+            raise _unavailable("malformed response")
+        return views
+
+    @staticmethod
+    def _build_collection(body: bytes) -> tuple[ProductSpecView, ...]:
+        data: Any = json.loads(body)
+        if not isinstance(data, list):
+            raise TypeError
+        views: list[ProductSpecView] = []
+        for item in data:
+            if not isinstance(item, dict):
+                raise TypeError
+            spec_id = canonical_uuid(item.get("id"))
+            if spec_id is None:
+                raise ValueError
+            views.append(ProductCatalogClient._parse_item(spec_id, item))
+        return tuple(views)

@@ -36,17 +36,25 @@ from service_catalog import deps
 from service_catalog.common import Doc
 
 __all__ = [
+    "ARCHETYPE_EVENT_TYPE",
     "COMPONENT",
+    "MODIFIER_EVENT_TYPE",
     "OUTBOX_TABLE",
     "PROMOTION_EVENT_TYPE",
     "OutboxSink",
+    "archetype_event",
+    "modifier_event",
     "pattern_event",
     "promotion_event_spec",
+    "publish_archetype_state_change_event",
+    "publish_modifier_state_change_event",
     "publish_outbox_row",
     "publish_reference_data_event",
     "reference_data_event",
     "rule_event",
     "spec_event",
+    "write_archetype_state_change_event",
+    "write_modifier_state_change_event",
     "write_promotion_event",
     "write_reference_data_event",
     "write_rule_state_change_event",
@@ -61,6 +69,16 @@ OUTBOX_TABLE = "service_catalog_outbox"
 #: Subject = the promotion request id; ``correlationid`` present, **no**
 #: ``orderid``; written in the same transaction as every promotion state change.
 PROMOTION_EVENT_TYPE = "PromotionStateChangeEvent"
+
+#: The registry TMF event types (add-archetype-registry; envelope ``type`` =
+#: ``galaxy.service-catalog.ArchetypeStateChangeEvent`` /
+#: ``galaxy.service-catalog.ModifierStateChangeEvent``; ``source`` =
+#: ``urn:galaxy:service-catalog``). Subject = the definition id;
+#: ``correlationid`` present, **no** ``orderid``; written in the same
+#: transaction as create or retirement; zero on content edits, rejections,
+#: resolution and seeding.
+ARCHETYPE_EVENT_TYPE = "ArchetypeStateChangeEvent"
+MODIFIER_EVENT_TYPE = "ModifierStateChangeEvent"
 
 
 def spec_event(spec: Doc, *, new_status: str | None = None) -> EventSpec:
@@ -217,6 +235,139 @@ def publish_reference_data_event(row: OutboxRow) -> None:
     unaffected (the change already committed).
     """
     _deps_outbox_binding().publish([row])
+
+
+# --------------------------------------------------------------------------
+# Registry events (add-archetype-registry task 5.2)
+# --------------------------------------------------------------------------
+
+
+def archetype_event(archetype: Doc) -> EventSpec:
+    """``ArchetypeStateChangeEvent`` for an archetype definition in its new state.
+
+    Published exactly once per successful create (status ``active``) and
+    retirement (status ``retired``); content edits, rejections, resolution and
+    seeding publish nothing. ``order_id`` is ``None`` — a non-order event, so
+    the ``orderid`` extension is omitted. The payload names only ``id``,
+    ``code``, the optional ``name`` and ``status`` (contract › asyncapi ›
+    ArchetypeStateChange).
+    """
+    payload: dict[str, Any] = {"id": archetype["id"], "code": archetype["code"]}
+    name = archetype.get("name")
+    if name is not None:
+        payload["name"] = name
+    payload["status"] = archetype["status"]
+    return EventSpec(
+        component=COMPONENT,
+        event_type=ARCHETYPE_EVENT_TYPE,
+        subject=archetype["id"],
+        event={"archetype": payload},
+        order_id=None,
+    )
+
+
+def modifier_event(modifier: Doc) -> EventSpec:
+    """``ModifierStateChangeEvent`` for a modifier definition in its new state.
+
+    Published exactly once per successful create (status ``active``) and
+    retirement (status ``retired``); content edits, rejections, resolution and
+    seeding publish nothing. ``order_id`` is ``None`` — a non-order event, so
+    the ``orderid`` extension is omitted. The payload names only ``id``,
+    ``code``, the optional ``name`` and ``status`` (contract › asyncapi ›
+    ModifierStateChange).
+    """
+    payload: dict[str, Any] = {"id": modifier["id"], "code": modifier["code"]}
+    name = modifier.get("name")
+    if name is not None:
+        payload["name"] = name
+    payload["status"] = modifier["status"]
+    return EventSpec(
+        component=COMPONENT,
+        event_type=MODIFIER_EVENT_TYPE,
+        subject=modifier["id"],
+        event={"modifier": payload},
+        order_id=None,
+    )
+
+
+def write_archetype_state_change_event(
+    conn: Executor,
+    *,
+    archetype_id: str,
+    code: str,
+    status: str,
+    correlation_id: str,
+    name: str | None = None,
+) -> OutboxRow:
+    """Write the archetype outbox row **inside the caller's transaction**.
+
+    ``assert_no_secrets`` runs before the row is written (py-common, fail
+    closed). Returns the written row (id == envelope ``eventId``) so the caller
+    can publish it after commit. Written only on create and retirement — content
+    edits and rejections call nothing.
+    """
+    spec = archetype_event(
+        {
+            "id": archetype_id,
+            "code": code,
+            "name": name,
+            "status": status,
+        }
+    )
+    return OutboxWriter(table=OUTBOX_TABLE).write(
+        conn, spec, correlation_id=correlation_id
+    )
+
+
+def write_modifier_state_change_event(
+    conn: Executor,
+    *,
+    modifier_id: str,
+    code: str,
+    status: str,
+    correlation_id: str,
+    name: str | None = None,
+) -> OutboxRow:
+    """Write the modifier outbox row **inside the caller's transaction**.
+
+    ``assert_no_secrets`` runs before the row is written (py-common, fail
+    closed). Returns the written row (id == envelope ``eventId``) so the caller
+    can publish it after commit. Written only on create and retirement — content
+    edits and rejections call nothing.
+    """
+    spec = modifier_event(
+        {
+            "id": modifier_id,
+            "code": code,
+            "name": name,
+            "status": status,
+        }
+    )
+    return OutboxWriter(table=OUTBOX_TABLE).write(
+        conn, spec, correlation_id=correlation_id
+    )
+
+
+def publish_archetype_state_change_event(row: OutboxRow) -> None:
+    """Publish the committed archetype row after the transaction; never raises.
+
+    Publish failures (``HubPublishError`` or any transport error) and marking
+    failures are absorbed: the row stays unpublished and the hub sweeper
+    recovers it, so the API response is unaffected (the change already
+    committed).
+    """
+    publish_outbox_row(row)
+
+
+def publish_modifier_state_change_event(row: OutboxRow) -> None:
+    """Publish the committed modifier row after the transaction; never raises.
+
+    Publish failures (``HubPublishError`` or any transport error) and marking
+    failures are absorbed: the row stays unpublished and the hub sweeper
+    recovers it, so the API response is unaffected (the change already
+    committed).
+    """
+    publish_outbox_row(row)
 
 
 # --------------------------------------------------------------------------

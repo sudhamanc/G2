@@ -596,6 +596,38 @@ describe('IdentityStack — Cedar reference schema (add-service-catalog 6.3, TM-
     }
   });
 
+  test('registers GalaxyIdentity::Action manageArchetypeRegistry (User principals only, no permit here) (add-archetype-registry 7.3)', () => {
+    // design › Security and IAM › Cedar reference schema: the registry
+    // mutation action is registered for User principals against the
+    // ArchetypeRegistryResource resource type. The permit
+    // `name/serviceCatalogManageArchetypeRegistry` (serviceDesigner + admin)
+    // lives in Galaxy-dev-ServiceCatalog (task 7.1) — NOT in Identity.
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as {
+      Schema?: { CedarJson?: string };
+    };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const action = schema.GalaxyIdentity.actions.manageArchetypeRegistry;
+    expect(action).toBeDefined();
+    expect(action.appliesTo.principalTypes).toEqual(['User']);
+    expect(action.appliesTo.resourceTypes).toEqual(['ArchetypeRegistryResource']);
+    expect(schema.GalaxyIdentity.entityTypes).toHaveProperty('ArchetypeRegistryResource');
+    // No permit is added in the Identity stack: the only grant for the new
+    // action lives in ServiceCatalogStack (task 7.1).
+    const policies = synthIdentity().findResources('AWS::VerifiedPermissions::Policy');
+    const statements = Object.values(policies).map(
+      (p) =>
+        (p.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition?.Static
+          ?.Statement ?? '',
+    );
+    expect(statements.some((s) => s.includes('manageArchetypeRegistry'))).toBe(false);
+  });
+
 });
 
 describe('IdentityStack — orchestration Cedar grants (add-orchestration 7.1, m-1129/TM-ORCH-01)', () => {

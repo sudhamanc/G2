@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-28T03:55:52.827Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory (nit, no action required): smoke throwaway Cognito user creation omits MessageAction SUPPRESS",
+  "body": "Code review of add-archetype-registry re-test on digest aee2fc8c (review-code PASS; RC-8). create_role_user in scripts/smoke_archetype_registry.py calls cognito.admin_create_user without MessageAction='SUPPRESS' (the seed custom resource and scripts/smoke-catalog-promotion.py both pass SUPPRESS). The throwaway users carry an inert @galaxy-dev.example email; adding SUPPRESS avoids an invite-email delivery dependency and keeps parity with the delivered precedents. The dev integration test helper omits it too, so this is a consistency nit, not a failure. Advisory only.",
+  "refs": [
+    "scripts/smoke_archetype_registry.py",
+    "infra/lambda/seed/src/galaxy_seed/seed.py"
+  ],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3978"
+}

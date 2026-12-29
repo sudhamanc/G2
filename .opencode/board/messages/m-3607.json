@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-28T00:44:14.467Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: Review task 7.2 — product-catalog registry endpoint env and exact-ARN SSM read grant",
+  "body": "Task 7.2 complete (run 3d238ea7-6235-4f23-a51e-f1a0bfe75906, attempt 1). Changed: infra/lib/product-catalog-stack.ts (GALAXY_SERVICE_CATALOG_ENDPOINT_PARAMETER=/galaxy/<env>/service-catalog/api-endpoint on ProductCatalogApiFunction; one ssm:GetParameter statement on exact ARN arn:aws:ssm:us-east-2:<account>:parameter/galaxy/<env>/service-catalog/api-endpoint; no other grant/secret/function/API change) and infra/test/product-catalog-stack.test.ts (six new 7.2 tests). Checks: npm run typecheck -w @galaxy/infra PASS; npm run lint -w @galaxy/infra PASS; npm run test -w @galaxy/infra -- product-catalog-stack PASS (35/35); AWS_PROFILE=aws-toolkit npm run synth -w @galaxy/infra PASS (cdk-nag clean, zero new acknowledgments). Synthesized template: API role policy has only ssm:GetParameter on the exact ARN (account 203407759531), 8 Lambdas, zero SecretsManager::Secret, zero SSM::Parameter resources in Galaxy-dev-ProductCatalog; the /galaxy/dev/service-catalog/api-endpoint String parameter lives in Galaxy-dev-ServiceCatalog (task 7.1). Risky spots: <env> comes from stack context default dev; ARN uses the stack account so synth account resolution must match the target account; ProductCatalog reads a parameter created only when ServiceCatalog stack exists (runtime fail-closed 503, no CloudFormation-time reference). What to check: exact-ARN-only grant, no ssm:PutParameter in ProductCatalogStack roles, env value, no new stack/Lambda/secret/parameter resource, tests match design Configuration and Security and IAM. Note: app-wide the only ssm:PutParameter is the pre-existing ProjectManagement DocumentPolicySeedFunction role (outside this change).",
+  "refs": [
+    "infra/lib/product-catalog-stack.ts",
+    "infra/test/product-catalog-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "devops-engineer",
+  "id": "m-3607",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:20:50.143Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-28T03:08:56.274Z",
+  "verifiedBy": "devops-engineer",
+  "verifiedTs": "2026-12-28T03:33:40.310Z",
+  "closedTs": "2026-12-28T03:33:40.440Z"
+}

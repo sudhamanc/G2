@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:11:00.072Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: validate-spec PASS from spec-validator",
+  "body": "Independent validation of the revised add-archetype-registry proposal and three spec deltas (32 requirements / 119 scenarios: product-catalog 8/35, service-catalog 14/49, fulfillment-patterns 10/35) against the confirmed source docs/requirements/order-manager-requirements.md (§4, OM-ARC-01, OM-CAT-02, OM-LIF-01; roadmap row 1). Digests matched the assignment before and after review (specDigest 1e53d953…, sourceDigest 9c1750db…); intake check returned confirmed:true, stale:false. Prior findings VS-1 (activation revalidation), VS-2 (all-environment fail-closed guards), VS-3 (resolution accepts version id), VS-4 (pattern retirement ignoring archetype references) and VS-5 (promotion rollback stale declaration) are present in the deltas and verified. Strongest attempted counterexamples replayed against the delivered code and new requirements: retiring a pattern referenced only by an archetype (previously passed the delivered guard) is now rejected 409 naming the archetype, and the DELETE route cannot bypass it because it only deletes draft/test versions and rejects service-specification referrers; rolling back a promotion to a stale retired rollback point is now refused 409 naming the item, and promotion approval cannot create a stale active version because it copies from an active source that the all-environment guards keep valid. Remaining risk: openspec validate --strict could not be executed here (npx denied in this session; the director recorded it passing at the requirements stage) — structure verified by direct read (MODIFIED requirement name matches the delivered product-catalog spec, SHALL/MUST with WHEN/THEN scenarios, no implementation names). Pre-change active product-specification versions with no declaration are covered only by the proposal's seed-backfill assumption (promotion approval is not in revalidation scope); two advisory minor items recorded for product-analyst.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "d77ae105-c8c5-4f1f-adc3-ec3e51de9de1",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2975"
+}

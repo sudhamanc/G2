@@ -63,6 +63,7 @@ schemathesis = pytest.importorskip(
     reason="contract tests need schemathesis: uv run --with schemathesis pytest tests/contract",
 )
 
+from galaxy_common.tmf import TmfApiError, TmfErrorKind
 from hypothesis import settings as _hypothesis_settings
 from schemathesis.pytest import parametrize
 from schemathesis.specs.openapi.checks import (
@@ -71,10 +72,21 @@ from schemathesis.specs.openapi.checks import (
     positive_data_acceptance,
     unsupported_method,
 )
+from service_catalog.product_catalog_client import (
+    ModifierDeclarationView,
+    ProductSpecView,
+)
 from service_catalog_wsgi import (
     ACT1_SHA256,
+    PATTERN_BUILD_APPROVED_ID,
+    PATTERN_CONSTRUCTION_ID,
+    PATTERN_DELIVERY_ID,
     PATTERN_DRAFT_ID,
+    PATTERN_NO_PONR_ID,
     PATTERN_PUBLISHED_ID,
+    PATTERN_RETIRED_ID,
+    PATTERN_TWO_PONR_ID,
+    PATTERN_UNNAMED_PONR_ID,
     PM_CALLER,
     PSV_ID,
     RULE_ACTIVE_ID,
@@ -83,13 +95,18 @@ from service_catalog_wsgi import (
     SPEC_RFS_ACTIVE_ID,
     SPEC_TEST_ID,
     app,
+    audit_rows,
     call,
     catalog_calls,
+    catalog_list_calls,
     published_envelopes,
     reference_dsql,
+    registry_ids,
     reset_harness,
     set_caller,
+    set_catalog_list_error,
     set_policy,
+    set_product,
     set_product_error,
 )
 
@@ -2922,3 +2939,1883 @@ def test_service_catalog__effective_window__contradictory_400() -> None:
     assert refused.body["reason"] == "InvalidInput"
     assert "validTo" in refused.body["message"], "the 400 names the window violation"
     assert _collection_count(SPECS) == before, "a rejected creation stores nothing"
+
+
+# ===========================================================================
+# add-archetype-registry (task 8.1): the service-catalog archetype, modifier
+# and archetypeResolution contract surfaces plus the pattern-retirement guard.
+# The generated Schemathesis suite proves every new operation's shapes; these
+# explicit cases pin the deterministic semantics (every error status, the
+# nine registry routes, idempotency, paging/fields/filters, resolution,
+# retirement/guards, fail-closed 503s and the event/outbox/audit legs).
+# ===========================================================================
+
+ARCHETYPES = f"{BASE}/archetype"
+MODIFIERS = f"{BASE}/modifier"
+RESOLUTION = f"{BASE}/archetypeResolution"
+
+_IDS = registry_ids()
+
+_ALL_MODIFIERS = (
+    "siteBound",
+    "equipmentOwnership",
+    "delivery",
+    "buildRequired",
+    "billingModel",
+    "install",
+    "highAvailability",
+    "quantitySeat",
+)
+
+
+def _archetype_body(**overrides: object) -> dict[str, object]:
+    body: dict[str, object] = {
+        "code": "ship-and-bill",
+        "name": "Ship & Bill",
+        "pattern": {"id": str(PATTERN_DELIVERY_ID)},
+        "ponrMilestone": "Delivery confirmed",
+        "applicableModifiers": ["billingModel"],
+    }
+    body.update(overrides)
+    return body
+
+
+def _create_archetype(key: str = "ar-key-1", **overrides: object):
+    return call(
+        "POST",
+        ARCHETYPES,
+        headers={"Idempotency-Key": key},
+        json_body=_archetype_body(**overrides),
+    )
+
+
+def _modifier_body(**overrides: object) -> dict[str, object]:
+    body: dict[str, object] = {
+        "code": "warrantyCoverage",
+        "name": "Warranty coverage",
+        "effect": "Adds warranty coverage",
+        "valueType": "enumerated",
+        "allowedValues": ["none", "standard", "extended"],
+    }
+    for key, value in overrides.items():
+        if value is None:
+            body.pop(key, None)
+        else:
+            body[key] = value
+    return body
+
+
+def _create_modifier(key: str = "md-key-1", **overrides: object):
+    return call(
+        "POST",
+        MODIFIERS,
+        headers={"Idempotency-Key": key},
+        json_body=_modifier_body(**overrides),
+    )
+
+
+def _patch(path: str, body: dict[str, object], **headers: str):
+    return call(
+        "PATCH",
+        path,
+        headers=headers or None,
+        json_body=body,
+        content_type="application/merge-patch+json",
+    )
+
+
+def _archetype_id(code: str) -> str:
+    return _IDS[f"archetype_{code.replace('-', '_')}"]
+
+
+def _modifier_id(code: str) -> str:
+    # The seed ids use snake_case keys (siteBound -> modifier_site_bound).
+    snake = "".join("_" + ch.lower() if ch.isupper() else ch for ch in code)
+    return _IDS[f"modifier_{snake}"]
+
+
+def _full_managed_declarations(**overrides: str) -> tuple[ModifierDeclarationView, ...]:
+    values = {
+        "siteBound": "yes",
+        "equipmentOwnership": "rental",
+        "delivery": "onNet",
+        "buildRequired": "no",
+        "billingModel": "flatRecurring",
+        "install": "self",
+        "highAvailability": "no",
+    }
+    values.update(overrides)
+    declarations = [
+        ModifierDeclarationView(modifier=code, value=value)
+        for code, value in values.items()
+    ]
+    declarations.append(
+        ModifierDeclarationView(modifier="quantitySeat", minimum=1, maximum=50)
+    )
+    return tuple(declarations)
+
+
+def _product_view(
+    version_id: str,
+    *,
+    archetype: str | None,
+    declarations: tuple[ModifierDeclarationView, ...] = (),
+    lifecycle_status: str = "active",
+) -> ProductSpecView:
+    return ProductSpecView(
+        id=version_id,
+        lifecycle_status=lifecycle_status,
+        archetype=archetype,
+        modifiers=declarations,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Seed catalogue + collection surfaces
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__registry_seed__six_archetypes_and_eight_modifiers_listed() -> (
+    None
+):
+    """Scenarios: The six archetypes are listed; Managed Hardware + Service
+    applies every modifier; Managed Hardware + Service seeds a construction
+    variant; the eight modifiers are listed; an enumerated modifier lists its
+    allowed values; the quantity modifier is integer-typed."""
+    listed = call("GET", f"{ARCHETYPES}?status=active&limit=100")
+    assert listed.status == 200, listed.body
+    assert listed.headers["x-total-count"] == "6"
+    assert listed.headers["x-result-count"] == "6"
+    archetypes = {item["code"]: item for item in listed.body}
+    assert set(archetypes) == {
+        "shared-connectivity",
+        "dedicated-connectivity",
+        "managed-hardware-service",
+        "unified-communications",
+        "pure-service",
+        "professional-services",
+    }
+    assert archetypes["shared-connectivity"]["name"] == "Shared Connectivity"
+    assert archetypes["dedicated-connectivity"]["name"] == "Dedicated Connectivity"
+    assert (
+        archetypes["managed-hardware-service"]["name"]
+        == "Managed Hardware + Service"
+    )
+    assert archetypes["unified-communications"]["name"] == "Unified Communications"
+    assert archetypes["pure-service"]["name"] == "Pure Service"
+    assert archetypes["professional-services"]["name"] == "Professional Services"
+    for item in listed.body:
+        assert item["status"] == "active"
+        assert item["pattern"]["id"], "each archetype references a pattern"
+        assert item["applicableModifiers"], "non-empty applicableModifiers"
+        assert item["ponrMilestone"], "non-empty default ponrMilestone"
+
+    managed = archetypes["managed-hardware-service"]
+    assert set(managed["applicableModifiers"]) == set(_ALL_MODIFIERS)
+    assert managed["pattern"]["id"] == _IDS["pattern_managed_hardware_service"]
+    assert managed["ponrMilestone"] == "Service activated"
+    base = call("GET", f"{PATTERNS}/{managed['pattern']['id']}")
+    assert base.status == 200
+    assert base.body["lifecycleStatus"] == "published"
+    ponr_steps = [step for step in base.body["steps"] if step.get("ponr") is True]
+    assert len(ponr_steps) == 1
+    assert ponr_steps[0]["name"] == "Service activated"
+
+    variants = managed["patternVariants"]
+    assert len(variants) == 1
+    assert variants[0]["condition"] == [
+        {"modifier": "buildRequired", "value": "yes"}
+    ]
+    assert variants[0]["ponrMilestone"] == "Construction complete"
+    variant_pattern_id = variants[0]["pattern"]["id"]
+    assert variant_pattern_id != managed["pattern"]["id"]
+    construction = call("GET", f"{PATTERNS}/{variant_pattern_id}")
+    assert construction.status == 200
+    assert construction.body["lifecycleStatus"] == "published"
+    construction_ponr = [
+        step for step in construction.body["steps"] if step.get("ponr") is True
+    ]
+    assert len(construction_ponr) == 1
+    assert construction_ponr[0]["name"] == "Construction complete"
+
+    modifiers = call("GET", f"{MODIFIERS}?status=active&limit=100")
+    assert modifiers.status == 200, modifiers.body
+    assert modifiers.headers["x-total-count"] == "8"
+    by_code = {item["code"]: item for item in modifiers.body}
+    assert set(by_code) == set(_ALL_MODIFIERS)
+    for item in modifiers.body:
+        assert item["status"] == "active"
+        assert item["name"]
+        assert item["effect"]
+    assert by_code["delivery"]["valueType"] == "enumerated"
+    assert by_code["delivery"]["allowedValues"] == [
+        "onNet",
+        "offNet",
+        "partner",
+        "external",
+    ]
+    assert by_code["quantitySeat"]["valueType"] == "integer"
+    assert by_code["quantitySeat"]["minimum"] == 1
+    assert by_code["quantitySeat"]["maximum"] == 10000
+    assert "allowedValues" not in by_code["quantitySeat"]
+
+
+def test_service_catalog__archetype__collection_filterable_by_status_and_paged() -> (
+    None
+):
+    """Scenario: Collection is filterable by status and paged."""
+    created = _create_archetype(key="ar-list")
+    assert created.status == 201, created.body
+    retired = _patch(
+        f"{ARCHETYPES}/{created.body['id']}", {"status": "retired"}
+    )
+    assert retired.status == 200
+
+    page = call("GET", f"{ARCHETYPES}?status=retired&offset=0&limit=2")
+    assert page.status == 200
+    assert all(item["status"] == "retired" for item in page.body)
+    assert len(page.body) == 1
+    assert page.headers["x-total-count"] == "1"
+    assert page.headers["x-result-count"] == "1"
+
+    unfiltered_page = call("GET", f"{ARCHETYPES}?offset=0&limit=2")
+    assert unfiltered_page.status == 200
+    assert len(unfiltered_page.body) <= 2
+    assert unfiltered_page.headers["x-total-count"] == "7"
+    assert unfiltered_page.headers["x-result-count"] == "2"
+
+    active = call("GET", f"{ARCHETYPES}?status=active")
+    assert active.headers["x-total-count"] == "6"
+
+
+def test_service_catalog__archetype__list_fields_projection_and_invalid_inputs() -> (
+    None
+):
+    """TMF630 fields= projection; invalid status/offset/limit/fields are 400
+    naming the offending parameter (review-focus item 1)."""
+    projected = call("GET", f"{ARCHETYPES}?fields=name&limit=2")
+    assert projected.status == 200
+    for item in projected.body:
+        assert {"id", "href", "@type", "code", "name", "status"} <= set(item)
+        assert "description" not in item
+        assert "patternVariants" not in item
+
+    for query, parameter in (
+        ("status=bogus", "status"),
+        ("offset=-1", "offset"),
+        ("offset=abc", "offset"),
+        ("limit=0", "limit"),
+        ("limit=1001", "limit"),
+        ("fields=bogusAttribute", "bogusAttribute"),
+        ("code=", "code"),
+    ):
+        refused = call("GET", f"{ARCHETYPES}?{query}")
+        _assert_tmf_error(refused, 400)
+        assert refused.body["reason"] == "InvalidInput"
+        assert parameter.lower() in refused.body["message"].lower(), (
+            f"{query} did not name {parameter}: {refused.body}"
+        )
+
+
+def test_service_catalog__modifier__list_fields_projection_and_invalid_inputs() -> (
+    None
+):
+    """TMF630 fields= projection and invalid filters on /modifier."""
+    projected = call("GET", f"{MODIFIERS}?fields=name&limit=2")
+    assert projected.status == 200
+    for item in projected.body:
+        assert {"id", "href", "@type", "code", "name", "effect", "valueType", "status"} <= set(item)
+        assert "description" not in item
+        assert "createdAt" not in item
+    one = call("GET", f"{MODIFIERS}/{_modifier_id('delivery')}?fields=code")
+    assert one.status == 200
+    assert one.body["code"] == "delivery"
+    assert "createdAt" not in one.body, "optional attributes are projected out"
+    # The enumerated domain field is required by the Modifier schema, so the
+    # projection keeps it (it can never produce a schema-violating body).
+
+    for query, parameter in (
+        ("status=bogus", "status"),
+        ("offset=-1", "offset"),
+        ("limit=0", "limit"),
+        ("fields=bogusAttribute", "bogusAttribute"),
+    ):
+        refused = call("GET", f"{MODIFIERS}?{query}")
+        _assert_tmf_error(refused, 400)
+        assert parameter.lower() in refused.body["message"].lower()
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Archetype registry resources follow TMF630 conventions
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__archetype__create_and_retrieve_201_location_reads_back() -> (
+    None
+):
+    """Scenario: Create and retrieve an archetype (+ event, outbox, audit legs)."""
+    created = call(
+        "POST",
+        ARCHETYPES,
+        headers={"Idempotency-Key": "ar-create-1", "X-Correlation-Id": "corr-1"},
+        json_body=_archetype_body(),
+    )
+    assert created.status == 201, created.body
+    assert created.headers.get("location"), "201 must carry a Location header"
+    body = created.body
+    assert body["id"] and body["href"] and body["@type"] == "Archetype"
+    assert body["code"] == "ship-and-bill"
+    assert body["name"] == "Ship & Bill"
+    assert body["status"] == "active"
+    assert body["pattern"]["id"] == str(PATTERN_DELIVERY_ID)
+    assert body["ponrMilestone"] == "Delivery confirmed"
+    assert body["applicableModifiers"] == ["billingModel"]
+
+    read = call("GET", f"{ARCHETYPES}/{body['id']}")
+    assert read.status == 200
+    assert read.body["id"] == body["id"]
+    assert read.body["code"] == "ship-and-bill"
+
+    # Exactly one ArchetypeStateChangeEvent in the CloudEvents envelope.
+    envelopes = published_envelopes()
+    assert len(envelopes) == 1
+    envelope = envelopes[0]
+    assert envelope["specversion"] == "1.0"
+    assert envelope["source"] == "urn:galaxy:service-catalog"
+    assert envelope["type"] == "galaxy.service-catalog.ArchetypeStateChangeEvent"
+    assert envelope["subject"] == body["id"]
+    assert envelope["correlationid"] == "corr-1"
+    assert "orderid" not in envelope
+    assert envelope["data"]["eventId"] == envelope["id"]
+    assert envelope["data"]["eventType"] == "ArchetypeStateChangeEvent"
+    payload = envelope["data"]["event"]["archetype"]
+    assert set(payload) <= {"id", "code", "name", "status"}
+    assert payload["id"] == body["id"]
+    assert payload["code"] == "ship-and-bill"
+    assert payload["status"] == "active"
+
+    # The transactional outbox row shares the envelope id.
+    outbox = reference_dsql().outbox
+    assert len(outbox) == 1
+    assert outbox[0]["id"] == envelope["id"]
+
+    # One immutable audit record for the create.
+    rows = audit_rows()
+    assert len(rows) == 1
+    assert rows[0]["entity_type"] == "archetype"
+    assert rows[0]["entity_id"] == body["id"]
+    assert rows[0]["action"] == "created"
+    assert rows[0]["environment"] == "dev"
+    assert rows[0]["correlation_id"] == "corr-1"
+    assert rows[0]["new_values"]["code"] == "ship-and-bill"
+
+
+def test_service_catalog__archetype__unknown_id_returns_tmf_404() -> None:
+    """Scenario: Unknown archetype id returns a TMF 404."""
+    for bad_id in ("ar-does-not-exist", str(uuid.uuid4())):
+        refused = call("GET", f"{ARCHETYPES}/{bad_id}")
+        _assert_tmf_error(refused, 404)
+    _assert_tmf_error(
+        _patch(f"{ARCHETYPES}/ar-does-not-exist", {"description": "x"}), 404
+    )
+
+
+def test_service_catalog__archetype__invalid_payload_missing_code_named() -> None:
+    """Scenario: An invalid archetype payload is rejected (naming code)."""
+    before = _collection_count(ARCHETYPES)
+    refused = _create_archetype(key="ar-no-code", code=None)
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidInput"
+    assert "code" in refused.body["message"]
+    assert _collection_count(ARCHETYPES) == before
+
+
+def test_service_catalog__archetype__missing_applicable_modifiers_rejected() -> None:
+    """Scenario: A missing applicable modifier list is rejected."""
+    before = _collection_count(ARCHETYPES)
+    refused = _create_archetype(key="ar-no-modifiers", applicableModifiers=None)
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidInput"
+    assert "applicableModifiers" in refused.body["message"]
+    assert _collection_count(ARCHETYPES) == before
+
+
+def test_service_catalog__archetype__merge_patch_edits_description_without_event() -> (
+    None
+):
+    """Scenario: Merge-patch edits the description (no event, audit prior/new)."""
+    pure_id = _archetype_id("pure-service")
+    before = call("GET", f"{ARCHETYPES}/{pure_id}").body
+    patched = _patch(
+        f"{ARCHETYPES}/{pure_id}",
+        {"description": "A pure service archetype."},
+        **{"X-Correlation-Id": "corr-7"},
+    )
+    assert patched.status == 200, patched.body
+    assert patched.body["description"] == "A pure service archetype."
+    for key in ("id", "code", "name", "status", "pattern", "ponrMilestone", "applicableModifiers"):
+        assert patched.body[key] == before[key], f"{key} must be unchanged"
+    assert published_envelopes() == [], "a content edit publishes nothing"
+    assert reference_dsql().outbox == []
+    rows = audit_rows()
+    assert len(rows) == 1
+    assert rows[0]["entity_type"] == "archetype"
+    assert rows[0]["action"] == "updated"
+    assert rows[0]["correlation_id"] == "corr-7"
+    assert rows[0]["old_values"]["description"] is None or rows[0]["old_values"].get("description") != "A pure service archetype."
+    assert rows[0]["new_values"]["description"] == "A pure service archetype."
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Archetype definition shape and immutable identity
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__archetype__duplicate_code_is_409_naming_existing() -> None:
+    """Scenario: A duplicate code is a conflict."""
+    before = _collection_count(ARCHETYPES)
+    refused = _create_archetype(key="ar-dup", code="pure-service")
+    _assert_tmf_error(refused, 409)
+    assert refused.body["reason"] == "StateConflict"
+    assert "pure-service" in refused.body["message"]
+    assert _collection_count(ARCHETYPES) == before
+
+
+def test_service_catalog__archetype__patching_code_is_refused() -> None:
+    """Scenario: Patching the code is refused."""
+    refused = _patch(f"{ARCHETYPES}/{_archetype_id('pure-service')}", {"code": "pure"})
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidInput"
+    stored = call("GET", f"{ARCHETYPES}/{_archetype_id('pure-service')}").body
+    assert stored["code"] == "pure-service"
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Archetype applicable modifiers are active modifier definitions
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__archetype__unknown_applicable_modifier_rejected() -> None:
+    """Scenario: An unknown applicable modifier code is rejected."""
+    before = _collection_count(ARCHETYPES)
+    refused = _create_archetype(
+        key="ar-unknown-modifier", applicableModifiers=["billingModel", "magic"]
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidInput"
+    assert "magic" in refused.body["message"]
+    assert _collection_count(ARCHETYPES) == before
+
+
+def test_service_catalog__archetype__retired_applicable_modifier_rejected() -> None:
+    """Scenario: A retired applicable modifier code is rejected (patch adding it)."""
+    # Create and retire an unreferenced modifier.
+    created = _create_modifier(key="md-surge", code="surgeProtection", name="Surge protection")
+    assert created.status == 201, created.body
+    retired = _patch(
+        f"{MODIFIERS}/{created.body['id']}", {"status": "retired"}
+    )
+    assert retired.status == 200, retired.body
+
+    pure_id = _archetype_id("pure-service")
+    before = call("GET", f"{ARCHETYPES}/{pure_id}").body
+    refused = _patch(
+        f"{ARCHETYPES}/{pure_id}",
+        {"applicableModifiers": ["billingModel", "quantitySeat", "highAvailability", "surgeProtection"]},
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidInput"
+    assert "surgeProtection" in refused.body["message"]
+    assert "retired" in refused.body["message"]
+    after = call("GET", f"{ARCHETYPES}/{pure_id}").body
+    assert after["applicableModifiers"] == before["applicableModifiers"]
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Modifier definition resources follow TMF630 conventions
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__modifier__create_and_retrieve_enumerated_201_reads_back() -> (
+    None
+):
+    """Scenario: Create and retrieve a modifier definition (+ event/audit legs)."""
+    created = call(
+        "POST",
+        MODIFIERS,
+        headers={"Idempotency-Key": "md-create-enum", "X-Correlation-Id": "corr-3"},
+        json_body=_modifier_body(),
+    )
+    assert created.status == 201, created.body
+    assert created.headers.get("location"), "201 must carry a Location header"
+    body = created.body
+    assert body["id"] and body["href"] and body["@type"] == "Modifier"
+    assert body["code"] == "warrantyCoverage"
+    assert body["status"] == "active"
+    assert body["valueType"] == "enumerated"
+    assert body["allowedValues"] == ["none", "standard", "extended"]
+    read = call("GET", f"{MODIFIERS}/{body['id']}")
+    assert read.status == 200
+    assert read.body["id"] == body["id"]
+    assert read.body["allowedValues"] == ["none", "standard", "extended"]
+
+    envelopes = published_envelopes()
+    assert len(envelopes) == 1
+    envelope = envelopes[0]
+    assert envelope["type"] == "galaxy.service-catalog.ModifierStateChangeEvent"
+    assert envelope["subject"] == body["id"]
+    assert envelope["correlationid"] == "corr-3"
+    assert "orderid" not in envelope
+    assert envelope["data"]["eventId"] == envelope["id"]
+    payload = envelope["data"]["event"]["modifier"]
+    assert set(payload) <= {"id", "code", "name", "status"}
+    assert payload["code"] == "warrantyCoverage"
+    assert payload["status"] == "active"
+    assert len(reference_dsql().outbox) == 1
+    rows = audit_rows()
+    assert len(rows) == 1
+    assert rows[0]["entity_type"] == "modifier"
+    assert rows[0]["action"] == "created"
+    assert rows[0]["correlation_id"] == "corr-3"
+
+
+def test_service_catalog__modifier__create_integer_stored_and_readable() -> None:
+    """Scenario: An integer modifier is stored and readable."""
+    created = _create_modifier(
+        key="md-create-int",
+        code="seatCount",
+        name="Seat count",
+        valueType="integer",
+        allowedValues=None,
+        minimum=1,
+        maximum=500,
+    )
+    assert created.status == 201, created.body
+    body = created.body
+    assert body["valueType"] == "integer"
+    assert body["minimum"] == 1
+    assert body["maximum"] == 500
+    assert "allowedValues" not in body
+    read = call("GET", f"{MODIFIERS}/{body['id']}").body
+    assert read["valueType"] == "integer"
+    assert read["minimum"] == 1
+    assert read["maximum"] == 500
+
+
+def test_service_catalog__modifier__unknown_id_returns_tmf_404() -> None:
+    """Scenario: Unknown modifier id returns a TMF 404."""
+    for bad_id in ("md-does-not-exist", str(uuid.uuid4())):
+        _assert_tmf_error(call("GET", f"{MODIFIERS}/{bad_id}"), 404)
+    _assert_tmf_error(
+        _patch(f"{MODIFIERS}/md-does-not-exist", {"name": "x"}), 404
+    )
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Modifier definition shape and immutable identity
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__modifier__enumerated_and_integer_shapes_readable() -> None:
+    """Scenarios: An enumerated modifier is stored and readable; an integer
+    modifier is stored and readable; patching value type is refused; editing
+    name and effect is allowed."""
+    # Integer shape of the seeded definition.
+    quantity = call("GET", f"{MODIFIERS}/{_modifier_id('quantitySeat')}")
+    assert quantity.status == 200
+    assert quantity.body["valueType"] == "integer"
+    assert quantity.body["minimum"] == 1
+    assert quantity.body["maximum"] == 10000
+
+    install_id = _modifier_id("install")
+    before = call("GET", f"{MODIFIERS}/{install_id}").body
+    assert before["valueType"] == "enumerated"
+    refused = _patch(f"{MODIFIERS}/{install_id}", {"valueType": "integer"})
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidInput"
+    assert "valueType" in refused.body["message"]
+    assert call("GET", f"{MODIFIERS}/{install_id}").body["valueType"] == "enumerated"
+
+    edited = _patch(
+        f"{MODIFIERS}/{install_id}",
+        {"name": "Installation", "effect": "Selects who installs the equipment."},
+    )
+    assert edited.status == 200, edited.body
+    assert edited.body["name"] == "Installation"
+    assert edited.body["effect"] == "Selects who installs the equipment."
+    assert edited.body["code"] == "install"
+    assert edited.body["valueType"] == "enumerated"
+    assert published_envelopes() == [], "a content edit publishes no event"
+
+
+def test_service_catalog__modifier__duplicate_code_is_409_naming_existing() -> None:
+    """Scenario: A duplicate modifier code is a conflict."""
+    before = _collection_count(MODIFIERS)
+    refused = _create_modifier(key="md-dup", code="install")
+    _assert_tmf_error(refused, 409)
+    assert refused.body["reason"] == "StateConflict"
+    assert "install" in refused.body["message"]
+    assert _collection_count(MODIFIERS) == before
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Modifier value domains are validated
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__modifier__invalid_domains_are_400_naming_allowed_values() -> (
+    None
+):
+    """Scenarios: An empty or duplicate allowed-value list is rejected."""
+    before = _collection_count(MODIFIERS)
+    for allowed in ([], ["self", "self"]):
+        refused = _create_modifier(
+            key=f"md-bad-values-{len(allowed)}",
+            code="badValues",
+            allowedValues=allowed,
+        )
+        _assert_tmf_error(refused, 400)
+        assert refused.body["reason"] == "InvalidInput"
+        assert "allowedValues" in refused.body["message"]
+    assert _collection_count(MODIFIERS) == before
+
+
+def test_service_catalog__modifier__integer_domain_minimum_above_maximum_400() -> None:
+    """Scenario: An integer domain with minimum above maximum is rejected."""
+    before = _collection_count(MODIFIERS)
+    refused = _create_modifier(
+        key="md-bad-bounds",
+        code="badBounds",
+        valueType="integer",
+        allowedValues=None,
+        minimum=10,
+        maximum=5,
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidInput"
+    assert "minimum" in refused.body["message"]
+    assert "maximum" in refused.body["message"]
+    assert _collection_count(MODIFIERS) == before
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Archetype and modifier definitions are retired, never deleted
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__modifier__retirement_succeeds_readable_and_no_reactivation() -> (
+    None
+):
+    """Scenarios: Retirement succeeds and the definition stays readable;
+    Reactivating a retired definition is refused."""
+    created = _create_modifier(
+        key="md-retire-create", code="surgeProtection", name="Surge protection"
+    )
+    assert created.status == 201, created.body
+    modifier_id = created.body["id"]
+    retired = _patch(f"{MODIFIERS}/{modifier_id}", {"status": "retired"})
+    assert retired.status == 200, retired.body
+    assert retired.body["status"] == "retired"
+
+    envelopes = published_envelopes()
+    assert len(envelopes) == 2, "one event on create and one on retirement"
+    retirement_event = envelopes[-1]
+    assert (
+        retirement_event["type"]
+        == "galaxy.service-catalog.ModifierStateChangeEvent"
+    )
+    assert retirement_event["subject"] == modifier_id
+    assert retirement_event["data"]["event"]["modifier"]["code"] == "surgeProtection"
+    assert retirement_event["data"]["event"]["modifier"]["status"] == "retired"
+
+    read = call("GET", f"{MODIFIERS}/{modifier_id}")
+    assert read.status == 200
+    assert read.body["status"] == "retired"
+    unfiltered = call("GET", f"{MODIFIERS}?limit=100")
+    assert any(item["id"] == modifier_id for item in unfiltered.body), (
+        "the unfiltered collection still returns the retired definition"
+    )
+    active_only = call("GET", f"{MODIFIERS}?status=active&limit=100")
+    assert all(item["id"] != modifier_id for item in active_only.body)
+
+    refused = _patch(f"{MODIFIERS}/{modifier_id}", {"status": "active"})
+    _assert_tmf_error(refused, 409)
+    assert refused.body["reason"] == "StateConflict"
+    assert call("GET", f"{MODIFIERS}/{modifier_id}").body["status"] == "retired"
+    assert len(published_envelopes()) == 2, "no event on a refused reactivation"
+
+    # Same-status re-application is a 200 no-op with no event.
+    noop = _patch(f"{MODIFIERS}/{modifier_id}", {"status": "retired"})
+    assert noop.status == 200
+    assert len(published_envelopes()) == 2
+
+
+def test_service_catalog__archetype__retirement_stays_readable_and_reactivation_409() -> (
+    None
+):
+    """Scenarios: retirement of an archetype stays readable; reactivating a
+    retired archetype is refused; a retired archetype's pattern is protected."""
+    created = _create_archetype(key="ar-retire")
+    assert created.status == 201, created.body
+    archetype_id = created.body["id"]
+    retired = _patch(
+        f"{ARCHETYPES}/{archetype_id}",
+        {"status": "retired"},
+        **{"X-Correlation-Id": "corr-2"},
+    )
+    assert retired.status == 200, retired.body
+    assert retired.body["status"] == "retired"
+
+    envelopes = published_envelopes()
+    assert len(envelopes) == 2
+    retirement_event = envelopes[-1]
+    assert (
+        retirement_event["type"]
+        == "galaxy.service-catalog.ArchetypeStateChangeEvent"
+    )
+    assert retirement_event["subject"] == archetype_id
+    assert retirement_event["correlationid"] == "corr-2"
+    assert retirement_event["data"]["event"]["archetype"]["status"] == "retired"
+    assert len(reference_dsql().outbox) == 2
+
+    read = call("GET", f"{ARCHETYPES}/{archetype_id}")
+    assert read.status == 200
+    assert read.body["status"] == "retired"
+    unfiltered = call("GET", f"{ARCHETYPES}?limit=100")
+    assert any(item["id"] == archetype_id for item in unfiltered.body)
+
+    refused = _patch(f"{ARCHETYPES}/{archetype_id}", {"status": "active"})
+    _assert_tmf_error(refused, 409)
+    assert refused.body["reason"] == "StateConflict"
+    assert call("GET", f"{ARCHETYPES}/{archetype_id}").body["status"] == "retired"
+    assert len(published_envelopes()) == 2
+
+    # The retired archetype's base pattern is still protected (any status).
+    pattern_retire = _patch(
+        f"{PATTERNS}/{PATTERN_DELIVERY_ID}", {"lifecycleStatus": "retired"}
+    )
+    _assert_tmf_error(pattern_retire, 409)
+    assert "ship-and-bill" in pattern_retire.body["message"]
+    pattern_after = call("GET", f"{PATTERNS}/{PATTERN_DELIVERY_ID}").body
+    assert pattern_after["lifecycleStatus"] == "published"
+    assert all(
+        envelope["type"]
+        != "galaxy.service-catalog.FulfillmentPatternStateChangeEvent"
+        for envelope in published_envelopes()
+    )
+
+
+def test_service_catalog__archetype__retiring_referenced_by_active_spec_409() -> None:
+    """Scenario: Retiring an archetype referenced by an active product
+    specification is refused (naming the specification version)."""
+    version_id = str(uuid.uuid4())
+    set_product(
+        _product_view(
+            version_id,
+            archetype="pure-service",
+            declarations=(
+                ModifierDeclarationView(modifier="billingModel", value="usage"),
+                ModifierDeclarationView(modifier="quantitySeat", minimum=1, maximum=10),
+                ModifierDeclarationView(modifier="highAvailability", value="no"),
+            ),
+        )
+    )
+    pure_id = _archetype_id("pure-service")
+    refused = _patch(f"{ARCHETYPES}/{pure_id}", {"status": "retired"})
+    _assert_tmf_error(refused, 409)
+    assert "pure-service" in refused.body["message"] or refused.body["reason"] == "StateConflict"
+    assert version_id in refused.body["message"], "the 409 names the specification version"
+    assert call("GET", f"{ARCHETYPES}/{pure_id}").body["status"] == "active"
+    assert published_envelopes() == [], "no ArchetypeStateChangeEvent on a refused retirement"
+    assert reference_dsql().outbox == []
+    assert audit_rows() == []
+    # The guard read asked the peer for this archetype's active declarations.
+    assert catalog_list_calls()[-1]["archetype"] == "pure-service"
+
+
+def test_service_catalog__registry_guards__active_spec_in_another_environment_blocks_retirement() -> (
+    None
+):
+    """Scenario: An active specification in another environment blocks retirement."""
+    prod_version_id = "6b1c2d3e-0000-4000-8000-00000000a001"
+    set_product(
+        _product_view(
+            prod_version_id,
+            archetype="pure-service",
+            declarations=(
+                ModifierDeclarationView(modifier="billingModel", value="usage"),
+                ModifierDeclarationView(modifier="quantitySeat", minimum=1, maximum=10),
+                ModifierDeclarationView(modifier="highAvailability", value="no"),
+            ),
+        )
+    )
+    pure_id = _archetype_id("pure-service")
+    refused = _patch(f"{ARCHETYPES}/{pure_id}", {"status": "retired"})
+    _assert_tmf_error(refused, 409)
+    assert prod_version_id in refused.body["message"]
+    assert call("GET", f"{ARCHETYPES}/{pure_id}").body["status"] == "active"
+    assert published_envelopes() == []
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Registry edits that would invalidate active product specifications are refused
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__registry_guards__edit_removing_applicable_modifier_used_by_spec_409() -> (
+    None
+):
+    """Scenario: Removing an applicable modifier used by an active specification
+    is refused (naming the specification version)."""
+    version_id = str(uuid.uuid4())
+    set_product(
+        _product_view(
+            version_id,
+            archetype="managed-hardware-service",
+            declarations=_full_managed_declarations(),
+        )
+    )
+    managed_id = _archetype_id("managed-hardware-service")
+    before = call("GET", f"{ARCHETYPES}/{managed_id}").body
+    remaining = [code for code in _ALL_MODIFIERS if code != "billingModel"]
+    refused = _patch(
+        f"{ARCHETYPES}/{managed_id}", {"applicableModifiers": list(remaining)}
+    )
+    _assert_tmf_error(refused, 409)
+    assert refused.body["reason"] == "StateConflict"
+    assert version_id in refused.body["message"]
+    assert "billingModel" in refused.body["message"]
+    after = call("GET", f"{ARCHETYPES}/{managed_id}").body
+    assert after["applicableModifiers"] == before["applicableModifiers"]
+    assert published_envelopes() == []
+    assert audit_rows() == []
+
+
+def test_service_catalog__registry_guards__edit_removing_allowed_value_used_by_spec_409() -> (
+    None
+):
+    """Scenario: Removing an allowed value used by an active specification is refused."""
+    version_id = str(uuid.uuid4())
+    set_product(
+        _product_view(
+            version_id,
+            archetype="managed-hardware-service",
+            declarations=_full_managed_declarations(install="pro"),
+        )
+    )
+    install_id = _modifier_id("install")
+    before = call("GET", f"{MODIFIERS}/{install_id}").body
+    refused = _patch(
+        f"{MODIFIERS}/{install_id}", {"allowedValues": ["self", "takeover", "none"]}
+    )
+    _assert_tmf_error(refused, 409)
+    assert refused.body["reason"] == "StateConflict"
+    assert version_id in refused.body["message"]
+    assert "install" in refused.body["message"]
+    assert "pro" in refused.body["message"]
+    after = call("GET", f"{MODIFIERS}/{install_id}").body
+    assert after["allowedValues"] == before["allowedValues"]
+    assert published_envelopes() == []
+    assert audit_rows() == []
+
+
+def test_service_catalog__registry_guards__edit_keeping_declarations_valid_succeeds() -> (
+    None
+):
+    """Scenario: An edit that keeps declarations valid succeeds (unused value
+    removed; 200 and the new allowed values)."""
+    for value in ("self", "pro"):
+        set_product(
+            _product_view(
+                str(uuid.uuid4()),
+                archetype="managed-hardware-service",
+                declarations=_full_managed_declarations(install=value),
+            )
+        )
+    install_id = _modifier_id("install")
+    edited = _patch(
+        f"{MODIFIERS}/{install_id}",
+        {"allowedValues": ["self", "pro", "takeover"]},
+    )
+    assert edited.status == 200, edited.body
+    assert edited.body["allowedValues"] == ["self", "pro", "takeover"]
+    assert published_envelopes() == [], "a domain edit publishes no event"
+    assert call("GET", f"{MODIFIERS}/{install_id}").body["allowedValues"] == [
+        "self",
+        "pro",
+        "takeover",
+    ]
+
+
+def test_service_catalog__modifier__f3_removing_value_used_by_archetype_condition_409() -> (
+    None
+):
+    """F-3: removing a value referenced by an active archetype variant condition
+    is a 409 naming the archetype; the domain is unchanged."""
+    build_id = _modifier_id("buildRequired")
+    before = call("GET", f"{MODIFIERS}/{build_id}").body
+    refused = _patch(f"{MODIFIERS}/{build_id}", {"allowedValues": ["no"]})
+    _assert_tmf_error(refused, 409)
+    assert refused.body["reason"] == "StateConflict"
+    assert "buildRequired" in refused.body["message"]
+    assert "managed-hardware-service" in refused.body["message"]
+    after = call("GET", f"{MODIFIERS}/{build_id}").body
+    assert after["allowedValues"] == before["allowedValues"]
+    assert published_envelopes() == []
+    assert audit_rows() == []
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Registry reference guards span all environments and fail closed
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__registry_guards__retirement_fails_closed_catalog_unavailable() -> (
+    None
+):
+    """Scenario: Retirement fails closed when the product catalog is unavailable."""
+    set_catalog_list_error(
+        TmfApiError(
+            TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+            reason="UpstreamUnavailable",
+            message="product-catalog is unavailable (timed out)",
+        )
+    )
+    pure_id = _archetype_id("pure-service")
+    refused = _patch(f"{ARCHETYPES}/{pure_id}", {"status": "retired"})
+    _assert_tmf_error(refused, 503)
+    assert refused.body["reason"] == "UpstreamUnavailable"
+    assert "product-catalog" in refused.body["message"]
+    assert call("GET", f"{ARCHETYPES}/{pure_id}").body["status"] == "active"
+    assert published_envelopes() == []
+    assert reference_dsql().outbox == []
+    assert audit_rows() == []
+
+
+def test_service_catalog__registry_guards__invalidating_edit_fails_closed_catalog_unavailable() -> (
+    None
+):
+    """Scenario: An invalidating edit fails closed when the product catalog is
+    unavailable (503 naming product-catalog; unchanged; no audit record)."""
+    set_catalog_list_error(TmfApiError(TmfErrorKind.DOWNSTREAM_UNAVAILABLE, reason="UpstreamUnavailable", message="product-catalog is unavailable"))
+    install_id = _modifier_id("install")
+    before = call("GET", f"{MODIFIERS}/{install_id}").body
+    refused = _patch(
+        f"{MODIFIERS}/{install_id}", {"allowedValues": ["self", "pro", "takeover"]}
+    )
+    _assert_tmf_error(refused, 503)
+    assert refused.body["reason"] == "UpstreamUnavailable"
+    assert "product-catalog" in refused.body["message"]
+    after = call("GET", f"{MODIFIERS}/{install_id}").body
+    assert after["allowedValues"] == before["allowedValues"]
+    assert audit_rows() == [], "no audit record on a fail-closed edit"
+    assert published_envelopes() == []
+    assert reference_dsql().outbox == []
+
+
+def test_service_catalog__resolution__fails_closed_catalog_unavailable() -> None:
+    """Scenario: Resolution fails closed when the product catalog is unavailable."""
+    set_product_error(
+        TmfApiError(
+            TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+            reason="UpstreamUnavailable",
+            message="product-catalog is unavailable (timed out)",
+        )
+    )
+    refused = call(
+        "GET", f"{RESOLUTION}?productSpecificationVersionId={uuid.uuid4()}"
+    )
+    _assert_tmf_error(refused, 503)
+    assert refused.body["reason"] == "UpstreamUnavailable"
+    assert "product-catalog" in refused.body["message"]
+    assert published_envelopes() == []
+    assert reference_dsql().outbox == []
+
+
+def test_service_catalog__resolution__forwards_bearer_and_fails_closed_real_client() -> (
+    None
+):
+    """Resolution through the real ``ProductCatalogClient`` fails closed (503)
+    when the upstream is unreachable, and the bearer token never leaks."""
+    from service_catalog.product_catalog_client import ProductCatalogClient
+
+    class _Unreachable:
+        def __call__(self, host: str, port: int, timeout: float) -> Any:
+            raise OSError("connection refused")
+
+    deps_catalog = ProductCatalogClient(
+        "https://product-catalog.example/tmf-api/productCatalogManagement/v5",
+        connection_factory=_Unreachable(),
+    )
+    from service_catalog import deps
+
+    deps.set_catalog(deps_catalog)
+    token = "Bearer SENTINEL-RESOLUTION-TOKEN-1234567890"
+    refused = call(
+        "GET",
+        f"{RESOLUTION}?productSpecificationVersionId={uuid.uuid4()}",
+        headers={"Authorization": token},
+    )
+    _assert_tmf_error(refused, 503)
+    assert refused.body["reason"] == "UpstreamUnavailable"
+    assert "product-catalog" in refused.body["message"]
+    assert "SENTINEL" not in str(refused.body)
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Archetype and modifier mutations require the service-designer role
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__registry_auth__unauthenticated_401_on_every_route() -> None:
+    """Scenarios: An unauthenticated caller is unauthorized (401 on every route)."""
+    seeded_archetype = _archetype_id("pure-service")
+    seeded_modifier = _modifier_id("install")
+    version_query = f"{RESOLUTION}?productSpecificationVersionId={uuid.uuid4()}"
+    targets = [
+        ("GET", ARCHETYPES, None),
+        ("GET", f"{ARCHETYPES}/{seeded_archetype}", None),
+        ("GET", MODIFIERS, None),
+        ("GET", f"{MODIFIERS}/{seeded_modifier}", None),
+        ("GET", version_query, None),
+        ("POST", ARCHETYPES, _archetype_body()),
+        ("PATCH", f"{ARCHETYPES}/{seeded_archetype}", {"description": "x"}),
+        ("POST", MODIFIERS, _modifier_body()),
+        ("PATCH", f"{MODIFIERS}/{seeded_modifier}", {"name": "x"}),
+    ]
+    for method, path, body in targets:
+        headers: dict[str, str | None] = {"Authorization": None}
+        if method == "POST":
+            headers["Idempotency-Key"] = "key-unauth"
+        refused = call(
+            method,
+            path,
+            headers=headers,  # type: ignore[arg-type]
+            json_body=body,
+            content_type="application/merge-patch+json" if method == "PATCH" else "application/json",
+        )
+        _assert_tmf_error(refused, 401)
+    assert _collection_count(ARCHETYPES) == 6
+    assert _collection_count(MODIFIERS) == 8
+    assert published_envelopes() == []
+
+
+def test_service_catalog__registry_authz__caller_without_role_is_403_nothing_changed() -> (
+    None
+):
+    """Scenario: A caller without the role is forbidden (403 on mutations)."""
+    set_policy(decision="EXPLICIT_DENY")
+    refused = _create_archetype(key="ar-denied")
+    _assert_tmf_error(refused, 403)
+    assert refused.body["reason"] == "Forbidden"
+    refused_modifier = _create_modifier(key="md-denied")
+    _assert_tmf_error(refused_modifier, 403)
+    patch_refused = _patch(f"{ARCHETYPES}/{_archetype_id('pure-service')}", {"description": "x"})
+    _assert_tmf_error(patch_refused, 403)
+    assert _collection_count(ARCHETYPES) == 6
+    assert _collection_count(MODIFIERS) == 8
+    assert audit_rows() == []
+    assert published_envelopes() == []
+    assert reference_dsql().outbox == []
+
+
+def test_service_catalog__registry_authz__policy_unavailable_is_503_fail_closed() -> (
+    None
+):
+    """Fail-closed Cedar: a VP outage is 503 PolicyServiceUnavailable on every
+    registry mutation."""
+    set_policy(raises=RuntimeError("VP timeout"))
+    for result in (
+        _create_archetype(key="ar-vp-down"),
+        _create_modifier(key="md-vp-down"),
+        _patch(f"{ARCHETYPES}/{_archetype_id('pure-service')}", {"description": "x"}),
+        _patch(f"{MODIFIERS}/{_modifier_id('install')}", {"name": "x"}),
+    ):
+        _assert_tmf_error(result, 503)
+        assert result.body["reason"] == "PolicyServiceUnavailable"
+    assert _collection_count(ARCHETYPES) == 6
+    assert _collection_count(MODIFIERS) == 8
+    assert published_envelopes() == []
+    assert audit_rows() == []
+
+
+def test_service_catalog__registry_authz__any_authenticated_caller_can_read() -> None:
+    """Scenario: Any authenticated caller can read (authentication-only reads)."""
+    set_caller(PM_CALLER)
+    assert call("GET", ARCHETYPES).status == 200
+    assert call("GET", MODIFIERS).status == 200
+    assert call("GET", f"{ARCHETYPES}/{_archetype_id('pure-service')}").status == 200
+    assert call("GET", f"{MODIFIERS}/{_modifier_id('install')}").status == 200
+    version_id = str(uuid.uuid4())
+    set_product(
+        _product_view(
+            version_id,
+            archetype="pure-service",
+            declarations=(
+                ModifierDeclarationView(modifier="billingModel", value="usage"),
+                ModifierDeclarationView(modifier="quantitySeat", minimum=1, maximum=10),
+                ModifierDeclarationView(modifier="highAvailability", value="no"),
+            ),
+        )
+    )
+    resolved = call("GET", f"{RESOLUTION}?productSpecificationVersionId={version_id}")
+    assert resolved.status == 200, resolved.body
+
+
+def test_service_catalog__registry_authz__service_designer_authorized_201() -> None:
+    """Scenario: A service designer is authorized."""
+    created = _create_modifier(key="md-authorized")
+    assert created.status == 201, created.body
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Archetype and modifier creation are idempotent
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__archetype__idempotency_replay_returns_original_result() -> (
+    None
+):
+    """Scenario: Re-submission with the same key returns the original result."""
+    first = _create_archetype(key="key-1")
+    assert first.status == 201, first.body
+    replay = call(
+        "POST",
+        ARCHETYPES,
+        headers={"Idempotency-Key": "key-1"},
+        json_body=_archetype_body(),
+    )
+    assert replay.status == 201, replay.body
+    assert replay.body["id"] == first.body["id"]
+    assert _collection_count(ARCHETYPES) == 7, "exactly one archetype created"
+    assert len(published_envelopes()) == 1, "the replay publishes no second event"
+    assert len(reference_dsql().outbox) == 1
+    assert len(audit_rows()) == 1
+
+
+def test_service_catalog__modifier__different_key_same_code_is_409() -> None:
+    """Scenario: A different key with the same code conflicts."""
+    first = _create_modifier(
+        key="key-1", code="powerRedundancy", name="Power redundancy"
+    )
+    assert first.status == 201, first.body
+    second = _create_modifier(
+        key="key-2", code="powerRedundancy", name="Power redundancy"
+    )
+    _assert_tmf_error(second, 409)
+    assert second.body["reason"] == "StateConflict"
+    assert "powerRedundancy" in second.body["message"]
+    assert _collection_count(MODIFIERS) == 9, "no second definition is created"
+    assert len(published_envelopes()) == 1
+
+
+def test_service_catalog__archetype__missing_idempotency_key_is_400() -> None:
+    """A create without its required Idempotency-Key is 400 MissingIdempotencyKey."""
+    before = _collection_count(ARCHETYPES)
+    refused = call("POST", ARCHETYPES, json_body=_archetype_body())
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "MissingIdempotencyKey"
+    assert _collection_count(ARCHETYPES) == before
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Archetype and modifier configuration changes are audited
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__registry_audit__edit_audited_prior_new_and_correlation_id() -> (
+    None
+):
+    """Scenario: An edit is audited with prior and new values."""
+    created = _create_archetype(
+        key="ar-audit", code="ship-it", name="Ship and Bill"
+    )
+    assert created.status == 201, created.body
+    archetype_id = created.body["id"]
+    patched = _patch(
+        f"{ARCHETYPES}/{archetype_id}",
+        {"name": "Ship & Bill"},
+        **{"X-Correlation-Id": "corr-7"},
+    )
+    assert patched.status == 200, patched.body
+    rows = [row for row in audit_rows() if row["entity_id"] == archetype_id]
+    assert len(rows) == 2, "one created and one updated record"
+    updated = next(row for row in rows if row["correlation_id"] == "corr-7")
+    assert updated["entity_type"] == "archetype"
+    assert updated["action"] == "updated"
+    assert updated["actor_type"] == "human"
+    assert updated["actor_id"]
+    assert updated["old_values"]["name"] == "Ship and Bill"
+    assert updated["new_values"]["name"] == "Ship & Bill"
+
+
+def test_service_catalog__registry_audit__entity_type_filters_and_rejected_create() -> (
+    None
+):
+    """Scenarios: The audit trail filters by entity type; a rejected create
+    writes no audit record."""
+    created = _create_archetype(key="ar-audit-filter")
+    assert created.status == 201
+    modifier = _create_modifier(key="md-audit-filter")
+    assert modifier.status == 201
+    for entity_type in ("archetype", "modifier"):
+        listed = call("GET", f"{AUDIT_RECORDS}?entityType={entity_type}")
+        assert listed.status == 200, listed.body
+    refused_filter = call("GET", f"{AUDIT_RECORDS}?entityType=bogusType")
+    _assert_tmf_error(refused_filter, 400)
+    assert "entityType" in refused_filter.body["message"]
+
+    rows_before = len(audit_rows())
+    rejected = _create_modifier(key="md-audit-reject", code="badDomain", allowedValues=[])
+    _assert_tmf_error(rejected, 400)
+    assert len(audit_rows()) == rows_before, "a rejected create writes no audit record"
+    assert {row["entity_type"] for row in audit_rows()} == {"archetype", "modifier"}
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Registry changes are published as events
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__registry_events__modifier_retirement_publishes_event() -> (
+    None
+):
+    """Scenario: Modifier retirement publishes an event."""
+    created = _create_modifier(
+        key="md-event-create", code="surgeProtection", name="Surge protection"
+    )
+    assert created.status == 201
+    modifier_id = created.body["id"]
+    retired = _patch(f"{MODIFIERS}/{modifier_id}", {"status": "retired"})
+    assert retired.status == 200
+    envelopes = published_envelopes()
+    assert len(envelopes) == 2
+    event = envelopes[-1]
+    assert event["type"] == "galaxy.service-catalog.ModifierStateChangeEvent"
+    assert event["subject"] == modifier_id
+    assert event["data"]["event"]["modifier"]["code"] == "surgeProtection"
+    assert event["data"]["event"]["modifier"]["status"] == "retired"
+    assert "orderid" not in event
+
+
+def test_service_catalog__registry_events__content_edit_and_rejected_create_publish_nothing() -> (
+    None
+):
+    """Scenarios: A content edit publishes nothing; a rejected create publishes nothing."""
+    pure_id = _archetype_id("pure-service")
+    edited = _patch(f"{ARCHETYPES}/{pure_id}", {"name": "Pure Service Archetype"})
+    assert edited.status == 200, edited.body
+    assert published_envelopes() == []
+    assert reference_dsql().outbox == []
+
+    refused = _create_archetype(key="ar-event-dup", code="pure-service")
+    _assert_tmf_error(refused, 409)
+    assert published_envelopes() == []
+    assert reference_dsql().outbox == []
+
+
+def test_service_catalog__registry_events__registered_listener_receives_event() -> (
+    None
+):
+    """Scenario: A registered listener receives the event.
+
+    The harness wires the real ``OutboxSink`` to a fake hub publisher, so the
+    collected envelope is what a hub listener would receive: the archetype id
+    as subject and code/status in the payload."""
+    created = _create_archetype(key="ar-listener")
+    assert created.status == 201, created.body
+    delivered = published_envelopes()
+    assert len(delivered) == 1
+    assert delivered[0]["subject"] == created.body["id"]
+    assert delivered[0]["data"]["event"]["archetype"]["code"] == "ship-and-bill"
+    assert delivered[0]["data"]["event"]["archetype"]["status"] == "active"
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Archetype resolution is a read-only query
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__resolution__valid_specification_resolves_base_pattern() -> (
+    None
+):
+    """Scenario: A valid specification resolves (base pattern, PONR name + stepId)."""
+    version_id = str(uuid.uuid4())
+    set_product(
+        _product_view(
+            version_id,
+            archetype="managed-hardware-service",
+            declarations=_full_managed_declarations(buildRequired="no"),
+        )
+    )
+    resolved = call("GET", f"{RESOLUTION}?productSpecificationVersionId={version_id}")
+    assert resolved.status == 200, resolved.body
+    body = resolved.body
+    assert body["productSpecificationVersionId"] == version_id
+    assert body["archetype"]["code"] == "managed-hardware-service"
+    assert body["archetype"]["id"] == _archetype_id("managed-hardware-service")
+    assert len(body["modifiers"]) == 8
+    assert body["matchedVariant"] is None
+    assert body["resolvedPattern"]["id"] == _IDS["pattern_managed_hardware_service"]
+    assert body["resolvedPattern"]["lifecycleStatus"] == "published"
+    assert body["resolvedPattern"]["version"] == 4
+    assert body["ponrMilestone"] == {
+        "name": "Service activated",
+        "stepId": "service-activated",
+    }
+    assert published_envelopes() == [], "resolution is read-only"
+    assert reference_dsql().outbox == []
+    assert audit_rows() == []
+
+
+def test_service_catalog__resolution__selects_the_matching_variant() -> None:
+    """Scenario: A matching variant is selected (construction pattern + PONR)."""
+    version_id = str(uuid.uuid4())
+    set_product(
+        _product_view(
+            version_id,
+            archetype="managed-hardware-service",
+            declarations=_full_managed_declarations(buildRequired="yes"),
+        )
+    )
+    resolved = call("GET", f"{RESOLUTION}?productSpecificationVersionId={version_id}")
+    assert resolved.status == 200, resolved.body
+    body = resolved.body
+    assert body["matchedVariant"] is not None
+    assert body["matchedVariant"]["condition"] == [
+        {"modifier": "buildRequired", "value": "yes"}
+    ]
+    assert body["matchedVariant"]["pattern"]["id"] == _IDS["pattern_construction"]
+    assert body["matchedVariant"]["ponrMilestone"] == "Construction complete"
+    assert body["resolvedPattern"]["id"] == _IDS["pattern_construction"]
+    assert body["resolvedPattern"]["version"] == 8
+    assert body["resolvedPattern"]["lifecycleStatus"] == "published"
+    assert body["ponrMilestone"] == {
+        "name": "Construction complete",
+        "stepId": "construction-complete",
+    }
+
+
+def test_service_catalog__resolution__deterministic_and_no_side_effects() -> None:
+    """Scenarios: Resolution is deterministic; Resolution has no side effects."""
+    version_id = str(uuid.uuid4())
+    set_product(
+        _product_view(
+            version_id,
+            archetype="managed-hardware-service",
+            declarations=_full_managed_declarations(buildRequired="yes"),
+        )
+    )
+    first = call("GET", f"{RESOLUTION}?productSpecificationVersionId={version_id}")
+    second = call("GET", f"{RESOLUTION}?productSpecificationVersionId={version_id}")
+    assert first.status == second.status == 200
+    assert first.body == second.body
+    before = call("GET", f"{ARCHETYPES}/{_archetype_id('managed-hardware-service')}").body
+    assert published_envelopes() == []
+    assert reference_dsql().outbox == []
+    assert audit_rows() == []
+    after = call("GET", f"{ARCHETYPES}/{_archetype_id('managed-hardware-service')}").body
+    assert after == before
+
+
+def test_service_catalog__resolution__query_input_400_404_409_matrix() -> None:
+    """Scenarios: unknown id 404; retired archetype 409; stale declaration 409;
+    plus the review-focus pin: missing/empty → 400, malformed → 404 naming."""
+    # Missing and empty parameter → 400 InvalidInput.
+    _assert_tmf_error(call("GET", RESOLUTION), 400)
+    missing = call("GET", RESOLUTION)
+    assert missing.body["reason"] == "InvalidInput"
+    assert "productSpecificationVersionId" in missing.body["message"]
+    empty = call("GET", f"{RESOLUTION}?productSpecificationVersionId=")
+    _assert_tmf_error(empty, 400)
+    assert empty.body["reason"] == "InvalidInput"
+
+    # Malformed (non-UUID) → 404 (ResolutionNotFound response) naming the value.
+    malformed = call("GET", f"{RESOLUTION}?productSpecificationVersionId=ps-does-not-exist")
+    _assert_tmf_error(malformed, 404)
+    assert malformed.body["reason"] == "NotFound"
+    assert "ps-does-not-exist" in malformed.body["message"]
+
+    # Unknown canonical UUID → 404 naming the version.
+    unknown_id = str(uuid.uuid4())
+    unknown = call("GET", f"{RESOLUTION}?productSpecificationVersionId={unknown_id}")
+    _assert_tmf_error(unknown, 404)
+    assert unknown.body["reason"] == "NotFound"
+    assert unknown_id in unknown.body["message"]
+
+    # Stale declaration (a declared value the active definition no longer
+    # allows) → 409 StaleDeclaration naming the modifier.
+    stale_id = str(uuid.uuid4())
+    set_product(
+        _product_view(
+            stale_id,
+            archetype="managed-hardware-service",
+            declarations=_full_managed_declarations(install="sneaky"),
+        )
+    )
+    stale = call("GET", f"{RESOLUTION}?productSpecificationVersionId={stale_id}")
+    _assert_tmf_error(stale, 409)
+    assert stale.body["reason"] == "StaleDeclaration"
+    assert "install" in stale.body["message"]
+
+    # Retired archetype → 409 StateConflict naming it.
+    pure_id = _archetype_id("pure-service")
+    retired = _patch(f"{ARCHETYPES}/{pure_id}", {"status": "retired"})
+    assert retired.status == 200, retired.body
+    events_after_retire = len(published_envelopes())
+    active_id = str(uuid.uuid4())
+    set_product(
+        _product_view(
+            active_id,
+            archetype="pure-service",
+            declarations=(
+                ModifierDeclarationView(modifier="billingModel", value="usage"),
+                ModifierDeclarationView(modifier="quantitySeat", minimum=1, maximum=10),
+                ModifierDeclarationView(modifier="highAvailability", value="no"),
+            ),
+        )
+    )
+    resolved_retired = call(
+        "GET", f"{RESOLUTION}?productSpecificationVersionId={active_id}"
+    )
+    _assert_tmf_error(resolved_retired, 409)
+    assert resolved_retired.body["reason"] == "StateConflict"
+    assert "pure-service" in resolved_retired.body["message"]
+    assert "retired" in resolved_retired.body["message"]
+    assert len(published_envelopes()) == events_after_retire
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Archetypes are expressed by published fulfillment patterns
+# Requirement: A fulfillment pattern is reserved by one active archetype
+# Requirement: Patterns referenced by archetypes are not retired
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__pattern_guard__draft_base_pattern_rejected_400() -> None:
+    """Scenario: A draft base pattern is rejected."""
+    before = _collection_count(ARCHETYPES)
+    refused = _create_archetype(
+        key="ar-draft-pattern",
+        code="internet-backup",
+        pattern={"id": str(PATTERN_DRAFT_ID)},
+        ponrMilestone="Service activated",
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidInput"
+    assert str(PATTERN_DRAFT_ID) in refused.body["message"]
+    assert "draft" in refused.body["message"]
+    assert _collection_count(ARCHETYPES) == before
+
+
+def test_service_catalog__pattern_guard__retired_variant_pattern_rejected_400() -> None:
+    """Scenario: A retired variant pattern is rejected."""
+    pure_id = _archetype_id("pure-service")
+    refused = _patch(
+        f"{ARCHETYPES}/{pure_id}",
+        {
+            "patternVariants": [
+                {
+                    "condition": [
+                        {"modifier": "billingModel", "value": "flatRecurring"}
+                    ],
+                    "pattern": {"id": str(PATTERN_RETIRED_ID)},
+                    "ponrMilestone": "Delivery confirmed",
+                }
+            ]
+        },
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidInput"
+    assert str(PATTERN_RETIRED_ID) in refused.body["message"]
+    assert "retired" in refused.body["message"]
+    stored = call("GET", f"{ARCHETYPES}/{pure_id}").body
+    assert "patternVariants" not in stored
+
+
+def test_service_catalog__pattern_guard__published_pattern_is_accepted_201() -> None:
+    """Scenario: Published patterns are accepted (create with a valid milestone)."""
+    created = _create_archetype(
+        key="ar-published",
+        code="internet-backup",
+        name="Internet Backup",
+        pattern={"id": str(PATTERN_DELIVERY_ID)},
+        ponrMilestone="Delivery confirmed",
+    )
+    assert created.status == 201, created.body
+    read = call("GET", f"{ARCHETYPES}/{created.body['id']}").body
+    assert read["pattern"]["id"] == str(PATTERN_DELIVERY_ID)
+    assert read["status"] == "active"
+
+
+def test_service_catalog__pattern_guard__reusing_another_active_archetypes_pattern_400() -> (
+    None
+):
+    """Scenarios: Reusing another active archetype's base pattern is rejected;
+    reusing a pattern as another archetype's variant is rejected."""
+    # Base reuse: the seeded managed-hardware-service owns its base pattern.
+    managed_pattern = _IDS["pattern_managed_hardware_service"]
+    refused_base = _create_archetype(
+        key="ar-reuse-base",
+        code="other-service",
+        pattern={"id": managed_pattern},
+        ponrMilestone="Service activated",
+    )
+    _assert_tmf_error(refused_base, 400)
+    assert refused_base.body["reason"] == "InvalidInput"
+    assert managed_pattern in refused_base.body["message"]
+    assert "managed-hardware-service" in refused_base.body["message"]
+
+    # Variant reuse: pure-service adding a variant on shared-connectivity's base.
+    shared_pattern = _IDS["pattern_shared_connectivity"]
+    pure_id = _archetype_id("pure-service")
+    refused_variant = _patch(
+        f"{ARCHETYPES}/{pure_id}",
+        {
+            "patternVariants": [
+                {
+                    "condition": [
+                        {"modifier": "billingModel", "value": "flatRecurring"}
+                    ],
+                    "pattern": {"id": shared_pattern},
+                }
+            ]
+        },
+    )
+    _assert_tmf_error(refused_variant, 400)
+    assert refused_variant.body["reason"] == "InvalidInput"
+    assert shared_pattern in refused_variant.body["message"]
+    assert "shared-connectivity" in refused_variant.body["message"]
+
+
+def test_service_catalog__pattern_guard__distinct_published_pattern_version_accepted() -> (
+    None
+):
+    """Scenario: A distinct published pattern version is accepted (both active)."""
+    created = _create_archetype(
+        key="ar-distinct",
+        code="ship-and-bill",
+        name="Ship & Bill",
+        pattern={"id": str(PATTERN_BUILD_APPROVED_ID)},
+        ponrMilestone="Build approved",
+    )
+    assert created.status == 201, created.body
+    pure = call("GET", f"{ARCHETYPES}/{_archetype_id('pure-service')}").body
+    new = call("GET", f"{ARCHETYPES}/{created.body['id']}").body
+    assert pure["status"] == new["status"] == "active"
+
+
+def test_service_catalog__pattern_guard__retiring_base_and_variant_patterns_refused() -> (
+    None
+):
+    """Scenarios: Retiring an archetype's base pattern is refused; retiring an
+    archetype variant pattern is refused."""
+    for pattern_id, archetype_code in (
+        (_IDS["pattern_managed_hardware_service"], "managed-hardware-service"),
+        (_IDS["pattern_construction"], "managed-hardware-service"),
+    ):
+        refused = _patch(
+            f"{PATTERNS}/{pattern_id}", {"lifecycleStatus": "retired"}
+        )
+        _assert_tmf_error(refused, 409)
+        assert refused.body["reason"] == "StateConflict"
+        assert archetype_code in refused.body["message"]
+        after = call("GET", f"{PATTERNS}/{pattern_id}").body
+        assert after["lifecycleStatus"] == "published"
+    assert all(
+        envelope["type"]
+        != "galaxy.service-catalog.FulfillmentPatternStateChangeEvent"
+        for envelope in published_envelopes()
+    )
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Pattern variants bind modifier conditions
+# Requirement: Variant conditions within an archetype are disjoint
+# Requirement: A pattern referenced by an archetype carries one named PONR milestone
+# Requirement: The soft PONR milestone is configurable per archetype and modifier
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__variant__valid_variant_stored_and_readable() -> None:
+    """Scenario: A valid variant is stored and readable."""
+    created = _create_archetype(
+        key="ar-variant",
+        code="variant-service",
+        name="Variant Service",
+        pattern={"id": str(PATTERN_DELIVERY_ID)},
+        ponrMilestone="Delivery confirmed",
+        applicableModifiers=["billingModel", "buildRequired"],
+        patternVariants=[
+            {
+                "condition": [{"modifier": "buildRequired", "value": "yes"}],
+                "pattern": {"id": str(PATTERN_CONSTRUCTION_ID)},
+                "ponrMilestone": "Construction complete",
+            }
+        ],
+    )
+    assert created.status == 201, created.body
+    read = call("GET", f"{ARCHETYPES}/{created.body['id']}").body
+    variants = read["patternVariants"]
+    assert len(variants) == 1
+    assert variants[0]["condition"] == [
+        {"modifier": "buildRequired", "value": "yes"}
+    ]
+    assert variants[0]["pattern"]["id"] == str(PATTERN_CONSTRUCTION_ID)
+    assert variants[0]["ponrMilestone"] == "Construction complete"
+
+
+def test_service_catalog__variant__condition_validation_rejects_400() -> None:
+    """Scenarios: condition on non-applicable modifier; integer modifier;
+    disallowed value; empty condition — each a 400 naming the offender."""
+    pure_id = _archetype_id("pure-service")
+    cases = [
+        # (condition, pattern, override, expected substring)
+        (
+            [{"modifier": "delivery", "value": "onNet"}],
+            {"id": str(PATTERN_DELIVERY_ID)},
+            "Delivery confirmed",
+            "delivery",
+        ),
+        (
+            [{"modifier": "quantitySeat", "value": "5"}],
+            {"id": str(PATTERN_DELIVERY_ID)},
+            "Delivery confirmed",
+            "quantitySeat",
+        ),
+        (
+            [{"modifier": "billingModel", "value": "sneaky"}],
+            {"id": str(PATTERN_DELIVERY_ID)},
+            "Delivery confirmed",
+            "sneaky",
+        ),
+    ]
+    for condition, pattern, override, expected in cases:
+        refused = _patch(
+            f"{ARCHETYPES}/{pure_id}",
+            {
+                "patternVariants": [
+                    {
+                        "condition": condition,
+                        "pattern": pattern,
+                        "ponrMilestone": override,
+                    }
+                ]
+            },
+        )
+        _assert_tmf_error(refused, 400)
+        assert refused.body["reason"] == "InvalidInput"
+        assert expected in refused.body["message"], refused.body
+    # Empty condition is rejected as a payload violation naming the condition.
+    empty_condition = _create_archetype(
+        key="ar-empty-condition",
+        code="empty-condition",
+        pattern={"id": str(PATTERN_DELIVERY_ID)},
+        ponrMilestone="Delivery confirmed",
+        patternVariants=[{"condition": [], "pattern": {"id": str(PATTERN_DELIVERY_ID)}}],
+    )
+    _assert_tmf_error(empty_condition, 400)
+    assert "condition" in empty_condition.body["message"].lower()
+
+
+def test_service_catalog__variant__overlapping_conditions_rejected_and_disjoint_accepted() -> (
+    None
+):
+    """Scenarios: overlapping conditions rejected (naming both and the shared
+    modifier); narrower overlap rejected; disjoint conditions accepted."""
+    overlapping = _create_archetype(
+        key="ar-overlap",
+        code="overlap-service",
+        name="Overlap Service",
+        pattern={"id": str(PATTERN_DELIVERY_ID)},
+        ponrMilestone="Delivery confirmed",
+        applicableModifiers=["billingModel", "buildRequired", "delivery"],
+        patternVariants=[
+            {
+                "condition": [{"modifier": "buildRequired", "value": "yes"}],
+                "pattern": {"id": str(PATTERN_CONSTRUCTION_ID)},
+                "ponrMilestone": "Construction complete",
+            },
+            {
+                "condition": [{"modifier": "delivery", "value": "offNet"}],
+                "pattern": {"id": str(PATTERN_BUILD_APPROVED_ID)},
+                "ponrMilestone": "Build approved",
+            },
+        ],
+    )
+    _assert_tmf_error(overlapping, 400)
+    assert overlapping.body["reason"] == "InvalidInput"
+    assert "can both match" in overlapping.body["message"]
+    assert "buildRequired" in overlapping.body["message"]
+    assert "delivery" in overlapping.body["message"]
+    assert _collection_count(ARCHETYPES) == 6
+
+    narrower = _create_archetype(
+        key="ar-narrow",
+        code="narrow-service",
+        name="Narrow Service",
+        pattern={"id": str(PATTERN_DELIVERY_ID)},
+        ponrMilestone="Delivery confirmed",
+        applicableModifiers=["billingModel", "buildRequired", "delivery"],
+        patternVariants=[
+            {
+                "condition": [{"modifier": "buildRequired", "value": "yes"}],
+                "pattern": {"id": str(PATTERN_CONSTRUCTION_ID)},
+                "ponrMilestone": "Construction complete",
+            },
+            {
+                "condition": [
+                    {"modifier": "buildRequired", "value": "yes"},
+                    {"modifier": "delivery", "value": "offNet"},
+                ],
+                "pattern": {"id": str(PATTERN_BUILD_APPROVED_ID)},
+                "ponrMilestone": "Build approved",
+            },
+        ],
+    )
+    _assert_tmf_error(narrower, 400)
+    assert "can both match" in narrower.body["message"]
+    assert "buildRequired" in narrower.body["message"]
+
+    disjoint = _create_archetype(
+        key="ar-disjoint",
+        code="disjoint-service",
+        name="Disjoint Service",
+        pattern={"id": str(PATTERN_DELIVERY_ID)},
+        ponrMilestone="Delivery confirmed",
+        applicableModifiers=["billingModel", "buildRequired"],
+        patternVariants=[
+            {
+                "condition": [{"modifier": "buildRequired", "value": "yes"}],
+                "pattern": {"id": str(PATTERN_CONSTRUCTION_ID)},
+                "ponrMilestone": "Construction complete",
+            },
+            {
+                "condition": [{"modifier": "buildRequired", "value": "no"}],
+                "pattern": {"id": str(PATTERN_CONSTRUCTION_ID)},
+                "ponrMilestone": "Construction complete",
+            },
+        ],
+    )
+    assert disjoint.status == 201, disjoint.body
+    read = call("GET", f"{ARCHETYPES}/{disjoint.body['id']}").body
+    assert len(read["patternVariants"]) == 2
+
+
+def test_service_catalog__pattern_ponr__invalid_patterns_rejected_400() -> None:
+    """Scenarios: pattern without a PONR step; two PONR steps; unnamed PONR
+    step — each a 400 naming the pattern (and offending step)."""
+    cases = [
+        (PATTERN_NO_PONR_ID, "no-ponr", None, "no PONR-flagged step"),
+        (PATTERN_TWO_PONR_ID, "two-ponr", None, "more than one PONR-flagged"),
+        (PATTERN_UNNAMED_PONR_ID, "unnamed-ponr", "'a'", "has no name"),
+    ]
+    for pattern_id, label, step_fragment, expected in cases:
+        refused = _create_archetype(
+            key=f"ar-ponr-{label}",
+            code=f"ponr-{label}",
+            name="PONR Test",
+            pattern={"id": str(pattern_id)},
+            ponrMilestone="Delivery confirmed",
+        )
+        _assert_tmf_error(refused, 400)
+        assert refused.body["reason"] == "InvalidInput"
+        assert str(pattern_id) in refused.body["message"]
+        assert expected in refused.body["message"], refused.body
+        if step_fragment is not None:
+            assert step_fragment in refused.body["message"]
+    assert _collection_count(ARCHETYPES) == 6
+
+
+def test_service_catalog__milestone__mismatch_and_override_rules() -> None:
+    """Scenarios: default milestone not naming the base PONR step rejected;
+    variant with a different PONR needs an override; matching override
+    accepted."""
+    mismatch = _create_archetype(
+        key="ar-milestone-mismatch",
+        code="milestone-mismatch",
+        pattern={"id": str(PATTERN_DELIVERY_ID)},
+        ponrMilestone="Install scheduled",
+    )
+    _assert_tmf_error(mismatch, 400)
+    assert "Install scheduled" in mismatch.body["message"]
+    assert str(PATTERN_DELIVERY_ID) in mismatch.body["message"]
+    assert "Delivery confirmed" in mismatch.body["message"]
+
+    missing_override = _create_archetype(
+        key="ar-missing-override",
+        code="missing-override",
+        name="Missing Override",
+        pattern={"id": str(PATTERN_DELIVERY_ID)},
+        ponrMilestone="Delivery confirmed",
+        applicableModifiers=["billingModel", "buildRequired"],
+        patternVariants=[
+            {
+                "condition": [{"modifier": "buildRequired", "value": "yes"}],
+                "pattern": {"id": str(PATTERN_CONSTRUCTION_ID)},
+            }
+        ],
+    )
+    _assert_tmf_error(missing_override, 400)
+    assert "Delivery confirmed" in missing_override.body["message"]
+    assert str(PATTERN_CONSTRUCTION_ID) in missing_override.body["message"]
+
+    accepted = _create_archetype(
+        key="ar-with-override",
+        code="with-override",
+        name="With Override",
+        pattern={"id": str(PATTERN_DELIVERY_ID)},
+        ponrMilestone="Delivery confirmed",
+        applicableModifiers=["billingModel", "buildRequired"],
+        patternVariants=[
+            {
+                "condition": [{"modifier": "buildRequired", "value": "yes"}],
+                "pattern": {"id": str(PATTERN_CONSTRUCTION_ID)},
+                "ponrMilestone": "Construction complete",
+            }
+        ],
+    )
+    assert accepted.status == 201, accepted.body
+    read = call("GET", f"{ARCHETYPES}/{accepted.body['id']}").body
+    assert read["patternVariants"][0]["ponrMilestone"] == "Construction complete"
+
+
+# ---------------------------------------------------------------------------
+# No DELETE route exists (V-2)
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__registry_routes__delete_and_put_answer_404_and_write_nothing() -> (
+    None
+):
+    """V-2: DELETE/PUT (and non-GET resolution methods) are TMF 404 — no
+    handler runs, nothing is stored, no audit and no event."""
+    archetype_id = _archetype_id("pure-service")
+    modifier_id = _modifier_id("install")
+    targets = [
+        ("DELETE", f"{ARCHETYPES}/{archetype_id}"),
+        ("PUT", f"{ARCHETYPES}/{archetype_id}"),
+        ("DELETE", ARCHETYPES),
+        ("PUT", ARCHETYPES),
+        ("DELETE", f"{MODIFIERS}/{modifier_id}"),
+        ("PUT", f"{MODIFIERS}/{modifier_id}"),
+        ("DELETE", MODIFIERS),
+        ("PUT", MODIFIERS),
+        ("POST", f"{RESOLUTION}?productSpecificationVersionId={uuid.uuid4()}"),
+        ("PUT", f"{RESOLUTION}?productSpecificationVersionId={uuid.uuid4()}"),
+        ("PATCH", f"{RESOLUTION}?productSpecificationVersionId={uuid.uuid4()}"),
+        ("DELETE", f"{RESOLUTION}?productSpecificationVersionId={uuid.uuid4()}"),
+    ]
+    for method, path in targets:
+        refused = call(
+            method,
+            path,
+            headers={"Idempotency-Key": "key-negative-route"},
+            json_body={"code": "x", "name": "x"},
+        )
+        _assert_tmf_error(refused, 404)
+    assert _collection_count(ARCHETYPES) == 6
+    assert _collection_count(MODIFIERS) == 8
+    assert audit_rows() == []
+    assert published_envelopes() == []
+    assert reference_dsql().outbox == []

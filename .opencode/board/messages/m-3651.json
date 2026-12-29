@@ -1,0 +1,31 @@
+{
+  "ts": "2026-12-28T01:07:18.254Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 6.5 product-catalog tests updated for required archetype/modifier declaration",
+  "body": "Task 6.5 complete. Changed test files: services/product-catalog/tests/test_audit_trail.py, test_effective_dates_environments.py, test_pc1_retired_version_readable.py, test_pc_promotion_hardening.py. The other three assigned targets (test_product_catalog_events.py, test_product_catalog_router.py, test_sweep.py) needed no payload change and are untouched. Risk spots to check: (1) each changed file defines a local FakeRegistryClient fixture (conftest.py is outside the allowed writes) with archetype managed-hardware-service + delivery/install views; payloads and seeded rows now carry the matching declaration; (2) test_pc_promotion_hardening rollback fixture seeds the predecessor declaration and installs the registry fake so rollback revalidation passes under the new semantics; (3) createdAt/audit/event assertions were kept verbatim and none weakened — only payloads/seeds and registry fakes changed. Checks: uv run pytest services/product-catalog/tests -q -> 572 passed; focused test_effective_dates_environments.py 17 passed; ruff check/format clean; mypy --strict src clean. Note: package-wide mypy --strict . still reports 12 pre-existing errors in 5 untouched test files (seed, repository, service_catalog_client, m2m, reference_data); the four changed files have no mypy errors.",
+  "refs": [
+    "services/product-catalog/tests/test_audit_trail.py",
+    "services/product-catalog/tests/test_effective_dates_environments.py",
+    "services/product-catalog/tests/test_pc1_retired_version_readable.py",
+    "services/product-catalog/tests/test_pc_promotion_hardening.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3651",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:20:50.942Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-28T03:08:57.806Z"
+}

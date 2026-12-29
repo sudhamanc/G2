@@ -53,6 +53,14 @@ import type { Construct } from 'constructs';
  * (`product_catalog.sweep.handler`) and its `galaxy-dev-product-catalog-
  * expiry-sweep` Scheduler schedule (rate from the `expirySweepIntervalMinutes`
  * stack context, default 15).
+ *
+ * **add-archetype-registry (additive, task 7.2):** the API function receives
+ * `GALAXY_SERVICE_CATALOG_ENDPOINT_PARAMETER` (the deployment-owned SSM
+ * parameter name `/galaxy/<env>/service-catalog/api-endpoint`, `<env>` from
+ * stack context default `dev`) and one read-only `ssm:GetParameter` grant on
+ * that parameter's exact ARN (no wildcard, no `ssm:*`). The parameter itself
+ * is created by `ServiceCatalogStack`; no other grant, secret, function or
+ * API changes.
  */
 export interface ProductCatalogStackProps extends cdk.StackProps {
   /** DSQL cluster endpoint (Foundation) — `GALAXY_DSQL_HOST`. */
@@ -122,6 +130,13 @@ export class ProductCatalogStack extends cdk.Stack {
 
     const region = this.region;
     const account = this.account;
+    // add-archetype-registry task 7.2 (design › Configuration / › Security and
+    // IAM): the deployment-owned SSM parameter naming the service-catalog
+    // registry API base URL. `<env>` comes from stack context (default `dev`);
+    // the value is the parameter NAME, not the URL (ServiceCatalogClient
+    // resolves the value at runtime and validates it against the F-4 allowlist).
+    const envName = this.node.tryGetContext('env') ?? 'dev';
+    const serviceCatalogEndpointParameter = `/galaxy/${envName}/service-catalog/api-endpoint`;
 
     // ------------------------------------------------- dedicated M2M client
     // ADR-0004 (deploy-fix): the dedicated confidential publisher client is
@@ -429,6 +444,11 @@ export class ProductCatalogStack extends cdk.Stack {
         // event-hub demo-publisher pattern).
         GALAXY_M2M_CLIENT_ID: m2mClientId,
         GALAXY_AUTH_TOKEN_ENDPOINT: `https://${USER_POOL_DOMAIN}.auth.${region}.amazoncognito.com/oauth2/token`,
+        // add-archetype-registry task 7.2 (design › Configuration): the SSM
+        // parameter NAME the ServiceCatalogClient resolves once per execution
+        // environment for the registry API base URL (deploy-time parameter
+        // created by ServiceCatalogStack; value read via the grant below).
+        GALAXY_SERVICE_CATALOG_ENDPOINT_PARAMETER: serviceCatalogEndpointParameter,
         // GALAXY_POLICY_FORCE_FAIL is NEVER set here (test-only toggle).
       },
       policyStatements: [
@@ -469,6 +489,18 @@ export class ProductCatalogStack extends cdk.Stack {
           actions: ['secretsmanager:GetSecretValue'],
           resources: [
             `arn:aws:secretsmanager:${region}:${account}:secret:${M2M_SECRET_NAME}*`,
+          ],
+        }),
+        // add-archetype-registry task 7.2 (design › Security and IAM;
+        // threat-model S-6/F-4, V-6): read the deployment-owned SSM parameter
+        // holding the service-catalog registry API base URL. Exact parameter
+        // ARN only — no wildcard, no ssm:*. The parameter is written only by
+        // CloudFormation (ServiceCatalogStack), never by a runtime role; no
+        // PutParameter/DeleteParameter grant exists anywhere in this stack.
+        new iam.PolicyStatement({
+          actions: ['ssm:GetParameter'],
+          resources: [
+            `arn:aws:ssm:${region}:${account}:parameter${serviceCatalogEndpointParameter}`,
           ],
         }),
         // NO events:PutEvents grant: publication goes through the hub's HTTP

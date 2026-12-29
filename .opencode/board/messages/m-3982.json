@@ -1,0 +1,19 @@
+{
+  "ts": "2026-12-28T03:56:01.047Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-3965",
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Re-test code review complete: PASS on digest aee2fc8c90a0efc4e624d9e7e4a7528c5fb1d96c03ecbc36a782c2b1ded9d0fa (test receipt c40495a4-8915-4629-9928-0345c7303941:1; full report openspec/changes/add-archetype-registry/factory/review-code.md). Delta re-verified: only docs/runbooks/archetype-registry-release.md and scripts/smoke_archetype_registry.py added; refreshed test-report digest/run/V-6/RC-4 note consistent. Fresh verification in this checkout: py_compile OK + --list-checks prints C01-C12 exit 0; no automated test references the script; static scan finds no embedded endpoint/secret; full infra suite 32 suites/653 tests, build/typecheck/lint pass (lint after cleaning tsc-emitted artifacts), migration lambdas 16+16, synth exit 0 (28 stacks, cdk-nag clean; SSM parameter, PC exact-ARN ssm:GetParameter, SC 6 policies, ID 10 policies/action verified in templates); unit suites 1228/572/439 (coverage 96/93/94), contract 358 + bare 17/27 skipped, integration 71, security 51, dev collect 15, ruff/format/mypy src, openspec --strict valid, Redocly 0 errors, AsyncAPI 0 errors, api-clients 3 passed. Five new advisory minor/nit items posted (RC-6 m-3980, RC-7 m-3981, RC-8 m-3978, RC-9 m-3979, RC-10 m-3977); prior RC-1..RC-5 carry forward unchanged. No blocker or major; thread can be verified/closed by the raiser.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3982"
+}

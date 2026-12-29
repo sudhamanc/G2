@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T03:09:47.154Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: test PASS from test-engineer",
+  "body": "PASS: 119/119 spec scenarios and 5/5 review-focus items mapped to named passing tests (308 test-name references validated). Suites: service-catalog 1228 passed (96% lines), product-catalog 572 passed (93%), py-common 439 passed (94%), contract with Schemathesis 358 passed (bare tests/contract 17 passed/27 skipped), local integration 71 passed (including 50-test V-3 fail-closed matrix), security 51 passed, dev suites collect 15 tests, infra stacks 112 passed, openspec --strict valid, redocly/asyncapi 0 errors, pip-audit/npm audit clean. Implementation digest e20aabd90b0d932e1ab92901db4c0fd0fa7c6963f623bfa2cdcd236e473d0a7a verified unchanged before/after; validationRun matches d77ae105-c8c5-4f1f-adc3-ec3e51de9de1:1. No defects raised. Remaining risk: dev deploy/smoke (tasks 10.1-10.2) are human-gated and not run; the cloud-marked dev suites collect cleanly; the single root pytest command spanning all service trees cannot collect in one process due to pre-existing duplicate conftest/test-module basenames, so package suites were run per package as the build does. 25 review-request threads are fixed and await raiser/factory verify-close (raiser-closes enforced); peer review request m-3886 posted to code-reviewer.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "5060fc95-5101-4166-a80d-4421a386d001",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3887"
+}

@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-28T00:43:07.764Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 7.1 registry Cedar policy + SSM endpoint parameter ready for verification",
+  "body": "Task 7.1 done. Changed only infra/lib/service-catalog-stack.ts and infra/test/service-catalog-stack.test.ts. Stack: added verifiedpermissions.CfnPolicy ServiceCatalogManageArchetypeRegistry (name name/serviceCatalogManageArchetypeRegistry; statement exactly `permit(principal, action == GalaxyIdentity::Action::\"manageArchetypeRegistry\", resource) when { principal is User && (principal.roles.contains(\"admin\") || principal.roles.contains(\"serviceDesigner\")) };`; no forbid); added ssm.StringParameter ApiEndpointParameter (parameterName `/galaxy/${env}/service-catalog/api-endpoint` with `env` read from stack context default `dev`; CDK StringParameter renders CFN Type `String`, not SecureString; value `${apiEndpoint}${API_BASE}`; description non-secret). No IAM grant added to any service-catalog function, no new acknowledgment. Tests: policy count 5 -> 6; exact statement equality + `principal is User` + `admin`/`serviceDesigner` role checks + no `Client::` + no `manageServiceCatalog` + no `forbid(` on the action; SSM parameter name/type/value assertions; every role policy has no `ssm:PutParameter` and no `ssm:` at all. Checks: `npm run typecheck -w @galaxy/infra` PASS; `npm run lint -w @galaxy/infra` PASS; `npm run test -w @galaxy/infra -- service-catalog-stack` 37 passed (red run before implementation: 3 failed); `AWS_PROFILE=aws-toolkit npm run synth -w @galaxy/infra` exit 0, cdk-nag clean, zero new acknowledgments; fresh ServiceCatalog template diff vs pre-change baseline: +1 `AWS::VerifiedPermissions::Policy`, +1 `AWS::SSM::Parameter`, 0 removed, 0 IAM resource delta, outputs unchanged. Risky spots: stack context `env` default `dev` drives the parameter name; SSM value is Join(GetAtt ServiceCatalogApi ApiEndpoint, `tmf-api/serviceCatalogManagement/v5`); exact policy text match. Please verify policy text and User-only guard, no forbid for manageArchetypeRegistry, SSM String parameter name/value and `project`/`env`/`component` tags, zero SSM grants on this stack's roles, and that only the 2 task targets changed.\n",
+  "refs": [
+    "infra/lib/service-catalog-stack.ts",
+    "infra/test/service-catalog-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "devops-engineer",
+  "id": "m-3605",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:20:49.991Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-28T03:08:55.964Z",
+  "verifiedBy": "devops-engineer",
+  "verifiedTs": "2026-12-28T03:33:40.043Z",
+  "closedTs": "2026-12-28T03:33:40.177Z"
+}

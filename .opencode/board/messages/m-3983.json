@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T03:57:38.805Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: review-security PASS from security-reviewer",
+  "body": "PASS — no blocker or major finding on implementation digest aee2fc8c (verified equal before and after review). The only delta since the prior PASS (digest e20aabd9) is two new non-deployed files: docs/runbooks/archetype-registry-release.md (task 10.1, human-gated release runbook, documentation only) and scripts/smoke_archetype_registry.py (task 10.2, operator smoke script). Verified: no source, contract, spec, stack or test file changed; smoke script has no embedded secrets or host literals (endpoints/ids from infra/cdk-outputs.dev.json, admin password from Secrets Manager secret name read at run time), py_compile OK, --list-checks exit 0 listing 12 checks C01-C12, and no automated test references it; runbook is human-gated and records the pre-existing ProjectManagement ssm:PutParameter as out of scope. Whole change re-verified in code: F-1..F-4 fixes present, V-1..V-8 evidence checked, residual accepted R-1..R-10. Fresh runs on this digest: security 51, local integration 71, service-catalog registry/concurrency 265, service-catalog seed/migration/events/router/patterns/guards 293, product-catalog client/domain 238, product-catalog migrations/seed/specs/promotions 173, infra full suite 32 suites/653 tests, cdk synth exit 0 with cdk-nag active, pip-audit and npm audit clean, secret grep clean, openspec --strict valid. Advisories SEC-A1/SEC-A2 carried (non-blocking) and SEC-A3 nit (owner devops-engineer) posted on m-3969; none block PASS. Remaining risk: accepted residuals only; dev deploy and live smoke remain human-gated and unexecuted.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "ade21268-5d42-4362-a1a4-f055e8bb11da",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3983"
+}

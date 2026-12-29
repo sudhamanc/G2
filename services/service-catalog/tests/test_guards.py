@@ -7,10 +7,14 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from galaxy_common.tmf import TmfApiError
-from service_catalog_fakedb import ScriptedDB
+from galaxy_common.tmf import TmfApiError, TmfErrorKind
+from memstore import RecordingSink
+from service_catalog_fakedb import Provider, ScriptedDB
 
+from service_catalog import registry_repository as reg_repo
 from service_catalog import repository as repo
+from service_catalog.known_systems import ConfigKnownSystems
+from service_catalog.patterns import PatternService
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 SPEC = str(uuid.uuid4())
@@ -434,3 +438,147 @@ def test_find_active_rule() -> None:
     db = ScriptedDB()
     db.on("lifecycle_status = 'active' ORDER BY", [])
     assert repo.find_active_rule(db, PSV) is None
+
+
+# -- pattern retirement guard serialization (task 5.8) -------------------------
+
+KNOWN = ConfigKnownSystems.from_env({})
+ARCH = str(uuid.uuid4())
+
+
+class OCCConflict(Exception):
+    """Injected DSQL serialization conflict (SQLSTATE 40001)."""
+
+    sqlstate = "40001"
+
+
+def _retirement_service(db: ScriptedDB, sink: Any = None) -> PatternService:
+    return PatternService(
+        repo.Repository(Provider(db), sleep=lambda _: None), KNOWN, sink=sink
+    )
+
+
+def test_retirement_upserts_the_registry_guard_as_the_first_statement() -> None:
+    db = ScriptedDB()
+    db.on(
+        "FROM service_catalog_pattern WHERE id",
+        [pat_row("published")],
+        [pat_row("retired")],
+    )
+    sink = RecordingSink()
+    out = _retirement_service(db, sink).update(PAT, {"lifecycleStatus": "retired"})
+    assert out["lifecycleStatus"] == "retired"
+    first_sql, first_params = db.executed[0]
+    assert first_sql.startswith("INSERT INTO service_catalog_registry_guard")
+    assert first_params == (reg_repo.REGISTRY_GUARD_KEY,)
+    assert db.index_of("service_catalog_registry_guard") == 0
+    assert db.index_of("service_catalog_registry_guard") < db.index_of(
+        "FROM service_catalog_pattern WHERE id"
+    )
+    assert db.index_of("service_catalog_registry_guard") < db.index_of(
+        "UPDATE service_catalog_pattern SET lifecycle_status"
+    )
+    assert db.rolled_back == []
+    assert sink.events == [("pattern", PAT, "published", "retired")]
+
+
+@pytest.mark.parametrize(
+    ("fragment", "reference", "status"),
+    [
+        ("FROM service_catalog_archetype WHERE pattern_id", "base", "active"),
+        ("FROM service_catalog_archetype WHERE pattern_id", "base", "retired"),
+        ("FROM service_catalog_archetype_variant v JOIN", "variant", "active"),
+        ("FROM service_catalog_archetype_variant v JOIN", "variant", "retired"),
+    ],
+)
+def test_retirement_refused_for_archetype_reference_rolls_back_the_guard(
+    fragment: str, reference: str, status: str
+) -> None:
+    db = ScriptedDB()
+    db.on("FROM service_catalog_pattern WHERE id", [pat_row("published")])
+    db.on(fragment, [(ARCH, "managed-hardware-service", status)])
+    sink = RecordingSink()
+    with pytest.raises(TmfApiError) as ei:
+        _retirement_service(db, sink).update(PAT, {"lifecycleStatus": "retired"})
+    assert ei.value.kind is TmfErrorKind.STATE_CONFLICT
+    assert ei.value.reason == "StateConflict"
+    assert (
+        ei.value.message
+        == "Cannot retire: referenced by archetype 'managed-hardware-service'"
+    )
+    assert "UPDATE service_catalog_pattern SET lifecycle_status" not in db.sql()
+    assert db.committed == []
+    assert db.executed[0][0].startswith("INSERT INTO service_catalog_registry_guard")
+    assert any("service_catalog_registry_guard" in s for s, _ in db.rolled_back)
+    assert sink.events == []
+
+
+def test_retirement_retry_after_guard_conflict_revalidates_and_rolls_back() -> None:
+    db = ScriptedDB()
+    db.on("FROM service_catalog_pattern WHERE id", [pat_row("published")])
+    referrer_calls = {"n": 0}
+
+    def referrer(params: tuple[Any, ...]) -> list[tuple[Any, ...]]:
+        referrer_calls["n"] += 1
+        if referrer_calls["n"] == 1:
+            return []  # snapshot before the concurrent archetype create commits
+        return [(ARCH, "managed-hardware-service", "active")]
+
+    db.on("FROM service_catalog_archetype WHERE pattern_id", referrer)
+    update_calls = {"n": 0}
+
+    def lifecycle(params: tuple[Any, ...]) -> Any:
+        update_calls["n"] += 1
+        if update_calls["n"] == 1:
+            raise OCCConflict()
+        return 1
+
+    db.on("UPDATE service_catalog_pattern SET lifecycle_status", lifecycle)
+    sink = RecordingSink()
+    with pytest.raises(TmfApiError) as ei:
+        _retirement_service(db, sink).update(PAT, {"lifecycleStatus": "retired"})
+    assert ei.value.reason == "StateConflict"
+    assert (
+        ei.value.message
+        == "Cannot retire: referenced by archetype 'managed-hardware-service'"
+    )
+    assert referrer_calls["n"] == 2  # the whole body was retried and re-validated
+    assert update_calls["n"] == 1
+    assert db.committed == []
+    assert (
+        sum(1 for s, _ in db.rolled_back if "service_catalog_registry_guard" in s) == 2
+    )
+    assert sink.events == []
+
+
+def test_retirement_retry_exhaustion_is_503_and_commits_nothing() -> None:
+    db = ScriptedDB()
+    db.on("FROM service_catalog_pattern WHERE id", [pat_row("published")])
+
+    def guard(params: tuple[Any, ...]) -> Any:
+        raise OCCConflict()
+
+    db.on("service_catalog_registry_guard", guard)
+    sink = RecordingSink()
+    with pytest.raises(TmfApiError) as ei:
+        _retirement_service(db, sink).update(PAT, {"lifecycleStatus": "retired"})
+    assert ei.value.kind is TmfErrorKind.DOWNSTREAM_UNAVAILABLE
+    assert ei.value.reason == "ServiceUnavailable"
+    assert (
+        sum(1 for s, _ in db.rolled_back if "service_catalog_registry_guard" in s) == 5
+    )
+    assert db.committed == []
+    assert sink.events == []
+
+
+def test_publish_transition_does_not_upsert_the_registry_guard() -> None:
+    db = ScriptedDB()
+    db.on(
+        "FROM service_catalog_pattern WHERE id",
+        [pat_row("test")],
+        [pat_row("published")],
+    )
+    db.on("FROM service_catalog_dry_run", [(str(uuid.uuid4()),)])
+    out = _retirement_service(db).update(PAT, {"lifecycleStatus": "published"})
+    assert out["lifecycleStatus"] == "published"
+    assert "service_catalog_registry_guard" not in " ".join(db.sql())

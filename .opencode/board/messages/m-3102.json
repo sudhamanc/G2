@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-26T23:08:19.820Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD: seed catalogue definitions (six archetypes, eight modifiers, seven published seed patterns)",
+  "body": "Seed applicableModifiers: shared-connectivity [siteBound,equipmentOwnership,delivery,billingModel,install,highAvailability]; dedicated-connectivity [siteBound,delivery,buildRequired,billingModel,install,highAvailability]; managed-hardware-service all eight with the buildRequired=yes variant to the construction pattern (Construction complete) and default Service activated; unified-communications [siteBound,equipmentOwnership,delivery,billingModel,install,highAvailability,quantitySeat]; pure-service [billingModel,quantitySeat,highAvailability]; professional-services [siteBound,billingModel,quantitySeat]. Default PONR milestones are the base pattern PONR step names (Service activated / Handoff complete / Service activated / Numbers activated / Service activated / Acceptance signed). Seven published seed patterns (six bases + construction) attach to the seeded CFS spec as versions 2..8 with matching dry-run rows and one named PONR step; modifier domains are verbatim from baseline §4.2; product-catalog seed declarations and migration 0032 backfill use the deterministic seed ids.",
+  "refs": [
+    "openspec/changes/add-archetype-registry/design.md"
+  ],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3102"
+}

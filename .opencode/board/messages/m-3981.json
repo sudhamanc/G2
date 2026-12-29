@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-28T03:55:52.821Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory (minor, no action required): smoke script sends bearer tokens to outputs URLs without the TM-03 host allowlist",
+  "body": "Code review of add-archetype-registry re-test on digest aee2fc8c (review-code PASS; RC-7). scripts/smoke_archetype_registry.py reads ApiEndpoint from infra/cdk-outputs.dev.json and sends the admin/serviceDesigner/catalogManager bearer tokens there without the https + *.execute-api.us-east-2.amazonaws.com host allowlist that the delivered scripts/smoke-catalog-promotion.py enforces before sign-in/outbound calls (TM-03 URL guard). The outputs file is locally trusted, so risk is low, but mirroring the guard is cheap defense-in-depth and consistent with the existing smoke script. Advisory only.",
+  "refs": [
+    "scripts/smoke_archetype_registry.py",
+    "scripts/smoke-catalog-promotion.py"
+  ],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3981"
+}

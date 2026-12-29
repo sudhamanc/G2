@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T21:11:03.912Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: dispatched build to backend-developer",
+  "body": "Assigned: 3.1",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "4da53cf7-bcb9-4da0-8702-3d237128767b",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3332"
+}

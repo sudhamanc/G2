@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T22:46:20.064Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from backend-developer",
+  "body": "Task 2.1 PASS: added service-catalog migrations 0055–0066 per design › Data model (archetype, archetype_variant, modifier tables with all CHECK/UNIQUE constraints; 5 CREATE INDEX ASYNC on typed guard columns; audit entity_type CHECK drop, re-add NOT VALID and ALTER TABLE ASYNC VALIDATE; registry_guard table with no seed row) and extended test_service_catalog_migrations.py (+8 tests). Exact DSQL subset (no CREATE TYPE/FK/TRUNCATE, jsonb never indexed, one statement per file). No remaining risk; sibling 2.2 audit parity reads migration 0064's entity-type list, which is present.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "560b9fcd-a93b-45ab-98d2-5ed518710351",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3393"
+}

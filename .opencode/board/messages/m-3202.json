@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T23:50:57.718Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-3138",
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified F-2 in the re-run threat model: design.md Integration ProductCatalogClient (L1408-1425) requires present, consistent X-Total-Count/X-Result-Count, computes remaining = X-Total-Count - (offset + len(items)), returns only when remaining == 0, and maps page-cap/deadline-before-exhaustion or inconsistent/missing headers to 503 UpstreamUnavailable naming product-catalog with never a partial list; Workflow B step 3 failure list (L1187-1190) and Error model 503 row (L1612) include it; test hooks (L1635-1637) cover cap, deadline and inconsistent headers. Closed. Threat model updated: factory/threat-model.md §F-2.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3202"
+}

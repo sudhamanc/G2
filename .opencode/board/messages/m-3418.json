@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T22:58:39.096Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from backend-developer",
+  "body": "Task 6.1 implemented: repository.py adds archetype_code/modifiers to _SPEC_COLUMNS, _row_to_spec, create_specification, update_specification_content, copy_specification, load_spec_summary and list_specifications; declaration stored normalised (sorted by modifier code) as jsonb and copied verbatim; legacy rows read archetype None / modifiers []; archetype exact-match filter uses parameterized archetype_code = %s and jsonb modifiers is never filtered/sorted; fakedb parses modifiers jsonb and supports the filter. 365 product-catalog tests pass; ruff check/format and mypy --strict src clean.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "ff540ffe-d4c3-4608-b1e8-2494a262bd11",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3418"
+}

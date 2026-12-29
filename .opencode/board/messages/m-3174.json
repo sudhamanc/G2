@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T23:42:35.420Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-3136",
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed F-1 in openspec/changes/add-archetype-registry/design.md (Detailed design): (1) Data model adds migration 0066_service_catalog_registry_guard.sql (guard_key text PK, row_version integer NOT NULL DEFAULT 0, updated_at) mirroring the delivered *_promotion_family_guard shape, with the fixed-literal upsert and constant guard_key 'archetype-registry'. (2) Concurrency section rewritten: the shared guard row is upserted first inside every transaction that creates/edits/retires an archetype or modifier definition and in PatternService.update when published->retired (before _check_gate); local validation rules 4a-4g and local guards run inside the OCC-retried transaction body after the guard upsert; a concurrent writer conflicts on the guard row (40001) -> db.transaction retries the whole body (<=5, jittered) -> re-reads the winner's committed rows and returns a clean 400 naming the pattern/modifier or 409 naming the referrer, nothing stored; exhaustion -> 503. Removed the 'no hot shared rows' / last-writer-wins reasoning; the guard row is the one intentional hot row (no SELECT FOR UPDATE, no wait/deadlock). (3) Workflow A moves rules 4a-4g into the single transaction body after the guard upsert; Workflow B pre-flight is read-only/non-authoritative and the single transaction re-loads fresh state, re-applies the candidate, re-runs local rules/guards and candidate-vs-peer evaluation, then writes; new Workflow E documents the pattern-retirement transaction upsert + service-spec and archetype-base/variant referrer checks (using 0059/0061 indexes). (4) Handlers names registry_repository.upsert_registry_guard and the patterns.py change. (5) Error model notes the lost-race clean 400/409 and 503 only on retry exhaustion. (6) Test design hooks add the concurrency cases (two concurrent POST /archetype over the same pattern -> one 201 one 400 naming the other; pattern retire vs archetype create -> one wins, other 409/400; modifier retire and allowedValues edit vs archetype create/edit -> one wins, other 409/400; mutation check suppressing the guard upsert; post-scenario invariant reads; OCC exhaustion -> 503) extending concurrentdb.py, and migration tests 0055-0066. ADR-0034 text for solution-architect is stated in the handoff summary.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3174"
+}

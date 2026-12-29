@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-27T23:08:29.435Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: Review task 4.1 — ProductCatalogClient list_active_product_specs and declaration views",
+  "body": "Task 4.1 complete. Changed paths: services/service-catalog/src/service_catalog/product_catalog_client.py (list_active_product_specs: lifecycleStatus=active, limit=100, fields=archetype,modifiers, optional archetype filter, no environment filter, offset paging under a shared 3 s deadline and max 10 pages, 1 MiB/page, per-page X-Total-Count/X-Result-Count required and consistent, remaining = total - collected, returns only when remaining == 0; any non-200/timeout/transport/malformed/oversize/inconsistent header/page-cap/deadline-before-exhaustion -> 503 UpstreamUnavailable naming product-catalog with no partial list; header sanitisation; archetype code pattern validated before URL construction; token never logged; ModifierDeclarationView + ProductSpecView archetype/modifiers parsed defensively from single and collection views). Tests: services/service-catalog/tests/test_product_catalog_client.py (43 new tests: two-page exhausted success, archetype filter, no environment, empty collection success, empty page with remaining 503, 22 failure modes incl. 401/403/3xx/5xx/timeout/malformed/oversize/missing-malformed-inconsistent headers/total changes/page cap/deadline mid-paging, token leak checks, header and archetype-code injection, legacy and defensive declaration parse). Risky spots: (1) ProductCatalogPort protocol in the same module is intentionally unchanged so deps.py _LazyCatalog still satisfies it; task 5.4/5.5 will need to call list_active_product_specs on the concrete client or widen that seam; (2) invalid archetype filter fails closed as 503 UpstreamUnavailable before any outbound call (pattern ^[a-z][a-z0-9-]{0,63}$); (3) total must stay constant across pages and a mid-collection empty page fails closed. Checks: verify pytest services/service-catalog/tests/test_product_catalog_client.py -q -> 76 passed; full services/service-catalog suite 745 passed; ruff check + format --check clean; mypy --strict src clean (23 files); client module coverage 100%.",
+  "refs": [
+    "services/service-catalog/src/service_catalog/product_catalog_client.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": "4.1",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3435",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:20:48.355Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-28T03:08:50.415Z"
+}

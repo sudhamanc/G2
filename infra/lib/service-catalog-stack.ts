@@ -4,6 +4,7 @@ import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as cr from 'aws-cdk-lib/custom-resources';
 import * as scheduler from 'aws-cdk-lib/aws-scheduler';
+import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as verifiedpermissions from 'aws-cdk-lib/aws-verifiedpermissions';
 import { LambdaInvoke } from 'aws-cdk-lib/aws-scheduler-targets';
 import { HttpMethod } from 'aws-cdk-lib/aws-apigatewayv2';
@@ -105,6 +106,9 @@ export class ServiceCatalogStack extends cdk.Stack {
     const region = this.region;
     const account = this.account;
     const m2mClientId = props.m2mClientId;
+    // Stack context `env` (cdk.json default `dev`) — drives the deterministic
+    // SSM endpoint parameter name (add-archetype-registry; design › Configuration).
+    const env = this.node.tryGetContext('env') ?? 'dev';
 
     // -------------------------------------------------------- Cedar policies
     // Additive policies in the EXISTING policy store (`name/`-prefixed VP
@@ -190,6 +194,27 @@ export class ServiceCatalogStack extends cdk.Stack {
       policyStoreId: props.policyStoreId,
       name: 'name/serviceCatalogRollbackPromotion',
       definition: { static: { statement: rollbackPromotionStatement } },
+    });
+
+    // name/serviceCatalogManageArchetypeRegistry — additive fail-closed Cedar
+    // action for the archetype and modifier registry (add-archetype-registry
+    // task 7.1; design › Security and IAM; threat-model E-1/E-2/E-3/E-4).
+    // `principal is User` only (delivered ICA-08 pattern): a Client principal
+    // has no `roles`, so the type guard short-circuits and fails closed — no
+    // M2M system client can mutate the registry. `admin` also rides the
+    // delivered `adminFullAccess` blanket; naming it documents the intent.
+    // NO forbid for this action: registry definitions are environment-less, so
+    // the delivered `manageServiceCatalog` dev-only authoring forbid does not
+    // attach here.
+    const manageArchetypeRegistryStatement =
+      'permit(principal, action == GalaxyIdentity::Action::"manageArchetypeRegistry", resource) ' +
+      'when { principal is User && (principal.roles.contains("admin") ' +
+      '|| principal.roles.contains("serviceDesigner")) };';
+
+    new verifiedpermissions.CfnPolicy(this, 'ServiceCatalogManageArchetypeRegistry', {
+      policyStoreId: props.policyStoreId,
+      name: 'name/serviceCatalogManageArchetypeRegistry',
+      definition: { static: { statement: manageArchetypeRegistryStatement } },
     });
 
     // approveCatalogPromotion: **NO permit policy is added — deliberately.**
@@ -417,6 +442,21 @@ export class ServiceCatalogStack extends cdk.Stack {
     });
 
     this.apiEndpoint = serviceApi.api.apiEndpoint;
+
+    // ------------------------------------ API endpoint SSM parameter (7.1)
+    // The deterministic, non-secret standard `String` parameter that
+    // product-catalog resolves at run time (add-archetype-registry task 7.1;
+    // design › Configuration; threat-model F-4/V-6). Created/written only by
+    // CloudFormation (the deployment role) — no service-catalog Lambda role
+    // holds `ssm:PutParameter`, and this stack adds no SSM grant at all. The
+    // value is the API base URL `${apiEndpoint}${API_BASE}`.
+    const endpointParameterName = `/galaxy/${env}/service-catalog/api-endpoint`;
+    new ssm.StringParameter(this, 'ApiEndpointParameter', {
+      parameterName: endpointParameterName,
+      stringValue: `${serviceApi.api.apiEndpoint}${API_BASE}`,
+      description:
+        'Galaxy service-catalog API base URL (endpoint + /tmf-api/serviceCatalogManagement/v5)',
+    });
 
     // ------------------------------------------------- expiry sweep (9.2)
     // The scheduled expiry-retirement sweep (add-catalog-effective-dates-

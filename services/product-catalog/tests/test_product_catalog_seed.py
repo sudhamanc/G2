@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from product_catalog_fakedb import FakeDSQL
 
-from product_catalog import seed
+from product_catalog import seed, seed_declarations
 
 
 @pytest.fixture
@@ -206,3 +206,93 @@ def test_effective_dates_demo_fixtures_are_seeded(
     assert test_v1["lifecycle_status"] == "active"
     assert test_v1["environment"] == "test"
     assert test_v1["family_key"] == seed.EFFECTIVE_DATES_DEMO_FAMILY_KEY
+
+
+# ---------------------------------------------------------------------------
+# Seed declarations (add-archetype-registry task 6.4 — BREAKING declaration)
+# ---------------------------------------------------------------------------
+
+
+def test_agreement_demo_spec_seeded_with_its_exact_declaration(
+    conn: FakeDSQL,
+) -> None:
+    """``agreement-demo-bundle`` declares archetype ``managed-hardware-service``
+    with all eight modifier declarations (design › Seed catalogue ›
+    Product-catalog seed declarations)."""
+    seed.seed(conn)
+    spec = next(
+        row for row in _spec_rows(conn) if row["id"] == seed.DEMO_PRODUCT_SPEC_ID
+    )
+    assert spec["archetype_code"] == "managed-hardware-service"
+    assert (
+        spec["modifiers"] == seed_declarations.AGREEMENT_DEMO_DECLARATION["modifiers"]
+    )
+    assert len(spec["modifiers"]) == 8
+
+
+def test_lifecycle_demo_spec_seeded_with_its_exact_declaration(
+    conn: FakeDSQL,
+) -> None:
+    """``lifecycle-demo-connectivity`` declares archetype
+    ``dedicated-connectivity`` with its six applicable modifier declarations."""
+    seed.seed(conn)
+    spec = next(
+        row
+        for row in _spec_rows(conn)
+        if row["id"] == seed.LIFECYCLE_DEMO_PRODUCT_SPEC_ID
+    )
+    assert spec["archetype_code"] == "dedicated-connectivity"
+    assert (
+        spec["modifiers"] == seed_declarations.LIFECYCLE_DEMO_DECLARATION["modifiers"]
+    )
+    assert len(spec["modifiers"]) == 6
+
+
+def test_effective_dates_demo_versions_seeded_with_their_exact_declaration(
+    conn: FakeDSQL,
+) -> None:
+    """The ``Effective Dates Demo`` seed versions (``dev`` v1/v2 and ``test``
+    v1) each declare archetype ``pure-service`` with its three applicable
+    modifier declarations."""
+    seed.seed(conn)
+    ids = seed.seed_ids()
+    specs = {row["id"]: row for row in _spec_rows(conn)}
+    expected = seed_declarations.EFFECTIVE_DATES_DEMO_DECLARATION
+    for key in ("edev_v1", "edev_v2", "etest_v1"):
+        spec = specs[ids[key]]
+        assert spec["archetype_code"] == "pure-service"
+        assert spec["modifiers"] == expected["modifiers"]
+        assert len(spec["modifiers"]) == 3
+
+
+def test_reseed_keeps_the_seeded_declarations_unchanged(
+    conn: FakeDSQL,
+) -> None:
+    """A re-seed is a no-op: every seeded version keeps its exact declaration."""
+    seed.seed(conn)
+    before = {
+        row["id"]: (row["archetype_code"], row["modifiers"]) for row in _spec_rows(conn)
+    }
+    seed.seed(conn)
+    after = {
+        row["id"]: (row["archetype_code"], row["modifiers"]) for row in _spec_rows(conn)
+    }
+    assert before == after
+    assert all(archetype for archetype, _ in after.values())
+
+
+def test_seed_writes_no_outbox_or_audit_rows_and_makes_no_registry_call(
+    conn: FakeDSQL, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Seeding is local and side-effect free: no outbox or audit rows, and the
+    registry client seam is never touched (design D9)."""
+    from product_catalog import deps
+
+    def _forbidden(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("seed must not call the registry")
+
+    monkeypatch.setattr(deps, "get_service_catalog_client", _forbidden)
+    seed.seed(conn)
+    assert not conn.tables.get("product_catalog_outbox")
+    assert not conn.tables.get("product_catalog_audit_record")
+    assert set(conn.tables) <= {"product_specification", "product_characteristic"}

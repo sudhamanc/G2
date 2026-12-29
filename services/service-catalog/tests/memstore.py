@@ -20,6 +20,7 @@ import pytest
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 from service_catalog_fakedb import Provider, ScriptedDB
 
+from service_catalog import registry_repository as reg_repo
 from service_catalog import repository as repo
 from service_catalog.common import Doc, TransitionSink
 
@@ -36,6 +37,9 @@ class MemStore:
         self.rules: list[
             Doc
         ] = []  # {id, lifecycle_status, product_spec_id, version_number, targets}
+        self.archetypes: dict[str, Doc] = {}  # archetype id -> row + variants
+        self.modifiers: dict[str, Doc] = {}  # modifier id -> row
+        self.registry_guard: dict[str, int] = {}  # guard_key -> row_version
         self.writes: list[str] = []
         self._clock = itertools.count()
 
@@ -45,7 +49,17 @@ class MemStore:
         ).isoformat()
 
     def snapshot(self) -> Any:
-        return copy.deepcopy((self.specs, self.patterns, self.dry_runs, self.writes))
+        return copy.deepcopy(
+            (
+                self.specs,
+                self.patterns,
+                self.dry_runs,
+                self.writes,
+                self.archetypes,
+                self.modifiers,
+                self.registry_guard,
+            )
+        )
 
     # -- specs --------------------------------------------------------------
     def load_characteristics(self, conn: Any, spec_id: str) -> list[Doc]:
@@ -520,6 +534,307 @@ class MemStore:
         self.dry_runs.add((pattern_id, sha))
         self.writes.append("record_dry_run")
 
+    # -- registry: archetypes, variants, modifiers and the shared guard row --
+    def upsert_registry_guard(self, conn: Any, guard_key: str) -> None:
+        self.registry_guard[guard_key] = self.registry_guard.get(guard_key, 0) + 1
+        self.writes.append("upsert_registry_guard")
+
+    def _ordered_archetypes(self) -> list[Doc]:
+        return sorted(
+            self.archetypes.values(),
+            key=lambda archetype: (archetype["created_at"], archetype["id"]),
+        )
+
+    def _variant_docs(self, archetype_id: str, variants: Sequence[Doc]) -> list[Doc]:
+        return [
+            {
+                "id": str(uuid.uuid4()),
+                "archetype_id": archetype_id,
+                "position": position,
+                "pattern_id": str(variant["pattern_id"]),
+                "ponr_milestone_override": variant.get("ponr_milestone_override"),
+                "condition": copy.deepcopy(list(variant.get("condition") or [])),
+            }
+            for position, variant in enumerate(variants)
+        ]
+
+    def load_archetype(self, conn: Any, archetype_id: str) -> Doc | None:
+        archetype = self.archetypes.get(archetype_id)
+        return copy.deepcopy(archetype) if archetype else None
+
+    def load_archetype_by_code(self, conn: Any, code: str) -> Doc | None:
+        found = next((a for a in self.archetypes.values() if a["code"] == code), None)
+        return copy.deepcopy(found) if found else None
+
+    def list_archetypes(
+        self,
+        conn: Any,
+        *,
+        status: str | None = None,
+        code: str | None = None,
+        offset: int,
+        limit: int,
+    ) -> tuple[int, list[Doc]]:
+        rows = [
+            a
+            for a in self.archetypes.values()
+            if (status is None or a["status"] == status)
+            and (code is None or a["code"] == code)
+        ]
+        rows.sort(key=lambda a: (a["created_at"], a["id"]))
+        return len(rows), [copy.deepcopy(a) for a in rows[offset : offset + limit]]
+
+    def insert_archetype(
+        self,
+        conn: Any,
+        *,
+        archetype_id: str,
+        code: str,
+        name: str,
+        description: str | None,
+        pattern_id: str,
+        ponr_milestone: str,
+        applicable_modifiers: Sequence[str],
+        created_by: str,
+        variants: Sequence[Doc] = (),
+    ) -> Doc:
+        if any(a["code"] == code for a in self.archetypes.values()):
+            raise _conflict(f"Archetype with code '{code}' already exists")
+        now = self._ts()
+        archetype: Doc = {
+            "id": archetype_id,
+            "code": code,
+            "name": name,
+            "description": description,
+            "status": "active",
+            "pattern_id": pattern_id,
+            "ponr_milestone": ponr_milestone,
+            "applicable_modifiers": list(applicable_modifiers),
+            "created_by": created_by,
+            "created_at": now,
+            "updated_at": now,
+            "variants": self._variant_docs(archetype_id, variants),
+        }
+        self.archetypes[archetype_id] = archetype
+        self.writes.append("insert_archetype")
+        return copy.deepcopy(archetype)
+
+    def update_archetype_content(
+        self,
+        conn: Any,
+        archetype_id: str,
+        *,
+        name: str,
+        description: str | None,
+        pattern_id: str,
+        ponr_milestone: str,
+        applicable_modifiers: Sequence[str],
+    ) -> None:
+        archetype = self.archetypes[archetype_id]
+        archetype.update(
+            name=name,
+            description=description,
+            pattern_id=pattern_id,
+            ponr_milestone=ponr_milestone,
+            applicable_modifiers=list(applicable_modifiers),
+            updated_at=self._ts(),
+        )
+        self.writes.append("update_archetype_content")
+
+    def retire_archetype(self, conn: Any, archetype_id: str) -> int:
+        archetype = self.archetypes.get(archetype_id)
+        if archetype is None or archetype["status"] != "active":
+            return 0
+        archetype["status"] = "retired"
+        archetype["updated_at"] = self._ts()
+        self.writes.append("retire_archetype")
+        return 1
+
+    def replace_archetype_variants(
+        self, conn: Any, archetype_id: str, variants: Sequence[Doc]
+    ) -> None:
+        self.archetypes[archetype_id]["variants"] = self._variant_docs(
+            archetype_id, variants
+        )
+        self.writes.append("replace_archetype_variants")
+
+    def load_modifier(self, conn: Any, modifier_id: str) -> Doc | None:
+        modifier = self.modifiers.get(modifier_id)
+        return copy.deepcopy(modifier) if modifier else None
+
+    def load_modifier_by_code(self, conn: Any, code: str) -> Doc | None:
+        found = next((m for m in self.modifiers.values() if m["code"] == code), None)
+        return copy.deepcopy(found) if found else None
+
+    def list_modifiers(
+        self,
+        conn: Any,
+        *,
+        status: str | None = None,
+        code: str | None = None,
+        offset: int,
+        limit: int,
+    ) -> tuple[int, list[Doc]]:
+        rows = [
+            m
+            for m in self.modifiers.values()
+            if (status is None or m["status"] == status)
+            and (code is None or m["code"] == code)
+        ]
+        rows.sort(key=lambda m: (m["created_at"], m["id"]))
+        return len(rows), [copy.deepcopy(m) for m in rows[offset : offset + limit]]
+
+    def insert_modifier(
+        self,
+        conn: Any,
+        *,
+        modifier_id: str,
+        code: str,
+        name: str,
+        description: str | None,
+        effect: str,
+        value_type: str,
+        minimum: int | None,
+        maximum: int | None,
+        allowed_values: Sequence[str],
+        created_by: str,
+    ) -> Doc:
+        if any(m["code"] == code for m in self.modifiers.values()):
+            raise _conflict(f"Modifier with code '{code}' already exists")
+        now = self._ts()
+        modifier: Doc = {
+            "id": modifier_id,
+            "code": code,
+            "name": name,
+            "description": description,
+            "effect": effect,
+            "value_type": value_type,
+            "minimum": minimum,
+            "maximum": maximum,
+            "allowed_values": list(allowed_values),
+            "status": "active",
+            "created_by": created_by,
+            "created_at": now,
+            "updated_at": now,
+        }
+        self.modifiers[modifier_id] = modifier
+        self.writes.append("insert_modifier")
+        return copy.deepcopy(modifier)
+
+    def update_modifier_content(
+        self,
+        conn: Any,
+        modifier_id: str,
+        *,
+        name: str,
+        description: str | None,
+        effect: str,
+        minimum: int | None,
+        maximum: int | None,
+        allowed_values: Sequence[str],
+    ) -> None:
+        modifier = self.modifiers[modifier_id]
+        modifier.update(
+            name=name,
+            description=description,
+            effect=effect,
+            minimum=minimum,
+            maximum=maximum,
+            allowed_values=list(allowed_values),
+            updated_at=self._ts(),
+        )
+        self.writes.append("update_modifier_content")
+
+    def retire_modifier(self, conn: Any, modifier_id: str) -> int:
+        modifier = self.modifiers.get(modifier_id)
+        if modifier is None or modifier["status"] != "active":
+            return 0
+        modifier["status"] = "retired"
+        modifier["updated_at"] = self._ts()
+        self.writes.append("retire_modifier")
+        return 1
+
+    def archetype_referrer_for_pattern(self, conn: Any, pattern_id: str) -> Doc | None:
+        for archetype in self._ordered_archetypes():
+            if archetype["pattern_id"] == pattern_id:
+                return {
+                    "id": archetype["id"],
+                    "code": archetype["code"],
+                    "status": archetype["status"],
+                    "reference": "base",
+                }
+        for archetype in self._ordered_archetypes():
+            for variant in sorted(archetype["variants"], key=lambda v: v["position"]):
+                if variant["pattern_id"] == pattern_id:
+                    return {
+                        "id": archetype["id"],
+                        "code": archetype["code"],
+                        "status": archetype["status"],
+                        "reference": "variant",
+                    }
+        return None
+
+    def active_archetype_pattern_refs(
+        self, conn: Any, *, exclude_archetype_id: str | None = None
+    ) -> list[Doc]:
+        active = [a for a in self._ordered_archetypes() if a["status"] == "active"]
+        refs: list[Doc] = []
+        for archetype in active:
+            if archetype["id"] == exclude_archetype_id:
+                continue
+            refs.append(
+                {
+                    "archetype_id": archetype["id"],
+                    "code": archetype["code"],
+                    "pattern_id": archetype["pattern_id"],
+                    "reference": "base",
+                }
+            )
+        for archetype in active:
+            if archetype["id"] == exclude_archetype_id:
+                continue
+            for variant in sorted(archetype["variants"], key=lambda v: v["position"]):
+                refs.append(
+                    {
+                        "archetype_id": archetype["id"],
+                        "code": archetype["code"],
+                        "pattern_id": variant["pattern_id"],
+                        "reference": "variant",
+                    }
+                )
+        return refs
+
+    def active_archetypes_applying_modifier(
+        self, conn: Any, modifier_code: str
+    ) -> list[Doc]:
+        found: list[Doc] = []
+        for archetype in self._ordered_archetypes():
+            if archetype["status"] != "active":
+                continue
+            if modifier_code in archetype["applicable_modifiers"]:
+                found.append({"id": archetype["id"], "code": archetype["code"]})
+        return found
+
+    def active_archetype_conditions_for_modifier(
+        self, conn: Any, modifier_code: str
+    ) -> list[Doc]:
+        found: list[Doc] = []
+        for archetype in self._ordered_archetypes():
+            if archetype["status"] != "active":
+                continue
+            for variant in sorted(archetype["variants"], key=lambda v: v["position"]):
+                for pair in variant["condition"]:
+                    if isinstance(pair, dict) and pair.get("modifier") == modifier_code:
+                        found.append(
+                            {
+                                "archetype_id": archetype["id"],
+                                "code": archetype["code"],
+                                "modifier": modifier_code,
+                                "value": pair.get("value"),
+                            }
+                        )
+        return found
+
 
 _PATCHED = (
     "load_characteristics", "load_spec", "list_specs", "create_spec", "update_spec_content",
@@ -530,13 +845,26 @@ _PATCHED = (
     "update_rule_content", "delete_rule", "activate_rule", "retire_rule", "find_active_rule",
 )  # fmt: skip
 
+_REGISTRY_PATCHED = (
+    "upsert_registry_guard", "load_archetype", "load_archetype_by_code",
+    "list_archetypes", "insert_archetype", "update_archetype_content",
+    "retire_archetype", "replace_archetype_variants", "load_modifier",
+    "load_modifier_by_code", "list_modifiers", "insert_modifier",
+    "update_modifier_content", "retire_modifier", "archetype_referrer_for_pattern",
+    "active_archetype_pattern_refs", "active_archetypes_applying_modifier",
+    "active_archetype_conditions_for_modifier",
+)  # fmt: skip
+
 
 def install(
     monkeypatch: pytest.MonkeyPatch, store: MemStore, db: ScriptedDB | None = None
 ) -> repo.Repository:
-    """Patch the repository work functions and return a real ``Repository`` on a stub DB."""
+    """Patch the repository and registry work functions, returning a real
+    ``Repository`` on a stub DB."""
     for name in _PATCHED:
         monkeypatch.setattr(repo, name, getattr(store, name))
+    for name in _REGISTRY_PATCHED:
+        monkeypatch.setattr(reg_repo, name, getattr(store, name))
     return repo.Repository(Provider(db or ScriptedDB()), sleep=lambda _: None)
 
 

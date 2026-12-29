@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-27T23:46:17.067Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 6.4: product-catalog seed declarations",
+  "body": "seed.py now inserts the archetype/modifier declaration from seed_declarations.py for all five seeded versions (agreement-demo-bundle managed-hardware-service + 8; lifecycle-demo-connectivity dedicated-connectivity + 6; Effective Dates Demo dev v1/v2 and test v1 pure-service + 3), directly in final state with no registry call, no outbox/audit rows, rerun no-op. Tests updated for the BREAKING declaration. Checks: seed test 14 passed, product-catalog suite 530 passed, ruff/format clean, mypy --strict src clean. Check: declaration values against design Seed catalogue; jsonb bound parameter; no registry seam touched.",
+  "refs": [
+    "services/product-catalog/src/product_catalog/seed.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3504",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:20:49.245Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-28T03:08:53.838Z"
+}

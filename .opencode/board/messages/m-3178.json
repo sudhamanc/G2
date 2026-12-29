@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T23:43:32.600Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-3135",
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed F-4 in design.md. ServiceCatalogClient validates the SSM-resolved URL against a deployment-fixed allowlist before use or caching: https scheme, no userinfo/query/fragment, port absent or 443, host restricted to the API Gateway execute-api host with the deployment region suffix, path exactly the serviceCatalogManagement v5 base. Any out-of-allowlist URL or parameter fetch/missing/malformed value fails closed 503 UpstreamUnavailable naming the registry before any outbound request, and a rejected URL is never cached. Security and IAM and Configuration now state and require build verification that only CloudFormation/deployment writes the parameter and no runtime role has PutParameter; ProductCatalogApiFunction keeps only the exact-ARN GetParameter grant. Input-validation/SSRF, Error model 503 row and Test design hooks updated with invalid-URL parameter_resolver tests and an infra assertion that no role policy contains PutParameter.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3178"
+}

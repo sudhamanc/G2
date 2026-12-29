@@ -165,7 +165,13 @@ PRODUCT_CATALOG_ENTITY_TYPES: frozenset[str] = frozenset(
     {"productSpecification", "promotionRequest"}
 )
 SERVICE_CATALOG_ENTITY_TYPES: frozenset[str] = frozenset(
-    {"serviceSpecification", "decompositionRule", "promotionRequest"}
+    {
+        "serviceSpecification",
+        "decompositionRule",
+        "promotionRequest",
+        "archetype",
+        "modifier",
+    }
 )
 CATALOG_ENVIRONMENTS: frozenset[str] = frozenset({"dev", "test", "prod"})
 

@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-26T23:08:19.820Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD: archetypeResolution contracted as GET read-only query; code filters added to registry collections",
+  "body": "archetypeResolution is GET /archetypeResolution?productSpecificationVersionId=<uuid> returning the fixed ArchetypeResolution body (no fields= projection, no collection wrapper, no Idempotency-Key, authn-only, read-only with no event/audit). Both /archetype and /modifier collections add an exact-match code query filter (combinable with status) so product-catalog reads one archetype or modifier by code in a single bounded GET; fields= allow-lists and required-field retention mirror referenceData. Alternatives rejected: POST command-style read (decompositionEvaluation shape) — no body needed and the spec calls it a read operation; a TMF resource wrapper with fields= — the result is computed, not a stored resource.",
+  "refs": [
+    "contracts/openapi/service-catalog.yaml"
+  ],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3101"
+}

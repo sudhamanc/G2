@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:07:21.922Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: test PASS from test-engineer",
+  "body": "PASS on merged implementation digest 239ed07ec64f545f6d3736d3e5e801d9467929389ee3cda84ad72cfd6fc5cc4d (verified equal before and after suites; base/merge 03f81517). All suites re-run on the merged tree: service-catalog 1228 (96% lines), product-catalog 572 (93%), py-common 439 (94%), contract with Schemathesis 358 (bare tests/contract 17 passed/27 skipped), local integration 71 (50-test V-3 fail-closed matrix), security 51, dev suites collect 15, infra full suite 653 (32 suites), migration lambda bundles 16+16, smoke script offline checks 12 (py_compile + --list-checks C01-C12), openspec --strict valid. factory/test-report.md refreshed to 239ed07e / run 2026-12-28T21:05Z with the merge re-test note, updated timings, intact 119/119 scenario + 5/5 review-focus matrix, coverage 96/93/94 and V-1..V-8 evidence. No defects. Board: all review-request threads on the board line are in fixed/closed state with no open thread addressed to test-engineer; merged re-test peer review-request m-4220 posted to code-reviewer. Remaining risk: dev deploy/smoke (10.1/10.2) is human-gated and unexecuted; single root pytest across all service trees cannot collect in one process due to pre-existing duplicate module/conftest basenames, so suites were run per package.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "14530967-7c64-4019-bd97-c0abc9bb6e2b",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4226"
+}

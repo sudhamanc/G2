@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:09:28.661Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from backend-developer",
+  "body": "ProductCatalogClient.list_active_product_specs added: all-environment active-spec collection read (lifecycleStatus=active, limit=100, fields=archetype,modifiers, optional validated archetype filter, offset paging, shared 3 s deadline, max 10 pages, 1 MiB/page) that requires present/consistent X-Total-Count/X-Result-Count and returns only when remaining == 0; every failure maps to 503 UpstreamUnavailable naming product-catalog and never returns a partial list. ProductSpecView/ModifierDeclarationView parse archetype/modifiers defensively for single and collection reads. Verify test file 76 passed, full service-catalog suite 745 passed, ruff/format/mypy --strict clean, client module 100% coverage. Remaining note: ProductCatalogPort protocol left unchanged so deps._LazyCatalog still satisfies it; tasks 5.4/5.5 must call the concrete client or widen that seam.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "b2544a37-41ce-4742-a782-2c6e59f608bf",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3437"
+}

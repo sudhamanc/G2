@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:44:47.241Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from devops-engineer",
+  "body": "Task 7.1 implemented and verified: added name/serviceCatalogManageArchetypeRegistry Cedar permit and /galaxy/<env>/service-catalog/api-endpoint SSM String parameter in ServiceCatalogStack, tests updated; typecheck, lint, jest (37 passed) and cdk-nag-clean synth pass; template diff is exactly +1 policy, +1 SSM parameter, zero IAM delta, zero new acknowledgments. Remaining risk: offline checks only; no deploy run in build mode.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "39b89596-b96c-46b8-9700-8cde84bf4513",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3608"
+}

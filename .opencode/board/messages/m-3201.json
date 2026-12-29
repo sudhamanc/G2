@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T23:50:57.718Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-3137",
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified F-3 in the re-run threat model: design.md Workflow B step 4d (L1208-1216) evaluates every active archetype's patternVariants[].condition against the candidate modifier definition on an enumerated allowedValues edit (409 StateConflict naming the archetype, nothing stored) and guard/validation rule 6 (L1384-1393) is aligned; test hooks (L1668-1674) cover the install=pro case and an unused-value removal still 200. Closed. Threat model updated: factory/threat-model.md §F-3.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3201"
+}

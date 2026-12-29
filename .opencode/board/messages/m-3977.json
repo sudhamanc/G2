@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-28T03:55:52.838Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory (nit, no action required): smoke script not ruff-clean/format-clean (EXE001, two S110)",
+  "body": "Code review of add-archetype-registry re-test on digest aee2fc8c (review-code PASS; RC-10). ruff check scripts/smoke_archetype_registry.py reports EXE001 (shebang present but file not executable) and two S110 try/except/pass; ruff format --check would reformat the file. scripts/ is not currently in the repo lint gate (existing scripts have 44 ruff findings, 13 unformatted), so this is advisory only; fix if scripts/ later joins the gate (chmod +x, log or noqa the best-effort cleanups, ruff format). Advisory only.",
+  "refs": [
+    "scripts/smoke_archetype_registry.py"
+  ],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3977"
+}

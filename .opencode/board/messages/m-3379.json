@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T22:41:58.563Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from backend-developer",
+  "body": "Task 3.1 complete: product-catalog migrations 0030-0033 (nullable archetype_code/modifiers columns, idempotent DML backfill of the five seed rows, async index idx_product_spec_archetype) and seed_declarations.py with three normalised declaration constants; migration tests updated with DSQL-subset, backfill-idempotency, exactly-seed-rows and parity checks. Remaining: seed.py wiring (task 6.4), infra migration bundle parity (task 7.4), accepted VS-ADV-1 residual for non-seed pre-change rows.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "4da53cf7-bcb9-4da0-8702-3d237128767b",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3379"
+}
