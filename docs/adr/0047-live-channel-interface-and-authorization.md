@@ -1,4 +1,4 @@
-# ADR-0034: Live-update channel interface, per-subscriber authorization and provisioning ownership for the vertical-slice UI
+# ADR-0047: Live-update channel interface, per-subscriber authorization and provisioning ownership for the vertical-slice UI
 
 - **Status:** Accepted
 - **Date:** 2026-12-26

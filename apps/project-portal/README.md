@@ -20,7 +20,7 @@ and (for the order events routed to the project channel)
 Specs: [`openspec/specs/project-portal/spec.md`](../../openspec/specs/project-portal/spec.md)
 and the delta of [`openspec/changes/add-vertical-slice-ui/specs/project-portal/spec.md`](../../openspec/changes/add-vertical-slice-ui/specs/project-portal/spec.md).
 Design: [`openspec/changes/add-vertical-slice-ui/design.md`](../../openspec/changes/add-vertical-slice-ui/design.md).
-ADR for the live channel: [`docs/adr/0034-live-channel-interface-and-authorization.md`](../../docs/adr/0034-live-channel-interface-and-authorization.md).
+ADR for the live channel: [`docs/adr/0047-live-channel-interface-and-authorization.md`](../../docs/adr/0047-live-channel-interface-and-authorization.md).
 System brief: [`docs/architecture/architecture-brief.md`](../../docs/architecture/architecture-brief.md).
 Demo: [`docs/demo/add-vertical-slice-ui.md`](../../docs/demo/add-vertical-slice-ui.md).
 
@@ -153,7 +153,7 @@ with `Authorization: Bearer <in-memory token>` and a generated
   `data-state="disconnected"` ("Offline — polling every 30 s"), the last data
   stays visible, and projections are re-read at most every 30 s. A connection
   lost later shows `data-reason="disconnected"` and a reconnecting indicator.
-- **Provisioning is not part of this change** (ADR-0034): the AppSync Events
+- **Provisioning is not part of this change** (ADR-0047): the AppSync Events
   API, the event→channel bridge and the authorizer are owned by
   `wire-walking-skeleton-demo` (roadmap row 9) or a dedicated live-channel
   change. Enabling live delivery later is provisioning + setting

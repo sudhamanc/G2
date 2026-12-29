@@ -10,7 +10,7 @@
  * `GALAXY_E2E_PASSWORD` name a signed-in project manager (e.g. `galaxy-pm`)
  * and `GALAXY_E2E_PROJECT_ID` names a project the caller is assigned to.
  *
- * The no-live leg is the spec-defined dev/demo path (ADR-0034 / m-2843): with
+ * The no-live leg is the spec-defined dev/demo path (ADR-0047 / m-2843): with
  * `VITE_APPSYNC_EVENTS_URL` unset no socket opens, `live-stale-banner` renders
  * from first load with `data-reason="not-configured"`, and projections are
  * re-read at most every 30 s. The live leg is skipped unless

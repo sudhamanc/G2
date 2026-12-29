@@ -21,7 +21,7 @@ including the `data-testid` hooks the gated Playwright specs assert.
 > `npm run test -w apps/project-portal`, `npm run test -w @galaxy/ui-kit`).
 > **Three pieces are pending and are not claimed here:**
 >
-> 1. **Live delivery is not provisioned in this change** (ADR-0034, board
+> 1. **Live delivery is not provisioned in this change** (ADR-0047, board
 >    m-2843). AppSync Events, the event→channel bridge and the channel
 >    authorizer are owned by `wire-walking-skeleton-demo` (roadmap row 9) or a
 >    dedicated live-channel change. The dev/demo leg is therefore the
@@ -52,7 +52,7 @@ secret; no `VITE_*KEY*` variable exists in either app):
 | App | Variable | Value for this demo |
 |---|---|---|
 | Studio | `VITE_ORCHESTRATION_API_BASE_URL` | the orchestration API host (the client appends `/tmf-api/processFlowManagement/v4`); empty string would mean same-origin |
-| Studio | `VITE_APPSYNC_EVENTS_URL` | **left unset** — the accepted no-live dev/demo leg (ADR-0034) |
+| Studio | `VITE_APPSYNC_EVENTS_URL` | **left unset** — the accepted no-live dev/demo leg (ADR-0047) |
 | Studio | `VITE_COGNITO_DOMAIN`, `VITE_COGNITO_CLIENT_ID`, `VITE_COGNITO_REDIRECT_URI` (defaults to `${origin}/`), `VITE_COGNITO_SCOPES` (defaults to `openid email profile`), `VITE_PRODUCT_CATALOG_API_BASE_URL`, `VITE_SERVICE_CATALOG_API_BASE_URL` | existing values (unchanged by this change) |
 | Portal | `VITE_API_BASE_URL` | the project-management API host (paths carry `/tmf-api/projectManagement/v5`) |
 | Portal | `VITE_APPSYNC_EVENTS_URL` | **left unset** (same no-live leg) |
@@ -734,4 +734,4 @@ Shell hooks used by the sign-in and access-refused legs: Studio
 | Screens, hooks, live-events module and shared components behave as stepped above | component/unit tests green: `npm run test -w apps/studio` (12 files, 256 tests), `npm run test -w apps/project-portal` (15 files, 167 tests), `npm run test -w @galaxy/ui-kit` (13 files, 122 tests); lint, typecheck and both app builds exit 0 |
 | Routes, env vars and `data-testid`s in this script | read from the delivered source (`apps/studio/src/router.tsx`, `apps/studio/src/lib/auth/config.ts`, `apps/studio/src/features/order-operations/*`, `apps/project-portal/src/router.tsx`, `apps/project-portal/src/routes/ProjectStatusView.tsx`, `apps/project-portal/src/lib/auth/config.ts`, `packages/ui-kit/src/*`) |
 | Gated Playwright specs skip cleanly unconfigured | delivered gated specs run with `10 skipped`, exit 0; the two specs for these flows are test-stage tasks 4.2 / 4.3 |
-| Live delivery, full one-command chain, milestone-jeopardy reconciliation | **not delivered in this change** — pinned in ADR-0034 and `wire-walking-skeleton-demo` (roadmap row 9); this change's dev/demo leg is the no-live path |
+| Live delivery, full one-command chain, milestone-jeopardy reconciliation | **not delivered in this change** — pinned in ADR-0047 and `wire-walking-skeleton-demo` (roadmap row 9); this change's dev/demo leg is the no-live path |

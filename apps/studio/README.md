@@ -24,7 +24,7 @@ Contracts consumed unchanged: [`contracts/openapi/orchestration.yaml`](../../con
 Specs: [`openspec/specs/studio/spec.md`](../../openspec/specs/studio/spec.md) and
 the delta of [`openspec/changes/add-vertical-slice-ui/specs/studio/spec.md`](../../openspec/changes/add-vertical-slice-ui/specs/studio/spec.md).
 Design: [`openspec/changes/add-vertical-slice-ui/design.md`](../../openspec/changes/add-vertical-slice-ui/design.md).
-ADR for the live channel: [`docs/adr/0034-live-channel-interface-and-authorization.md`](../../docs/adr/0034-live-channel-interface-and-authorization.md).
+ADR for the live channel: [`docs/adr/0047-live-channel-interface-and-authorization.md`](../../docs/adr/0047-live-channel-interface-and-authorization.md).
 System brief: [`docs/architecture/architecture-brief.md`](../../docs/architecture/architecture-brief.md).
 Demo: [`docs/demo/add-vertical-slice-ui.md`](../../docs/demo/add-vertical-slice-ui.md).
 
@@ -166,7 +166,7 @@ live in `src/features/order-operations/queries.ts`:
   lost later shows `data-reason="disconnected"` ("Live updates are interrupted
   — data may be up to 30 seconds stale. Reconnecting…"); the indicator shows
   "Connecting…"/"Live" and reconnect retries with backoff capped at 30 s.
-- **Provisioning is not part of this change** (ADR-0034): the AppSync Events
+- **Provisioning is not part of this change** (ADR-0047): the AppSync Events
   API, the event→channel bridge and the authorizer extension are owned by
   `wire-walking-skeleton-demo` (roadmap row 9) or a dedicated live-channel
   change. Enabling live delivery later is provisioning + setting

@@ -12,7 +12,7 @@
  * `GALAXY_E2E_NONROLE_USERNAME` / `GALAXY_E2E_NONROLE_PASSWORD` (a
  * `customerProjectManager` such as `galaxy-pm`) and skips when they are unset.
  *
- * The no-live leg is the spec-defined dev/demo path (ADR-0034 / m-2843): with
+ * The no-live leg is the spec-defined dev/demo path (ADR-0047 / m-2843): with
  * `VITE_APPSYNC_EVENTS_URL` unset no socket opens, `live-stale-banner` renders
  * from first load with `data-reason="not-configured"`, and projections are
  * re-read at most every 30 s. The live leg (asserting a plan-item completion
