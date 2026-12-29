@@ -265,3 +265,8 @@ Deployed to dev; smoke legs 1-4 pass (46/46). Leg 5 and perf not run: they need 
 - Artifacts: openspec/changes/add-capability-registry/factory/deploy-report.md
 - Issues: none
 - Decision: —
+## 54. deploy · factory · PASS · 2026-12-29T18:10:33Z
+Deployed to dev; smoke legs 1-4 pass (46/46). Leg 5 and perf moved to wire-walking-skeleton-demo by the project owner.
+- Artifacts: openspec/changes/add-capability-registry/factory/deploy-report.md
+- Issues: none
+- Decision: Project owner, 2026-12-29: move the last check to the demo work and archive.

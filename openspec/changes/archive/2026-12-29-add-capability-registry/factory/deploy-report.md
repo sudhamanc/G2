@@ -31,7 +31,9 @@ The simulators are deployed, but registering them (entries, mappings and two
 mirrored API-key secrets) belongs to `wire-walking-skeleton-demo`, which has not
 started. The design assumed they were already registered.
 
-The change stays open until leg 5 passes or the owner waives it.
+On 2026-12-29 the project owner moved leg 5 and `perf` to `wire-walking-skeleton-demo`,
+which registers the simulators. They are not waived: routing a real order by capability
+is unproven in dev until they pass there.
 
 ## Cost and cleanup
 

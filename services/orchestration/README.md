@@ -60,9 +60,9 @@ Contracts: [`contracts/openapi/orchestration.yaml`](../../contracts/openapi/orch
 fields). Spec deltas:
 [`openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md)
 and
-[`openspec/changes/add-capability-registry/specs/orchestration/spec.md`](../../openspec/changes/add-capability-registry/specs/orchestration/spec.md).
+[`openspec/changes/archive/2026-12-29-add-capability-registry/specs/orchestration/spec.md`](../../openspec/changes/archive/2026-12-29-add-capability-registry/specs/orchestration/spec.md).
 Designs: [`openspec/changes/archive/2026-12-12-add-orchestration/design.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/design.md),
-[`openspec/changes/add-capability-registry/design.md`](../../openspec/changes/add-capability-registry/design.md).
+[`openspec/changes/archive/2026-12-29-add-capability-registry/design.md`](../../openspec/changes/archive/2026-12-29-add-capability-registry/design.md).
 ADRs: [`docs/adr/0020-plan-item-durable-execution-lifecycle.md`](../../docs/adr/0020-plan-item-durable-execution-lifecycle.md),
 [`docs/adr/0038-orchestration-pins-capability-routing-manual-task-completion.md`](../../docs/adr/0038-orchestration-pins-capability-routing-manual-task-completion.md).
 Demo: [`docs/demo/add-orchestration.md`](../../docs/demo/add-orchestration.md),
@@ -871,8 +871,8 @@ capability-routing deploy smoke and performance harness is
   `contracts/asyncapi/orchestration.yaml` (1.1.0),
   `contracts/openapi/project-management.yaml` (1.5.0),
   `contracts/asyncapi/project-management.yaml` (1.3.0)
-- Spec deltas: [`openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md) · [`add-entity-audit-trail` audit delta](../../openspec/changes/archive/2026-12-23-add-entity-audit-trail/specs/orchestration/spec.md) · [`add-capability-registry` delta](../../openspec/changes/add-capability-registry/specs/orchestration/spec.md)
-- Design: [`openspec/changes/archive/2026-12-12-add-orchestration/design.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/design.md) · [`add-entity-audit-trail` audit design](../../openspec/changes/archive/2026-12-23-add-entity-audit-trail/design.md) · [`add-capability-registry` design](../../openspec/changes/add-capability-registry/design.md)
+- Spec deltas: [`openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md) · [`add-entity-audit-trail` audit delta](../../openspec/changes/archive/2026-12-23-add-entity-audit-trail/specs/orchestration/spec.md) · [`add-capability-registry` delta](../../openspec/changes/archive/2026-12-29-add-capability-registry/specs/orchestration/spec.md)
+- Design: [`openspec/changes/archive/2026-12-12-add-orchestration/design.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/design.md) · [`add-entity-audit-trail` audit design](../../openspec/changes/archive/2026-12-23-add-entity-audit-trail/design.md) · [`add-capability-registry` design](../../openspec/changes/archive/2026-12-29-add-capability-registry/design.md)
 - ADRs: [`0020`](../../docs/adr/0020-plan-item-durable-execution-lifecycle.md) (the plan-item durable execution), [`0021`](../../docs/adr/0021-per-component-transactional-audit-trail.md) (the per-component transactional audit trail), [`0038`](../../docs/adr/0038-orchestration-pins-capability-routing-manual-task-completion.md) (capability resolution pinning and manual-task completion)
 - `add-four-date-model`: [proposal and design](../../openspec/changes/archive/2026-12-28-add-four-date-model/design.md) · ADRs 0039–0043 in [`docs/adr/`](../../docs/adr/)
 - Demo notes: [`docs/demo/add-orchestration.md`](../../docs/demo/add-orchestration.md), [`docs/demo/add-entity-audit-trail.md`](../../docs/demo/add-entity-audit-trail.md)

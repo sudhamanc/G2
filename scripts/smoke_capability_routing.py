@@ -4,7 +4,7 @@
 This script is **not** run during the build stage (automatic deployment is OFF).
 A human operator runs it against the deployed dev environment in ``us-east-2``
 with ``AWS_PROFILE=aws-toolkit`` after the approval-gated release, recording the
-``p50/p95/p99`` numbers in ``openspec/changes/add-capability-registry/factory/
+``p50/p95/p99`` numbers in ``openspec/changes/archive/2026-12-29-add-capability-registry/factory/
 test-report.md``.
 
 Design mapping (source maps every row/budget to an assertion):

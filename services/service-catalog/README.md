@@ -722,13 +722,13 @@ Demo notes: `docs/demo/add-service-catalog.md`.
   `openspec/changes/archive/2026-12-28-add-archetype-registry/specs/service-catalog/spec.md`,
   `openspec/changes/archive/2026-12-28-add-archetype-registry/specs/fulfillment-patterns/spec.md`,
   capability-target call-step delta:
-  `openspec/changes/add-capability-registry/specs/fulfillment-patterns/spec.md`
+  `openspec/changes/archive/2026-12-29-add-capability-registry/specs/fulfillment-patterns/spec.md`
 - Change: `openspec/changes/archive/2026-12-06-add-service-catalog/` (proposal, design, tasks,
   `factory/threat-model.md`);
   `openspec/changes/archive/2026-12-28-add-reference-data-management/` (proposal, design, tasks,
   `factory/threat-model.md`);
   `openspec/changes/archive/2026-12-28-add-archetype-registry/` (proposal, design, tasks,
-  `openspec/changes/add-capability-registry/` (proposal, design, tasks,
+  `openspec/changes/archive/2026-12-29-add-capability-registry/` (proposal, design, tasks,
   `factory/threat-model.md`)
 - ADRs: `docs/adr/0021-reference-data-registry-per-component-tmf630.md` (the
   registry lives per component, TMF630-style),

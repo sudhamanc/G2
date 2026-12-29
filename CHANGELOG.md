@@ -7,6 +7,8 @@ spec folders (AGENTS.md §2.1).
 
 ### Changed
 
+- **add-capability-registry** is archived. Its last check, routing a real order by
+  capability, moved to `wire-walking-skeleton-demo`.
 - **add-vertical-slice-ui** is archived. Both apps are live in dev and passed the
   sign-in check.
 - **Roadmap:** three changes are planned. `scope-order-reads-to-assigned-customers`

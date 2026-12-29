@@ -255,7 +255,7 @@ preview and dry-run purity.
   `docs/adr/0036-capability-targeted-call-steps-additive-dsl-form.md`
 - Change: `openspec/changes/archive/2026-12-06-add-service-catalog/` (design D3, › The
   fulfillment-pattern DSL 1.0),
-  `openspec/changes/add-capability-registry/` (spec delta
+  `openspec/changes/archive/2026-12-29-add-capability-registry/` (spec delta
   `specs/fulfillment-patterns/spec.md`)
 - Consumers: `services/service-catalog` (validation, dry run, evaluation) and
   `services/orchestration` (plan build/execution expander)
