@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:10:18.535Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: dispatched review-code to code-reviewer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "69ac4597-74a5-485e-8847-08dc90f2e317",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4234"
+}

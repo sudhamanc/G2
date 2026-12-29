@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T21:13:36.553Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-4232",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "test",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4247"
+}

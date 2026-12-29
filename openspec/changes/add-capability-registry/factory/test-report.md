@@ -2,20 +2,31 @@
 
 Verdict: PASS
 Validation receipt: e08c5d04-ac9b-4b14-9acf-b3899aec3f55:1
-Implementation digest: 1e3ae44bd22be091c2a27d340e5c5db66f05871cf75d098e34309f054d5af6ce
-Run: 2026-12-28T03:51:35Z · a56c4409 (branch change/add-capability-registry)
+Implementation digest: 2784f46d5862f77df00db4bc8d078ae967edb28e87e167a75a164256a2b5b946
+Run: 2026-12-28T21:06:34Z · a9f05b8b (branch change/add-capability-registry, post-merge base)
 
-**Re-test after CR-M1** (fix run 7272ecad; implementation changed:
+**Re-test after base merge** (main merged into `change/add-capability-registry`
+at merge commit `a9f05b8b`, bringing `3d768a93` perf and `04985684` roadmap
+`Writes`; feature commit `0c3ca143`; previous re-test commit `1e3ae44b`):
+implementation digest moved to
+`2784f46d5862f77df00db4bc8d078ae967edb28e87e167a75a164256a2b5b946` (verified
+identical immediately before and after the final full run); validation receipt
+unchanged (`e08c5d04-ac9b-4b14-9acf-b3899aec3f55:1`). All suites were re-run
+fresh on the merged base; test counts are unchanged (py-common 439,
+fulfillment-dsl 199, service-catalog 730, integration-hub 605, orchestration
+781, contract 240, integration 32, migration bundles 12+11, infra stacks 120),
+integration-hub coverage rose to 86% because the merged base's `health.py`
+change adds four covered statements (total 3657 stmts / 530 miss), and the
+operator-gated dev deploy/smoke/live-e2e/perf gap is unchanged. No new
+defects; CR-M1 fix/tests and all prior advisories are preserved below.
+
+**Previous re-test after CR-M1** (fix run 7272ecad; implementation changed:
 `packages/fulfillment-dsl/src/galaxy_fulfillment_dsl/{models,validate}.py`,
 `packages/fulfillment-dsl/tests/{test_validate,test_canonical}.py`,
-`services/service-catalog/tests/{test_patterns,test_api_patterns}.py`): all
-suites were re-run fresh against the new implementation; the new digest
-`1e3ae44bd22be091c2a27d340e5c5db66f05871cf75d098e34309f054d5af6ce` was verified
-identical immediately before and after the final run; validation receipt
-unchanged (`e08c5d04-ac9b-4b14-9acf-b3899aec3f55:1`). CR-M1 (explicit JSON
-`null` on a `callSystem` target field) is now rejected and pinned by the
-existing unit/API tests plus a new contract-level DSL pin; see the
-traceability table below.
+`services/service-catalog/tests/{test_patterns,test_api_patterns}.py`): CR-M1
+(explicit JSON `null` on a `callSystem` target field) is rejected and pinned
+by the existing unit/API tests plus the contract-level DSL pin; see the
+traceability table and CR-M1 regression row below.
 
 Tasks: 5.1 (contract tests), 5.2 (local integration tests), 5.3 (API-level
 Playwright e2e — operator-gated), 5.4 (traceability / coverage / audits /
@@ -140,7 +151,7 @@ headings / 87 scenarios). Test paths are relative to the repository root.
 
 | Fix | Requirements pinned | Tests (all PASS) | Evidence |
 |---|---|---|---|
-| CR-M1 — explicit JSON `null` on `system`/`operation`/`completionMode`/`pollInterval`/`capability` is rejected (`InvalidStep` naming step + field, message includes `null`); `capability: null` alongside a valid system target is an `InvalidStep` naming `capability`, not `ConflictingTarget`; null-target documents are not canonicalized; omitted target fields retain the delivered `MissingField`/`ConflictingTarget` rules; valid capability/system targets unchanged | fulfillment-patterns › CallSystem target forms are mutually exclusive; › Step kinds carry the fields their kind requires (MODIFIED) | `packages/fulfillment-dsl/tests/test_validate.py::test_explicit_null_target_field_is_rejected` (5 fields), `::test_explicit_null_system_target_fields_are_rejected`, `::test_null_capability_alongside_system_target_is_rejected_as_null_not_conflict`, `::test_absent_target_fields_keep_the_delivered_missing_field_rules`; `packages/fulfillment-dsl/tests/test_canonical.py::test_explicit_null_target_field_is_not_canonicalized`, `::test_null_capability_alongside_system_target_is_not_canonicalized`; `services/service-catalog/tests/test_patterns.py::test_explicit_null_target_field_is_rejected_at_save`, `::test_null_capability_alongside_system_target_is_rejected_as_null`; `services/service-catalog/tests/test_api_patterns.py::test_explicit_null_target_field_is_400_at_save` (400 `InvalidPattern`, nothing stored), `::test_null_capability_alongside_system_target_is_400_not_conflict`; `tests/contract/test_service_catalog_dsl_contract.py::test_explicit_null_target_fields_are_rejected_by_the_dsl_validator` (contract-level pin added at re-test) | `packages/fulfillment-dsl` 199 passed (was 185, +14); `services/service-catalog` 730 passed (was 718, +12); contract set 240 passed (was 239, +1). Digest unchanged before/after: `1e3ae44bd22be091c2a27d340e5c5db66f05871cf75d098e34309f054d5af6ce`. |
+| CR-M1 — explicit JSON `null` on `system`/`operation`/`completionMode`/`pollInterval`/`capability` is rejected (`InvalidStep` naming step + field, message includes `null`); `capability: null` alongside a valid system target is an `InvalidStep` naming `capability`, not `ConflictingTarget`; null-target documents are not canonicalized; omitted target fields retain the delivered `MissingField`/`ConflictingTarget` rules; valid capability/system targets unchanged | fulfillment-patterns › CallSystem target forms are mutually exclusive; › Step kinds carry the fields their kind requires (MODIFIED) | `packages/fulfillment-dsl/tests/test_validate.py::test_explicit_null_target_field_is_rejected` (5 fields), `::test_explicit_null_system_target_fields_are_rejected`, `::test_null_capability_alongside_system_target_is_rejected_as_null_not_conflict`, `::test_absent_target_fields_keep_the_delivered_missing_field_rules`; `packages/fulfillment-dsl/tests/test_canonical.py::test_explicit_null_target_field_is_not_canonicalized`, `::test_null_capability_alongside_system_target_is_not_canonicalized`; `services/service-catalog/tests/test_patterns.py::test_explicit_null_target_field_is_rejected_at_save`, `::test_null_capability_alongside_system_target_is_rejected_as_null`; `services/service-catalog/tests/test_api_patterns.py::test_explicit_null_target_field_is_400_at_save` (400 `InvalidPattern`, nothing stored), `::test_null_capability_alongside_system_target_is_400_not_conflict`; `tests/contract/test_service_catalog_dsl_contract.py::test_explicit_null_target_fields_are_rejected_by_the_dsl_validator` (contract-level pin added at re-test) | `packages/fulfillment-dsl` 199 passed (was 185, +14); `services/service-catalog` 730 passed (was 718, +12); contract set 240 passed (was 239, +1). Digest unchanged before/after at the CR-M1 re-test: `1e3ae44bd22be091c2a27d340e5c5db66f05871cf75d098e34309f054d5af6ce`; all re-run green again on merged base at `2784f46d5862f77df00db4bc8d078ae967edb28e87e167a75a164256a2b5b946`. |
 
 ### Review focus items (tasks.md `## Review focus`)
 
@@ -156,25 +167,25 @@ headings / 87 scenarios). Test paths are relative to the repository root.
 
 | Suite | Passed | Failed | Skipped | Warnings | Duration |
 |---|---|---|---|---|
-| `packages/py-common` `uv run pytest -q` | 439 | 0 | 0 | 1 | 8.23s |
-| `packages/fulfillment-dsl` `uv run pytest -q` | 199 (was 185; +14 CR-M1) | 0 | 0 | 0 | 0.79s |
-| `services/service-catalog` `uv run pytest -q` | 730 (was 718; +12 CR-M1) | 0 | 0 | 150 | 16.32s |
-| `services/integration-hub` `uv run pytest -q` | 605 | 0 | 0 | 67 | 35.19s |
-| `services/orchestration` `uv run pytest -q` (incl. 49 durable local-runner workflow tests) | 781 | 0 | 0 | 91 | 68.14s |
-| Contract: `uv run --with schemathesis pytest tests/contract/{test_capability_routing_contract,test_manual_task_contract,test_integration_hub_contract,test_orchestration_contract,test_service_catalog_dsl_contract}.py -q` | 240 (was 239; +1 CR-M1 contract pin) | 0 | 0 | 107 | 83.66s |
+| `packages/py-common` `uv run pytest -q` | 439 | 0 | 0 | 1 | 9.11s |
+| `packages/fulfillment-dsl` `uv run pytest -q` | 199 (was 185; +14 CR-M1) | 0 | 0 | 0 | 0.86s |
+| `services/service-catalog` `uv run pytest -q` | 730 (was 718; +12 CR-M1) | 0 | 0 | 150 | 5.95s |
+| `services/integration-hub` `uv run pytest -q` | 605 | 0 | 0 | 67 | 25.47s |
+| `services/orchestration` `uv run pytest -q` (incl. 49 durable local-runner workflow tests) | 781 | 0 | 0 | 91 | 43.51s |
+| Contract: `uv run --with schemathesis pytest tests/contract/{test_capability_routing_contract,test_manual_task_contract,test_integration_hub_contract,test_orchestration_contract,test_service_catalog_dsl_contract}.py -q` | 240 (was 239; +1 CR-M1 contract pin) | 0 | 0 | 107 | 102.07s |
 | — `test_capability_routing_contract.py` (12 Schemathesis new operations + 23 pinned cases) | 23 explicit + 12 generated | 0 | 0 | (in contract set) | (in contract set) |
 | — `test_manual_task_contract.py` (3 Schemathesis + 11 pinned cases) | 14 | 0 | 0 | (in contract set) | (in contract set) |
 | — `test_integration_hub_contract.py` | 102 | 0 | 0 | (in contract set) | (in contract set) |
 | — `test_orchestration_contract.py` | 76 | 0 | 0 | (in contract set) | (in contract set) |
 | — `test_service_catalog_dsl_contract.py` (was 12; +1 CR-M1 null-target contract pin) | 13 | 0 | 0 | (in contract set) | (in contract set) |
-| Integration: `uv run pytest tests/integration/test_capability_routing_local.py tests/integration/test_manual_task_local.py -q` | 32 | 0 | 0 | 24 | 5.52s |
+| Integration: `uv run pytest tests/integration/test_capability_routing_local.py tests/integration/test_manual_task_local.py -q` | 32 | 0 | 0 | 24 | 5.97s |
 | — `test_capability_routing_local.py` (hub local) | 10 | 0 | 0 | (in integration set) | (in integration set) |
 | — `test_manual_task_local.py` (orchestration local + durable runner) | 22 | 0 | 0 | (in integration set) | (in integration set) |
 | API e2e: `npx playwright test tests/e2e/capability-routing-api.spec.ts` | 0 | 0 | 2 | — | — |
 | — skip reason | — | — | `infra/cdk-outputs.dev.json` and `GALAXY_E2E_{ADMIN,IE,OPS,PM,ORCH_M2M}_TOKEN` absent — automatic deployment is OFF (operator-gated after approved dev deploy) | — | — |
 | Bundled migrations: `infra/lambda/integration-hub-migrations` `uv run pytest tests/test_migrations.py -q` | 12 | 0 | 0 | 0 | 0.03s |
-| Bundled migrations: `infra/lambda/orchestration-migrations` `uv run pytest tests/test_migrations.py -q` | 11 | 0 | 0 | 0 | 0.04s |
-| Infra Jest: `npx jest test/capability-routing-stack.test.ts test/integration-hub-stack.test.ts test/orchestration-stack.test.ts test/identity-stack.test.ts` (4 suites) | 120 | 0 | 0 | — | 18.85s |
+| Bundled migrations: `infra/lambda/orchestration-migrations` `uv run pytest tests/test_migrations.py -q` | 11 | 0 | 0 | 0 | 0.03s |
+| Infra Jest: `npx jest test/capability-routing-stack.test.ts test/integration-hub-stack.test.ts test/orchestration-stack.test.ts test/identity-stack.test.ts` (4 suites) | 120 | 0 | 0 | — | 5.60s |
 | `npx openspec validate add-capability-registry --strict` | valid | — | — | — | — |
 | `npx --yes @redocly/cli lint` (integration-hub / orchestration / service-catalog) | valid | — | — | — | — |
 | `npx --yes @asyncapi/cli validate contracts/asyncapi/orchestration.yaml` | valid (1 informational "latest version" note) | — | — | — | — |
@@ -218,7 +229,7 @@ each package directory; threshold 80% lines):
 
 | Package | Lines % | Notes |
 |---|---|---|
-| `services/integration-hub` | 85% (3653 stmts, 530 miss) | New modules: `resolution.py` 100%, `routing.py` 96%, `repository.py` 97%. `router.py` rises to 68% in the service unit suite; the new router handlers' explicit 401/403/404/409/503/fields/paging/idempotency branches are exercised by `tests/contract/test_capability_routing_contract.py` and `tests/integration/test_capability_routing_local.py` (separate pytest processes, so they do not add to this package figure). |
+| `services/integration-hub` | 86% (3657 stmts, 530 miss) | New modules: `resolution.py` 100%, `routing.py` 96%, `repository.py` 97%. `router.py` rises to 68% in the service unit suite; the new router handlers' explicit 401/403/404/409/503/fields/paging/idempotency branches are exercised by `tests/contract/test_capability_routing_contract.py` and `tests/integration/test_capability_routing_local.py` (separate pytest processes, so they do not add to this package figure). Merged base `3d768a93` changed `health.py` (+4 covered statements; total 3657 stmts, 530 miss). |
 | `services/orchestration` | 92% (4083 stmts, 317 miss) | New/changed modules: `manual_tasks.py` 91%, `plan_builder.py` 94%, `hub_client.py` 92%, `item_execution.py` 91%, `reads.py` 96%, `router.py` 92%, `commands.py` 93%, `coordinator.py` 92%, `events.py` 100%, `config.py` 100%, `repository.py` 98%. |
 | `packages/fulfillment-dsl` | 98% (840 stmts, 15 miss) | CR-M1 changed `models.py` (now 100%) and `validate.py` (97%); `expand.py` 99%. 199 tests (was 185). |
 | `services/service-catalog` | 95% (3030 stmts, 160 miss) | No source change; capability-target/dry-run scenarios plus CR-M1 null-target save/API tests extended. 730 tests (was 718). |
@@ -265,7 +276,7 @@ OFF and `infra/cdk-outputs.dev.json` is absent in this checkout, so:
   lost/delayed completion callback re-checks item state with no spurious
   jeopardy/fallout; sweeper and coordinator advance make zero resolution calls.
 - *Performance / resource use (local, not NFR evidence):* 32 local integration
-  tests in 5.52 s; 240 contract tests in 83.66 s; package suites as above.
+  tests in 5.97 s; 240 contract tests in 102.07 s; package suites as above.
   Infra Jest stack invariants (120 passed) pin no new IAM grant, secret, stack,
   function, queue, schedule or table, `GALAXY_HUB_URL` on orchestration
   router/coordinator only, the named-Client Cedar policy emitted only with
@@ -286,8 +297,10 @@ OFF and `infra/cdk-outputs.dev.json` is absent in this checkout, so:
 No open blocker or major defects. CR-M1 (major, `review-code.md`) was fixed by
 `backend-developer` (explicit null `callSystem` target fields rejected) and
 re-tested here: 199 fulfillment-dsl + 730 service-catalog + 13 DSL contract
-tests green including the new null-rejection assertions, digest verified
-`1e3ae44bd22be091c2a27d340e5c5db66f05871cf75d098e34309f054d5af6ce`.
+tests green including the new null-rejection assertions; re-verified green
+again on the merged base at
+`2784f46d5862f77df00db4bc8d078ae967edb28e87e167a75a164256a2b5b946` (CR-M1
+re-test was at `1e3ae44bd22be091c2a27d340e5c5db66f05871cf75d098e34309f054d5af6ce`).
 
 DEF-1 disposition: accepted as a pre-existing minor advisory out of scope for
 this change (backend-developer reply in thread `m-3921`, which the raiser
@@ -336,11 +349,13 @@ needed.
 - **Coverage note:** `services/integration-hub/src/integration_hub/router.py`
   is 68% in the package unit suite (pre-existing delivery style; the new
   handler branches are covered by the contract/integration suites in separate
-  processes). The package-level figure is 85% ≥ 80%.
+  processes). The package-level figure is 86% ≥ 80% after the merged base's
+  `health.py` change.
 - **No production code, contracts, specs or docs were edited by the test
-  stage.** This refreshed re-test after CR-M1 added the contract-level null
-  target pin in `tests/contract/test_service_catalog_dsl_contract.py` and
-  updated this report; no other test file needed changing. Changed files:
+  stage.** This refreshed re-test after base merge `a9f05b8b` changed no test
+  files — only this report — and re-ran the full set; the prior CR-M1 re-test
+  added the contract-level null target pin in
+  `tests/contract/test_service_catalog_dsl_contract.py`. Changed files:
   `tests/contract/integration_hub_wsgi.py`,
   `tests/contract/orchestration_wsgi.py`,
   `tests/contract/test_capability_routing_contract.py`,
@@ -350,7 +365,9 @@ needed.
   `tests/integration/test_manual_task_local.py`,
   `tests/e2e/capability-routing-api.spec.ts`, and this report.
 - **Digest/receipt:** validation receipt `e08c5d04-ac9b-4b14-9acf-b3899aec3f55:1`;
-  implementation digest `1e3ae44bd22be091c2a27d340e5c5db66f05871cf75d098e34309f054d5af6ce`
-  verified identical before and after the final full run. The earlier
-  `55cea405…` digest in `review-code.md`/`review-security.md` is superseded by
-  the CR-M1 fix; both reviews are re-requested on this fresh receipt.
+  implementation digest
+  `2784f46d5862f77df00db4bc8d078ae967edb28e87e167a75a164256a2b5b946`
+  verified identical before and after the final full run on merged base
+  `a9f05b8b`. Earlier digests (`55cea405…` at first test/review, `1e3ae44b…`
+  at the CR-M1 re-test) are superseded by the base merge and the CR-M1 fix;
+  both reviews are re-requested on this fresh receipt.

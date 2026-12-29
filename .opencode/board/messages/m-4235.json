@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:10:19.002Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: dispatched review-security to security-reviewer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "63d0d93c-8126-4b36-98f7-1be85de72ac0",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4235"
+}

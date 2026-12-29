@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:14:23.628Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: review-code PASS from code-reviewer",
+  "body": "Fresh full code review on the merged base (a9f05b8b) at digest 2784f46d5862f77df00db4bc8d078ae967edb28e87e167a75a164256a2b5b946 with testRun 02d12952-113e-447f-8628-7288b4171f96:1: PASS. The merged base does not alter this change's behavior, contracts or tests (merge delta vs feature parent touches only test_item_execution.py with a poll-interval speed-up; 3d768a93 touches no contracts and only health.py in feature-scope production with order-preserving bounded parallelism; conftest changes preserve per-test isolation; 04985684 is roadmap docs only). CR-M1 fix re-verified at runtime (all explicit-null callSystem target fields rejected InvalidStep naming step+field with 'null'; capability:null+system target names capability not ConflictingTarget; canonical raises; golden hashes b18ab41f/f5ff7146 unchanged). All checks independently re-run green: py-common 439/94%, fulfillment-dsl 199/98%, service-catalog 730/95%, integration-hub 605/86%, orchestration 781/92%, contract 240, integration 32, migration bundles 12+11 with byte parity, infra Jest 120 + typecheck/lint, api-clients typecheck/lint, ruff+mypy --strict on five packages, openspec validate --strict, Redocly/AsyncAPI lint, npm audit 0, pip-audit clean, traceability 176 refs/87 scenarios/25 headings, review-focus F-1..F-5 code present. Advisories CR-A1..CR-A7, DEF-1 and S-1 re-confirmed present or addressed, none contradicting a spec; no new blocker/major/minor/nit. Residual risk: operator-gated dev deploy, live smoke, live e2e and p50/p95/p99 perf remain unexecuted (automatic deployment OFF; 2 e2e tests skip with recorded reason).",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "69ac4597-74a5-485e-8847-08dc90f2e317",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4256"
+}

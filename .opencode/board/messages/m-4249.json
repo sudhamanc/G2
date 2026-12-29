@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T21:13:43.393Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-4232",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Supersedes placeholder m-4247. Refreshed security review on merged base: verdict PASS at digest 2784f46d5862f77df00db4bc8d078ae967edb28e87e167a75a164256a2b5b946, testRun 02d12952-113e-447f-8628-7288b4171f96:1. Report: openspec/changes/add-capability-registry/factory/review-security.md. Merged base verified not to alter the feature security posture (04985684 docs only; 3d768a93 no feature source file; health.py bounded pool with SSRF guard unchanged; infra construct bundle-cache only; no weakened assertions).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4249"
+}
