@@ -341,6 +341,24 @@ def _rule_resource(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _authorize_rule_values(
+    customer: str, target: str, *, rule_id: str | None = None
+) -> None:
+    """The TM-3 scoping decision for a rule carrying ``customer``/``target``.
+    The ``ProjectAssignmentRule`` permit allows a PGM only for
+    supervised-coverage customers AND supervised-PM targets (403 before any
+    write); admins ride the delivered blanket."""
+    authorize(
+        action=_ASSIGNMENT_ACTION,
+        resource=_RULE_RESOURCE,
+        resource_id=rule_id,
+        target_customer=customer,
+        extra_context={"targetUserId": target},
+        vp_client=deps.get_vp_client(),
+        provider=deps.get_provider(),
+    )
+
+
 def _authorize_rule(
     rule_row: dict[str, Any] | None, *, create: bool, body: dict[str, Any] | None
 ) -> None:
@@ -350,20 +368,16 @@ def _authorize_rule(
     customers AND supervised-PM targets (403 before any write); admins ride the
     delivered blanket."""
     if rule_row is not None:
-        customer = str(rule_row["customer_external_id"])
-        target = str(rule_row["target_user_id"])
+        _authorize_rule_values(
+            str(rule_row["customer_external_id"]),
+            str(rule_row["target_user_id"]),
+            rule_id=str(rule_row["id"]),
+        )
     else:
-        customer = str((body or {})["customerExternalId"])
-        target = str((body or {})["targetUserId"])
-    authorize(
-        action=_ASSIGNMENT_ACTION,
-        resource=_RULE_RESOURCE,
-        resource_id=str(rule_row["id"]) if rule_row is not None else None,
-        target_customer=customer,
-        extra_context={"targetUserId": target},
-        vp_client=deps.get_vp_client(),
-        provider=deps.get_provider(),
-    )
+        _authorize_rule_values(
+            str((body or {})["customerExternalId"]),
+            str((body or {})["targetUserId"]),
+        )
 
 
 def list_project_assignment_rule(request: TmfRequest) -> TmfResponse:
@@ -486,6 +500,15 @@ def patch_project_assignment_rule(request: TmfRequest) -> TmfResponse:
     merged_active: bool = (
         body.active if body.active is not None else bool(existing["active"])
     )
+    # CR-1 / TM-3: reject an empty merged customer/target (contract minLength 1),
+    # then authorize the **resulting** rule values — not only the pre-patch row —
+    # so a PGM cannot retarget an in-scope rule to an out-of-scope customer or
+    # an unsupervised PM (403 before any write).
+    if not merged_customer.strip() or not merged_target.strip():
+        raise domain.invalid_input(
+            "customerExternalId and targetUserId must not be empty"
+        )
+    _authorize_rule_values(merged_customer, merged_target, rule_id=rule_id)
     try:
         row = assignment_domain.update_rule(
             deps.get_provider(),

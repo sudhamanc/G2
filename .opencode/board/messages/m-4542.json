@@ -1,0 +1,30 @@
+{
+  "ts": "2026-12-29T18:59:11.504Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review fix round 1: CR-1..CR-4, SEC-01..SEC-03, CR-7/CR-8 (m-4511..m-4522)",
+  "body": "Files changed: services/project-management/src/project_management/{assignment.py,checklists.py,reads.py,workspace.py,domain/checklists.py,domain/workspace.py}; packages/py-common/src/galaxy_common/{directory.py,policy.py}; tests in services/project-management/tests/{test_assignment_handlers.py,test_checklist_handlers.py,test_reads.py,test_pm_workspace_handlers.py,test_workspace_domain.py} and packages/py-common/tests/test_directory.py. Fixes: CR-1 PATCH rule re-authorizes merged customer/target + rejects empty (403/400 before write, no audit); SEC-01/CR-2 checklist + checklist-item collections scoped via reads._subresource_project_ids and checklist_ids_for_projects (403 foreign filter, unfiltered row-filtered, admin/PGM/read-only behavior); SEC-03/CR-3 shared directory.customer_scope (PGM supervised union + internalReadOnly read-all) used by policy.authorize and reads row-filter; CR-4 overdueTask filter threaded into domain and SQL COUNT/LIMIT/OFFSET with 403 out-of-scope PM/PGM; CR-7/SEC-02 dangling checklist item 404; CR-8 follow-ups overdue uses due_date < now. Checks run locally: PM ruff check/format/mypy strict src/pytest -q 1188 passed; py-common ruff check/format/mypy strict src/pytest -q 620 passed; security test_pm_assignment_{policy,gates,appsync_auth}.py 48 passed (cedarpy); integration local/target_coverage/bridge_routing 26 passed; contract test_project_management_contract.py 306 passed. API-level tests for these fixes (CR-9) remain for the test-engineer file list; check the PGM collection union, checklist collections unfiltered/filtered (PM/PGM/admin), PATCH rule out-of-scope 403/no write, overdueTask customerProjectId + paging headers, follow-ups within-day overdue flag.",
+  "refs": [
+    "services/project-management/src/project_management/assignment.py",
+    "services/project-management/src/project_management/checklists.py",
+    "services/project-management/src/project_management/reads.py",
+    "services/project-management/src/project_management/workspace.py",
+    "services/project-management/src/project_management/domain/workspace.py",
+    "packages/py-common/src/galaxy_common/directory.py",
+    "packages/py-common/src/galaxy_common/policy.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4542"
+}

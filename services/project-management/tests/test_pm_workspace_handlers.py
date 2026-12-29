@@ -543,3 +543,72 @@ def test_overdue_task_validates_fields_and_customer_project_filter(
                 )
             assert exc_info.value.kind.value == 400
             assert exc_info.value.reason == "InvalidInput"
+
+
+def test_overdue_task_applies_customer_project_id_filter_and_role_scope(
+    dsql: Any, vp: Any
+) -> None:
+    """CR-4: GET /overdueTask?customerProjectId=<proj> returns only that
+    project's overdue tasks (admin), and a PM filtering a project outside its
+    scope is refused 403."""
+    past_due = datetime.now(UTC) - timedelta(days=2)
+    dsql.seed(
+        "project_customer_project",
+        [
+            {**_project(owner="user-pm"), "id": PROJECT_ID},
+            {**_project(), "id": "other-project", "owner_user_id": "user-other"},
+        ],
+    )
+    dsql.seed(
+        "project_task",
+        [
+            _task(task_id="task-a", project_id=PROJECT_ID, due_date=past_due),
+            _task(task_id="task-b", project_id="other-project", due_date=past_due),
+        ],
+    )
+    with use_caller(ADMIN):
+        resp = list_overdue_task(
+            _request(
+                "GET",
+                f"{BASE_PATH}/overdueTask",
+                query=f"customerProjectId={PROJECT_ID}",
+            )
+        )
+    assert resp.status == 200
+    assert [t["id"] for t in resp.body] == ["task-a"]
+    assert resp.headers["X-Total-Count"] == "1"
+    assert resp.headers["X-Result-Count"] == "1"
+    with use_caller(PM), pytest.raises(TmfApiError) as exc_info:
+        list_overdue_task(
+            _request(
+                "GET",
+                f"{BASE_PATH}/overdueTask",
+                query="customerProjectId=other-project",
+            )
+        )
+    assert exc_info.value.kind.value == 403
+
+
+def test_follow_ups_overdue_flag_is_set_within_the_first_day_past_due(
+    dsql: Any, pm_directory: Any
+) -> None:
+    """CR-8: a task less than 24 hours past its due date is flagged overdue —
+    the same ``due_date < now`` predicate ``/overdueTask`` uses (not whole
+    days)."""
+    within_day = datetime.now(UTC) - timedelta(hours=2)
+    future_due = datetime.now(UTC) + timedelta(days=30)
+    dsql.seed("project_customer_project", [_project(owner="user-pm")])
+    dsql.seed(
+        "project_task",
+        [
+            _task(task_id="just-past-task", due_date=within_day),
+            _task(task_id="future-task", due_date=future_due),
+        ],
+    )
+    _install_follow_ups_policy()
+    with use_caller(PM):
+        resp = list_my_follow_ups(_request("GET", f"{BASE_PATH}/myFollowUps"))
+    assert resp.status == 200
+    by_id = {t["id"]: t for t in resp.body["tasks"]}
+    assert by_id["just-past-task"]["overdue"] is True
+    assert by_id["future-task"]["overdue"] is False

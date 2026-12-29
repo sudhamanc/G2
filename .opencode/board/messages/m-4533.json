@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T18:59:00.657Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-4511",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed SEC-01/CR-2 in services/project-management/src/project_management/checklists.py and domain/checklists.py: list_project_checklist scopes through reads._subresource_project_ids (403 on unassigned/unknown customerProjectId, unfiltered rows narrowed to caller project ids) and list_checklists gained customer_project_ids. Tests in test_checklist_handlers.py: test_checklist_collection_row_filters_to_assigned_customers and test_pgm_checklist_collections_read_the_supervised_union. Red: PM unfiltered returned the c-2 checklist. Green: 37 passed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4533"
+}

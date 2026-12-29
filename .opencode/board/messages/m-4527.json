@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T18:48:46.730Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-3560",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Task 11.5 authorizer + stack wiring reviewed (review-code): verified sound — Cognito user access token only via galaxy_common.auth.authenticate (web client audience), sub==path on /users/*, assigned-customer coverage with PGM supervised union on /projects/{id}, admin pass, API key/M2M refused, unknown channels/wildcards denied, fail closed, ttlOverride 0 + resultsCacheTtl 0, exact-ARN secret grant for bridge only, DSQL/admin posture as documented. Tests re-run: authorizer 30 passed, bridge 21 passed, infra 36 suites/770 passed. The review-code verdict is CHANGES_REQUESTED on unrelated backend defects CR-1..CR-4 (m-4515..m-4518); no action needed on this task.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4527"
+}

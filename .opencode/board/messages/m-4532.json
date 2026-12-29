@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T18:59:00.450Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-4515",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed CR-1 in services/project-management/src/project_management/assignment.py: patch_project_assignment_rule now rejects empty merged customerExternalId/targetUserId with 400 InvalidInput and authorizes the resulting (merged) rule values via _authorize_rule_values before update_rule, in addition to the existing-row decision. Tests in services/project-management/tests/test_assignment_handlers.py: test_rule_patch_out_of_pgm_scope_is_403_unchanged (out-of-scope customer and unsupervised target), test_rule_patch_in_pgm_scope_is_200_audited, test_rule_patch_empty_merged_values_is_400_unchanged. Red: DID NOT RAISE TmfApiError. Green: 8 passed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4532"
+}

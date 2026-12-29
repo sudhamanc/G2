@@ -25,11 +25,15 @@ No secrets, no PII beyond user ids (Cognito subs) and customer keys.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from galaxy_common.db import ConnectionProvider, Executor, _rows_of, transaction
 
 __all__ = [
     "PROGRAM_MANAGER_ROLE",
+    "assigned_customers",
     "covers_customer",
+    "customer_scope",
     "customers_for_users",
     "is_active_project_manager",
     "is_active_user",
@@ -41,10 +45,19 @@ __all__ = [
 #: directory helper checks this name when validating a project-manager target.
 PROGRAM_MANAGER_ROLE = "customerProjectManager"
 
+#: The program-manager oversight role name (the Cognito group, 1:1 with the
+#: TMF672 ``identity_role`` row; ADR-0024). Distinct from the project-manager
+#: role above: a program manager's customer scope is the union of the
+#: customers of the PMs it supervises.
+_PROGRAM_MANAGER_ROLE = "programManager"
+
 _SELECT_USER_STATUS = "SELECT status FROM identity_user WHERE user_id = %s"
 _SELECT_ROLE_ID_BY_NAME = "SELECT id FROM identity_role WHERE name = %s"
 _SELECT_USER_ROLE = (
     "SELECT role_id FROM identity_user_role WHERE user_id = %s AND role_id = %s"
+)
+_SELECT_CUSTOMERS_FOR_USER = (
+    "SELECT customer_key FROM identity_customer_assignment WHERE user_id = %s"
 )
 _SELECT_CUSTOMER_COVERAGE = (
     "SELECT customer_key FROM identity_customer_assignment "
@@ -114,6 +127,47 @@ def covers_customer(
         return bool(rows)
 
     return transaction(work, provider=provider)
+
+
+def assigned_customers(
+    user_id: str, provider: ConnectionProvider | None = None
+) -> list[str]:
+    """The user's **own** ``identity_customer_assignment`` customer keys
+    (``WHERE user_id = %s``). Use :func:`customer_scope` for the full
+    decision-time scope of a principal (which adds the programManager
+    supervised union)."""
+
+    def work(conn: Executor) -> list[str]:
+        rows = _rows_of(conn.execute(_SELECT_CUSTOMERS_FOR_USER, (user_id,)))
+        return [str(row[0]) for row in rows]
+
+    return transaction(work, provider=provider)
+
+
+def customer_scope(
+    user_id: str,
+    roles: Sequence[str],
+    provider: ConnectionProvider | None = None,
+) -> tuple[list[str], list[str]]:
+    """The decision-time ``(assigned_customers, supervised_pm_ids)`` scope for
+    a user principal (ADR-0024 decision 3).
+
+    Non-``programManager`` callers get their own assignments and an empty
+    supervision list with **zero extra queries** (the backward-compatibility
+    guard). A ``programManager`` gets its own assignments unioned with the
+    customers of the PMs it supervises (order-preserving, deduplicated) and the
+    supervised PM ids. :func:`galaxy_common.policy.authorize` and the
+    project-management collection row-filter both use this one resolution —
+    no second implementation."""
+    own = assigned_customers(user_id, provider=provider)
+    if _PROGRAM_MANAGER_ROLE not in set(roles):
+        return own, []
+    supervised = supervised_pm_ids(user_id, provider=provider)
+    if not supervised:
+        return own, []
+    supervised_customers = customers_for_users(supervised, provider=provider)
+    scope = list(dict.fromkeys([*own, *supervised_customers]))
+    return scope, supervised
 
 
 def customers_for_users(

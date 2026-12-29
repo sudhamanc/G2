@@ -30,20 +30,18 @@ from galaxy_common.auth import current_caller
 from galaxy_common.policy import authorize
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from project_management import deps, domain, events, repository
+from project_management import deps, domain, events, reads, repository
 from project_management.config import BASE_PATH, auth_config
 from project_management.domain import assignment as assignment_domain
 from project_management.domain import checklists as checklists_domain
 from project_management.reads import (
     apply_fields,
-    assigned_customers,
     page_headers,
     parse_bool_filter,
     parse_fields,
     parse_filter,
     parse_paging,
     path_id,
-    row_filter_applies,
     uuid_or_404,
 )
 
@@ -256,42 +254,16 @@ def _authorize_read(project_id: str) -> None:
     )
 
 
-def _assigned_project_ids(assigned: list[str]) -> list[str]:
-    """The PM's assigned **project** ids (the acceptance collection
-    row-filter — the scoping inherits through the project's
-    ``customer_external_id``)."""
-
-    def work(conn: Any) -> list[str]:
-        project_ids: list[str] = []
-        for customer_key in assigned:
-            project_ids.extend(
-                repository.get_project_ids_by_customer(conn, customer_key)
-            )
-        return project_ids
-
-    return db.transaction(work, provider=deps.get_provider())
-
-
 def _acceptance_project_scope(
     customer_filter: str | None,
 ) -> tuple[str | None, list[str] | None]:
     """The ``(customerProjectId filter, allowed project ids)`` pair for the
-    acceptance collection read (the delivered PM row-filter, T1).
-
-    A PM filtering by a project of an **unassigned** customer (or an unknown
-    project) is refused 403 with no data; otherwise the query is narrowed to
-    the PM's assigned project ids. Admins and M2M clients see all.
-    """
-    if not row_filter_applies():
-        return customer_filter, None
-    caller = current_caller()
-    assigned = assigned_customers(caller.subject if caller else "")
-    if customer_filter is not None:
-        customer = _project_customer(customer_filter)
-        if customer is None or customer not in assigned:
-            raise domain.forbidden()
-        return customer_filter, None
-    return None, _assigned_project_ids(assigned)
+    acceptance collection read — the shared delivered sub-resource row-filter
+    (``reads._subresource_project_ids``): a PM/PGM filtering by a project of an
+    unassigned customer (or an unknown project) is refused 403 with no data;
+    otherwise the query is narrowed to the caller's scoped project ids; admins,
+    M2M clients and the read-only role see all."""
+    return reads._subresource_project_ids(customer_project_filter=customer_filter)
 
 
 # --------------------------------------------------------------------------
@@ -414,7 +386,10 @@ def delete_project_checklist_template(request: TmfRequest) -> TmfResponse:
 def list_project_checklist(request: TmfRequest) -> TmfResponse:
     """``GET /projectChecklist`` — filters ``customerProjectId`` + ``kind``
     (contract query parameters validated: ``fields=`` allow-list, non-empty
-    ``customerProjectId``, enum ``kind``)."""
+    ``customerProjectId``, enum ``kind``). PM customer-scoping applies via each
+    checklist's project: filtering by a project of an unassigned customer is
+    refused 403 (no data) and an unfiltered read is row-filtered to the
+    caller's scoped project ids."""
     offset, limit = parse_paging(request)
     fields = parse_fields(request, domain.PROJECT_CHECKLIST_FIELDS)
     customer = parse_filter(request, "customerProjectId")
@@ -425,11 +400,15 @@ def list_project_checklist(request: TmfRequest) -> TmfResponse:
         vp_client=deps.get_vp_client(),
         provider=deps.get_provider(),
     )
+    customer, project_ids = reads._subresource_project_ids(
+        customer_project_filter=customer
+    )
     total, rows = checklists_domain.list_checklists(
         deps.get_provider(),
         offset=offset,
         limit=limit,
         customer_project_id=customer,
+        customer_project_ids=project_ids,
         kind=kind,
     )
     items = apply_fields(
@@ -450,10 +429,43 @@ def get_project_checklist(request: TmfRequest) -> TmfResponse:
     return TmfResponse(200, _checklist_resource(row))
 
 
+def _checklist_item_scope(
+    checklist_filter: str | None,
+) -> tuple[str | None, list[str] | None]:
+    """The ``(projectChecklistId filter, allowed checklist ids)`` pair for the
+    checklist-item collection read.
+
+    A caller filtering by a checklist whose project belongs to an unassigned
+    customer (or an unknown checklist) is refused 403 with no data; otherwise
+    the query is narrowed to the checklists of the caller's scoped projects
+    (resolved through each item's checklist's ``customer_project_id``).
+    Admins, M2M clients and the read-only role see all.
+    """
+    if not reads.row_filter_applies():
+        return checklist_filter, None
+    if checklist_filter is not None:
+        checklist = checklists_domain.get_checklist(
+            deps.get_provider(), checklist_filter
+        )
+        if checklist is None:
+            raise domain.forbidden()
+        project_filter = str(checklist["customer_project_id"])
+        # Delegates the customer-scope check (unknown/unassigned project → 403).
+        reads._subresource_project_ids(customer_project_filter=project_filter)
+        return checklist_filter, None
+    _filter, project_ids = reads._subresource_project_ids(customer_project_filter=None)
+    return None, checklists_domain.checklist_ids_for_projects(
+        deps.get_provider(), project_ids or []
+    )
+
+
 def list_project_checklist_item(request: TmfRequest) -> TmfResponse:
     """``GET /projectChecklistItem`` — filters ``projectChecklistId`` +
     ``state`` (contract query parameters validated: ``fields=`` allow-list,
-    non-empty ``projectChecklistId``, enum ``state``)."""
+    non-empty ``projectChecklistId``, enum ``state``). PM customer-scoping
+    applies via each item's checklist's project: filtering by a checklist of an
+    unassigned customer is refused 403 (no data) and an unfiltered read is
+    row-filtered to the caller's scoped project ids."""
     offset, limit = parse_paging(request)
     fields = parse_fields(request, domain.PROJECT_CHECKLIST_ITEM_FIELDS)
     checklist_id = parse_filter(request, "projectChecklistId")
@@ -464,11 +476,13 @@ def list_project_checklist_item(request: TmfRequest) -> TmfResponse:
         vp_client=deps.get_vp_client(),
         provider=deps.get_provider(),
     )
+    checklist_id, checklist_ids = _checklist_item_scope(checklist_id)
     total, rows = checklists_domain.list_checklist_items(
         deps.get_provider(),
         offset=offset,
         limit=limit,
         project_checklist_id=checklist_id,
+        project_checklist_ids=checklist_ids,
         state=state,
     )
     items = apply_fields(
@@ -488,8 +502,11 @@ def get_project_checklist_item(request: TmfRequest) -> TmfResponse:
     checklist = checklists_domain.get_checklist(
         deps.get_provider(), str(row["project_checklist_id"])
     )
-    if checklist is not None:
-        _authorize_read(str(checklist["customer_project_id"]))
+    if checklist is None:
+        # SEC-02 / CR-7: fail closed when the parent checklist row is absent —
+        # never return an item without resolving and authorizing its project.
+        raise domain.not_found("checklist", str(row["project_checklist_id"]))
+    _authorize_read(str(checklist["customer_project_id"]))
     return TmfResponse(200, _checklist_item_resource(row))
 
 

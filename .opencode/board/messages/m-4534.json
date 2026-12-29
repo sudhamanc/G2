@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T18:59:00.866Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-4516",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed CR-2/SEC-01 item collection in checklists.py and domain/checklists.py: list_project_checklist_item scopes through _checklist_item_scope (foreign/unknown projectChecklistId -> 403; unfiltered items narrowed via checklist_ids_for_projects to the caller project ids); list_checklist_items gained project_checklist_ids. Tests in test_checklist_handlers.py: test_checklist_item_collection_row_filters_to_assigned_customers (PM sees only c-1 item, no Globex label; foreign filter 403; admin unchanged), test_pgm_checklist_collections_read_the_supervised_union. Red: PM unfiltered returned both items. Green: 37 passed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4534"
+}

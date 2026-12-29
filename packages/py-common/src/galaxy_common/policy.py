@@ -50,8 +50,8 @@ from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
 from galaxy_common.auth import Caller, current_caller
-from galaxy_common.db import ConnectionProvider, _rows_of, transaction
-from galaxy_common.directory import customers_for_users, supervised_pm_ids
+from galaxy_common.db import ConnectionProvider, transaction
+from galaxy_common.directory import customer_scope
 from galaxy_common.observability import get_correlation, new_correlation_id
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 
@@ -184,24 +184,6 @@ def _to_cedar_value(value: Any) -> dict[str, Any]:
     raise ValueError(f"unsupported authorization context value: {type(value).__name__}")
 
 
-def _fetch_assigned_customers(
-    user_id: str, provider: ConnectionProvider | None
-) -> list[str]:
-    """The caller's assigned customers (the Cedar scoping source of truth)."""
-
-    def work(conn: Any) -> list[str]:
-        rows = _rows_of(
-            conn.execute(
-                "SELECT customer_key FROM identity_customer_assignment WHERE user_id = %s",
-                (user_id,),
-            )
-        )
-        return [str(row[0]) for row in rows]
-
-    result: list[str] = transaction(work, provider=provider)
-    return result
-
-
 def _write_audit_entry(
     caller: Caller,
     *,
@@ -305,25 +287,17 @@ def authorize(
     assigned_customers: list[str] = []
     supervised_pms: list[str] = []
     if caller.kind == "user":
-        assigned_customers = _fetch_assigned_customers(caller.subject, dir_provider)
         # ADR-0024 decision 3 (add-pm-assignment-and-checklists): decision-time
-        # supervision resolution — ONLY for callers whose verified roles contain
-        # programManager. A program manager's per-customer scoping is exactly
-        # its supervised PMs' coverage: the supervised PMs are resolved from
-        # identity_program_assignment, their customers unioned into
-        # assignedCustomers, and the new supervisedPMs context key carries them
-        # (the PGM permits read both). Backward compatible: every other role
-        # (and every M2M client) gets a byte-identical context and ZERO extra
-        # queries — the py-common guard (design › Handlers › Py-common).
-        if _PROGRAM_MANAGER_ROLE in caller.roles:
-            supervised_pms = supervised_pm_ids(caller.subject, dir_provider)
-            if supervised_pms:
-                supervised_customers = customers_for_users(supervised_pms, dir_provider)
-                # Union, deduplicated, order-preserving (the caller's own
-                # assignments first).
-                assigned_customers = list(
-                    dict.fromkeys([*assigned_customers, *supervised_customers])
-                )
+        # scope resolution — the caller's own assignments plus, ONLY for a
+        # programManager, the union of the supervised PMs' customers. One
+        # shared helper (galaxy_common.directory.customer_scope) so the Cedar
+        # context and the project-management collection row-filter resolve the
+        # identical union. Backward compatible: every other role (and every
+        # M2M client) gets a byte-identical context and ZERO extra queries —
+        # the py-common guard (design › Handlers › Py-common).
+        assigned_customers, supervised_pms = customer_scope(
+            caller.subject, caller.roles, provider=dir_provider
+        )
 
     # 4. Context (CedarValue-typed for contextMap). targetCustomer is omitted
     #    when absent: collection decisions do not reference it; item decisions

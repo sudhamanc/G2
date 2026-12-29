@@ -25,6 +25,7 @@ from project_management.assignment import (
     list_project_assignment_rule,
     list_unassigned_queue,
     mark_project_ready_for_execution,
+    patch_project_assignment_rule,
     transfer_customer_project,
 )
 from project_management.config import BASE_PATH
@@ -408,3 +409,146 @@ def test_rule_duplicate_priority_is_409(dsql: Any, vp: Any) -> None:
                 _request("POST", f"{BASE_PATH}/projectAssignmentRule", body=body)
             )
     assert exc_info.value.kind.value == 409
+
+
+# --------------------------------------------------------------------------
+# CR-1 / TM-3 — PATCH rule authorization covers the merged (resulting) rule
+# --------------------------------------------------------------------------
+
+RULE_ID = "d4e5f6a7-0000-4000-8000-000000000001"
+
+
+def _rule_row(
+    rule_id: str = RULE_ID,
+    *,
+    priority: int = 10,
+    customer: str = CUSTOMER,
+    target: str = "user-pm",
+    active: bool = True,
+) -> dict[str, Any]:
+    return {
+        "id": rule_id,
+        "priority": priority,
+        "customer_external_id": customer,
+        "target_user_id": target,
+        "active": active,
+        "created_at": NOW,
+        "updated_at": NOW,
+    }
+
+
+def _seed_pgm_directory(conn: Any) -> None:
+    """pgm-1 supervises user-pm (who covers c-1) only; user-pm2 covers c-2 and
+    is NOT supervised."""
+    conn.seed(
+        "identity_user",
+        [
+            {"user_id": "user-pgm", "status": "active"},
+            {"user_id": "user-pm", "status": "active"},
+            {"user_id": "user-pm2", "status": "active"},
+        ],
+    )
+    conn.seed("identity_role", [{"id": "role-pm", "name": "customerProjectManager"}])
+    conn.seed(
+        "identity_customer_assignment",
+        [{"user_id": "user-pm2", "customer_key": "c-2"}],
+    )
+    # user-pm → c-1 comes from the dsql fixture.
+    conn.seed(
+        "identity_program_assignment",
+        [
+            {
+                "id": "pa-1",
+                "program_manager_user_id": "user-pgm",
+                "project_manager_user_id": "user-pm",
+                "assigned_at": NOW,
+            }
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    "patch_body",
+    [
+        {"customerExternalId": "c-2", "targetUserId": "user-pm2"},
+        {"targetUserId": "user-pm2"},
+    ],
+    ids=["out-of-scope-customer-and-target", "unsupervised-target"],
+)
+def test_rule_patch_out_of_pgm_scope_is_403_unchanged(
+    dsql: Any, vp: Any, patch_body: dict[str, Any]
+) -> None:
+    """CR-1 (TM-3): a PGM cannot PATCH an in-scope rule into an out-of-scope
+    customer/unsupervised target — the merged rule is authorized before any
+    write; 403, row unchanged, no rule.update audit row."""
+    _seed_pgm_directory(dsql)
+    dsql.seed("project_assignment_rule", [_rule_row()])
+    with use_caller(PGM), pytest.raises(TmfApiError) as exc_info:
+        patch_project_assignment_rule(
+            _request(
+                "PATCH",
+                f"{BASE_PATH}/projectAssignmentRule/{RULE_ID}",
+                body=patch_body,
+            )
+        )
+    assert exc_info.value.kind.value == 403
+    row = dsql.tables["project_assignment_rule"][0]
+    assert row["customer_external_id"] == CUSTOMER
+    assert row["target_user_id"] == "user-pm"
+    assert not any(
+        entry.get("action") == "rule.update"
+        for entry in dsql.tables.get("identity_audit_entry", [])
+    )
+
+
+def test_rule_patch_in_pgm_scope_is_200_audited(dsql: Any, vp: Any) -> None:
+    """The positive leg: a PGM PATCH within its oversight scope succeeds and is
+    audited (rule.update in the same transaction)."""
+    _seed_pgm_directory(dsql)
+    dsql.seed("project_assignment_rule", [_rule_row()])
+    with use_caller(PGM):
+        resp = patch_project_assignment_rule(
+            _request(
+                "PATCH",
+                f"{BASE_PATH}/projectAssignmentRule/{RULE_ID}",
+                body={"priority": 20, "active": False},
+            )
+        )
+    assert resp.status == 200
+    assert resp.body["priority"] == 20
+    assert resp.body["active"] is False
+    assert any(
+        entry.get("action") == "rule.update"
+        for entry in dsql.tables.get("identity_audit_entry", [])
+    )
+
+
+@pytest.mark.parametrize(
+    "patch_body",
+    [{"customerExternalId": ""}, {"targetUserId": "   "}],
+    ids=["empty-customer", "blank-target"],
+)
+def test_rule_patch_empty_merged_values_is_400_unchanged(
+    dsql: Any, vp: Any, patch_body: dict[str, Any]
+) -> None:
+    """CR-1 (contract ProjectAssignmentRulePatch minLength 1): a merged empty
+    customerExternalId / targetUserId is refused 400 InvalidInput with the rule
+    unchanged and no audit row."""
+    dsql.seed("project_assignment_rule", [_rule_row()])
+    with use_caller(ADMIN), pytest.raises(TmfApiError) as exc_info:
+        patch_project_assignment_rule(
+            _request(
+                "PATCH",
+                f"{BASE_PATH}/projectAssignmentRule/{RULE_ID}",
+                body=patch_body,
+            )
+        )
+    assert exc_info.value.kind.value == 400
+    assert exc_info.value.reason == "InvalidInput"
+    row = dsql.tables["project_assignment_rule"][0]
+    assert row["customer_external_id"] == CUSTOMER
+    assert row["target_user_id"] == "user-pm"
+    assert not any(
+        entry.get("action") == "rule.update"
+        for entry in dsql.tables.get("identity_audit_entry", [])
+    )

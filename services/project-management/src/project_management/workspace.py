@@ -259,7 +259,7 @@ def list_overdue_task(request: TmfRequest) -> TmfResponse:
     non-empty ``customerProjectId`` filter)."""
     offset, limit = parse_paging(request)
     fields = parse_fields(request, domain.OVERDUE_TASK_FIELDS)
-    parse_filter(request, "customerProjectId")
+    customer_project_id = parse_filter(request, "customerProjectId")
     authorize(
         action="readProjectData",
         resource="ProjectCollection",
@@ -270,6 +270,7 @@ def list_overdue_task(request: TmfRequest) -> TmfResponse:
         deps.get_provider(),
         caller_sub=_actor(),
         roles=_caller_roles(),
+        customer_project_id=customer_project_id,
         offset=offset,
         limit=limit,
     )

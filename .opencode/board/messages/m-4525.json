@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-29T18:48:37.599Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: advisory CR-11 — migration comments claim Append-only by grant while task 11.3 is not applicable",
+  "body": "Nit (non-blocking): migrations 0032_project_assignment_history.sql:3 and 0034_project_task_action.sql:3 say Append-only by grant although the owner decision keeps the shared admin DSQL login and delivers no table-level grant (README already states this correctly). Applied migrations are parity-pinned; suggest a README note rather than editing SQL. Report: factory/review-code.md CR-11.",
+  "refs": [
+    "services/project-management/migrations/0032_project_assignment_history.sql"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4525"
+}

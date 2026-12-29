@@ -77,6 +77,11 @@ class DirectoryExecutor(FakeExecutor):
                 out.extend(self._customer_assignments.get(str(user_id), []))
             return FakeResult([(key,) for key in out])
         if flat.startswith(
+            "SELECT customer_key FROM identity_customer_assignment WHERE user_id = %s"
+        ):
+            keys = self._customer_assignments.get(str(params[0]), [])
+            return FakeResult([(key,) for key in keys])
+        if flat.startswith(
             "SELECT project_manager_user_id FROM identity_program_assignment "
             "WHERE program_manager_user_id = %s"
         ):
@@ -194,6 +199,58 @@ def test_customers_for_users_empty_input_issues_no_query() -> None:
     conn = DirectoryExecutor()
     assert directory.customers_for_users([], provider=FakeProvider(conn)) == []
     assert conn.executed == []
+
+
+# --------------------------------------------------------------------------
+# assigned_customers + customer_scope (ADR-0024 decision 3 — CR-3 / SEC-03)
+# --------------------------------------------------------------------------
+
+
+def test_assigned_customers_lists_the_users_own_keys(provider: FakeProvider) -> None:
+    assert sorted(directory.assigned_customers("pm-1", provider=provider)) == [
+        "c-1",
+        "c-2",
+    ]
+
+
+def test_customer_scope_for_project_manager_skips_supervision_reads() -> None:
+    conn = DirectoryExecutor(
+        customer_assignments={"pm-1": ["c-1", "c-2"]},
+        program_assignments={"pgm-1": ["pm-1"]},
+    )
+    scope, supervised = directory.customer_scope(
+        "pm-1", ("customerProjectManager",), provider=FakeProvider(conn)
+    )
+    assert scope == ["c-1", "c-2"]
+    assert supervised == []
+    assert not any("identity_program_assignment" in sql for sql, _ in conn.executed)
+
+
+def test_customer_scope_for_program_manager_unions_supervised_pm_customers() -> None:
+    conn = DirectoryExecutor(
+        customer_assignments={
+            "pgm-1": ["c-own", "c-1"],
+            "pm-1": ["c-1", "c-2"],
+            "pm-2": ["c-3"],
+        },
+        program_assignments={"pgm-1": ["pm-1", "pm-2"]},
+    )
+    scope, supervised = directory.customer_scope(
+        "pgm-1", ("programManager",), provider=FakeProvider(conn)
+    )
+    # Own first, supervised union appended, deduplicated in order.
+    assert scope == ["c-own", "c-1", "c-2", "c-3"]
+    assert supervised == ["pm-1", "pm-2"]
+
+
+def test_customer_scope_for_program_manager_without_supervision_is_own_only() -> None:
+    conn = DirectoryExecutor(customer_assignments={"pgm-1": ["c-own"]})
+    scope, supervised = directory.customer_scope(
+        "pgm-1", ("programManager",), provider=FakeProvider(conn)
+    )
+    assert scope == ["c-own"]
+    assert supervised == []
+    assert not any("ANY" in sql.upper() for sql, _ in conn.executed)
 
 
 # --------------------------------------------------------------------------

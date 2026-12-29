@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-29T18:48:25.668Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: CR-3 major — collection row-filter misses PGM supervised union and empties internalReadOnly (overlaps SEC-03)",
+  "body": "Major CR-3 (code review; overlaps security review SEC-03 / m-4512, plus an internalReadOnly facet): the collection row-filter in services/project-management/src/project_management/reads.py:296-331 (row_filter_applies, assigned_customers, _collection_row_filter) is used by list_customer_projects (:1109), _subresource_project_ids (:386) and _acceptance_project_scope (checklists.py:275-294).\n\n1) programManager: this change adds programManager to the ProjectCollection read permit and the portal oversight view (apps/project-portal/src/hooks/queries.ts:140 useOversightProjects) is GET /customerProject. _collection_row_filter returns only the caller's own identity_customer_assignment rows; the seed gives pgm-1 supervision only (scripts/seed_pm_assignment_and_checklists.py:200-212). Reproduced: PGM supervising pm-contract-sub (covers c-1) -> GET /customerProject 200 []; GET /customerProject/{PROJ_A_ID} 200. Oversight view empty; PGM collection reads of sites/tasks/checklists/acceptance also empty/403. Spec scenario \"Oversight view lists supervised projects\" not met by the real API; the security test only covers the per-item read.\n\n2) internalReadOnly: row_filter_applies() returns true for any non-admin user, so the read-only role is filtered to assigned_customers(ro_sub) = [] even though the ProjectManagementInternalReadOnlyRead permit covers ProjectCollection and the design says the role reads \"across the project collection and record for ANY customer\". Reproduced: internalReadOnly GET /customerProject -> 200 [] while GET /customerProject/{PROJ_B_ID} -> 200.\n\nFix: mirror galaxy_common.policy.authorize's decision-time context in the collection row-filter: for programManager union the customers of supervised_pm_ids(caller.subject) with the caller's own assignments; return None (no row filter) for a caller holding internalReadOnly; keep admin/M2M unfiltered and PM unchanged. Reuse in _acceptance_project_scope and in CR-2's checklist scoping. Add API-level contract + real-Cedar tests: PGM collection shows in-scope projects and hides out-of-scope, filtered unassigned customer -> 403, unassignment revokes on the next decision; internalReadOnly collection read-all.\n\nFull finding: openspec/changes/add-pm-assignment-and-checklists/factory/review-code.md (CR-3).\n",
+  "refs": [
+    "services/project-management/src/project_management/reads.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4517",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-29T18:59:05.017Z"
+}

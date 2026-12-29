@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-29T18:48:37.378Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: advisory CR-6 — contract minLength/minItems validation gaps on template and completion bodies",
+  "body": "Advisory (non-blocking) from review-code: checklists.py accepts empty items list for handoff templates (contract minItems 1), empty item label/itemKey, empty PATCH name (minLength 1) and empty evidenceReference (minLength 1, stored). Suggest 400 InvalidInput checks mirroring the create handler and handler tests. Report: factory/review-code.md CR-6.",
+  "refs": [
+    "services/project-management/src/project_management/checklists.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4520"
+}

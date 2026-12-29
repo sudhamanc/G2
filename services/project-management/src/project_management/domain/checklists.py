@@ -53,6 +53,7 @@ from project_management.domain import assignment as assignment_domain
 __all__ = [
     "GATE_OPEN_MANDATORY_CHECKLIST_ITEMS",
     "GATE_OPEN_MANDATORY_CLOSURE_ITEMS",
+    "checklist_ids_for_projects",
     "complete_checklist_item",
     "count_open_mandatory_items",
     "create_template",
@@ -148,6 +149,11 @@ _INSERT_CHECKLIST = (
 )
 _COUNT_CHECKLISTS_BY_TEMPLATE = count_from(
     "project_checklist", where=("template_id = %s",)
+)
+_SELECT_CHECKLIST_IDS_FOR_PROJECTS = select_from(
+    ("id",),
+    "project_checklist",
+    where=("customer_project_id = ANY(%s)",),
 )
 
 _ITEM_COLUMNS = (
@@ -584,12 +590,32 @@ def get_checklist(
     return db.transaction(work, provider=provider)
 
 
+def checklist_ids_for_projects(
+    provider: ConnectionProvider | None, project_ids: Sequence[str]
+) -> list[str]:
+    """The ``project_checklist`` ids on a set of customer projects (the PM
+    row-filter for the checklist-item collection — resolved through each
+    item's checklist's project). An empty input yields an empty list with no
+    query."""
+    if not project_ids:
+        return []
+
+    def work(conn: Executor) -> list[str]:
+        rows = _rows_of(
+            conn.execute(_SELECT_CHECKLIST_IDS_FOR_PROJECTS, (list(project_ids),))
+        )
+        return [str(row[0]) for row in rows]
+
+    return db.transaction(work, provider=provider)
+
+
 def list_checklists(
     provider: ConnectionProvider | None,
     *,
     offset: int,
     limit: int,
     customer_project_id: str | None = None,
+    customer_project_ids: Sequence[str] | None = None,
     kind: str | None = None,
 ) -> tuple[int, list[dict[str, Any]]]:
     fragments: list[str] = []
@@ -597,6 +623,9 @@ def list_checklists(
     if customer_project_id is not None:
         fragments.append("customer_project_id = %s")
         params.append(customer_project_id)
+    if customer_project_ids is not None:
+        fragments.append("customer_project_id = ANY(%s)")
+        params.append(list(customer_project_ids))
     if kind is not None:
         fragments.append("kind = %s")
         params.append(kind)
@@ -637,6 +666,7 @@ def list_checklist_items(
     offset: int,
     limit: int,
     project_checklist_id: str | None = None,
+    project_checklist_ids: Sequence[str] | None = None,
     state: str | None = None,
 ) -> tuple[int, list[dict[str, Any]]]:
     fragments: list[str] = []
@@ -644,6 +674,9 @@ def list_checklist_items(
     if project_checklist_id is not None:
         fragments.append("project_checklist_id = %s")
         params.append(project_checklist_id)
+    if project_checklist_ids is not None:
+        fragments.append("project_checklist_id = ANY(%s)")
+        params.append(list(project_checklist_ids))
     if state is not None:
         fragments.append("state = %s")
         params.append(state)

@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-29T18:48:37.467Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: advisory CR-8 — follow-ups overdue flag uses whole days while /overdueTask uses due_date < now",
+  "body": "Advisory (non-blocking): workspace.py:565 sets overdue from _days_past_due(...) > 0 (whole days) while domain/workspace.py:90-94 treats due_date < now as overdue. A task 1-23h past due is listed by /overdueTask (daysPastDue 0) but overdue false in /myFollowUps. Suggest one shared predicate. Report: factory/review-code.md CR-8.",
+  "refs": [
+    "services/project-management/src/project_management/workspace.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4522"
+}

@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-29T18:41:47.563Z",
+  "author": "security-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: SEC-03 program manager collection reads do not resolve the supervised union (oversight view returns empty)",
+  "body": "programManager was added to the ProjectCollection/ProjectRecord readProjectData permits in this change, but the collection row-filter reads.reads.assigned_customers queries identity_customer_assignment for the caller only (NOT the decision-time supervised union that policy.authorize computes for PGMs). Reproduced on the contract WSGI harness with PGM_CALLER supervising pm-second-sub (assigned c-1 and c-2) and no own identity_customer_assignment rows: GET /customerProject -> 200 []; GET /projectSite?customerProjectId=<c-2 project> -> 403; GET /projectAcceptance?customerProjectId=<c-1 project> -> 403; GET /projectAcceptance -> 200 []. The portal oversight view (apps/project-portal/src/hooks/queries.ts useOversightProjects -> GET /customerProject) therefore lists nothing, and the spec scenario 'Oversight view lists supervised projects' is not met in the real API (unit tests mock the data; the real-Cedar router test only reads the per-item GET /customerProject/{id}). Fail-closed (no disclosure) but over-restrictive. Fix: resolve the PGM supervised union in the collection row-filter the same way galaxy_common.policy.authorize does (reuse a shared directory helper) and add real-Cedar tests for PGM collection reads (in-scope visible, out-of-scope absent/403, unassignment revokes next decision). Owner backend-developer; re-verify in the next security review.",
+  "refs": [
+    "services/project-management/src/project_management/reads.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4512",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-29T18:59:04.796Z"
+}

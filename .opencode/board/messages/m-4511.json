@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-29T18:41:43.972Z",
+  "author": "security-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: SEC-01 cross-customer read on the checklist collections (listProjectChecklist / listProjectChecklistItem)",
+  "body": "GET /projectChecklist and GET /projectChecklistItem authorize only readProjectData on ProjectCollection (role-only, no customer condition) and then list ALL customers' rows. Reproduced on the contract WSGI harness with PM_CALLER (assigned to c-1 only) and seeded checklists/items on c-1 and c-2 projects: GET /projectChecklist (no filter) -> 200 with c-2's checklist; GET /projectChecklist?customerProjectId=<c-2 project> -> 200 c-2 checklist; GET /projectChecklistItem -> 200 with c-2 item including label and completedByUserId; GET /projectChecklistItem?projectChecklistId=<c-2 checklist> -> 200. Contradicts the MODIFIED requirement 'Project data is scoped to assigned customers' and the delivered sub-resource row-filter pattern (reads._subresource_project_ids) used by sites/milestones/RAI/tasks; the acceptance collection got the same fix (_acceptance_project_scope) in this change but the checklist collections did not. Fix: scope both collection handlers like acceptance (reject an unassigned customerProjectId filter with 403; narrow the query to the caller's assigned project ids) and add real-Cedar/contract tests for PM scoping (filtered and unfiltered) on both collections. Owner backend-developer; re-verify in the next security review.",
+  "refs": [
+    "services/project-management/src/project_management/checklists.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4511",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-29T18:59:04.406Z"
+}

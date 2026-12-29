@@ -367,6 +367,46 @@ def test_overdue_excludes_completed_and_future(conn: FakeDSQL, provider: Any) ->
     assert {entry["id"] for entry in entries} == {"t-past"}
 
 
+def test_overdue_customer_project_filter_composes_with_role_scope(
+    conn: FakeDSQL, provider: Any
+) -> None:
+    """CR-4: the contract ``customerProjectId`` filter selects only that
+    project's overdue tasks; a PM filtering a project outside its scope is
+    refused 403."""
+    _seed_overdue_fixtures(conn)
+    total, entries = workspace.list_overdue_tasks(
+        provider,
+        caller_sub="admin",
+        roles=("admin",),
+        customer_project_id="proj-2",
+    )
+    assert total == 1
+    assert {entry["id"] for entry in entries} == {"t-2"}
+    with pytest.raises(TmfApiError) as exc_info:
+        workspace.list_overdue_tasks(
+            provider,
+            caller_sub="pm-1",
+            roles=("customerProjectManager",),
+            customer_project_id="proj-2",
+        )
+    assert exc_info.value.kind.value == 403
+
+
+def test_overdue_paging_is_sql_bounded_with_count(
+    conn: FakeDSQL, provider: Any
+) -> None:
+    """CR-4: the overdue read is a ``COUNT(*)`` plus a ``LIMIT %s OFFSET %s``
+    page in SQL — not an unbounded select paginated in memory."""
+    _seed_overdue_fixtures(conn)
+    total, entries = workspace.list_overdue_tasks(
+        provider, caller_sub="admin", roles=("admin",), offset=1, limit=1
+    )
+    assert total == 3
+    assert len(entries) == 1
+    assert conn.sql_for("COUNT(*)")
+    assert conn.sql_for("LIMIT %s OFFSET %s")
+
+
 # --------------------------------------------------------------------------
 # My follow-ups (D9 — caller-scoped)
 # --------------------------------------------------------------------------

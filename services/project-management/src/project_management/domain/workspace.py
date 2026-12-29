@@ -38,7 +38,13 @@ from datetime import UTC, datetime
 from typing import Any
 
 from galaxy_common import db
-from galaxy_common.db import ConnectionProvider, Executor, _rows_of
+from galaxy_common.db import (
+    ConnectionProvider,
+    Executor,
+    _rows_of,
+    count_from,
+    select_from,
+)
 from galaxy_common.directory import supervised_pm_ids
 from galaxy_common.events import OutboxRow
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
@@ -87,17 +93,6 @@ _TRANSFER_UPDATE = (
     "WHERE id = %s AND status = ANY(%s)"
 )
 
-_SELECT_OVERDUE_ALL = (
-    "SELECT id, customer_project_id, site_id, title, description, owner, status, "
-    "due_date, transitions, created_by, created_at, updated_at FROM project_task "
-    "WHERE due_date < %s AND status = ANY(%s) ORDER BY due_date ASC"
-)
-_SELECT_OVERDUE_SCOPED = (
-    "SELECT id, customer_project_id, site_id, title, description, owner, status, "
-    "due_date, transitions, created_by, created_at, updated_at FROM project_task "
-    "WHERE customer_project_id = ANY(%s) AND due_date < %s AND status = ANY(%s) "
-    "ORDER BY due_date ASC"
-)
 _SELECT_PROJECT_IDS_OWNED = (
     "SELECT id FROM project_customer_project WHERE owner_user_id = ANY(%s)"
 )
@@ -466,42 +461,71 @@ def _days_past_due(due_date: Any, now: datetime) -> int:
     return max(0, delta.days)
 
 
+def _is_overdue(due_date: Any, now: datetime) -> bool:
+    """The shared overdue predicate (D8/D9): a task is overdue when its due
+    date is strictly before ``now`` — the same ``due_date < %s`` predicate the
+    /overdueTask query uses, regardless of elapsed whole days."""
+    return isinstance(due_date, datetime) and due_date < now
+
+
 def list_overdue_tasks(
     provider: ConnectionProvider | None,
     *,
     caller_sub: str,
     roles: Sequence[str],
+    customer_project_id: str | None = None,
     offset: int = 0,
     limit: int = 100,
 ) -> tuple[int, list[dict[str, Any]]]:
     """The overdue tasks derived at query time, scoped to the caller's role.
     Each entry carries the task, its project, its owner, its due date and
-    ``daysPastDue`` (computed at read time)."""
+    ``daysPastDue`` (computed at read time).
+
+    ``customer_project_id`` (the contract ``customerProjectId`` filter) composes
+    with the role scope: a PM/PGM filtering a project outside its visible
+    project scope is refused 403 (the collection row-filter convention);
+    admins and the read-only role may filter any project. The count and the
+    page are both executed in SQL (``COUNT(*)`` plus ``LIMIT``/``OFFSET``)."""
     visible = _visible_project_ids(provider, caller_sub=caller_sub, roles=roles)
+    if (
+        customer_project_id is not None
+        and visible is not None
+        and customer_project_id not in visible
+    ):
+        raise domain.forbidden()
     now = datetime.now(UTC)
+    fragments = ["due_date < %s", "status = ANY(%s)"]
+    params: list[Any] = [now, list(_OVERDUE_STATUSES)]
+    if customer_project_id is not None:
+        fragments.append("customer_project_id = %s")
+        params.append(customer_project_id)
+    if visible is not None:
+        if not visible:
+            return 0, []
+        fragments.append("customer_project_id = ANY(%s)")
+        params.append(list(visible))
+    where = tuple(fragments)
+    count_sql = count_from("project_task", where=where)
+    page_sql = select_from(
+        _TASK_COLUMNS,
+        "project_task",
+        where=where,
+        order_by=("due_date ASC",),
+        limit_offset=True,
+    )
 
     def work(conn: Executor) -> tuple[int, list[dict[str, Any]]]:
-        if visible is None:
-            rows = _rows_of(conn.execute(_SELECT_OVERDUE_ALL, (now, _OVERDUE_STATUSES)))
-        else:
-            if not visible:
-                return 0, []
-            rows = _rows_of(
-                conn.execute(
-                    _SELECT_OVERDUE_SCOPED,
-                    (visible, now, _OVERDUE_STATUSES),
-                )
-            )
+        count_rows = _rows_of(conn.execute(count_sql, tuple(params)))
+        total = int(count_rows[0][0]) if count_rows else 0
+        rows = _rows_of(conn.execute(page_sql, (*params, limit, offset)))
         tasks = [_row_to_dict(_TASK_COLUMNS, row) for row in rows]
-        # The project customer references for the entries (one batched read).
+        # The project customer references for the page entries (one batched read).
         project_ids = sorted({str(t["customer_project_id"]) for t in tasks})
         customer_by_project: dict[str, str] = {}
         if project_ids:
             proj_rows = _rows_of(conn.execute(_SELECT_PROJECT_CUSTOMER, (project_ids,)))
             for proj_row in proj_rows:
                 customer_by_project[str(proj_row[0])] = str(proj_row[1])
-        total = len(tasks)
-        page = tasks[offset : offset + limit]
         entries = [
             {
                 "id": str(t["id"]),
@@ -515,7 +539,7 @@ def list_overdue_tasks(
                 "dueDate": t.get("due_date"),
                 "daysPastDue": _days_past_due(t.get("due_date"), now),
             }
-            for t in page
+            for t in tasks
         ]
         return total, entries
 
@@ -562,7 +586,7 @@ def get_my_follow_ups(
                 "customerProjectId": str(row[1]),
                 "status": row[6],
                 "dueDate": row[7],
-                "overdue": _days_past_due(row[7], now) > 0 and row[7] is not None,
+                "overdue": _is_overdue(row[7], now),
             }
             for row in task_rows
         ]

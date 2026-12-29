@@ -20,9 +20,11 @@ from typing import Any
 import pytest
 from galaxy_common.auth import Caller, use_caller
 from galaxy_common.handler import TmfRequest, parse_request
+from galaxy_common.policy import IsAuthorizedResult
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError
 
+from project_management import deps
 from project_management.assignment import list_project_assignment_rule
 from project_management.checklists import (
     complete_project_checklist_item_handler,
@@ -45,6 +47,7 @@ NOW = datetime(2026, 12, 14, 9, 0, 0, tzinfo=UTC)
 ADMIN = Caller(kind="user", subject="user-admin", roles=("admin",))
 PM = Caller(kind="user", subject="user-pm", roles=("customerProjectManager",))
 PM2 = Caller(kind="user", subject="user-pm2", roles=("customerProjectManager",))
+PGM = Caller(kind="user", subject="user-pgm", roles=("programManager",))
 CUSTOMER = "c-1"
 TEMPLATE_LOW = "e5f6a7b8-0000-4000-8000-000000000101"
 TEMPLATE_HIGH = "e5f6a7b8-0000-4000-8000-000000000102"
@@ -59,6 +62,8 @@ HANDOFF_CHECKLIST_ID = "a6b7c8d9-0000-4000-8000-000000000012"
 ACCEPTANCE_ITEM_ID = "c3d4e5f6-0000-4000-8000-000000000011"
 ACCEPTANCE_ID = "b7c8d9e0-0000-4000-8000-000000000011"
 OTHER_ACCEPTANCE_ID = "b7c8d9e0-0000-4000-8000-000000000012"
+OTHER_CHECKLIST_ID = "a6b7c8d9-0000-4000-8000-000000000021"
+OTHER_ITEM_ID = "c3d4e5f6-0000-4000-8000-000000000021"
 
 
 def _request(
@@ -754,3 +759,189 @@ def test_checklist_item_resource_exposes_item_key(dsql: Any, vp: Any) -> None:
     assert reserved.body.get("itemKey") == "customerAcceptance"
     assert ordinary.status == 200
     assert ordinary.body["itemKey"] is None
+
+
+def test_checklist_item_read_with_missing_parent_checklist_is_404(
+    dsql: Any, vp: Any
+) -> None:
+    """SEC-02 / CR-7: a checklist item whose parent checklist row is absent is
+    refused 404 before any return — never returned fail-open with the
+    collection read permit."""
+    dangling_checklist_id = "a6b7c8d9-0000-4000-8000-0000000000ff"
+    dsql.seed(
+        "project_checklist_item",
+        [
+            _acceptance_item_row(
+                ACCEPTANCE_ITEM_ID, dangling_checklist_id, item_key=None
+            )
+        ],
+    )
+    with use_caller(ADMIN), pytest.raises(TmfApiError) as exc_info:
+        get_project_checklist_item(
+            _request("GET", f"{BASE_PATH}/projectChecklistItem/{ACCEPTANCE_ITEM_ID}")
+        )
+    assert exc_info.value.kind.value == 404
+    assert exc_info.value.reason == "NotFound"
+
+
+# --------------------------------------------------------------------------
+# SEC-01 / CR-2 — checklist collections are PM-customer-scoped
+# --------------------------------------------------------------------------
+
+
+class _AllowReadPolicy:
+    """Unit policy stand-in allowing every read decision — these tests prove the
+    handler's customer row-filter on the checklist collections; the real-Cedar
+    permits are verified by the security suite."""
+
+    def is_authorized(self, **kwargs: Any) -> IsAuthorizedResult:
+        return IsAuthorizedResult(decision="ALLOW")
+
+
+def _seed_two_customer_checklists(dsql: Any) -> None:
+    dsql.seed(
+        "project_customer_project",
+        [
+            _project_row(PROJECT_ID, customer="c-1"),
+            _project_row(OTHER_PROJECT_ID, customer="c-2", owner="user-pm2"),
+        ],
+    )
+    dsql.seed(
+        "project_checklist",
+        [
+            _checklist_row(CLOSURE_CHECKLIST_ID, PROJECT_ID, "closure"),
+            _checklist_row(OTHER_CHECKLIST_ID, OTHER_PROJECT_ID, "handoff"),
+        ],
+    )
+    dsql.seed(
+        "project_checklist_item",
+        [
+            _acceptance_item_row(ACCEPTANCE_ITEM_ID, CLOSURE_CHECKLIST_ID),
+            {
+                **_acceptance_item_row(
+                    OTHER_ITEM_ID, OTHER_CHECKLIST_ID, item_key=None
+                ),
+                "label": "Globex secret label",
+            },
+        ],
+    )
+
+
+def test_checklist_collection_row_filters_to_assigned_customers(
+    dsql: Any, vp: Any
+) -> None:
+    """SEC-01 / CR-2: ``GET /projectChecklist`` unfiltered returns only the
+    PM's assigned customers' checklists; filtering by an unassigned customer's
+    project is refused 403 (no data)."""
+    _seed_two_customer_checklists(dsql)
+    with use_caller(PM):
+        resp = list_project_checklist(_request("GET", f"{BASE_PATH}/projectChecklist"))
+    assert resp.status == 200
+    assert [item["customerProjectId"] for item in resp.body] == [PROJECT_ID]
+    assert resp.headers["X-Result-Count"] == "1"
+    with use_caller(PM), pytest.raises(TmfApiError) as exc_info:
+        list_project_checklist(
+            _request(
+                "GET",
+                f"{BASE_PATH}/projectChecklist",
+                query=f"customerProjectId={OTHER_PROJECT_ID}",
+            )
+        )
+    assert exc_info.value.kind.value == 403
+    with use_caller(ADMIN):
+        admin = list_project_checklist(_request("GET", f"{BASE_PATH}/projectChecklist"))
+        filtered = list_project_checklist(
+            _request(
+                "GET",
+                f"{BASE_PATH}/projectChecklist",
+                query=f"customerProjectId={OTHER_PROJECT_ID}",
+            )
+        )
+    assert {item["customerProjectId"] for item in admin.body} == {
+        PROJECT_ID,
+        OTHER_PROJECT_ID,
+    }
+    assert [item["customerProjectId"] for item in filtered.body] == [OTHER_PROJECT_ID]
+
+
+def test_checklist_item_collection_row_filters_to_assigned_customers(
+    dsql: Any, vp: Any
+) -> None:
+    """SEC-01 / CR-2: ``GET /projectChecklistItem`` unfiltered returns only the
+    items on the PM's assigned projects; filtering by an unassigned checklist is
+    refused 403 (no cross-customer label/state leakage)."""
+    _seed_two_customer_checklists(dsql)
+    with use_caller(PM):
+        resp = list_project_checklist_item(
+            _request("GET", f"{BASE_PATH}/projectChecklistItem")
+        )
+    assert resp.status == 200
+    assert [item["id"] for item in resp.body] == [ACCEPTANCE_ITEM_ID]
+    assert "Globex secret label" not in json.dumps(resp.body)
+    with use_caller(PM), pytest.raises(TmfApiError) as exc_info:
+        list_project_checklist_item(
+            _request(
+                "GET",
+                f"{BASE_PATH}/projectChecklistItem",
+                query=f"projectChecklistId={OTHER_CHECKLIST_ID}",
+            )
+        )
+    assert exc_info.value.kind.value == 403
+    with use_caller(ADMIN):
+        admin = list_project_checklist_item(
+            _request("GET", f"{BASE_PATH}/projectChecklistItem")
+        )
+        filtered = list_project_checklist_item(
+            _request(
+                "GET",
+                f"{BASE_PATH}/projectChecklistItem",
+                query=f"projectChecklistId={OTHER_CHECKLIST_ID}",
+            )
+        )
+    assert {item["id"] for item in admin.body} == {
+        ACCEPTANCE_ITEM_ID,
+        OTHER_ITEM_ID,
+    }
+    assert [item["id"] for item in filtered.body] == [OTHER_ITEM_ID]
+    assert filtered.body[0]["label"] == "Globex secret label"
+
+
+def test_pgm_checklist_collections_read_the_supervised_union(dsql: Any) -> None:
+    """CR-2 PGM case: a program manager reads the checklist and item collections
+    of its supervised PMs' customers only (the shared sub-resource row-filter
+    resolves the union)."""
+    deps.set_vp_client(_AllowReadPolicy())
+    _seed_two_customer_checklists(dsql)
+    dsql.seed(
+        "identity_customer_assignment",
+        [{"user_id": "user-pm2", "customer_key": "c-2"}],
+    )
+    dsql.seed(
+        "identity_program_assignment",
+        [
+            {
+                "id": "pa-1",
+                "program_manager_user_id": PGM.subject,
+                "project_manager_user_id": "user-pm2",
+                "assigned_at": NOW,
+            }
+        ],
+    )
+    with use_caller(PGM):
+        checklists = list_project_checklist(
+            _request("GET", f"{BASE_PATH}/projectChecklist")
+        )
+        items = list_project_checklist_item(
+            _request("GET", f"{BASE_PATH}/projectChecklistItem")
+        )
+    assert [c["customerProjectId"] for c in checklists.body] == [OTHER_PROJECT_ID]
+    assert [i["id"] for i in items.body] == [OTHER_ITEM_ID]
+    with use_caller(PGM), pytest.raises(TmfApiError) as exc_info:
+        list_project_checklist(
+            _request(
+                "GET",
+                f"{BASE_PATH}/projectChecklist",
+                query=f"customerProjectId={PROJECT_ID}",
+            )
+        )
+    assert exc_info.value.kind.value == 403

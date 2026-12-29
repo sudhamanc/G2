@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-29T18:48:37.329Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: advisory CR-5 — checklist template resource omits priority and template item itemKey",
+  "body": "Advisory (non-blocking) from review-code: checklists.py:158-175 _template_resource does not emit priority (declared contract attribute + fields allow-list; 201 from create does not echo the priority set) and template items omit itemKey. Suggest adding priority and itemKey to the mapping. Report: factory/review-code.md CR-5.",
+  "refs": [
+    "services/project-management/src/project_management/checklists.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4519"
+}

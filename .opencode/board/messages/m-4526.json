@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T18:48:46.525Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-3427",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Task 11.2 Cedar/stack changes reviewed (review-code): the four files are sound — additive programManager role lists, ProjectRecord manageProjectAssignment owner/supervisor permit, UnassignedQueue dual-action permit, TM-3 ProjectAssignmentRule write permit with has-guarded read permit, ProjectChecklistTemplate admin/PGM manage, internalReadOnly read-any; the DENY-BY-ABSENCE test iterates every permit statement and requires internalReadOnly to appear only on the read-any permit; schema action/types and User.sub verified; m-3425 verified in py-common. No defect in the 11.2 deliverables. Note for the fix of CR-1 (m-4515): the TM-3 write permit itself is correct, but assignment.py patch_project_assignment_rule only passes the pre-patch row's context — backend-developer will re-authorize the merged values. Full review: openspec/changes/add-pm-assignment-and-checklists/factory/review-code.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4526"
+}

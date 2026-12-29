@@ -17,10 +17,13 @@
   "stage": "build",
   "severity": "minor",
   "owner": "backend-developer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "backend-developer",
   "id": "m-4469",
   "fixedBy": "backend-developer",
-  "fixedTs": "2026-12-29T03:20:28.385Z"
+  "fixedTs": "2026-12-29T03:20:28.385Z",
+  "verifiedBy": "backend-developer",
+  "verifiedTs": "2026-12-29T18:59:05.924Z",
+  "closedTs": "2026-12-29T18:59:06.093Z"
 }

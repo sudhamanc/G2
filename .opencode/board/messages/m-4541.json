@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T18:59:02.262Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-4503",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Out of scope for this fix assignment: tests/security/test_archetype_registry_security.py is not in this assignment file list and the defect is a pre-existing merged-main change (701a7484) unrelated to add-pm-assignment-and-checklists; leaving it to the owning role/test-engineer file list as recorded in the handoff.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4541"
+}

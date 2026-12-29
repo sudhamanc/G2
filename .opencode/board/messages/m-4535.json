@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T18:59:01.098Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-4512",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed SEC-03/CR-3 in packages/py-common/src/galaxy_common/directory.py, policy.py and services/project-management/src/project_management/reads.py: added shared directory.customer_scope/assigned_customers (PGM supervised union, zero extra queries for non-PGM) used by policy.authorize and reads._collection_row_filter. Tests: packages/py-common/tests/test_directory.py customer_scope cases, services/project-management/tests/test_reads.py::test_pgm_collection_reads_the_supervised_union (in-scope visible, out-of-scope filter 403, unassignment revokes). Red: PGM GET customerProject returned []. Green: py-common 620 passed, project-management 1188 passed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4535"
+}
