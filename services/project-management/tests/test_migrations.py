@@ -80,8 +80,10 @@ EXPECTED_TABLES = {
 #: unique acceptance-per-project index, plus add-project-documents-and-notes'
 #: ten (0061–0073): the document identity unique index + the project/site/
 #: order/type indexes, the version browse index, the requirement spec-ref index
-#: and the note project-created/site/order indexes.
-EXPECTED_ASYNC_INDEXES = 42
+#: and the note project-created/site/order indexes, plus add-four-date-model's
+#: four (0141–0144): the three derived-status indexes and the order
+#: expected-completion index.
+EXPECTED_ASYNC_INDEXES = 46
 
 
 def _migration_files() -> list[Path]:
@@ -396,6 +398,11 @@ def test_the_async_indexes_exist() -> None:
         "project_note (customer_project_id, created_at)",
         "project_note (site_id)",
         "project_note (order_id)",
+        # add-four-date-model (0141–0144):
+        "project_milestone (derived_status)",
+        "project_order_item (derived_status)",
+        "project_site (derived_status)",
+        "project_order (expected_completion_date)",
     ):
         assert column in indexed, f"missing async index on {column}"
 
@@ -478,7 +485,9 @@ def test_flowback_migrations_apply_in_order() -> None:
     """Task 3.1 verify: the eight files apply through the delivered runner in
     version order (the allocated range 0115–0122; 0122 is the m-2589 DSQL-
     compatible backfill — any drift renumbers the block, a board item)."""
-    files = sorted(p.name for p in MIGRATIONS_DIR.glob("01*.sql"))
+    files = sorted(
+        p.name for p in MIGRATIONS_DIR.glob("*.sql") if 115 <= int(p.name[:4]) <= 122
+    )
     assert files == [
         "0115_project_appointment_source_columns.sql",
         "0116_add_project_appointment_source_check.sql",
@@ -967,4 +976,251 @@ def test_documents_identity_indexes_are_unique_and_scope_key_is_checked() -> Non
     assert (
         "create unique index async project_document_identity_idx on project_document "
         "(name_key, document_type, customer_project_id, scope_key)" in indexed
+    )
+
+
+# ---------------------------------------------------------------------------
+# add-four-date-model (task 4.1): the four-date column sets on project_order,
+# project_order_item, project_milestone and project_site, the NOT VALID CHECK
+# enums validated asynchronously, and the four derived-status / expected-
+# completion indexes (migrations 0123–0144, allocated range 0123–0152).
+# ---------------------------------------------------------------------------
+
+FOUR_DATE_MIGRATIONS = [
+    "0123_alter_project_order_four_dates.sql",
+    "0124_ck_project_order_lead_time_days.sql",
+    "0125_validate_ck_project_order_lead_time_days.sql",
+    "0126_alter_project_order_item_four_dates.sql",
+    "0127_ck_project_order_item_sla_basis_source.sql",
+    "0128_validate_ck_project_order_item_sla_basis_source.sql",
+    "0129_ck_project_order_item_derived_status.sql",
+    "0130_validate_ck_project_order_item_derived_status.sql",
+    "0131_alter_project_milestone_four_dates.sql",
+    "0132_ck_project_milestone_sla_basis_source.sql",
+    "0133_validate_ck_project_milestone_sla_basis_source.sql",
+    "0134_ck_project_milestone_derived_status.sql",
+    "0135_validate_ck_project_milestone_derived_status.sql",
+    "0136_alter_project_site_four_dates.sql",
+    "0137_ck_project_site_sla_basis_source.sql",
+    "0138_validate_ck_project_site_sla_basis_source.sql",
+    "0139_ck_project_site_derived_status.sql",
+    "0140_validate_ck_project_site_derived_status.sql",
+    "0141_idx_project_milestone_derived_status.sql",
+    "0142_idx_project_order_item_derived_status.sql",
+    "0143_idx_project_site_derived_status.sql",
+    "0144_idx_project_order_expected_completion.sql",
+]
+
+#: The eleven columns added to ``project_order_item`` (0126) and the same set
+#: added to ``project_milestone`` (0131) — the four dates, SLA basis + source,
+#: derived status and the four PM forecast-override columns.
+ITEM_FOUR_DATE_COLUMNS = (
+    "add column requested_date timestamptz",
+    "add column committed_date timestamptz",
+    "add column computed_forecast_date timestamptz",
+    "add column actual_date timestamptz",
+    "add column sla_basis_date timestamptz",
+    "add column sla_basis_source text",
+    "add column derived_status text",
+    "add column forecast_override_date timestamptz",
+    "add column forecast_override_reason text",
+    "add column forecast_override_actor text",
+    "add column forecast_override_at timestamptz",
+)
+
+#: The seven-value project-management derived-status vocabulary (ADR-0042).
+DERIVED_STATUS_VALUES = (
+    "('complete','cancelled','rejected','jeopardyheld','overdue','atrisk','ontrack')"
+)
+
+
+def _flattened_migration(name: str) -> str:
+    path = MIGRATIONS_DIR / name
+    if not path.exists():
+        return ""
+    body = _strip_comments(path.read_text(encoding="utf-8"))
+    return " ".join(body.lower().split()).removesuffix(";")
+
+
+def test_four_date_migrations_apply_in_order_within_the_allocated_range() -> None:
+    """Task 4.1 verify: the twenty-two files apply through the delivered runner
+    in version order, numbered inside the allocated range 0123–0152 (next free
+    0153), one DDL per file, no CREATE TYPE, no jsonb index and no TTL."""
+    files = sorted(
+        p.name for p in MIGRATIONS_DIR.glob("*.sql") if 123 <= int(p.name[:4]) <= 152
+    )
+    assert files == FOUR_DATE_MIGRATIONS
+    assert len(files) == 22
+    for name in FOUR_DATE_MIGRATIONS:
+        number = int(name[:4])
+        assert 123 <= number <= 152, f"{name} outside the 0123–0152 allocation"
+        stmt = _flattened_migration(name)
+        assert "create type" not in stmt
+        if stmt.startswith(("create index async", "create unique index async")):
+            assert "jsonb" not in stmt, f"{name}: jsonb must not be indexed"
+        assert "ttl" not in stmt, f"{name}: no TTL column may be added"
+
+
+def test_project_order_four_date_columns_are_added_nullable() -> None:
+    """0123 / design › project-management DDL: the order snapshot columns —
+    acceptance date, lead-time snapshot, committed date and opaque product
+    dependencies — added nullable with no NOT NULL or DEFAULT (DSQL)."""
+    flat = _flattened_migration("0123_alter_project_order_four_dates.sql")
+    assert flat.startswith("alter table project_order")
+    for column in (
+        "add column acceptance_date timestamptz",
+        "add column lead_time_days integer",
+        "add column expected_completion_date timestamptz",
+        "add column product_dependencies jsonb",
+    ):
+        assert column in flat, f"missing {column}"
+    assert "not null" not in flat
+    assert "default" not in flat
+
+
+def test_project_order_lead_time_days_check_is_not_valid_then_validated() -> None:
+    """0124–0125: the lead-time bounds CHECK (1..365, NULL allowed for legacy
+    rows) is added NOT VALID and validated asynchronously."""
+    add = _flattened_migration("0124_ck_project_order_lead_time_days.sql")
+    assert (
+        "alter table project_order add constraint ck_project_order_lead_time_days"
+        in add
+    )
+    assert (
+        "check (lead_time_days is null or "
+        "(lead_time_days >= 1 and lead_time_days <= 365))" in add
+    )
+    assert "not valid" in add
+    validate = _flattened_migration("0125_validate_ck_project_order_lead_time_days.sql")
+    assert validate == (
+        "alter table async project_order validate constraint "
+        "ck_project_order_lead_time_days"
+    )
+
+
+def test_project_order_item_four_date_columns_are_added_nullable() -> None:
+    """0126 / design › project-management DDL: the site-service four dates,
+    SLA basis + source, derived status and forecast-override columns."""
+    flat = _flattened_migration("0126_alter_project_order_item_four_dates.sql")
+    assert flat.startswith("alter table project_order_item")
+    for column in ITEM_FOUR_DATE_COLUMNS:
+        assert column in flat, f"missing {column}"
+    assert "not null" not in flat
+    assert "default" not in flat
+
+
+def test_project_milestone_four_date_columns_match_the_item_column_set() -> None:
+    """0131 / design › project-management DDL: the milestone gains the same
+    eleven-column set as the order item (``due_date`` stays requested,
+    ``achieved_at`` stays actual)."""
+    flat = _flattened_migration("0131_alter_project_milestone_four_dates.sql")
+    assert flat.startswith("alter table project_milestone")
+    for column in ITEM_FOUR_DATE_COLUMNS:
+        assert column in flat, f"missing {column}"
+    assert "not null" not in flat
+    assert "default" not in flat
+
+
+def test_project_site_four_date_columns_and_site_lead_time_are_added() -> None:
+    """0136 / design › project-management DDL: the site-level aggregates —
+    four dates, SLA basis + source, site lead time and derived status."""
+    flat = _flattened_migration("0136_alter_project_site_four_dates.sql")
+    assert flat.startswith("alter table project_site")
+    for column in (
+        "add column requested_date timestamptz",
+        "add column committed_date timestamptz",
+        "add column computed_forecast_date timestamptz",
+        "add column actual_date timestamptz",
+        "add column sla_basis_date timestamptz",
+        "add column sla_basis_source text",
+        "add column site_lead_time_days integer",
+        "add column derived_status text",
+    ):
+        assert column in flat, f"missing {column}"
+    assert "not null" not in flat
+    assert "default" not in flat
+
+
+def test_sla_basis_source_checks_follow_the_not_valid_pattern() -> None:
+    """0127/0128, 0132/0133, 0137/0138: the two-value SLA-source CHECK
+    ``('committed','leadTimeFallback')`` on order item, milestone and site is
+    added NOT VALID and validated asynchronously."""
+    for table, add_file, validate_file in (
+        (
+            "project_order_item",
+            "0127_ck_project_order_item_sla_basis_source.sql",
+            "0128_validate_ck_project_order_item_sla_basis_source.sql",
+        ),
+        (
+            "project_milestone",
+            "0132_ck_project_milestone_sla_basis_source.sql",
+            "0133_validate_ck_project_milestone_sla_basis_source.sql",
+        ),
+        (
+            "project_site",
+            "0137_ck_project_site_sla_basis_source.sql",
+            "0138_validate_ck_project_site_sla_basis_source.sql",
+        ),
+    ):
+        constraint = f"ck_{table}_sla_basis_source"
+        add = _flattened_migration(add_file)
+        assert f"alter table {table} add constraint {constraint}" in add
+        assert "check (sla_basis_source in ('committed','leadtimefallback'))" in add
+        assert "not valid" in add
+        validate = _flattened_migration(validate_file)
+        assert validate == (
+            f"alter table async {table} validate constraint {constraint}"
+        )
+
+
+def test_derived_status_checks_use_the_seven_value_vocabulary() -> None:
+    """0129/0130, 0134/0135, 0139/0140: the seven-value derived-status CHECK
+    on order item, milestone and site is added NOT VALID and validated
+    asynchronously (NULL legacy rows pass the CHECK)."""
+    for table, add_file, validate_file in (
+        (
+            "project_order_item",
+            "0129_ck_project_order_item_derived_status.sql",
+            "0130_validate_ck_project_order_item_derived_status.sql",
+        ),
+        (
+            "project_milestone",
+            "0134_ck_project_milestone_derived_status.sql",
+            "0135_validate_ck_project_milestone_derived_status.sql",
+        ),
+        (
+            "project_site",
+            "0139_ck_project_site_derived_status.sql",
+            "0140_validate_ck_project_site_derived_status.sql",
+        ),
+    ):
+        constraint = f"ck_{table}_derived_status"
+        add = _flattened_migration(add_file)
+        assert f"alter table {table} add constraint {constraint}" in add
+        assert f"check (derived_status in {DERIVED_STATUS_VALUES})" in add
+        assert "not valid" in add
+        validate = _flattened_migration(validate_file)
+        assert validate == (
+            f"alter table async {table} validate constraint {constraint}"
+        )
+
+
+def test_four_date_indexes_are_async_and_cover_the_filter_and_committed_date() -> None:
+    """0141–0144: the derived-status filter indexes on milestone, order item
+    and site plus the order expected-completion (committed date) index."""
+    assert _flattened_migration("0141_idx_project_milestone_derived_status.sql") == (
+        "create index async project_milestone_derived_status_idx "
+        "on project_milestone (derived_status)"
+    )
+    assert _flattened_migration("0142_idx_project_order_item_derived_status.sql") == (
+        "create index async project_order_item_derived_status_idx "
+        "on project_order_item (derived_status)"
+    )
+    assert _flattened_migration("0143_idx_project_site_derived_status.sql") == (
+        "create index async project_site_derived_status_idx "
+        "on project_site (derived_status)"
+    )
+    assert _flattened_migration("0144_idx_project_order_expected_completion.sql") == (
+        "create index async project_order_expected_completion_idx "
+        "on project_order (expected_completion_date)"
     )

@@ -30,7 +30,9 @@ Authorization (design §5, D8 — fail closed):
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from galaxy_common import (
@@ -49,6 +51,19 @@ from galaxy_common.audit import (
 from galaxy_common.auth import current_caller
 from galaxy_common.db import _rows_of
 from galaxy_common.policy import authorize
+from galaxy_common.scheduling import (
+    Basis,
+    ProductFacts,
+    ProjectDerivedStatus,
+    ProjectFacts,
+    ServiceFacts,
+    aggregate_site_status,
+    derive_project_status,
+    site_and_milestone_forecast,
+    site_lead_time_days,
+    sla_basis,
+)
+from galaxy_common.scheduling_config import get_scheduling_defaults
 
 from project_management import deps, domain, events, repository
 from project_management.config import BASE_PATH, auth_config
@@ -98,6 +113,37 @@ _IDENTITY_FIELDS = ("id", "href", "@type")
 _PAGING_OFFSET_MIN = 0
 _PAGING_LIMIT_MIN = 1
 _PAGING_LIMIT_MAX = 1000
+
+#: add-four-date-model (task 4.8): the ``fields=`` allow-lists extended with
+#: the four dates, SLA basis + source, derived status, site lead time and the
+#: forecast-override attributes (contract › ProjectSiteFields /
+#: MilestoneFields). The delivered ``domain`` sets remain the base vocabulary.
+_PROJECT_SITE_READ_FIELDS = domain.PROJECT_SITE_FIELDS | frozenset(
+    {
+        "requestedDate",
+        "committedDate",
+        "forecastDate",
+        "actualDate",
+        "slaBasisDate",
+        "slaBasisSource",
+        "siteLeadTimeDays",
+        "derivedStatus",
+    }
+)
+_MILESTONE_READ_FIELDS = domain.MILESTONE_FIELDS | frozenset(
+    {
+        "requestedDate",
+        "committedDate",
+        "forecastDate",
+        "computedForecastDate",
+        "actualDate",
+        "slaBasisDate",
+        "slaBasisSource",
+        "derivedStatus",
+        "forecastOverridden",
+        "forecastOverride",
+    }
+)
 
 
 # --------------------------------------------------------------------------
@@ -363,26 +409,397 @@ def _subresource_project_ids(
 
 
 # --------------------------------------------------------------------------
-# Site services (the per-site roll-up view)
+# add-four-date-model (task 4.8): read-time derivation helpers
 # --------------------------------------------------------------------------
 
 
-def _site_services(conn: Any, site_id: str) -> list[dict[str, Any]]:
-    """The ``SiteService[]`` entries of one site: the order items of the
-    orders covering the site, with their rolled-up fulfillment status (the
-    item state mirrors the order state — D4)."""
-    services: list[dict[str, Any]] = []
+#: The read-time clock seam (tests freeze it; production uses UTC now).
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _to_utc(value: Any) -> datetime | None:
+    """Coerce a stored ISO string or ``datetime`` to a tz-aware UTC instant;
+    missing or unparseable values yield None."""
+    parsed: datetime | None = None
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str) and value:
+        try:
+            parsed = datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    else:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
+
+
+def _max_dt(values: Iterable[datetime | None]) -> datetime | None:
+    """Latest of the non-None datetimes, or None."""
+    result: datetime | None = None
+    for value in values:
+        if value is not None and (result is None or value > result):
+            result = value
+    return result
+
+
+def _min_dt(values: Iterable[datetime | None]) -> datetime | None:
+    """Earliest of the non-None datetimes, or None."""
+    result: datetime | None = None
+    for value in values:
+        if value is not None and (result is None or value < result):
+            result = value
+    return result
+
+
+def _dependency_map(dependencies: Any) -> dict[str, tuple[str, ...]]:
+    """Map each product/item key to its prerequisite keys from the opaque
+    ``product_dependencies`` edge snapshot (``reliesOn``/``dependsOn`` only)."""
+    mapped: dict[str, list[str]] = {}
+    if isinstance(dependencies, list):
+        for edge in dependencies:
+            if not isinstance(edge, dict):
+                continue
+            item_id = edge.get("itemId")
+            depends_on = edge.get("dependsOnItemId")
+            relationship_type = edge.get("relationshipType")
+            if relationship_type not in ("reliesOn", "dependsOn"):
+                continue
+            if not isinstance(item_id, str) or not isinstance(depends_on, str):
+                continue
+            mapped.setdefault(item_id, []).append(depends_on)
+    return {key: tuple(values) for key, values in mapped.items()}
+
+
+def _order_snapshot(
+    order: dict[str, Any] | None, default_lead_time_days: int
+) -> tuple[datetime | None, int, datetime | None, str]:
+    """``(acceptance_date, lead_time_days, committed_date, order_state)`` from
+    an order row (the snapshotted lead time falls back to the platform
+    default for legacy rows)."""
+    record = order or {}
+    acceptance = _to_utc(record.get("acceptance_date"))
+    lead_raw = record.get("lead_time_days")
+    lead_time_days = int(lead_raw) if lead_raw is not None else default_lead_time_days
+    committed = _to_utc(record.get("expected_completion_date"))
+    state = str(record.get("order_state") or "")
+    return acceptance, lead_time_days, committed, state
+
+
+def _resolve_basis(
+    *,
+    acceptance_date: datetime | None,
+    lead_time_days: int,
+    committed_date: datetime | None,
+    stored_basis_date: Any,
+    stored_basis_source: Any,
+) -> tuple[datetime | None, int, datetime | None, Basis]:
+    """The SLA basis recomputed from the stored facts with the shared module.
+
+    When the order snapshot lacks both the commitment and the acceptance
+    anchor, the persisted basis columns (lazy-backfill / seeded facts) are
+    used to reconstruct the facts so the read stays exact."""
+    acceptance = acceptance_date
+    committed = committed_date
+    stored_date = _to_utc(stored_basis_date)
+    if acceptance is None and committed is None and stored_date is not None:
+        source = str(stored_basis_source or "")
+        if source == "committed":
+            committed = stored_date
+        elif source == "leadTimeFallback":
+            acceptance = stored_date - timedelta(days=lead_time_days)
+    basis = sla_basis(
+        acceptance_date=acceptance,
+        lead_time_days=lead_time_days,
+        committed_date=committed,
+    )
+    return acceptance, lead_time_days, committed, basis
+
+
+def _forecast_override_resource(
+    row: dict[str, Any], override_date: datetime | None
+) -> dict[str, Any] | None:
+    """The active ``ForecastOverride`` object, or None when not overridden."""
+    if override_date is None:
+        return None
+    return {
+        "forecastDate": domain.iso(override_date),
+        "reason": row.get("forecast_override_reason"),
+        "actor": row.get("forecast_override_actor"),
+        "overriddenAt": domain.iso(_to_utc(row.get("forecast_override_at"))),
+    }
+
+
+@dataclass(frozen=True)
+class _ServiceRead:
+    """One site service's read-time resource and derivation facts."""
+
+    resource: dict[str, Any]
+    facts: ServiceFacts
+    status: ProjectDerivedStatus
+    requested: datetime | None
+    committed: datetime | None
+    actual: datetime | None
+    complete: bool
+
+
+def _site_service_read(
+    *,
+    item: dict[str, Any],
+    order: dict[str, Any],
+    site_id: str,
+    now: datetime,
+    at_risk_window_days: int,
+    default_lead_time_days: int,
+    base_path: str,
+) -> _ServiceRead:
+    """Build one ``SiteService`` read model and its derivation facts.
+
+    The effective forecast is the active override when set, else the stored
+    computed forecast; the derived status is recomputed exactly at read time
+    with ``galaxy_common.scheduling`` and the live at-risk window."""
+    order_state = str(order.get("order_state") or "")
+    acceptance, lead_time_days, order_committed, _ = _order_snapshot(
+        order, default_lead_time_days
+    )
+    requested = _to_utc(item.get("requested_date")) or _to_utc(
+        order.get("requested_completion_date")
+    )
+    committed = _to_utc(item.get("committed_date")) or order_committed
+    acceptance, lead_time_days, committed_resolved, basis = _resolve_basis(
+        acceptance_date=acceptance,
+        lead_time_days=lead_time_days,
+        committed_date=committed,
+        stored_basis_date=item.get("sla_basis_date"),
+        stored_basis_source=item.get("sla_basis_source"),
+    )
+    if committed is None:
+        committed = committed_resolved
+    state = str(item.get("state") or "")
+    actual = _to_utc(item.get("actual_date"))
+    complete = state == "completed" or actual is not None
+    override_date = _to_utc(item.get("forecast_override_date"))
+    computed_forecast = _to_utc(item.get("computed_forecast_date"))
+    if complete and actual is not None:
+        computed_forecast = actual
+    effective_forecast = (
+        override_date if override_date is not None else computed_forecast
+    )
+    status = derive_project_status(
+        facts=ProjectFacts(
+            order_state=order_state,
+            acceptance_date=acceptance,
+            lead_time_days=lead_time_days,
+            committed_date=committed,
+            complete=complete,
+            computed_forecast_date=computed_forecast,
+            forecast_override_date=override_date,
+        ),
+        now=now,
+        at_risk_window_days=at_risk_window_days,
+    )
+    item_id = str(item["id"])
+    resource: dict[str, Any] = {
+        "id": item_id,
+        "href": f"{base_path}/siteService/{item_id}",
+        "orderItemId": str(item["order_item_id"]),
+        "orderId": str(order["order_id"]),
+        "siteId": site_id,
+        "fulfillmentStatus": state,
+        "requestedDate": domain.iso(requested),
+        "committedDate": domain.iso(committed),
+        "forecastDate": domain.iso(effective_forecast),
+        "computedForecastDate": domain.iso(computed_forecast),
+        "actualDate": domain.iso(actual),
+        "slaBasisDate": domain.iso(basis.basis_date),
+        "slaBasisSource": basis.source.value if basis.source is not None else None,
+        "derivedStatus": status.value,
+        "forecastOverridden": override_date is not None,
+    }
+    override_resource = _forecast_override_resource(item, override_date)
+    if override_resource is not None:
+        resource["forecastOverride"] = override_resource
+    return _ServiceRead(
+        resource=resource,
+        facts=ServiceFacts(
+            key=item_id,
+            computed_forecast_date=computed_forecast,
+            forecast_override_date=override_date,
+            actual_date=actual,
+            complete=complete,
+        ),
+        status=status,
+        requested=requested,
+        committed=committed,
+        actual=actual,
+        complete=complete,
+    )
+
+
+@dataclass(frozen=True)
+class _SiteView:
+    """One project site's read-time services and aggregate dates/status."""
+
+    services: list[dict[str, Any]]
+    requested: datetime | None
+    committed: datetime | None
+    forecast: datetime | None
+    actual: datetime | None
+    basis: Basis
+    lead_time_days: int | None
+    derived_status: ProjectDerivedStatus
+
+
+def _site_view(
+    conn: Any,
+    site_id: str,
+    *,
+    site_row: dict[str, Any] | None,
+    now: datetime,
+    at_risk_window_days: int,
+    default_lead_time_days: int,
+    base_path: str,
+) -> _SiteView:
+    """Recompute a site's services and aggregate roll-up at read time.
+
+    Mirrors the projection: site lead time is the longest-path sum over the
+    site's products, the site forecast is the latest effective completion of
+    its services, and the derived status aggregates the recomputed service
+    statuses through ``galaxy_common.scheduling``."""
+    stored = site_row or {}
+    service_reads: list[_ServiceRead] = []
+    lead_products: list[ProductFacts] = []
+    requested_candidates: list[datetime | None] = []
+    committed_candidates: list[datetime | None] = []
+    actual_candidates: list[datetime | None] = []
+    acceptance_candidates: list[datetime | None] = []
     for order in repository.order_rows_for_site(conn, site_id):
-        order_id = str(order["order_id"])
-        for item in repository.get_order_items(conn, str(order["id"])):
-            services.append(
-                {
-                    "orderItemId": str(item["order_item_id"]),
-                    "orderId": order_id,
-                    "fulfillmentStatus": str(item["state"]),
-                }
+        order_row_id = str(order["id"])
+        order_acceptance, span_lead, _, _ = _order_snapshot(
+            order, default_lead_time_days
+        )
+        if order_acceptance is not None:
+            acceptance_candidates.append(order_acceptance)
+        dependency_map = _dependency_map(order.get("product_dependencies"))
+        items = repository.get_order_items(conn, order_row_id)
+        item_keys = {str(item["order_item_id"]) for item in items}
+        for item in items:
+            item_key = str(item["order_item_id"])
+            lead_products.append(
+                ProductFacts(
+                    key=f"{order_row_id}:{item_key}",
+                    depends_on=tuple(
+                        f"{order_row_id}:{dep}"
+                        for dep in dependency_map.get(item_key, ())
+                        if dep in item_keys
+                    ),
+                    lead_time_days=span_lead,
+                )
             )
-    return services
+            service = _site_service_read(
+                item=item,
+                order=order,
+                site_id=site_id,
+                now=now,
+                at_risk_window_days=at_risk_window_days,
+                default_lead_time_days=default_lead_time_days,
+                base_path=base_path,
+            )
+            service_reads.append(service)
+            requested_candidates.append(service.requested)
+            committed_candidates.append(service.committed)
+            actual_candidates.append(service.actual)
+    services = [service.resource for service in service_reads]
+    statuses = [service.status for service in service_reads]
+    site_lead_time = site_lead_time_days(products=lead_products)
+    site_lead_value: int | None = site_lead_time if site_lead_time > 0 else None
+    requested = _max_dt(requested_candidates)
+    committed = _max_dt(committed_candidates)
+    forecast = site_and_milestone_forecast(
+        services=[service.facts for service in service_reads]
+    )
+    actual: datetime | None = None
+    if (
+        service_reads
+        and all(service.complete for service in service_reads)
+        and all(service.actual is not None for service in service_reads)
+    ):
+        actual = _max_dt([service.actual for service in service_reads])
+    if requested is None:
+        requested = _to_utc(stored.get("requested_date"))
+    stored_committed = _to_utc(stored.get("committed_date"))
+    if committed is None:
+        committed = stored_committed
+    site_acceptance = _min_dt(acceptance_candidates)
+    _, _, committed_resolved, basis = _resolve_basis(
+        acceptance_date=site_acceptance,
+        lead_time_days=site_lead_time,
+        committed_date=committed,
+        stored_basis_date=stored.get("sla_basis_date"),
+        stored_basis_source=stored.get("sla_basis_source"),
+    )
+    if committed is None:
+        committed = committed_resolved
+    if forecast is None:
+        forecast = _to_utc(stored.get("computed_forecast_date"))
+    if actual is None:
+        actual = _to_utc(stored.get("actual_date"))
+    if site_lead_value is None:
+        stored_lead = stored.get("site_lead_time_days")
+        if stored_lead is not None:
+            site_lead_value = int(stored_lead)
+    if service_reads:
+        derived_status = aggregate_site_status(service_statuses=statuses)
+    else:
+        stored_status = stored.get("derived_status")
+        if (
+            isinstance(stored_status, str)
+            and stored_status in repository.PROJECT_DERIVED_STATUSES
+        ):
+            derived_status = ProjectDerivedStatus(stored_status)
+        else:
+            derived_status = ProjectDerivedStatus.on_track
+    return _SiteView(
+        services=services,
+        requested=requested,
+        committed=committed,
+        forecast=forecast,
+        actual=actual,
+        basis=basis,
+        lead_time_days=site_lead_value,
+        derived_status=derived_status,
+    )
+
+
+def _site_resource(
+    row: dict[str, Any], view: _SiteView, base_path: str
+) -> dict[str, Any]:
+    """The ``ProjectSite`` read model: the delivered resource plus the four
+    dates, SLA basis + source, site lead time and derived status."""
+    resource = events.site_to_resource(row, base_path, view.services)
+    resource["requestedDate"] = domain.iso(view.requested)
+    resource["committedDate"] = domain.iso(view.committed)
+    resource["forecastDate"] = domain.iso(view.forecast)
+    resource["actualDate"] = domain.iso(view.actual)
+    resource["slaBasisDate"] = domain.iso(view.basis.basis_date)
+    resource["slaBasisSource"] = (
+        view.basis.source.value if view.basis.source is not None else None
+    )
+    resource["siteLeadTimeDays"] = view.lead_time_days
+    resource["derivedStatus"] = view.derived_status.value
+    return resource
+
+
+def _load_order_for_row(
+    conn: Any, order_project_id: str
+) -> tuple[str | None, dict[str, Any] | None]:
+    """The TMF order id and order row of a ``project_order`` link row."""
+    order_id = repository.get_order_id_by_row(conn, order_project_id)
+    if order_id is None:
+        return None, None
+    return order_id, repository.get_order_by_order_id(conn, order_id)
 
 
 # --------------------------------------------------------------------------
@@ -449,16 +866,18 @@ def get_customer_project(request: TmfRequest) -> TmfResponse:
 def list_project_sites(request: TmfRequest) -> TmfResponse:
     """``GET /tmf-api/projectManagement/v5/projectSite``."""
     offset, limit = parse_paging(request)
-    fields = parse_fields(request, domain.PROJECT_SITE_FIELDS)
+    fields = parse_fields(request, _PROJECT_SITE_READ_FIELDS)
     project_filter = parse_filter(request, "customerProjectId")
     _authorize_collection()
     project_filter, project_ids = _subresource_project_ids(
         customer_project_filter=project_filter
     )
+    defaults = get_scheduling_defaults()
+    clock = _now()
 
     def work(
         conn: Any,
-    ) -> tuple[int, list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+    ) -> tuple[int, list[dict[str, Any]], dict[str, _SiteView]]:
         total, rows = repository.list_sites(
             conn,
             offset=offset,
@@ -466,17 +885,23 @@ def list_project_sites(request: TmfRequest) -> TmfResponse:
             customer_project_id=project_filter,
             project_ids=project_ids,
         )
-        services = {
-            str(row["id"]): _site_services(conn, str(row["id"])) for row in rows
-        }
-        return total, rows, services
-
-    total, rows, services = db.transaction(work, provider=deps.get_provider())
-    items = apply_fields(
-        [
-            events.site_to_resource(row, BASE_PATH, services.get(str(row["id"]), []))
+        views = {
+            str(row["id"]): _site_view(
+                conn,
+                str(row["id"]),
+                site_row=row,
+                now=clock,
+                at_risk_window_days=defaults.at_risk_window_days,
+                default_lead_time_days=defaults.default_lead_time_days,
+                base_path=BASE_PATH,
+            )
             for row in rows
-        ],
+        }
+        return total, rows, views
+
+    total, rows, views = db.transaction(work, provider=deps.get_provider())
+    items = apply_fields(
+        [_site_resource(row, views[str(row["id"])], BASE_PATH) for row in rows],
         fields,
         domain.PROJECT_SITE_REQUIRED,
     )
@@ -485,23 +910,34 @@ def list_project_sites(request: TmfRequest) -> TmfResponse:
 
 def get_project_site(request: TmfRequest) -> TmfResponse:
     """``GET /tmf-api/projectManagement/v5/projectSite/{id}``."""
-    fields = parse_fields(request, domain.PROJECT_SITE_FIELDS)
+    fields = parse_fields(request, _PROJECT_SITE_READ_FIELDS)
     site_id = str(uuid_or_404(path_id(request, "projectSite")))
+    defaults = get_scheduling_defaults()
+    clock = _now()
 
     def work(
         conn: Any,
-    ) -> tuple[dict[str, Any] | None, str | None, list[dict[str, Any]]]:
+    ) -> tuple[dict[str, Any] | None, str | None, _SiteView | None]:
         row = repository.get_site_by_id(conn, site_id)
         if row is None:
-            return None, None, []
+            return None, None, None
         customer = _project_customer(conn, str(row["customer_project_id"]))
-        return row, customer, _site_services(conn, site_id)
+        view = _site_view(
+            conn,
+            site_id,
+            site_row=row,
+            now=clock,
+            at_risk_window_days=defaults.at_risk_window_days,
+            default_lead_time_days=defaults.default_lead_time_days,
+            base_path=BASE_PATH,
+        )
+        return row, customer, view
 
-    row, customer, services = db.transaction(work, provider=deps.get_provider())
-    if row is None or customer is None:
+    row, customer, view = db.transaction(work, provider=deps.get_provider())
+    if row is None or customer is None or view is None:
         raise domain.not_found("project site", site_id)
     authorize_item(site_id, customer)
-    resource = events.site_to_resource(row, BASE_PATH, services)
+    resource = _site_resource(row, view, BASE_PATH)
     return TmfResponse(
         200, apply_fields_one(resource, fields, domain.PROJECT_SITE_REQUIRED)
     )
@@ -512,20 +948,116 @@ def get_project_site(request: TmfRequest) -> TmfResponse:
 # --------------------------------------------------------------------------
 
 
-def _milestone_resource(conn: Any, row: dict[str, Any]) -> dict[str, Any]:
-    order_id = repository.get_order_id_by_row(conn, str(row["order_project_id"]))
-    return events.milestone_to_resource(row, BASE_PATH, order_id)
+def _milestone_resource(
+    conn: Any,
+    row: dict[str, Any],
+    *,
+    now: datetime,
+    at_risk_window_days: int,
+    default_lead_time_days: int,
+    base_path: str,
+) -> dict[str, Any]:
+    """The ``Milestone`` read model: the delivered resource plus the four
+    dates, SLA basis + source, effective/computed forecast, override flag and
+    object, and the derived status recomputed at read time."""
+    order_project_id = str(row["order_project_id"])
+    order_id, order = _load_order_for_row(conn, order_project_id)
+    order_acceptance, order_lead, order_committed, order_state = _order_snapshot(
+        order, default_lead_time_days
+    )
+    items = (
+        repository.get_order_items(conn, order_project_id) if order is not None else []
+    )
+    if items:
+        dependency_map = _dependency_map((order or {}).get("product_dependencies"))
+        item_keys = {str(item["order_item_id"]) for item in items}
+        lead_products = [
+            ProductFacts(
+                key=str(item["order_item_id"]),
+                depends_on=tuple(
+                    dep
+                    for dep in dependency_map.get(str(item["order_item_id"]), ())
+                    if dep in item_keys
+                ),
+                lead_time_days=order_lead,
+            )
+            for item in items
+        ]
+        milestone_lead = site_lead_time_days(products=lead_products)
+        if milestone_lead <= 0:
+            milestone_lead = order_lead
+    else:
+        milestone_lead = order_lead
+    requested = _to_utc(row.get("requested_date")) or _to_utc(row.get("due_date"))
+    committed = _to_utc(row.get("committed_date")) or order_committed
+    acceptance, lead_time_days, committed_resolved, basis = _resolve_basis(
+        acceptance_date=order_acceptance,
+        lead_time_days=milestone_lead,
+        committed_date=committed,
+        stored_basis_date=row.get("sla_basis_date"),
+        stored_basis_source=row.get("sla_basis_source"),
+    )
+    if committed is None:
+        committed = committed_resolved
+    override_date = _to_utc(row.get("forecast_override_date"))
+    computed_forecast = _to_utc(row.get("computed_forecast_date"))
+    actual = _to_utc(row.get("actual_date")) or _to_utc(row.get("achieved_at"))
+    complete = str(row.get("state") or "") == "achieved" or actual is not None
+    effective_forecast = (
+        override_date if override_date is not None else computed_forecast
+    )
+    status = derive_project_status(
+        facts=ProjectFacts(
+            order_state=order_state,
+            acceptance_date=acceptance,
+            lead_time_days=lead_time_days,
+            committed_date=committed,
+            complete=complete,
+            computed_forecast_date=computed_forecast,
+            forecast_override_date=override_date,
+        ),
+        now=now,
+        at_risk_window_days=at_risk_window_days,
+    )
+    resource = events.milestone_to_resource(row, base_path, order_id)
+    resource["dueDate"] = domain.iso(requested)
+    resource["requestedDate"] = domain.iso(requested)
+    resource["committedDate"] = domain.iso(committed)
+    resource["forecastDate"] = domain.iso(effective_forecast)
+    resource["computedForecastDate"] = domain.iso(computed_forecast)
+    resource["actualDate"] = domain.iso(actual)
+    resource["slaBasisDate"] = domain.iso(basis.basis_date)
+    resource["slaBasisSource"] = (
+        basis.source.value if basis.source is not None else None
+    )
+    resource["derivedStatus"] = status.value
+    resource["forecastOverridden"] = override_date is not None
+    override_resource = _forecast_override_resource(row, override_date)
+    if override_resource is not None:
+        resource["forecastOverride"] = override_resource
+    if actual is not None:
+        resource["achievedDate"] = domain.iso(actual)
+    return resource
 
 
 def list_milestones(request: TmfRequest) -> TmfResponse:
     """``GET /tmf-api/projectManagement/v5/milestone``."""
     offset, limit = parse_paging(request)
-    fields = parse_fields(request, domain.MILESTONE_FIELDS)
+    fields = parse_fields(request, _MILESTONE_READ_FIELDS)
     project_filter = parse_filter(request, "customerProjectId")
     state = parse_filter(request, "state")
     if state is not None and state not in ("pending", "achieved"):
         raise domain.invalid_input("state must be one of pending, achieved")
     jeopardy = parse_bool_filter(request, "jeopardy")
+    derived_status = parse_filter(request, "derivedStatus")
+    if (
+        derived_status is not None
+        and derived_status not in repository.PROJECT_DERIVED_STATUSES
+    ):
+        raise domain.invalid_input(
+            "derivedStatus must be one of "
+            + ", ".join(sorted(repository.PROJECT_DERIVED_STATUSES))
+        )
     _authorize_collection()
     project_filter, project_ids = _subresource_project_ids(
         customer_project_filter=project_filter
@@ -539,17 +1071,30 @@ def list_milestones(request: TmfRequest) -> TmfResponse:
             customer_project_id=project_filter,
             state=state,
             jeopardy=jeopardy,
+            derived_status=derived_status,
             project_ids=project_ids,
         )
         return total, rows
 
     total, rows = db.transaction(work, provider=deps.get_provider())
+    defaults = get_scheduling_defaults()
+    clock = _now()
 
-    def with_order_ids(conn: Any) -> list[dict[str, Any]]:
-        return [_milestone_resource(conn, row) for row in rows]
+    def with_resources(conn: Any) -> list[dict[str, Any]]:
+        return [
+            _milestone_resource(
+                conn,
+                row,
+                now=clock,
+                at_risk_window_days=defaults.at_risk_window_days,
+                default_lead_time_days=defaults.default_lead_time_days,
+                base_path=BASE_PATH,
+            )
+            for row in rows
+        ]
 
     items = apply_fields(
-        db.transaction(with_order_ids, provider=deps.get_provider()),
+        db.transaction(with_resources, provider=deps.get_provider()),
         fields,
         domain.MILESTONE_REQUIRED,
     )
@@ -558,8 +1103,10 @@ def list_milestones(request: TmfRequest) -> TmfResponse:
 
 def get_milestone(request: TmfRequest) -> TmfResponse:
     """``GET /tmf-api/projectManagement/v5/milestone/{id}``."""
-    fields = parse_fields(request, domain.MILESTONE_FIELDS)
+    fields = parse_fields(request, _MILESTONE_READ_FIELDS)
     milestone_id = str(uuid_or_404(path_id(request, "milestone")))
+    defaults = get_scheduling_defaults()
+    clock = _now()
 
     def work(
         conn: Any,
@@ -568,7 +1115,15 @@ def get_milestone(request: TmfRequest) -> TmfResponse:
         if row is None:
             return None, None, None
         customer = _project_customer(conn, str(row["customer_project_id"]))
-        return row, customer, _milestone_resource(conn, row)
+        resource = _milestone_resource(
+            conn,
+            row,
+            now=clock,
+            at_risk_window_days=defaults.at_risk_window_days,
+            default_lead_time_days=defaults.default_lead_time_days,
+            base_path=BASE_PATH,
+        )
+        return row, customer, resource
 
     row, customer, resource = db.transaction(work, provider=deps.get_provider())
     if row is None or customer is None or resource is None:

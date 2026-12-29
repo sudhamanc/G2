@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:56:28.341Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: plan PASS from delivery-planner",
+  "body": "Wrote openspec/changes/add-four-date-model/tasks.md: Global constraints (14-day default lead time, at-risk window default 0 with strict forecast > SLA basis, 5-minute sweeper/evaluator latency with exact single-resource reads, migration ranges used product-ordering 0026-0027 / orchestration 0025-0035 / project-management 0123-0144, CloudEvents envelope, no secrets/PII, fail-closed authorization, DSQL and AWS constraints), Review focus (5 items, each pinned to a task verify or test-engineer task), and 7 numbered groups, 34 tasks: backend-developer 23, frontend-developer 1 (api-clients codegen), devops-engineer 3, test-engineer 4, tech-writer 3. Every task has literal [files: ...] within the owner role scope and a verify: condition; every requirement of the three spec deltas (orchestration 8, project-management 6, product-ordering 3) and every threat-model mitigation maps to at least one task; A-1..A-4 folded in. Ready immediately: 1.1, 1.2, 1.3, 2.1, 2.2, 3.1, 3.2, 4.1, 4.2, 5.1; longest dependency chain 4.1 -> 4.3 -> 4.4 -> 4.5 -> 5.3. Deploy excluded to the Stage 11 operator gate as workflow follow-up bullets. Remaining risk: roadmap row 3 has an empty Writes column so only role scopes bound file targets; per-product lead-time authoring remains deferred to roadmap #2.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "a0cf4080-9ef9-48a4-835e-6e8ffb6d0c5c",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3225"
+}

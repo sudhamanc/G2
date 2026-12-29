@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-28T00:39:17.847Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: task 4.8 read models and derivedStatus filter",
+  "body": "Task 4.8 implemented in services/project-management/src/project_management/reads.py and tests/test_reads.py. Changed: ProjectSite, SiteService and Milestone read models now expose the four dates, SLA basis/source, forecast/override fields, site lead time and derivedStatus recomputed on read via galaxy_common.scheduling with the live at-risk window; milestone list gained the closed-enum derivedStatus filter (parameterized SQL, customer-scoped row filter) and extended fields= allowlists in reads. Risky spots: read-time basis fallback from stored columns for seeded/legacy rows; site roll-up recomputation over spanning orders; milestone lead time via product dependencies. Verify: tests/test_reads.py (47 passed), ruff check/format, mypy --strict src, full package pytest (895 passed), reads.py coverage 87%. Suggest testing derivedStatus filter with PM row scoping and boundary instants.",
+  "refs": [
+    "services/project-management/src/project_management/reads.py",
+    "services/project-management/tests/test_reads.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": "4.8",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3596",
+  "closedTs": "2026-12-28T02:29:25.799Z"
+}

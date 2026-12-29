@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T20:38:39.297Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from backend-developer",
+  "body": "Implemented galaxy_common.scheduling_config (task 1.2): closed strict SchedulingDefaults model (1..365 / 0..365, extra=forbid, booleans rejected), pure parse/resolve helpers with no ambient clock, monotonic TTL cache capped at 30 s with last-known-good then shipped (14, 0) fallback, warning log + SchedulingConfigFallbacks counter, env parameter/TTL config and injectable module reader. 57 tests, 100% line coverage on the module, full py-common suite 494 passed, ruff/mypy clean. Remaining risk: fallback outcome is cached for the TTL (one bounded SSM attempt per interval) - new recovery is picked up at cache expiry.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "695838b9-8fbf-4031-94f0-9a8dc9834d17",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3264"
+}

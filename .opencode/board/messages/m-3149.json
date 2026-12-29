@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-26T23:35:16.159Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: A-4 build hardening for new PM orchestration consumer branch and queue (advisory, minor)",
+  "body": "Threat model add-four-date-model §9 A-4 / §8 C-4..C-6: at build, (1) assert the new galaxy-eventhub-project-management-orch queue policy mirrors the delivered pattern (events.amazonaws.com principal, aws:SourceAccount, TLS-only deny; infra/lib/project-management-stack.ts:745-770); (2) select the orchestration consumer branch by the consuming queue's component in addition to validating detail.source == urn:galaxy:orchestration and the known type set; (3) map by the (orderid, productOrderItemId) pair only, unknown item permanent ack, order-not-linked transient; (4) normalize jeopardyReason through domain._normalize_jeopardy_reason (<=500, control chars stripped; services/project-management/src/project_management/domain/__init__.py:513-522). Advisory only; no design change required.",
+  "refs": [
+    "openspec/changes/add-four-date-model/factory/threat-model.md",
+    "infra/lib/project-management-stack.ts"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3149"
+}

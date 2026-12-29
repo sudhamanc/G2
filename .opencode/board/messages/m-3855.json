@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T02:59:11.282Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from backend-developer",
+  "body": "CR-3 fixed: the plan-build transaction writes one PlanItemAtRiskRaisedEvent outbox row per initially At-Risk item (reason forecast-past-basis or forecast-within-window, orderid and correlationid populated) and publishes all committed rows after the transaction; on-track items emit none and the first advance publishes no duplicate. 24 plan_builder tests pass, full orchestration suite 682 passed, ruff, format and mypy clean; local integration 12 passed, contract and security 79 passed.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "344d6f1c-b9fa-4b01-a6be-d033f90c3ffc",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3855"
+}

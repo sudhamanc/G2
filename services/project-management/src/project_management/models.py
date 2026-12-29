@@ -40,7 +40,7 @@ router uses — one domain service, one result (task 6.1).
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from galaxy_common.tmf import TmfResource
@@ -52,6 +52,7 @@ __all__ = [
     "DOCUMENT_DESCRIPTION_MAX_LEN",
     "DOCUMENT_NAME_MAX_LEN",
     "FILE_NAME_MAX_LEN",
+    "FORECAST_OVERRIDE_REASON_MAX_LEN",
     "NOTE_TEXT_MAX_LEN",
     "PARTICIPANT_NAME_MAX_LEN",
     "PARTICIPANT_ROLE_MAX_LEN",
@@ -75,6 +76,7 @@ __all__ = [
     "DocumentRequirementStatusSatisfiedBy",
     "DocumentUploadIntentCreate",
     "DocumentUploadIntentResult",
+    "ForecastOverrideSet",
     "JeopardyMilestone",
     "JeopardySiteGroup",
     "JeopardySummary",
@@ -533,3 +535,65 @@ class DocumentRequirementStatus(_ClosedModel):
     satisfied: bool
     checkedAt: datetime
     items: list[DocumentRequirementStatusItem] = Field(default_factory=list)
+
+
+# --------------------------------------------------------------------------
+# add-four-date-model — the PM forecast override command payload
+# --------------------------------------------------------------------------
+
+#: The override ``reason`` cap (contract › ``ForecastOverrideSet.reason``
+#: ``maxLength: 500``).
+FORECAST_OVERRIDE_REASON_MAX_LEN = 500
+
+
+class ForecastOverrideSet(_ClosedModel):
+    """The forecast-override command payload (closed — contract ›
+    ``ForecastOverrideSet``): exactly ``{forecastDate, reason}``.
+
+    ``forecastDate`` is a mandatory ISO date-time **with a timezone offset**: a
+    bare date or a naive timestamp is refused with 400 (the four-date model's
+    boundary rule), and an offset timestamp is normalised to its UTC instant.
+    ``reason`` is mandatory: stripped non-empty, at most 500 characters and
+    control characters rejected (C0/C1 — the untrusted free-text rule).
+
+    There is **no** ``actor`` field: the actor is the verified caller, never
+    the payload (threat-model S-4) — an ``actor`` key is an unknown key (400)."""
+
+    forecastDate: datetime
+    reason: str
+
+    @field_validator("forecastDate", mode="before")
+    @classmethod
+    def _parse_forecast_date(cls, value: Any) -> datetime:
+        if not isinstance(value, str):
+            # A Pydantic before-validator must raise ValueError for a 400.
+            raise ValueError(  # noqa: TRY004 — payload validation, never an internal type error
+                "must be an ISO date-time string with a timezone offset"
+            )
+        try:
+            parsed = datetime.fromisoformat(value)
+        except ValueError:
+            raise ValueError(
+                "must be a valid ISO date-time with a timezone offset"
+            ) from None
+        if parsed.tzinfo is None:
+            raise ValueError("must include a timezone offset (a bare date is refused)")
+        return parsed.astimezone(UTC)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def _validate_reason(cls, value: Any) -> str:
+        if not isinstance(value, str):
+            # A Pydantic before-validator must raise ValueError for a 400.
+            raise ValueError(  # noqa: TRY004 — payload validation, never an internal type error
+                "must be a string"
+            )
+        reject_control_characters(value)
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("must not be empty")
+        if len(stripped) > FORECAST_OVERRIDE_REASON_MAX_LEN:
+            raise ValueError(
+                f"must be at most {FORECAST_OVERRIDE_REASON_MAX_LEN} characters"
+            )
+        return stripped

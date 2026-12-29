@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:29:26.557Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3626",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test stage verified: project-management suite 932 passed; tests/security/test_four_date_model_security.py covers override authorization matrix, audit actor/old-new/reason, Idempotency-Key required, rejections store nothing/publish nothing, clear no-op, reason absent from events/logs; integration/E2E confirm round-trip and idempotent replay. No defect.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3797"
+}

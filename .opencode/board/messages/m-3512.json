@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:48:33.344Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from backend-developer",
+  "body": "Task 3.7 done: hold/unhold, fallout actions and cancellation evaluate plan-item jeopardy sources with the new state (ADR-0038); effective-flag flips emit one PlanJeopardyRaised/ClearedEvent (reasons order-held, hold-released, fallout, recovered); cancellation sets notApplicable, clears atRisk/overdue/time sources and emits one PlanItemAtRiskClearedEvent reason not-applicable; jeopardy audits written in-transaction. Residual: 4 package-wide failures only in sibling/untouched plan-build tests (3.4/3.6), tracked at m-3499/m-3501.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "86ae74bd-8173-4700-9bd6-794f825d5b29",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3512"
+}

@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-28T21:05:16.400Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: merged-tree re-test add-four-date-model test stage (digest fb0bd113, HEAD 77481982)",
+  "body": "Re-ran the test stage on the merged tree after main merged into change/add-four-date-model (perf 3d768a93 + roadmap merge 04985684, HEAD 77481982; implementation digest fb0bd1138c493c263101adf2f9e59939ed00a342467cdf003b59ae2400fc70b5). Changed in this attempt: openspec/changes/add-four-date-model/factory/test-report.md only (new digest, HEAD/Run line, merged-tree suite counts/durations, product-ordering coverage statement count 3,000/90%). No test code changes needed; the four-date suites and CR-1/CR-2/CR-3 regression tests all pass unchanged. Verification on merged tree: test_four_date_model_contract 37 passed 2 skipped (42 with schemathesis); orchestration_asyncapi + orchestration_contract + four_date_model with schemathesis 138 passed; local integration 13 passed; e2e 1 passed; security 55 passed; affected security 159 passed 2 skipped; py-common 573 (98%), product-ordering 658 (90%), orchestration 686 (92%), project-management 932 (89%); infra lambdas 49; infra stacks 149; api-clients 3 + tsc clean; openspec strict valid; Redocly 0 errors/14 warnings; npm audit 0 vulnerabilities; pip-audit no known vulnerabilities. Risky spots: base merge moved shared code so coverage statement counts/durations changed slightly (percentages unchanged); no production or test-code edits in this attempt; no new defects.",
+  "refs": [
+    "openspec/changes/add-four-date-model/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4213"
+}

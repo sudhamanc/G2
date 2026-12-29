@@ -64,7 +64,7 @@ export interface paths {
         };
         /**
          * List the sites of a project
-         * @description Returns a page of the sites of a customer project, each carrying the services (order items) being delivered at that site and their rolled-up fulfillment status. Sites are **read-only** over REST — they are registered and kept current by the event consumer from the orders' `place[]` references. Supports TMF630 paging, `fields=` selection and filtering by `customerProjectId`. PM customer-scoping applies.
+         * @description Returns a page of the sites of a customer project, each carrying the services (order items) being delivered at that site with their rolled-up fulfillment status, four dates, SLA basis and derived status, plus the site's four dates, SLA basis date/source, lead time and derived status (add-four-date-model). Sites are **read-only** over REST — they are registered and kept current by the event consumer from the orders' `place[]` references (the forecast override command is a site-service write). Supports TMF630 paging, `fields=` selection and filtering by `customerProjectId`. PM customer-scoping applies.
          */
         get: operations["listProjectSite"];
         put?: never;
@@ -107,7 +107,7 @@ export interface paths {
         };
         /**
          * List the milestones of a project
-         * @description Returns a page of the milestones of a customer project, each with its due date, state, jeopardy flag and reason. Milestones are **read-only** over REST — they are derived from the orders' requested completion dates and their jeopardy is rolled up by the event consumer. Supports TMF630 paging, `fields=` selection and filtering by `customerProjectId`, `state` and `jeopardy`. PM customer-scoping applies.
+         * @description Returns a page of the milestones of a customer project, each with its due date (the requested completion date), the four dates, SLA basis date and source, derived status, its forecast override and its state, jeopardy flag and reason. Milestones are **read-only** over REST except the forecast override command. Supports TMF630 paging, `fields=` selection and filtering by `customerProjectId`, `state`, `jeopardy` and `derivedStatus`. The `X-Total-Count` and `X-Result-Count` headers reflect the filtered result. PM customer-scoping applies.
          */
         get: operations["listMilestone"];
         put?: never;
@@ -130,12 +130,66 @@ export interface paths {
         };
         /**
          * Retrieve a milestone by id
-         * @description Returns the milestone. PM customer-scoping applies (via the milestone's project); an unassigned customer's milestone is a TMF `403`, an unknown id a TMF `404`.
+         * @description Returns the milestone, with its four dates, SLA basis date and source, derived status and active forecast override (add-four-date-model; computed on read with the shared rules). PM customer-scoping applies (via the milestone's project); an unassigned customer's milestone is a TMF `403`, an unknown id a TMF `404`.
          */
         get: operations["getMilestone"];
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/milestone/{id}/forecastOverride": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The milestone's platform id. */
+                id: components["parameters"]["MilestoneId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set or replace the milestone's PM forecast override
+         * @description **Galaxy extension command** (add-four-date-model). Sets (or replaces) the project manager's forecast override on the milestone with a mandatory `reason`. The override takes precedence over the computed forecast until changed or cleared and drives the derived status (`complete`, `cancelled`, `rejected`, `jeopardyHeld`, `overdue`, `atRisk`, `onTrack`). Authorization reuses `manageProjectData` with the assigned-customer context check (fail closed: deny → `403`, policy service unavailable → `503`, no token → `401`); the override is audited with actor, time and reason; an override without a reason is rejected with a TMF `400` and nothing is stored. Requires an `Idempotency-Key` (a duplicate submission returns the original result; exactly one `MilestoneStateChangeEvent` is published per accepted change). A rejected command publishes nothing.
+         */
+        put: operations["setMilestoneForecastOverride"];
+        post?: never;
+        /**
+         * Clear the milestone's PM forecast override
+         * @description **Galaxy extension command** (add-four-date-model). Clears the active override so the computed forecast becomes effective again and the derived status is recalculated against it; the clear is audited and publishes one `MilestoneStateChangeEvent` when the effective forecast or derived status changes. Requires an `Idempotency-Key`. Authorized by `manageProjectData` with the assigned-customer context check (fail closed). Clearing when no override is active returns `200` with the milestone unchanged and publishes nothing.
+         */
+        delete: operations["clearMilestoneForecastOverride"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/siteService/{id}/forecastOverride": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The site service's id (the `project_order_item` projection row uuid). */
+                id: components["parameters"]["SiteServiceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set or replace the site service's PM forecast override
+         * @description **Galaxy extension command** (add-four-date-model). Same command as the milestone override, applied to a site service (a `projectSite`'s service entry, addressed by its `id` — the `project_order_item` projection row uuid). Mandatory `reason`; override precedence over recomputation until cleared; drives the derived status; audited; `manageProjectData` with the assigned-customer context check (fail closed); requires an `Idempotency-Key`. A rejected command publishes nothing.
+         */
+        put: operations["setSiteServiceForecastOverride"];
+        post?: never;
+        /**
+         * Clear the site service's PM forecast override
+         * @description **Galaxy extension command** (add-four-date-model). Clears the active override so the computed forecast becomes effective again and the derived status is recalculated; audited; requires an `Idempotency-Key`; `manageProjectData` with the assigned-customer context check (fail closed). Clearing when no override is active returns `200` unchanged and publishes nothing.
+         */
+        delete: operations["clearSiteServiceForecastOverride"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1364,7 +1418,7 @@ export interface components {
              */
             state?: "active" | "closed";
         };
-        /** @description A site of a customer project, with the per-site roll-up. Sites are **read-only** over REST — registered and kept current by the event consumer from the orders' `place[]` references. */
+        /** @description A site of a customer project, with the per-site roll-up and the four dates (add-four-date-model): requested, committed, forecast and actual, the effective SLA basis date with its source, the site lead time and the derived site status. Sites are **read-only** over REST — registered and kept current by the event consumer from the orders' `place[]` references. */
         ProjectSite: {
             /** @description Unique identifier of the site (server-assigned). */
             id: string;
@@ -1387,8 +1441,45 @@ export interface components {
             siteName: string;
             /** @description The site's rolled-up fulfillment status, derived from the states of the underlying order items. Items of cancelled orders are shown as cancelled and stop contributing to the active roll-up. */
             rolledUpStatus: string;
-            /** @description The services (order items) being delivered at this site, each with its rolled-up fulfillment status. */
+            /** @description The services (order items) being delivered at this site, each with its rolled-up fulfillment status, four dates, SLA basis and derived status. */
             services?: components["schemas"]["SiteService"][];
+            /**
+             * Format: date-time
+             * @description The site's requested completion date (the latest requested date of its services / the order's requested completion date).
+             */
+            requestedDate?: string | null;
+            /**
+             * Format: date-time
+             * @description The site's committed (FOC) completion date (the order's `expectedCompletionDate` when set).
+             */
+            committedDate?: string | null;
+            /**
+             * Format: date-time
+             * @description The site's effective forecast — the latest effective completion of its services (computed from lead time and dependencies).
+             */
+            forecastDate?: string | null;
+            /**
+             * Format: date-time
+             * @description The date all underlying work at the site completed (null while incomplete).
+             */
+            actualDate?: string | null;
+            /**
+             * Format: date-time
+             * @description The site's effective SLA basis date: the committed date when set, else acceptance date + `siteLeadTimeDays`.
+             */
+            slaBasisDate?: string | null;
+            /**
+             * @description Which rule produced `slaBasisDate`.
+             * @enum {string|null}
+             */
+            slaBasisSource?: "committed" | "leadTimeFallback" | null;
+            /** @description The site lead time: the longest-path sum of its products' resolved lead times over their `reliesOn`/`dependsOn` dependencies (independent products counted once). Until catalog lead-time declarations exist this is the platform default lead time (shipped at 14 days); snapshotted per order. */
+            siteLeadTimeDays?: number | null;
+            /**
+             * @description The derived site status (same precedence as its services: `complete`, `cancelled`, `rejected`, `jeopardyHeld`, `overdue`, `atRisk`, `onTrack`).
+             * @enum {string|null}
+             */
+            derivedStatus?: "complete" | "cancelled" | "rejected" | "jeopardyHeld" | "overdue" | "atRisk" | "onTrack" | null;
             /**
              * Format: date-time
              * @description The date the site roll-up was last updated.
@@ -1397,18 +1488,67 @@ export interface components {
         };
         /** @description A page of project sites. */
         ProjectSiteCollection: components["schemas"]["ProjectSite"][];
-        /** @description A service (order item) being delivered at a site, with its rolled-up fulfillment status. */
+        /** @description A service (order item) being delivered at a site, with its rolled-up fulfillment status and (add-four-date-model) its four dates, effective SLA basis and derived status. A site service is the product-level view of one order item at a site; the PM forecast override command targets it by `id`. */
         SiteService: {
+            /** @description The site service's stable id (the `project_order_item` projection row uuid) — the target of the forecast override command. */
+            id?: string;
+            /** @description The site service's canonical href. */
+            href?: string;
             /** @description The order item's id (TMF622 `productOrderItem[].id`). */
             orderItemId: string;
             /** @description The order the item belongs to. */
             orderId: string;
+            /** @description The project site the service is delivered at. */
+            siteId?: string;
             /** @description A human-readable label for the service. */
             name?: string;
             /** @description The item's rolled-up fulfillment status (derived from the order's state — items inherit their order's state until orchestration delivers item-level signals). */
             fulfillmentStatus: string;
+            /**
+             * Format: date-time
+             * @description The requested completion date (the order's `requestedCompletionDate`).
+             */
+            requestedDate?: string | null;
+            /**
+             * Format: date-time
+             * @description The committed (FOC) completion date (the order's `expectedCompletionDate` when order operations sets it).
+             */
+            committedDate?: string | null;
+            /**
+             * Format: date-time
+             * @description The effective forecast — the computed forecast unless a PM override is active (the override takes precedence).
+             */
+            forecastDate?: string | null;
+            /**
+             * Format: date-time
+             * @description The forecast computed from lead time and product dependencies (never rewritten by an override; restored as the effective forecast when the override is cleared).
+             */
+            computedForecastDate?: string | null;
+            /**
+             * Format: date-time
+             * @description The date the underlying work completed (null while incomplete).
+             */
+            actualDate?: string | null;
+            /**
+             * Format: date-time
+             * @description The effective SLA basis date: the committed date when set, else the order acceptance date + the product's resolved lead time.
+             */
+            slaBasisDate?: string | null;
+            /**
+             * @description Which rule produced `slaBasisDate`.
+             * @enum {string|null}
+             */
+            slaBasisSource?: "committed" | "leadTimeFallback" | null;
+            /**
+             * @description The derived status, precedence `complete`, `cancelled`, `rejected`, `jeopardyHeld`, `overdue`, `atRisk`, `onTrack`. Derived, never entered (the PM override changes the forecast it is derived from).
+             * @enum {string|null}
+             */
+            derivedStatus?: "complete" | "cancelled" | "rejected" | "jeopardyHeld" | "overdue" | "atRisk" | "onTrack" | null;
+            /** @description Whether an active PM forecast override applies. */
+            forecastOverridden?: boolean;
+            forecastOverride?: components["schemas"]["ForecastOverride"];
         };
-        /** @description A milestone of a customer project, derived from an order's requested completion date, with its jeopardy roll-up. Milestones are **read-only** over REST. */
+        /** @description A milestone of a customer project, derived from an order, with its jeopardy roll-up and (add-four-date-model) the four dates, effective SLA basis, derived status and forecast override. Milestones are **read-only** over REST except the PM forecast override command (`PUT`/`DELETE /milestone/{id}/forecastOverride`). The existing `dueDate` is retained unchanged as the requested completion date (`requestedDate`) and `achievedDate` as the actual completion date (`actualDate`). */
         Milestone: {
             /** @description Unique identifier of the milestone (server-assigned). */
             id: string;
@@ -1445,6 +1585,49 @@ export interface components {
             jeopardyReason?: string;
             /**
              * Format: date-time
+             * @description The requested completion date (equals `dueDate`; retained alias).
+             */
+            requestedDate?: string | null;
+            /**
+             * Format: date-time
+             * @description The committed (FOC) completion date (the order's `expectedCompletionDate` when order operations sets it).
+             */
+            committedDate?: string | null;
+            /**
+             * Format: date-time
+             * @description The effective forecast — the computed forecast (the latest effective completion of its services) unless a PM override is active.
+             */
+            forecastDate?: string | null;
+            /**
+             * Format: date-time
+             * @description The forecast computed from lead time and dependencies (restored as the effective forecast when an override is cleared).
+             */
+            computedForecastDate?: string | null;
+            /**
+             * Format: date-time
+             * @description The date the milestone was achieved (equals `achievedDate`).
+             */
+            actualDate?: string | null;
+            /**
+             * Format: date-time
+             * @description The effective SLA basis date: the committed date when set, else the order acceptance date + the longest-path lead time across the order's products.
+             */
+            slaBasisDate?: string | null;
+            /**
+             * @description Which rule produced `slaBasisDate`.
+             * @enum {string|null}
+             */
+            slaBasisSource?: "committed" | "leadTimeFallback" | null;
+            /**
+             * @description The derived status, precedence `complete`, `cancelled`, `rejected`, `jeopardyHeld`, `overdue`, `atRisk`, `onTrack`. Derived, never entered.
+             * @enum {string|null}
+             */
+            derivedStatus?: "complete" | "cancelled" | "rejected" | "jeopardyHeld" | "overdue" | "atRisk" | "onTrack" | null;
+            /** @description Whether an active PM forecast override applies. */
+            forecastOverridden?: boolean;
+            forecastOverride?: components["schemas"]["ForecastOverride"];
+            /**
+             * Format: date-time
              * @description The date the milestone was achieved (when `state` is `achieved`).
              */
             achievedDate?: string;
@@ -1458,6 +1641,33 @@ export interface components {
              * @description The date the milestone was last updated.
              */
             lastUpdated?: string;
+        };
+        /** @description A project manager's active forecast override on a site service or milestone (add-four-date-model): the overridden forecast date, the mandatory reason, the actor and the time it was set. Takes precedence over the computed forecast until changed or cleared; audited. */
+        ForecastOverride: {
+            /**
+             * Format: date-time
+             * @description The overridden effective forecast date.
+             */
+            forecastDate: string;
+            /** @description The mandatory free-text reason for the override. */
+            reason: string;
+            /** @description The acting project manager (the verified caller's subject). */
+            actor: string;
+            /**
+             * Format: date-time
+             * @description When the override was set (or last replaced).
+             */
+            overriddenAt: string;
+        };
+        /** @description Payload of the PM forecast override command (`PUT .../forecastOverride`). Closed (`additionalProperties: false`); `reason` is mandatory — an override without a reason is rejected with a TMF `400` and nothing is stored. */
+        ForecastOverrideSet: {
+            /**
+             * Format: date-time
+             * @description The overridden effective forecast date.
+             */
+            forecastDate: string;
+            /** @description The mandatory reason for the override (non-empty, ≤ 500 chars). */
+            reason: string;
         };
         /** @description A page of milestones. */
         MilestoneCollection: components["schemas"]["Milestone"][];
@@ -2700,6 +2910,8 @@ export interface components {
         ProjectSiteId: string;
         /** @description The milestone's platform id. */
         MilestoneId: string;
+        /** @description The site service's id (the `project_order_item` projection row uuid). */
+        SiteServiceId: string;
         /** @description The RAID item's platform id. */
         RaItemId: string;
         /** @description The project task's platform id. */
@@ -2711,9 +2923,9 @@ export interface components {
         /** @description Comma-separated attribute selection (TMF630 `fields=`). An unknown attribute is a TMF `400`. */
         CustomerProjectFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "externalId" | "name" | "description" | "customerExternalId" | "state" | "source" | "ownerUserId" | "executionReadiness" | "createdDate" | "lastUpdated";
         /** @description Comma-separated attribute selection (TMF630 `fields=`). */
-        ProjectSiteFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "customerProjectId" | "siteCode" | "siteName" | "rolledUpStatus" | "services" | "lastUpdated";
+        ProjectSiteFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "customerProjectId" | "siteCode" | "siteName" | "rolledUpStatus" | "services" | "requestedDate" | "committedDate" | "forecastDate" | "actualDate" | "slaBasisDate" | "slaBasisSource" | "siteLeadTimeDays" | "derivedStatus" | "lastUpdated";
         /** @description Comma-separated attribute selection (TMF630 `fields=`). */
-        MilestoneFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "customerProjectId" | "orderId" | "name" | "dueDate" | "state" | "jeopardy" | "jeopardyReason" | "achievedDate" | "createdDate" | "lastUpdated";
+        MilestoneFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "customerProjectId" | "orderId" | "name" | "dueDate" | "state" | "jeopardy" | "jeopardyReason" | "requestedDate" | "committedDate" | "forecastDate" | "computedForecastDate" | "actualDate" | "slaBasisDate" | "slaBasisSource" | "derivedStatus" | "forecastOverridden" | "forecastOverride" | "achievedDate" | "createdDate" | "lastUpdated";
         /** @description Comma-separated attribute selection (TMF630 `fields=`). */
         RaItemFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "customerProjectId" | "siteId" | "raType" | "title" | "description" | "owner" | "status" | "dueDate" | "transitions" | "createdDate" | "lastUpdated";
         /** @description Comma-separated attribute selection (TMF630 `fields=`). */
@@ -2728,6 +2940,8 @@ export interface components {
         MilestoneStateFilter: "pending" | "achieved";
         /** @description Filter by the milestone jeopardy flag. */
         MilestoneJeopardyFilter: boolean;
+        /** @description Filter the milestone collection by derived status (add-four-date-model). Matches the persisted derived status (bounded to ≤ one 5-minute evaluation interval of staleness); an unknown value is rejected with a TMF `400`. `X-Total-Count` and `X-Result-Count` reflect the filtered page. */
+        MilestoneDerivedStatusFilter: "complete" | "cancelled" | "rejected" | "jeopardyHeld" | "overdue" | "atRisk" | "onTrack";
         /** @description Filter by RAID item type. */
         RaTypeFilter: "risk" | "assumption" | "issue" | "dependency";
         /** @description Filter by RAID item status. */
@@ -3089,6 +3303,8 @@ export interface operations {
                 state?: components["parameters"]["MilestoneStateFilter"];
                 /** @description Filter by the milestone jeopardy flag. */
                 jeopardy?: components["parameters"]["MilestoneJeopardyFilter"];
+                /** @description Filter the milestone collection by derived status (add-four-date-model). Matches the persisted derived status (bounded to ≤ one 5-minute evaluation interval of staleness); an unknown value is rejected with a TMF `400`. `X-Total-Count` and `X-Result-Count` reflect the filtered page. */
+                derivedStatus?: components["parameters"]["MilestoneDerivedStatusFilter"];
             };
             header?: {
                 /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
@@ -3144,6 +3360,154 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Milestone"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    setMilestoneForecastOverride: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The milestone's platform id. */
+                id: components["parameters"]["MilestoneId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForecastOverrideSet"];
+            };
+        };
+        responses: {
+            /** @description The milestone with the override applied. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Milestone"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    clearMilestoneForecastOverride: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The milestone's platform id. */
+                id: components["parameters"]["MilestoneId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The milestone with the override cleared (computed forecast restored). */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Milestone"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    setSiteServiceForecastOverride: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The site service's id (the `project_order_item` projection row uuid). */
+                id: components["parameters"]["SiteServiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForecastOverrideSet"];
+            };
+        };
+        responses: {
+            /** @description The site service with the override applied. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteService"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    clearSiteServiceForecastOverride: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The site service's id (the `project_order_item` projection row uuid). */
+                id: components["parameters"]["SiteServiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The site service with the override cleared. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteService"];
                 };
             };
             400: components["responses"]["BadRequest"];

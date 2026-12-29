@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T20:35:28.348Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from backend-developer",
+  "body": "Added project-management migrations 0123-0144 exactly per LLD (nullable four-date/override columns on project_order, project_order_item, project_milestone, project_site; NOT VALID CHECKs with ASYNC VALIDATE for lead_time_days 1..365, sla_basis_source committed|leadTimeFallback and seven-value derived_status; four CREATE INDEX ASYNC indexes) and updated test_migrations.py. Migration tests 47 passed, full package suite 796 passed, ruff check/format and mypy --strict src clean. Commands required uv run --directory services/project-management because the root dev group does not install galaxy-project-management.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "eaae503e-9746-414f-b25a-8ff982fb0d9b",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3253"
+}

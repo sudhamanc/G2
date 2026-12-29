@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:35:24.892Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from backend-developer",
+  "body": "Implemented task 4.4 projection four-date/dependency-driven changes: order snapshot capture and lazy backfill, refresh_order_dates, record_actual_date, shared recompute_order for site services/sites/milestones with transition-only events, and cancellation announced once then never. Verify tests and full project-management suite pass (824); ruff and mypy strict clean. Residual: site aggregates across multiple orders covering one site use stored derived data for non-current orders, and newly created sites suppress the initial site event.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "5e1b508f-2510-40cc-9d54-1cb8653c53ba",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3477"
+}

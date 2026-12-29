@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-28T00:54:57.800Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review add-four-date-model 4.7 PM forecast overrides",
+  "body": "Task 4.7 implemented: overrides.py (PUT/DELETE /milestone/{id}/forecastOverride and /siteService/{id}/forecastOverride with Idempotency-Key required, load->authorize manageProjectData fail closed, closed ForecastOverrideSet, one transaction with override columns + audit projectSite/update + shared-module recompute + one event), models.py ForecastOverrideSet, router.py dispatch, tests test_overrides.py (29 tests) and test_router.py override routes. Risky spots to check: (1) site-service override emits exactly one SiteStateChangeEvent (milestone fallback only when the site/service did not change), while services/site/milestone persisted values are recomputed in one transaction; (2) clear-with-no-active-override writes no audit entry and no event; (3) audit reason on clear carries the cleared override's stored reason; (4) A-1 residual (404 before 403 for unknown ids) documented in the test module docstring; (5) reason excluded from every event body and never logged. Verify: uv run --directory services/project-management pytest tests/test_overrides.py tests/test_router.py -q (88 passed), full package 932 passed, ruff/format/mypy --strict src clean.",
+  "refs": [
+    "services/project-management/src/project_management/overrides.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3626",
+  "closedTs": "2026-12-28T02:29:26.731Z"
+}

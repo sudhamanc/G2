@@ -66,6 +66,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from galaxy_common import db
 from galaxy_common.secrets import assert_no_secrets
 from orchestration import audit, deps, domain, events, plan_builder, repository
+from orchestration.item_completion import record_completion
 
 __all__ = ["handler"]
 
@@ -2128,21 +2129,43 @@ def _wait_for_operator(
 
 
 def _make_complete_item(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str, Any]]:
+    """The ``complete-item`` step (add-four-date-model, task 3.8): inside the
+    named step and one DSQL transaction it records ``actual_date = now`` (the
+    clock is read inside the step), ``forecast_date = actual_date``, the SLA
+    basis (recomputed when null), ``derived_status = 'complete'``, clears the
+    At-Risk/Overdue/jeopardy flags, and writes the outbox rows —
+    ``PlanItemStateChangeEvent(completed)`` (unchanged),
+    ``PlanMilestoneReachedEvent`` for a named step (unchanged),
+    ``PlanItemDateChangeEvent`` (always on completion),
+    ``PlanItemAtRiskClearedEvent`` (reason ``completed``) when the item was
+    At-Risk and ``PlanJeopardyClearedEvent`` when the effective jeopardy flag
+    flipped. The whole write is inside the checkpointed named step, so a
+    replay returns the recorded result and writes nothing twice; the step
+    result carries the actual date only."""
+
     def complete_item(step_ctx: StepContext) -> dict[str, Any]:
         crossed = bool(ctx["ponr"])
 
-        def work(conn: Any) -> None:
+        def work(conn: Any) -> dict[str, Any]:
+            now = _now()  # the clock is read INSIDE the step (replay-safe)
+            item_id = str(ctx["item_id"])
+            correlation_id = str(ctx["correlation_id"])
+            before = repository.load_item(conn, item_id)
+            assert before is not None
+
             repository.update_item_state(
-                conn, str(ctx["item_id"]), state="completed", past_ponr=crossed
+                conn, item_id, state="completed", past_ponr=crossed
             )
-            item = repository.load_item(conn, str(ctx["item_id"]))
+            facts = record_completion(conn, before, now=now)
+            item = repository.load_item(conn, item_id)
             assert item is not None
+
             events.write_outbox(
                 conn,
                 events.item_state_change_spec(
                     item, previous_state="running", past_ponr=crossed
                 ),
-                correlation_id=str(ctx["correlation_id"]),
+                correlation_id=correlation_id,
             )
             # add-entity-audit-trail (design › Workflows 1 / hook table): the
             # item's running → completed transition — the spec scenario "An
@@ -2153,10 +2176,10 @@ def _make_complete_item(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str
             audit.write(
                 conn,
                 entity_type="planItem",
-                entity_id=str(ctx["item_id"]),
+                entity_id=item_id,
                 action="stateChange",
                 actor=audit.system_actor(),
-                correlation_id=str(ctx["correlation_id"]),
+                correlation_id=correlation_id,
                 order_id=str(ctx["product_order_id"]),
                 old_values={"state": "running"},
                 new_values={"state": "completed"},
@@ -2164,28 +2187,33 @@ def _make_complete_item(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str
             # The milestone rule (D13/m-1104): a named step publishes exactly
             # one PlanMilestoneReachedEvent naming the milestone.
             for spec in events.milestone_specs_for_completion(item):
+                events.write_outbox(conn, spec, correlation_id=correlation_id)
+            # add-four-date-model: completion always changes the actual and
+            # forecast dates (forecast_date = actual_date), so one
+            # PlanItemDateChangeEvent carries the post-change dates.
+            events.write_outbox(
+                conn,
+                events.item_date_change_spec(item),
+                correlation_id=correlation_id,
+            )
+            if facts.was_at_risk:
                 events.write_outbox(
-                    conn, spec, correlation_id=str(ctx["correlation_id"])
+                    conn,
+                    events.item_at_risk_cleared_spec(item, reason="completed"),
+                    correlation_id=correlation_id,
                 )
             # RC-3 (m-1210): clear jeopardy on recovery — an item that was in
             # jeopardy and now completes is recovered, so its flag clears (with
-            # a PlanJeopardyClearedEvent). The coordinator's roll-up then drops
-            # the plan + order-status jeopardy flags naturally (they derive from
-            # the item rows). Spec: "Jeopardy clears on recovery".
-            if item.get("jeopardy"):
-                repository.set_item_jeopardy(
-                    conn, str(ctx["item_id"]), jeopardy=False, raised_at=None
-                )
-                due = _parse_iso(item.get("due_date"))
-                reason = (
-                    "completed-within-due-date"
-                    if due is None or _now() <= due
-                    else "completed"
-                )
+            # a PlanJeopardyClearedEvent) only when the effective flag flipped.
+            # The coordinator's roll-up then drops the plan + order-status
+            # jeopardy flags naturally (they derive from the item rows). Spec:
+            # "Jeopardy clears on recovery".
+            if facts.was_in_jeopardy:
+                reason = facts.jeopardy_clear_reason
                 events.write_outbox(
                     conn,
                     events.jeopardy_cleared_spec(item, reason=reason),
-                    correlation_id=str(ctx["correlation_id"]),
+                    correlation_id=correlation_id,
                 )
                 # add-entity-audit-trail: the recovery clears the jeopardy flag
                 # — a jeopardy change, so it produces an entry (actor =
@@ -2193,18 +2221,18 @@ def _make_complete_item(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str
                 audit.write(
                     conn,
                     entity_type="planItem",
-                    entity_id=str(ctx["item_id"]),
+                    entity_id=item_id,
                     action="jeopardyCleared",
                     actor=audit.system_actor(),
-                    correlation_id=str(ctx["correlation_id"]),
+                    correlation_id=correlation_id,
                     order_id=str(ctx["product_order_id"]),
                     old_values={"jeopardy": True},
                     new_values={"jeopardy": False},
                     context={"reason": reason},
                 )
+            return {"status": "completed", "actualDate": now.isoformat()}
 
-        db.transaction(work, provider=deps.get_provider())
-        return {"status": "completed"}
+        return db.transaction(work, provider=deps.get_provider())
 
     return complete_item
 

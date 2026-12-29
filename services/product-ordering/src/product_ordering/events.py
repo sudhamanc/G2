@@ -15,7 +15,7 @@ AGENTS.md §2.4). Consumers dedupe on ``eventId`` (== envelope ``id`` ==
 outbox row id).
 
 Envelope invariants (contracts/asyncapi/product-ordering.yaml; hub ruling
-m-0025): all four types are **order-scoped** — ``subject`` = the order id,
+m-0025): all five types are **order-scoped** — ``subject`` = the order id,
 ``orderid`` and ``correlationid`` extensions required, ``source`` =
 ``urn:galaxy:product-ordering``, ``data.eventId`` == envelope ``id``.
 """
@@ -39,11 +39,13 @@ from product_ordering import deps
 __all__ = [
     "COMPONENT",
     "OUTBOX_TABLE",
+    "attribute_value_change_spec",
     "cancel_create_spec",
     "cancel_state_change_spec",
     "create_event_spec",
     "publish_rows",
     "state_change_spec",
+    "write_attribute_value_change_event",
     "write_cancel_create_event",
     "write_cancel_state_change_event",
     "write_create_event",
@@ -66,11 +68,12 @@ OUTBOX_TABLE = "product_ordering_outbox"
 #: (design §A.1 / §D, ADR-0032).
 OUTBOX = OutboxBinding(table=OUTBOX_TABLE, publisher=deps.get_publisher)
 
-#: The four event types (contracts/asyncapi/product-ordering.yaml).
+#: The five event types (contracts/asyncapi/product-ordering.yaml).
 PRODUCT_ORDER_CREATE = "ProductOrderCreateEvent"
 PRODUCT_ORDER_STATE_CHANGE = "ProductOrderStateChangeEvent"
 CANCEL_PRODUCT_ORDER_CREATE = "CancelProductOrderCreateEvent"
 CANCEL_PRODUCT_ORDER_STATE_CHANGE = "CancelProductOrderStateChangeEvent"
+PRODUCT_ORDER_ATTRIBUTE_VALUE_CHANGE = "ProductOrderAttributeValueChangeEvent"
 
 
 # --------------------------------------------------------------------------
@@ -141,6 +144,35 @@ def cancel_state_change_spec(
     )
 
 
+def attribute_value_change_spec(
+    *,
+    order_id: str,
+    expected_completion_date: str | None,
+    requested_completion_date: str | None,
+    changed_fields: Sequence[str],
+) -> EventSpec:
+    """``ProductOrderAttributeValueChangeEvent`` — the order id, the two
+    post-change date values (``None`` when unset) and the date fields the
+    merge-patch changed (contract › ProductOrderAttributeValueChangeEventBody).
+
+    Order-scoped: ``subject`` = the order id, ``orderid`` extension populated.
+    """
+    return EventSpec(
+        component=COMPONENT,
+        event_type=PRODUCT_ORDER_ATTRIBUTE_VALUE_CHANGE,
+        subject=order_id,
+        event={
+            "productOrder": {
+                "id": order_id,
+                "expectedCompletionDate": expected_completion_date,
+                "requestedCompletionDate": requested_completion_date,
+                "changedFields": list(changed_fields),
+            }
+        },
+        order_id=order_id,
+    )
+
+
 # --------------------------------------------------------------------------
 # In-transaction outbox writes
 # --------------------------------------------------------------------------
@@ -163,6 +195,29 @@ def write_state_change_event(
     """Write the ``ProductOrderStateChangeEvent`` row **inside the caller's
     transaction** — every successful state change."""
     spec = state_change_spec(order_id=order_id, state=state)
+    return OutboxWriter(table=OUTBOX_TABLE).write(
+        conn, spec, correlation_id=correlation_id
+    )
+
+
+def write_attribute_value_change_event(
+    conn: Executor,
+    *,
+    order_id: str,
+    expected_completion_date: str | None,
+    requested_completion_date: str | None,
+    changed_fields: Sequence[str],
+    correlation_id: str,
+) -> OutboxRow:
+    """Write the ``ProductOrderAttributeValueChangeEvent`` row **inside the
+    caller's transaction** — one per merge-patch that changed
+    ``expectedCompletionDate`` or ``requestedCompletionDate``."""
+    spec = attribute_value_change_spec(
+        order_id=order_id,
+        expected_completion_date=expected_completion_date,
+        requested_completion_date=requested_completion_date,
+        changed_fields=changed_fields,
+    )
     return OutboxWriter(table=OUTBOX_TABLE).write(
         conn, spec, correlation_id=correlation_id
     )

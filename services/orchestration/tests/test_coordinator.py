@@ -14,12 +14,18 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 
+from galaxy_common.scheduling_config import (
+    SchedulingDefaults,
+    parse_scheduling_defaults,
+    reset_scheduling_defaults_reader,
+    set_scheduling_defaults_reader,
+)
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 from orchestration import coordinator, deps, plan_builder, repository, sweeper
 from orchestration.hub_client import ResolutionOutcome
@@ -45,6 +51,33 @@ BASE_DETAIL = {
     "datacontenttype": "application/json",
     "correlationid": "corr-test",
 }
+
+
+class _FixedSchedulingDefaults:
+    """A scheduling-defaults provider (the shipped 14-day / 0-day defaults)."""
+
+    def __init__(self, *, at_risk_window_days: int = 0) -> None:
+        self._defaults = parse_scheduling_defaults(
+            json.dumps(
+                {
+                    "defaultLeadTimeDays": 14,
+                    "atRiskWindowDays": at_risk_window_days,
+                }
+            )
+        )
+
+    def get(self) -> SchedulingDefaults:
+        return self._defaults
+
+
+@pytest.fixture(autouse=True)
+def _scheduling_defaults() -> Iterator[_FixedSchedulingDefaults]:
+    """Inject a deterministic scheduling-defaults reader so the plan builder
+    (task 3.4) never reaches SSM."""
+    reader = _FixedSchedulingDefaults()
+    set_scheduling_defaults_reader(reader)
+    yield reader
+    reset_scheduling_defaults_reader()
 
 
 #: The component → consumer_id mapping (inverts the coordinator's
@@ -94,7 +127,7 @@ def _envelope(
     **data_event: Any,
 ) -> dict[str, Any]:
     event_id = event_id or str(uuid.uuid4())
-    detail = dict(BASE_DETAIL)
+    detail: dict[str, Any] = dict(BASE_DETAIL)
     detail.update(
         {
             "id": event_id,
@@ -154,12 +187,19 @@ def plan_env(
 ) -> None:
     """A three-step pattern on one service order item (the design › Test
     design hooks seed shape):OSO design → COSMOS activate (PONR, milestone) →
-    NRM billing (sync)."""
+    NRM billing (sync). The product order read (task 3.4) is seeded: accepted
+    2027-01-15, requested 2027-03-31, no committed date."""
     catalog.spec_refs[SPEC_ID] = PATTERN_ID
     catalog.patterns[PATTERN_ID] = resolved_pattern(version=1, steps=default_steps())
     upstream.orders[SERVICE_ORDER_ID] = service_order(
         items=[service_order_item(spec_id=SPEC_ID, sites=["site-a"])]
     )
+    product_ordering.orders[PRODUCT_ORDER_ID] = {
+        "id": PRODUCT_ORDER_ID,
+        "creationDate": "2027-01-15T00:00:00+00:00",
+        "requestedCompletionDate": "2027-03-31T00:00:00+00:00",
+        "productOrderItem": [{"id": "1"}],
+    }
 
 
 # ==========================================================================
@@ -1099,6 +1139,10 @@ def test_each_source_accepted_on_its_registration() -> None:
         ),
         (
             "galaxy.product-ordering.ProductOrderCreateEvent",
+            "urn:galaxy:product-ordering",
+        ),
+        (
+            "galaxy.product-ordering.ProductOrderAttributeValueChangeEvent",
             "urn:galaxy:product-ordering",
         ),
         (

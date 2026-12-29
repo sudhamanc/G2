@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:29:22.529Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3444",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": "2.4",
+  "subject": null,
+  "body": "Test stage verified: product-ordering suite 658 passed plus tests/security/test_four_date_model_security.py (PATCH authorization matrix 200/401/403/409/503, offset UTC normalisation, bare/naive/malformed 400, mixed-patch dual action, authorization-before-load, replay no second event) and integration/E2E flows. No defect.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3784"
+}

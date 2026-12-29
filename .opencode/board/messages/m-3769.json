@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:29:17.733Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3252",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test stage verified: packages/py-common suite 573 passed; scheduling_config tests 57 passed at 100% line coverage; closed model/fallback/TTL behaviour confirmed. No defect.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3769"
+}

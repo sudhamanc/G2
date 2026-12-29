@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T03:12:30.177Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: dispatched review-code to code-reviewer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "44122b10-f82d-4970-842f-ccf697f15f6b",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3893"
+}

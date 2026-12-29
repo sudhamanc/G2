@@ -14,12 +14,17 @@ import ast
 import json
 import logging
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from galaxy_common import scheduling_config
+from galaxy_common.scheduling_config import (
+    SchedulingDefaults,
+    parse_scheduling_defaults,
+)
 from galaxy_common.testing import make_api_event
 from orchestration import reads, repository
 
@@ -48,6 +53,109 @@ def _authorized(as_caller: Any, vp: Any) -> None:
     """Every read test runs as an authorized order-operations caller unless
     the test stages its own caller."""
     as_caller(ORDER_OPERATIONS)
+
+
+# --------------------------------------------------------------------------
+# add-four-date-model (task 3.5) test helpers
+# --------------------------------------------------------------------------
+
+
+class _FixedSchedulingDefaults:
+    """A scheduling-defaults provider with a fixed live at-risk window."""
+
+    def __init__(self, *, at_risk_window_days: int = 0) -> None:
+        self._defaults = parse_scheduling_defaults(
+            json.dumps(
+                {
+                    "defaultLeadTimeDays": 14,
+                    "atRiskWindowDays": at_risk_window_days,
+                }
+            )
+        )
+
+    def get(self) -> SchedulingDefaults:
+        return self._defaults
+
+
+@pytest.fixture(autouse=True)
+def _scheduling_defaults() -> Any:
+    """Inject a deterministic scheduling-defaults reader (window 0, the
+    shipped default) so reads never reach SSM and never depend on the ambient
+    configuration."""
+    reader = _FixedSchedulingDefaults()
+    scheduling_config.set_scheduling_defaults_reader(reader)
+    yield reader
+    scheduling_config.reset_scheduling_defaults_reader()
+
+
+def _freeze_now(monkeypatch: pytest.MonkeyPatch, instant: datetime) -> None:
+    monkeypatch.setattr(reads, "_now", lambda: instant, raising=False)
+
+
+def _seed_plan_with_snapshot(
+    dsql: Any,
+    *,
+    plan_id: str = PLAN_ID,
+    state: str = "active",
+    acceptance_date: str | None = "2027-01-15T00:00:00+00:00",
+    lead_time_days: int | None = 14,
+    **kwargs: Any,
+) -> None:
+    seed_plan(dsql, plan_id=plan_id, state=state, **kwargs)
+    row = next(
+        entry for entry in dsql.tables["orchestration_plan"] if entry["id"] == plan_id
+    )
+    row["acceptance_date"] = acceptance_date
+    row["lead_time_days"] = lead_time_days
+
+
+def _seed_dated_item(dsql: Any, **kwargs: Any) -> None:
+    """Seed a plan item carrying the four dates, product order item id and the
+    persisted derived/jeopardy columns (task 3.5)."""
+    item_id = kwargs.pop("item_id", ITEM_ID)
+    state = kwargs.pop("state", "running")
+    requested_date = kwargs.pop("requested_date", "2027-03-31T00:00:00+00:00")
+    committed_date = kwargs.pop("committed_date", "2027-02-20T00:00:00+00:00")
+    forecast_date = kwargs.pop("forecast_date", "2027-02-25T00:00:00+00:00")
+    actual_date = kwargs.pop("actual_date", None)
+    product_order_item_id = kwargs.pop("product_order_item_id", "1")
+    derived_status = kwargs.pop("derived_status", "atRisk")
+    at_risk = kwargs.pop("at_risk", True)
+    overdue = kwargs.pop("overdue", False)
+    step_timer_jeopardy = kwargs.pop("step_timer_jeopardy", False)
+    slippage_jeopardy = kwargs.pop("slippage_jeopardy", True)
+    hold_jeopardy = kwargs.pop("hold_jeopardy", False)
+    fallout_jeopardy = kwargs.pop("fallout_jeopardy", False)
+    jeopardy = kwargs.pop("jeopardy", True)
+    seed_item(
+        dsql,
+        item_id=item_id,
+        state=state,
+        due_date=requested_date,
+        **kwargs,
+    )
+    row = next(
+        entry
+        for entry in dsql.tables["orchestration_plan_item"]
+        if entry["id"] == item_id
+    )
+    row.update(
+        {
+            "product_order_item_id": product_order_item_id,
+            "requested_date": requested_date,
+            "committed_date": committed_date,
+            "forecast_date": forecast_date,
+            "actual_date": actual_date,
+            "derived_status": derived_status,
+            "at_risk": at_risk,
+            "overdue": overdue,
+            "step_timer_jeopardy": step_timer_jeopardy,
+            "slippage_jeopardy": slippage_jeopardy,
+            "hold_jeopardy": hold_jeopardy,
+            "fallout_jeopardy": fallout_jeopardy,
+            "jeopardy": jeopardy,
+        }
+    )
 
 
 # ==========================================================================
@@ -596,6 +704,450 @@ def test_vp_unavailable_fails_closed_503(as_caller: Any, vp: Any, dsql: Any) -> 
     # The delivered fail-closed reason (py-common policy.authorize): the
     # TMF Error schema requires only a non-empty reason.
     assert body["reason"] == "PolicyServiceUnavailable"
+
+
+# ==========================================================================
+# add-four-date-model (task 3.5): plan reads expose the four dates, SLA
+# basis + source, derived status, at-risk/overdue and jeopardy sources
+# ==========================================================================
+
+
+def test_job_read_exposes_four_dates_sla_basis_and_derived_status(
+    dsql: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec scenario "Reading a plan item returns dates, basis and derived
+    status": pi-1 reports the four dates, SLA basis 2027-02-20 with source
+    committed, derived status atRisk, atRisk true, overdue false and
+    jeopardy true (forecast 2027-02-25 against the basis before it passes)."""
+    _seed_plan_with_snapshot(dsql)
+    _seed_dated_item(dsql)
+    _freeze_now(monkeypatch, datetime(2027, 2, 10, 0, 0, tzinfo=UTC))
+
+    result = reads.retrieve_job_handler(
+        make_api_event(method="GET", path=f"{BASE}/job/{ITEM_ID}"), None
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert body["productOrderItemId"] == "1"
+    assert body["requestedDate"] == "2027-03-31T00:00:00+00:00"
+    assert body["committedDate"] == "2027-02-20T00:00:00+00:00"
+    assert body["forecastDate"] == "2027-02-25T00:00:00+00:00"
+    assert body["actualDate"] is None
+    assert body["slaBasisDate"] == "2027-02-20T00:00:00+00:00"
+    assert body["slaBasisSource"] == "committed"
+    assert body["derivedStatus"] == "atRisk"
+    assert body["atRisk"] is True
+    assert body["overdue"] is False
+    assert body["jeopardy"] is True
+    assert body["jeopardySources"] == ["slippage"]
+    # dueDate is retained as the requested-date alias.
+    assert body["dueDate"] == body["requestedDate"]
+
+
+def test_job_read_at_boundary_instant_reports_overdue_and_clears_slippage_jeopardy(
+    dsql: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec scenario "Passing the SLA basis date makes an incomplete item
+    Overdue" on a single-resource read before the next sweep: with basis
+    2027-02-20 and the clock at 2027-02-21 00:00:00Z the read reports
+    derivedStatus overdue, overdue true, atRisk false and clears the
+    time-derived slippage jeopardy (jeopardy false, no sources)."""
+    _seed_plan_with_snapshot(dsql)
+    _seed_dated_item(dsql)
+    _freeze_now(monkeypatch, datetime(2027, 2, 21, 0, 0, tzinfo=UTC))
+
+    result = reads.retrieve_job_handler(
+        make_api_event(method="GET", path=f"{BASE}/job/{ITEM_ID}"), None
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert body["requestedDate"] == "2027-03-31T00:00:00+00:00"
+    assert body["committedDate"] == "2027-02-20T00:00:00+00:00"
+    assert body["forecastDate"] == "2027-02-25T00:00:00+00:00"
+    assert body["actualDate"] is None
+    assert body["slaBasisDate"] == "2027-02-20T00:00:00+00:00"
+    assert body["slaBasisSource"] == "committed"
+    assert body["derivedStatus"] == "overdue"
+    assert body["overdue"] is True
+    assert body["atRisk"] is False
+    assert body["jeopardy"] is False
+    assert body["jeopardySources"] == []
+
+
+def test_job_read_recomputes_without_writing(
+    dsql: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reads recompute derived status at request time and write nothing: the
+    persisted row keeps its pre-sweep derived_status/at_risk and the only
+    statements the read issues are SELECTs."""
+    _seed_plan_with_snapshot(dsql)
+    _seed_dated_item(dsql)
+    _freeze_now(monkeypatch, datetime(2027, 2, 21, 0, 0, tzinfo=UTC))
+    row = dsql.tables["orchestration_plan_item"][0]
+    before = dict(row)
+    dsql.executed.clear()
+
+    result = reads.retrieve_job_handler(
+        make_api_event(method="GET", path=f"{BASE}/job/{ITEM_ID}"), None
+    )
+    assert result["statusCode"] == 200
+    assert _body(result)["derivedStatus"] == "overdue"
+    # The persisted row is untouched (still the pre-sweep values).
+    assert row == before
+    assert row["derived_status"] == "atRisk"
+    assert row["overdue"] is False
+    assert all(
+        sql.lstrip().upper().startswith("SELECT") for sql, _params in dsql.executed
+    )
+
+
+def test_job_read_applies_live_at_risk_window(
+    dsql: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The at-risk window is read live at each read: forecast 2027-02-18
+    against basis 2027-02-20 is onTrack at window 0 and atRisk at a 10-day
+    window. Slippage jeopardy stays strict (forecast > basis), so neither
+    case raises it."""
+    _seed_plan_with_snapshot(dsql)
+    _seed_dated_item(
+        dsql,
+        forecast_date="2027-02-18T00:00:00+00:00",
+        derived_status="onTrack",
+        at_risk=False,
+        slippage_jeopardy=False,
+        jeopardy=False,
+    )
+    _freeze_now(monkeypatch, datetime(2027, 2, 10, 0, 0, tzinfo=UTC))
+
+    strict = reads.retrieve_job_handler(
+        make_api_event(method="GET", path=f"{BASE}/job/{ITEM_ID}"), None
+    )
+    assert strict["statusCode"] == 200
+    strict_body = _body(strict)
+    assert strict_body["derivedStatus"] == "onTrack"
+    assert strict_body["atRisk"] is False
+    assert strict_body["overdue"] is False
+    assert strict_body["jeopardy"] is False
+    assert strict_body["jeopardySources"] == []
+
+    scheduling_config.set_scheduling_defaults_reader(
+        _FixedSchedulingDefaults(at_risk_window_days=10)
+    )
+    wide = reads.retrieve_job_handler(
+        make_api_event(method="GET", path=f"{BASE}/job/{ITEM_ID}"), None
+    )
+    assert wide["statusCode"] == 200
+    wide_body = _body(wide)
+    assert wide_body["derivedStatus"] == "atRisk"
+    assert wide_body["atRisk"] is True
+    assert wide_body["overdue"] is False
+    assert wide_body["jeopardy"] is False
+    assert wide_body["jeopardySources"] == []
+
+    scheduling_config.set_scheduling_defaults_reader(_FixedSchedulingDefaults())
+    reset_body = _body(
+        reads.retrieve_job_handler(
+            make_api_event(method="GET", path=f"{BASE}/job/{ITEM_ID}"), None
+        )
+    )
+    assert reset_body["derivedStatus"] == "onTrack"
+
+
+def test_job_read_uses_lead_time_fallback_when_no_committed_date(
+    dsql: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec scenario "Fallback applies until a committed date is set": an
+    order accepted 2027-01-15 with the 14-day snapshot lead time and no
+    committed date exposes SLA basis 2027-01-29 source leadTimeFallback,
+    committedDate null and the four dates."""
+    _seed_plan_with_snapshot(
+        dsql, acceptance_date="2027-01-15T09:30:00+00:00", lead_time_days=14
+    )
+    _seed_dated_item(
+        dsql,
+        state="pending",
+        committed_date=None,
+        forecast_date="2027-01-29T00:00:00+00:00",
+        derived_status="onTrack",
+        at_risk=False,
+        slippage_jeopardy=False,
+        jeopardy=False,
+    )
+    _freeze_now(monkeypatch, datetime(2027, 1, 20, 0, 0, tzinfo=UTC))
+
+    result = reads.retrieve_job_handler(
+        make_api_event(method="GET", path=f"{BASE}/job/{ITEM_ID}"), None
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert body["requestedDate"] == "2027-03-31T00:00:00+00:00"
+    assert body["committedDate"] is None
+    assert body["forecastDate"] == "2027-01-29T00:00:00+00:00"
+    assert body["actualDate"] is None
+    assert body["slaBasisDate"] == "2027-01-29T00:00:00+00:00"
+    assert body["slaBasisSource"] == "leadTimeFallback"
+    assert body["derivedStatus"] == "onTrack"
+    assert body["atRisk"] is False
+    assert body["overdue"] is False
+
+
+def test_job_read_completed_item_reports_actual_as_forecast_and_complete_status(
+    dsql: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A completed item's forecast equals its actual date and it derives
+    complete; final-state exclusion clears the time-derived jeopardy sources
+    (even if the persisted row still carried them)."""
+    _seed_plan_with_snapshot(dsql)
+    _seed_dated_item(
+        dsql,
+        state="completed",
+        actual_date="2027-02-10T12:00:00+00:00",
+        forecast_date="2027-01-29T00:00:00+00:00",
+        derived_status="atRisk",
+        at_risk=True,
+        slippage_jeopardy=True,
+        jeopardy=True,
+    )
+    _freeze_now(monkeypatch, datetime(2027, 2, 12, 0, 0, tzinfo=UTC))
+
+    result = reads.retrieve_job_handler(
+        make_api_event(method="GET", path=f"{BASE}/job/{ITEM_ID}"), None
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert body["actualDate"] == "2027-02-10T12:00:00+00:00"
+    assert body["forecastDate"] == body["actualDate"]
+    assert body["derivedStatus"] == "complete"
+    assert body["atRisk"] is False
+    assert body["overdue"] is False
+    assert body["jeopardy"] is False
+    assert body["jeopardySources"] == []
+
+
+def test_retrieve_process_flow_exposes_acceptance_date_lead_time_and_recomputed_jobs(
+    dsql: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec scenario "The plan graph reflects recomputed dates from the
+    projection": the process flow reports acceptanceDate and leadTimeDays and
+    its embedded job carries the recomputed derived status at read time."""
+    _seed_plan_with_snapshot(
+        dsql, acceptance_date="2027-01-15T00:00:00+00:00", lead_time_days=14
+    )
+    _seed_dated_item(dsql)
+    _freeze_now(monkeypatch, datetime(2027, 2, 21, 0, 0, tzinfo=UTC))
+
+    result = reads.retrieve_process_flow_handler(
+        make_api_event(method="GET", path=f"{BASE}/processFlow/{PLAN_ID}"), None
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert body["acceptanceDate"] == "2027-01-15T00:00:00+00:00"
+    assert body["leadTimeDays"] == 14
+    job = body["job"][0]
+    assert job["derivedStatus"] == "overdue"
+    assert job["overdue"] is True
+    assert job["atRisk"] is False
+    assert job["jeopardy"] is False
+    assert job["slaBasisSource"] == "committed"
+    assert job["requestedDate"] == "2027-03-31T00:00:00+00:00"
+    assert job["committedDate"] == "2027-02-20T00:00:00+00:00"
+    assert job["forecastDate"] == "2027-02-25T00:00:00+00:00"
+    assert job["actualDate"] is None
+
+
+def test_list_process_flow_jobs_recomputes_from_the_plan_snapshot(
+    dsql: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """GET /processFlow/{id}/job uses the plan snapshot for the lead-time
+    fallback and exposes the new job attributes."""
+    _seed_plan_with_snapshot(
+        dsql, acceptance_date="2027-01-15T00:00:00+00:00", lead_time_days=14
+    )
+    _seed_dated_item(
+        dsql,
+        committed_date=None,
+        forecast_date="2027-01-29T00:00:00+00:00",
+        derived_status="onTrack",
+        at_risk=False,
+        slippage_jeopardy=False,
+        jeopardy=False,
+        product_order_item_id="poi-9",
+    )
+    _freeze_now(monkeypatch, datetime(2027, 1, 20, 0, 0, tzinfo=UTC))
+
+    result = reads.list_process_flow_job_handler(
+        make_api_event(method="GET", path=f"{BASE}/processFlow/{PLAN_ID}/job"), None
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert len(body) == 1
+    assert body[0]["productOrderItemId"] == "poi-9"
+    assert body[0]["slaBasisDate"] == "2027-01-29T00:00:00+00:00"
+    assert body[0]["slaBasisSource"] == "leadTimeFallback"
+    assert body[0]["derivedStatus"] == "onTrack"
+    assert body[0]["committedDate"] is None
+
+
+def test_list_jobs_recomputes_dates_from_each_items_plan(
+    dsql: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """GET /job maps every item through its own plan snapshot and recomputes
+    the derived values at the request clock."""
+    _seed_plan_with_snapshot(dsql)
+    _seed_dated_item(dsql)
+    _freeze_now(monkeypatch, datetime(2027, 2, 21, 0, 0, tzinfo=UTC))
+
+    result = reads.list_job_handler(
+        make_api_event(
+            method="GET", path=f"{BASE}/job", query_string=f"orderId={PRODUCT_ORDER_ID}"
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert len(body) == 1
+    assert body[0]["derivedStatus"] == "overdue"
+    assert body[0]["slaBasisSource"] == "committed"
+    assert body[0]["productOrderItemId"] == "1"
+
+
+def test_fields_allowlist_extends_to_new_job_and_process_flow_attributes(
+    dsql: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fields= allow-list accepts the new Job and ProcessFlow attributes;
+    an unknown job attribute is still a TMF 400."""
+    _seed_plan_with_snapshot(dsql)
+    _seed_dated_item(dsql)
+    _freeze_now(monkeypatch, datetime(2027, 2, 10, 0, 0, tzinfo=UTC))
+
+    job_fields = (
+        "derivedStatus,jeopardySources,slaBasisDate,slaBasisSource,atRisk,overdue,"
+        "requestedDate,committedDate,forecastDate,actualDate,productOrderItemId"
+    )
+    job_result = reads.retrieve_job_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/job/{ITEM_ID}",
+            query_string=f"fields={job_fields}",
+        ),
+        None,
+    )
+    assert job_result["statusCode"] == 200
+    job_body = _body(job_result)
+    assert set(job_body) == {
+        "id",
+        "href",
+        "@type",
+        "state",
+        "processFlowId",
+        "derivedStatus",
+        "jeopardySources",
+        "slaBasisDate",
+        "slaBasisSource",
+        "atRisk",
+        "overdue",
+        "requestedDate",
+        "committedDate",
+        "forecastDate",
+        "actualDate",
+        "productOrderItemId",
+    }
+    assert job_body["derivedStatus"] == "atRisk"
+    assert job_body["jeopardySources"] == ["slippage"]
+    assert "attempt" not in job_body
+
+    plan_result = reads.retrieve_process_flow_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/processFlow/{PLAN_ID}",
+            query_string="fields=acceptanceDate,leadTimeDays",
+        ),
+        None,
+    )
+    assert plan_result["statusCode"] == 200
+    assert set(_body(plan_result)) == {
+        "id",
+        "href",
+        "@type",
+        "state",
+        "acceptanceDate",
+        "leadTimeDays",
+    }
+
+    unknown_job_field = reads.retrieve_job_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/job/{ITEM_ID}",
+            query_string="fields=bogusAttr",
+        ),
+        None,
+    )
+    assert unknown_job_field["statusCode"] == 400
+    assert _body(unknown_job_field)["reason"] == "InvalidInput"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        f"{BASE}/job/{ITEM_ID}",
+        f"{BASE}/processFlow/{PLAN_ID}",
+    ],
+)
+def test_pm_role_read_returns_403_with_no_dates_or_derived_status(
+    path: str, as_caller: Any, vp: Any, dsql: Any
+) -> None:
+    """Spec scenario "A caller without orchestration read authorization is
+    refused": a PM-role caller gets 403 with a TMF-shaped error body carrying
+    none of the dates, SLA basis or derived status."""
+    _seed_plan_with_snapshot(dsql)
+    _seed_dated_item(dsql)
+    vp.decision = "IMPLICIT_DENY"
+    as_caller(PM)
+
+    result = reads.retrieve_job_handler(make_api_event(method="GET", path=path), None)
+    assert result["statusCode"] == 403
+    body = _body(result)
+    assert body["code"] == "403"
+    assert body["reason"] == "Forbidden"
+    for leaked in (
+        "requestedDate",
+        "committedDate",
+        "forecastDate",
+        "actualDate",
+        "slaBasisDate",
+        "slaBasisSource",
+        "derivedStatus",
+        "atRisk",
+        "overdue",
+        "jeopardySources",
+        "acceptanceDate",
+        "leadTimeDays",
+    ):
+        assert leaked not in body
+
+
+def test_unauthenticated_job_read_is_401_with_no_item_data(
+    dsql: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec scenario "An unauthenticated plan read is refused": a missing
+    token yields 401 TMF-shaped with no dates, basis or derived status."""
+    from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
+    def raise_401(event: Any, config: Any) -> Any:
+        raise TmfApiError(TmfErrorKind.AUTHENTICATION, reason="MissingToken")
+
+    monkeypatch.setattr("galaxy_common.handler.authenticate", raise_401)
+    _seed_plan_with_snapshot(dsql)
+    _seed_dated_item(dsql)
+    result = reads.retrieve_job_handler(
+        make_api_event(method="GET", path=f"{BASE}/job/{ITEM_ID}"), None
+    )
+    assert result["statusCode"] == 401
+    body = _body(result)
+    assert body["code"]
+    assert body["reason"]
+    assert "requestedDate" not in body
+    assert "derivedStatus" not in body
 
 
 def test_missing_token_is_401_tmf_shape(

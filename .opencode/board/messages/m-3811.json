@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T02:32:01.970Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: plan PASS from delivery-planner",
+  "body": "Amended only the [files:] lists of tasks 6.1 and 6.4 in tasks.md to include the delivered-test maintenance files touched by the test stage: task 6.1 adds tests/contract/test_orchestration_asyncapi.py, tests/contract/test_orchestration_contract.py, tests/contract/test_project_management_contract.py; task 6.4 adds tests/security/test_project_management_security.py. No other task text, order, tick state or constraint changed. openspec validate --strict passes and dispatch validates the updated targets.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "4f8a43d0-f104-46bd-b34d-4fd75743cd69",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3811"
+}

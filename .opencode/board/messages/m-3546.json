@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-28T00:05:27.578Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 3.8 complete-item four-date write",
+  "body": "Task 3.8 built: complete-item now records actual_date=now (clock read inside the step) and forecast_date=actual_date, derived_status=complete, clears at_risk/overdue and the four jeopardy source flags + effective jeopardy, recomputes a null SLA basis from the plan snapshot, and writes outbox PlanItemStateChangeEvent(completed), PlanMilestoneReachedEvent (named), PlanItemDateChangeEvent, PlanItemAtRiskClearedEvent (reason completed when was At-Risk) and PlanJeopardyClearedEvent (reason completed-within-due-date when now<=basis else completed on effective flip), plus the stateChange/jeopardyCleared audits. Step result carries status + actualDate only. Files: services/orchestration/src/orchestration/item_execution.py, services/orchestration/tests/workflows/test_item_execution.py. Risky spots: (1) replay path proves the write is inside the checkpointed named step; (2) basis recompute uses SHIPPED_DEFAULT_LEAD_TIME_DAYS for a legacy plan without a snapshot because the plan-item execution role holds no ssm:GetParameter grant; (3) full orchestration suite has 4 unrelated failures from sibling task 3.4 plan_builder.py (GALAXY_PRODUCT_ORDERING_API_URL missing in deps.get_product_ordering_client). Verify: cd services/orchestration && uv run pytest tests/workflows/test_item_execution.py -q (37 passed); ruff check/format --check clean; mypy --strict src clean.",
+  "refs": [
+    "services/orchestration/src/orchestration/item_execution.py",
+    "services/orchestration/tests/workflows/test_item_execution.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3546",
+  "closedTs": "2026-12-28T02:29:24.253Z"
+}

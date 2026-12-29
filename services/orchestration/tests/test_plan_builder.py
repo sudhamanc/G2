@@ -1,4 +1,5 @@
-"""Unit tests for the shared idempotent plan builder (task 4.3).
+"""Unit tests for the shared idempotent plan builder (task 4.3) and the
+four-date snapshot + initial dates (add-four-date-model task 3.4).
 
 Covers the spec scenarios: "Plan is built and persisted" (three items wired
 in dependency order, pattern version + PONR recorded), "Multi-site fan-out
@@ -7,16 +8,30 @@ produces per-site items", "Synchronous trigger returns the original result",
 second event), "New pattern drives a new plan without deploy" and "In-flight
 plan keeps its pattern version" (version stamped from the published read,
 never re-resolved mid-flight).
+
+Task 3.4 covers: "Plan built with no committed date exposes requested and
+computed forecast", "Fallback applies until a committed date is set", "A
+dependent product's forecast starts after its prerequisite", "A committed
+date replaces the fallback" at build, the snapshot (`acceptance_date`,
+`lead_time_days`, `product_dependencies` excluding later deleted items) and
+"`lead_time_days` snapshotted from the defaults reader".
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import json
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 
+from galaxy_common.scheduling_config import (
+    SchedulingDefaults,
+    parse_scheduling_defaults,
+    reset_scheduling_defaults_reader,
+    set_scheduling_defaults_reader,
+)
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 from orchestration import deps, plan_builder, repository
 from orchestration.hub_client import ResolutionOutcome
@@ -41,6 +56,102 @@ RETRY = {
     "backoffCoefficient": 2.0,
     "maxInterval": "PT15M",
 }
+
+#: The fixed build-time clock: after acceptance (2027-01-15) and before the
+#: fallback SLA basis (2027-01-29), so an on-track item is not overdue.
+BUILD_NOW = datetime(2027, 1, 16, tzinfo=UTC)
+
+
+class _FakeSchedulingDefaults:
+    """Injectable scheduling-defaults provider (the task 1.2 seam)."""
+
+    def __init__(self, lead_time_days: int = 14, at_risk_window_days: int = 0) -> None:
+        self._defaults: SchedulingDefaults = parse_scheduling_defaults(
+            json.dumps(
+                {
+                    "defaultLeadTimeDays": lead_time_days,
+                    "atRiskWindowDays": at_risk_window_days,
+                }
+            )
+        )
+
+    def get(self) -> SchedulingDefaults:
+        return self._defaults
+
+
+@pytest.fixture(autouse=True)
+def scheduling_defaults() -> Iterator[_FakeSchedulingDefaults]:
+    """Inject the shipped 14-day / 0-day defaults so no test reaches SSM."""
+    provider = _FakeSchedulingDefaults()
+    set_scheduling_defaults_reader(provider)
+    yield provider
+    reset_scheduling_defaults_reader()
+
+
+def _product_order_item(
+    item_id: str,
+    *,
+    action: str = "add",
+    relationships: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """One ``productOrderItem`` of the product-order read."""
+    item: dict[str, Any] = {
+        "id": item_id,
+        "action": action,
+        "product": {"@type": "Product", "productSpecification": {"id": SPEC_ID}},
+    }
+    if relationships:
+        item["productOrderItemRelationship"] = relationships
+    return item
+
+
+def _product_order(
+    *,
+    creation_date: str | None = "2027-01-15T00:00:00Z",
+    requested_completion_date: str | None = "2027-03-31T00:00:00Z",
+    expected_completion_date: str | None = None,
+    items: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """A product-ordering ``ProductOrder`` read shape (the dates, the items
+    and their ``productOrderItemRelationship`` entries the plan builder
+    consumes)."""
+    order: dict[str, Any] = {
+        "id": PRODUCT_ORDER_ID,
+        "href": f"/tmf-api/productOrderingManagement/v5/productOrder/{PRODUCT_ORDER_ID}",
+        "@type": "ProductOrder",
+        "state": "inProgress",
+        "productOrderItem": items if items is not None else [_product_order_item("1")],
+    }
+    if creation_date is not None:
+        order["creationDate"] = creation_date
+    if requested_completion_date is not None:
+        order["requestedCompletionDate"] = requested_completion_date
+    if expected_completion_date is not None:
+        order["expectedCompletionDate"] = expected_completion_date
+    return order
+
+
+def _service_order_item_with_poi(
+    *,
+    item_id: str = SERVICE_ORDER_ITEM_ID,
+    spec_id: str = SPEC_ID,
+    sites: list[str] | None = None,
+    product_order_item_id: str | None = None,
+) -> dict[str, Any]:
+    """A service order item carrying ``productOrderItemId`` (the join key to
+    the product order item — design › D1)."""
+    item = service_order_item(item_id=item_id, spec_id=spec_id, sites=sites)
+    if product_order_item_id is not None:
+        item["productOrderItemId"] = product_order_item_id
+    return item
+
+
+@pytest.fixture(autouse=True)
+def product_order_env(product_ordering: Any) -> Any:
+    """Seed the default product order read (accepted 2027-01-15, requested
+    2027-03-31, no committed date) for every test in this module."""
+    product_ordering.orders[PRODUCT_ORDER_ID] = _product_order()
+    return product_ordering
 
 
 def _fan_out_steps() -> list[dict[str, Any]]:
@@ -867,8 +978,8 @@ def test_fixed_system_items_pin_all_null_and_make_no_calls(
     three_step_order: Any,
 ) -> None:
     """Spec scenario "Fixed-system call steps keep working unchanged": every
-    fixed-system item pins all routing columns null, with no product-order read
-    and no resolution call."""
+    fixed-system item pins all routing columns null, with no resolution call.
+    The one product-order read supplies the four dates."""
     hub = install_hub()
 
     result = plan_builder.build_plan_for_service_order(
@@ -881,7 +992,7 @@ def test_fixed_system_items_pin_all_null_and_make_no_calls(
     for call in insert_item_spy.calls:
         assert call["pinned"] == {key: None for key in _PINNED_KEYS}
     assert hub.calls == []
-    assert product_ordering.calls == []
+    assert product_ordering.calls == [PRODUCT_ORDER_ID]
 
 
 def test_product_order_is_read_once_when_capability_steps_exist(
@@ -907,7 +1018,7 @@ def test_product_order_is_read_once_when_capability_steps_exist(
     assert product_ordering.calls == [PRODUCT_ORDER_ID]
 
 
-def test_product_order_read_is_skipped_without_capability_steps(
+def test_product_order_is_read_once_without_capability_steps(
     dsql: Any,
     upstream: Any,
     catalog: Any,
@@ -921,7 +1032,8 @@ def test_product_order_read_is_skipped_without_capability_steps(
     plan_builder.build_plan_for_service_order(
         SERVICE_ORDER_ID, correlation_id="corr-no-po"
     )
-    assert product_ordering.calls == []
+    # add-four-date-model: every build needs the order's dates, once.
+    assert product_ordering.calls == [PRODUCT_ORDER_ID]
     assert hub.calls == []
 
 
@@ -1445,6 +1557,7 @@ def test_product_order_not_found_is_404_and_no_plan(
     _seed_capability_pattern(catalog, [_capability_step("activate", CAPABILITY)])
     order, _ = _capability_order()
     upstream.orders[SERVICE_ORDER_ID] = order
+    product_ordering.orders.clear()
     hub = install_hub(
         outcomes={
             CAPABILITY: lambda ctx, instant: _automated_outcome(CAPABILITY, instant)
@@ -1503,3 +1616,492 @@ def test_product_order_outage_maps_to_503(
     assert outage.calls == [PRODUCT_ORDER_ID]
     assert hub.calls == []
     _assert_nothing_stored(dsql, publisher, insert_item_spy)
+
+
+# ==========================================================================
+# add-four-date-model (task 3.4): the plan snapshot and initial four dates
+# ==========================================================================
+
+
+def test_plan_built_without_committed_date_exposes_requested_and_computed_forecast(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    publisher: Any,
+    product_ordering: Any,
+    three_step_pattern: Any,
+) -> None:
+    """Spec scenario "Plan built with no committed date exposes requested and
+    computed forecast" + "Fallback applies until a committed date is set":
+    accepted 2027-01-15, requested 2027-03-31, no committed date, 14-day
+    default lead time — every item carries requested 2027-03-31, committed
+    null, forecast 2027-01-29, SLA basis 2027-01-29 source ``leadTimeFallback``;
+    the order is read once and the snapshot is persisted. The service order's
+    own requested date (2027-04-15) is NOT the requested date — the product
+    order's ``requestedCompletionDate`` is."""
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[_service_order_item_with_poi(product_order_item_id="1")],
+        requested_completion_date="2027-04-15T00:00:00Z",
+    )
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-1", now=BUILD_NOW
+    )
+
+    # The product order is read exactly once; the snapshot is persisted.
+    assert product_ordering.calls == [PRODUCT_ORDER_ID]
+    plan = result.plan
+    assert plan["acceptance_date"] == "2027-01-15T00:00:00+00:00"
+    assert plan["lead_time_days"] == 14
+    assert plan["product_dependencies"] == []
+
+    assert len(result.items) == 3
+    for item in result.items:
+        assert item["requested_date"] == "2027-03-31T00:00:00+00:00"
+        # due_date stays the requested-date alias (written in lockstep).
+        assert item["due_date"] == item["requested_date"]
+        assert item["committed_date"] is None
+        assert item["forecast_date"] == "2027-01-29T00:00:00+00:00"
+        assert item["actual_date"] is None
+        assert item["sla_basis_date"] == "2027-01-29T00:00:00+00:00"
+        assert item["sla_basis_source"] == "leadTimeFallback"
+        assert item["at_risk"] is False
+        assert item["overdue"] is False
+        assert item["derived_status"] == "onTrack"
+        # The service order item's productOrderItemId maps onto the plan item.
+        assert item["product_order_item_id"] == "1"
+
+
+def test_acceptance_anchor_is_the_utc_calendar_date_and_the_snapshot_keeps_the_instant(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    publisher: Any,
+    product_ordering: Any,
+    three_step_pattern: Any,
+) -> None:
+    """An offset ``creationDate`` is normalised to a UTC instant in the
+    snapshot (``2027-01-16T01:30:00+02:00`` = ``2027-01-15T23:30:00Z``), and
+    the fallback basis anchors on that instant's UTC calendar date
+    (2027-01-15 + 14 = 2027-01-29, not 2027-01-30)."""
+    product_ordering.orders[PRODUCT_ORDER_ID] = _product_order(
+        creation_date="2027-01-16T01:30:00+02:00"
+    )
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[_service_order_item_with_poi(product_order_item_id="1")]
+    )
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-1", now=BUILD_NOW
+    )
+    assert result.plan["acceptance_date"] == "2027-01-15T23:30:00+00:00"
+    for item in result.items:
+        assert item["sla_basis_date"] == "2027-01-29T00:00:00+00:00"
+        assert item["forecast_date"] == "2027-01-29T00:00:00+00:00"
+        assert item["sla_basis_source"] == "leadTimeFallback"
+
+
+def test_committed_date_on_the_order_replaces_the_fallback_basis_at_build(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    publisher: Any,
+    product_ordering: Any,
+    three_step_pattern: Any,
+) -> None:
+    """Spec scenario "A committed date replaces the fallback": the order's
+    ``expectedCompletionDate`` 2027-02-20 is the items' committed date and
+    their SLA basis (source ``committed``); the forecast stays acceptance +
+    lead time (2027-01-29)."""
+    product_ordering.orders[PRODUCT_ORDER_ID] = _product_order(
+        expected_completion_date="2027-02-20T00:00:00Z"
+    )
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[_service_order_item_with_poi(product_order_item_id="1")]
+    )
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-1", now=BUILD_NOW
+    )
+    for item in result.items:
+        assert item["committed_date"] == "2027-02-20T00:00:00+00:00"
+        assert item["requested_date"] == "2027-03-31T00:00:00+00:00"
+        assert item["forecast_date"] == "2027-01-29T00:00:00+00:00"
+        assert item["sla_basis_date"] == "2027-02-20T00:00:00+00:00"
+        assert item["sla_basis_source"] == "committed"
+        assert item["at_risk"] is False
+        assert item["overdue"] is False
+        assert item["derived_status"] == "onTrack"
+
+
+def _outbox_envelopes(dsql: Any, event_type: str) -> list[dict[str, Any]]:
+    """The committed outbox envelopes of one ``galaxy.orchestration.*`` type."""
+    return [
+        row["payload"]
+        for row in dsql.tables.get("orchestration_outbox", [])
+        if row["payload"]["type"] == f"galaxy.orchestration.{event_type}"
+    ]
+
+
+def test_committed_date_before_the_forecast_starts_the_item_at_risk(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    publisher: Any,
+    product_ordering: Any,
+    three_step_pattern: Any,
+) -> None:
+    """The initial derived status follows the shared rule: basis 2027-01-20
+    (committed), forecast 2027-01-29 → At-Risk (strict ``forecast > basis``)
+    and not Overdue at the build instant 2027-01-16."""
+    product_ordering.orders[PRODUCT_ORDER_ID] = _product_order(
+        expected_completion_date="2027-01-20T00:00:00Z"
+    )
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[_service_order_item_with_poi(product_order_item_id="1")]
+    )
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-1", now=BUILD_NOW
+    )
+    for item in result.items:
+        assert item["sla_basis_date"] == "2027-01-20T00:00:00+00:00"
+        assert item["sla_basis_source"] == "committed"
+        assert item["at_risk"] is True
+        assert item["overdue"] is False
+        assert item["derived_status"] == "atRisk"
+
+
+def test_build_time_at_risk_item_publishes_one_raise_event(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    publisher: Any,
+    product_ordering: Any,
+    three_step_pattern: Any,
+) -> None:
+    """CR-3 / spec scenario "A forecast past the committed date raises
+    At-Risk": an item that is already At-Risk when the plan is built publishes
+    exactly one ``PlanItemAtRiskRaisedEvent`` per item in the plan-build
+    transaction — reason ``forecast-past-basis``, subject the item id, the
+    ``orderid`` and ``correlationid`` extensions populated — so the enabled
+    at-risk notification rule fires and a later clear has a matching raise."""
+    product_ordering.orders[PRODUCT_ORDER_ID] = _product_order(
+        expected_completion_date="2027-01-20T00:00:00Z"
+    )
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[_service_order_item_with_poi(product_order_item_id="1")]
+    )
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-atrisk", now=BUILD_NOW
+    )
+    assert len(result.items) == 3
+    at_risk_ids = {item["id"] for item in result.items if item["at_risk"] is True}
+    assert len(at_risk_ids) == 3
+
+    raises = _outbox_envelopes(dsql, "PlanItemAtRiskRaisedEvent")
+    # Exactly one raise per At-Risk item, committed with the plan (plus the one
+    # plan-create event — nothing else).
+    assert len(raises) == len(at_risk_ids)
+    assert {env["subject"] for env in raises} == at_risk_ids
+    assert len(dsql.tables.get("orchestration_outbox", [])) == len(at_risk_ids) + 1
+    for envelope in raises:
+        assert envelope["source"] == "urn:galaxy:orchestration"
+        assert envelope["orderid"] == PRODUCT_ORDER_ID
+        assert envelope["correlationid"] == "corr-atrisk"
+        body = envelope["data"]["event"]["planItem"]
+        assert body["atRisk"] is True
+        assert body["reason"] == "forecast-past-basis"
+        assert body["forecastDate"] == "2027-01-29T00:00:00+00:00"
+        assert body["slaBasisDate"] == "2027-01-20T00:00:00+00:00"
+        assert body["derivedStatus"] == "atRisk"
+        assert body["productOrderItemId"] == "1"
+    # Every committed outbox row (plan create + raises) is published.
+    assert {env["id"] for env in publisher.published} == {
+        row["id"] for row in dsql.tables.get("orchestration_outbox", [])
+    }
+
+
+def test_first_advance_does_not_duplicate_the_build_time_at_risk_raise(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    publisher: Any,
+    product_ordering: Any,
+    lambda_client: Any,
+    three_step_pattern: Any,
+) -> None:
+    """The build-time raise is the item's single entry event: the coordinator's
+    first advance evaluates the stored ``at_risk=True`` against the same
+    derived value and must not publish a second ``PlanItemAtRiskRaisedEvent``."""
+    from orchestration import coordinator
+
+    product_ordering.orders[PRODUCT_ORDER_ID] = _product_order(
+        expected_completion_date="2027-01-20T00:00:00Z"
+    )
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[_service_order_item_with_poi(product_order_item_id="1")]
+    )
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-atrisk", now=BUILD_NOW
+    )
+    raises_before = _outbox_envelopes(dsql, "PlanItemAtRiskRaisedEvent")
+    assert len(raises_before) == len(result.items)
+
+    coordinator._advance_plan(result.plan["id"], correlation_id="corr-advance")
+
+    raises_after = _outbox_envelopes(dsql, "PlanItemAtRiskRaisedEvent")
+    assert len(raises_after) == len(raises_before)
+    assert {env["id"] for env in raises_after} == {env["id"] for env in raises_before}
+    # The items are still At-Risk after the advance.
+    assert all(
+        row["at_risk"] is True for row in dsql.tables.get("orchestration_plan_item", [])
+    )
+
+
+def test_initial_derived_status_is_on_track_when_forecast_is_on_or_before_basis(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    publisher: Any,
+    product_ordering: Any,
+    three_step_pattern: Any,
+) -> None:
+    """At the 0-day default window a forecast on or before the basis
+    (2027-01-29 ≤ 2027-02-05) is not At-Risk — and an on-track item publishes
+    no ``PlanItemAtRiskRaisedEvent``."""
+    product_ordering.orders[PRODUCT_ORDER_ID] = _product_order(
+        expected_completion_date="2027-02-05T00:00:00Z"
+    )
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[_service_order_item_with_poi(product_order_item_id="1")]
+    )
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-1", now=BUILD_NOW
+    )
+    for item in result.items:
+        assert item["at_risk"] is False
+        assert item["derived_status"] == "onTrack"
+    assert _outbox_envelopes(dsql, "PlanItemAtRiskRaisedEvent") == []
+
+
+def test_initial_derived_status_uses_the_configured_at_risk_window(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    publisher: Any,
+    product_ordering: Any,
+    three_step_pattern: Any,
+) -> None:
+    """A configured 10-day window marks a forecast within 10 days before the
+    basis (basis 2027-02-05, forecast 2027-01-29 > 2027-01-26) At-Risk — the
+    window comes from the same scheduling-defaults read as the lead time, and
+    each such item publishes one raise with reason ``forecast-within-window``."""
+    set_scheduling_defaults_reader(
+        _FakeSchedulingDefaults(lead_time_days=14, at_risk_window_days=10)
+    )
+    product_ordering.orders[PRODUCT_ORDER_ID] = _product_order(
+        expected_completion_date="2027-02-05T00:00:00Z"
+    )
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[_service_order_item_with_poi(product_order_item_id="1")]
+    )
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-window", now=BUILD_NOW
+    )
+    for item in result.items:
+        assert item["sla_basis_date"] == "2027-02-05T00:00:00+00:00"
+        assert item["forecast_date"] == "2027-01-29T00:00:00+00:00"
+        assert item["at_risk"] is True
+        assert item["derived_status"] == "atRisk"
+    raises = _outbox_envelopes(dsql, "PlanItemAtRiskRaisedEvent")
+    assert len(raises) == len(result.items)
+    assert {env["subject"] for env in raises} == {item["id"] for item in result.items}
+    for envelope in raises:
+        assert envelope["data"]["event"]["planItem"]["reason"] == (
+            "forecast-within-window"
+        )
+        assert envelope["orderid"] == PRODUCT_ORDER_ID
+        assert envelope["correlationid"] == "corr-window"
+
+
+def test_dependent_product_relies_on_forecasts_after_its_prerequisite(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    publisher: Any,
+    product_ordering: Any,
+    three_step_pattern: Any,
+) -> None:
+    """Spec scenario "A dependent product's forecast starts after its
+    prerequisite": products A and B where B declares an order item
+    relationship ``reliesOn`` to A — pi-a forecasts 2027-01-29 and pi-b
+    forecasts 2027-02-12; the dependency edge is snapshotted on the plan."""
+    product_ordering.orders[PRODUCT_ORDER_ID] = _product_order(
+        items=[
+            _product_order_item("oi-a"),
+            _product_order_item(
+                "oi-b",
+                relationships=[{"id": "oi-a", "relationshipType": "reliesOn"}],
+            ),
+        ]
+    )
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[
+            _service_order_item_with_poi(item_id="soi-a", product_order_item_id="oi-a"),
+            _service_order_item_with_poi(item_id="soi-b", product_order_item_id="oi-b"),
+        ]
+    )
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-1", now=BUILD_NOW
+    )
+    a_items = [i for i in result.items if i["service_order_item_id"] == "soi-a"]
+    b_items = [i for i in result.items if i["service_order_item_id"] == "soi-b"]
+    assert len(a_items) == 3 and len(b_items) == 3
+    assert {i["forecast_date"] for i in a_items} == {"2027-01-29T00:00:00+00:00"}
+    assert {i["forecast_date"] for i in b_items} == {"2027-02-12T00:00:00+00:00"}
+    assert {i["product_order_item_id"] for i in a_items} == {"oi-a"}
+    assert {i["product_order_item_id"] for i in b_items} == {"oi-b"}
+    # SLA basis stays the order-level acceptance + lead time for every item.
+    assert {i["sla_basis_date"] for i in result.items} == {"2027-01-29T00:00:00+00:00"}
+    # B's 2027-02-12 forecast is past its 2027-01-29 basis → At-Risk at build.
+    assert {i["derived_status"] for i in a_items} == {"onTrack"}
+    assert {i["derived_status"] for i in b_items} == {"atRisk"}
+    assert result.plan["product_dependencies"] == [
+        {
+            "itemId": "oi-b",
+            "dependsOnItemId": "oi-a",
+            "relationshipType": "reliesOn",
+        }
+    ]
+
+
+def test_product_dependency_snapshot_excludes_items_deleted_from_the_order(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    publisher: Any,
+    product_ordering: Any,
+    three_step_pattern: Any,
+) -> None:
+    """The snapshot (design › Data model) is the order's
+    ``reliesOn``/``dependsOn`` edges between items **present** on the order:
+    an edge to an item that is no longer on the order (deleted later) and a
+    non-dependency relationship (``bundles``) never reach the snapshot."""
+    product_ordering.orders[PRODUCT_ORDER_ID] = _product_order(
+        items=[
+            _product_order_item("oi-a"),
+            _product_order_item(
+                "oi-b",
+                relationships=[
+                    {"id": "oi-a", "relationshipType": "dependsOn"},
+                    {"id": "oi-deleted", "relationshipType": "reliesOn"},
+                    {"id": "oi-a", "relationshipType": "bundles"},
+                ],
+            ),
+        ]
+    )
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[
+            _service_order_item_with_poi(item_id="soi-b", product_order_item_id="oi-b")
+        ]
+    )
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-1", now=BUILD_NOW
+    )
+    assert result.plan["product_dependencies"] == [
+        {
+            "itemId": "oi-b",
+            "dependsOnItemId": "oi-a",
+            "relationshipType": "dependsOn",
+        }
+    ]
+    # B still forecasts after its present prerequisite (2027-01-29 + 14 days).
+    for item in result.items:
+        assert item["forecast_date"] == "2027-02-12T00:00:00+00:00"
+
+
+def test_lead_time_days_snapshotted_from_the_scheduling_defaults_reader(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    publisher: Any,
+    product_ordering: Any,
+    three_step_pattern: Any,
+) -> None:
+    """Spec scenario "The configured default lead time applies to every
+    product": the defaults reader is set to 21 days — the snapshot is 21 and
+    every item forecasts and bases on acceptance + 21 = 2027-02-05."""
+    set_scheduling_defaults_reader(
+        _FakeSchedulingDefaults(lead_time_days=21, at_risk_window_days=0)
+    )
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[_service_order_item_with_poi(product_order_item_id="1")]
+    )
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-1", now=BUILD_NOW
+    )
+    assert result.plan["lead_time_days"] == 21
+    for item in result.items:
+        assert item["forecast_date"] == "2027-02-05T00:00:00+00:00"
+        assert item["sla_basis_date"] == "2027-02-05T00:00:00+00:00"
+        assert item["sla_basis_source"] == "leadTimeFallback"
+
+
+def test_lead_time_snapshot_is_not_altered_by_a_later_configuration_change(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    publisher: Any,
+    product_ordering: Any,
+    three_step_pattern: Any,
+) -> None:
+    """Spec scenario "A lead-time configuration change does not alter an
+    in-flight plan": the plan built with the 14-day default keeps its snapshot
+    and 2027-01-29 basis after the reader changes to 21 days."""
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[_service_order_item_with_poi(product_order_item_id="1")]
+    )
+    first = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-1", now=BUILD_NOW
+    )
+    assert first.plan["lead_time_days"] == 14
+
+    set_scheduling_defaults_reader(
+        _FakeSchedulingDefaults(lead_time_days=21, at_risk_window_days=0)
+    )
+    from galaxy_common import db
+    from orchestration import deps, repository
+
+    plan = db.transaction(
+        lambda conn: repository.load_plan(conn, first.plan["id"]),
+        provider=deps.get_provider(),
+    )
+    items = db.transaction(
+        lambda conn: repository.load_items_for_plan(conn, first.plan["id"]),
+        provider=deps.get_provider(),
+    )
+    assert plan is not None and plan["lead_time_days"] == 14
+    assert {item["sla_basis_date"] for item in items} == {"2027-01-29T00:00:00+00:00"}
+    assert {item["forecast_date"] for item in items} == {"2027-01-29T00:00:00+00:00"}
+
+
+def test_product_order_read_failure_stores_no_plan(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    publisher: Any,
+    product_ordering: Any,
+    three_step_pattern: Any,
+) -> None:
+    """The plan needs the product order's dates and dependency snapshot: a
+    missing product order raises before any write — no plan, no outbox row,
+    nothing published."""
+    product_ordering.orders.clear()
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[_service_order_item_with_poi(product_order_item_id="1")]
+    )
+    with pytest.raises(TmfApiError) as excinfo:
+        plan_builder.build_plan_for_service_order(
+            SERVICE_ORDER_ID, correlation_id="corr-1", now=BUILD_NOW
+        )
+    assert excinfo.value.kind == TmfErrorKind.NOT_FOUND
+    assert dsql.tables.get("orchestration_plan", []) == []
+    assert dsql.tables.get("orchestration_outbox", []) == []
+    assert publisher.published == []

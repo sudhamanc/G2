@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-28T02:41:46.831Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: advisory SEC-ADV-1 pre-existing moderate pillow CVE in project-management dependency chain (not introduced by this change)",
+  "body": "Non-actionable advisory from review-security (run 7be39567, verdict PASS; report openspec/changes/add-four-date-model/factory/review-security.md). uvx pip-audit on the pinned runtime set of galaxy-common + galaxy-product-ordering + galaxy-orchestration + galaxy-project-management (exported with uv, --no-deps) reports one known vulnerability in pillow 13.0.0: GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940, severity MODERATE (CVSS 4.0 AV:L/AC:H/UI:P/VA:H — availability-only in ImageMath divide/modulo on a crafted mode-I image). pillow is a pre-existing transitive dependency of fpdf2>=2.9.0,<3 (services/project-management/pyproject.toml:12) used by the delivered report-PDF renderer; this change adds no pillow or PDF path. npm audit --omit=dev reports 0 vulnerabilities. No high or critical finding. Guidance: bump pillow to the patched release in the next dependency update.",
+  "refs": [
+    "services/project-management/pyproject.toml"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3824"
+}

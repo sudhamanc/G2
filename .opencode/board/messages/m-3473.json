@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:33:39.565Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from backend-developer",
+  "body": "Task 3.5 done: orchestration job/process-flow reads expose four dates, SLA basis+source, derived status, atRisk/overdue, jeopardy sources and acceptanceDate/leadTimeDays, recomputed at read time with the live at-risk window and writing nothing; allowlist extended. Verify suite passes (42 passed, reads.py 85% coverage). Residual: package-wide pytest/ruff/format/mypy failures only in sibling-owned (3.4 plan_builder, 3.7 commands) or untouched test files.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "3d14bbca-4bc2-4e3c-b7f3-86eff1a7342f",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3473"
+}

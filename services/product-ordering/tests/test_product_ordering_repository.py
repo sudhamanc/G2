@@ -81,6 +81,31 @@ def test_load_order_by_external_id_resolves_the_original() -> None:
     assert repository.load_order_by_external_id(conn, "ext-unknown") is None
 
 
+def test_insert_order_round_trips_expected_completion_date() -> None:
+    """add-four-date-model task 2.3: the committed (FOC) date is a typed
+    column on every read path — insert, by-id/external-id and list — and its
+    value travels as a bound parameter, never in the SQL text (T-7)."""
+    conn = FakeDSQL()
+    when = datetime(2027, 2, 20, tzinfo=UTC)
+    order_id = _insert_order(conn, expected_completion_date=when)
+    insert_sql, insert_params = conn.sql_for("INSERT INTO product_order")[0]
+    assert "expected_completion_date" in insert_sql
+    assert insert_params is not None and when in insert_params
+    assert when.isoformat() not in insert_sql
+
+    loaded = repository.load_order(conn, order_id)
+    assert loaded is not None
+    assert loaded["expected_completion_date"] == when.isoformat()
+
+    loaded_by_external = repository.load_order_by_external_id(conn, "ext-1")
+    assert loaded_by_external is not None
+    assert loaded_by_external["expected_completion_date"] == when.isoformat()
+
+    total, page = repository.list_orders(conn, state=None, offset=0, limit=50)
+    assert total == 1
+    assert page[0]["expected_completion_date"] == when.isoformat()
+
+
 def test_unique_violation_on_external_id_propagates() -> None:
     """The cross-entry natural-key collision (D3) surfaces as
     ``UniqueViolation`` — non-retryable; the caller resolves to the original."""
@@ -386,6 +411,33 @@ def test_update_order_content_typed_fields() -> None:
     assert loaded["requested_completion_date"] is not None
 
 
+def test_update_order_content_round_trips_expected_completion_date() -> None:
+    """add-four-date-model task 2.3: insert → select → update round-trips the
+    committed (FOC) date through the typed patch allowlist, and the value
+    stays a bound parameter in the SET clause (T-7)."""
+    conn = FakeDSQL()
+    order_id = _insert_order(conn)
+    loaded = repository.load_order(conn, order_id)
+    assert loaded is not None
+    assert loaded["expected_completion_date"] is None
+    when = datetime(2027, 2, 20, tzinfo=UTC)
+    repository.update_order_content(
+        conn,
+        order_id,
+        typed={"expectedCompletionDate": when},
+        payload=None,
+    )
+    loaded = repository.load_order(conn, order_id)
+    assert loaded is not None
+    assert loaded["expected_completion_date"] == when.isoformat()
+    updates = conn.sql_for("UPDATE product_order")
+    assert len(updates) == 1
+    sql, params = updates[0]
+    assert "expected_completion_date = %s" in sql
+    assert when.isoformat() not in sql
+    assert params is not None and when in params
+
+
 def test_update_order_content_payload_replacement() -> None:
     conn = FakeDSQL()
     order_id = _insert_order(conn, order_payload=_payload(place=[{"name": "A"}]))
@@ -665,7 +717,8 @@ def test_call_time_statements_are_composed_through_the_validated_helpers(
 
 _ORDER_COLUMN_TEXT = (
     "id, external_id, state, category, description, priority, "
-    "requested_start_date, requested_completion_date, order_payload, "
+    "requested_start_date, requested_completion_date, "
+    "expected_completion_date, order_payload, "
     "agreement_reference_id, agreement_reference_href, intake_path, "
     "contracted_value_validation, created_at, updated_at"
 )

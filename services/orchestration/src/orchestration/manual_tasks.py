@@ -81,6 +81,7 @@ from galaxy_common.observability import (
 )
 from galaxy_common.tmf import map_exception
 from orchestration import audit, config, deps, events, reads, repository
+from orchestration.item_completion import record_completion
 
 __all__ = [
     "ManualTaskCompletionPayload",
@@ -435,26 +436,6 @@ def _load_task_for_completion(task_id: str) -> dict[str, Any]:
     return task
 
 
-def _jeopardy_clear_reason(item: dict[str, Any]) -> str:
-    """The delivered completion jeopardy-clear reason: ``completed-within-
-    due-date`` when no due date exists or it is not yet past, else
-    ``completed``."""
-    due_raw = item.get("due_date")
-    due: datetime | None = None
-    if isinstance(due_raw, datetime):
-        due = due_raw if due_raw.tzinfo else due_raw.replace(tzinfo=UTC)
-    elif due_raw is not None:
-        try:
-            parsed_due = datetime.fromisoformat(str(due_raw))
-        except ValueError:
-            parsed_due = None
-        if parsed_due is not None:
-            due = parsed_due if parsed_due.tzinfo else parsed_due.replace(tzinfo=UTC)
-    if due is None or datetime.now(UTC) <= due:
-        return "completed-within-due-date"
-    return "completed"
-
-
 def _complete_manual_task_in_transaction(
     *,
     task_id: str,
@@ -463,8 +444,9 @@ def _complete_manual_task_in_transaction(
     correlation_id: str,
 ) -> tuple[dict[str, Any], dict[str, Any], list[OutboxRow]]:
     """The one OCC-guarded transaction (design §8.2): guarded task and item
-    updates, state-only audits, exactly one completed event plus delivered
-    milestone/jeopardy-clear side effects. A rowcount-0 guard raises 409 and
+    updates, the four-date completion facts, state-only audits, exactly one
+    completed event plus the date-change, milestone and at-risk/jeopardy-clear
+    side effects. A rowcount-0 guard raises 409 and
     rolls the whole transaction back (nothing changed, nothing published)."""
 
     def work(conn: Any) -> tuple[dict[str, Any], dict[str, Any], list[OutboxRow]]:
@@ -482,6 +464,9 @@ def _complete_manual_task_in_transaction(
                 message=f"manual task is already {task['state']}",
             )
         item_id = str(task["plan_item_id"])
+        before = repository.load_item(conn, item_id)
+        if before is None:
+            raise TmfApiError(TmfErrorKind.NOT_FOUND)
         if not repository.complete_item_from_manual(
             conn, item_id, completion_data=completion_data
         ):
@@ -492,6 +477,9 @@ def _complete_manual_task_in_transaction(
                     f"plan item {item_id} is not waiting; the completion does not apply"
                 ),
             )
+        # The same four-date facts as an automated completion: downstream
+        # forecasts and the customer project read the recorded actual date.
+        facts = record_completion(conn, before, now=datetime.now(UTC))
         updated_task = repository.load_manual_task(conn, task_id)
         updated_item = repository.load_item(conn, item_id)
         if updated_task is None or updated_item is None:
@@ -545,10 +533,24 @@ def _complete_manual_task_in_transaction(
             outbox_rows.append(
                 events.write_outbox(conn, spec, correlation_id=correlation_id)
             )
+        outbox_rows.append(
+            events.write_outbox(
+                conn,
+                events.item_date_change_spec(updated_item),
+                correlation_id=correlation_id,
+            )
+        )
+        if facts.was_at_risk:
+            outbox_rows.append(
+                events.write_outbox(
+                    conn,
+                    events.item_at_risk_cleared_spec(updated_item, reason="completed"),
+                    correlation_id=correlation_id,
+                )
+            )
         # Delivered completion side effect: clear jeopardy on recovery.
-        if updated_item.get("jeopardy"):
-            repository.set_item_jeopardy(conn, item_id, jeopardy=False, raised_at=None)
-            reason = _jeopardy_clear_reason(updated_item)
+        if facts.was_in_jeopardy:
+            reason = facts.jeopardy_clear_reason
             outbox_rows.append(
                 events.write_outbox(
                     conn,

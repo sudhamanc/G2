@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-27T22:42:19.413Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "review: add-four-date-model task 2.3 product-ordering repository expected_completion_date",
+  "body": "Files: services/product-ordering/src/product_ordering/repository.py, services/product-ordering/tests/test_product_ordering_repository.py. Added expected_completion_date to _ORDER_COLUMNS, _order_from_row (positional indices shifted for payload/validation/created_at/updated_at), _INSERT_ORDER (14 placeholders, new optional insert_order kwarg default None), _PATCHABLE_COLUMNS/_PATCHABLE_ORDER (expectedCompletionDate -> expected_completion_date). Risky spots: positional row mapping after inserting the column before order_payload; legacy/null rows read None; parameterized SQL only (new value is a bound param, verified in tests). Checks: repository test 26 passed; full product-ordering suite 633 passed (repository coverage 91%, total 90%); ruff check/format clean; mypy --strict src clean (pre-existing test-file mypy errors untouched).",
+  "refs": [
+    "services/product-ordering/src/product_ordering/repository.py",
+    "services/product-ordering/tests/test_product_ordering_repository.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3382",
+  "closedTs": "2026-12-28T02:29:21.771Z"
+}

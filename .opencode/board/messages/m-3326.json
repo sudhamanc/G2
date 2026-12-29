@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-27T21:10:12.540Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 1.1: shared scheduling derivation module, fixtures and loader",
+  "body": "Implemented galaxy_common.scheduling per LLD API (ADR-0035, pure, injected now) with 79 unit/property/fixture tests at 97% coverage, added fixtures/scheduling_cases.json and galaxy_common.testing.scheduling_cases() loader. Risky spots to check: (1) sla_basis anchors acceptance to UTC midnight for all forecast helpers; (2) product_forecasts applies the supplied lead_time_days uniformly while ProductFacts.lead_time_days feeds site_lead_time_days; (3) ItemFacts fields key/product_key/state/forecast_date/actual_date and products Mapping (product->prerequisite products) are my design for the LLD's ItemFacts since its shape was not spelled out; (4) fixture JSON shape used by both service suites. Checks green: test_scheduling.py 79 passed 97% cov, full py-common 573 passed, ruff check/format and mypy --strict src clean.",
+  "refs": [
+    "packages/py-common/src/galaxy_common/scheduling.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3326",
+  "closedTs": "2026-12-28T02:29:19.757Z"
+}

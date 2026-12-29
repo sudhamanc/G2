@@ -75,6 +75,7 @@ __all__ = [
     "PROJECT_TASK_ASSIGNMENT_CHANGE",
     "PROJECT_TASK_STATE_CHANGE",
     "RA_ITEM_STATE_CHANGE",
+    "SITE_STATE_CHANGE",
     "appointment_create_spec",
     "appointment_state_change_spec",
     "appointment_to_resource",
@@ -98,6 +99,7 @@ __all__ = [
     "ra_item_state_change_spec",
     "ra_item_to_resource",
     "requirement_to_resource",
+    "site_state_change_spec",
     "site_to_resource",
     "status_report_to_resource",
     "task_to_resource",
@@ -112,6 +114,7 @@ __all__ = [
     "write_project_create_event",
     "write_project_state_change_event",
     "write_ra_item_state_change_event",
+    "write_site_state_change_event",
     "write_task_assignment_change_event",
     "write_task_state_change_event",
 ]
@@ -141,6 +144,10 @@ APPOINTMENT_STATE_CHANGE = "AppointmentStateChangeEvent"
 CUSTOMER_PROJECT_ASSIGNMENT_CHANGE = "CustomerProjectAssignmentChangeEvent"
 PROJECT_TASK_ASSIGNMENT_CHANGE = "ProjectTaskAssignmentChangeEvent"
 PROJECT_CHECKLIST_STATE_CHANGE = "ProjectChecklistStateChangeEvent"
+#: add-four-date-model (design › Events; contracts/asyncapi
+#: project-management.yaml 1.3.0): the site date / derived-status transition
+#: event. One per transition; ``subject`` is the site id.
+SITE_STATE_CHANGE = "SiteStateChangeEvent"
 
 #: The writer for this component's outbox table (validated table name).
 _writer = OutboxWriter(OUTBOX_TABLE)
@@ -483,22 +490,85 @@ def project_checklist_state_change_spec(
     )
 
 
+def _first_present(row: dict[str, Any], *keys: str) -> Any:
+    """The first non-None value among ``keys`` (legacy-column fallback for the
+    lazy backfilled date columns)."""
+    for key in keys:
+        value = row.get(key)
+        if value is not None:
+            return value
+    return None
+
+
 def milestone_state_change_spec(
     *, row: dict[str, Any], order_id: str | None
 ) -> EventSpec:
     """``MilestoneStateChangeEvent`` — the milestone id and its changed fields
     (contract › MilestoneStateChangeEventBody). ``subject`` = the milestone
-    id; ``orderid`` = the milestone's order (D10)."""
+    id; ``orderid`` = the milestone's order (D10).
+
+    add-four-date-model (task 4.2): the body carries the four dates
+    (``requestedDate``, ``committedDate``, ``forecastDate`` — the effective
+    forecast, an active override replacing the computed one — and
+    ``actualDate``), the SLA basis date and source, the ``derivedStatus`` and
+    the ``forecastOverridden`` flag. The override ``reason`` (untrusted free
+    text) is **never** included. Legacy/lazy rows fall back to the retained
+    ``due_date`` (requested) and ``achieved_at`` (actual) columns."""
     body: dict[str, Any] = {"id": str(row["id"]), "state": row["state"]}
     if row.get("jeopardy") is not None:
         body["jeopardy"] = row["jeopardy"]
     if row.get("jeopardy_reason") is not None:
         body["jeopardyReason"] = row["jeopardy_reason"]
+    override_date = row.get("forecast_override_date")
+    body["requestedDate"] = domain.iso(
+        _first_present(row, "requested_date", "due_date")
+    )
+    body["committedDate"] = domain.iso(row.get("committed_date"))
+    body["forecastDate"] = domain.iso(
+        override_date
+        if override_date is not None
+        else row.get("computed_forecast_date")
+    )
+    body["actualDate"] = domain.iso(_first_present(row, "actual_date", "achieved_at"))
+    body["slaBasisDate"] = domain.iso(row.get("sla_basis_date"))
+    body["slaBasisSource"] = row.get("sla_basis_source")
+    body["derivedStatus"] = row.get("derived_status")
+    body["forecastOverridden"] = override_date is not None
     return EventSpec(
         component=COMPONENT,
         event_type=MILESTONE_STATE_CHANGE,
         subject=str(row["id"]),
         event={"milestone": body},
+        order_id=order_id,
+    )
+
+
+def site_state_change_spec(*, row: dict[str, Any], order_id: str | None) -> EventSpec:
+    """``SiteStateChangeEvent`` (add-four-date-model, task 4.2) — the project
+    site id, its four dates, SLA basis date and source, site lead time,
+    derived status and rolled-up status (contract ›
+    SiteStateChangeEventBody). ``subject`` = the site id; ``orderid`` where
+    the transition is tied to an order."""
+    site: dict[str, Any] = {
+        "id": str(row["id"]),
+        "requestedDate": domain.iso(row.get("requested_date")),
+        "committedDate": domain.iso(row.get("committed_date")),
+        "forecastDate": domain.iso(row.get("computed_forecast_date")),
+        "actualDate": domain.iso(row.get("actual_date")),
+        "slaBasisDate": domain.iso(row.get("sla_basis_date")),
+        "slaBasisSource": row.get("sla_basis_source"),
+        "siteLeadTimeDays": row.get("site_lead_time_days"),
+        "derivedStatus": row.get("derived_status"),
+    }
+    if row.get("customer_project_id") is not None:
+        site["customerProjectId"] = str(row["customer_project_id"])
+    if row.get("rolled_up_status") is not None:
+        site["rolledUpStatus"] = row["rolled_up_status"]
+    return EventSpec(
+        component=COMPONENT,
+        event_type=SITE_STATE_CHANGE,
+        subject=str(row["id"]),
+        event={"site": site},
         order_id=order_id,
     )
 
@@ -695,6 +765,20 @@ def write_milestone_state_change_event(
     return _writer.write(
         conn,
         milestone_state_change_spec(row=row, order_id=order_id),
+        correlation_id=_correlation_id(),
+    )
+
+
+def write_site_state_change_event(
+    conn: Executor, *, row: dict[str, Any], order_id: str | None
+) -> OutboxRow:
+    """Write the ``SiteStateChangeEvent`` outbox row **inside the caller's
+    transaction** (one per site date / derived-status transition;
+    add-four-date-model, task 4.2). ``subject`` is the site id; ``orderid``
+    rides where the transition is tied to an order."""
+    return _writer.write(
+        conn,
+        site_state_change_spec(row=row, order_id=order_id),
         correlation_id=_correlation_id(),
     )
 

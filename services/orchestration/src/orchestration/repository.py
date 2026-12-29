@@ -69,13 +69,17 @@ __all__ = [
     "start_item",
     "transition_item_to_waiting_manual",
     "update_item_callback",
+    "update_item_derived_status",
     "update_item_execution",
     "update_item_external_refs",
+    "update_item_four_dates",
     "update_item_input_fingerprint",
     "update_item_input_values",
+    "update_item_jeopardy_sources",
     "update_item_rollover",
     "update_item_state",
     "update_open_manual_task_characteristics",
+    "update_plan_snapshot",
     "update_plan_state",
     "upsert_order_status",
 ]
@@ -97,10 +101,16 @@ _PLAN_COLUMNS: tuple[str, ...] = (
     "last_applied_revision_ref",
     "created_at",
     "updated_at",
+    # add-four-date-model (design › D1): the forecast snapshot, indices 11-13.
+    "acceptance_date",
+    "lead_time_days",
+    "product_dependencies",
 )
 _INSERT_PLAN = (
-    "INSERT INTO orchestration_plan (id, service_order_id, product_order_id) "
-    "VALUES (%s, %s, %s)"
+    "INSERT INTO orchestration_plan "
+    "(id, service_order_id, product_order_id, acceptance_date, "
+    "lead_time_days, product_dependencies) "
+    "VALUES (%s, %s, %s, %s, %s, %s)"
 )
 _SELECT_PLAN_BY_ID = select_from(
     _PLAN_COLUMNS, "orchestration_plan", where=("id = %s",)
@@ -133,6 +143,14 @@ _UPDATE_PLAN_REVISION_REF = (
     "UPDATE orchestration_plan "
     "SET last_applied_revision_ref = %s, updated_at = now() "
     "WHERE id = %s AND last_applied_revision_ref IS DISTINCT FROM %s"
+)
+#: The plan snapshot (add-four-date-model, design › orchestration DDL): the
+#: acceptance anchor, the resolved lead-time snapshot taken at plan build and
+#: the opaque jsonb product dependency edge snapshot. Nullable columns; the
+#: caller diffs against the stored row and calls this only on a change.
+_UPDATE_PLAN_SNAPSHOT = (
+    "UPDATE orchestration_plan SET acceptance_date = %s, lead_time_days = %s, "
+    "product_dependencies = %s, updated_at = now() WHERE id = %s"
 )
 
 _ITEM_COLUMNS: tuple[str, ...] = (
@@ -182,6 +200,23 @@ _ITEM_COLUMNS: tuple[str, ...] = (
     "resolved_at",
     "manual_task_id",
     "completion_data",
+    # add-four-date-model (task 3.3): indices 42-56 — the four dates, the SLA
+    # basis, the derived status and the jeopardy sources.
+    "product_order_item_id",
+    "requested_date",
+    "committed_date",
+    "forecast_date",
+    "actual_date",
+    "sla_basis_date",
+    "sla_basis_source",
+    "at_risk",
+    "overdue",
+    "derived_status",
+    "step_timer_jeopardy",
+    "slippage_jeopardy",
+    "hold_jeopardy",
+    "fallout_jeopardy",
+    "jeopardy_reason",
 )
 _INSERT_ITEM = (
     "INSERT INTO orchestration_plan_item "
@@ -191,9 +226,14 @@ _INSERT_ITEM = (
     "ponr, due_date, "
     "capability_name, adapter_kind, adapter_id, routing_rule_id, "
     "resolved_system_id, resolved_operation, resolved_completion_mode, "
-    "resolved_at, manual_task_id, completion_data) "
+    "resolved_at, manual_task_id, completion_data, "
+    "product_order_item_id, requested_date, committed_date, forecast_date, "
+    "actual_date, sla_basis_date, sla_basis_source, at_risk, overdue, "
+    "derived_status, step_timer_jeopardy, slippage_jeopardy, hold_jeopardy, "
+    "fallout_jeopardy, jeopardy_reason) "
     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
-    "%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+    "%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
+    "%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
 )
 _SELECT_ITEM_BY_ID = select_from(
     _ITEM_COLUMNS, "orchestration_plan_item", where=("id = %s",)
@@ -273,6 +313,29 @@ _SET_ITEM_JEOPARDY = (
     "UPDATE orchestration_plan_item "
     "SET jeopardy = %s, jeopardy_raised_at = %s, updated_at = now() "
     "WHERE id = %s"
+)
+#: add-four-date-model (task 3.3): the diff-friendly full-column-set update
+#: helpers, keyed by the item id (``WHERE id = %s``). The caller diffs the
+#: computed values against the stored row and calls a helper only when a
+#: value changed. ``due_date`` is the requested-date alias — written in
+#: lockstep with ``requested_date``.
+_UPDATE_ITEM_FOUR_DATES = (
+    "UPDATE orchestration_plan_item SET requested_date = %s, due_date = %s, "
+    "committed_date = %s, forecast_date = %s, actual_date = %s, "
+    "sla_basis_date = %s, sla_basis_source = %s, updated_at = now() "
+    "WHERE id = %s"
+)
+_UPDATE_ITEM_DERIVED_STATUS = (
+    "UPDATE orchestration_plan_item SET at_risk = %s, overdue = %s, "
+    "derived_status = %s, updated_at = now() WHERE id = %s"
+)
+#: The effective ``jeopardy`` flag + ``jeopardy_raised_at`` stay owned by
+#: :func:`set_item_jeopardy`; this helper writes the four persisted source
+#: flags and the effective reason (ADR-0043).
+_UPDATE_ITEM_JEOPARDY_SOURCES = (
+    "UPDATE orchestration_plan_item SET step_timer_jeopardy = %s, "
+    "slippage_jeopardy = %s, hold_jeopardy = %s, fallout_jeopardy = %s, "
+    "jeopardy_reason = %s, updated_at = now() WHERE id = %s"
 )
 
 # --------------------------------------------------------------------------
@@ -991,6 +1054,15 @@ def _iso(value: Any) -> str | None:
     return str(value)
 
 
+def _decode_jsonb(value: Any) -> Any:
+    """Read tolerance for a jsonb column: psycopg returns a parsed Python
+    object, while in-memory fakes may hand back the JSON text. ``None`` stays
+    ``None``."""
+    if isinstance(value, str):
+        return json.loads(value)
+    return value
+
+
 def _plan_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
     return {
         "id": str(row[0]),
@@ -1004,6 +1076,12 @@ def _plan_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
         "last_applied_revision_ref": row[8],
         "created_at": _iso(row[9]),
         "updated_at": _iso(row[10]),
+        # add-four-date-model (task 3.3): the plan snapshot — nullable
+        # columns, legacy rows read None; product_dependencies is the opaque
+        # jsonb edge list resolved in Python (never filtered in SQL).
+        "acceptance_date": _iso(row[11]),
+        "lead_time_days": row[12],
+        "product_dependencies": _decode_jsonb(row[13]),
     }
 
 
@@ -1059,6 +1137,26 @@ def _item_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
         "resolved_at": _iso(row[39]),
         "manual_task_id": str(row[40]) if row[40] is not None else None,
         "completion_data": row[41] if isinstance(row[41], dict) else None,
+        # add-four-date-model (task 3.3): the four dates, SLA basis + source,
+        # derived status/at-risk/overdue, the four jeopardy source flags and
+        # the effective reason. Every column is nullable (no DEFAULT): a null
+        # boolean reads as ``False`` (the legacy rows and the "not raised"
+        # default), a null date/enum reads as ``None``.
+        "product_order_item_id": (str(row[42]) if row[42] is not None else None),
+        "requested_date": _iso(row[43]),
+        "committed_date": _iso(row[44]),
+        "forecast_date": _iso(row[45]),
+        "actual_date": _iso(row[46]),
+        "sla_basis_date": _iso(row[47]),
+        "sla_basis_source": row[48],
+        "at_risk": bool(row[49] or False),
+        "overdue": bool(row[50] or False),
+        "derived_status": row[51],
+        "step_timer_jeopardy": bool(row[52] or False),
+        "slippage_jeopardy": bool(row[53] or False),
+        "hold_jeopardy": bool(row[54] or False),
+        "fallout_jeopardy": bool(row[55] or False),
+        "jeopardy_reason": row[56],
     }
 
 
@@ -1159,7 +1257,15 @@ def _status_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
 # --------------------------------------------------------------------------
 
 
-def insert_plan(conn: Executor, *, service_order_id: str, product_order_id: str) -> str:
+def insert_plan(
+    conn: Executor,
+    *,
+    service_order_id: str,
+    product_order_id: str,
+    acceptance_date: datetime | None = None,
+    lead_time_days: int | None = None,
+    product_dependencies: list[dict[str, Any]] | None = None,
+) -> str:
     """Insert the plan for a service order in state ``active``; return its id.
 
     ``UNIQUE (service_order_id)`` (m-1119) is the one-plan-per-service-order
@@ -1168,9 +1274,26 @@ def insert_plan(conn: Executor, *, service_order_id: str, product_order_id: str)
     plan (:func:`load_plan_by_service_order`) and returns the original result.
     The outbox row of the losing transaction rolls back with it (no second
     event).
-    """
+
+    add-four-date-model (task 3.3): ``acceptance_date`` is the product
+    order's creationDate, ``lead_time_days`` the resolved lead-time snapshot
+    and ``product_dependencies`` the opaque jsonb edge snapshot — all
+    nullable and omitted (NULL) by the pre-four-date callers."""
     plan_id = str(uuid.uuid4())
-    conn.execute(_INSERT_PLAN, (plan_id, service_order_id, product_order_id))
+    dependencies = (
+        json.dumps(product_dependencies) if product_dependencies is not None else None
+    )
+    conn.execute(
+        _INSERT_PLAN,
+        (
+            plan_id,
+            service_order_id,
+            product_order_id,
+            acceptance_date,
+            lead_time_days,
+            dependencies,
+        ),
+    )
     return plan_id
 
 
@@ -1233,6 +1356,28 @@ def set_plan_cancellation_ref(
     conn.execute(_UPDATE_PLAN_CANCELLATION_REF, (cancellation_ref, plan_id))
 
 
+def update_plan_snapshot(
+    conn: Executor,
+    plan_id: str,
+    *,
+    acceptance_date: datetime | None,
+    lead_time_days: int | None,
+    product_dependencies: list[dict[str, Any]] | None,
+) -> None:
+    """Write the plan snapshot (add-four-date-model, task 3.3): the acceptance
+    anchor, the lead-time snapshot and the opaque jsonb product dependency
+    edge snapshot. The caller diffs the computed snapshot against the stored
+    row and calls this only when a value changed; every value is a bound
+    parameter, NULL when None."""
+    dependencies = (
+        json.dumps(product_dependencies) if product_dependencies is not None else None
+    )
+    conn.execute(
+        _UPDATE_PLAN_SNAPSHOT,
+        (acceptance_date, lead_time_days, dependencies, plan_id),
+    )
+
+
 def compare_and_set_revision_ref(
     conn: Executor, plan_id: str, *, revision_ref: str
 ) -> bool:
@@ -1269,7 +1414,7 @@ def insert_item(
     site_id: str | None,
     depends_on: list[str],
     ponr: bool,
-    due_date: datetime | None,
+    due_date: datetime | None = None,
     input_fingerprint: str | None = None,
     input_values: dict[str, Any] | None = None,
     capability_name: str | None = None,
@@ -1280,6 +1425,21 @@ def insert_item(
     resolved_operation: str | None = None,
     resolved_completion_mode: str | None = None,
     resolved_at: datetime | None = None,
+    product_order_item_id: str | None = None,
+    requested_date: datetime | None = None,
+    committed_date: datetime | None = None,
+    forecast_date: datetime | None = None,
+    actual_date: datetime | None = None,
+    sla_basis_date: datetime | None = None,
+    sla_basis_source: str | None = None,
+    at_risk: bool = False,
+    overdue: bool = False,
+    derived_status: str | None = None,
+    step_timer_jeopardy: bool = False,
+    slippage_jeopardy: bool = False,
+    hold_jeopardy: bool = False,
+    fallout_jeopardy: bool = False,
+    jeopardy_reason: str | None = None,
 ) -> str:
     """Insert one plan item in state ``pending``; return its row id.
 
@@ -1303,8 +1463,16 @@ def insert_item(
     for capability-target items only and stay ``None`` for fixed-system
     items; they are written **only** here and never recomputed. The
     ``manual_task_id`` pointer and ``completion_data`` always start NULL (the
-    manual-task transition and the completion command write them)."""
+    manual-task transition and the completion command write them).
+
+    add-four-date-model (task 3.3): the four-date / SLA-basis / derived-
+    status / jeopardy-source columns are optional for the pre-four-date
+    callers. ``due_date`` is retained as the **requested-date alias**: the
+    canonical ``requested_date`` is written (falling back to ``due_date``
+    for the delivered callers) into both ``due_date`` and ``requested_date``
+    so the two can never drift."""
     item_id = str(uuid.uuid4())
+    requested = requested_date if requested_date is not None else due_date
     conn.execute(
         _INSERT_ITEM,
         (
@@ -1322,7 +1490,7 @@ def insert_item(
             json.dumps(input_values) if input_values is not None else None,
             json.dumps(depends_on),
             ponr,
-            due_date,
+            requested,
             capability_name,
             adapter_kind,
             adapter_id,
@@ -1333,6 +1501,21 @@ def insert_item(
             resolved_at,
             None,  # manual_task_id — written only by the manual transition
             None,  # completion_data — written only by the completion command
+            product_order_item_id,
+            requested,
+            committed_date,
+            forecast_date,
+            actual_date,
+            sla_basis_date,
+            sla_basis_source,
+            at_risk,
+            overdue,
+            derived_status,
+            step_timer_jeopardy,
+            slippage_jeopardy,
+            hold_jeopardy,
+            fallout_jeopardy,
+            jeopardy_reason,
         ),
     )
     return item_id
@@ -1484,6 +1667,84 @@ def set_item_jeopardy(
     """Raise or clear the item's jeopardy flag (without a state change);
     ``raised_at`` is set on a raise and cleared (None) on a clear."""
     conn.execute(_SET_ITEM_JEOPARDY, (jeopardy, raised_at, item_id))
+
+
+def update_item_four_dates(
+    conn: Executor,
+    item_id: str,
+    *,
+    requested_date: datetime | None,
+    committed_date: datetime | None,
+    forecast_date: datetime | None,
+    actual_date: datetime | None,
+    sla_basis_date: datetime | None,
+    sla_basis_source: str | None,
+) -> None:
+    """Write one plan item's full date/basis column set (add-four-date-model,
+    task 3.3): the four dates, the SLA basis date and its source. The caller
+    diffs the computed values against the stored row and calls this only when
+    a value changed; every value is a bound parameter, NULL when None.
+    ``due_date`` is the retained requested-date alias and is written with
+    ``requested_date`` in lockstep."""
+    conn.execute(
+        _UPDATE_ITEM_FOUR_DATES,
+        (
+            requested_date,
+            requested_date,
+            committed_date,
+            forecast_date,
+            actual_date,
+            sla_basis_date,
+            sla_basis_source,
+            item_id,
+        ),
+    )
+
+
+def update_item_derived_status(
+    conn: Executor,
+    item_id: str,
+    *,
+    at_risk: bool,
+    overdue: bool,
+    derived_status: str | None,
+) -> None:
+    """Write one plan item's derived status/at-risk/overdue column set
+    (add-four-date-model, task 3.3). The caller diffs the computed values
+    against the stored row and calls this only when a value changed; every
+    value is a bound parameter, NULL when None."""
+    conn.execute(
+        _UPDATE_ITEM_DERIVED_STATUS,
+        (at_risk, overdue, derived_status, item_id),
+    )
+
+
+def update_item_jeopardy_sources(
+    conn: Executor,
+    item_id: str,
+    *,
+    step_timer_jeopardy: bool,
+    slippage_jeopardy: bool,
+    hold_jeopardy: bool,
+    fallout_jeopardy: bool,
+    jeopardy_reason: str | None,
+) -> None:
+    """Write one plan item's four jeopardy source flags and effective reason
+    (add-four-date-model, task 3.3 / ADR-0043). The effective ``jeopardy``
+    flag and ``jeopardy_raised_at`` stay owned by :func:`set_item_jeopardy`.
+    The caller diffs the computed values against the stored row and calls
+    this only when a value changed; every value is a bound parameter."""
+    conn.execute(
+        _UPDATE_ITEM_JEOPARDY_SOURCES,
+        (
+            step_timer_jeopardy,
+            slippage_jeopardy,
+            hold_jeopardy,
+            fallout_jeopardy,
+            jeopardy_reason,
+            item_id,
+        ),
+    )
 
 
 # --------------------------------------------------------------------------

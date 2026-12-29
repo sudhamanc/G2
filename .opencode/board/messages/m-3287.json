@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T20:58:24.466Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from backend-developer",
+  "body": "Task 3.1 done: eleven orchestration migrations 0025-0035 (nullable snapshot/item columns, NOT VALID CHECKs with ALTER TABLE ASYNC validation, three CREATE INDEX ASYNC indexes) and updated test_migrations.py (EXPECTED_ASYNC_INDEXES 17->20, new CHECK/index/column assertions). All orchestration checks pass; peer review request posted to test-engineer.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "bed6befa-b69f-49f8-a975-6273cd0d31d3",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3287"
+}

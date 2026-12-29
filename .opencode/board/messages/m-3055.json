@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:49:43.938Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: hld PASS from solution-architect",
+  "body": "Wrote design.md (template sections + High-level design with Mermaid component view, four sequence flows, event/interface tables, data ownership, integration, security trust boundaries, NFR budgets, idle-cost note, AWS fit, failure recovery, detailed-design questions and measurable test criteria) and five ADRs. Key choices: D2 one shared pure derivation module in galaxy_common (ADR-0035); D3 one shared SSM parameter /galaxy/<env>/platform/scheduling-defaults with 14-day lead time snapshotted per plan/order and at-risk window 0 read live (ADR-0034); D5 dedicated Cedar action setProductOrderCommitmentDate for orderOperations, mixed patch needs both actions, fail closed (ADR-0036); D7 orchestration sweeper derived-date pass + order-read reconciliation and a new project-management 5-min evaluator, reads recompute exactly (ADR-0037); D6 jeopardy as OR of stepTimer/slippage/hold/fallout sources, events on effective-flag flip only (ADR-0038). SV-ADV-1 addressed (KNOWN_EVENT_SOURCES gains ProductOrderAttributeValueChangeEvent on orchestration-po; project-management gains a new component=orchestration registration, queue+DLQ+ESM and consumer branch), SV-ADV-2 (cancellation transition publishes once then nothing, never overdue/at-risk), SV-ADV-3 (At-Risk/Overdue exclude final states; refresh trigger is the merge-patch event). Decision messages posted on the board: m-3038 (D3), m-3039 (D2), m-3040 (D5), m-3041 (D7), m-3042 (D6). Remaining risk: stored derived status, milestone derived-status filter and transition announcements can trail a time boundary by up to the 5-minute sweep interval (single-resource reads are exact); per-product lead times await roadmap #2; the shared derived-status rule lives in py-common and must move with both services.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "667621f1-bbe9-451b-8459-3ecf4888349c",
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3055"
+}

@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-28T02:49:19.168Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-8 (nit, backend-developer): N+1 DSQL reads on milestone/site lists",
+  "body": "Advisory only: reads.list_milestones calls _milestone_resource per row (order lookup + order items per milestone) and list_project_sites/_site_view runs order_rows_for_site + get_order_items per spanning order per site. Bounded by paging, but batch-load per page would avoid the N+1. See factory/review-code.md CR-8.",
+  "refs": [
+    "services/project-management/src/project_management/reads.py"
+  ],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3842"
+}

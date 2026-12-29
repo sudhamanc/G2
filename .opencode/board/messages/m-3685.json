@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:29:59.036Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: dispatched test to test-engineer",
+  "body": "Assigned: 6.1,6.2,6.3,6.4",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "99afff96-652f-4fef-a2c9-4bcaedae3491",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3685"
+}

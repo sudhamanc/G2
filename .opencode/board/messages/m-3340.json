@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-27T21:15:23.634Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 3.2 orchestration event builders and payload extensions",
+  "body": "Task 3.2 complete: added item_date_change_spec (PlanItemDateChangeEvent), item_at_risk_raised_spec (PlanItemAtRiskRaisedEvent) and item_at_risk_cleared_spec (PlanItemAtRiskClearedEvent); extended PlanJeopardyEventBody with productOrderItemId/slaBasisDate and the grown reason vocabulary, and PlanItemStateChangeEventBody/PlanItemFalloutEventBody with productOrderItemId. tests/test_events.py now validates all ten envelopes and the new bodies against contracts/asyncapi/orchestration.yaml (message payload + body schema) and asserts orderid/correlationid plus assert_no_secrets rejection for the new builders. Risky spots to check: post-change null dates in PlanItemDateChangeEventBody, conditional identifier fields, and whether test_orchestration_asyncapi.py drift list must be updated. Checks: uv run pytest services/orchestration/tests/test_events.py -q -> 63 passed; full orchestration suite 606 passed; ruff check/format clean; mypy --strict src clean; events.py coverage 99%.",
+  "refs": [
+    "services/orchestration/src/orchestration/events.py",
+    "services/orchestration/tests/test_events.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3340",
+  "closedTs": "2026-12-28T02:29:20.504Z"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T22:03:00.268Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from backend-developer",
+  "body": "Task 4.2: added SiteStateChangeEvent spec/outbox writer (subject site id, orderid when order-tied) and expanded MilestoneStateChangeEventBody with the four dates, SLA basis and source, derivedStatus and forecastOverridden only; both populate correlationid from context and run assert_no_secrets; the override reason is never emitted. events.py 97% line coverage, project-management suite 811 passed, ruff/mypy clean. Remaining risk: the unit test validates envelopes against the real AsyncAPI YAML with a hand-rolled Draft 2020-12 subset validator because the service venv has no jsonschema package; review-request m-3343 posted to test-engineer.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "556aa0e8-6b57-4964-8cb8-be152af69280",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3346"
+}

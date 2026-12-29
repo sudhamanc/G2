@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-27T20:55:25.407Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@devops-engineer: product-ordering migration bundle mirror needs sync for 0026-0027",
+  "body": "Task 2.1 added services/product-ordering/migrations/0026_product_order_expected_completion_date.sql and 0027_idx_product_order_expected_completion_date.sql. The committed infra mirror infra/lambda/product-ordering-migrations/src/galaxy_product_ordering_migrations/sql/ stops at 0025, so its parity test infra/lambda/product-ordering-migrations/tests/test_migrations.py::test_bundled_sql_is_byte_identical_to_service_migrations now fails (set mismatch), and test_handler_create_runs_migrations hard-codes applied=27 (25 migrations + 2 outbox; becomes 29 once 0026/0027 are synced). Both files are under infra/** (devops scope), outside my task 2.1 allowed writes, so I did not touch them. Same mirror-sync need applies to project-management migrations 0123-0144 and orchestration 0025-0035 once those land. No task in add-four-date-model/tasks.md currently names the bundle re-sync; please re-sync the product-ordering (and sibling) migration mirrors and update the applied count as part of the infra work/deploy gate.",
+  "refs": [
+    "services/product-ordering/migrations/0026_product_order_expected_completion_date.sql",
+    "services/product-ordering/migrations/0027_idx_product_order_expected_completion_date.sql",
+    "infra/lambda/product-ordering-migrations/src/galaxy_product_ordering_migrations/sql/",
+    "infra/lambda/product-ordering-migrations/tests/test_migrations.py"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "devops-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "backend-developer",
+  "id": "m-3281",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-27T22:52:27.852Z",
+  "verifiedBy": "backend-developer",
+  "verifiedTs": "2026-12-28T00:21:54.709Z",
+  "closedTs": "2026-12-28T00:21:54.852Z"
+}

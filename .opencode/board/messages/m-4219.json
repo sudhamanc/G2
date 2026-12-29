@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:05:39.564Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: dispatched review-security to security-reviewer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "73aa983b-fc43-41dd-89c1-d0cc98c5f74d",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4219"
+}

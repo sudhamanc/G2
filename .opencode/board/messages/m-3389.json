@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T22:45:01.870Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from backend-developer",
+  "body": "Task 2.3 done: expected_completion_date added to _ORDER_COLUMNS, _order_from_row, _INSERT_ORDER (optional insert_order kwarg), and the patch allowlist (_PATCHABLE_COLUMNS/_PATCHABLE_ORDER), parameterized SQL only. Repository test 26 passed; full product-ordering suite 633 passed (90% coverage, repository 91%); ruff check/format and mypy --strict src clean. Residual: whole-package mypy has pre-existing errors in untouched test files.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "90822663-066b-44bd-b820-ac492ee60254",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3389"
+}

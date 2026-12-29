@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:55:46.108Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from backend-developer",
+  "body": "Implemented task 4.7: PUT/DELETE forecastOverride for milestone and siteService with required Idempotency-Key, load-then-manageProjectData fail-closed authorization, closed ForecastOverrideSet payload, one DSQL transaction (override columns, projectSite/update audit, shared-module recompute, exactly one event), router dispatch, and 29 override tests plus router route tests (88 pass, full package 932). Residual risk: site-service override emits one site event (milestone fallback only if site/service unchanged); no-op clear writes no audit; A-1 404-before-403 residual documented in the test docstring.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "443ddd3f-99a4-488c-8e56-4c85dfb75b77",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3627"
+}

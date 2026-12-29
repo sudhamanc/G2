@@ -7,10 +7,11 @@ optimistic-concurrency-safe data access, validated SQL composition,
 transactional outbox events in the CloudEvents/TMF688 envelope and the shared
 post-commit outbox publish tail, idempotent command handling, handler-side JWT
 authentication, fail-closed policy-service authorization, secret hygiene, the
-immutable entity audit trail, and the shared reference-data validation
-(no catch-all values, OM-CAT-19). One distribution, src layout, consumed by
-every Python service through the uv workspace — zero tooling configuration
-required.
+immutable entity audit trail, the shared reference-data validation
+(no catch-all values, OM-CAT-19), and the shared four-date derivation rules
+and scheduling-defaults reader (`add-four-date-model`). One distribution, src
+layout, consumed by every Python service through the uv workspace — zero
+tooling configuration required.
 
 Design rule: nothing imports boto3/psycopg in a way that requires an AWS
 environment at import time, so unit tests import `galaxy_common` anywhere.
@@ -34,8 +35,12 @@ environment at import time, so unit tests import `galaxy_common` anywhere.
 | handler | `tmf_handler`, `TmfRequest`, `TmfResponse` |
 
 `SQL_IDENTIFIER_RE` is exported from `galaxy_common.db` (not re-exported at
-the package root). `galaxy_common.testing` is a separate, **test-only**
-surface (see below).
+the package root). 
+`galaxy_common.testing` is a separate, **test-only** surface (see below).
+`galaxy_common.scheduling`, `galaxy_common.scheduling_config` and
+`galaxy_common.reference_data` are direct modules (`from
+galaxy_common.scheduling import …`) — **not** part of the curated `__init__`
+re-export surface.
 
 ## The areas
 
@@ -851,6 +856,134 @@ Consumers: `services/product-catalog` and `services/service-catalog`
 patch validates the new `name`). Operations runbook:
 `docs/runbooks/reference-data-operations.md`.
 
+### scheduling — the shared four-date derivation rules (add-four-date-model, ADR-0040)
+
+`galaxy_common.scheduling` is **one implementation** of the four-date rules
+used by both `orchestration` (plan items, derived date status, At-Risk,
+Overdue, forecasts) and `project-management` (site services, sites and
+milestones, derived status, site lead time, forecasts) so the two components
+can never disagree. It is **pure**: no I/O, no ambient clock — every function
+takes `now` (a tz-aware UTC `datetime`), the at-risk window and plain frozen
+dataclasses. All arithmetic is on tz-aware UTC instants; the acceptance anchor
+is the UTC calendar date of the order's `creationDate` at `00:00:00Z`; a lead
+time adds `timedelta(days=N)`; comparisons are strict (`>`).
+
+- **Enums:** `DateSource` (`committed` | `leadTimeFallback`), `PlanDateStatus`
+  (`onTrack`, `atRisk`, `overdue`, `complete`, `notApplicable`),
+  `ProjectDerivedStatus` (`complete`, `cancelled`, `rejected`, `jeopardyHeld`,
+  `overdue`, `atRisk`, `onTrack`).
+- **State sets:** `CLASSIFIED_FINAL_PLAN_ITEM_STATES` (`completed`, `failed`,
+  `skipped`, `cancelled`, `compensated` — excluded from At-Risk and Overdue;
+  `rolled_over` continues as in-flight), `COMPLETED_STATES`, and
+  `NOT_APPLICABLE_STATES` (final non-completed states → `notApplicable`).
+- **Inputs / outputs:** `Basis`, `PlanItemFacts` → `PlanItemDerived`,
+  `ProductFacts`, `ItemFacts`, `ServiceFacts`, `ProjectFacts`.
+- **Functions:**
+  - `sla_basis(acceptance_date=, lead_time_days=, committed_date=)` — the
+    committed date when set (source `committed`), else the acceptance date +
+    lead time (`leadTimeFallback`).
+  - `effective_completion(actual_date=, effective_forecast_date=)` — the actual
+    date when present, else the effective forecast.
+  - `derive_plan_item(facts=, now=, at_risk_window_days=)` — precedence
+    `complete`, `notApplicable`, `overdue` (`now > basis`, never At-Risk),
+    `atRisk` (not complete/final/overdue and forecast strictly past the basis,
+    or past `basis − window` when the window is positive), else `onTrack`.
+  - `product_forecasts(...)` and `plan_item_forecasts(...)` —
+    dependency-driven forecasts: product forecast = max(acceptance,
+    prerequisite products' effective completion) + lead time; item forecast =
+    max(product forecast, `depends_on` items' effective completion); a
+    completed item's forecast equals its actual date; cycles are broken safely.
+  - `site_lead_time_days(products=)` — longest-path sum of product lead times
+    over `reliesOn`/`dependsOn` (independent products counted once).
+  - `derive_project_status(facts=, now=, at_risk_window_days=)` and
+    `aggregate_site_status(service_statuses=)` — the seven-value project
+    precedence; cancelled/rejected/held items never derive overdue or at-risk;
+    a site aggregates its services (`complete` when all complete, `cancelled`
+    when all cancelled, then `rejected`, `jeopardyHeld`, `overdue`, `atRisk`,
+    else `onTrack`).
+  - `site_and_milestone_forecast(services=)` — latest effective completion
+    across services (override when set, else computed; actual when complete).
+
+```python
+from datetime import UTC, datetime
+from galaxy_common.scheduling import DateSource, PlanItemFacts, derive_plan_item
+
+derived = derive_plan_item(
+    facts=PlanItemFacts(
+        state="running",
+        acceptance_date=datetime(2027, 1, 15, tzinfo=UTC),
+        lead_time_days=14,
+        committed_date=datetime(2027, 2, 20, tzinfo=UTC),
+        forecast_date=datetime(2027, 2, 25, tzinfo=UTC),
+    ),
+    now=datetime(2027, 2, 1, tzinfo=UTC),
+    at_risk_window_days=0,
+)
+assert derived.sla_basis_source is DateSource.committed
+assert derived.derived_status.value == "atRisk"
+```
+
+The shared fixture set `fixtures/scheduling_cases.json` (loaded by
+`galaxy_common.testing.scheduling_cases()`) lets both services' suites iterate
+the same cases. Consumers: `services/orchestration` (`plan_builder.py`,
+`coordinator.py`, `reads.py`, `sweeper.py`, `item_execution.py`) and
+`services/project-management` (`projection.py`, `consumer.py`, `evaluator.py`,
+`overrides.py`, `reads.py`).
+
+### scheduling_config — the shared scheduling-defaults reader (add-four-date-model, ADR-0039)
+
+`galaxy_common.scheduling_config` reads the platform **scheduling defaults**
+from one SSM JSON parameter — `/galaxy/<env>/platform/scheduling-defaults` —
+so orchestration and project-management always see the same values and
+operations can change them with no deploy. The parameter (seeded create-once by
+a custom resource in the orchestration stack) holds
+`{"defaultLeadTimeDays": 14, "atRiskWindowDays": 0}`:
+
+- `defaultLeadTimeDays` — the platform default lead time, integer **1..365**,
+  shipped at **14**; snapshotted by the owning component
+  (`orchestration_plan` / `project_order` `lead_time_days`) so a change never
+  alters an in-flight order.
+- `atRiskWindowDays` — the at-risk window, integer **0..365**, shipped at **0**
+  (disabled; strict `forecast > SLA basis`), read live at every evaluation and
+  read.
+
+The closed Pydantic model `SchedulingDefaults` sets `extra="forbid"` and
+`strict=True` (unknown keys, booleans, strings, floats and out-of-range values
+are rejected — a typo can never widen the rules).
+`resolve_scheduling_defaults(raw, *, fallback=SHIPPED_DEFAULTS)` and
+`parse_scheduling_defaults(raw)` are pure (no clock, no I/O);
+`SchedulingDefaultsReader` is the cached SSM adapter with a **monotonic
+in-memory TTL of at most 30 s** (`SCHEDULING_DEFAULTS_TTL_SECONDS`, default 30,
+capped at 30). On a read or parse failure it serves the **last-known-good**
+cached value if any, else the shipped defaults (14, 0), and always logs a
+warning and increments the **`SchedulingConfigFallbacks`** metric; the fallback
+outcome is cached for the TTL too.
+
+```python
+from galaxy_common.scheduling_config import (
+    SHIPPED_DEFAULTS,
+    resolve_scheduling_defaults,
+)
+
+defaults, used_fallback = resolve_scheduling_defaults(
+    '{"defaultLeadTimeDays": 21, "atRiskWindowDays": 10}'
+)
+assert (defaults.default_lead_time_days, defaults.at_risk_window_days) == (21, 10)
+assert resolve_scheduling_defaults(None) == (SHIPPED_DEFAULTS, True)
+assert SHIPPED_DEFAULTS.default_lead_time_days == 14
+assert SHIPPED_DEFAULTS.at_risk_window_days == 0
+```
+
+In a service: `get_scheduling_defaults()` returns the current
+`SchedulingDefaults` from the module-level reader (lazily built with the
+default SSM client in `us-east-2` and the environment-configured parameter
+name/TTL — never raises). Tests inject a fake provider with
+`set_scheduling_defaults_reader(...)` and clear it with
+`reset_scheduling_defaults_reader()`; `get_scheduling_defaults_reader()` /
+`scheduling_defaults_parameter_name()` / `scheduling_defaults_ttl_seconds()`
+expose the wiring. Consumers: `services/orchestration` (coordinator, sweeper)
+and `services/project-management` (API function, consumer, evaluator).
+
 ## Handler factory — `tmf_handler`
 
 `tmf_handler(fn, *, idempotency=None, handler_name=None, auth=None,
@@ -920,8 +1053,12 @@ See `services/sample-handler/` for the full pattern in a working component.
 deployed environment: `FakeExecutor` (scripted per-`execute()` outcomes with
 real commit/rollback semantics and committed/rolled-back statement records),
 `InMemoryPublisher`, `make_api_event` (HTTP API v2 event builder),
-`parse_log_lines` (log-capture helper) and the idempotency-table fixtures
-(`create_idempotency_table`, `idempotency_table`).
+`parse_log_lines` (log-capture helper), the idempotency-table fixtures
+(`create_idempotency_table`, `idempotency_table`) and `scheduling_cases()` —
+the loader for the shared four-date derivation fixture set
+(`galaxy_common/fixtures/scheduling_cases.json`, groups `slaBasis`,
+`planItemDerived`, `productForecasts`, `planItemForecasts`, `siteLeadTime`,
+`projectDerivedStatus`, `siteForecast`, `aggregateSiteStatus`; `add-four-date-model`).
 
 **Never import this module in service code** — a fake wired into a production
 path would silently lose events and store writes. Three guards:
@@ -953,6 +1090,8 @@ secret values):
 | `GALAXY_VP_POLICY_STORE_ID` | policy | Cedar policy store for `authorize()` |
 | `GALAXY_POLICY_FORCE_FAIL` | policy | **test-only** fail-closed toggle — never set by any stack |
 | `GALAXY_REFERENCE_DATA_RESERVED_TOKENS` | reference_data | **optional** comma-separated override of the reserved catch-all list; read on every validation call; unset/empty → the `RESERVED_CATCHALL_TOKENS` constant |
+| `SCHEDULING_DEFAULTS_PARAMETER` | scheduling_config | **optional** override of the SSM parameter name; default `/galaxy/dev/platform/scheduling-defaults` |
+| `SCHEDULING_DEFAULTS_TTL_SECONDS` | scheduling_config | **optional** in-memory cache TTL in seconds; default `30`, clamped to at most 30 s |
 | `GALAXY_ALLOW_TESTING_IMPORT` | `galaxy_common.testing` import guard | unset; set to `1` only in demo contexts |
 
 Idempotency record retention is fixed at 24 h (`expires_after_seconds=86400`).
@@ -1034,3 +1173,20 @@ direction) rather than leaking.
   is `tests/repo/test_no_fstring_sql.py` (test-stage tasks 4.1–4.3); the
   cross-component tail suite is
   `tests/integration/test_shared_outbox_tail_contract.py` (test task 5.3).
+- `galaxy_common.scheduling` (ADR-0040) and `galaxy_common.scheduling_config`
+  (ADR-0039), plus the shared fixture set and `scheduling_cases()`, were added
+  by `add-four-date-model`
+  (`openspec/changes/add-four-date-model/design.md` › Workflows and
+  Configuration; ADRs
+  `docs/adr/0039-shared-scheduling-defaults-ssm-parameter.md`,
+  `docs/adr/0040-shared-four-date-derivation-rules.md`,
+  `docs/adr/0041-dedicated-cedar-action-for-committed-date.md`,
+  `docs/adr/0042-per-component-scheduled-derived-date-evaluation.md`,
+  `docs/adr/0043-jeopardy-as-or-of-reason-sources.md`). Reference consumers:
+  `services/orchestration` and `services/project-management`. The change's six
+  contracts: `contracts/openapi/product-ordering.yaml` (1.4.0),
+  `contracts/asyncapi/product-ordering.yaml` (1.1.0),
+  `contracts/openapi/orchestration.yaml` (1.2.0),
+  `contracts/asyncapi/orchestration.yaml` (1.1.0),
+  `contracts/openapi/project-management.yaml` (1.5.0),
+  `contracts/asyncapi/project-management.yaml` (1.3.0).

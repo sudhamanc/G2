@@ -1,0 +1,1316 @@
+{
+  "formatVersion": 1,
+  "description": "Shared derivation cases for galaxy_common.scheduling (ADR-0040); iterated by orchestration and project-management test suites.",
+  "acceptanceDate": "2027-01-15T00:00:00Z",
+  "defaultLeadTimeDays": 14,
+  "defaultAtRiskWindowDays": 0,
+  "cases": {
+    "slaBasis": [
+      {
+        "name": "fallback_independent_14_days",
+        "acceptanceDate": "2027-01-15T00:00:00Z",
+        "leadTimeDays": 14,
+        "committedDate": null,
+        "expectedBasisDate": "2027-01-29T00:00:00Z",
+        "expectedSource": "leadTimeFallback"
+      },
+      {
+        "name": "fallback_configured_21_days",
+        "acceptanceDate": "2027-01-15T00:00:00Z",
+        "leadTimeDays": 21,
+        "committedDate": null,
+        "expectedBasisDate": "2027-02-05T00:00:00Z",
+        "expectedSource": "leadTimeFallback"
+      },
+      {
+        "name": "fallback_anchors_acceptance_to_utc_date",
+        "acceptanceDate": "2027-01-15T23:30:00Z",
+        "leadTimeDays": 14,
+        "committedDate": null,
+        "expectedBasisDate": "2027-01-29T00:00:00Z",
+        "expectedSource": "leadTimeFallback"
+      },
+      {
+        "name": "fallback_anchors_offset_acceptance",
+        "acceptanceDate": "2027-01-15T14:30:00+02:00",
+        "leadTimeDays": 14,
+        "committedDate": null,
+        "expectedBasisDate": "2027-01-29T00:00:00Z",
+        "expectedSource": "leadTimeFallback"
+      },
+      {
+        "name": "committed_replaces_fallback",
+        "acceptanceDate": "2027-01-15T00:00:00Z",
+        "leadTimeDays": 14,
+        "committedDate": "2027-02-20T00:00:00Z",
+        "expectedBasisDate": "2027-02-20T00:00:00Z",
+        "expectedSource": "committed"
+      },
+      {
+        "name": "no_dates_no_basis",
+        "acceptanceDate": null,
+        "leadTimeDays": 14,
+        "committedDate": null,
+        "expectedBasisDate": null,
+        "expectedSource": null
+      }
+    ],
+    "planItemDerived": [
+      {
+        "name": "committed_basis_at_risk_default_window",
+        "facts": {
+          "state": "running",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "forecastDate": "2027-02-25T00:00:00Z",
+          "actualDate": null
+        },
+        "now": "2027-02-19T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expected": {
+          "effectiveForecastDate": "2027-02-25T00:00:00Z",
+          "slaBasisDate": "2027-02-20T00:00:00Z",
+          "slaBasisSource": "committed",
+          "atRisk": true,
+          "overdue": false,
+          "derivedStatus": "atRisk"
+        }
+      },
+      {
+        "name": "forecast_equals_basis_on_track_at_zero_window",
+        "facts": {
+          "state": "running",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "forecastDate": "2027-02-20T00:00:00Z",
+          "actualDate": null
+        },
+        "now": "2027-02-19T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expected": {
+          "effectiveForecastDate": "2027-02-20T00:00:00Z",
+          "slaBasisDate": "2027-02-20T00:00:00Z",
+          "slaBasisSource": "committed",
+          "atRisk": false,
+          "overdue": false,
+          "derivedStatus": "onTrack"
+        }
+      },
+      {
+        "name": "forecast_before_basis_on_track_at_zero_window",
+        "facts": {
+          "state": "running",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "forecastDate": "2027-02-15T00:00:00Z",
+          "actualDate": null
+        },
+        "now": "2027-02-19T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expected": {
+          "effectiveForecastDate": "2027-02-15T00:00:00Z",
+          "slaBasisDate": "2027-02-20T00:00:00Z",
+          "slaBasisSource": "committed",
+          "atRisk": false,
+          "overdue": false,
+          "derivedStatus": "onTrack"
+        }
+      },
+      {
+        "name": "forecast_within_ten_day_window_at_risk",
+        "facts": {
+          "state": "running",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "forecastDate": "2027-02-18T00:00:00Z",
+          "actualDate": null
+        },
+        "now": "2027-02-19T00:00:00Z",
+        "atRiskWindowDays": 10,
+        "expected": {
+          "effectiveForecastDate": "2027-02-18T00:00:00Z",
+          "slaBasisDate": "2027-02-20T00:00:00Z",
+          "slaBasisSource": "committed",
+          "atRisk": true,
+          "overdue": false,
+          "derivedStatus": "atRisk"
+        }
+      },
+      {
+        "name": "window_reset_to_zero_on_track",
+        "facts": {
+          "state": "running",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "forecastDate": "2027-02-18T00:00:00Z",
+          "actualDate": null
+        },
+        "now": "2027-02-19T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expected": {
+          "effectiveForecastDate": "2027-02-18T00:00:00Z",
+          "slaBasisDate": "2027-02-20T00:00:00Z",
+          "slaBasisSource": "committed",
+          "atRisk": false,
+          "overdue": false,
+          "derivedStatus": "onTrack"
+        }
+      },
+      {
+        "name": "overdue_after_basis_never_at_risk",
+        "facts": {
+          "state": "running",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "forecastDate": "2027-02-25T00:00:00Z",
+          "actualDate": null
+        },
+        "now": "2027-02-21T00:00:00Z",
+        "atRiskWindowDays": 10,
+        "expected": {
+          "effectiveForecastDate": "2027-02-25T00:00:00Z",
+          "slaBasisDate": "2027-02-20T00:00:00Z",
+          "slaBasisSource": "committed",
+          "atRisk": false,
+          "overdue": true,
+          "derivedStatus": "overdue"
+        }
+      },
+      {
+        "name": "within_window_but_overdue_still_not_at_risk",
+        "facts": {
+          "state": "running",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "forecastDate": "2027-02-15T00:00:00Z",
+          "actualDate": null
+        },
+        "now": "2027-02-21T00:00:00Z",
+        "atRiskWindowDays": 10,
+        "expected": {
+          "effectiveForecastDate": "2027-02-15T00:00:00Z",
+          "slaBasisDate": "2027-02-20T00:00:00Z",
+          "slaBasisSource": "committed",
+          "atRisk": false,
+          "overdue": true,
+          "derivedStatus": "overdue"
+        }
+      },
+      {
+        "name": "at_basis_instant_not_yet_overdue",
+        "facts": {
+          "state": "running",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "forecastDate": "2027-02-25T00:00:00Z",
+          "actualDate": null
+        },
+        "now": "2027-02-20T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expected": {
+          "effectiveForecastDate": "2027-02-25T00:00:00Z",
+          "slaBasisDate": "2027-02-20T00:00:00Z",
+          "slaBasisSource": "committed",
+          "atRisk": true,
+          "overdue": false,
+          "derivedStatus": "atRisk"
+        }
+      },
+      {
+        "name": "lead_time_fallback_basis_on_track",
+        "facts": {
+          "state": "running",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": null,
+          "forecastDate": "2027-01-29T00:00:00Z",
+          "actualDate": null
+        },
+        "now": "2027-01-20T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expected": {
+          "effectiveForecastDate": "2027-01-29T00:00:00Z",
+          "slaBasisDate": "2027-01-29T00:00:00Z",
+          "slaBasisSource": "leadTimeFallback",
+          "atRisk": false,
+          "overdue": false,
+          "derivedStatus": "onTrack"
+        }
+      },
+      {
+        "name": "lead_time_fallback_basis_at_risk",
+        "facts": {
+          "state": "running",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": null,
+          "forecastDate": "2027-01-30T00:00:00Z",
+          "actualDate": null
+        },
+        "now": "2027-01-20T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expected": {
+          "effectiveForecastDate": "2027-01-30T00:00:00Z",
+          "slaBasisDate": "2027-01-29T00:00:00Z",
+          "slaBasisSource": "leadTimeFallback",
+          "atRisk": true,
+          "overdue": false,
+          "derivedStatus": "atRisk"
+        }
+      },
+      {
+        "name": "completed_records_actual_date",
+        "facts": {
+          "state": "completed",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "forecastDate": "2027-02-25T00:00:00Z",
+          "actualDate": "2027-02-22T00:00:00Z"
+        },
+        "now": "2027-02-23T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expected": {
+          "effectiveForecastDate": "2027-02-22T00:00:00Z",
+          "slaBasisDate": "2027-02-20T00:00:00Z",
+          "slaBasisSource": "committed",
+          "atRisk": false,
+          "overdue": false,
+          "derivedStatus": "complete"
+        }
+      },
+      {
+        "name": "final_failed_not_applicable",
+        "facts": {
+          "state": "failed",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "forecastDate": "2027-02-25T00:00:00Z",
+          "actualDate": null
+        },
+        "now": "2027-02-21T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expected": {
+          "effectiveForecastDate": "2027-02-25T00:00:00Z",
+          "slaBasisDate": "2027-02-20T00:00:00Z",
+          "slaBasisSource": "committed",
+          "atRisk": false,
+          "overdue": false,
+          "derivedStatus": "notApplicable"
+        }
+      },
+      {
+        "name": "final_skipped_not_applicable",
+        "facts": {
+          "state": "skipped",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "forecastDate": "2027-02-25T00:00:00Z",
+          "actualDate": null
+        },
+        "now": "2027-02-21T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expected": {
+          "effectiveForecastDate": "2027-02-25T00:00:00Z",
+          "slaBasisDate": "2027-02-20T00:00:00Z",
+          "slaBasisSource": "committed",
+          "atRisk": false,
+          "overdue": false,
+          "derivedStatus": "notApplicable"
+        }
+      },
+      {
+        "name": "final_cancelled_not_applicable",
+        "facts": {
+          "state": "cancelled",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "forecastDate": "2027-02-25T00:00:00Z",
+          "actualDate": null
+        },
+        "now": "2027-02-21T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expected": {
+          "effectiveForecastDate": "2027-02-25T00:00:00Z",
+          "slaBasisDate": "2027-02-20T00:00:00Z",
+          "slaBasisSource": "committed",
+          "atRisk": false,
+          "overdue": false,
+          "derivedStatus": "notApplicable"
+        }
+      },
+      {
+        "name": "final_compensated_not_applicable",
+        "facts": {
+          "state": "compensated",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "forecastDate": "2027-02-25T00:00:00Z",
+          "actualDate": null
+        },
+        "now": "2027-02-21T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expected": {
+          "effectiveForecastDate": "2027-02-25T00:00:00Z",
+          "slaBasisDate": "2027-02-20T00:00:00Z",
+          "slaBasisSource": "committed",
+          "atRisk": false,
+          "overdue": false,
+          "derivedStatus": "notApplicable"
+        }
+      },
+      {
+        "name": "rolled_over_continues_in_flight_at_risk",
+        "facts": {
+          "state": "rolled_over",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "forecastDate": "2027-02-25T00:00:00Z",
+          "actualDate": null
+        },
+        "now": "2027-02-19T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expected": {
+          "effectiveForecastDate": "2027-02-25T00:00:00Z",
+          "slaBasisDate": "2027-02-20T00:00:00Z",
+          "slaBasisSource": "committed",
+          "atRisk": true,
+          "overdue": false,
+          "derivedStatus": "atRisk"
+        }
+      },
+      {
+        "name": "rolled_over_continues_in_flight_overdue",
+        "facts": {
+          "state": "rolled_over",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "forecastDate": "2027-02-25T00:00:00Z",
+          "actualDate": null
+        },
+        "now": "2027-02-21T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expected": {
+          "effectiveForecastDate": "2027-02-25T00:00:00Z",
+          "slaBasisDate": "2027-02-20T00:00:00Z",
+          "slaBasisSource": "committed",
+          "atRisk": false,
+          "overdue": true,
+          "derivedStatus": "overdue"
+        }
+      },
+      {
+        "name": "missing_basis_and_forecast_on_track",
+        "facts": {
+          "state": "running",
+          "acceptanceDate": null,
+          "leadTimeDays": 14,
+          "committedDate": null,
+          "forecastDate": null,
+          "actualDate": null
+        },
+        "now": "2027-02-21T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expected": {
+          "effectiveForecastDate": null,
+          "slaBasisDate": null,
+          "slaBasisSource": null,
+          "atRisk": false,
+          "overdue": false,
+          "derivedStatus": "onTrack"
+        }
+      }
+    ],
+    "productForecasts": [
+      {
+        "name": "independent_product",
+        "acceptanceDate": "2027-01-15T00:00:00Z",
+        "leadTimeDays": 14,
+        "products": [
+          {
+            "key": "A",
+            "dependsOn": [],
+            "leadTimeDays": 14,
+            "effectiveCompletion": null
+          }
+        ],
+        "expected": {
+          "A": "2027-01-29T00:00:00Z"
+        }
+      },
+      {
+        "name": "dependent_product_falls_back_to_prerequisite_forecast",
+        "acceptanceDate": "2027-01-15T00:00:00Z",
+        "leadTimeDays": 14,
+        "products": [
+          {
+            "key": "A",
+            "dependsOn": [],
+            "leadTimeDays": 14,
+            "effectiveCompletion": null
+          },
+          {
+            "key": "B",
+            "dependsOn": [
+              "A"
+            ],
+            "leadTimeDays": 14,
+            "effectiveCompletion": null
+          }
+        ],
+        "expected": {
+          "A": "2027-01-29T00:00:00Z",
+          "B": "2027-02-12T00:00:00Z"
+        }
+      },
+      {
+        "name": "dependent_product_uses_prerequisite_effective_completion",
+        "acceptanceDate": "2027-01-15T00:00:00Z",
+        "leadTimeDays": 14,
+        "products": [
+          {
+            "key": "A",
+            "dependsOn": [],
+            "leadTimeDays": 14,
+            "effectiveCompletion": "2027-02-20T00:00:00Z"
+          },
+          {
+            "key": "B",
+            "dependsOn": [
+              "A"
+            ],
+            "leadTimeDays": 14,
+            "effectiveCompletion": null
+          }
+        ],
+        "expected": {
+          "A": "2027-01-29T00:00:00Z",
+          "B": "2027-03-06T00:00:00Z"
+        }
+      },
+      {
+        "name": "acceptance_floor_clamps_early_completion",
+        "acceptanceDate": "2027-01-15T00:00:00Z",
+        "leadTimeDays": 14,
+        "products": [
+          {
+            "key": "A",
+            "dependsOn": [],
+            "leadTimeDays": 14,
+            "effectiveCompletion": "2027-01-10T00:00:00Z"
+          },
+          {
+            "key": "B",
+            "dependsOn": [
+              "A"
+            ],
+            "leadTimeDays": 14,
+            "effectiveCompletion": null
+          }
+        ],
+        "expected": {
+          "A": "2027-01-29T00:00:00Z",
+          "B": "2027-01-29T00:00:00Z"
+        }
+      },
+      {
+        "name": "configured_lead_time_21_days",
+        "acceptanceDate": "2027-01-15T00:00:00Z",
+        "leadTimeDays": 21,
+        "products": [
+          {
+            "key": "A",
+            "dependsOn": [],
+            "leadTimeDays": 21,
+            "effectiveCompletion": null
+          }
+        ],
+        "expected": {
+          "A": "2027-02-05T00:00:00Z"
+        }
+      }
+    ],
+    "planItemForecasts": [
+      {
+        "name": "independent_item",
+        "acceptanceDate": "2027-01-15T00:00:00Z",
+        "leadTimeDays": 14,
+        "products": {
+          "P": []
+        },
+        "dependencies": {},
+        "items": [
+          {
+            "key": "pi-a",
+            "productKey": "P",
+            "state": "pending",
+            "forecastDate": null,
+            "actualDate": null
+          }
+        ],
+        "expected": {
+          "pi-a": "2027-01-29T00:00:00Z"
+        }
+      },
+      {
+        "name": "late_completion_recomputes_downstream",
+        "acceptanceDate": "2027-01-15T00:00:00Z",
+        "leadTimeDays": 14,
+        "products": {
+          "P": []
+        },
+        "dependencies": {
+          "pi-b": [
+            "pi-a"
+          ],
+          "pi-c": [
+            "pi-b"
+          ]
+        },
+        "items": [
+          {
+            "key": "pi-a",
+            "productKey": "P",
+            "state": "completed",
+            "forecastDate": "2027-01-29T00:00:00Z",
+            "actualDate": "2027-02-20T00:00:00Z"
+          },
+          {
+            "key": "pi-b",
+            "productKey": "P",
+            "state": "running",
+            "forecastDate": "2027-01-29T00:00:00Z",
+            "actualDate": null
+          },
+          {
+            "key": "pi-c",
+            "productKey": "P",
+            "state": "running",
+            "forecastDate": "2027-01-29T00:00:00Z",
+            "actualDate": null
+          },
+          {
+            "key": "pi-d",
+            "productKey": "P",
+            "state": "running",
+            "forecastDate": "2027-01-29T00:00:00Z",
+            "actualDate": null
+          }
+        ],
+        "expected": {
+          "pi-a": "2027-02-20T00:00:00Z",
+          "pi-b": "2027-02-20T00:00:00Z",
+          "pi-c": "2027-02-20T00:00:00Z",
+          "pi-d": "2027-01-29T00:00:00Z"
+        }
+      },
+      {
+        "name": "early_completion_keeps_product_floor",
+        "acceptanceDate": "2027-01-15T00:00:00Z",
+        "leadTimeDays": 14,
+        "products": {
+          "P": []
+        },
+        "dependencies": {
+          "pi-b": [
+            "pi-a"
+          ]
+        },
+        "items": [
+          {
+            "key": "pi-a",
+            "productKey": "P",
+            "state": "completed",
+            "forecastDate": "2027-01-29T00:00:00Z",
+            "actualDate": "2027-01-20T00:00:00Z"
+          },
+          {
+            "key": "pi-b",
+            "productKey": "P",
+            "state": "running",
+            "forecastDate": "2027-01-29T00:00:00Z",
+            "actualDate": null
+          }
+        ],
+        "expected": {
+          "pi-a": "2027-01-20T00:00:00Z",
+          "pi-b": "2027-01-29T00:00:00Z"
+        }
+      },
+      {
+        "name": "dependent_product_forecasts_after_prerequisite",
+        "acceptanceDate": "2027-01-15T00:00:00Z",
+        "leadTimeDays": 14,
+        "products": {
+          "A": [],
+          "B": [
+            "A"
+          ]
+        },
+        "dependencies": {},
+        "items": [
+          {
+            "key": "pi-a1",
+            "productKey": "A",
+            "state": "pending",
+            "forecastDate": null,
+            "actualDate": null
+          },
+          {
+            "key": "pi-b1",
+            "productKey": "B",
+            "state": "pending",
+            "forecastDate": null,
+            "actualDate": null
+          }
+        ],
+        "expected": {
+          "pi-a1": "2027-01-29T00:00:00Z",
+          "pi-b1": "2027-02-12T00:00:00Z"
+        }
+      },
+      {
+        "name": "completed_prerequisite_product_slips_dependent_product",
+        "acceptanceDate": "2027-01-15T00:00:00Z",
+        "leadTimeDays": 14,
+        "products": {
+          "A": [],
+          "B": [
+            "A"
+          ]
+        },
+        "dependencies": {},
+        "items": [
+          {
+            "key": "pi-a1",
+            "productKey": "A",
+            "state": "completed",
+            "forecastDate": "2027-01-29T00:00:00Z",
+            "actualDate": "2027-02-20T00:00:00Z"
+          },
+          {
+            "key": "pi-b1",
+            "productKey": "B",
+            "state": "pending",
+            "forecastDate": null,
+            "actualDate": null
+          }
+        ],
+        "expected": {
+          "pi-a1": "2027-02-20T00:00:00Z",
+          "pi-b1": "2027-03-06T00:00:00Z"
+        }
+      },
+      {
+        "name": "completed_item_forecast_equals_actual_date",
+        "acceptanceDate": "2027-01-15T00:00:00Z",
+        "leadTimeDays": 14,
+        "products": {
+          "P": []
+        },
+        "dependencies": {},
+        "items": [
+          {
+            "key": "pi-1",
+            "productKey": "P",
+            "state": "completed",
+            "forecastDate": "2027-01-29T00:00:00Z",
+            "actualDate": "2027-02-10T12:00:00Z"
+          }
+        ],
+        "expected": {
+          "pi-1": "2027-02-10T12:00:00Z"
+        }
+      },
+      {
+        "name": "no_acceptance_no_forecast_is_null",
+        "acceptanceDate": null,
+        "leadTimeDays": 14,
+        "products": {
+          "P": []
+        },
+        "dependencies": {},
+        "items": [
+          {
+            "key": "pi-x",
+            "productKey": "P",
+            "state": "pending",
+            "forecastDate": null,
+            "actualDate": null
+          }
+        ],
+        "expected": {
+          "pi-x": null
+        }
+      }
+    ],
+    "siteLeadTime": [
+      {
+        "name": "independent_products_14",
+        "products": [
+          {
+            "key": "A",
+            "dependsOn": [],
+            "leadTimeDays": 14
+          },
+          {
+            "key": "B",
+            "dependsOn": [],
+            "leadTimeDays": 14
+          }
+        ],
+        "expectedSiteLeadTimeDays": 14
+      },
+      {
+        "name": "relies_on_chain_28",
+        "relationshipType": "reliesOn",
+        "products": [
+          {
+            "key": "A",
+            "dependsOn": [],
+            "leadTimeDays": 14
+          },
+          {
+            "key": "B",
+            "dependsOn": [
+              "A"
+            ],
+            "leadTimeDays": 14
+          }
+        ],
+        "expectedSiteLeadTimeDays": 28
+      },
+      {
+        "name": "depends_on_chain_28",
+        "relationshipType": "dependsOn",
+        "products": [
+          {
+            "key": "A",
+            "dependsOn": [],
+            "leadTimeDays": 14
+          },
+          {
+            "key": "B",
+            "dependsOn": [
+              "A"
+            ],
+            "leadTimeDays": 14
+          }
+        ],
+        "expectedSiteLeadTimeDays": 28
+      },
+      {
+        "name": "three_level_chain_42",
+        "relationshipType": "dependsOn",
+        "products": [
+          {
+            "key": "A",
+            "dependsOn": [],
+            "leadTimeDays": 14
+          },
+          {
+            "key": "B",
+            "dependsOn": [
+              "A"
+            ],
+            "leadTimeDays": 14
+          },
+          {
+            "key": "C",
+            "dependsOn": [
+              "B"
+            ],
+            "leadTimeDays": 14
+          }
+        ],
+        "expectedSiteLeadTimeDays": 42
+      },
+      {
+        "name": "empty_products_0",
+        "products": [],
+        "expectedSiteLeadTimeDays": 0
+      }
+    ],
+    "projectDerivedStatus": [
+      {
+        "name": "forecast_past_committed_basis_at_risk",
+        "facts": {
+          "orderState": "inProgress",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "complete": false,
+          "computedForecastDate": "2027-02-25T00:00:00Z",
+          "forecastOverrideDate": null
+        },
+        "now": "2027-02-19T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expectedDerivedStatus": "atRisk"
+      },
+      {
+        "name": "forecast_equals_basis_on_track",
+        "facts": {
+          "orderState": "inProgress",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "complete": false,
+          "computedForecastDate": "2027-02-20T00:00:00Z",
+          "forecastOverrideDate": null
+        },
+        "now": "2027-02-19T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expectedDerivedStatus": "onTrack"
+      },
+      {
+        "name": "forecast_before_basis_on_track_at_zero_window",
+        "facts": {
+          "orderState": "inProgress",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "complete": false,
+          "computedForecastDate": "2027-02-18T00:00:00Z",
+          "forecastOverrideDate": null
+        },
+        "now": "2027-02-19T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expectedDerivedStatus": "onTrack"
+      },
+      {
+        "name": "configured_ten_day_window_at_risk",
+        "facts": {
+          "orderState": "inProgress",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "complete": false,
+          "computedForecastDate": "2027-02-18T00:00:00Z",
+          "forecastOverrideDate": null
+        },
+        "now": "2027-02-19T00:00:00Z",
+        "atRiskWindowDays": 10,
+        "expectedDerivedStatus": "atRisk"
+      },
+      {
+        "name": "window_reset_to_zero_on_track",
+        "facts": {
+          "orderState": "inProgress",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "complete": false,
+          "computedForecastDate": "2027-02-18T00:00:00Z",
+          "forecastOverrideDate": null
+        },
+        "now": "2027-02-19T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expectedDerivedStatus": "onTrack"
+      },
+      {
+        "name": "overdue_after_basis",
+        "facts": {
+          "orderState": "inProgress",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "complete": false,
+          "computedForecastDate": "2027-02-25T00:00:00Z",
+          "forecastOverrideDate": null
+        },
+        "now": "2027-02-21T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expectedDerivedStatus": "overdue"
+      },
+      {
+        "name": "at_basis_instant_not_overdue_at_risk",
+        "facts": {
+          "orderState": "inProgress",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "complete": false,
+          "computedForecastDate": "2027-02-25T00:00:00Z",
+          "forecastOverrideDate": null
+        },
+        "now": "2027-02-20T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expectedDerivedStatus": "atRisk"
+      },
+      {
+        "name": "complete_wins_over_cancelled",
+        "facts": {
+          "orderState": "cancelled",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "complete": true,
+          "computedForecastDate": "2027-02-25T00:00:00Z",
+          "forecastOverrideDate": null
+        },
+        "now": "2027-03-01T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expectedDerivedStatus": "complete"
+      },
+      {
+        "name": "cancelled_order_cancelled_and_never_overdue",
+        "facts": {
+          "orderState": "cancelled",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "complete": false,
+          "computedForecastDate": "2027-02-25T00:00:00Z",
+          "forecastOverrideDate": null
+        },
+        "now": "2027-03-01T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expectedDerivedStatus": "cancelled"
+      },
+      {
+        "name": "rejected_order_rejected",
+        "facts": {
+          "orderState": "rejected",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "complete": false,
+          "computedForecastDate": "2027-02-25T00:00:00Z",
+          "forecastOverrideDate": null
+        },
+        "now": "2027-03-01T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expectedDerivedStatus": "rejected"
+      },
+      {
+        "name": "failed_order_rejected",
+        "facts": {
+          "orderState": "failed",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "complete": false,
+          "computedForecastDate": "2027-02-25T00:00:00Z",
+          "forecastOverrideDate": null
+        },
+        "now": "2027-03-01T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expectedDerivedStatus": "rejected"
+      },
+      {
+        "name": "held_order_jeopardy_held",
+        "facts": {
+          "orderState": "held",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "complete": false,
+          "computedForecastDate": "2027-02-25T00:00:00Z",
+          "forecastOverrideDate": null
+        },
+        "now": "2027-03-01T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expectedDerivedStatus": "jeopardyHeld"
+      },
+      {
+        "name": "lead_time_fallback_on_track",
+        "facts": {
+          "orderState": "inProgress",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": null,
+          "complete": false,
+          "computedForecastDate": "2027-01-29T00:00:00Z",
+          "forecastOverrideDate": null
+        },
+        "now": "2027-01-20T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expectedDerivedStatus": "onTrack"
+      },
+      {
+        "name": "lead_time_fallback_at_risk",
+        "facts": {
+          "orderState": "inProgress",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": null,
+          "complete": false,
+          "computedForecastDate": "2027-01-30T00:00:00Z",
+          "forecastOverrideDate": null
+        },
+        "now": "2027-01-20T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expectedDerivedStatus": "atRisk"
+      },
+      {
+        "name": "committed_date_replaces_fallback_basis",
+        "facts": {
+          "orderState": "inProgress",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "complete": false,
+          "computedForecastDate": "2027-01-29T00:00:00Z",
+          "forecastOverrideDate": null
+        },
+        "now": "2027-01-30T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expectedDerivedStatus": "onTrack"
+      },
+      {
+        "name": "override_precedence_on_track",
+        "facts": {
+          "orderState": "inProgress",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "complete": false,
+          "computedForecastDate": "2027-02-25T00:00:00Z",
+          "forecastOverrideDate": "2027-02-05T00:00:00Z"
+        },
+        "now": "2027-02-19T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expectedDerivedStatus": "onTrack"
+      },
+      {
+        "name": "override_precedence_at_risk",
+        "facts": {
+          "orderState": "inProgress",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "complete": false,
+          "computedForecastDate": "2027-02-05T00:00:00Z",
+          "forecastOverrideDate": "2027-02-25T00:00:00Z"
+        },
+        "now": "2027-02-19T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expectedDerivedStatus": "atRisk"
+      },
+      {
+        "name": "override_cleared_restores_computed_at_risk",
+        "facts": {
+          "orderState": "inProgress",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "complete": false,
+          "computedForecastDate": "2027-02-25T00:00:00Z",
+          "forecastOverrideDate": null
+        },
+        "now": "2027-02-19T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expectedDerivedStatus": "atRisk"
+      },
+      {
+        "name": "override_cleared_restores_computed_on_track",
+        "facts": {
+          "orderState": "inProgress",
+          "acceptanceDate": "2027-01-15T00:00:00Z",
+          "leadTimeDays": 14,
+          "committedDate": "2027-02-20T00:00:00Z",
+          "complete": false,
+          "computedForecastDate": "2027-02-15T00:00:00Z",
+          "forecastOverrideDate": null
+        },
+        "now": "2027-02-19T00:00:00Z",
+        "atRiskWindowDays": 0,
+        "expectedDerivedStatus": "onTrack"
+      }
+    ],
+    "siteForecast": [
+      {
+        "name": "latest_computed_forecast",
+        "services": [
+          {
+            "key": "A",
+            "dependsOn": [],
+            "computedForecastDate": "2027-01-29T00:00:00Z",
+            "forecastOverrideDate": null,
+            "actualDate": null,
+            "complete": false
+          },
+          {
+            "key": "B",
+            "dependsOn": [
+              "A"
+            ],
+            "computedForecastDate": "2027-02-12T00:00:00Z",
+            "forecastOverrideDate": null,
+            "actualDate": null,
+            "complete": false
+          }
+        ],
+        "expectedForecastDate": "2027-02-12T00:00:00Z"
+      },
+      {
+        "name": "override_replaces_effective_completion",
+        "services": [
+          {
+            "key": "A",
+            "dependsOn": [],
+            "computedForecastDate": "2027-01-29T00:00:00Z",
+            "forecastOverrideDate": null,
+            "actualDate": null,
+            "complete": false
+          },
+          {
+            "key": "B",
+            "dependsOn": [
+              "A"
+            ],
+            "computedForecastDate": "2027-02-12T00:00:00Z",
+            "forecastOverrideDate": "2027-02-05T00:00:00Z",
+            "actualDate": null,
+            "complete": false
+          }
+        ],
+        "expectedForecastDate": "2027-02-05T00:00:00Z"
+      },
+      {
+        "name": "override_cleared_restores_computed",
+        "services": [
+          {
+            "key": "A",
+            "dependsOn": [],
+            "computedForecastDate": "2027-01-29T00:00:00Z",
+            "forecastOverrideDate": null,
+            "actualDate": null,
+            "complete": false
+          },
+          {
+            "key": "B",
+            "dependsOn": [
+              "A"
+            ],
+            "computedForecastDate": "2027-02-12T00:00:00Z",
+            "forecastOverrideDate": null,
+            "actualDate": null,
+            "complete": false
+          }
+        ],
+        "expectedForecastDate": "2027-02-12T00:00:00Z"
+      },
+      {
+        "name": "completed_service_uses_actual_date",
+        "services": [
+          {
+            "key": "A",
+            "dependsOn": [],
+            "computedForecastDate": "2027-01-29T00:00:00Z",
+            "forecastOverrideDate": null,
+            "actualDate": null,
+            "complete": false
+          },
+          {
+            "key": "B",
+            "dependsOn": [
+              "A"
+            ],
+            "computedForecastDate": "2027-02-12T00:00:00Z",
+            "forecastOverrideDate": null,
+            "actualDate": "2027-03-01T00:00:00Z",
+            "complete": true
+          }
+        ],
+        "expectedForecastDate": "2027-03-01T00:00:00Z"
+      },
+      {
+        "name": "empty_services_none",
+        "services": [],
+        "expectedForecastDate": null
+      },
+      {
+        "name": "services_without_dates_none",
+        "services": [
+          {
+            "key": "A",
+            "dependsOn": [],
+            "computedForecastDate": null,
+            "forecastOverrideDate": null,
+            "actualDate": null,
+            "complete": false
+          }
+        ],
+        "expectedForecastDate": null
+      }
+    ],
+    "aggregateSiteStatus": [
+      {
+        "name": "all_complete",
+        "serviceStatuses": [
+          "complete",
+          "complete"
+        ],
+        "expectedDerivedStatus": "complete"
+      },
+      {
+        "name": "all_cancelled",
+        "serviceStatuses": [
+          "cancelled",
+          "cancelled"
+        ],
+        "expectedDerivedStatus": "cancelled"
+      },
+      {
+        "name": "rejected_precedence",
+        "serviceStatuses": [
+          "rejected",
+          "jeopardyHeld",
+          "overdue",
+          "atRisk",
+          "onTrack"
+        ],
+        "expectedDerivedStatus": "rejected"
+      },
+      {
+        "name": "jeopardy_held_precedence",
+        "serviceStatuses": [
+          "jeopardyHeld",
+          "overdue",
+          "atRisk"
+        ],
+        "expectedDerivedStatus": "jeopardyHeld"
+      },
+      {
+        "name": "overdue_precedence",
+        "serviceStatuses": [
+          "overdue",
+          "atRisk",
+          "onTrack"
+        ],
+        "expectedDerivedStatus": "overdue"
+      },
+      {
+        "name": "at_risk_when_any",
+        "serviceStatuses": [
+          "atRisk",
+          "onTrack"
+        ],
+        "expectedDerivedStatus": "atRisk"
+      },
+      {
+        "name": "all_on_track",
+        "serviceStatuses": [
+          "onTrack",
+          "onTrack"
+        ],
+        "expectedDerivedStatus": "onTrack"
+      }
+    ]
+  }
+}

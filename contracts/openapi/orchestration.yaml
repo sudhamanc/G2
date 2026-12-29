@@ -112,7 +112,7 @@ info:
     correlation id and the order id. The trail is exposed as the read-only
     `AuditRecord` collection below; entries are never published as events.
 
-    **Events.** The seven `galaxy.orchestration.*` events are contracted in
+    **Events.** The ten `galaxy.orchestration.*` events are contracted in
     `contracts/asyncapi/orchestration.yaml` (not here). The TMF688 hub/listener
     endpoints live on the event-hub API (`contracts/openapi/event-hub.yaml`).
   contact:
@@ -300,9 +300,21 @@ paths:
                         dependsOn: ["9a8b7c6d-0000-4000-8000-00000000000a"]
                         ponr: true
                         pastPONR: false
+                        productOrderItemId: "1"
                         jeopardy: true
+                        jeopardySources: [stepTimer, slippage]
                         attempt: 1
                         executionGeneration: 1
+                        dueDate: "2027-03-31T00:00:00Z"
+                        requestedDate: "2027-03-31T00:00:00Z"
+                        committedDate: "2027-02-20T00:00:00Z"
+                        forecastDate: "2027-02-25T00:00:00Z"
+                        actualDate: null
+                        slaBasisDate: "2027-02-20T00:00:00Z"
+                        slaBasisSource: "committed"
+                        derivedStatus: "atRisk"
+                        atRisk: true
+                        overdue: false
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -323,8 +335,10 @@ paths:
       description: |
         The TMF701 v4 sub-resource pattern (as `taskFlow`): the jobs of one
         plan, paginated with TMF630 conventions. Filterable by `state` and
-        `siteId`. Reads require the `viewOrchestrationData` Cedar action
-        (D14, m-1129).
+        `siteId`. Each job exposes the four dates, SLA basis date + source,
+        derived date status and `atRisk` / `overdue` (add-four-date-model;
+        computed on read from the projection). Reads require the
+        `viewOrchestrationData` Cedar action (D14, m-1129).
       tags: [job]
       parameters:
         - $ref: "#/components/parameters/ProcessFlowId"
@@ -444,7 +458,12 @@ paths:
       summary: Retrieve a plan item (job) by id
       description: >
         Returns the job with its service-order-item ref, pattern version,
-        attempt, execution refs, external refs, jeopardy flag and last error.
+        attempt, execution refs, external refs, jeopardy flag and last error,
+        plus the four dates (`requestedDate`, `committedDate`, `forecastDate`,
+        `actualDate`), the SLA basis date with its source, the derived date
+        status and the derived `atRisk` / `overdue` flags (add-four-date-model;
+        computed on read from the projection with the shared rules — no
+        execution is queried).
         A capability call item additionally reports its pinned resolved target
         (`capability`, `adapterKind`, and for an automated adapter `adapterId`,
         `routingRuleId`, `systemId`, `operation`; or `manualTaskId` for a manual
@@ -1836,6 +1855,20 @@ components:
         lastAppliedRevisionRef:
           type: ["string", "null"]
           description: The last applied revision reference (dedupe guard for revision notifications).
+        acceptanceDate:
+          type: ["string", "null"]
+          format: date-time
+          description: >
+            The order acceptance date snapshot (the product order's
+            `creationDate`) the plan's lead-time fallback and forecasts are
+            anchored to (add-four-date-model).
+        leadTimeDays:
+          type: ["integer", "null"]
+          minimum: 1
+          maximum: 365
+          description: >
+            The resolved lead time (days) snapshotted when the plan was built;
+            a later configuration change never alters an in-flight plan.
         job:
           type: array
           description: The dependency graph — the plan's items (embedded in the plan view).
@@ -1928,13 +1961,86 @@ components:
           type: object
           description: Opaque external system references (e.g. the hub's externalRef).
           additionalProperties: true
+        productOrderItemId:
+          type: ["string", "null"]
+          description: >
+            The product order item (`productOrderItem[].id`) this plan item
+            fulfills — the join key for product-level dependency and
+            project-management projections (add-four-date-model).
         jeopardy:
           type: boolean
-          description: Item-level jeopardy flag.
+          description: Item-level jeopardy flag (the OR of its reason sources).
+        jeopardySources:
+          type: array
+          description: >
+            The persisted reason sources currently true on the item: the
+            delivered step timer, forecast slippage, an order/plan hold and
+            fallout. The effective `jeopardy` flag is the OR of this set
+            (ADR-0043).
+          items:
+            type: string
+            enum: [stepTimer, slippage, hold, fallout]
         dueDate:
           type: ["string", "null"]
           format: date-time
-          description: The item's due date (jeopardy threshold reference).
+          description: >
+            Retained as the requested-completion-date alias for existing
+            readers (equals `requestedDate`); the jeopardy / At-Risk
+            reference is `slaBasisDate`.
+        requestedDate:
+          type: ["string", "null"]
+          format: date-time
+          description: >
+            The requested completion date (the order's
+            `requestedCompletionDate`). Informational — never the SLA basis;
+            refreshed from the order's date-change event.
+        committedDate:
+          type: ["string", "null"]
+          format: date-time
+          description: >
+            The firm order commitment (the order's `expectedCompletionDate`)
+            when order operations sets it; refreshed from the order's
+            date-change event.
+        forecastDate:
+          type: ["string", "null"]
+          format: date-time
+          description: >
+            The computed forecast (lead time + product/dependency effective
+            completions); equals `actualDate` once completed. Never settable
+            by a caller.
+        actualDate:
+          type: ["string", "null"]
+          format: date-time
+          description: Recorded at completion (never settable by a caller).
+        slaBasisDate:
+          type: ["string", "null"]
+          format: date-time
+          description: >
+            The date the platform measures against (jeopardy, At-Risk,
+            Overdue): the committed date when set, else acceptance + resolved
+            lead time.
+        slaBasisSource:
+          type: ["string", "null"]
+          enum: [committed, leadTimeFallback, null]
+          description: Which rule produced `slaBasisDate`.
+        derivedStatus:
+          type: ["string", "null"]
+          enum: [onTrack, atRisk, overdue, complete, notApplicable, null]
+          description: >
+            The derived date status (computed on read with the shared rules;
+            persisted for sweeps and transition detection). Precedence:
+            `complete`, `notApplicable` (final non-completed states),
+            `overdue`, `atRisk`, `onTrack`.
+        atRisk:
+          type: boolean
+          description: >
+            Derived At-Risk flag (incomplete, not final, not Overdue, forecast
+            past the SLA basis — or within the configured at-risk window).
+        overdue:
+          type: boolean
+          description: >
+            Derived Overdue flag (the SLA basis date has passed and the work
+            is incomplete and not in a final state). Never entered.
         lastError:
           type: ["string", "null"]
           description: The redacted last failure reason.

@@ -20,6 +20,13 @@ from project_management import consumer
 
 ORDER_ID = str(uuid.uuid4())
 
+#: The existing `component=product-ordering` delivery queue (the hub derives
+#: the queue name from the registration callback; add-four-date-model task 4.5
+#: selects the branch by the consuming queue's component — advisory A-4).
+PRODUCT_ORDERING_QUEUE_ARN = (
+    "arn:aws:sqs:us-east-2:123456789012:galaxy-eventhub-project-management"
+)
+
 
 def _envelope(
     event_type: str,
@@ -28,12 +35,13 @@ def _envelope(
     orderid: str | None = ORDER_ID,
     event: dict[str, Any] | None = None,
     correlationid: str = "corr-1",
+    source: str = "urn:galaxy:product-ordering",
 ) -> dict[str, Any]:
     """An EventBridge event JSON whose ``detail`` is the CloudEvents envelope."""
     envelope: dict[str, Any] = {
         "specversion": "1.0",
         "id": event_id or str(uuid.uuid4()),
-        "source": "urn:galaxy:product-ordering",
+        "source": source,
         "type": event_type,
         "subject": orderid or "x",
         "datacontenttype": "application/json",
@@ -51,12 +59,20 @@ def _envelope(
     return {"detail": envelope}
 
 
-def _record(body: Any, message_id: str = "m-1", attempt: int = 1) -> dict[str, Any]:
-    return {
+def _record(
+    body: Any,
+    message_id: str = "m-1",
+    attempt: int = 1,
+    queue_arn: str | None = PRODUCT_ORDERING_QUEUE_ARN,
+) -> dict[str, Any]:
+    record: dict[str, Any] = {
         "messageId": message_id,
         "body": json.dumps(body),
         "attributes": {"approximateReceiveCount": str(attempt)},
     }
+    if queue_arn is not None:
+        record["eventSourceARN"] = queue_arn
+    return record
 
 
 @pytest.fixture
@@ -146,11 +162,14 @@ def test_other_product_ordering_events_are_deduped_and_logged(
     assert "project_customer_project" not in dsql.tables
 
 
-def test_jeopardy_signal_is_applied(
+def test_legacy_jeopardy_signal_is_applied(
     seeded_order: None, order_client: Any, dsql: Any, dedupe: Any, publisher: Any
 ) -> None:
-    """The forward seam: the consumer branches on the pinned payload, not the
-    event name (D5)."""
+    """The legacy forward seam: the consumer branches on the pinned payload
+    for a non-prefixed type (D5 — the fallback ``else`` retained by
+    add-four-date-model task 4.5). ``galaxy.orchestration.*`` messages are
+    handled by the orchestration branch on the orchestration queue, never by
+    this legacy leg."""
     consumer.handler(
         {
             "Records": [
@@ -165,7 +184,7 @@ def test_jeopardy_signal_is_applied(
             "Records": [
                 _record(
                     _envelope(
-                        "galaxy.orchestration.PlanItemJeopardyRaisedEvent",
+                        "jeopardy.Signal",
                         orderid=None,
                         event={
                             "orderId": ORDER_ID,
@@ -190,13 +209,13 @@ def test_jeopardy_signal_is_applied(
 def test_malformed_jeopardy_payload_is_permanent_ack(
     seeded_order: None, order_client: Any, dsql: Any, dedupe: Any, publisher: Any
 ) -> None:
-    """T6: a malformed signal is logged + acked — no partial write."""
+    """T6: a malformed legacy signal is logged + acked — no partial write."""
     response = consumer.handler(
         {
             "Records": [
                 _record(
                     _envelope(
-                        "galaxy.orchestration.SomeEvent",
+                        "jeopardy.Signal",
                         orderid=None,
                         event={"orderId": ORDER_ID},  # missing orderItemId/jeopardy
                     )
@@ -207,6 +226,28 @@ def test_malformed_jeopardy_payload_is_permanent_ack(
     )
     assert response == {"batchItemFailures": []}
     assert "project_milestone" not in dsql.tables
+
+
+def test_missing_event_source_arn_is_permanent_ack(
+    seeded_order: None, order_client: Any, dsql: Any, dedupe: Any, publisher: Any
+) -> None:
+    """Advisory A-4: the branch is chosen by the consuming queue's component,
+    and a record with no delivery queue fails closed (permanent ack, no
+    write, no event)."""
+    response = consumer.handler(
+        {
+            "Records": [
+                _record(
+                    _envelope("galaxy.product-ordering.ProductOrderCreateEvent"),
+                    queue_arn=None,
+                )
+            ]
+        },
+        None,
+    )
+    assert response == {"batchItemFailures": []}
+    assert publisher.published == []
+    assert "project_customer_project" not in dsql.tables
 
 
 def test_duplicate_event_is_acked_without_reapplying(

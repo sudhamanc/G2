@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-26T22:47:13.639Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "D2: one shared pure derivation module in galaxy_common for four-date and derived-status rules",
+  "body": "Both orchestration and project-management evaluate SLA basis, lead-time fallback, dependency-driven forecast, site lead time, At-Risk (strict default, window 0), Overdue, and derived-status precedence. One pure, I/O-free module in packages/py-common with injected clock and a shared fixture set, imported by both services, guarantees they cannot disagree. Alternatives rejected: duplicate rules per service (drift), one component computing and the other fetching/mirroring (latency or stale projection), SQL-only derivation (precedence/graph hard to express and test under DSQL limits). See docs/adr/0035.",
+  "refs": [
+    "docs/adr/0035-shared-four-date-derivation-rules.md",
+    "openspec/changes/add-four-date-model/design.md"
+  ],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3039"
+}

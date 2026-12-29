@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:29:25.012Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3571",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test stage verified: orchestration suite 680 passed; integration/E2E confirm the ProductOrderAttributeValueChangeEvent date-refresh branch (one date-change event per affected item, no second plan), plan-scoped forecast/derived evaluation, at-risk/jeopardy flips, OCC rollback and dedupe. No defect.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3792"
+}

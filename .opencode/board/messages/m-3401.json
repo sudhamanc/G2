@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-27T22:52:21.518Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-3281",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Synced the three migration bundle mirrors byte-identically and fixed the hard-coded counts. product-ordering: copied 0026_product_order_expected_completion_date.sql and 0027_idx_product_order_expected_completion_date.sql (27->29 files); infra/lambda/product-ordering-migrations/tests/test_migrations.py updated: len(expected) 27->29, ddl CREATE count 20->21 (0027 is CREATE INDEX ASYNC, 0026 is ALTER TABLE), async waits 12->13, handler applied 27->29, comments updated. orchestration: copied 0025-0035 (11 files, 26->37); its assertions derive from the bundled file list, so no test edit was needed (11 passed). project-management: copied 0123-0144 (22 files, 77->99); its assertions derive dynamically, no test edit needed (16 passed). cmp over every mirror/service .sql pair: 0 mismatches. Fresh checks: product-ordering 12 passed, orchestration 11 passed, project-management 16 passed; ruff check and format --check clean on all three test files; infra synth exit 0 with cdk-nag clean and the new SQL files present in the synthesized assets. No AWS calls were made. Run 5f4950ca-924c-4203-9962-6f8b6ed794e4.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3401"
+}

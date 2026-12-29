@@ -42,11 +42,21 @@ from galaxy_common import (
     TmfRequest,
     TmfResponse,
     db,
+    scheduling_config,
     tmf_handler,
 )
+from galaxy_common.audit import ActorType
 from galaxy_common.auth import Caller, current_caller
+from galaxy_common.db import Executor
 from galaxy_common.observability import get_correlation, new_correlation_id
 from galaxy_common.policy import authorize
+from galaxy_common.scheduling import (
+    CLASSIFIED_FINAL_PLAN_ITEM_STATES,
+    ItemFacts,
+    PlanItemFacts,
+    derive_plan_item,
+    plan_item_forecasts,
+)
 from galaxy_fulfillment_dsl.expand import InvalidSampleError, Sample, expand
 from orchestration import (
     audit,
@@ -179,6 +189,535 @@ def _publish_outbox_rows(rows: list[OutboxRow]) -> None:
     republishes anything unpublished — D12). A rejected command never reaches
     here: its transaction wrote no outbox row."""
     events.publish_rows(rows, provider=deps.get_provider())
+
+
+# --------------------------------------------------------------------------
+# Jeopardy sources and derived status inside command transactions
+# (add-four-date-model, task 3.7 / ADR-0043)
+# --------------------------------------------------------------------------
+
+
+def _now() -> datetime:
+    """The clock seam for the command transactions (tests may freeze it)."""
+    return datetime.now(UTC)
+
+
+@dataclass(frozen=True)
+class _ItemEvaluation:
+    """The evaluated jeopardy sources and derived values of one plan item."""
+
+    step_timer_jeopardy: bool
+    slippage_jeopardy: bool
+    hold_jeopardy: bool
+    fallout_jeopardy: bool
+    effective_jeopardy: bool
+    at_risk: bool
+    overdue: bool
+    derived_status: str | None
+
+
+def _parse_datetime(value: Any) -> datetime | None:
+    """Parse a stored date column (isoformat string or datetime) to a tz-aware
+    UTC instant; ``None`` / unparseable → ``None``."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return (
+            value.astimezone(UTC)
+            if value.tzinfo is not None
+            else value.replace(tzinfo=UTC)
+        )
+    try:
+        parsed = datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+    return (
+        parsed.astimezone(UTC)
+        if parsed.tzinfo is not None
+        else parsed.replace(tzinfo=UTC)
+    )
+
+
+def _evaluate_item(
+    *,
+    item: dict[str, Any],
+    plan_state: str,
+    acceptance_date: datetime | None,
+    lead_time_days: int,
+    now: datetime,
+    at_risk_window_days: int,
+) -> _ItemEvaluation:
+    """Evaluate one plan item's jeopardy sources and derived values with the
+    shared derivation rules (ADR-0040 / ADR-0043): ``stepTimer`` (persisted,
+    cleared by Overdue/final), ``slippage`` (``forecast > basis`` while not
+    Overdue and not final), ``hold`` (plan state ``hold``, item not final) and
+    ``fallout`` (state ``fallout``); final/completed states exclude all
+    sources. The effective flag is their OR."""
+    state = str(item.get("state") or "")
+    final = state in CLASSIFIED_FINAL_PLAN_ITEM_STATES
+    derived = derive_plan_item(
+        facts=PlanItemFacts(
+            state=state,
+            acceptance_date=acceptance_date,
+            lead_time_days=lead_time_days,
+            committed_date=_parse_datetime(item.get("committed_date")),
+            forecast_date=_parse_datetime(item.get("forecast_date")),
+            actual_date=_parse_datetime(item.get("actual_date")),
+        ),
+        now=now,
+        at_risk_window_days=at_risk_window_days,
+    )
+    overdue = derived.overdue
+    slippage = (
+        not final
+        and not overdue
+        and derived.effective_forecast_date is not None
+        and derived.sla_basis_date is not None
+        and derived.effective_forecast_date > derived.sla_basis_date
+    )
+    step_timer = (
+        bool(item.get("step_timer_jeopardy") or False) and not final and not overdue
+    )
+    hold = plan_state == "hold" and not final
+    fallout = state == "fallout" and not final
+    return _ItemEvaluation(
+        step_timer_jeopardy=step_timer,
+        slippage_jeopardy=slippage,
+        hold_jeopardy=hold,
+        fallout_jeopardy=fallout,
+        effective_jeopardy=step_timer or slippage or hold or fallout,
+        at_risk=derived.at_risk,
+        overdue=derived.overdue,
+        derived_status=(
+            derived.derived_status.value if derived.derived_status is not None else None
+        ),
+    )
+
+
+def _raise_reason(
+    item: dict[str, Any], evaluation: _ItemEvaluation, *, default: str
+) -> str:
+    """The reason naming the source that flipped the effective flag to true."""
+    if evaluation.hold_jeopardy and not bool(item.get("hold_jeopardy") or False):
+        return "order-held"
+    if evaluation.fallout_jeopardy and not bool(item.get("fallout_jeopardy") or False):
+        return "fallout"
+    if evaluation.slippage_jeopardy and not bool(
+        item.get("slippage_jeopardy") or False
+    ):
+        return "forecast-slippage"
+    if evaluation.step_timer_jeopardy and not bool(
+        item.get("step_timer_jeopardy") or False
+    ):
+        return "sweeper-threshold"
+    return default
+
+
+def _apply_jeopardy_evaluation(
+    conn: Executor,
+    *,
+    item: dict[str, Any],
+    evaluation: _ItemEvaluation,
+    actor: tuple[str, ActorType],
+    correlation_id: str,
+    now: datetime,
+    raise_reason: str,
+    clear_reason: str,
+    outbox_rows: list[OutboxRow],
+) -> None:
+    """Diff the evaluated sources against the stored row and write only the
+    changed values: the four source flags + reason via
+    :func:`repository.update_item_jeopardy_sources`, and the effective flag
+    via :func:`repository.set_item_jeopardy` only on a flip — a raise or clear
+    publishes exactly one ``PlanJeopardy*`` event and one audit entry
+    (ADR-0043: at most one per transition)."""
+    item_id = str(item["id"])
+    previous_effective = bool(item.get("jeopardy") or False)
+    previous_reason = item.get("jeopardy_reason")
+    previous_sources = (
+        bool(item.get("step_timer_jeopardy") or False),
+        bool(item.get("slippage_jeopardy") or False),
+        bool(item.get("hold_jeopardy") or False),
+        bool(item.get("fallout_jeopardy") or False),
+    )
+    new_sources = (
+        evaluation.step_timer_jeopardy,
+        evaluation.slippage_jeopardy,
+        evaluation.hold_jeopardy,
+        evaluation.fallout_jeopardy,
+    )
+    effective_changed = evaluation.effective_jeopardy != previous_effective
+    if effective_changed and evaluation.effective_jeopardy:
+        new_reason: str | None = _raise_reason(item, evaluation, default=raise_reason)
+    elif effective_changed:
+        new_reason = None
+    else:
+        new_reason = previous_reason
+    if new_sources != previous_sources or new_reason != previous_reason:
+        repository.update_item_jeopardy_sources(
+            conn,
+            item_id,
+            step_timer_jeopardy=evaluation.step_timer_jeopardy,
+            slippage_jeopardy=evaluation.slippage_jeopardy,
+            hold_jeopardy=evaluation.hold_jeopardy,
+            fallout_jeopardy=evaluation.fallout_jeopardy,
+            jeopardy_reason=new_reason,
+        )
+    if not effective_changed:
+        return
+    if evaluation.effective_jeopardy:
+        assert new_reason is not None
+        repository.set_item_jeopardy(conn, item_id, jeopardy=True, raised_at=now)
+        outbox_rows.append(
+            events.write_outbox(
+                conn,
+                events.jeopardy_raised_spec(item, reason=new_reason),
+                correlation_id=correlation_id,
+            )
+        )
+        audit.write(
+            conn,
+            entity_type="planItem",
+            entity_id=item_id,
+            action="jeopardyRaised",
+            actor=actor,
+            correlation_id=correlation_id,
+            order_id=str(item["product_order_id"]),
+            old_values={"jeopardy": False},
+            new_values={"jeopardy": True},
+            context={"reason": new_reason},
+        )
+    else:
+        repository.set_item_jeopardy(conn, item_id, jeopardy=False, raised_at=None)
+        outbox_rows.append(
+            events.write_outbox(
+                conn,
+                events.jeopardy_cleared_spec(item, reason=clear_reason),
+                correlation_id=correlation_id,
+            )
+        )
+        audit.write(
+            conn,
+            entity_type="planItem",
+            entity_id=item_id,
+            action="jeopardyCleared",
+            actor=actor,
+            correlation_id=correlation_id,
+            order_id=str(item["product_order_id"]),
+            old_values={"jeopardy": True},
+            new_values={"jeopardy": False},
+            context={"reason": clear_reason},
+        )
+
+
+def _plan_context(
+    plan: dict[str, Any] | None,
+) -> tuple[datetime | None, int]:
+    """The plan snapshot evaluation inputs: the acceptance instant and the
+    lead time (the snapshot's value, else the shipped/configured default for a
+    legacy row without a snapshot)."""
+    defaults = scheduling_config.get_scheduling_defaults()
+    acceptance_date = (
+        _parse_datetime(plan.get("acceptance_date")) if plan is not None else None
+    )
+    lead_time_days = defaults.default_lead_time_days
+    if plan is not None and plan.get("lead_time_days") is not None:
+        lead_time_days = int(plan["lead_time_days"])
+    return acceptance_date, lead_time_days
+
+
+def _evaluate_plan_items(
+    conn: Executor,
+    *,
+    plan: dict[str, Any] | None,
+    items: list[dict[str, Any]],
+    plan_state: str,
+    actor: tuple[str, ActorType],
+    correlation_id: str,
+    now: datetime,
+    raise_reason: str,
+    clear_reason: str,
+    outbox_rows: list[OutboxRow],
+) -> None:
+    """Evaluate every given item's jeopardy sources with the new plan state
+    and write the diffs + transition events inside the caller's transaction."""
+    defaults = scheduling_config.get_scheduling_defaults()
+    acceptance_date, lead_time_days = _plan_context(plan)
+    for item in items:
+        evaluation = _evaluate_item(
+            item=item,
+            plan_state=plan_state,
+            acceptance_date=acceptance_date,
+            lead_time_days=lead_time_days,
+            now=now,
+            at_risk_window_days=defaults.at_risk_window_days,
+        )
+        _apply_jeopardy_evaluation(
+            conn,
+            item=item,
+            evaluation=evaluation,
+            actor=actor,
+            correlation_id=correlation_id,
+            now=now,
+            raise_reason=raise_reason,
+            clear_reason=clear_reason,
+            outbox_rows=outbox_rows,
+        )
+
+
+def _apply_cancellation_effects(
+    conn: Executor,
+    *,
+    plan: dict[str, Any],
+    item: dict[str, Any],
+    actor: tuple[str, ActorType],
+    correlation_id: str,
+    now: datetime,
+    outbox_rows: list[OutboxRow],
+) -> None:
+    """The cancellation evaluation for one item cancelled in-transaction
+    (add-four-date-model, task 3.7): the shared derivation yields derived
+    status ``notApplicable`` with At-Risk and Overdue false; the derived
+    columns are set, an At-Risk flip publishes exactly one
+    ``PlanItemAtRiskClearedEvent`` (reason ``not-applicable``) and all
+    jeopardy sources clear (an effective flip publishes one cleared event)."""
+    item_id = str(item["id"])
+    defaults = scheduling_config.get_scheduling_defaults()
+    acceptance_date, lead_time_days = _plan_context(plan)
+    evaluation = _evaluate_item(
+        item=item,
+        plan_state=str(plan.get("state") or "active"),
+        acceptance_date=acceptance_date,
+        lead_time_days=lead_time_days,
+        now=now,
+        at_risk_window_days=defaults.at_risk_window_days,
+    )
+    updated_item = {
+        **item,
+        "derived_status": evaluation.derived_status,
+        "at_risk": evaluation.at_risk,
+        "overdue": evaluation.overdue,
+    }
+    stored_at_risk = bool(item.get("at_risk") or False)
+    if (
+        stored_at_risk
+        or bool(item.get("overdue") or False)
+        or item.get("derived_status") != evaluation.derived_status
+    ):
+        repository.update_item_derived_status(
+            conn,
+            item_id,
+            at_risk=evaluation.at_risk,
+            overdue=evaluation.overdue,
+            derived_status=evaluation.derived_status,
+        )
+    if stored_at_risk:
+        outbox_rows.append(
+            events.write_outbox(
+                conn,
+                events.item_at_risk_cleared_spec(updated_item, reason="not-applicable"),
+                correlation_id=correlation_id,
+            )
+        )
+    _apply_jeopardy_evaluation(
+        conn,
+        item=updated_item,
+        evaluation=evaluation,
+        actor=actor,
+        correlation_id=correlation_id,
+        now=now,
+        raise_reason="fallout",
+        clear_reason="recovered",
+        outbox_rows=outbox_rows,
+    )
+
+
+# --------------------------------------------------------------------------
+# Revision-added plan-item date seeding (add-four-date-model, CR-2)
+# --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _AddedItemDates:
+    """The four-date / SLA-basis / derived-status seed for one revision-added
+    plan item, computed like the plan builder from the order's dates and the
+    plan snapshot (CR-2)."""
+
+    requested_date: datetime | None
+    committed_date: datetime | None
+    forecast_date: datetime | None
+    sla_basis_date: datetime | None
+    sla_basis_source: str | None
+    at_risk: bool
+    overdue: bool
+    derived_status: str | None
+
+
+def _product_order_item_id(soi: dict[str, Any]) -> str | None:
+    """The service order item's ``productOrderItemId`` — the join key to the
+    product order item the plan item belongs to (the plan builder's rule)."""
+    raw = soi.get("productOrderItemId")
+    if raw is None:
+        return None
+    text = str(raw)
+    return text or None
+
+
+def _item_product_key(item: dict[str, Any]) -> str:
+    """The product key the forecast graph groups a stored plan item under —
+    the product order item id when known, else a per-service-order-item key
+    (the plan builder's and the coordinator's key)."""
+    product_order_item_id = item.get("product_order_item_id")
+    if product_order_item_id:
+        return str(product_order_item_id)
+    return f"service-order-item:{item.get('service_order_item_id')}"
+
+
+def _plan_product_prerequisites(plan: dict[str, Any]) -> dict[str, tuple[str, ...]]:
+    """The plan snapshot's product dependency edges as the ``products``
+    mapping ``plan_item_forecasts`` consumes (product key → prerequisite
+    keys)."""
+    products: dict[str, list[str]] = {}
+    for edge in plan.get("product_dependencies") or []:
+        if not isinstance(edge, dict):
+            continue
+        item_id = edge.get("itemId")
+        depends_on = edge.get("dependsOnItemId")
+        if isinstance(item_id, str) and isinstance(depends_on, str):
+            products.setdefault(item_id, []).append(depends_on)
+    return {key: tuple(values) for key, values in products.items()}
+
+
+def _stored_plan_order_dates(
+    items: list[dict[str, Any]],
+) -> tuple[datetime | None, datetime | None]:
+    """The plan's stored view of the order's requested/committed dates — the
+    fallback when the product order cannot be read (each item carries the
+    order's dates; the first non-null value wins)."""
+    requested: datetime | None = None
+    committed: datetime | None = None
+    for item in items:
+        if requested is None:
+            requested = _parse_datetime(item.get("requested_date"))
+            if requested is None:
+                requested = _parse_datetime(item.get("due_date"))
+        if committed is None:
+            committed = _parse_datetime(item.get("committed_date"))
+    return requested, committed
+
+
+def _initial_at_risk_raise_reason(
+    item: dict[str, Any], *, at_risk_window_days: int
+) -> str:
+    """The reason a revision-added item enters At-Risk at insertion: the
+    forecast strictly past the SLA basis (``forecast-past-basis``), else —
+    reachable only when the at-risk window is positive — within the window
+    before it (``forecast-within-window``, mirroring the plan builder's
+    build-time raise, CR-3)."""
+    forecast = _parse_datetime(item.get("forecast_date"))
+    basis = _parse_datetime(item.get("sla_basis_date"))
+    if forecast is not None and basis is not None and forecast > basis:
+        return "forecast-past-basis"
+    if at_risk_window_days > 0:
+        return "forecast-within-window"
+    return "forecast-past-basis"
+
+
+def _added_item_dates(
+    *,
+    plan: dict[str, Any],
+    existing_items: list[dict[str, Any]],
+    additions: list[tuple[dict[str, Any], list[Any], dict[str, str | None], Any]],
+    requested_date: datetime | None,
+    committed_date: datetime | None,
+    now: datetime,
+    at_risk_window_days: int,
+) -> dict[str, _AddedItemDates]:
+    """Compute the seed for every revision-added item exactly as the plan
+    builder does (CR-2): the forecast graph spans the plan's existing items
+    plus the added ones (plan snapshot acceptance/lead time and product
+    edges, item dependency edges), then the SLA basis, At-Risk/Overdue and
+    derived status come from ``galaxy_common.scheduling`` with the live
+    at-risk window. Keys are the plan builder's ``<soi id>:<expander item
+    id>`` temporary keys."""
+    acceptance_date, lead_time_days = _plan_context(plan)
+    products = _plan_product_prerequisites(plan)
+    dependencies: dict[str, list[str]] = {}
+    item_facts: list[ItemFacts] = []
+    for item in existing_items:
+        item_id = str(item["id"])
+        dependencies[item_id] = [
+            str(dependency) for dependency in (item.get("depends_on") or [])
+        ]
+        item_facts.append(
+            ItemFacts(
+                key=item_id,
+                product_key=_item_product_key(item),
+                state=str(item.get("state") or ""),
+                forecast_date=_parse_datetime(item.get("forecast_date")),
+                actual_date=_parse_datetime(item.get("actual_date")),
+            )
+        )
+    added_keys: list[str] = []
+    for soi, preview_items, _step_names, _resolved in additions:
+        soi_key = str(soi["id"])
+        product_key = _product_order_item_id(soi) or f"service-order-item:{soi_key}"
+        for plan_item in preview_items:
+            temp_key = f"{soi_key}:{plan_item.item_id}"
+            dependencies[temp_key] = [
+                f"{soi_key}:{dependency}" for dependency in plan_item.depends_on
+            ]
+            item_facts.append(
+                ItemFacts(
+                    key=temp_key,
+                    product_key=product_key,
+                    state="pending",
+                    forecast_date=None,
+                    actual_date=None,
+                )
+            )
+            added_keys.append(temp_key)
+    forecasts = plan_item_forecasts(
+        acceptance_date=acceptance_date,
+        lead_time_days=lead_time_days,
+        dependencies=dependencies,
+        products=products,
+        items=item_facts,
+    )
+    seeds: dict[str, _AddedItemDates] = {}
+    for temp_key in added_keys:
+        forecast_date = forecasts.get(temp_key)
+        derived = derive_plan_item(
+            facts=PlanItemFacts(
+                state="pending",
+                acceptance_date=acceptance_date,
+                lead_time_days=lead_time_days,
+                committed_date=committed_date,
+                forecast_date=forecast_date,
+                actual_date=None,
+            ),
+            now=now,
+            at_risk_window_days=at_risk_window_days,
+        )
+        seeds[temp_key] = _AddedItemDates(
+            requested_date=requested_date,
+            committed_date=committed_date,
+            forecast_date=derived.effective_forecast_date,
+            sla_basis_date=derived.sla_basis_date,
+            sla_basis_source=(
+                derived.sla_basis_source.value
+                if derived.sla_basis_source is not None
+                else None
+            ),
+            at_risk=derived.at_risk,
+            overdue=derived.overdue,
+            derived_status=(
+                derived.derived_status.value
+                if derived.derived_status is not None
+                else None
+            ),
+        )
+    return seeds
 
 
 # --------------------------------------------------------------------------
@@ -472,6 +1011,36 @@ def apply_amendment(
         return AmendmentOutcome(plan=plan, status="rejected", rejection=report)
 
     # Resolve + expand the added items BEFORE the transaction (network I/O).
+    # add-four-date-model (CR-2): the revision-added items are seeded with the
+    # order's requested/committed dates exactly like the plan builder — the
+    # current product order is the source of truth (ADR-0015), read once
+    # outside the transaction. When that read is unavailable the plan's
+    # stored order dates are the fallback (the sweeper's reconciliation pass
+    # repairs any drift within one sweep interval). An amendment without
+    # added items needs no order read.
+    requested_date: datetime | None = None
+    committed_date: datetime | None = None
+    product_order: dict[str, Any] | None = None
+    if diff.added:
+        try:
+            product_order = deps.get_product_ordering_client().get_product_order(
+                str(plan["product_order_id"])
+            )
+        except Exception as exc:  # noqa: BLE001 — fallback to the plan's stored dates
+            logger.warning(
+                "amendment product-order read failed; seeding added items from "
+                "the plan's stored order dates",
+                extra={"planId": plan_id, "failure": type(exc).__name__},
+            )
+            requested_date, committed_date = _stored_plan_order_dates(items)
+        else:
+            requested_date = _parse_datetime(
+                product_order.get("requestedCompletionDate")
+            )
+            committed_date = _parse_datetime(
+                product_order.get("expectedCompletionDate")
+            )
+
     additions: list[tuple[dict[str, Any], list[Any], dict[str, str | None], Any]] = []
     soi_by_id = {
         str(soi["id"]): soi
@@ -502,12 +1071,13 @@ def apply_amendment(
                 step_names[str(step["id"])] = str(name) if name else None
         additions.append((soi, list(preview.items), step_names, resolved))
 
+    amendment_now = _now()
+
     # Amendment-add capability resolution (design §5.2, D4/ADR-0038): resolve
     # ONLY the items added by this revision, after expanding and before the
     # revision transaction. Existing, amended-in-place, removed and past-PONR
-    # items keep their pinned routing and are never re-resolved. One product
-    # order read (only when an added item is a capability step), one
-    # amendment instant, one hub call per distinct (capability, context); an
+    # items keep their pinned routing and are never re-resolved. The
+    # product order read above is reused; one amendment instant, one hub call per distinct (capability, context); an
     # unregistered capability (400 UnknownCapability) or a hub outage (503
     # DependencyUnavailable) stops here, leaving no added items, no revision
     # row and no outbox row.
@@ -518,11 +1088,14 @@ def apply_amendment(
     )
     pinned_by_item: dict[tuple[int, str], dict[str, Any]] = {}
     if has_capability_step:
-        product_order = deps.get_product_ordering_client().get_product_order(
-            str(plan["product_order_id"])
-        )
-        amendment_instant = datetime.now(UTC)
-        instant_text = _rfc3339_utc(amendment_instant)
+        if product_order is None:
+            # The best-effort date read above failed. Dates can fall back to
+            # the stored plan; the resolution context cannot, so read again
+            # and let a failure stop the amendment.
+            product_order = deps.get_product_ordering_client().get_product_order(
+                str(plan["product_order_id"])
+            )
+        instant_text = _rfc3339_utc(amendment_now)
         hub = deps.get_hub_client()
         cache: dict[tuple[str, str], ResolutionOutcome] = {}
         for addition_index, (soi, preview_items, _step_names, _resolved) in enumerate(
@@ -542,9 +1115,31 @@ def apply_amendment(
                 )
                 pinned_by_item[(addition_index, plan_item.item_id)] = (
                     plan_builder.pinned_routing(
-                        outcome, capability, resolved_at=amendment_instant
+                        outcome, capability, resolved_at=amendment_now
                     )
                 )
+
+    # add-four-date-model (CR-2): the four dates, SLA basis and derived status
+    # for every added item, computed with the shared derivation rules exactly
+    # like the plan builder (forecast from the plan snapshot and the whole
+    # item/product dependency graph, the live at-risk window, the order's
+    # dates). Pure computation BEFORE the transaction.
+    at_risk_window_days = (
+        scheduling_config.get_scheduling_defaults().at_risk_window_days
+    )
+    added_item_dates = (
+        _added_item_dates(
+            plan=plan,
+            existing_items=items,
+            additions=additions,
+            requested_date=requested_date,
+            committed_date=committed_date,
+            now=amendment_now,
+            at_risk_window_days=at_risk_window_days,
+        )
+        if additions
+        else {}
+    )
 
     # add-entity-audit-trail (m-1555 item 3): the per-field old/new pairs for
     # the ``revisionAmended`` entries — each pre-PONR changed item's STORED
@@ -596,23 +1191,27 @@ def apply_amendment(
             rejection_report=None,
         )
         added_rows: list[tuple[str, str]] = []
+        added_row_ids: list[str] = []
         for addition_index, (soi, preview_items, step_names, resolved) in enumerate(
             additions
         ):
             fingerprint = plan_builder.input_fingerprint(soi)
             values = plan_builder.input_values(soi)
+            soi_key = str(soi["id"])
+            product_order_item_id = _product_order_item_id(soi)
             id_map: dict[str, str] = {}
             for plan_item in preview_items:
                 # Fixed-system / non-capability items pass no pinned columns
                 # (the nullable columns read NULL); capability items pass the
                 # pinned routing resolved above.
                 pinned = pinned_by_item.get((addition_index, plan_item.item_id)) or {}
+                seed = added_item_dates[f"{soi_key}:{plan_item.item_id}"]
                 row_id = repository.insert_item(
                     conn,
                     plan_id=plan_id,
                     service_order_id=plan["service_order_id"],
                     product_order_id=plan["product_order_id"],
-                    service_order_item_id=str(soi["id"]),
+                    service_order_item_id=soi_key,
                     pattern_id=resolved.pattern_id,
                     pattern_version=resolved.version,
                     step_id=plan_item.step_id,
@@ -620,12 +1219,25 @@ def apply_amendment(
                     site_id=plan_item.site_id,
                     depends_on=[id_map[dep] for dep in plan_item.depends_on],
                     ponr=plan_item.ponr,
-                    due_date=None,
+                    # due_date is retained as the requested-date alias, written
+                    # in lockstep with requested_date (design › D1).
+                    due_date=seed.requested_date,
+                    requested_date=seed.requested_date,
+                    committed_date=seed.committed_date,
+                    forecast_date=seed.forecast_date,
+                    actual_date=None,
+                    sla_basis_date=seed.sla_basis_date,
+                    sla_basis_source=seed.sla_basis_source,
+                    at_risk=seed.at_risk,
+                    overdue=seed.overdue,
+                    derived_status=seed.derived_status,
                     input_fingerprint=fingerprint,
                     input_values=values,
+                    product_order_item_id=product_order_item_id,
                     **pinned,
                 )
                 id_map[plan_item.item_id] = row_id
+                added_row_ids.append(row_id)
                 added_rows.append((row_id, str(plan["product_order_id"])))
         # add-entity-audit-trail (design › D6 / Workflows 3): one
         # classification entry per plan item for this revision —
@@ -696,14 +1308,39 @@ def apply_amendment(
                 order_id=order_id,
                 context=dict(base_context),
             )
+        outbox_rows: list[OutboxRow] = []
+        # add-four-date-model (CR-3 / CR-2): a revision-added item seeded
+        # At-Risk enters At-Risk at insertion — publish its one
+        # ``PlanItemAtRiskRaisedEvent`` in this same transaction, mirroring
+        # the plan builder's build-time raise; the following advance
+        # evaluation sees the stored ``at_risk=True`` and publishes no second
+        # raise.
+        for row_id in added_row_ids:
+            inserted = repository.load_item(conn, row_id)
+            if inserted is None or not bool(inserted.get("at_risk") or False):
+                continue
+            outbox_rows.append(
+                events.write_outbox(
+                    conn,
+                    events.item_at_risk_raised_spec(
+                        inserted,
+                        reason=_initial_at_risk_raise_reason(
+                            inserted, at_risk_window_days=at_risk_window_days
+                        ),
+                    ),
+                    correlation_id=correlation_id,
+                )
+            )
         updated = repository.load_plan(conn, plan_id)
         assert updated is not None
-        outbox_row = events.write_outbox(
-            conn,
-            events.plan_state_change_spec(updated, previous_state=plan["state"]),
-            correlation_id=correlation_id,
+        outbox_rows.append(
+            events.write_outbox(
+                conn,
+                events.plan_state_change_spec(updated, previous_state=plan["state"]),
+                correlation_id=correlation_id,
+            )
         )
-        return updated, [outbox_row]
+        return updated, outbox_rows
 
     result = db.transaction(work, provider=deps.get_provider())
     if result is None:
@@ -796,6 +1433,7 @@ def apply_cancellation(
 
     def work(conn: Any) -> tuple[dict[str, Any], list[OutboxRow]] | None:
         outbox_rows: list[OutboxRow] = []
+        now = _now()
         current_state = plan["state"]
         if current_state == "active":
             # The pinned machine: active → cancelling → cancelled. The plan
@@ -861,6 +1499,20 @@ def apply_cancellation(
                         old_values={"state": "pending"},
                         new_values={"state": "cancelled"},
                         context={"cancellationRef": cancellation_ref},
+                    )
+                    # add-four-date-model (task 3.7): the cancelled item
+                    # derives ``notApplicable`` — At-Risk and Overdue clear
+                    # (one ``PlanItemAtRiskClearedEvent`` reason
+                    # ``not-applicable`` on a flip) and all jeopardy sources
+                    # clear, in this same transaction.
+                    _apply_cancellation_effects(
+                        conn,
+                        plan=plan,
+                        item=item,
+                        actor=actor,
+                        correlation_id=correlation_id,
+                        now=now,
+                        outbox_rows=outbox_rows,
                     )
         if current_state == "active" and finalizable:
             # Every item was already terminal (or is cancelled above): the
@@ -950,11 +1602,14 @@ def apply_hold(plan_id: str, *, correlation_id: str | None = None) -> dict[str, 
         repository.set_plan_hold(conn, plan_id, state="hold", hold_reason=None)
         updated = repository.load_plan(conn, plan_id)
         assert updated is not None
-        outbox_row = events.write_outbox(
-            conn,
-            events.plan_state_change_spec(updated, previous_state=plan["state"]),
-            correlation_id=correlation_id,
-        )
+        actor = audit.actor_for(current_caller())
+        outbox_rows: list[OutboxRow] = [
+            events.write_outbox(
+                conn,
+                events.plan_state_change_spec(updated, previous_state=plan["state"]),
+                correlation_id=correlation_id,
+            )
+        ]
         # add-entity-audit-trail: the plan's active → hold transition (the
         # HTTP command path — actor = the verified operator).
         audit.write(
@@ -962,13 +1617,29 @@ def apply_hold(plan_id: str, *, correlation_id: str | None = None) -> dict[str, 
             entity_type="plan",
             entity_id=plan_id,
             action="stateChange",
-            actor=audit.actor_for(current_caller()),
+            actor=actor,
             correlation_id=correlation_id,
             order_id=str(plan["product_order_id"]),
             old_values={"state": plan["state"]},
             new_values={"state": "hold"},
         )
-        return updated, [outbox_row]
+        # add-four-date-model (task 3.7 / ADR-0043): the hold evaluates every
+        # item's jeopardy sources with the plan held — the ``hold`` source
+        # raises one ``PlanJeopardyRaisedEvent`` per item whose effective flag
+        # flips (reason ``order-held``), in this same transaction.
+        _evaluate_plan_items(
+            conn,
+            plan=updated,
+            items=repository.load_items_for_plan(conn, plan_id),
+            plan_state="hold",
+            actor=actor,
+            correlation_id=correlation_id,
+            now=_now(),
+            raise_reason="order-held",
+            clear_reason="hold-released",
+            outbox_rows=outbox_rows,
+        )
+        return updated, outbox_rows
 
     updated, outbox_rows = db.transaction(work, provider=deps.get_provider())
     _publish_outbox_rows(outbox_rows)
@@ -1000,11 +1671,14 @@ def apply_unhold(plan_id: str, *, correlation_id: str | None = None) -> dict[str
         repository.set_plan_hold(conn, plan_id, state="active", hold_reason=None)
         updated = repository.load_plan(conn, plan_id)
         assert updated is not None
-        outbox_row = events.write_outbox(
-            conn,
-            events.plan_state_change_spec(updated, previous_state=plan["state"]),
-            correlation_id=correlation_id,
-        )
+        actor = audit.actor_for(current_caller())
+        outbox_rows: list[OutboxRow] = [
+            events.write_outbox(
+                conn,
+                events.plan_state_change_spec(updated, previous_state=plan["state"]),
+                correlation_id=correlation_id,
+            )
+        ]
         # add-entity-audit-trail: the plan's hold → active transition (the
         # HTTP command path — actor = the verified operator).
         audit.write(
@@ -1012,13 +1686,29 @@ def apply_unhold(plan_id: str, *, correlation_id: str | None = None) -> dict[str
             entity_type="plan",
             entity_id=plan_id,
             action="stateChange",
-            actor=audit.actor_for(current_caller()),
+            actor=actor,
             correlation_id=correlation_id,
             order_id=str(plan["product_order_id"]),
             old_values={"state": plan["state"]},
             new_values={"state": "active"},
         )
-        return updated, [outbox_row]
+        # add-four-date-model (task 3.7 / ADR-0043): the release evaluates
+        # every item's jeopardy sources with the plan active — the ``hold``
+        # source clears and an item whose effective flag flips publishes one
+        # ``PlanJeopardyClearedEvent`` (reason ``hold-released``).
+        _evaluate_plan_items(
+            conn,
+            plan=updated,
+            items=repository.load_items_for_plan(conn, plan_id),
+            plan_state="active",
+            actor=actor,
+            correlation_id=correlation_id,
+            now=_now(),
+            raise_reason="order-held",
+            clear_reason="hold-released",
+            outbox_rows=outbox_rows,
+        )
+        return updated, outbox_rows
 
     updated, outbox_rows = db.transaction(work, provider=deps.get_provider())
     _publish_outbox_rows(outbox_rows)
@@ -1062,7 +1752,9 @@ def apply_fallout_action(
     correlation_id = correlation_id or _correlation_id()
     actor = audit.actor_for(current_caller())
 
-    def load(conn: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+    def load(
+        conn: Any,
+    ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None]:
         task = repository.load_fallout_task(conn, task_id)
         if task is None:
             raise TmfApiError(
@@ -1075,9 +1767,34 @@ def apply_fallout_action(
                 TmfErrorKind.NOT_FOUND,
                 message=f"No plan item with id {task['item_id']}.",
             )
-        return task, item
+        plan = repository.load_plan(conn, task["plan_id"])
+        return task, item, plan
 
-    task, item = db.transaction(load, provider=deps.get_provider())
+    task, item, plan = db.transaction(load, provider=deps.get_provider())
+
+    def _evaluate_after_action(
+        conn: Any, updated_item: dict[str, Any]
+    ) -> list[OutboxRow]:
+        """Evaluate the item's jeopardy sources with the new item/plan state
+        (add-four-date-model, task 3.7 / ADR-0043): a recovery/terminal action
+        clears an effective flip (reason ``recovered``); an action leaving the
+        item in fallout keeps the ``fallout`` source (reason ``fallout``)."""
+        current_plan = repository.load_plan(conn, task["plan_id"]) or plan
+        plan_state = str(current_plan["state"]) if current_plan else "active"
+        evaluation_rows: list[OutboxRow] = []
+        _evaluate_plan_items(
+            conn,
+            plan=current_plan,
+            items=[updated_item],
+            plan_state=plan_state,
+            actor=actor,
+            correlation_id=correlation_id,
+            now=_now(),
+            raise_reason="fallout",
+            clear_reason="recovered",
+            outbox_rows=evaluation_rows,
+        )
+        return evaluation_rows
 
     # The shared fallout-action context (design › Workflows 4): the failure
     # reason, the task id and the operator's comment — stable domain values,
@@ -1163,11 +1880,13 @@ def apply_fallout_action(
             )
             updated = repository.load_item(conn, item["id"])
             assert updated is not None
-            outbox_row = events.write_outbox(
-                conn,
-                events.item_state_change_spec(updated, previous_state="fallout"),
-                correlation_id=correlation_id,
-            )
+            outbox_rows: list[OutboxRow] = [
+                events.write_outbox(
+                    conn,
+                    events.item_state_change_spec(updated, previous_state="fallout"),
+                    correlation_id=correlation_id,
+                )
+            ]
             # add-entity-audit-trail (design › Workflows 4): the operator's
             # retry — the actual delivered transition (fallout → running),
             # actor = the verified operator.
@@ -1183,7 +1902,8 @@ def apply_fallout_action(
                 new_values={"state": "running"},
                 context=dict(fallout_context),
             )
-            return updated, [outbox_row]
+            outbox_rows.extend(_evaluate_after_action(conn, updated))
+            return updated, outbox_rows
 
         updated, outbox_rows = db.transaction(work, provider=deps.get_provider())
         _publish_outbox_rows(outbox_rows)
@@ -1222,11 +1942,13 @@ def apply_fallout_action(
             )
             updated = repository.load_item(conn, item["id"])
             assert updated is not None
-            outbox_row = events.write_outbox(
-                conn,
-                events.item_state_change_spec(updated, previous_state="fallout"),
-                correlation_id=correlation_id,
-            )
+            outbox_rows: list[OutboxRow] = [
+                events.write_outbox(
+                    conn,
+                    events.item_state_change_spec(updated, previous_state="fallout"),
+                    correlation_id=correlation_id,
+                )
+            ]
             # add-entity-audit-trail (design › Workflows 4): the operator's
             # skip — the actual delivered transition (fallout → skipped; the
             # spec's "old state failed" is the item's condition, the delivered
@@ -1243,13 +1965,14 @@ def apply_fallout_action(
                 new_values={"state": "skipped"},
                 context=dict(fallout_context),
             )
-            return updated, [outbox_row]
+            outbox_rows.extend(_evaluate_after_action(conn, updated))
+            return updated, outbox_rows
 
         _skipped, skip_rows = db.transaction(work_skip, provider=deps.get_provider())
         _publish_outbox_rows(skip_rows)
     else:  # compensate | cancel — the saga runs in the execution
 
-        def work_saga(conn: Any) -> None:
+        def work_saga(conn: Any) -> list[OutboxRow]:
             repository.resolve_fallout_task(
                 conn,
                 task_id,
@@ -1275,8 +1998,15 @@ def apply_fallout_action(
                 old_values={"state": "fallout"},
                 context=dict(fallout_context),
             )
+            # add-four-date-model (task 3.7 / ADR-0043): the item is still in
+            # ``fallout`` — the evaluation captures the ``fallout`` source and
+            # raises jeopardy once on an effective-flag flip (reason
+            # ``fallout``); nothing is fabricated for the pending saga.
+            current_item = repository.load_item(conn, item["id"]) or item
+            return _evaluate_after_action(conn, current_item)
 
-        db.transaction(work_saga, provider=deps.get_provider())
+        saga_rows = db.transaction(work_saga, provider=deps.get_provider())
+        _publish_outbox_rows(saga_rows)
         _send_control_callback(item["id"], action)
 
     resolved_task = db.transaction(

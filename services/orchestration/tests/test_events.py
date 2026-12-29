@@ -1,11 +1,14 @@
-"""Unit tests for ``events.py`` (task 5.1) — the seven
-``galaxy.orchestration.*`` event types.
+"""Unit tests for ``events.py`` — the ten ``galaxy.orchestration.*`` event
+types (the seven delivered in task 5.1 plus the three add-four-date-model
+types: ``PlanItemDateChangeEvent``, ``PlanItemAtRiskRaisedEvent`` and
+``PlanItemAtRiskClearedEvent``).
 
-Covers the task's verify criteria:
+Covers the verify criteria:
 
 - the envelope per event type (``type``/``subject``/``orderid``/
-  ``correlationid``/``data.eventId`` == envelope ``id``) for **all seven**
-  produced events;
+  ``correlationid``/``data.eventId`` == envelope ``id``) for **all ten**
+  produced events, and every envelope validates against its message payload
+  and body schema in ``contracts/asyncapi/orchestration.yaml``;
 - the same-transaction outbox write (the state change and the event row
   commit atomically; a rollback stores nothing);
 - exactly-one semantics — the D13/m-1104 milestone rule as a pure function
@@ -22,15 +25,19 @@ Covers the task's verify criteria:
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
+import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml  # type: ignore[import-untyped]
 
 from galaxy_common import db
-from galaxy_common.events import HubPublishError
+from galaxy_common.events import HubPublishError, build_envelope
 from galaxy_common.observability import use_correlation
 from galaxy_common.secrets import SecretLeakError
 from galaxy_common.testing import make_api_event
@@ -54,8 +61,12 @@ BASE = "/tmf-api/processFlowManagement/v4"
 CORR = "corr-abc-123"
 DUE_DATE = datetime(2026, 12, 20, 0, 0, 0, tzinfo=UTC)
 
-#: The seven produced event types (contracts/asyncapi/orchestration.yaml).
-SEVEN_EVENT_TYPES = (
+ROOT = Path(__file__).resolve().parents[3]
+ORCHESTRATION_CONTRACT = ROOT / "contracts" / "asyncapi" / "orchestration.yaml"
+EVENT_HUB_CONTRACT = ROOT / "contracts" / "asyncapi" / "event-hub.yaml"
+
+#: The ten produced event types (contracts/asyncapi/orchestration.yaml).
+TEN_EVENT_TYPES = (
     "OrchestrationPlanCreateEvent",
     "OrchestrationPlanStateChangeEvent",
     "PlanItemStateChangeEvent",
@@ -63,6 +74,9 @@ SEVEN_EVENT_TYPES = (
     "PlanJeopardyRaisedEvent",
     "PlanJeopardyClearedEvent",
     "PlanMilestoneReachedEvent",
+    "PlanItemDateChangeEvent",
+    "PlanItemAtRiskRaisedEvent",
+    "PlanItemAtRiskClearedEvent",
 )
 
 
@@ -163,7 +177,151 @@ def assert_envelope_invariants(
 
 
 # ==========================================================================
-# The envelope per event type (all seven)
+# Contract validation against contracts/asyncapi/orchestration.yaml
+# ==========================================================================
+
+_JSON_TYPES: dict[str, tuple[type, ...]] = {
+    "object": (dict,),
+    "string": (str,),
+    "boolean": (bool,),
+    "integer": (int,),
+    "number": (int, float),
+    "array": (list,),
+    "null": (type(None),),
+}
+
+
+@functools.cache
+def _contract_docs() -> tuple[dict[str, Any], dict[str, Any]]:
+    orch = yaml.safe_load(ORCHESTRATION_CONTRACT.read_text())
+    hub = yaml.safe_load(EVENT_HUB_CONTRACT.read_text())
+    return orch, hub
+
+
+def _lookup(doc: dict[str, Any], pointer: str) -> Any:
+    current: Any = doc
+    for part in pointer[2:].split("/"):
+        current = current[part.replace("~1", "/").replace("~0", "~")]
+    return current
+
+
+def _resolve_refs(node: Any, orch: dict[str, Any], hub: dict[str, Any]) -> Any:
+    """Inline every ``$ref`` (``#/`` within orchestration.yaml,
+    ``./event-hub.yaml#/`` within the platform contract)."""
+    if isinstance(node, dict):
+        ref = node.get("$ref")
+        if isinstance(ref, str):
+            if ref.startswith("#/"):
+                target = _lookup(orch, ref)
+            elif ref.startswith("./event-hub.yaml#/"):
+                target = _lookup(hub, "#/" + ref.split("#/", 1)[1])
+            else:  # pragma: no cover — the contracts carry no other ref form
+                raise AssertionError(f"unsupported $ref: {ref}")
+            resolved = _resolve_refs(target, orch, hub)
+            merged = {
+                k: _resolve_refs(v, orch, hub) for k, v in node.items() if k != "$ref"
+            }
+            if isinstance(resolved, dict) and merged:
+                return {**resolved, **merged}
+            return resolved
+        return {k: _resolve_refs(v, orch, hub) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_resolve_refs(item, orch, hub) for item in node]
+    return node
+
+
+def _type_matches(instance: Any, type_name: str) -> bool:
+    if type_name in {"integer", "number"} and isinstance(instance, bool):
+        return False
+    return isinstance(instance, _JSON_TYPES[type_name])
+
+
+def _validate(schema: dict[str, Any], instance: Any, path: str = "$") -> list[str]:
+    """Validate the JSON Schema subset the AsyncAPI contracts use (type,
+    required, properties, const, enum, format, min/maxLength, minimum,
+    allOf, additionalProperties, with $refs already resolved)."""
+    errors: list[str] = []
+    if "const" in schema and instance != schema["const"]:
+        errors.append(f"{path}: {instance!r} != const {schema['const']!r}")
+    if "enum" in schema and instance not in schema["enum"]:
+        errors.append(f"{path}: {instance!r} not in {schema['enum']!r}")
+    if "type" in schema:
+        declared = (
+            schema["type"] if isinstance(schema["type"], list) else [schema["type"]]
+        )
+        if not any(_type_matches(instance, t) for t in declared):
+            errors.append(
+                f"{path}: expected one of {declared}, got {type(instance).__name__}"
+            )
+            return errors
+    if "allOf" in schema:
+        for subschema in schema["allOf"]:
+            errors.extend(_validate(subschema, instance, path))
+    if isinstance(instance, dict):
+        for key in schema.get("required", []):
+            if key not in instance:
+                errors.append(f"{path}: missing required {key!r}")
+        properties = schema.get("properties", {})
+        for key, subschema in properties.items():
+            if key in instance:
+                errors.extend(_validate(subschema, instance[key], f"{path}.{key}"))
+        additional = schema.get("additionalProperties", True)
+        if additional is False:
+            for key in instance:
+                if key not in properties:
+                    errors.append(f"{path}: unexpected property {key!r}")
+        elif isinstance(additional, dict):
+            for key, value in instance.items():
+                if key not in properties:
+                    errors.extend(_validate(additional, value, f"{path}.{key}"))
+    if isinstance(instance, str):
+        if "minLength" in schema and len(instance) < schema["minLength"]:
+            errors.append(f"{path}: shorter than minLength {schema['minLength']}")
+        if "maxLength" in schema and len(instance) > schema["maxLength"]:
+            errors.append(f"{path}: longer than maxLength {schema['maxLength']}")
+        fmt = schema.get("format")
+        if fmt == "uuid":
+            try:
+                uuid.UUID(instance)
+            except ValueError:
+                errors.append(f"{path}: not a uuid: {instance!r}")
+        elif fmt == "date-time":
+            try:
+                datetime.fromisoformat(instance)
+            except ValueError:
+                errors.append(f"{path}: not a date-time: {instance!r}")
+        elif fmt is not None:  # pragma: no cover — contracts use uuid/date-time
+            errors.append(f"{path}: unsupported format {fmt!r}")
+    if (
+        isinstance(instance, (int, float))
+        and not isinstance(instance, bool)
+        and "minimum" in schema
+        and instance < schema["minimum"]
+    ):
+        errors.append(f"{path}: below minimum {schema['minimum']}")
+    return errors
+
+
+def assert_matches_contract(envelope: dict[str, Any], event_type: str) -> None:
+    """The envelope validates against the message payload schema, and its
+    ``data.event`` body against the named body schema."""
+    orch, hub = _contract_docs()
+    message = orch["components"]["messages"][event_type]
+    payload_schema = _resolve_refs(message["payload"], orch, hub)
+    errors = _validate(payload_schema, envelope)
+    assert not errors, f"{event_type} violates the AsyncAPI payload schema: {errors}"
+
+
+def assert_body_matches_contract(envelope: dict[str, Any], body_schema: str) -> None:
+    """The event body validates against ``components.schemas[body_schema]``."""
+    orch, hub = _contract_docs()
+    schema = _resolve_refs(orch["components"]["schemas"][body_schema], orch, hub)
+    errors = _validate(schema, envelope["data"]["event"])
+    assert not errors, f"body violates {body_schema}: {errors}"
+
+
+# ==========================================================================
+# The envelope per event type (all ten)
 # ==========================================================================
 
 
@@ -268,6 +426,111 @@ def test_jeopardy_cleared_event_envelope(dsql: Any) -> None:
     assert body["reason"] == "completed-within-due-date"
 
 
+def test_item_state_change_carries_product_order_item_id(dsql: Any) -> None:
+    """``PlanItemStateChangeEventBody`` gains ``productOrderItemId`` — the
+    project-management projection join key (add-four-date-model)."""
+    envelope = write(
+        events.item_state_change_spec(
+            item_row(state="completed", product_order_item_id="1"),
+            previous_state="waiting",
+        ),
+        dsql,
+    )
+    body = envelope["data"]["event"]["planItem"]
+    assert body["productOrderItemId"] == "1"
+    assert_matches_contract(envelope, "PlanItemStateChangeEvent")
+    assert_body_matches_contract(envelope, "PlanItemStateChangeEventBody")
+
+
+def test_item_fallout_carries_product_order_item_id(dsql: Any) -> None:
+    """``PlanItemFalloutEventBody`` gains ``productOrderItemId``."""
+    envelope = write(
+        events.item_fallout_spec(
+            item_row(state="fallout", product_order_item_id="1"), fallout_task_row()
+        ),
+        dsql,
+    )
+    body = envelope["data"]["event"]["planItem"]
+    assert body["productOrderItemId"] == "1"
+    assert_matches_contract(envelope, "PlanItemFalloutEvent")
+    assert_body_matches_contract(envelope, "PlanItemFalloutEventBody")
+
+
+def test_jeopardy_raised_carries_product_order_item_id_and_sla_basis_date(
+    dsql: Any,
+) -> None:
+    """``PlanJeopardyEventBody`` gains ``productOrderItemId`` and
+    ``slaBasisDate`` (add-four-date-model); ``dueDate`` stays the
+    requested-date alias."""
+    item = item_row(
+        product_order_item_id="1",
+        sla_basis_date=datetime(2027, 2, 20, 0, 0, tzinfo=UTC),
+    )
+    envelope = write(
+        events.jeopardy_raised_spec(item, reason="forecast-slippage"), dsql
+    )
+    body = envelope["data"]["event"]["planItem"]
+    assert body["productOrderItemId"] == "1"
+    assert body["slaBasisDate"] == "2027-02-20T00:00:00+00:00"
+    assert body["dueDate"] == DUE_DATE.isoformat()
+    assert body["reason"] == "forecast-slippage"
+    assert_matches_contract(envelope, "PlanJeopardyRaisedEvent")
+    assert_body_matches_contract(envelope, "PlanJeopardyEventBody")
+
+
+def test_jeopardy_cleared_carries_product_order_item_id_and_sla_basis_date(
+    dsql: Any,
+) -> None:
+    item = item_row(
+        product_order_item_id="1",
+        sla_basis_date=datetime(2027, 2, 20, 0, 0, tzinfo=UTC),
+    )
+    envelope = write(
+        events.jeopardy_cleared_spec(item, reason="overdue-basis-arrived"), dsql
+    )
+    body = envelope["data"]["event"]["planItem"]
+    assert body["productOrderItemId"] == "1"
+    assert body["slaBasisDate"] == "2027-02-20T00:00:00+00:00"
+    assert body["reason"] == "overdue-basis-arrived"
+    assert_matches_contract(envelope, "PlanJeopardyClearedEvent")
+    assert_body_matches_contract(envelope, "PlanJeopardyEventBody")
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "wait-timeout",
+        "sweeper-threshold",
+        "forecast-slippage",
+        "order-held",
+        "fallout",
+        "hold-released",
+        "recovered",
+        "overdue-basis-arrived",
+        "completed-within-due-date",
+        "due-date-arrived",
+    ],
+)
+def test_jeopardy_events_carry_the_grown_reason_vocabulary(reason: str) -> None:
+    """The add-four-date-model jeopardy reason vocabulary is carried verbatim
+    by both builders and validates against the contract."""
+    item = item_row(
+        product_order_item_id="1",
+        sla_basis_date=datetime(2027, 2, 20, 0, 0, tzinfo=UTC),
+    )
+    for spec, contract_event in (
+        (events.jeopardy_raised_spec(item, reason=reason), "PlanJeopardyRaisedEvent"),
+        (events.jeopardy_cleared_spec(item, reason=reason), "PlanJeopardyClearedEvent"),
+    ):
+        body = spec.event["planItem"]
+        assert body["reason"] == reason
+        assert body["productOrderItemId"] == "1"
+        assert body["slaBasisDate"] == "2027-02-20T00:00:00+00:00"
+        assert_matches_contract(
+            build_envelope(spec, correlation_id=CORR), contract_event
+        )
+
+
 def test_milestone_event_envelope(dsql: Any) -> None:
     envelope = write(
         events.milestone_reached_spec(item_row(step_name="Service live")), dsql
@@ -281,14 +544,228 @@ def test_milestone_event_envelope(dsql: Any) -> None:
     assert body["milestone"] == {"name": "Service live", "stepId": "activate-security"}
 
 
-def test_the_module_covers_exactly_the_seven_contracted_types() -> None:
-    """Drift guard: the builders cover exactly the seven contracted event
+def _new_date_item(**overrides: Any) -> dict[str, Any]:
+    """A plan-item row carrying the add-four-date-model columns."""
+    row: dict[str, Any] = item_row(
+        product_order_item_id="1",
+        site_id="site-a",
+        requested_date=datetime(2027, 3, 31, 0, 0, tzinfo=UTC),
+        committed_date=datetime(2027, 2, 20, 0, 0, tzinfo=UTC),
+        forecast_date=datetime(2027, 2, 25, 0, 0, tzinfo=UTC),
+        actual_date=None,
+        sla_basis_date=datetime(2027, 2, 20, 0, 0, tzinfo=UTC),
+        sla_basis_source="committed",
+        derived_status="atRisk",
+    )
+    row.update(overrides)
+    return row
+
+
+def test_item_date_change_event_envelope(dsql: Any) -> None:
+    """``PlanItemDateChangeEvent`` (add-four-date-model): subject the item
+    id, the post-change four dates plus SLA basis and source and derived
+    status (asyncapi › PlanItemDateChangeEventBody)."""
+    item = _new_date_item(
+        forecast_date=datetime(2027, 2, 20, 0, 0, tzinfo=UTC),
+        derived_status="onTrack",
+    )
+    envelope = write(events.item_date_change_spec(item), dsql)
+    assert_envelope_invariants(
+        envelope, event_type="PlanItemDateChangeEvent", subject=ITEM_ID
+    )
+    body = envelope["data"]["event"]["planItem"]
+    assert body == {
+        "id": ITEM_ID,
+        "planId": PLAN_ID,
+        "productOrderItemId": "1",
+        "siteId": "site-a",
+        "requestedDate": "2027-03-31T00:00:00+00:00",
+        "committedDate": "2027-02-20T00:00:00+00:00",
+        "forecastDate": "2027-02-20T00:00:00+00:00",
+        "actualDate": None,
+        "slaBasisDate": "2027-02-20T00:00:00+00:00",
+        "slaBasisSource": "committed",
+        "derivedStatus": "onTrack",
+    }
+    assert_matches_contract(envelope, "PlanItemDateChangeEvent")
+    assert_body_matches_contract(envelope, "PlanItemDateChangeEventBody")
+
+
+def test_item_date_change_event_nulls_unset_dates(dsql: Any) -> None:
+    """Post-change values: a date that is unset is carried as null."""
+    item = item_row(product_order_item_id="1")
+    envelope = write(events.item_date_change_spec(item), dsql)
+    body = envelope["data"]["event"]["planItem"]
+    for key in (
+        "requestedDate",
+        "committedDate",
+        "forecastDate",
+        "actualDate",
+        "slaBasisDate",
+        "slaBasisSource",
+        "derivedStatus",
+    ):
+        assert key in body
+        assert body[key] is None, key
+    assert "siteId" not in body  # present only for site-scoped items
+    assert_matches_contract(envelope, "PlanItemDateChangeEvent")
+    assert_body_matches_contract(envelope, "PlanItemDateChangeEventBody")
+
+
+def test_item_at_risk_raised_event_envelope(dsql: Any) -> None:
+    """``PlanItemAtRiskRaisedEvent`` (add-four-date-model): subject the item
+    id, atRisk true, the forecast and SLA basis evaluated and the transition
+    reason (asyncapi › PlanItemAtRiskEventBody)."""
+    envelope = write(
+        events.item_at_risk_raised_spec(_new_date_item(), reason="forecast-past-basis"),
+        dsql,
+    )
+    assert_envelope_invariants(
+        envelope, event_type="PlanItemAtRiskRaisedEvent", subject=ITEM_ID
+    )
+    body = envelope["data"]["event"]["planItem"]
+    assert body == {
+        "id": ITEM_ID,
+        "planId": PLAN_ID,
+        "productOrderItemId": "1",
+        "siteId": "site-a",
+        "atRisk": True,
+        "forecastDate": "2027-02-25T00:00:00+00:00",
+        "slaBasisDate": "2027-02-20T00:00:00+00:00",
+        "derivedStatus": "atRisk",
+        "reason": "forecast-past-basis",
+    }
+    assert_matches_contract(envelope, "PlanItemAtRiskRaisedEvent")
+    assert_body_matches_contract(envelope, "PlanItemAtRiskEventBody")
+
+
+def test_item_at_risk_cleared_event_envelope(dsql: Any) -> None:
+    """``PlanItemAtRiskClearedEvent`` (add-four-date-model): subject the item
+    id, atRisk false and the clear reason."""
+    item = _new_date_item(
+        sla_basis_date=datetime(2027, 3, 10, 0, 0, tzinfo=UTC),
+        derived_status="onTrack",
+    )
+    envelope = write(
+        events.item_at_risk_cleared_spec(item, reason="committed-date-extended"),
+        dsql,
+    )
+    assert_envelope_invariants(
+        envelope, event_type="PlanItemAtRiskClearedEvent", subject=ITEM_ID
+    )
+    body = envelope["data"]["event"]["planItem"]
+    assert body == {
+        "id": ITEM_ID,
+        "planId": PLAN_ID,
+        "productOrderItemId": "1",
+        "siteId": "site-a",
+        "atRisk": False,
+        "forecastDate": "2027-02-25T00:00:00+00:00",
+        "slaBasisDate": "2027-03-10T00:00:00+00:00",
+        "derivedStatus": "onTrack",
+        "reason": "committed-date-extended",
+    }
+    assert_matches_contract(envelope, "PlanItemAtRiskClearedEvent")
+    assert_body_matches_contract(envelope, "PlanItemAtRiskEventBody")
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "forecast-past-basis",
+        "forecast-within-window",
+        "committed-date-extended",
+        "basis-arrived-overdue",
+        "window-reconfigured",
+        "completed",
+        "not-applicable",
+    ],
+)
+def test_item_at_risk_events_carry_the_transition_reason(reason: str) -> None:
+    """The add-four-date-model At-Risk reason vocabulary is carried verbatim
+    by both builders and validates against the contract."""
+    raised = events.item_at_risk_raised_spec(_new_date_item(), reason=reason)
+    cleared = events.item_at_risk_cleared_spec(_new_date_item(), reason=reason)
+    assert raised.event["planItem"]["reason"] == reason
+    assert cleared.event["planItem"]["reason"] == reason
+    assert_matches_contract(
+        build_envelope(raised, correlation_id=CORR), "PlanItemAtRiskRaisedEvent"
+    )
+    assert_matches_contract(
+        build_envelope(cleared, correlation_id=CORR), "PlanItemAtRiskClearedEvent"
+    )
+
+
+def _all_event_specs() -> list[tuple[str, Any]]:
+    """The (event type, builder spec) for all ten produced events."""
+    item = _new_date_item()
+    return [
+        ("OrchestrationPlanCreateEvent", events.plan_create_spec(plan_row())),
+        (
+            "OrchestrationPlanStateChangeEvent",
+            events.plan_state_change_spec(
+                plan_row(state="completed"), previous_state="active"
+            ),
+        ),
+        (
+            "PlanItemStateChangeEvent",
+            events.item_state_change_spec(item, previous_state="waiting"),
+        ),
+        (
+            "PlanItemFalloutEvent",
+            events.item_fallout_spec(
+                item_row(state="fallout", product_order_item_id="1"),
+                fallout_task_row(),
+            ),
+        ),
+        (
+            "PlanJeopardyRaisedEvent",
+            events.jeopardy_raised_spec(item, reason="forecast-slippage"),
+        ),
+        (
+            "PlanJeopardyClearedEvent",
+            events.jeopardy_cleared_spec(item, reason="overdue-basis-arrived"),
+        ),
+        (
+            "PlanMilestoneReachedEvent",
+            events.milestone_reached_spec(item_row(step_name="Service live")),
+        ),
+        ("PlanItemDateChangeEvent", events.item_date_change_spec(item)),
+        (
+            "PlanItemAtRiskRaisedEvent",
+            events.item_at_risk_raised_spec(item, reason="forecast-past-basis"),
+        ),
+        (
+            "PlanItemAtRiskClearedEvent",
+            events.item_at_risk_cleared_spec(item, reason="committed-date-extended"),
+        ),
+    ]
+
+
+@pytest.mark.parametrize("event_type", TEN_EVENT_TYPES)
+def test_every_produced_envelope_validates_against_the_contract(
+    event_type: str, dsql: Any
+) -> None:
+    """Every one of the ten produced envelopes passes the secret guard on
+    write, carries ``orderid`` and ``correlationid``, and validates against
+    its AsyncAPI message payload schema."""
+    spec = dict(_all_event_specs())[event_type]
+    envelope = write(spec, dsql)
+    assert_envelope_invariants(envelope, event_type=event_type, subject=spec.subject)
+    assert envelope["orderid"] == PRODUCT_ORDER_ID
+    assert envelope["correlationid"] == CORR
+    assert_matches_contract(envelope, event_type)
+
+
+def test_the_module_covers_exactly_the_ten_contracted_types() -> None:
+    """Drift guard: the builders cover exactly the ten contracted event
     types — no more, no fewer (contracts/asyncapi/orchestration.yaml)."""
     import inspect
+    import re
 
     source = inspect.getsource(events)
-    for event_type in SEVEN_EVENT_TYPES:
-        assert f'event_type="{event_type}"' in source, event_type
+    covered = set(re.findall(r'event_type="([A-Za-z]+)"', source))
+    assert covered == set(TEN_EVENT_TYPES)
 
 
 # ==========================================================================
@@ -789,6 +1266,23 @@ def test_secret_in_an_extension_is_rejected_too(dsql: Any, caplog: Any) -> None:
     )
     with pytest.raises(SecretLeakError):
         events.write_outbox(dsql, spec, correlation_id=CORR)
+    assert dsql.tables.get("orchestration_outbox", []) == []
+    assert "SENTINEL-SECRET-VALUE" not in caplog.text
+
+
+def test_secret_in_a_new_event_payload_is_rejected(dsql: Any, caplog: Any) -> None:
+    """The guard covers the three add-four-date-model event bodies too — fail
+    closed before any row is written, and never log the sentinel."""
+    caplog.set_level(logging.DEBUG)
+    item = item_row(product_order_item_id=f"token={SENTINEL}")
+    specs = [
+        events.item_date_change_spec(item),
+        events.item_at_risk_raised_spec(item, reason="forecast-past-basis"),
+        events.item_at_risk_cleared_spec(item, reason="committed-date-extended"),
+    ]
+    for spec in specs:
+        with pytest.raises(SecretLeakError):
+            events.write_outbox(dsql, spec, correlation_id=CORR)
     assert dsql.tables.get("orchestration_outbox", []) == []
     assert "SENTINEL-SECRET-VALUE" not in caplog.text
 

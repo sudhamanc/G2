@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T00:17:34.325Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-3499",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed the two stale plan-build tests in services/orchestration/tests/test_audit.py and services/orchestration/tests/test_router.py: each now requests the product_ordering fixture and seeds product_ordering.orders[PRODUCT_ORDER_ID] with creationDate 2027-01-15, requestedCompletionDate 2027-03-31, productOrderItem [{\"id\": \"1\"}] (same shape as test_commands._product_order()). Commands: cd services/orchestration && uv run pytest tests/test_audit.py tests/test_router.py -q => 71 passed; full package pytest => 652 passed; ruff check + ruff format --check clean; mypy --strict src clean. No plan_builder workaround.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3568"
+}

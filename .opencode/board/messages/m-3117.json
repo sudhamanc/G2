@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-26T23:18:30.450Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD workflow and integration decisions (four-date model)",
+  "body": "Key workflow choices in design.md Detailed design: (1) product-ordering PATCH emits exactly one ProductOrderAttributeValueChangeEvent when a date value actually changes (old != new), same-transaction outbox; Payload carries post-change expectedCompletionDate/requestedCompletionDate + changedFields; orchestration coordinator and PM projection treat it as a trigger and read the current order via M2M (ADR-0015 TM-ORCH-04), dedupe on eventId; (2) orchestration item execution complete-item step writes actual_date/forecast_date/derivedStatus=complete + PlanItemDateChangeEvent and At-Risk/jeopardy clears in one transaction inside the checkpointed step; coordinator evaluation transaction owns downstream slippage/at-risk/jeopardy recompute in a plan-scoped diff transaction between start and rollup (no double events); (3) sweeper pass 1 reconciles snapshot/dates by one order read per active plan (safety net + lazy backfill), pass 2 evaluates derived/jeopardy with the source model and sla_basis_date; (4) PM gains a third deploy-time hub registration component=orchestration (consumer_id project-management-orch, queue galaxy-eventhub-project-management-orch + DLQ, ESM on the existing consumer Lambda, existing consumer branch for galaxy.orchestration.*; legacy non-prefixed jeopardy seam retained as inert fallback); PM evaluator is a new 5-min scheduled Lambda that backfills legacy project_order snapshot from created_at + current default lead time (no cross-read); (5) shared module galaxy_common.scheduling pure API and fixture set defined in LLD; SSM /galaxy/<env>/platform/scheduling-defaults seeded create-once in orchestration stack, read by coordinator/sweeper/PM API/consumer/evaluator (30 s TTL, defaults 14/0 on missing/invalid). Alternatives rejected: payload-only trust for date refresh, PM evaluator reading product-ordering, retiring the legacy jeopardy branch.",
+  "refs": [
+    "openspec/changes/add-four-date-model/design.md",
+    "contracts/asyncapi/orchestration.yaml",
+    "contracts/asyncapi/project-management.yaml",
+    "contracts/asyncapi/product-ordering.yaml"
+  ],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3117"
+}

@@ -46,8 +46,9 @@ EXPECTED_TABLES = {
 
 #: The async index statements in ``migrations/`` (design §2 — seven delivered
 #: indexes + the two rule-table ``(enabled, priority)`` indexes, task 1.1 +
-#: the add-entity-audit-trail entity+time index).
-EXPECTED_ASYNC_INDEXES = 10
+#: the add-entity-audit-trail entity+time index + the add-four-date-model
+#: expected-completion-date index, task 2.1).
+EXPECTED_ASYNC_INDEXES = 11
 
 #: The order states the CHECK enum must cover (design §3.1 — the full 11-state
 #: set; no aging/TTL/expiry exists anywhere, D5).
@@ -469,6 +470,36 @@ def test_installed_base_columns_are_nullable_text_on_product_order_item() -> Non
     ]
     for stmt in index_statements:
         assert "installed_base" not in stmt
+
+
+def test_product_order_expected_completion_date_is_nullable_without_default() -> None:
+    """add-four-date-model task 2.1 (req: product-ordering › The product order
+    carries a settable expected completion date): 0026 adds one nullable
+    ``timestamptz`` column with no ``DEFAULT`` (DSQL rejects ``NOT NULL`` and
+    ``DEFAULT`` on ``ALTER TABLE ADD COLUMN`` — lazy backfill)."""
+    alter = _statement_starting_with(
+        "alter table product_order add column expected_completion_date"
+    )
+    lowered = " ".join(alter.lower().split())
+    assert lowered == (
+        "alter table product_order add column expected_completion_date timestamptz;"
+    )
+    assert "not null" not in lowered
+    assert "default" not in lowered
+
+
+def test_product_order_expected_completion_date_index_is_async() -> None:
+    """add-four-date-model task 2.1: 0027 adds the ASYNC index on the new typed
+    column (``expected_completion_date`` is the filterable/sortable column and
+    cannot live in jsonb)."""
+    index = _statement_starting_with(
+        "create index async product_order_expected_completion_date_idx"
+    )
+    lowered = " ".join(index.lower().split())
+    assert lowered == (
+        "create index async product_order_expected_completion_date_idx "
+        "on product_order (expected_completion_date);"
+    )
 
 
 def test_audit_record_table_shape_and_check_vocabularies() -> None:

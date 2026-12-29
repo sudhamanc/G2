@@ -1,9 +1,9 @@
 asyncapi: 3.0.0
 info:
   title: Galaxy Product Ordering — order lifecycle events
-  version: 1.0.0
+  version: 1.1.0
   description: |
-    The `product-ordering` component's event contract. It emits exactly four
+    The `product-ordering` component's event contract. It emits exactly five
     event types, all **order-scoped** (the hub's order-scoped rule: the TMF
     event name contains `Order`, so the `orderid` extension is required):
 
@@ -16,7 +16,14 @@ info:
     - `CancelProductOrderCreateEvent` — exactly one per accepted cancellation
       request;
     - `CancelProductOrderStateChangeEvent` — one per cancellation state change
-      (including reaching `done`, the order's `cancelled`).
+      (including reaching `done`, the order's `cancelled`);
+    - `ProductOrderAttributeValueChangeEvent` (new, add-four-date-model) —
+      exactly one per merge-patch that **changes** `expectedCompletionDate`
+      or `requestedCompletionDate`, carrying the changed dates; committed in
+      the same transaction as the update. No event for a patch that changes
+      no date, a rejected patch or an `Idempotency-Key` replay. Consumed by
+      orchestration's coordinator (plan-item committed/requested refresh) and
+      project-management's projection (site service and milestone refresh).
 
     The envelope is the **platform event contract** defined in
     `contracts/asyncapi/event-hub.yaml` (CloudEvents 1.0, enforced at the hub
@@ -24,12 +31,12 @@ info:
     redefined here** — this contract adds only the concrete `data.event`
     resource bodies.
 
-    **Envelope invariants for all four events:**
+    **Envelope invariants for all five events:**
 
     - `type` = `galaxy.product-ordering.<TmfEventType>`;
     - `source` = `urn:galaxy:product-ordering`;
     - `subject` = the **order** id (the affected order, not the cancellation
-      id — all four events are order-scoped);
+      id — all five events are order-scoped);
     - `datacontenttype` = `application/json`;
     - the `correlationid` extension is present and equals the acting
       request's correlation id (the `X-Correlation-Id` of the request that
@@ -108,6 +115,19 @@ channels:
     messages:
       CancelProductOrderStateChangeEvent:
         $ref: "#/components/messages/CancelProductOrderStateChangeEvent"
+  productOrderAttributeValueChange:
+    address: galaxy-events
+    title: Product order date attribute changes
+    description: |
+      One message per merge-patch that changes `expectedCompletionDate` or
+      `requestedCompletionDate` (add-four-date-model). Consumers read the
+      EventBridge event JSON whose `detail` is exactly the CloudEvents
+      envelope below and deduplicate on `detail.data.eventId`. The payload
+      carries the post-change order dates; consumers treat the event as a
+      trigger and refresh their projections from the current order.
+    messages:
+      ProductOrderAttributeValueChangeEvent:
+        $ref: "#/components/messages/ProductOrderAttributeValueChangeEvent"
 operations:
   publishProductOrderCreate:
     action: send
@@ -165,6 +185,22 @@ operations:
       row in the same transaction).
     messages:
       - $ref: "#/channels/cancelProductOrderStateChange/messages/CancelProductOrderStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishProductOrderAttributeValueChange:
+    action: send
+    channel:
+      $ref: "#/channels/productOrderAttributeValueChange"
+    title: Publish a product order date attribute-value-change event
+    summary: product-ordering publishes one envelope per date-changing merge-patch
+    description: |
+      Called after the merge-patch transaction commits (outbox row in the
+      same transaction). Exactly one event per patch that changes
+      `expectedCompletionDate` or `requestedCompletionDate`; a patch that
+      changes no date, a rejected patch and an `Idempotency-Key` replay
+      publish nothing.
+    messages:
+      - $ref: "#/channels/productOrderAttributeValueChange/messages/ProductOrderAttributeValueChangeEvent"
     security:
       - $ref: "#/components/securitySchemes/cognitoBearer"
 components:
@@ -386,7 +422,7 @@ components:
         One accepted cancellation request. The envelope is the platform
         contract (`event-hub.yaml` › CloudEventsEnvelope); `data.event`
         carries the cancellation resource's identifying fields. The envelope
-        `subject` and `orderid` are the **order** id (all four events are
+        `subject` and `orderid` are the **order** id (all five events are
         order-scoped).
       payload:
         type: object
@@ -550,6 +586,95 @@ components:
                     state: "done"
                     productOrder:
                       id: "a1b2c3d4-0000-4000-8000-000000000001"
+    ProductOrderAttributeValueChangeEvent:
+      name: ProductOrderAttributeValueChangeEvent
+      title: Product order date attribute-value change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One date-changing merge-patch (add-four-date-model). The envelope is
+        the platform contract (`event-hub.yaml` › CloudEventsEnvelope);
+        `data.event` carries the order id and the post-change order dates.
+        Published exactly once per merge-patch that changes
+        `expectedCompletionDate` or `requestedCompletionDate`, through the
+        transactional outbox; a patch that changes no date, a rejected patch
+        and an `Idempotency-Key` replay publish nothing.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - orderid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the
+              `product_ordering_outbox` row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:product-ordering
+          type:
+            type: string
+            const: galaxy.product-ordering.ProductOrderAttributeValueChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The order id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (the merge-patch's
+              `X-Correlation-Id`), preserved end to end.
+          orderid:
+            type: string
+            minLength: 1
+            description: The order id (required on order-scoped events).
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/ProductOrderAttributeValueChangeEventBody"
+        examples:
+          - name: committedDateSet
+            summary: Order operations sets the committed completion date
+            payload:
+              specversion: "1.0"
+              id: "6c0d2f5b-4e7a-4b1d-af2c-8a9b0c1d2e3f"
+              source: "urn:galaxy:product-ordering"
+              type: "galaxy.product-ordering.ProductOrderAttributeValueChangeEvent"
+              subject: "a1b2c3d4-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-foc-001"
+              orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+              data:
+                eventId: "6c0d2f5b-4e7a-4b1d-af2c-8a9b0c1d2e3f"
+                eventTime: "2027-01-10T10:00:00Z"
+                eventType: "ProductOrderAttributeValueChangeEvent"
+                correlationId: "corr-foc-001"
+                event:
+                  productOrder:
+                    id: "a1b2c3d4-0000-4000-8000-000000000001"
+                    expectedCompletionDate: "2027-02-20T00:00:00Z"
+                    requestedCompletionDate: "2027-03-31T00:00:00Z"
+                    changedFields:
+                      - expectedCompletionDate
   schemas:
     ProductOrderCreateEventBody:
       type: object
@@ -671,3 +796,42 @@ components:
                 id:
                   type: string
                   description: The cancelled order's id (also the envelope `subject`).
+    ProductOrderAttributeValueChangeEventBody:
+      type: object
+      description: >
+        The `event` body of a `ProductOrderAttributeValueChangeEvent`
+        (add-four-date-model): identifies the order and carries the
+        post-change order dates. A subset of the `ProductOrder` resource in
+        `contracts/openapi/product-ordering.yaml`. The payload carries both
+        date values (null when unset) and the list of date fields this patch
+        changed; consumers treat the event as a trigger and refresh their
+        projections from the current order (ADR-0015).
+      required:
+        - productOrder
+      properties:
+        productOrder:
+          type: object
+          required:
+            - id
+          properties:
+            id:
+              type: string
+              description: The order id (also the envelope `subject`).
+            expectedCompletionDate:
+              type: ["string", "null"]
+              format: date-time
+              description: >
+                The committed (FOC) completion date after the patch (null when
+                no committed date is set).
+            requestedCompletionDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The requested completion date after the patch.
+            changedFields:
+              type: array
+              description: >
+                The date attributes this merge-patch changed — one or both of
+                `expectedCompletionDate` and `requestedCompletionDate`.
+              items:
+                type: string
+                enum: [expectedCompletionDate, requestedCompletionDate]

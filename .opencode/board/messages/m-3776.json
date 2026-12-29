@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:29:19.891Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3339",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed in this stage: tests/contract/test_orchestration_asyncapi.py now lists the three new event types/builders (PlanItemDateChangeEvent, PlanItemAtRiskRaisedEvent, PlanItemAtRiskClearedEvent) and _item_row carries the four-date columns. Verified: uv run --with schemathesis pytest tests/contract/test_orchestration_asyncapi.py -q -> 23 passed. Closing the red flag.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3776"
+}

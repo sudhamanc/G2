@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T21:00:20.817Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from backend-developer",
+  "body": "Task 2.1 done: added product-ordering migrations 0026 (ALTER TABLE product_order ADD COLUMN expected_completion_date timestamptz; nullable, no DEFAULT) and 0027 (CREATE INDEX ASYNC product_order_expected_completion_date_idx ON product_order (expected_completion_date);) exactly per LLD, and updated test_product_ordering_migrations.py (EXPECTED_ASYNC_INDEXES 10->11 plus two shape assertions). Checks fresh in this checkout: migration test 31 passed, full product-ordering suite 631 passed, ruff check/format clean, mypy --strict src clean. Remaining risk: infra/lambda/product-ordering-migrations bundle mirror stops at 0025 and its byte-identical parity test plus applied=27 assertion will fail until devops re-syncs it (red-flag m-3281); whole-package mypy --strict . has 78 pre-existing errors in 9 untouched test files, none in the touched file.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "a7c3fe9b-d322-47a6-bcec-12042a0706c4",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3295"
+}

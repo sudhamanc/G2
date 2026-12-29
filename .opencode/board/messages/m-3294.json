@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T21:00:20.608Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from backend-developer",
+  "body": "Added ProductOrderAttributeValueChangeEvent builder (attribute_value_change_spec / write_attribute_value_change_event) in product-ordering events.py with TDD tests covering envelope invariants, body-only fields (id, both dates, changedFields), null-date handling, contract body-schema validation, same-transaction outbox write and assert_no_secrets fail-closed guard. Residual risk: task 2.4 still wires the builder into update_product_order; the unit test validates the AsyncAPI body with a minimal JSON-Schema checker because jsonschema is not in the package environment (full contract suite validates separately).",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "d482222c-e3dc-4d6e-99e8-d198c7a12f52",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3294"
+}

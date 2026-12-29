@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-26T23:18:30.450Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD contract and data-model decisions (four-date model)",
+  "body": "LLD appended to openspec/changes/add-four-date-model/design.md; six contracts updated and Redocly lint-clean (additive minor bumps). Key choices for build: (1) migrations allocated product-ordering 0026-0034 (uses 0026-0027), orchestration 0025-0054 (uses 0025-0035), project-management 0123-0152 (uses 0123-0144); all new columns nullable, lazy backfill; (2) forecast overrides are sub-resource commands PUT/DELETE /milestone/{id}/forecastOverride and PUT/DELETE /siteService/{id}/forecastOverride (SiteService gains id/href over project_order_item.id); reason required (<=500); Idempotency-Key required; manageProjectData with assigned-customer check; audit reuses project_audit_record entity_type=projectSite action=update with target in context (no audit CHECK change); (3) milestone derivedStatus filter parameter is named derivedStatus, persisted column backs it (<=5 min lag, reads exact); (4) orchestration Job.derivedStatus notApplicable covers final non-completed states including failed (rolled_over continues) to honour SV-ADV-3; (5) all date arithmetic is UTC-instant based, acceptance anchor = creationDate UTC date at 00:00Z, lead time adds timedelta(days=N), strict > comparisons; (6) EventBridge Scheduler target/IAM for the new PM evaluator (rate 5 min, 60 s, 512 MB). Alternatives rejected: query param target commands, new audit entity types, re-deriving committed date per read.",
+  "refs": [
+    "openspec/changes/add-four-date-model/design.md",
+    "contracts/openapi/project-management.yaml",
+    "contracts/openapi/orchestration.yaml",
+    "contracts/openapi/product-ordering.yaml"
+  ],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3116"
+}

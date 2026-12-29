@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:08:45.797Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from backend-developer",
+  "body": "Re-pointed the two stale jeopardy audit tests in services/orchestration/tests/test_audit.py to the three-pass sweeper (seeded plan snapshot and four-date columns, frozen sweeper clock, fakes, handler). Assertions expect jeopardyRaised reason sweeper-threshold and jeopardyCleared reason overdue-basis-arrived with correlation_id matched to the outbox event; no assertions weakened. Full orchestration suite green (680 passed); ruff check, ruff format and mypy --strict src clean.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "8a7a4c5c-6622-4c53-b935-672a34a7003d",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3658"
+}

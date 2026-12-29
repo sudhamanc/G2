@@ -294,12 +294,28 @@ describe('OrchestrationStack — role/env split (7.2, design Security and IAM)',
     );
     expect(policies).not.toContain(planItemFunctionArnToken());
     expect(policies).toContain('secretsmanager:GetSecretValue');
+    // Platform scheduling defaults (add-four-date-model CR-1; ADR-0039): the
+    // router runs the shared reader on reads (reads.job/plan_to_resource) and
+    // commands (hold/unhold/fallout/cancellation), so its role gets read-only
+    // ssm:GetParameter on the EXACT parameter ARN (no wildcard, no write or
+    // delete verb — only the seed CR role holds PutParameter, advisory A-2).
+    const doc = JSON.parse(policies) as { Statement: Array<Record<string, unknown>> };
+    const ssm = doc.Statement.filter((s) => JSON.stringify(s).includes('ssm:'));
+    expect(ssm).toHaveLength(1);
+    expect(JSON.stringify(ssm[0].Action)).toContain('ssm:GetParameter');
+    expect(JSON.stringify(ssm[0])).not.toContain('ssm:PutParameter');
+    expect(JSON.stringify(ssm[0])).not.toContain('ssm:DeleteParameter');
+    const ssmResource = JSON.stringify(ssm[0].Resource);
+    expect(ssmResource).toContain(
+      'arn:aws:ssm:us-east-2:123456789012:parameter/galaxy/dev/platform/scheduling-defaults',
+    );
+    expect(ssmResource).not.toContain('*');
     // No SQS (the router never touches the queue), no InvokeFunction.
     expect(policies).not.toContain('sqs:');
     expect(policies).not.toContain('lambda:InvokeFunction');
   });
 
-  test('the router env: JWT/Cedar/idempotency + the publish boundary', () => {
+  test('the router env: JWT/Cedar/idempotency + the publish boundary + product-order read + scheduling defaults', () => {
     const env = envOfHandler('orchestration.router.handler');
     expect(env.GALAXY_VP_POLICY_STORE_ID).toBe('policy-store-id-1234');
     expect(String(env.GALAXY_AUTH_ISSUER)).toContain('user-pool-id-1234');
@@ -312,6 +328,16 @@ describe('OrchestrationStack — role/env split (7.2, design Security and IAM)',
     // the plan-item function's GALAXY_HUB_URL contract.
     expect(env.GALAXY_HUB_URL).toBe(HUB_URL);
     expect(env.GALAXY_M2M_CLIENT_ID).toBe(M2M_CLIENT_ID);
+    // CR-1 (add-four-date-model): the sync plan-build trigger and the read/
+    // command paths on this Lambda read the product order (plan_builder) and
+    // the scheduling defaults (plan_builder, reads, commands).
+    expect(env.GALAXY_PRODUCT_ORDERING_API_URL).toBe(
+      `${PRODUCT_ORDERING_API_URL}/tmf-api/productOrderingManagement/v5`,
+    );
+    expect(env.SCHEDULING_DEFAULTS_PARAMETER).toBe(
+      '/galaxy/dev/platform/scheduling-defaults',
+    );
+    expect(env.SCHEDULING_DEFAULTS_TTL_SECONDS).toBe('30');
     expect(env.GALAXY_POLICY_FORCE_FAIL).toBeUndefined();
   });
 
@@ -684,5 +710,274 @@ describe('OrchestrationStack — HTTP API, custom resources, schedule and output
     expect(JSON.stringify(outputs['PlanItemFunctionArn']?.Value)).toBe(
       planItemFunctionArnToken(),
     );
+  });
+});
+
+describe('OrchestrationStack — scheduling defaults seed, SSM grants and env (add-four-date-model 5.2, ADR-0039)', () => {
+  const PARAMETER_NAME = '/galaxy/dev/platform/scheduling-defaults';
+  const PARAMETER_ARN =
+    `arn:aws:ssm:us-east-2:123456789012:parameter${PARAMETER_NAME}`;
+  const SEED_HANDLER = 'galaxy_orchestration_scheduling_defaults_seed.handler.lambda_handler';
+  const SHIPPED_DEFAULTS = { defaultLeadTimeDays: 14, atRiskWindowDays: 0 };
+
+  /** The statement's actions as an array (CDK renders a single action as a
+   * one-element array). */
+  function actionsOf(statement: Record<string, unknown>): string[] {
+    const action = statement.Action;
+    return Array.isArray(action) ? (action as string[]) : [action as string];
+  }
+
+  /** The parsed inline policy statements of the role whose logical ID contains
+   * the given fragment. */
+  function statementsOf(logicalIdFragment: string): Array<Record<string, unknown>> {
+    const doc = JSON.parse(rolePoliciesJson(logicalIdFragment)) as {
+      Statement: Array<Record<string, unknown>>;
+    };
+    return doc.Statement;
+  }
+
+  /** The ssm:* statements of the role whose logical ID contains the fragment. */
+  function ssmStatementsOf(logicalIdFragment: string): Array<Record<string, unknown>> {
+    return statementsOf(logicalIdFragment).filter((s) =>
+      actionsOf(s).some((a) => a.startsWith('ssm:')),
+    );
+  }
+
+  test('the parameter is seeded create-once by a CR with the shipped defaults; no CDK-managed SSM parameter', () => {
+    const template = synthOrchestration();
+    // ADR-0039 / the RC-PD-1 precedent: NOT a CDK-managed AWS::SSM::Parameter —
+    // a template-managed value would be drift-corrected on every deploy,
+    // reverting an operator edit. The seed CR creates it only when absent.
+    expect(template.findResources('AWS::SSM::Parameter')).toEqual({});
+    const seeds = template.findResources('Custom::GalaxyOrchestrationSchedulingDefaultsSeed');
+    const entries = Object.values(seeds);
+    expect(entries).toHaveLength(1);
+    const props = entries[0].Properties as {
+      ParameterName?: string;
+      DefaultValue?: string;
+      contentHash?: string;
+    };
+    expect(props.ParameterName).toBe(PARAMETER_NAME);
+    expect(JSON.parse(props.DefaultValue ?? '{}')).toEqual(SHIPPED_DEFAULTS);
+    // The content trigger re-fires the CR on a bundled-handler change; the
+    // Update branch is a deliberate no-op (seed-once), so it never overwrites.
+    expect(props.contentHash).toMatch(/^[0-9a-f]{16}$/);
+    // The seed function's env carries the same parameter name + defaults (the
+    // handler's fallback path).
+    const env = envOfHandler(SEED_HANDLER);
+    expect(env.SCHEDULING_DEFAULTS_PARAMETER).toBe(PARAMETER_NAME);
+    expect(JSON.parse(String(env.SCHEDULING_DEFAULTS_DEFAULT))).toEqual(SHIPPED_DEFAULTS);
+  });
+
+  test('the seed handler is create-only: ParameterNotFound guard, no overwrite anywhere, Update no-op', () => {
+    // Source-level pin of the seed-once guarantee (the behavioural half lives
+    // in the lambda package's pytest suite): the handler branches on
+    // ParameterNotFound, deletes on Delete, and NEVER passes an overwrite flag
+    // to put_parameter.
+    const handlerSrc = fs.readFileSync(
+      path.join(
+        __dirname,
+        '..',
+        'lambda',
+        'orchestration-scheduling-defaults-seed',
+        'src',
+        'galaxy_orchestration_scheduling_defaults_seed',
+        'handler.py',
+      ),
+      'utf8',
+    );
+    expect(handlerSrc).toContain('ParameterNotFound');
+    expect(handlerSrc).toContain('put_parameter');
+    expect(handlerSrc).toContain('delete_parameter');
+    expect(handlerSrc).not.toMatch(/overwrite\s*=\s*True/i);
+    expect(handlerSrc).toMatch(/Update is a no-op/);
+  });
+
+  test('the seed CR role grants Get/Put/DeleteParameter scoped to the EXACT parameter ARN (no wildcard)', () => {
+    const ssm = ssmStatementsOf('SchedulingDefaultsSeedFunctionExecutionRole');
+    expect(ssm).toHaveLength(1);
+    expect(actionsOf(ssm[0]).sort()).toEqual([
+      'ssm:DeleteParameter',
+      'ssm:GetParameter',
+      'ssm:PutParameter',
+    ]);
+    const resource = JSON.stringify(ssm[0].Resource);
+    expect(resource).toContain(PARAMETER_ARN);
+    expect(resource).not.toContain('*');
+    // The parameter ARN is in us-east-2 (AGENTS.md §7).
+    expect(PARAMETER_ARN).toContain('arn:aws:ssm:us-east-2:123456789012:parameter');
+  });
+
+  test('the coordinator role grants ssm:GetParameter on the EXACT parameter ARN only', () => {
+    const ssm = ssmStatementsOf('CoordinatorFunctionExecutionRole');
+    expect(ssm).toHaveLength(1);
+    expect(actionsOf(ssm[0])).toEqual(['ssm:GetParameter']);
+    const resource = JSON.stringify(ssm[0].Resource);
+    expect(resource).toContain(PARAMETER_ARN);
+    expect(resource).not.toContain('*');
+    // Read-only: no write or delete verb on the coordinator role.
+    const policies = rolePoliciesJson('CoordinatorFunctionExecutionRole');
+    expect(policies).not.toContain('ssm:PutParameter');
+    expect(policies).not.toContain('ssm:DeleteParameter');
+    expect(policies).not.toContain('ssm:*');
+  });
+
+  test('the sweeper role grants ssm:GetParameter on the EXACT parameter ARN only', () => {
+    const ssm = ssmStatementsOf('SweeperFunctionExecutionRole');
+    expect(ssm).toHaveLength(1);
+    expect(actionsOf(ssm[0])).toEqual(['ssm:GetParameter']);
+    const resource = JSON.stringify(ssm[0].Resource);
+    expect(resource).toContain(PARAMETER_ARN);
+    expect(resource).not.toContain('*');
+    // Read-only: no write or delete verb on the sweeper role.
+    const policies = rolePoliciesJson('SweeperFunctionExecutionRole');
+    expect(policies).not.toContain('ssm:PutParameter');
+    expect(policies).not.toContain('ssm:DeleteParameter');
+    expect(policies).not.toContain('ssm:*');
+  });
+
+  test('ONLY the seed CR role holds ssm:PutParameter on the parameter ARN — no execution role does (advisory A-2)', () => {
+    const policies = synthOrchestration().findResources('AWS::IAM::Policy');
+    const putHolders = Object.entries(policies)
+      .filter(([, p]) =>
+        JSON.stringify((p.Properties as { PolicyDocument?: unknown }).PolicyDocument).includes(
+          'ssm:PutParameter',
+        ),
+      )
+      .map(([id]) => id);
+    expect(putHolders).toHaveLength(1);
+    expect(putHolders[0]).toContain('SchedulingDefaultsSeedFunctionExecutionRole');
+    // No other inline policy anywhere writes the parameter.
+    for (const [id, p] of Object.entries(policies)) {
+      if (id === putHolders[0]) continue;
+      expect(
+        JSON.stringify((p.Properties as { PolicyDocument?: unknown }).PolicyDocument),
+      ).not.toContain('ssm:PutParameter');
+    }
+    // No AWS-managed policy mentions the write verb either.
+    const managed = synthOrchestration().findResources('AWS::IAM::ManagedPolicy');
+    for (const policy of Object.values(managed)) {
+      expect(JSON.stringify(policy.Properties)).not.toContain('ssm:PutParameter');
+    }
+    // And the ONLY ssm:* grants in the stack are the seed role's
+    // Get/Put/Delete + the coordinator/sweeper/router read-only GetParameter,
+    // all on the exact parameter ARN (no wildcard, no other SSM parameter).
+    const ssmDocs = Object.values(policies)
+      .map((p) => JSON.stringify((p.Properties as { PolicyDocument?: unknown }).PolicyDocument))
+      .filter((doc) => doc.includes('ssm:'));
+    for (const doc of ssmDocs) {
+      expect(doc).not.toContain('parameter/*');
+      expect(doc).not.toContain('arn:aws:ssm:us-east-2:123456789012:parameter*');
+    }
+    expect(ssmDocs).toHaveLength(4); // seed, coordinator, sweeper, router (CR-1)
+  });
+
+  test('the coordinator env carries the scheduling-defaults parameter and TTL', () => {
+    const env = envOfHandler('orchestration.coordinator.handler');
+    expect(env.SCHEDULING_DEFAULTS_PARAMETER).toBe(PARAMETER_NAME);
+    expect(env.SCHEDULING_DEFAULTS_TTL_SECONDS).toBe('30');
+  });
+
+  test('the sweeper env carries the scheduling-defaults vars + the product-ordering base URL; schedule and threshold kept', () => {
+    const env = envOfHandler('orchestration.sweeper.handler');
+    expect(env.SCHEDULING_DEFAULTS_PARAMETER).toBe(PARAMETER_NAME);
+    expect(env.SCHEDULING_DEFAULTS_TTL_SECONDS).toBe('30');
+    expect(env.PRODUCT_ORDERING_BASE_URL).toBe(
+      `${PRODUCT_ORDERING_API_URL}/tmf-api/productOrderingManagement/v5`,
+    );
+    // The delivered tuning constant and 5-minute cadence stay unchanged.
+    expect(env.GALAXY_JEOPARDY_RISK_THRESHOLD).toBe('0.2');
+    const schedules = Object.values(synthOrchestration().findResources('AWS::Scheduler::Schedule'));
+    expect(schedules).toHaveLength(1);
+    const expression = (
+      schedules[0].Properties as { ScheduleExpression?: string }
+    ).ScheduleExpression;
+    expect(String(expression)).toContain('rate(5 minutes)');
+  });
+
+  test('the sync plan-building trigger path is wired (CR-1): router env, role and route cover POST /planBuildingTrigger', () => {
+    const template = synthOrchestration();
+    // The router serves POST /planBuildingTrigger -> commands.trigger_plan_building
+    // -> plan_builder (which reads the product order) and the read/command
+    // paths that call get_scheduling_defaults. Its env and role must carry
+    // both dependencies, mirroring the coordinator's product-ordering URL.
+    const env = envOfHandler('orchestration.router.handler');
+    expect(env.GALAXY_PRODUCT_ORDERING_API_URL).toBe(
+      `${PRODUCT_ORDERING_API_URL}/tmf-api/productOrderingManagement/v5`,
+    );
+    expect(env.SCHEDULING_DEFAULTS_PARAMETER).toBe(PARAMETER_NAME);
+    expect(env.SCHEDULING_DEFAULTS_TTL_SECONDS).toBe('30');
+    const ssm = ssmStatementsOf('RouterFunctionExecutionRole');
+    expect(ssm).toHaveLength(1);
+    expect(actionsOf(ssm[0])).toEqual(['ssm:GetParameter']);
+    const resource = JSON.stringify(ssm[0].Resource);
+    expect(resource).toContain(PARAMETER_ARN);
+    expect(resource).not.toContain('*');
+    // The proxy route accepts POST /planBuildingTrigger through the router.
+    const routes = template.findResources('AWS::ApiGatewayV2::Route');
+    const routeKeys = Object.values(routes).map(
+      (r) => (r.Properties as { RouteKey?: string }).RouteKey,
+    );
+    expect(routeKeys).toContain('ANY /tmf-api/processFlowManagement/v4/{proxy+}');
+    // The env names match what the service code reads on this path (source
+    // pin): plan_builder reads the product order and scheduling defaults via
+    // deps.py, reads/commands read the scheduling defaults, and the shared
+    // reader reads the SCHEDULING_DEFAULTS_* env vars.
+    const read = (rel: string) =>
+      fs.readFileSync(path.join(__dirname, '..', '..', rel), 'utf8');
+    const planBuilder = read('services/orchestration/src/orchestration/plan_builder.py');
+    expect(planBuilder).toContain('deps.get_product_ordering_client()');
+    expect(planBuilder).toContain('get_scheduling_defaults()');
+    const readsSrc = read('services/orchestration/src/orchestration/reads.py');
+    expect(readsSrc).toContain('get_scheduling_defaults');
+    const commandsSrc = read('services/orchestration/src/orchestration/commands.py');
+    expect(commandsSrc).toContain('get_scheduling_defaults');
+    const depsSrc = read('services/orchestration/src/orchestration/deps.py');
+    expect(depsSrc).toContain('GALAXY_PRODUCT_ORDERING_API_URL');
+    const configSrc = read('packages/py-common/src/galaxy_common/scheduling_config.py');
+    expect(configSrc).toContain('SCHEDULING_DEFAULTS_PARAMETER_ENV_VAR');
+    expect(configSrc).toContain('SCHEDULING_DEFAULTS_TTL_SECONDS_ENV_VAR');
+  });
+
+  test('budgets: us-east-2 only, no VPC/NAT, no hourly-charged resource, required tags', () => {
+    const template = synthOrchestration();
+    const json = JSON.stringify(template.toJSON());
+    // us-east-2 only: no ARN in the stack names another Region.
+    expect(json).not.toMatch(/:(us-east-1|us-west-\d|eu-[a-z]+-\d|ap-[a-z]+-\d|sa-[a-z]+-\d):/);
+    expect(PARAMETER_ARN).toContain('arn:aws:ssm:us-east-2:123456789012:parameter');
+    // No VPC, NAT or any VPC-bound resource (AGENTS.md §7).
+    for (const type of [
+      'AWS::EC2::VPC',
+      'AWS::EC2::Subnet',
+      'AWS::EC2::NatGateway',
+      'AWS::EC2::InternetGateway',
+      'AWS::EC2::VPCEndpoint',
+      'AWS::EC2::Instance',
+    ]) {
+      expect(template.findResources(type)).toEqual({});
+    }
+    // No hourly-charged resource: only serverless, usage-based services.
+    const resources = template.toJSON().Resources as Record<string, { Type?: string }>;
+    const hourly = Object.values(resources)
+      .map((r) => r.Type ?? '')
+      .filter((type) =>
+        /^AWS::(EC2::(Instance|NatGateway|VPC|Subnet|TransitGateway|VPN|InternetGateway|AutoScaling|LaunchTemplate)|RDS::|ElastiCache::|ECS::|EKS::|MSK::|Kinesis::|AmazonMQ::|OpenSearchService::|Redshift::|Glue::|EMR::|FSx::|EFS::)/.test(
+          type,
+        ),
+      );
+    expect(hourly).toEqual([]);
+    // Tags: every Lambda function carries project=galaxy, env=dev,
+    // component=orchestration (AGENTS.md §7).
+    const functions = template.findResources('AWS::Lambda::Function');
+    for (const fn of Object.values(functions)) {
+      const tags = (fn.Properties as { Tags?: Array<{ Key?: string; Value?: string }> }).Tags ?? [];
+      expect(tags).toEqual(
+        expect.arrayContaining([
+          { Key: 'project', Value: 'galaxy' },
+          { Key: 'env', Value: 'dev' },
+          { Key: 'component', Value: 'orchestration' },
+        ]),
+      );
+    }
   });
 });

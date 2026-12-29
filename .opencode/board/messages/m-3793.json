@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:29:25.319Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3590",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test stage verified: project-management suite 932 passed; integration boundary test confirms evaluator persists overdue in one pass and announces once, skips final orders, absorbs failures; legacy NULL snapshot backfills from created_at; windows live at 0/10 days. No defect.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3793"
+}

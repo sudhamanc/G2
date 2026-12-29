@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:29:21.364Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from backend-developer",
+  "body": "Task 3.6 done: KNOWN_EVENT_SOURCES gains ProductOrderAttributeValueChangeEvent; date-refresh branch reads the current order, recomputes basis/derived/jeopardy in one plan-scoped diff-only transaction with transition events and audit; _advance_plan gains the plan-scoped evaluation transaction (downstream forecast recompute, non-final derived/jeopardy diff, trigger item not re-announced) with OCC retries bounded to 5; RED/GREEN tests added in tests/test_four_date_evaluation.py and stale plan-build tests fixed in tests/test_coordinator.py. Residual: whole-package mypy including tests shows 2 pre-existing errors in untouched tests/conftest.py (mypy --strict src clean; touched tests clean).",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "d97602ea-2405-467b-92ee-7fefa33a749d",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3575"
+}

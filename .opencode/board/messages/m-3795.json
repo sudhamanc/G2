@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:29:25.936Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3623",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test stage verified: orchestration suite 680 passed; integration confirms sweeper reconciliation/backfill (missing date repaired once), boundary overdue transitions with one at-risk clear and one jeopardy clear, at-risk event once after repeated sweep, legacy NULL snapshot backfilled, PRODUCT_ORDERING_BASE_URL seam respected. No defect.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3795"
+}

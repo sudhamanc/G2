@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:13:46.955Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: merged-tree evidence gate satisfied; awaiting operator deploy/smoke before archive",
+  "body": "Merged-tree re-test PASS (testRun 0b1b2188-26a3-4051-8f7a-891bc8614aa8:1, digest fb0bd1138c493c263101adf2f9e59939ed00a342467cdf003b59ae2400fc70b5) and both reviews PASS (code bd0ae5a9:1, security 73aa983b:1). evidence check PASS. Archive is held until the operator relays the dev deploy + smoke PASS; the operator runs the release from this worktree with AWS_PROFILE=aws-toolkit.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4251"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:58:56.710Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: requirements PASS from product-analyst",
+  "body": "Corrected proposal.md and the spec deltas for SV-1..SV-6 and added specs/product-ordering/spec.md. SV-1: product-ordering ADDED requirements for expectedCompletionDate (merge-patch while acknowledged/inProgress, 400 malformed, 409 final) and for exactly one ProductOrderAttributeValueChangeEvent per date change (same-transaction outbox, no event on no-date/rejected/replayed patches); proposal Impact/events/contracts list contracts/openapi/product-ordering.yaml and contracts/asyncapi/product-ordering.yaml and consumption by orchestration and project-management; orchestration and project-management scenarios refresh on consuming that event. SV-2: product-ordering requirement authorizing orderOperations and admin to set the committed date (403/401/503 fail-closed scenarios); proposal Impact replaces reused authorization with an additive least-privilege Cedar grant to orderOperations in identity-access (security-relevant). SV-3: lead time narrowed to the configurable platform default lead time, shipped at 14 days (positive, changeable without deploy) in proposal assumptions/out-of-scope and both specs; per-product/conditional lead-time authoring deferred to roadmap #2; declared-lead-time scenarios removed; default 0 days removed. SV-4: project-management derived status precedence now complete, cancelled, rejected, jeopardyHeld, overdue, atRisk, onTrack with a cancelled-order scenario (status cancelled, not overdue/atRisk, no site/milestone events). SV-5: orchestration jeopardy raises slippage jeopardy only while not Overdue and clears when the SLA basis date arrives; new scenario 'An Overdue item clears slippage jeopardy'; proposal assumption aligned. SV-6 (human decision 2026-12-26): default At-Risk is strict forecast > SLA basis; configurable window defaults to 0 (disabled), with scenarios for default-0 on-or-before-basis On Track, a configured 10-day window At-Risk, and reset to 0 restoring the strict rule. Strict validation passes: 17 ADDED requirements, 87 scenarios (orchestration 8/39, project-management 6/35, product-ordering 3/13). specDigest d9cc26b606546ddaea88eba0cafee6b4724c6043872911ad1e78ec3745d396fd (sourceDigest 9c1750dbd85f7c85b63fe9030b0c159ee837dfa2c64d9653ab8edaff7782a676, matches the confirmed baseline); the validation digest CLI subcommand is deny-listed for product-analyst, so the digest was computed with the identical specDigest algorithm and should be re-confirmed by the director. Remaining risk: per-product lead-time values await roadmap #2 (only the 14-day platform default is exercised here); product-ordering contract/code changes (field, event, Cedar grant) are for the design/build stages.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "63e407a3-c8e5-4ecf-a1b1-358e6cc2b206",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2955"
+}

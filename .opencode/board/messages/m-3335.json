@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T21:12:51.094Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from backend-developer",
+  "body": "Task 1.1 done: pure galaxy_common.scheduling (LLD types/functions, injected now, no I/O), shared fixtures/scheduling_cases.json (8 groups) and testing.scheduling_cases() loader. 79 tests pass at 97% scheduling coverage; py-common 573 passed; ruff check/format and mypy --strict clean. Residual: ItemFacts field shape and products-map direction inferred from LLD and documented; sibling files untouched.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "96f67a86-3713-48dd-9bd4-69fb6d97a018",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3335"
+}

@@ -1,0 +1,36 @@
+{
+  "ts": "2026-12-27T20:55:29.666Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 3.1 orchestration four-date migrations (0025-0035)",
+  "body": "Added the eleven orchestration migrations 0025-0035 exactly per LLD: nullable snapshot and item columns, NOT VALID CHECKs validated via ALTER TABLE ASYNC, and three CREATE INDEX ASYNC indexes (sla_basis_date, derived_status, product_order_item_id). Updated services/orchestration/tests/test_migrations.py: EXPECTED_ASYNC_INDEXES 17->20, new CHECK/column/index assertions, input_values alter lookup narrowed. Risky spots: NOT VALID + async validate ordering, nullable-without-default ADD COLUMN. Checks: pytest tests/test_migrations.py -q 31 passed; full orchestration suite 570 passed; ruff check/format clean; mypy --strict src clean.",
+  "refs": [
+    "services/orchestration/migrations/0025_alter_orchestration_plan_four_dates.sql",
+    "services/orchestration/migrations/0026_alter_orchestration_plan_item_four_dates.sql",
+    "services/orchestration/migrations/0027_ck_orchestration_plan_item_sla_basis_source.sql",
+    "services/orchestration/migrations/0028_validate_ck_orchestration_plan_item_sla_basis_source.sql",
+    "services/orchestration/migrations/0029_ck_orchestration_plan_item_derived_status.sql",
+    "services/orchestration/migrations/0030_validate_ck_orchestration_plan_item_derived_status.sql",
+    "services/orchestration/migrations/0031_ck_orchestration_plan_lead_time_days.sql",
+    "services/orchestration/migrations/0032_validate_ck_orchestration_plan_lead_time_days.sql",
+    "services/orchestration/migrations/0033_idx_orchestration_plan_item_sla_basis_date.sql",
+    "services/orchestration/migrations/0034_idx_orchestration_plan_item_derived_status.sql",
+    "services/orchestration/migrations/0035_idx_orchestration_plan_item_product_order_item.sql",
+    "services/orchestration/tests/test_migrations.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3282",
+  "closedTs": "2026-12-28T02:29:18.517Z"
+}

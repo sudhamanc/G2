@@ -359,7 +359,7 @@ describe('ProjectManagementStack — IAM grants (7.2, design §7, T11/AR-1)', ()
     );
   });
 
-  test('the API, consumer, command-consumer, flowback-consumer and hub-registration roles grant GetSecretValue scoped to the project-management secret path', () => {
+  test('the API, consumer, command-consumer, flowback-consumer, evaluator and hub-registration roles grant GetSecretValue scoped to the project-management secret path', () => {
     const api = rolePoliciesJson('ProjectManagementApiFunctionExecutionRole');
     const consumer = rolePoliciesJson('ProjectManagementConsumerFunctionExecutionRole');
     // add-project-reporting-and-appointments: the command consumer reads the
@@ -368,7 +368,10 @@ describe('ProjectManagementStack — IAM grants (7.2, design §7, T11/AR-1)', ()
     // add-appointment-flowback 8.4: the flowback consumer reads the SAME M2M
     // secret for its announcement publish (design › Security and IAM).
     const flowbackConsumer = rolePoliciesJson('ProjectFlowbackConsumerFunctionExecutionRole');
-    for (const policies of [api, consumer, commandConsumer, flowbackConsumer]) {
+    // add-four-date-model 5.3: the scheduled evaluator publishes post-commit
+    // with the same publisher identity (design › Security and IAM).
+    const evaluator = rolePoliciesJson('ProjectManagementEvaluatorFunctionExecutionRole');
+    for (const policies of [api, consumer, commandConsumer, flowbackConsumer, evaluator]) {
       expect(policies).toContain('secretsmanager:GetSecretValue');
       expect(policies).toContain(
         'arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/project-management/m2m-client-secret',
@@ -377,16 +380,16 @@ describe('ProjectManagementStack — IAM grants (7.2, design §7, T11/AR-1)', ()
       expect(policies).not.toContain('galaxy/dev/service-ordering/');
       expect(policies).not.toContain('galaxy/dev/identity/');
     }
-    // Exactly five roles carry the scoped secret grant (API + consumer +
-    // command-consumer + flowback-consumer + hub-registration); the migration
-    // role carries none (asserted below).
+    // Exactly six roles carry the scoped secret grant (API + consumer +
+    // command-consumer + flowback-consumer + evaluator + hub-registration);
+    // the migration role carries none (asserted below).
     const policies = synthProjectManagement().findResources('AWS::IAM::Policy');
     const secretPolicies = Object.entries(policies).filter(([, p]) =>
       JSON.stringify((p.Properties as { PolicyDocument?: unknown }).PolicyDocument ?? {}).includes(
         'secretsmanager:GetSecretValue',
       ),
     );
-    expect(secretPolicies).toHaveLength(5);
+    expect(secretPolicies).toHaveLength(6);
   });
 
   test('the API role grants DSQL connect and NO SQS (design §7)', () => {
@@ -848,13 +851,18 @@ describe('ProjectManagementStack — document storage (add-project-documents-and
 
   test('the router role grants ssm:GetParameter scoped to the EXACT parameter ARN (no wildcard)', () => {
     const doc = apiRolePolicy();
-    // Exactly ONE ssm statement, the read-only GetParameter, targeting the
-    // exact parameter ARN (RC-PD-1: the parameter is no longer a CDK resource,
-    // so the grant is the deterministic ARN string — still never a wildcard).
+    // The router role holds two read-only GetParameter statements: the
+    // document policy (RC-PD-1) + the platform scheduling defaults
+    // (add-four-date-model 5.3) — both on exact parameter ARNs, never a
+    // wildcard.
     const ssmStmts = doc.Statement.filter((s) => actionsOf(s).some((a) => a.startsWith('ssm:')));
-    expect(ssmStmts).toHaveLength(1);
-    expect(actionsOf(ssmStmts[0])).toEqual(['ssm:GetParameter']);
-    const resource = JSON.stringify(ssmStmts[0].Resource);
+    expect(ssmStmts).toHaveLength(2);
+    const documentPolicyStmts = ssmStmts.filter((s) =>
+      JSON.stringify(s.Resource).includes('project-management/document-policy'),
+    );
+    expect(documentPolicyStmts).toHaveLength(1);
+    expect(actionsOf(documentPolicyStmts[0])).toEqual(['ssm:GetParameter']);
+    const resource = JSON.stringify(documentPolicyStmts[0].Resource);
     expect(resource).toContain(
       'arn:aws:ssm:us-east-2:123456789012:parameter/galaxy/dev/project-management/document-policy',
     );
@@ -869,11 +877,14 @@ describe('ProjectManagementStack — document storage (add-project-documents-and
     // (RC-PD-1): the seed function + its provider framework function replace
     // the CDK-managed SSM parameter. No queue, topic, bucket, table or
     // hourly-charged service is added.
-    // The 11 Lambdas: 7 Galaxy functions (migration, hub-registration, API
+    // The 12 Lambdas: 8 Galaxy functions (migration, hub-registration, API
     // router, consumer, command-consumer, flowback-consumer, document-policy
-    // seed) + 4 framework/provider functions.
-    expect(Object.keys(template.findResources('AWS::Lambda::Function'))).toHaveLength(11);
-    expect(Object.keys(template.findResources('AWS::SQS::Queue'))).toHaveLength(6);
+    // seed, evaluator) + 4 framework/provider functions (add-four-date-model
+    // 5.3 added the evaluator).
+    expect(Object.keys(template.findResources('AWS::Lambda::Function'))).toHaveLength(12);
+    // The 8 queues: delivery, command and flowback pairs + the orchestration
+    // consumer pair (add-four-date-model 5.3).
+    expect(Object.keys(template.findResources('AWS::SQS::Queue'))).toHaveLength(8);
     expect(Object.keys(template.findResources('AWS::S3::Bucket'))).toHaveLength(1);
     expect(template.findResources('AWS::DynamoDB::Table')).toEqual({});
     // The ONLY SSM surface is the seed CR — no template-managed parameter.
@@ -1056,5 +1067,359 @@ describe('ProjectManagementStack — flowback queue + consumer + second registra
     expect(registerHub).toBeDefined();
     expect(registerHub!.statementJson).toContain('project-management-m2m-id-9012');
     expect(registerHub!.statementJson).toContain('registerHub');
+  });
+});
+
+describe('ProjectManagementStack — orchestration consumer queue, evaluator and scheduling defaults (add-four-date-model 5.3, ADR-0039/ADR-0042)', () => {
+  const PARAMETER_NAME = '/galaxy/dev/platform/scheduling-defaults';
+  const PARAMETER_ARN = `arn:aws:ssm:us-east-2:123456789012:parameter${PARAMETER_NAME}`;
+  const ORCH_QUEUE = 'galaxy-eventhub-project-management-orch';
+  const EVALUATOR_HANDLER = 'project_management.evaluator.handler';
+  const SCHEDULING_PARAMETER_SENTINEL = 'platform/scheduling-defaults';
+
+  /** The statement's actions as an array (CDK renders a single action as a
+   * one-element array). */
+  function actionsOf(statement: Record<string, unknown>): string[] {
+    const action = statement.Action;
+    return Array.isArray(action) ? (action as string[]) : [action as string];
+  }
+
+  /** The parsed inline policy statements of the role whose logical ID contains
+   * the given fragment. */
+  function statementsOf(logicalIdFragment: string): Array<Record<string, unknown>> {
+    const doc = JSON.parse(rolePoliciesJson(logicalIdFragment)) as {
+      Statement: Array<Record<string, unknown>>;
+    };
+    return doc.Statement;
+  }
+
+  /** The ssm:* statements of the role whose logical ID contains the fragment. */
+  function ssmStatementsOf(logicalIdFragment: string): Array<Record<string, unknown>> {
+    return statementsOf(logicalIdFragment).filter((s) =>
+      actionsOf(s).some((a) => a.startsWith('ssm:')),
+    );
+  }
+
+  /** The scheduling-defaults ssm statement of the role, or undefined. */
+  function schedulingSsmStatement(
+    logicalIdFragment: string,
+  ): Record<string, unknown> | undefined {
+    return ssmStatementsOf(logicalIdFragment).find((s) =>
+      JSON.stringify(s.Resource).includes(SCHEDULING_PARAMETER_SENTINEL),
+    );
+  }
+
+  /** The single Lambda with the given handler, as template properties. */
+  function functionPropsOfHandler(handler: string): Record<string, unknown> {
+    const ids = functionIdsByHandler([handler]);
+    expect(ids).toHaveLength(1);
+    const functions = synthProjectManagement().findResources('AWS::Lambda::Function');
+    return functions[ids[0]].Properties as Record<string, unknown>;
+  }
+
+  test('the orchestration consumer queue and DLQ exist (standard, hub-derived name, maxReceiveCount 5, no owner=event-hub tag)', () => {
+    const queues = synthProjectManagement().findResources('AWS::SQS::Queue');
+    const orchEntry = Object.entries(queues).find(
+      ([, q]) => (q.Properties as { QueueName?: string }).QueueName === ORCH_QUEUE,
+    );
+    expect(orchEntry).toBeDefined();
+    const orchProps = orchEntry![1].Properties as {
+      QueueName?: string;
+      RedrivePolicy?: { maxReceiveCount: number };
+      Tags?: Array<{ Key?: string; Value?: string }>;
+    };
+    // Standard queue (FIFO names end in .fifo — AGENTS.md §2.4).
+    expect(orchProps.QueueName).not.toMatch(/\.fifo$/);
+    expect(orchProps.RedrivePolicy).toBeDefined();
+    expect(orchProps.RedrivePolicy!.maxReceiveCount).toBe(5);
+    // The hub derives the name from the `sqs:project-management-orch`
+    // callback; the queue carries NO owner=event-hub tag so the hub never
+    // deletes it on unregister.
+    const tags = orchProps.Tags ?? [];
+    expect(tags.some((t) => t.Key === 'owner' && t.Value === 'event-hub')).toBe(false);
+    const dlq = Object.values(queues).find(
+      (q) => (q.Properties as { QueueName?: string }).QueueName === `${ORCH_QUEUE}-dlq`,
+    );
+    expect(dlq).toBeDefined();
+  });
+
+  test('the orchestration queue policy mirrors the delivered pattern: EventBridge-only SendMessage (aws:SourceAccount, TLS) + TLS-only deny (advisory A-4)', () => {
+    const docs = queuePolicyDocsForQueue(ORCH_QUEUE);
+    expect(docs.length).toBeGreaterThan(0);
+    const statements = docs.flatMap(
+      (d) =>
+        (JSON.parse(d) as { Statement?: Array<Record<string, unknown>> }).Statement ?? [],
+    );
+    const allow = statements.find(
+      (s) => s.Effect === 'Allow' && JSON.stringify(s.Action).includes('sqs:SendMessage'),
+    );
+    expect(allow).toBeDefined();
+    // No wildcard principal: the only sender is EventBridge in this account.
+    expect(allow!.Principal).toEqual({ Service: 'events.amazonaws.com' });
+    const conditionJson = JSON.stringify(allow!.Condition);
+    expect(conditionJson).toContain('"aws:SourceAccount":"123456789012"');
+    expect(conditionJson).toContain('"aws:SecureTransport":"true"');
+    // The allow grants SendMessage only (no consume verbs).
+    expect(JSON.stringify(allow!.Action)).not.toContain('sqs:ReceiveMessage');
+    expect(JSON.stringify(allow!.Action)).not.toContain('sqs:DeleteMessage');
+    expect(statements.filter((s) => s.Effect === 'Allow')).toHaveLength(1);
+    // TLS-only enforcement: an explicit Deny of any non-TLS request.
+    const deny = statements.find(
+      (s) =>
+        s.Effect === 'Deny' &&
+        JSON.stringify(s.Condition).includes('"aws:SecureTransport":"false"'),
+    );
+    expect(deny).toBeDefined();
+    expect(JSON.stringify(deny!.Action)).toContain('sqs:*');
+  });
+
+  test('a second ESM on the consumer function consumes the orchestration queue (batch 10, ReportBatchItemFailures)', () => {
+    const orchQueueId = queueIdByName(ORCH_QUEUE);
+    const esms = synthProjectManagement().findResources('AWS::Lambda::EventSourceMapping');
+    const entry = Object.entries(esms).find(
+      ([, e]) =>
+        JSON.stringify((e.Properties as { EventSourceArn?: unknown }).EventSourceArn).includes(
+          orchQueueId,
+        ),
+    );
+    expect(entry).toBeDefined();
+    const props = entry![1].Properties as {
+      BatchSize?: number;
+      FunctionResponseTypes?: string[];
+      FunctionName?: unknown;
+    };
+    expect(props.BatchSize).toBe(10);
+    expect(props.FunctionResponseTypes).toContain('ReportBatchItemFailures');
+    const consumerId = functionIdsByHandler(['project_management.consumer.handler'])[0];
+    expect(JSON.stringify(props.FunctionName)).toContain(consumerId);
+  });
+
+  test('a THIRD hub-registration CR registers component=orchestration (reusing the delivered function + provider; delivered registrations untouched)', () => {
+    const template = synthProjectManagement();
+    template.hasResourceProperties('Custom::GalaxyProjectManagementHubRegistration', {
+      Callback: 'sqs:project-management-orch',
+      Query: 'component=orchestration',
+    });
+    // The delivered product-ordering and integration-hub registrations remain.
+    template.hasResourceProperties('Custom::GalaxyProjectManagementHubRegistration', {
+      Callback: 'sqs:project-management',
+      Query: 'component=product-ordering',
+    });
+    template.hasResourceProperties('Custom::GalaxyProjectManagementHubRegistration', {
+      Callback: 'sqs:project-management-flowback',
+      Query: 'component=integration-hub',
+    });
+    const registrations = template.findResources('Custom::GalaxyProjectManagementHubRegistration');
+    expect(Object.keys(registrations)).toHaveLength(3);
+    // All three CRs share the ONE delivered registration function.
+    expect(
+      functionIdsByHandler(['galaxy_project_management_hub_registration.handler.lambda_handler']),
+    ).toHaveLength(1);
+    // The new CR depends on the pre-provisioned queue (the hub verifies its
+    // dead-letter policy at registration time).
+    const orchQueueId = queueIdByName(ORCH_QUEUE);
+    const orchRegistration = Object.entries(registrations).find(
+      ([, r]) => (r.Properties as { Callback?: string }).Callback === 'sqs:project-management-orch',
+    );
+    expect(orchRegistration).toBeDefined();
+    expect(JSON.stringify(orchRegistration![1])).toContain(orchQueueId);
+  });
+
+  test('the evaluator Lambda is a Python 3.13 arm64 function with timeout 60 s and memory 512 MB', () => {
+    const props = functionPropsOfHandler(EVALUATOR_HANDLER);
+    expect(props.Timeout).toBe(60);
+    expect(props.MemorySize).toBe(512);
+    expect(props.Runtime).toBe('python3.13');
+    expect(props.Architectures).toEqual(['arm64']);
+  });
+
+  test('the evaluator env carries DSQL, the publisher identity and the scheduling-defaults vars — no JWT/Cedar/idempotency/dedupe vars', () => {
+    const env = envOfHandler(EVALUATOR_HANDLER);
+    expect(env.GALAXY_DSQL_HOST).toBe('cluster-endpoint.example');
+    expect(env.GALAXY_DSQL_REGION).toBe('us-east-2');
+    expect(env.GALAXY_DSQL_USER).toBe('admin');
+    expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
+    expect(env.GALAXY_M2M_CLIENT_ID).toBe('project-management-m2m-id-9012');
+    expect(env.GALAXY_AUTH_TOKEN_ENDPOINT).toBe(AUTH_TOKEN_ENDPOINT);
+    expect(env.SCHEDULING_DEFAULTS_PARAMETER).toBe(PARAMETER_NAME);
+    expect(env.SCHEDULING_DEFAULTS_TTL_SECONDS).toBe('30');
+    expect(env.GALAXY_AUTH_ISSUER).toBeUndefined();
+    expect(env.GALAXY_AUTH_JWKS_URL).toBeUndefined();
+    expect(env.GALAXY_AUTH_AUDIENCE).toBeUndefined();
+    expect(env.GALAXY_VP_POLICY_STORE_ID).toBeUndefined();
+    expect(env.IDEMPOTENCY_TABLE_NAME).toBeUndefined();
+    expect(env.EVENT_DEDUPE_TABLE_NAME).toBeUndefined();
+    expect(env.GALAXY_M2M_CLIENT_SECRET).toBeUndefined();
+    expect(env.GALAXY_POLICY_FORCE_FAIL).toBeUndefined();
+  });
+
+  test('the evaluator role is least-privilege: DSQL connect, scoped M2M secret read, exact-ARN ssm:GetParameter — no VP, SQS, idempotency/dedupe table, S3 or direct events', () => {
+    const policies = rolePoliciesJson('ProjectManagementEvaluatorFunctionExecutionRole');
+    expect(policies).toContain('dsql:DbConnect');
+    expect(policies).toContain('dsql:DbConnectAdmin');
+    expect(policies).toContain('arn:aws:dsql:us-east-2:123456789012:cluster/abc123');
+    expect(policies).toContain('secretsmanager:GetSecretValue');
+    expect(policies).toContain(
+      'arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/project-management/m2m-client-secret',
+    );
+    expect(policies).not.toContain('sqs:');
+    expect(policies).not.toContain('verifiedpermissions:');
+    expect(policies).not.toContain('galaxy-idempotency');
+    expect(policies).not.toContain('galaxy-event-dedupe');
+    expect(policies).not.toContain('events:PutEvents');
+    expect(policies).not.toContain('s3:');
+    expect(policies).not.toContain('lambda:InvokeFunction');
+    const ssm = ssmStatementsOf('ProjectManagementEvaluatorFunctionExecutionRole');
+    expect(ssm).toHaveLength(1);
+    expect(actionsOf(ssm[0])).toEqual(['ssm:GetParameter']);
+    const resource = JSON.stringify(ssm[0].Resource);
+    expect(resource).toContain(PARAMETER_ARN);
+    expect(resource).not.toContain('*');
+    expect(policies).not.toContain('ssm:PutParameter');
+    expect(policies).not.toContain('ssm:DeleteParameter');
+    expect(policies).not.toContain('ssm:*');
+  });
+
+  test('the evaluator is scheduled at rate(5 minutes) targeting the evaluator Lambda only', () => {
+    const schedules = Object.values(
+      synthProjectManagement().findResources('AWS::Scheduler::Schedule'),
+    );
+    expect(schedules).toHaveLength(1);
+    const props = schedules[0].Properties as {
+      ScheduleExpression?: string;
+      Target?: { Arn?: unknown };
+    };
+    expect(String(props.ScheduleExpression)).toContain('rate(5 minutes)');
+    const evaluatorId = functionIdsByHandler([EVALUATOR_HANDLER])[0];
+    expect(JSON.stringify(props.Target?.Arn)).toContain(evaluatorId);
+    // The scheduler target role (SchedulerRoleForTarget-<hash>) invokes ONLY
+    // the evaluator (the custom-resource provider roles also hold
+    // lambda:InvokeFunction on their own handlers, so select by role id).
+    const policies = synthProjectManagement().findResources('AWS::IAM::Policy');
+    const schedulerPolicies = Object.entries(policies).filter(([pid]) =>
+      pid.includes('SchedulerRoleForTarget'),
+    );
+    expect(schedulerPolicies).toHaveLength(1);
+    const doc = JSON.stringify(
+      (schedulerPolicies[0][1].Properties as { PolicyDocument?: unknown }).PolicyDocument,
+    );
+    expect(doc).toContain('lambda:InvokeFunction');
+    expect(doc).toContain(evaluatorId);
+    const otherIds = functionIdsByHandler([
+      'project_management.router.handler',
+      'project_management.consumer.handler',
+      'project_management.command_consumer.handler',
+      'project_management.flowback_consumer.handler',
+    ]);
+    for (const other of otherIds) {
+      expect(doc).not.toContain(other);
+    }
+  });
+
+  test('the API, consumer and evaluator roles grant exact-ARN ssm:GetParameter on the scheduling defaults only; env carries the parameter and TTL', () => {
+    // API role: document-policy + scheduling-defaults (two read-only statements).
+    expect(ssmStatementsOf('ProjectManagementApiFunctionExecutionRole')).toHaveLength(2);
+    for (const fragment of [
+      'ProjectManagementApiFunctionExecutionRole',
+      'ProjectManagementConsumerFunctionExecutionRole',
+      'ProjectManagementEvaluatorFunctionExecutionRole',
+    ]) {
+      const stmt = schedulingSsmStatement(fragment);
+      expect(stmt).toBeDefined();
+      expect(actionsOf(stmt!)).toEqual(['ssm:GetParameter']);
+      const resource = JSON.stringify(stmt!.Resource);
+      expect(resource).toContain(PARAMETER_ARN);
+      expect(resource).not.toContain('*');
+      const policies = rolePoliciesJson(fragment);
+      expect(policies).not.toContain('ssm:PutParameter');
+      expect(policies).not.toContain('ssm:DeleteParameter');
+      expect(policies).not.toContain('ssm:*');
+    }
+    // Consumer + evaluator hold exactly the one ssm statement each.
+    expect(ssmStatementsOf('ProjectManagementConsumerFunctionExecutionRole')).toHaveLength(1);
+    expect(ssmStatementsOf('ProjectManagementEvaluatorFunctionExecutionRole')).toHaveLength(1);
+    for (const handler of [
+      'project_management.router.handler',
+      'project_management.consumer.handler',
+      EVALUATOR_HANDLER,
+    ]) {
+      const env = envOfHandler(handler);
+      expect(env.SCHEDULING_DEFAULTS_PARAMETER).toBe(PARAMETER_NAME);
+      expect(env.SCHEDULING_DEFAULTS_TTL_SECONDS).toBe('30');
+    }
+    // No role in this stack writes or deletes the scheduling-defaults
+    // parameter (the seed CR lives in the orchestration stack; advisory A-2).
+    // The document-policy seed CR keeps its own Get/Put/Delete on that
+    // parameter only.
+    for (const doc of iamPolicyDocuments()) {
+      const parsed = JSON.parse(doc) as { Statement?: Array<Record<string, unknown>> };
+      for (const stmt of parsed.Statement ?? []) {
+        const acts = actionsOf(stmt);
+        const resource = JSON.stringify(stmt.Resource);
+        if (acts.includes('ssm:PutParameter') || acts.includes('ssm:DeleteParameter')) {
+          expect(resource).not.toContain(PARAMETER_ARN);
+        }
+        expect(resource).not.toContain('parameter/*');
+        expect(resource).not.toContain('arn:aws:ssm:us-east-2:123456789012:parameter*');
+      }
+    }
+  });
+
+  test('budgets: us-east-2 only, no VPC/NAT, no hourly-charged resource, required tags on every Lambda', () => {
+    const template = synthProjectManagement();
+    const json = JSON.stringify(template.toJSON());
+    // us-east-2 only: no ARN in the stack names another Region.
+    expect(json).not.toMatch(/:(us-east-1|us-west-\d|eu-[a-z]+-\d|ap-[a-z]+-\d|sa-[a-z]+-\d):/);
+    expect(PARAMETER_ARN).toContain('arn:aws:ssm:us-east-2:123456789012:parameter');
+    // No VPC, NAT or any VPC-bound resource (AGENTS.md §7).
+    for (const type of [
+      'AWS::EC2::VPC',
+      'AWS::EC2::Subnet',
+      'AWS::EC2::NatGateway',
+      'AWS::EC2::InternetGateway',
+      'AWS::EC2::VPCEndpoint',
+      'AWS::EC2::Instance',
+    ]) {
+      expect(template.findResources(type)).toEqual({});
+    }
+    // No hourly-charged resource: only serverless, usage-based services.
+    const resources = template.toJSON().Resources as Record<string, { Type?: string }>;
+    const hourly = Object.values(resources)
+      .map((r) => r.Type ?? '')
+      .filter((type) =>
+        /^AWS::(EC2::(Instance|NatGateway|VPC|Subnet|TransitGateway|VPN|InternetGateway|AutoScaling|LaunchTemplate)|RDS::|ElastiCache::|ECS::|EKS::|MSK::|Kinesis::|AmazonMQ::|OpenSearchService::|Redshift::|Glue::|EMR::|FSx::|EFS::)/.test(
+          type,
+        ),
+      );
+    expect(hourly).toEqual([]);
+    // Tags: every Galaxy Lambda carries project=galaxy, env=dev,
+    // component=project-management (AGENTS.md §7). The CDK S3 autoDeleteObjects
+    // helper is an aws-cdk-lib internal that does not inherit stack tags.
+    const functions = template.findResources('AWS::Lambda::Function');
+    for (const [id, fn] of Object.entries(functions)) {
+      if (id.includes('CustomS3AutoDeleteObjectsCustomResourceProviderHandler')) continue;
+      const tags = (fn.Properties as { Tags?: Array<{ Key?: string; Value?: string }> }).Tags ?? [];
+      expect(tags).toEqual(
+        expect.arrayContaining([
+          { Key: 'project', Value: 'galaxy' },
+          { Key: 'env', Value: 'dev' },
+          { Key: 'component', Value: 'project-management' },
+        ]),
+      );
+    }
+    // The orchestration queue + DLQ carry the required tags too.
+    const queues = template.findResources('AWS::SQS::Queue');
+    for (const q of Object.values(queues)) {
+      const name = (q.Properties as { QueueName?: string }).QueueName ?? '';
+      if (name !== ORCH_QUEUE && name !== `${ORCH_QUEUE}-dlq`) continue;
+      const tags = (q.Properties as { Tags?: Array<{ Key?: string; Value?: string }> }).Tags ?? [];
+      expect(tags).toEqual(
+        expect.arrayContaining([
+          { Key: 'project', Value: 'galaxy' },
+          { Key: 'env', Value: 'dev' },
+          { Key: 'component', Value: 'project-management' },
+        ]),
+      );
+    }
   });
 });

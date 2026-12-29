@@ -1,0 +1,33 @@
+{
+  "ts": "2026-12-28T02:29:42.169Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: review add-four-date-model test stage (tasks 6.1-6.4)",
+  "body": "Test stage complete; all 87 scenarios mapped in factory/test-report.md, all suites green, coverage >=80% on changed packages (py-common scheduling+config 98%, product-ordering 90%, orchestration 92%, project-management 89%). New tests: tests/contract/test_four_date_model_contract.py (AsyncAPI payload validation with a self-contained JSON-Schema subset validator; Schemathesis PATCH + 4 override operations), tests/integration/test_four_date_model_local.py (date-change flow, slippage, redelivery, at-risk once, override round-trip, boundary read vs filter, unlinked transient, legacy backfill, timer-jeopardy no duplicate, extend committed clears overdue, PM held/rejected reads), tests/integration/test_four_date_model_end_to_end_local.py (seven-step cross-component flow), tests/security/test_four_date_model_security.py (PATCH/override/read auth matrices, no reason/secret in events or logs, consumer/coordinator queue-source-type rejection, direct date/overdue entry refused). Test-maintenance fixes: tests/contract/test_orchestration_asyncapi.py (m-3339: ten types), tests/contract/test_orchestration_contract.py (seed product-order read for plan-builder trigger tests), tests/contract/test_project_management_contract.py (operation count 72->76 + _FOUR_DATE_OPERATIONS), tests/security/test_project_management_security.py (redelivery record eventSourceARN for A-4 queue selection). Risky spots to check: the self-contained JSON-Schema subset validator in the contract module (keywords it supports vs the AsyncAPI schemas; contract examples pass it), the test-only harness cleanup of seeded projection rows in integration tests, and the fact that orchestration coordinator start/plan-rollup outbox rows are asserted at the outbox table (same-transaction commit) while published transition rows are asserted on the fake publisher. Verification commands: uv run pytest tests/contract/test_four_date_model_contract.py -q (37 passed, 2 skipped without schemathesis; 42 passed with --with schemathesis); uv run pytest tests/integration/test_four_date_model_local.py -q (11 passed); uv run pytest tests/integration/test_four_date_model_end_to_end_local.py -q (1 passed); uv run pytest tests/security/test_four_date_model_security.py tests/security/test_secret_scan_gate.py -q (55 passed); openspec validate --strict valid; redocly lint 0 errors; npm audit/pip-audit clean.",
+  "refs": [
+    "tests/contract/test_four_date_model_contract.py",
+    "tests/contract/test_orchestration_asyncapi.py",
+    "tests/contract/test_orchestration_contract.py",
+    "tests/contract/test_project_management_contract.py",
+    "tests/integration/test_four_date_model_local.py",
+    "tests/integration/test_four_date_model_end_to_end_local.py",
+    "tests/security/test_four_date_model_security.py",
+    "tests/security/test_project_management_security.py",
+    "openspec/changes/add-four-date-model/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3799",
+  "closedTs": "2026-12-28T03:11:45.636Z"
+}

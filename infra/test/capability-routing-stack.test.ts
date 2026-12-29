@@ -454,8 +454,9 @@ describe('Identity stack — capability-routing Cedar schema and grants (V-11, d
 
   test('only the two capabilityRouting* policies mention the capability-routing actions', () => {
     const policies = synthIdentity().findResources('AWS::VerifiedPermissions::Policy');
-    // Ten delivered policies plus the two additive capabilityRouting* policies.
-    expect(Object.keys(policies)).toHaveLength(12);
+    // Ten delivered policies plus the two additive capabilityRouting* policies
+    // and add-four-date-model's setProductOrderCommitmentDateAccess.
+    expect(Object.keys(policies)).toHaveLength(13);
     const named = cedarPolicyStatements(synthIdentity());
     for (const name of Object.keys(named)) {
       expect(name).toMatch(/^name\//);
@@ -477,7 +478,7 @@ describe('Identity stack — capability-routing Cedar schema and grants (V-11, d
   test('no new IAM grant, secret, function, queue, schedule or table in Identity', () => {
     const counts = resourceTypeCounts(synthIdentity());
     // Delivered counts unchanged by add-capability-registry (Cedar + schema only).
-    expect(counts['AWS::VerifiedPermissions::Policy']).toBe(12);
+    expect(counts['AWS::VerifiedPermissions::Policy']).toBe(13);
     expect(counts['AWS::VerifiedPermissions::PolicyStore']).toBe(1);
     expect(counts['AWS::Lambda::Function']).toBe(8);
     expect(counts['AWS::IAM::Role']).toBe(8);
@@ -607,7 +608,9 @@ describe('Orchestration stack — GALAXY_HUB_URL wiring and unchanged resources 
     expect(planItem.env.GALAXY_HUB_URL).toBe(HUB_URL);
 
     // The full env key sets pin that GALAXY_HUB_URL is the ONLY added env var
-    // on router/coordinator and that the plan-item env is unchanged by task 1.9.
+    // on router/coordinator and that the plan-item env is unchanged by task 1.9
+    // (SCHEDULING_DEFAULTS_* and the router's product-ordering read base are
+    // add-four-date-model's).
     expect(Object.keys(router.env).sort()).toEqual(
       [
         'GALAXY_AUTH_AUDIENCE',
@@ -621,11 +624,14 @@ describe('Orchestration stack — GALAXY_HUB_URL wiring and unchanged resources 
         'GALAXY_HUB_URL',
         'GALAXY_M2M_CLIENT_ID',
         'GALAXY_M2M_SECRET_NAME',
+        'GALAXY_PRODUCT_ORDERING_API_URL',
         'GALAXY_SERVICE_CATALOG_API_URL',
         'GALAXY_SERVICE_ORDERING_API_URL',
         'GALAXY_VP_POLICY_STORE_ID',
         'IDEMPOTENCY_TABLE_NAME',
         'POWERTOOLS_METRICS_NAMESPACE',
+        'SCHEDULING_DEFAULTS_PARAMETER',
+        'SCHEDULING_DEFAULTS_TTL_SECONDS',
       ].sort(),
     );
     expect(Object.keys(coordinator.env).sort()).toEqual(
@@ -645,6 +651,8 @@ describe('Orchestration stack — GALAXY_HUB_URL wiring and unchanged resources 
         'GALAXY_SERVICE_ORDERING_API_URL',
         'IDEMPOTENCY_TABLE_NAME',
         'POWERTOOLS_METRICS_NAMESPACE',
+        'SCHEDULING_DEFAULTS_PARAMETER',
+        'SCHEDULING_DEFAULTS_TTL_SECONDS',
       ].sort(),
     );
     expect(Object.keys(planItem.env).sort()).toEqual(
@@ -694,8 +702,9 @@ describe('Orchestration stack — GALAXY_HUB_URL wiring and unchanged resources 
 
   test('no new IAM grant: the delivered role action sets are unchanged', () => {
     const sets = iamPolicyActionSets(synthOrchestration());
-    // Eleven delivered IAM policies (no new policy or role added).
-    expect(Object.keys(sets)).toHaveLength(11);
+    // Eleven delivered IAM policies plus add-four-date-model's seed function
+    // and its provider (this change adds no policy or role).
+    expect(Object.keys(sets)).toHaveLength(13);
 
     const expected: Record<string, string[]> = {
       PlanItemFunctionExecutionRole: [
@@ -715,6 +724,7 @@ describe('Orchestration stack — GALAXY_HUB_URL wiring and unchanged resources 
         'lambda:SendDurableExecutionCallbackFailure',
         'lambda:SendDurableExecutionCallbackSuccess',
         'secretsmanager:GetSecretValue',
+        'ssm:GetParameter',
         'verifiedpermissions:IsAuthorized',
       ],
       CoordinatorFunctionExecutionRole: [
@@ -734,12 +744,14 @@ describe('Orchestration stack — GALAXY_HUB_URL wiring and unchanged resources 
         'sqs:GetQueueAttributes',
         'sqs:GetQueueUrl',
         'sqs:ReceiveMessage',
+        'ssm:GetParameter',
       ],
       SweeperFunctionExecutionRole: [
         'dsql:DbConnect',
         'dsql:DbConnectAdmin',
         'lambda:InvokeFunction',
         'secretsmanager:GetSecretValue',
+        'ssm:GetParameter',
       ],
       WarmupFunctionExecutionRole: ['lambda:InvokeFunction'],
       MigrationFunctionExecutionRole: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
@@ -753,6 +765,15 @@ describe('Orchestration stack — GALAXY_HUB_URL wiring and unchanged resources 
         'lambda:InvokeFunction',
       ],
       HubRegistrationProviderframeworkonEventServiceRole: [
+        'lambda:GetFunction',
+        'lambda:InvokeFunction',
+      ],
+      SchedulingDefaultsSeedFunctionExecutionRole: [
+        'ssm:DeleteParameter',
+        'ssm:GetParameter',
+        'ssm:PutParameter',
+      ],
+      SchedulingDefaultsSeedProviderframeworkonEventServiceRole: [
         'lambda:GetFunction',
         'lambda:InvokeFunction',
       ],
@@ -773,15 +794,16 @@ describe('Orchestration stack — GALAXY_HUB_URL wiring and unchanged resources 
 
   test('no new secret, function, queue, schedule, table or Cedar policy in Orchestration', () => {
     const counts = resourceTypeCounts(synthOrchestration());
-    // Delivered counts unchanged by this change (two GALAXY_HUB_URL env
-    // entries only; no new policy or resource).
+    // Counts unchanged by this change (two GALAXY_HUB_URL env entries only);
+    // the two extra functions, roles and policies are add-four-date-model's
+    // scheduling-defaults seed and its provider.
     expect(counts['AWS::VerifiedPermissions::Policy']).toBe(5);
-    expect(counts['AWS::Lambda::Function']).toBe(10);
+    expect(counts['AWS::Lambda::Function']).toBe(12);
     expect(counts['AWS::Lambda::Version']).toBe(1);
     expect(counts['AWS::Lambda::Alias']).toBe(1);
     expect(counts['AWS::Lambda::EventSourceMapping']).toBe(3);
-    expect(counts['AWS::IAM::Role']).toBe(11);
-    expect(counts['AWS::IAM::Policy']).toBe(11);
+    expect(counts['AWS::IAM::Role']).toBe(13);
+    expect(counts['AWS::IAM::Policy']).toBe(13);
     expect(counts['AWS::SQS::Queue']).toBe(6);
     expect(counts['AWS::Scheduler::Schedule']).toBe(1);
     expect(counts['AWS::ApiGatewayV2::Api']).toBe(1);

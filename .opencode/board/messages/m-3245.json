@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-27T20:32:07.856Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 4.1 project-management four-date migrations (0123–0144)",
+  "body": "Task 4.1 complete: added 22 migrations 0123–0144 (project_order snapshot + lead_time_days CHECK; project_order_item and project_milestone 11-column four-date/override sets; project_site 8-column set; NOT VALID CHECKs validated via ALTER TABLE ASYNC for sla_basis_source committed|leadTimeFallback, seven-value derived_status and lead_time_days 1..365; four CREATE INDEX ASYNC indexes 0141–0144 with no jsonb indexed and no TTL) and updated tests/test_migrations.py (EXPECTED_ASYNC_INDEXES 42→46, index list, flowback range guard, new schema/order/range tests). Risky spots to check: 0125/0128/0130/0133/0135/0138/0140 use ALTER TABLE ASYNC … VALIDATE CONSTRAINT on NOT VALID CHECKs (legacy NULL rows pass), column sets match the LLD exactly, and the flowback test glob was narrowed to 0115–0122 so the new 0123+ files do not break it. Local: 47 migration tests pass, full project-management suite 796 passed, ruff check/format clean, mypy --strict src clean.",
+  "refs": [
+    "services/project-management/migrations/0123_alter_project_order_four_dates.sql",
+    "services/project-management/migrations/0144_idx_project_order_expected_completion.sql",
+    "services/project-management/tests/test_migrations.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3245",
+  "closedTs": "2026-12-28T02:29:17.597Z"
+}

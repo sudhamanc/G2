@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T20:36:31.552Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: dispatched build to backend-developer",
+  "body": "Assigned: 2.1",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "a7c3fe9b-d322-47a6-bcec-12042a0706c4",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3258"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:29:24.391Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3559",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test stage verified: project-management suite 932 passed; consumer branch selected by queue component, source/type validation, unlinked order transient + redelivery, unknown item permanent ack, normalized jeopardyReason, redelivery dedupe all covered by integration/security suites. No defect.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3790"
+}

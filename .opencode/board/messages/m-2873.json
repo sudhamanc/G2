@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:09:12.596Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: validate-spec CHANGES_REQUESTED from spec-validator",
+  "body": "Source and digests verified (specDigest e67f8386..., sourceDigest 9c1750db..., intake confirmed=true). Baseline and roadmap row 3 support the four-date direction. Counterexample succeeded: order operations PATCH on expectedCompletionDate writes an audit row only, emits no event, and orchestration/project-management do not refresh from it, so the proposed event-fed refresh contradicts the 'additive contract field only / no product-ordering requirement change' premise. Further gaps: orderOperations lacks Cedar manageProductOrder (403); no lead-time data or catalog capability/contract delta for per-product lead times; project-management derived-status precedence omits cancelled/notApplicable; overdue-vs-jeopardy clear conflict; At-Risk default front-margin interpretation contradicts baseline 'At Risk = forecast > committed'.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "409ca093-dbfb-4777-b8cf-bb7afa394bd0",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2873"
+}

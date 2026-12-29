@@ -78,6 +78,10 @@ def _headers(result: dict[str, Any]) -> dict[str, str]:
     return {key.lower(): value for key, value in result["headers"].items()}
 
 
+#: The events one manual completion publishes (no milestone, no jeopardy).
+COMPLETION_EVENTS = ["PlanItemStateChangeEvent", "PlanItemDateChangeEvent"]
+
+
 def _seed_manual_task(
     dsql: Any,
     *,
@@ -134,6 +138,7 @@ def _seed_manual_item(
     past_ponr: bool = False,
     step_name: str | None = None,
     due_date: str | None = None,
+    sla_basis_date: str | None = None,
     task_id: str = TASK_ID,
     capability: str = "provisionDevice",
     plan_id: str = PLAN_ID,
@@ -153,6 +158,10 @@ def _seed_manual_item(
     dsql.tables["orchestration_plan_item"][-1].update(
         {**MANUAL_ROUTING, "capability_name": capability, "manual_task_id": task_id}
     )
+    if sla_basis_date is not None:
+        dsql.tables["orchestration_plan_item"][-1].update(
+            {"sla_basis_date": sla_basis_date, "sla_basis_source": "committed"}
+        )
 
 
 @pytest.fixture(autouse=True)
@@ -628,10 +637,17 @@ def test_complete_manual_task_records_data_completes_item_and_emits_one_event(
     assert item_row["completion_data"] == {"serialNumber": "SN-12345"}
     assert "completion_data" not in task_row
 
+    # The four-date facts of the completion (add-four-date-model): the actual
+    # date is recorded, the forecast equals it and the status is complete.
+    assert item_row["actual_date"] is not None
+    assert item_row["forecast_date"] == item_row["actual_date"]
+    assert item_row["derived_status"] == "complete"
+
     # Exactly one PlanItemStateChangeEvent(completed, previousState waiting),
-    # with the additive capability fields and the correlation/order extensions.
+    # with the additive capability fields and the correlation/order extensions,
+    # plus the one PlanItemDateChangeEvent every completion publishes.
     outbox_rows = dsql.tables.get("orchestration_outbox", [])
-    assert len(outbox_rows) == 1
+    assert [row["event_type"] for row in outbox_rows] == COMPLETION_EVENTS
     envelope = outbox_rows[0]["payload"]
     assert envelope["type"] == "galaxy.orchestration.PlanItemStateChangeEvent"
     assert envelope["subject"] == ITEM_ID
@@ -649,8 +665,8 @@ def test_complete_manual_task_records_data_completes_item_and_emits_one_event(
     assert "SN-12345" not in envelope_text
     assert "completionData" not in envelope_text
 
-    # Published post-commit (one row).
-    assert len(publisher.published) == 1
+    # Published post-commit (every row).
+    assert len(publisher.published) == len(COMPLETION_EVENTS)
     assert publisher.published[0]["subject"] == ITEM_ID
 
     # Data-free durable callback on the callback id read from the item row.
@@ -715,9 +731,10 @@ def test_complete_manual_task_milestone_and_jeopardy_clear(
     assert result["statusCode"] == 200
 
     outbox_rows = dsql.tables.get("orchestration_outbox", [])
-    assert len(outbox_rows) == 3
+    assert len(outbox_rows) == 4
     types = [row["event_type"] for row in outbox_rows]
     assert types.count("PlanItemStateChangeEvent") == 1
+    assert types.count("PlanItemDateChangeEvent") == 1
     assert types.count("PlanMilestoneReachedEvent") == 1
     assert types.count("PlanJeopardyClearedEvent") == 1
     by_type = {row["event_type"]: row["payload"] for row in outbox_rows}
@@ -736,7 +753,7 @@ def test_complete_manual_task_milestone_and_jeopardy_clear(
     item_row = dsql.tables["orchestration_plan_item"][0]
     assert item_row["jeopardy"] is False
     assert item_row["jeopardy_raised_at"] is None
-    assert len(publisher.published) == 3
+    assert len(publisher.published) == 4
 
     audit_actions = [
         (row["entity_type"], row["action"])
@@ -754,7 +771,12 @@ def test_complete_manual_task_past_due_clears_jeopardy_with_completed_reason(
     moto_table: Any,
 ) -> None:
     seed_plan(dsql)
-    _seed_manual_item(dsql, jeopardy=True, due_date="2020-01-01T00:00:00+00:00")
+    _seed_manual_item(
+        dsql,
+        jeopardy=True,
+        due_date="2020-01-01T00:00:00+00:00",
+        sla_basis_date="2020-01-01T00:00:00+00:00",
+    )
     _seed_manual_task(dsql)
     result = router.handler(_completion_event(), None)
     assert result["statusCode"] == 200
@@ -781,7 +803,7 @@ def test_complete_manual_task_crosses_ponr_when_step_is_ponr(
     item_row = dsql.tables["orchestration_plan_item"][0]
     assert item_row["past_ponr"] is True
     outbox_rows = dsql.tables.get("orchestration_outbox", [])
-    assert len(outbox_rows) == 1
+    assert len(outbox_rows) == len(COMPLETION_EVENTS)
     assert outbox_rows[0]["payload"]["data"]["event"]["planItem"]["pastPONR"] is True
 
 
@@ -799,8 +821,8 @@ def test_completion_without_callback_id_still_completes(
     result = router.handler(_completion_event(), None)
     assert result["statusCode"] == 200
     assert lambda_client.callbacks == []
-    assert len(dsql.tables.get("orchestration_outbox", [])) == 1
-    assert len(publisher.published) == 1
+    assert len(dsql.tables.get("orchestration_outbox", [])) == len(COMPLETION_EVENTS)
+    assert len(publisher.published) == len(COMPLETION_EVENTS)
 
 
 # ==========================================================================
@@ -826,9 +848,9 @@ def test_completion_replay_same_key_returns_original_without_second_event(
     assert second["statusCode"] == 200
     assert json.loads(second["body"]) == first_body
 
-    assert len(dsql.tables.get("orchestration_outbox", [])) == 1
+    assert len(dsql.tables.get("orchestration_outbox", [])) == len(COMPLETION_EVENTS)
     assert len(dsql.tables.get("orchestration_audit_record", [])) == 2
-    assert len(publisher.published) == 1
+    assert len(publisher.published) == len(COMPLETION_EVENTS)
     assert len(lambda_client.callbacks) == 1
 
 
@@ -848,7 +870,7 @@ def test_completion_replay_is_principal_scoped(
     as_caller(ADMIN)
     second = router.handler(_completion_event(key="key-7"), None)
     assert second["statusCode"] == 409
-    assert len(dsql.tables.get("orchestration_outbox", [])) == 1
+    assert len(dsql.tables.get("orchestration_outbox", [])) == len(COMPLETION_EVENTS)
     assert len(lambda_client.callbacks) == 1
 
 
@@ -1046,8 +1068,8 @@ def test_completion_different_key_on_completed_task_is_409(
     assert first["statusCode"] == 200
     second = router.handler(_completion_event(key="key-8"), None)
     assert second["statusCode"] == 409
-    assert len(dsql.tables.get("orchestration_outbox", [])) == 1
-    assert len(publisher.published) == 1
+    assert len(dsql.tables.get("orchestration_outbox", [])) == len(COMPLETION_EVENTS)
+    assert len(publisher.published) == len(COMPLETION_EVENTS)
     assert len(lambda_client.callbacks) == 1
 
 
@@ -1090,7 +1112,7 @@ def test_completion_publish_failure_is_absorbed(
     result = router.handler(_completion_event(key="key-7"), None)
     assert result["statusCode"] == 200
     assert dsql.tables["orchestration_manual_task"][0]["state"] == "completed"
-    assert len(dsql.tables.get("orchestration_outbox", [])) == 1
+    assert len(dsql.tables.get("orchestration_outbox", [])) == len(COMPLETION_EVENTS)
     assert publisher.published == []
     # The callback is still signalled; the committed row/event are authoritative.
     assert len(lambda_client.callbacks) == 1
@@ -1108,7 +1130,7 @@ def test_completion_callback_send_failure_is_absorbed(
     assert result["statusCode"] == 200
     assert _body(result)["state"] == "completed"
     assert dsql.tables["orchestration_manual_task"][0]["state"] == "completed"
-    assert len(publisher.published) == 1
+    assert len(publisher.published) == len(COMPLETION_EVENTS)
 
 
 # ==========================================================================
@@ -1177,9 +1199,9 @@ def test_F5_secret_shaped_characteristic_after_commit_keeps_state_and_one_event(
     assert dsql.tables["orchestration_manual_task"][0]["state"] == "completed"
     assert dsql.tables["orchestration_plan_item"][0]["state"] == "completed"
     outbox_rows = dsql.tables.get("orchestration_outbox", [])
-    assert len(outbox_rows) == 1
+    assert len(outbox_rows) == len(COMPLETION_EVENTS)
     assert outbox_rows[0]["event_type"] == "PlanItemStateChangeEvent"
-    assert len(publisher.published) == 1
+    assert len(publisher.published) == len(COMPLETION_EVENTS)
     assert len(lambda_client.callbacks) == 1
     assert len(dsql.tables.get("orchestration_audit_record", [])) == 2
 
@@ -1187,7 +1209,7 @@ def test_F5_secret_shaped_characteristic_after_commit_keeps_state_and_one_event(
     retry = router.handler(_completion_event(key="key-f5"), None)
     assert retry["statusCode"] == 409
     assert dsql.tables["orchestration_manual_task"][0]["state"] == "completed"
-    assert len(dsql.tables.get("orchestration_outbox", [])) == 1
+    assert len(dsql.tables.get("orchestration_outbox", [])) == len(COMPLETION_EVENTS)
     assert len(lambda_client.callbacks) == 1
 
     # Reads remain correct (reads are never idempotency-guarded).

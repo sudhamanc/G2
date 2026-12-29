@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T21:57:46.422Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-2916",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Addressed all six findings in openspec/changes/add-four-date-model/proposal.md, specs/orchestration/spec.md, specs/project-management/spec.md and a new specs/product-ordering/spec.md. SV-1: added product-ordering ADDED requirements — expectedCompletionDate settable by merge-patch (acknowledged/inProgress, 400 malformed, 409 final), ProductOrderAttributeValueChangeEvent published exactly once per date change (expectedCompletionDate or requestedCompletionDate), same-transaction outbox, no event on a no-date patch, rejected patch or replay under Idempotency-Key; proposal Impact/events/contracts now list contracts/openapi/product-ordering.yaml and contracts/asyncapi/product-ordering.yaml plus consumption of that event by orchestration and project-management; orchestration O1/O2/O4/O7 and project-management P1/P6 scenarios state refresh on consumption of that event. SV-2: added product-ordering requirement Order operations is authorized to set the expected completion date (orderOperations and admin allowed; 403/401/503 fail-closed scenarios); proposal Impact replaces reused authorization with an additive least-privilege Cedar grant to orderOperations in identity-access (security-relevant, threat-modelled); actor stays the OM operator. SV-3: narrowed lead time to the configurable platform default lead time, shipped at 14 days (positive, changeable without deploy), in both specs and proposal assumptions/out-of-scope; per-product and conditional lead-time authoring deferred to roadmap #2 add-archetype-milestones-and-lead-times; removed declared-lead-time values and scenarios; default is no longer 0 days. SV-4: project-management derived status precedence is now complete, cancelled, rejected, jeopardyHeld, overdue, atRisk, onTrack with a cancelled-order scenario asserting status cancelled, not overdue or atRisk, and no SiteStateChangeEvent or MilestoneStateChangeEvent. SV-5: orchestration jeopardy requirement now raises slippage jeopardy only while not Overdue and clears when the SLA basis date arrives (item becomes Overdue); added scenario An Overdue item clears slippage jeopardy with PlanJeopardyClearedEvent; proposal assumption Overdue versus jeopardy aligned. SV-6: human decision 2026-12-26 applied — default At-Risk is strict forecast > SLA basis; configurable at-risk window default 0 (disabled); scenarios assert on-or-before-basis is On Track at the 0-day default, a configured 10-day window marks within-window forecasts At-Risk, and setting the window to 0 restores the strict rule; proposal assumption updated. npx openspec validate add-four-date-model --strict passes (17 ADDED requirements, 87 scenarios across 3 capability deltas); npx openspec status --change add-four-date-model --json shows proposal and specs done. Files: openspec/changes/add-four-date-model/proposal.md, specs/orchestration/spec.md, specs/project-management/spec.md, specs/product-ordering/spec.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2954"
+}

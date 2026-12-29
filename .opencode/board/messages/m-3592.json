@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:38:45.554Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from backend-developer",
+  "body": "Task 4.6 complete: new scheduled project-management evaluator Lambda handler (ignores schedule payload, cached scheduling defaults, keyset pagination over non-final project_order rows page 100, per-order transaction with lazy snapshot backfill, shared-module derivation via projection.recompute_order, milestone jeopardy roll-up, diff-only writes, one Site/MilestoneStateChangeEvent per transition, post-commit publish, per-order error absorption, metrics ProjectEvaluatorOrders/ProjectDerivedStatusTransitions/ProjectEvaluatorTransitions). Verify suite 10 passed, evaluator coverage 98%. Residual risk: package-wide ruff format and full pytest fail only in sibling-owned reads.py/test_reads.py (task 4.8 in flight).",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "93aeb26e-4cb8-4888-95ec-24dea68fd899",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3592"
+}

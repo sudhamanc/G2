@@ -9,19 +9,44 @@ does not affect order acceptance", "Jeopardy propagates to the milestone",
 
 from __future__ import annotations
 
+import json
 import uuid
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
 from conftest import make_order
 from galaxy_common import db
 from galaxy_common.observability import use_correlation
+from galaxy_common.scheduling_config import (
+    SchedulingDefaults,
+    parse_scheduling_defaults,
+    reset_scheduling_defaults_reader,
+    set_scheduling_defaults_reader,
+)
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 
 from project_management import deps, domain, projection, repository
 
 ORDER_ID = str(uuid.uuid4())
 SECOND_ORDER_ID = str(uuid.uuid4())
+
+
+class _ShippedDefaults:
+    """The shipped scheduling defaults (14 days, window 0) via the reader seam."""
+
+    def get(self) -> SchedulingDefaults:
+        return parse_scheduling_defaults(
+            json.dumps({"defaultLeadTimeDays": 14, "atRiskWindowDays": 0})
+        )
+
+
+@pytest.fixture(autouse=True)
+def _scheduling_defaults() -> Iterator[None]:
+    # Inject the shipped defaults so ensure_project never reaches real SSM.
+    set_scheduling_defaults_reader(_ShippedDefaults())
+    yield
+    reset_scheduling_defaults_reader()
 
 
 def _order_resource(order_id: str = ORDER_ID, **kwargs: Any) -> dict[str, Any]:
@@ -346,15 +371,26 @@ def test_milestone_is_achieved_when_all_items_complete(
     milestones = _tables(dsql)["project_milestone"]
     assert milestones[0]["state"] == "achieved"
     assert milestones[0]["achieved_at"] is not None
+    assert milestones[0]["derived_status"] == "complete"
     sites = _tables(dsql)["project_site"]
     assert all(site["rolled_up_status"] == "completed" for site in sites)
-    # Exactly one MilestoneStateChangeEvent (the state changed).
-    assert len(publisher.published) == 1
-    assert (
-        publisher.published[0]["type"]
-        == "galaxy.project-management.MilestoneStateChangeEvent"
-    )
-    assert publisher.published[0]["data"]["event"]["milestone"]["state"] == "achieved"
+    assert all(site["derived_status"] == "complete" for site in sites)
+    # Exactly one MilestoneStateChangeEvent (the state changed) and one
+    # SiteStateChangeEvent per site whose derived status transitioned.
+    milestone_events = [
+        e
+        for e in publisher.published
+        if e["type"] == "galaxy.project-management.MilestoneStateChangeEvent"
+    ]
+    site_events = [
+        e
+        for e in publisher.published
+        if e["type"] == "galaxy.project-management.SiteStateChangeEvent"
+    ]
+    assert len(milestone_events) == 1
+    assert len(site_events) == 2
+    assert len(publisher.published) == 3
+    assert milestone_events[0]["data"]["event"]["milestone"]["state"] == "achieved"
 
 
 def test_refresh_with_no_linked_order_is_a_noop(

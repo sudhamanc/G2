@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:03:14.376Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-3834",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed CR-2 in services/orchestration/src/orchestration/commands.py. apply_amendment now reads the product order once (plan product_order_id, outside the transaction, only when diff.added) and seeds every revision-added plan item exactly like plan_builder: requested_date + due_date from requestedCompletionDate, committed_date from expectedCompletionDate, forecast via plan_item_forecasts over the plan snapshot and the existing+added item/product graph, sla_basis_date/source and at_risk/overdue/derived_status via derive_plan_item with the live at-risk window, plus product_order_item_id from the service order item. Added items seeded At-Risk publish one PlanItemAtRiskRaisedEvent in the amendment transaction (mirrors plan_builder's build-time raise). When the product-order read is unavailable (logged warning) the amendment falls back to the plan's stored requested/committed dates and the sweeper reconciliation repairs any drift, so no new hard dependency for callers/tests without a product-order fake (test_audit amendment tests stay green). Tests added in services/orchestration/tests/test_commands.py: test_revision_added_items_are_seeded_with_the_order_four_dates, test_revision_added_items_use_the_plan_dates_when_the_order_read_is_unavailable, test_advance_after_amendment_emits_no_misleading_date_or_at_risk_events, test_revision_added_items_at_risk_at_insertion_raise_at_risk_once. Checks: cd services/orchestration && uv run pytest -q -> 686 passed (test_commands 42 passed); uv run ruff check . && uv run ruff format --check . clean; uv run mypy --strict src clean.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3856"
+}

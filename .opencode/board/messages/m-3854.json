@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:58:47.800Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-3835",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed CR-3 in services/orchestration/src/orchestration/plan_builder.py and services/orchestration/tests/test_plan_builder.py. The plan-build transaction now writes one PlanItemAtRiskRaisedEvent outbox row per item whose initial derived status is At-Risk (in the same transaction as the plan + items), and publishes all committed rows post-commit; reason is forecast-past-basis when forecast > SLA basis, else forecast-within-window when the at-risk window is positive (mirrors coordinator._at_risk_raise_reason), subject the item id, orderid/correlationid extensions populated. On-track items emit no raise event; the coordinator's first advance compares stored at_risk=True to the same derived value and publishes no duplicate. Tests added with red->green: test_build_time_at_risk_item_publishes_one_raise_event (assert 0 == 3 before the fix), test_first_advance_does_not_duplicate_the_build_time_at_risk_raise, extended test_initial_derived_status_is_on_track_when_forecast_is_on_or_before_basis (no raise) and test_initial_derived_status_uses_the_configured_at_risk_window (forecast-within-window). Checks: pytest tests/test_plan_builder.py 24 passed (95% line coverage), full orchestration suite 682 passed, ruff check + ruff format --check clean, mypy --strict src clean; integration four-date suite 12 passed and contract/security four-date suites 79 passed/2 skipped.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3854"
+}

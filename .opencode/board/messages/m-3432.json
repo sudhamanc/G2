@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-27T23:08:15.208Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-3404",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed in infra/lambda/orchestration-migrations/src/galaxy_orchestration_migrations/migrate.py: renamed _is_async_index_ddl to _is_async_ddl and now match 'alter table async' alongside 'create [unique] index async' (mirrors the product-ordering/project-management runners), and _wait_for_index_jobs -> _wait_for_async_jobs calls sys.wait_for_job before the schema_migrations INSERT for 0028/0030/0032. Tests: infra/lambda/orchestration-migrations/tests/test_migrations.py adds test_validate_constraint_jobs_are_waited_on (asserts each of 0028/0030/0032 is followed by CALL sys.wait_for_job with its job id and that the version INSERT comes after) and test_failed_validate_job_fails_the_migration (a failing validate job raises and the version is not recorded). Checks in the bundle: uv run pytest -q => 13 passed; uv run ruff check . and uv run ruff format --check . clean; uv run mypy src clean. No CDK stack change (Lambda asset only).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3432"
+}

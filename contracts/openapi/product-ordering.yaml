@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Galaxy Product Ordering Management API
   summary: TMF622 v5 productOrder management — order intake (sync + async, one idempotent handler), intake routing rules, agreement-path intake (TMF651 read + contracted-value validation), catalog validation, TMF622 state machine, cancellation flow, revisions and item relationships, read-only entity audit trail
-  version: 1.3.0
+  version: 1.4.0
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -669,13 +669,36 @@ paths:
         Updates the order with `application/merge-patch+json`. The payload is
         **closed** against the explicit patchable-field allowlist
         `{description, category, priority, requestedStartDate,
-        requestedCompletionDate, place, relatedParty, billingAccount}`: any
-        other key — including `state`, `externalId`, `productOrderItem`,
-        `orderRelationship`, `id`, `href` and `creationDate` — is rejected
-        with a TMF `400` (`InvalidInput`) naming the offending key; keys are
-        never silently ignored. State changes travel on the dedicated
-        operations (status report, hold/unhold, cancellation), never on
-        PATCH; item changes travel on revisions, never on PATCH.
+        requestedCompletionDate, expectedCompletionDate, place, relatedParty,
+        billingAccount}`: any other key — including `state`, `externalId`,
+        `productOrderItem`, `orderRelationship`, `id`, `href` and
+        `creationDate` — is rejected with a TMF `400` (`InvalidInput`) naming
+        the offending key; keys are never silently ignored. State changes
+        travel on the dedicated operations (status report, hold/unhold,
+        cancellation), never on PATCH; item changes travel on revisions,
+        never on PATCH.
+
+        **Committed date (FOC).** `expectedCompletionDate` is the firm order
+        commitment, settable by order operations while the order is
+        `acknowledged` or `inProgress`. Its authorization is a dedicated
+        Cedar action `setProductOrderCommitmentDate` (granted to the
+        `orderOperations` role; admins ride the blanket permit): when the
+        payload carries `expectedCompletionDate` the handler decides
+        `setProductOrderCommitmentDate`; when it also carries any **other**
+        patchable field it decides `manageProductOrder` as well — a mixed
+        patch requires **both**. `requestedCompletionDate` and every other
+        field remain under `manageProductOrder`. Deny → `403`, policy service
+        unavailable → `503` (fail closed), no valid token → `401`; every
+        refusal leaves the order unchanged and publishes no event.
+
+        **Events.** A merge-patch that **changes** `expectedCompletionDate`
+        or `requestedCompletionDate` publishes exactly one
+        `ProductOrderAttributeValueChangeEvent` (type
+        `galaxy.product-ordering.ProductOrderAttributeValueChangeEvent`,
+        subject the order id, `orderid` and `correlationid` extensions
+        populated, the changed dates in the payload) committed in the same
+        transaction as the update. A patch that changes no date, a rejected
+        patch, and an `Idempotency-Key` replay publish nothing.
 
         **State guard.** A patch is accepted only while the order is in state
         `acknowledged` or `inProgress`. Any other state — including every
@@ -685,10 +708,15 @@ paths:
         and leaves the order unchanged. Arrays are **replaced** wholesale when
         present; `null` values are rejected with a TMF `400`.
 
+        **Check order.** authenticate (401) → `fields=` parse (400) →
+        field-scoped authorization (403/503) → load (404) → state guard (409)
+        → closed-payload validation (400 naming the key or the malformed
+        date) → apply. Authorization runs before the load, so an unauthorized
+        caller learns nothing about order existence.
+
         The `Idempotency-Key` header is optional on this operation (the patch
         is state-idempotent by domain design); when present, a duplicate
-        submission returns the original result. Requires the
-        `manageProductOrder` authorization (Cedar, fail closed).
+        submission returns the original result.
       tags: [productOrder]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -704,6 +732,10 @@ paths:
                 summary: Change the requested completion date
                 value:
                   requestedCompletionDate: "2027-02-01T00:00:00Z"
+              committedDate:
+                summary: Order operations sets the committed (FOC) completion date
+                value:
+                  expectedCompletionDate: "2027-02-20T00:00:00Z"
       responses:
         "200":
           description: The updated order.
@@ -724,6 +756,17 @@ paths:
                     state: "inProgress"
                     requestedStartDate: "2026-12-15T00:00:00Z"
                     requestedCompletionDate: "2027-02-01T00:00:00Z"
+                    creationDate: "2026-12-06T18:00:00Z"
+                committed:
+                  summary: The committed completion date (FOC) is set
+                  value:
+                    id: "a1b2c3d4-0000-4000-8000-000000000001"
+                    href: "/tmf-api/productOrderingManagement/v5/productOrder/a1b2c3d4-0000-4000-8000-000000000001"
+                    "@type": "ProductOrder"
+                    state: "inProgress"
+                    requestedStartDate: "2026-12-15T00:00:00Z"
+                    requestedCompletionDate: "2027-03-31T00:00:00Z"
+                    expectedCompletionDate: "2027-02-20T00:00:00Z"
                     creationDate: "2026-12-06T18:00:00Z"
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -2790,10 +2833,21 @@ components:
           type: string
           format: date-time
           description: The date the customer requests the order to complete.
+        expectedCompletionDate:
+          type: ["string", "null"]
+          format: date-time
+          description: >
+            The committed completion date — the firm order commitment (FOC)
+            set by order operations (add-four-date-model). Absent until order
+            operations sets it; settable through the merge-patch while the
+            order is `acknowledged` or `inProgress` (requires the
+            `setProductOrderCommitmentDate` authorization). The date applies to
+            every site, service, milestone and plan item of the order; changing
+            it publishes one `ProductOrderAttributeValueChangeEvent`.
         creationDate:
           type: string
           format: date-time
-          description: The date the order was created.
+          description: The date the order was created (the order acceptance date).
         description:
           type: string
           description: Description of the product order.
@@ -2970,13 +3024,20 @@ components:
         Merge-patch payload (`application/merge-patch+json`). The payload is
         **closed** (`additionalProperties: false`) against the explicit
         patchable-field allowlist `{description, category, priority,
-        requestedStartDate, requestedCompletionDate, place, relatedParty,
-        billingAccount}`: any other key — including `state`, `externalId`,
-        `productOrderItem`, `orderRelationship`, `id`, `href` and
-        `creationDate` — is rejected with a TMF `400` (`InvalidInput`) naming
-        the offending key, in **every** state; keys are never silently
-        ignored. Arrays are replaced wholesale when present; `null` values are
-        rejected with a TMF `400`.
+        requestedStartDate, requestedCompletionDate, expectedCompletionDate,
+        place, relatedParty, billingAccount}`: any other key — including
+        `state`, `externalId`, `productOrderItem`, `orderRelationship`, `id`,
+        `href` and `creationDate` — is rejected with a TMF `400`
+        (`InvalidInput`) naming the offending key, in **every** state; keys
+        are never silently ignored. Arrays are replaced wholesale when
+        present; `null` values are rejected with a TMF `400`.
+
+        `expectedCompletionDate` (the committed date / FOC) is authorized by
+        the dedicated `setProductOrderCommitmentDate` action; a payload that
+        also carries any other patchable field requires `manageProductOrder`
+        as well. A patch that changes `expectedCompletionDate` or
+        `requestedCompletionDate` publishes exactly one
+        `ProductOrderAttributeValueChangeEvent`.
       additionalProperties: false
       properties:
         description:
@@ -2996,6 +3057,14 @@ components:
           type: string
           format: date-time
           description: The date the customer requests the order to complete.
+        expectedCompletionDate:
+          type: string
+          format: date-time
+          description: >
+            The committed (FOC) completion date, set by order operations. A
+            malformed value is rejected with a TMF `400`; a final-state order
+            rejects the change with a TMF `409`. Changing it publishes exactly
+            one `ProductOrderAttributeValueChangeEvent`.
         place:
           type: array
           description: The full replacement set of places (sites).

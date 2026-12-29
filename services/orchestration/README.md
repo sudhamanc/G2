@@ -30,6 +30,30 @@ system is called; see
 [Capability resolution and pinning](#capability-resolution-and-pinning-add-capability-registry)
 and [Manual tasks](#manual-tasks-add-capability-registry)).
 
+Change `add-four-date-model` adds the **four-date model**: every plan item
+exposes `requestedDate` (the order's requested completion date),
+`committedDate` (the order's `expectedCompletionDate`), `forecastDate`
+(computed) and `actualDate` (recorded at completion), an **SLA basis date**
+with its source (`committed`, else `leadTimeFallback` — acceptance date plus
+the configured default lead time, shipped at 14 days), a derived date status
+(`complete`, `notApplicable`, `overdue`, `atRisk`, `onTrack`), dependency-driven
+forecast recomputation, At-Risk/Overdue derivation, jeopardy as the OR of
+reason sources, three new event types and a three-pass sweeper — see
+[The four-date model and derived status](#the-four-date-model-and-derived-status-add-four-date-model).
+
+Contracts: [`contracts/openapi/orchestration.yaml`](../../contracts/openapi/orchestration.yaml)
+1.2.0 (the API) and [`contracts/asyncapi/orchestration.yaml`](../../contracts/asyncapi/orchestration.yaml)
+1.1.0 (the ten produced + six consumed event types). Spec deltas:
+[`openspec/changes/add-orchestration/specs/orchestration/spec.md`](../../openspec/changes/add-orchestration/specs/orchestration/spec.md)
+and [`openspec/changes/add-four-date-model/specs/orchestration/spec.md`](../../openspec/changes/add-four-date-model/specs/orchestration/spec.md).
+Design: [`openspec/changes/add-orchestration/design.md`](../../openspec/changes/add-orchestration/design.md)
+and [`openspec/changes/add-four-date-model/design.md`](../../openspec/changes/add-four-date-model/design.md).
+ADRs: [`docs/adr/0020-plan-item-durable-execution-lifecycle.md`](../../docs/adr/0020-plan-item-durable-execution-lifecycle.md)
+(the plan-item durable execution) and [`docs/adr/0039-shared-scheduling-defaults-ssm-parameter.md`](../../docs/adr/0039-shared-scheduling-defaults-ssm-parameter.md)
+– [`docs/adr/0043-jeopardy-as-or-of-reason-sources.md`](../../docs/adr/0043-jeopardy-as-or-of-reason-sources.md)
+(the four-date model decisions, listed in Links).
+Demo: [`docs/demo/add-orchestration.md`](../../docs/demo/add-orchestration.md).
+
 Contracts: [`contracts/openapi/orchestration.yaml`](../../contracts/openapi/orchestration.yaml)
 (the API, 1.2.0) and [`contracts/asyncapi/orchestration.yaml`](../../contracts/asyncapi/orchestration.yaml)
 (the seven produced + five consumed event types — additive `planItem` payload
@@ -64,17 +88,27 @@ customer-scoped status comes from project-management projections, change
 
 | Operation | Method + path | Notes |
 |---|---|---|
-| `listProcessFlow` | `GET /processFlow` | filters `orderId`/`serviceOrderId`/`state`; paging + totals headers; `fields=` allow-list |
-| `retrieveProcessFlow` | `GET /processFlow/{id}` | the plan **with the embedded `job[]` graph** — dependencies, item states, pattern version, PONR positions, jeopardy flags |
+| `listProcessFlow` | `GET /processFlow` | filters `orderId`/`serviceOrderId`/`state`; paging + totals headers; `fields=` allow-list; carries `acceptanceDate`, `leadTimeDays` |
+| `retrieveProcessFlow` | `GET /processFlow/{id}` | the plan **with the embedded `job[]` graph** — dependencies, item states, pattern version, PONR positions, jeopardy flags, four dates/basis/derived status |
 | `listProcessFlowJob` | `GET /processFlow/{id}/job` | TMF701 sub-resource pattern |
 | `listJob` | `GET /job` | cross-plan collection; filters `planId`/`orderId`/`state`/`siteId` |
-| `retrieveJob` | `GET /job/{id}` | service-order-item ref, pattern version, attempt, external refs, last error, `rolled_over` surfaced |
+| `retrieveJob` | `GET /job/{id}` | service-order-item ref, pattern version, attempt, external refs, last error, `rolled_over` surfaced; the four dates, SLA basis + source, `derivedStatus`, `atRisk`/`overdue`, `jeopardySources[]`, `productOrderItemId` |
 | `listFalloutTask` | `GET /falloutTask` | the fallout queue |
 | `retrieveFalloutTask` | `GET /falloutTask/{id}` | failure reason, attempts, redacted payload |
 | `retrieveOrderStatus` | `GET /orderStatus/{orderId}` | the order-level roll-up projection (`orchestration_order_status`) |
 | `listAuditRecord` | `GET /auditRecord` (**Galaxy extension** — read-only audit trail of plans and plan items; write methods → TMF-shaped 405) | filters `entityId`/`entityType`/`action`/`actorId`/`actorType`/`createdFrom`/`createdTo` **+ `orderId`**; paging + totals headers; `fields=` allow-list |
 | `listManualTask` | `GET /manualTask` (**Galaxy extension**, `add-capability-registry`) | filters `state` (`open\|completed\|cancelled`), `orderId`, `capability`; paging (offset ≥ 0, limit 1..100, default 50); order `created_at DESC, id DESC`; `fields=` allow-list; gated by `viewOrchestrationData` on `ManualTask` |
 | `retrieveManualTask` | `GET /manualTask/{id}` (**Galaxy extension**) | one task with its capability, plan-item, order and site refs and the order item's characteristics snapshot; unknown/malformed id → TMF `404`; gated by `viewOrchestrationData` on `ManualTask` |
+
+**Four-date read fields (add-four-date-model, contract 1.2.0).** Each `Job`
+exposes `productOrderItemId`, `jeopardySources[]`, `requestedDate`,
+`committedDate`, `forecastDate`, `actualDate`, `slaBasisDate`,
+`slaBasisSource`, `derivedStatus`, `atRisk` and `overdue` (`dueDate` is
+retained as the requested-date alias); the `ProcessFlow` exposes
+`acceptanceDate` and `leadTimeDays`. Derived status, At-Risk and Overdue are
+recomputed exactly at read time from the stored facts, the clock and the live
+at-risk window with `galaxy_common.scheduling` (writes nothing). No new
+command exists — the four dates are never caller-settable.
 
 **Commands — gated by `orchestrationCommand`** (order-operations + admin;
 `Idempotency-Key` **required** — resubmission returns the original result;
@@ -390,9 +424,164 @@ execution re-enters the same wait with a fresh callback id. This is what makes
 "items past PONR MUST NOT be changed in place" hold even when a cancel/amend
 callback lands after the item crossed PONR — the saga simply never runs.
 
-## Events — seven produced, envelope invariants
+## The four-date model and derived status (add-four-date-model)
 
-All seven are CloudEvents 1.0, `type = galaxy.orchestration.<EventType>`,
+Every plan item now carries the four dates and the SLA basis with its
+derivation; the rules live in one shared pure module, `galaxy_common.scheduling`
+(packages/py-common, ADR-0040), used by both orchestration and
+project-management so the two components can never disagree. Design:
+`openspec/changes/add-four-date-model/design.md`.
+
+### Four dates and the SLA basis
+
+| Date (job field) | Source | Notes |
+|---|---|---|
+| `requestedDate` | the order's `requestedCompletionDate` | refreshed from `ProductOrderAttributeValueChangeEvent` without a rebuild; `dueDate` retained as its alias |
+| `committedDate` | the order's `expectedCompletionDate` (the FOC set by order operations) | refreshed the same way; applies to every item of the order |
+| `forecastDate` | computed | product forecast = max(acceptance date, prerequisite products' effective completion) + lead time; item forecast = max(product forecast, `depends_on` items' effective completion); equals `actualDate` once completed; never settable |
+| `actualDate` | recorded at completion | clock read inside the durable `complete-item` named step; never settable |
+
+- **SLA basis** — `slaBasisDate` is the committed date when set (source
+  `committed`), otherwise the order acceptance date plus the resolved lead
+  time (`leadTimeFallback`). The acceptance anchor is the UTC calendar date of
+  the order's `creationDate` at `00:00:00Z`; a lead time adds
+  `timedelta(days=N)`; comparisons are strict (`>`). The requested date is
+  **not** the SLA basis.
+- **Lead time (snapshotted)** — until catalog lead-time declarations exist
+  (roadmap #2) every product resolves to the platform default lead time from
+  the shared SSM parameter `/galaxy/<env>/platform/scheduling-defaults`
+  (`galaxy_common.scheduling_config`, ADR-0039): shipped at **14 days**, bounds
+  1..365. The resolved value is snapshotted per plan
+  (`orchestration_plan.lead_time_days`) at plan build, so a configuration
+  change never alters an in-flight plan. The order-level snapshot
+  (`acceptance_date`, `lead_time_days`, `product_dependencies` jsonb) lives on
+  `orchestration_plan`.
+- **At-risk window (live)** — `atRiskWindowDays` ships at **0 (disabled)**,
+  bounds 0..365; when set to N > 0 an item whose forecast lies within N days
+  before the SLA basis is also At-Risk. It is read live at every evaluation
+  and read (≤ 30 s in-memory cache; a missing/invalid parameter or SSM failure
+  serves the last-known-good value or the shipped defaults (14, 0) and
+  increments `SchedulingConfigFallbacks`).
+- **Derived status** — precedence `complete` (item `completed`),
+  `notApplicable` (final non-completed: `failed`, `skipped`, `cancelled`,
+  `compensated`; `rolled_over` continues as in-flight), `overdue`
+  (`now > slaBasisDate` and not final — never entered, never At-Risk),
+  `atRisk` (not complete/final/overdue and `forecast > basis`, or within the
+  configured window), else `onTrack`. Final states are excluded from At-Risk
+  and Overdue.
+- **Forecast recomputation** — a late completion recomputes every downstream
+  item's forecast from the dependency graph; an early completion never moves
+  the forecast earlier than the product floor; unchanged inputs write nothing.
+- **Jeopardy (ADR-0043)** — `jeopardy` stays the effective flag and is the OR
+  of persisted reason sources: `stepTimer` (threshold now keyed to
+  `sla_basis_date`), `slippage` (forecast past basis while not Overdue),
+  `hold` (plan held) and `fallout` (item state `fallout`).
+  `PlanJeopardyRaisedEvent` / `PlanJeopardyClearedEvent` are emitted only when
+  the effective flag flips, and the reason names the flipping source
+  (`forecast-slippage`, `order-held`, `fallout`, `hold-released`, `recovered`,
+  `overdue-basis-arrived`, `completed-within-due-date`, `wait-timeout`,
+  `sweeper-threshold`, `due-date-arrived`). The plan item's
+  `jeopardySources[]` is exposed on the read.
+
+### Where the rules run
+
+- **Plan builder** — captures the snapshot and initial dates from one product
+  order read (`creationDate` → `acceptance_date`, `requestedCompletionDate`,
+  `expectedCompletionDate`, `productOrderItemRelationship[]`
+  (`reliesOn`/`dependsOn`) → `product_dependencies`, item id →
+  `product_order_item_id`), snapshots `lead_time_days`, computes requested/
+  committed/forecast, SLA basis and source and the initial `derived_status`,
+  writing `due_date` = the requested date.
+- **Coordinator — date-refresh branch** — consumes
+  `galaxy.product-ordering.ProductOrderAttributeValueChangeEvent` on the
+  existing `orchestration-po` queue (`KNOWN_EVENT_SOURCES` extended with the
+  type → `urn:galaxy:product-ordering`). Dedupe claim → read the current
+  product order over M2M (the event is a trigger only, ADR-0015) → one
+  plan-scoped transaction updating `requested_date`/`due_date` and
+  `committed_date` on every item, recomputing basis, At-Risk, Overdue, derived
+  status and jeopardy sources, diffing, writing only changed rows plus
+  `PlanItemDateChangeEvent`, `PlanItemAtRisk*` and `PlanJeopardy*` on flips.
+  No second plan is built; a redelivered event publishes nothing.
+- **Coordinator — evaluation transaction** — after `start_work` and before
+  `rollup_work` in `_advance_plan`, the plan's items and snapshot are
+  evaluated in one plan-scoped transaction: product effective completion,
+  downstream forecasts, derived status, At-Risk/Overdue and jeopardy sources,
+  diff-only writes and outbox rows. The trigger item is not re-announced.
+  Hold/unhold, fallout capture and fallout actions, and cancellation evaluate
+  the jeopardy sources in their mutation transactions (reasons `order-held`,
+  `hold-released`, `fallout`, `recovered`; cancellation sets `notApplicable`,
+  clears At-Risk/Overdue and emits one `PlanItemAtRiskClearedEvent` reason
+  `not-applicable`).
+- **Plan-item durable execution** — only the `complete-item` step changed:
+  inside the named step and one DSQL transaction it records
+  `actual_date = now` (clock read inside the step), sets
+  `forecast_date = actual_date`, `derived_status = 'complete'`, clears the
+  at-risk/overdue/jeopardy flags and writes
+  `PlanItemStateChangeEvent(completed)`, `PlanMilestoneReachedEvent` if named,
+  `PlanItemDateChangeEvent`, `PlanItemAtRiskClearedEvent` (reason `completed`)
+  when the item was At-Risk, and `PlanJeopardyClearedEvent` on an effective
+  flip. Replay returns the checkpointed result and writes nothing twice; no
+  new wait, callback, compensation, PONR or rollover semantics.
+- **Sweeper — three passes (existing 5-minute schedule)** — over active/hold
+  plans with keyset pagination (page 50, 60 s / 512 MB budget):
+  1. **reconciliation and lazy backfill** — reads the product order once per
+     active plan (M2M) and repairs the snapshot (`acceptance_date`,
+     `lead_time_days` when NULL, `product_dependencies`) and the items'
+     requested/committed dates when they differ (the safety net for a missed
+     date-change event), writing the same transition events;
+  2. **derived-date and jeopardy diff pass** — evaluates non-final items with
+     the shared module and the live window, persists only changed values,
+     writes `PlanItemDateChangeEvent`/`PlanItemAtRisk*`/`PlanJeopardy*` and
+     jeopardy audits; the timer threshold is keyed to `sla_basis_date`;
+  3. **re-invoke unconfirmed starts** — unchanged.
+  Metrics: `SweeperPlansEvaluated`, `SweeperTransitions` (and per-event
+  `SweeperTransitions_<eventType>`), `SweeperReconciliationRepairs`,
+  `SweeperReinvokes`, `SchedulingConfigFallbacks`.
+- **Reads** — recompute derived status, At-Risk and Overdue exactly at
+  request time and write nothing; the persisted columns and the coordinator/
+  sweeper writes trail a time boundary by at most one 5-minute sweep interval.
+
+```mermaid
+flowchart LR
+    PO["product-ordering PATCH expectedCompletionDate"] --> EV["ProductOrderAttributeValueChangeEvent"]
+    EV --> COORD["coordinator date-refresh branch"]
+    COORD --> ITEMS["plan items: committedDate, slaBasisDate, derivedStatus"]
+    COMP["plan-item complete-item step"] --> ACT["actualDate = now; forecastDate = actualDate"]
+    ACT --> EVAL["coordinator evaluation transaction"]
+    EVAL --> DOWN["downstream forecasts, At-Risk, overdue, jeopardy"]
+    SWEEP["5-minute sweeper"] --> ITEMS
+    SWEEP --> DOWN
+```
+
+### Data model and migrations
+
+The eleven migrations are `0034`–`0044` (next free `0045`), one DDL statement per file, all columns nullable with
+no `DEFAULT`:
+
+- `0034` — `orchestration_plan` snapshot: `acceptance_date`, `lead_time_days`,
+  `product_dependencies` (opaque jsonb, never filtered).
+- `0035` — `orchestration_plan_item`: `product_order_item_id`,
+  `requested_date`, `committed_date`, `forecast_date`, `actual_date`,
+  `sla_basis_date`, `sla_basis_source`, `at_risk`, `overdue`,
+  `derived_status`, `step_timer_jeopardy`, `slippage_jeopardy`,
+  `hold_jeopardy`, `fallout_jeopardy`, `jeopardy_reason`.
+- `0036`–`0041` — `CHECK` enums `sla_basis_source IN
+  ('committed','leadTimeFallback')`, `derived_status IN
+  ('complete','notApplicable','overdue','atRisk','onTrack')` and
+  `lead_time_days IS NULL OR (1..365)`, each added `NOT VALID` then validated
+  asynchronously (`ALTER TABLE ASYNC ... VALIDATE CONSTRAINT`).
+- `0042`–`0044` — `CREATE INDEX ASYNC` on `sla_basis_date`, `derived_status`
+  and `product_order_item_id` (20 async indexes in total).
+
+Legacy rows have NULL snapshot columns; the sweeper and coordinator backfill
+them lazily (no data migration). The outbox and DynamoDB tables are unchanged.
+
+- **No new surface:** no new command, no new secret, no agent/MCP, UI or
+  simulator change; `packages/api-clients` is regenerated from contract 1.2.0.
+
+## Events — ten produced, envelope invariants
+
+All ten are CloudEvents 1.0, `type = galaxy.orchestration.<EventType>`,
 `source = urn:galaxy:orchestration`, written through the transactional outbox
 (`orchestration_outbox`, same DSQL transaction as the change) and published
 after commit through the hub boundary with the dedicated `orchestration`
@@ -404,9 +593,12 @@ publisher client bound to `sourceComponent == "orchestration"`.
 | `OrchestrationPlanStateChangeEvent` | plan id | coordinator |
 | `PlanItemStateChangeEvent` | item id | coordinator (start) + item execution (waiting/completed/failed/skipped/compensated/rolled_over) |
 | `PlanItemFalloutEvent` | item id | item execution |
-| `PlanJeopardyRaisedEvent` | item id | item execution (timer) or sweeper |
-| `PlanJeopardyClearedEvent` | item id | item execution, sweeper or coordinator |
+| `PlanJeopardyRaisedEvent` | item id | item execution (timer), coordinator, hold/fallout/cancellation commands or sweeper |
+| `PlanJeopardyClearedEvent` | item id | item execution, sweeper, coordinator or commands |
 | `PlanMilestoneReachedEvent` | item id | item execution (a **named** step completed — D13/m-1104) |
+| `PlanItemDateChangeEvent` | item id | coordinator (date refresh, evaluation), item execution (completion) or sweeper |
+| `PlanItemAtRiskRaisedEvent` | item id | coordinator or sweeper |
+| `PlanItemAtRiskClearedEvent` | item id | item execution (completion), coordinator, sweeper or cancellation command |
 
 **Envelope invariants (contract-pinned):** `subject` = the affected resource
 id; the `correlationid` extension is **always** present (the acting request's
@@ -424,11 +616,29 @@ the item row carries `capability_name` — manual items add `manualTaskId`,
 automated capability items add `capability` + `adapterKind`, and fixed-system
 items are unchanged. Completion data is **never** in any event payload.
 
+`add-four-date-model` adds the three new types above and extends the existing
+payloads: `PlanJeopardyEventBody` gains `productOrderItemId` and
+`slaBasisDate` and the grown reason vocabulary (`forecast-slippage`,
+`order-held`, `fallout`, `hold-released`, `recovered`,
+`overdue-basis-arrived`, `wait-timeout`, `sweeper-threshold`,
+`completed-within-due-date`, `due-date-arrived`); `PlanItemStateChangeEventBody`
+and `PlanItemFalloutEventBody` gain `productOrderItemId`; `PlanItemDateChangeEventBody`
+and `PlanItemAtRiskEventBody` carry the item id, plan id, dates/basis and the
+transition reason (`forecast-past-basis`, `forecast-within-window`,
+`committed-date-extended`, `basis-arrived-overdue`, `window-reconfigured`,
+`completed`, `not-applicable`). Each event is emitted only on a transition —
+one per transition, none on unchanged recomputation, redelivery, rejected
+command or idempotency replay. The notifications service's enabled at-risk
+rule consumes `PlanItemAtRiskRaisedEvent` on its existing `component=orchestration`
+registration.
+
 **Consumed** (triggers, not data sources — the coordinator re-reads item/plan
 state from DSQL for every branch, including its own item events):
 `ServiceOrderCreateEvent` and `CancelServiceOrderCreateEvent`
 (service-ordering), `ProductOrderCreateEvent` revision branch
-(product-ordering), and orchestration's own `PlanItemStateChangeEvent` /
+(product-ordering), `ProductOrderAttributeValueChangeEvent` (product-ordering
+— the committed/requested date refresh on the existing `orchestration-po`
+queue), and orchestration's own `PlanItemStateChangeEvent` /
 `PlanItemFalloutEvent`. Envelope validation is pinned (TM-ORCH-04): `source`
 must equal the expected component for the registration it arrived on and
 `type` must be in the known contracted set — any other failure is a **permanent
@@ -499,10 +709,10 @@ unchanged.
 
   | Transaction | Entry |
   |---|---|
-  | `coordinator.py` — `_plan_build_branch`, `_advance_plan` / `_advance_item_event`, `_cancellation_branch`, hold/unhold, roll-up plan-state changes | `stateChange` (plan + item; actor = component/`system` — no JWT on the event path; `order_id` populated). Event-redelivery dedup reuses the two delivered layers unchanged (`{consumer}#{eventId}` claim + the OCC state guard) — no third layer |
+  | `coordinator.py` — `_plan_build_branch`, `_advance_plan` (incl. the add-four-date-model evaluation transaction) / `_advance_item_event`, `_date_refresh_branch`, `_cancellation_branch`, hold/unhold, roll-up plan-state changes | `stateChange` (plan + item; actor = component/`system` — no JWT on the event path; `order_id` populated), plus `jeopardyRaised` / `jeopardyCleared` on an effective flip (date refresh, hold/fallout/cancellation). Event-redelivery dedup reuses the two delivered layers unchanged (`{consumer}#{eventId}` claim + the OCC state guard) — no third layer |
   | `commands.apply_amendment` — the revision transaction (same one that increments the plan generation and stores the revision report) | one classification entry **per plan item**: `revisionUntouched` (no fabricated field changes), `revisionAdded`, `revisionAmended` (per-field old/new from `input_values`), `revisionCancelled` (removed pre-PONR items), `revisionRejected` (post-PONR, with the stable reason code the 409 report carries). HTTP amendment path records the **verified caller**; the event-driven `OrderRevisionReceived` path records the component as `system` with `context {amendmentTrigger: "event"}` |
   | `commands.apply_fallout_action` | `retry` / `skip` / `compensate` / `cancel` — actor = the verified operator, `context {failureReason, falloutTaskId, comment}`; old/new item states are the **actual delivered states** (skip records `fallout → skipped`). `Idempotency-Key` replays return the original result without re-entering → one entry per accepted action |
-  | `sweeper.py` `_raise_jeopardy` / `_clear_jeopardy` | `jeopardyRaised` / `jeopardyCleared` per affected item — actor = component/`system` (no human named), `context` = the timer context and risk threshold (raise) or the recovery signal (clear) |
+  | `sweeper.py` derived-date pass (`_pass_derive` → `_apply_item`) | `jeopardyRaised` / `jeopardyCleared` per affected item when the effective flag flips — actor = component/`system` (no human named), `context` = the raise reason, risk threshold and `slaBasisDate` (raise) or the clear reason (clear) |
   | `item_execution.py` durable-step transactions (complete-item, finalize-failed, fallout, skip, operator-window-expired, compensation finalize, 1-year rollover, rollover-resume, jeopardy clear, **wait-timeout raise-jeopardy** `_make_raise_jeopardy`) | item `stateChange` per transition; the wait-timeout raise-jeopardy step (fired when a step's `jeopardyAfter` wait expires before the item completes) writes `jeopardyRaised` — system actor, `context` = the expired wait (reason `wait-timeout`, step id, wait seconds), old/new jeopardy flag — riding the step's **existing** DSQL transaction (m-2087/m-2106). The retry-item leg is a documented non-mutating site (the coordinator's `apply_fallout_action` owns `fallout → running` and its entry) |
 
 - **Read surface:** `GET /auditRecord` (`listAuditRecord`, contract 1.1.0) —
@@ -519,13 +729,15 @@ unchanged.
 
 ## Configuration (environment variables, design › Configuration)
 
-Set by the `Galaxy-dev-Orchestration` stack; no SSM parameters, no secret
-values in config. The JWT/Cedar/idempotency vars are the **router's**; the
-coordinator and the durable plan-item function read the DSQL / dedupe /
-function-ARN / client vars (the delivered service-ordering split) plus
-`GALAXY_HUB_URL` — the router and coordinator resolve capability routing at
-plan build, the plan-item function uses it for the delivered `/invoke` + `/poll`
-seam.
+Set by the `Galaxy-dev-Orchestration` stack; no secret values in config. The
+only SSM parameter read is the platform scheduling defaults (non-secret, seeded
+create-once by the stack's scheduling-defaults custom resource; read-only on
+the exact ARN). The JWT/Cedar/idempotency vars are the **router's**; the
+coordinator, sweeper and the durable plan-item function read only the DSQL /
+dedupe / function-ARN / client vars (and, for coordinator + sweeper, the
+scheduling defaults — the delivered service-ordering split). `GALAXY_HUB_URL`:
+the router and coordinator resolve capability routing at plan build, the
+plan-item function uses it for the delivered `/invoke` + `/poll` seam.
 
 | Variable | Set on | Purpose |
 |---|---|---|
@@ -537,13 +749,16 @@ seam.
 | `GALAXY_HUB_PUBLISH_URL` | router + coordinator | hub-boundary publish endpoint (ADR-0001) |
 | `GALAXY_HUB_URL` | router + coordinator + plan-item | the hub base URL — the resolution query (`GET /tmf-api/integrationHubManagement/v5/capabilityResolution`, plan builder on the router and coordinator paths) and the seam (`/invoke` with `callbackId`, `/poll`, plan-item) — fixed target, no SSRF surface |
 | `GALAXY_SERVICE_ORDERING_API_URL` | coordinator | service-order read + `fulfillmentStatusReport` receiver (fixed base) |
-| `GALAXY_PRODUCT_ORDERING_API_URL` | coordinator | product-order progress reports (fixed base) |
+| `GALAXY_PRODUCT_ORDERING_API_URL` | coordinator | product-order progress reports and the date-refresh branch order read (fixed base) |
 | `GALAXY_SERVICE_CATALOG_API_URL` | coordinator + plan-item | published-pattern read (fixed base) |
-| `GALAXY_M2M_CLIENT_ID` | all four | the dedicated client (hub publish, reports, catalog read) |
+| `GALAXY_M2M_CLIENT_ID` | all four | the dedicated client (hub publish, reports, catalog read, order read) |
 | `GALAXY_AUTH_TOKEN_ENDPOINT` | all four | client-credentials token exchange |
 | `GALAXY_M2M_SECRET_NAME` | all four | the M2M secret's name (value never an env var) |
 | `GALAXY_PLAN_ITEM_FUNCTION_ARN` | coordinator + sweeper | the plan-item **qualified alias** ARN (async invoke target; unqualified fails for durable functions) |
-| `GALAXY_JEOPARDY_RISK_THRESHOLD` | sweeper | the jeopardy risk fraction (default `0.2` — due date − 20% of the item's window, or the pattern's `jeopardyAfter` when present) |
+| `GALAXY_JEOPARDY_RISK_THRESHOLD` | sweeper | the jeopardy risk fraction (default `0.2` — the timer threshold is keyed to `sla_basis_date`: basis − 20% of the item's window, or the pattern's `jeopardyAfter` when present) |
+| `SCHEDULING_DEFAULTS_PARAMETER` | coordinator + sweeper | the platform scheduling-defaults SSM parameter name (default `/galaxy/dev/platform/scheduling-defaults`; read-only, exact-ARN `ssm:GetParameter`) |
+| `SCHEDULING_DEFAULTS_TTL_SECONDS` | coordinator + sweeper | the scheduling-defaults in-memory cache TTL (default `30`, capped at 30 s) |
+| `PRODUCT_ORDERING_BASE_URL` | sweeper | product-order read base URL for the reconciliation pass (fixed — no SSRF surface) |
 | `GALAXY_ROLLOVER_MARGIN_DAYS` | plan-item | the 1-year rollover guard margin (`cap = 365d − elapsed − 7d`) |
 | `GALAXY_POLICY_FORCE_FAIL` | **never** (test-only) | fail-closed toggle for unit tests |
 
@@ -567,16 +782,17 @@ src/orchestration/
   audit.py              the audit-trail writer + actor helpers (add-entity-audit-trail)
   plan_builder.py       the shared idempotent plan-building module (D1) + order context, capability resolution and pinning
   coordinator.py        the SQS ESM coordinator (envelope validation, TM-ORCH-04)
+  item_completion.py    the four-date facts a completion records (automated and manual)
   item_execution.py     the plan-item durable execution (ADR-0020) + manual-task wait choreography
-  sweeper.py            jeopardy reconciliation + unconfirmed-start re-invoke
+  sweeper.py            three passes: reconciliation + lazy backfill, derived-date/jeopardy diff, unconfirmed-start re-invoke
   domain.py             pure state machines, roll-up, rule tables
-  repository.py         parameterized SQL work functions (OCC-retried)
-  events.py             the seven galaxy.orchestration.* events + outbox
+  repository.py         parameterized SQL work functions (OCC-retried; four-date + snapshot columns)
+  events.py             the ten galaxy.orchestration.* events + outbox
   hub_client.py         the hub seam (/invoke with callbackId, /poll) + capability resolution query
   upstream_client.py    service-ordering + product-ordering clients (reports + plan-build product order read)
   catalog_client.py     published-pattern resolution (cached, immutable)
   m2m.py                the dedicated M2M token provider
-migrations/             orchestration_* tables + the audit table + async indexes + input_values + plan-item routing/completion columns + orchestration_manual_task (0025–0033)
+migrations/             orchestration_* tables + the audit table + async indexes + input_values + plan-item routing/completion columns + orchestration_manual_task (0025–0033) + the four-date/snapshot columns (0034–0044)
 outbox/                 orchestration_outbox (derived from py-common OUTBOX_DDL)
 tests/                  unit tests; tests/workflows/ for the durable local runner
 ```
@@ -588,8 +804,9 @@ tests/                  unit tests; tests/workflows/ for the durable local runne
   `ReportBatchItemFailures`, batch 10).
 - `orchestration.item_execution.handler` — the plan-item **durable** function
   (`@durable_execution`, alias `live`, async invoke).
-- `orchestration.sweeper.handler` — the EventBridge Scheduler reconciliation
-  function (`rate(5 min)`).
+- `orchestration.sweeper.handler` — the EventBridge Scheduler sweeper
+  (`rate(5 min)`: reconciliation + lazy backfill, derived-date/jeopardy diff
+  pass, unconfirmed-start re-invoke).
 
 ## Run and test locally
 
@@ -632,7 +849,12 @@ command tests), the `manualTask` reads and completion matrix
 (`test_manual_tasks.py`, `test_router.py`) and the manual-task durable
 choreography (create/reuse, wait, jeopardy, timeout → fallout, cancellation,
 skip, amend re-entry, rollover, no-op finalize and zero external calls —
-`tests/workflows/test_item_execution.py`). The integration suite (deploy-gated)
+`tests/workflows/test_item_execution.py`). The `add-four-date-model` suites are
+`tests/test_four_date_evaluation.py` (coordinator evaluation and date-refresh
+branches), `tests/test_sweeper.py` / `tests/test_four_date_sweeper.py` (the
+three passes, re-pointed to `sla_basis_date`) and `tests/test_reads.py` (the
+four-date read fields and exact read-time derivation).
+The integration suite (deploy-gated)
 seeds catalog and order data through the delivered APIs and exercises
 hub-completed durable waits against the deployed stack. The operator-gated
 capability-routing deploy smoke and performance harness is
@@ -642,8 +864,16 @@ capability-routing deploy smoke and performance harness is
 ## Links
 
 - Contracts: [`contracts/openapi/orchestration.yaml`](../../contracts/openapi/orchestration.yaml) (1.2.0 — includes the read-only `auditRecord` collection, `manualTask` reads/completion and resolved capability routing on `job`), [`contracts/asyncapi/orchestration.yaml`](../../contracts/asyncapi/orchestration.yaml) (1.1.0)
+- Contracts touched by `add-four-date-model`:
+  `contracts/openapi/product-ordering.yaml` (1.4.0),
+  `contracts/asyncapi/product-ordering.yaml` (1.1.0),
+  `contracts/openapi/orchestration.yaml` (1.2.0),
+  `contracts/asyncapi/orchestration.yaml` (1.1.0),
+  `contracts/openapi/project-management.yaml` (1.5.0),
+  `contracts/asyncapi/project-management.yaml` (1.3.0)
 - Spec deltas: [`openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md) · [`add-entity-audit-trail` audit delta](../../openspec/changes/add-entity-audit-trail/specs/orchestration/spec.md) · [`add-capability-registry` delta](../../openspec/changes/add-capability-registry/specs/orchestration/spec.md)
 - Design: [`openspec/changes/archive/2026-12-12-add-orchestration/design.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/design.md) · [`add-entity-audit-trail` audit design](../../openspec/changes/add-entity-audit-trail/design.md) · [`add-capability-registry` design](../../openspec/changes/add-capability-registry/design.md)
 - ADRs: [`0020`](../../docs/adr/0020-plan-item-durable-execution-lifecycle.md) (the plan-item durable execution), [`0021`](../../docs/adr/0021-per-component-transactional-audit-trail.md) (the per-component transactional audit trail), [`0036`](../../docs/adr/0038-orchestration-pins-capability-routing-manual-task-completion.md) (capability resolution pinning and manual-task completion)
+- `add-four-date-model`: [proposal and design](../../openspec/changes/add-four-date-model/design.md) · ADRs 0039–0043 in [`docs/adr/`](../../docs/adr/)
 - Demo notes: [`docs/demo/add-orchestration.md`](../../docs/demo/add-orchestration.md), [`docs/demo/add-entity-audit-trail.md`](../../docs/demo/add-entity-audit-trail.md)
 - Deploy/teardown runbook: [`docs/runbooks/deploy-dev.md`](../../docs/runbooks/deploy-dev.md)

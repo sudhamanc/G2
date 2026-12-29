@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:29:18.654Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3285",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test stage verified: services/product-ordering suite 658 passed (migration tests incl. EXPECTED_ASYNC_INDEXES 11, nullable/no-DEFAULT column + ASYNC index); infra product-ordering-migrations 12 passed. No defect.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3772"
+}

@@ -20,6 +20,10 @@ per-route handler then does its own full ``tmf_handler`` processing
 | ``GET /projectSite/{id}``                                 | ``getProjectSite`` |
 | ``GET /milestone``                                        | ``listMilestone`` |
 | ``GET /milestone/{id}``                                   | ``getMilestone`` |
+| ``PUT /milestone/{id}/forecastOverride``                  | ``setMilestoneForecastOverride`` |
+| ``DELETE /milestone/{id}/forecastOverride``               | ``clearMilestoneForecastOverride`` |
+| ``PUT /siteService/{id}/forecastOverride``                | ``setSiteServiceForecastOverride`` |
+| ``DELETE /siteService/{id}/forecastOverride``             | ``clearSiteServiceForecastOverride`` |
 | ``GET /raItem``                                           | ``listRaItem`` |
 | ``POST /raItem``                                          | ``createRaItem`` |
 | ``GET /raItem/{id}``                                      | ``getRaItem`` |
@@ -75,6 +79,7 @@ from project_management import (
     checklists,
     documents,
     notes,
+    overrides,
     reads,
     reports,
     workspace,
@@ -187,6 +192,21 @@ def _match_handler(path: str, method: str) -> _Handler | None:
             return reads.list_milestone_handler
         if len(tail) == 1 and method == "GET":
             return reads.get_milestone_handler
+        # add-four-date-model (task 4.7): the PM forecast override commands.
+        if len(tail) == 2 and tail[1] == "forecastOverride":
+            if method == "PUT":
+                return overrides.set_milestone_forecast_override_handler
+            if method == "DELETE":
+                return overrides.clear_milestone_forecast_override_handler
+        return None
+    if resource == "siteService":
+        # add-four-date-model (task 4.7): the forecast override command on a
+        # site service (the ``project_order_item`` projection row uuid).
+        if len(tail) == 2 and tail[1] == "forecastOverride":
+            if method == "PUT":
+                return overrides.set_site_service_forecast_override_handler
+            if method == "DELETE":
+                return overrides.clear_site_service_forecast_override_handler
         return None
     if resource == "raItem":
         if not tail and method == "GET":

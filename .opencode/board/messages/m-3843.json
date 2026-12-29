@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-28T02:49:19.172Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-9 (nit, technical-designer): design.md env list and snapshot-limitation mismatch",
+  "body": "Advisory only: (a) design.md:778 lists SCHEDULING_DEFAULTS_* on coordinator/sweeper/PM roles but omits the orchestration API/router Lambda that also reads defaults and the product order (see CR-1 blocker); (b) design.md:107 records that order relationships added after plan build are not reflected until rebuild, but sweeper._reconcile_plan (sweeper.py:882-916) rewrites product_dependencies from every live order read. Align the design text with the delivered wiring (CR-1 needs the design update too). See factory/review-code.md CR-9.",
+  "refs": [
+    "openspec/changes/add-four-date-model/design.md",
+    "services/orchestration/src/orchestration/sweeper.py"
+  ],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3843"
+}

@@ -5,7 +5,9 @@ Proves, with an in-memory fake connection (no AWS, no cluster):
 - every bundled migration is applied in version order, one statement per
   transaction (DSQL rule 9), and recorded in ``schema_migrations``;
 - re-running applies nothing (idempotent — the deploy re-run gate holds);
-- ``CREATE INDEX ASYNC`` jobs are waited on via ``sys.wait_for_job``;
+- async DDL jobs (``CREATE [UNIQUE] INDEX ASYNC`` and ``ALTER TABLE ASYNC …
+  VALIDATE CONSTRAINT``) are waited on via ``sys.wait_for_job`` before the
+  version is recorded;
 - the bundled ``sql/`` directory is byte-identical to
   ``services/orchestration/migrations/`` + ``services/orchestration/outbox/``
   (the single source of truth — the copies can never drift silently);
@@ -23,7 +25,7 @@ import pytest
 from galaxy_orchestration_migrations.handler import lambda_handler
 from galaxy_orchestration_migrations.migrate import (
     SCHEMA_MIGRATIONS_DDL,
-    _is_async_index_ddl,
+    _is_async_ddl,
     _strip_sql_comments,
     run_migrations,
 )
@@ -56,8 +58,9 @@ class FakeConn:
     """In-memory DSQL connection fake recording every statement.
 
     ``schema_migrations`` is a set of applied versions; DDL statements are
-    recorded in order. ``CREATE INDEX ASYNC`` statements return a job id so
-    the wait path is exercised.
+    recorded in order. Async DDL statements (``CREATE [UNIQUE] INDEX ASYNC``
+    and ``ALTER TABLE ASYNC … VALIDATE CONSTRAINT``) return a job id so the
+    wait path is exercised.
     """
 
     def __init__(self, applied: set[str] | None = None) -> None:
@@ -67,6 +70,7 @@ class FakeConn:
         self.transaction_depth = 0
         self.max_transaction_depth = 0
         self.job_seq = 0
+        self.job_by_sql: dict[str, str] = {}
 
     @contextmanager
     def transaction(self) -> Any:
@@ -90,9 +94,11 @@ class FakeConn:
             assert params is not None
             self.applied.add(str(params[0]))
             return FakeResult([])
-        if _is_async_index_ddl(sql):
+        if _is_async_ddl(sql):
             self.job_seq += 1
-            return FakeResult([(f"job-{self.job_seq}",)])
+            job_id = f"job-{self.job_seq}"
+            self.job_by_sql[sql] = job_id
+            return FakeResult([(job_id,)])
         return FakeResult([])
 
 
@@ -164,7 +170,7 @@ def test_partial_rerun_resumes_where_it_stopped() -> None:
     assert partial.applied == set(all_versions)
 
 
-def test_async_index_jobs_are_waited_on() -> None:
+def test_async_ddl_jobs_are_waited_on() -> None:
     conn = FakeConn()
     run_migrations(conn, BUNDLED_SQL_DIR)
 
@@ -173,14 +179,68 @@ def test_async_index_jobs_are_waited_on() -> None:
         for sql, params in zip(conn.statements, conn.params, strict=True)
         if sql.startswith("CALL sys.wait_for_job")
     ]
-    # Every async-index migration returns a job id that is waited on before
+    # Every async DDL migration (CREATE [UNIQUE] INDEX ASYNC and ALTER TABLE
+    # ASYNC … VALIDATE CONSTRAINT) returns a job id that is waited on before
     # the version is recorded (the design › Data model index set — the async
-    # indexes across the five tables plus the outbox published_at index).
-    async_ddl = [
-        s for s in conn.statements if _is_async_index_ddl(_strip_sql_comments(s))
-    ]
+    # indexes across the five tables plus the outbox published_at index — and
+    # the 0037/0039/0041 constraint validations).
+    async_ddl = [s for s in conn.statements if _is_async_ddl(_strip_sql_comments(s))]
     assert len(waits) == len(async_ddl)
     assert all(params == (f"job-{i + 1}",) for i, (_, params) in enumerate(waits))
+
+
+def test_validate_constraint_jobs_are_waited_on() -> None:
+    """0037/0039/0041 are ALTER TABLE ASYNC ... VALIDATE CONSTRAINT (m-3404).
+
+    DSQL returns a ``job_id`` for an async constraint validation, exactly as
+    for ``CREATE INDEX ASYNC``. The runner must wait on that job via
+    ``sys.wait_for_job`` before recording the version, so a failed validation
+    fails the migration instead of being silently recorded as applied.
+    """
+    conn = FakeConn()
+    run_migrations(conn, BUNDLED_SQL_DIR)
+
+    validate_versions = (
+        "0037_validate_ck_orchestration_plan_item_sla_basis_source",
+        "0039_validate_ck_orchestration_plan_item_derived_status",
+        "0041_validate_ck_orchestration_plan_lead_time_days",
+    )
+    for version in validate_versions:
+        sql = (BUNDLED_SQL_DIR / f"{version}.sql").read_text(encoding="utf-8")
+        assert _strip_sql_comments(sql).lower().startswith("alter table async")
+
+        ddl_index = conn.statements.index(sql)
+        wait_sql = conn.statements[ddl_index + 1]
+        wait_params = conn.params[ddl_index + 1]
+        assert wait_sql == "CALL sys.wait_for_job(%s)"
+        assert wait_params == (conn.job_by_sql[sql],)
+
+        # The version is recorded only after the job is waited on.
+        insert_index = next(
+            i
+            for i, (s, p) in enumerate(zip(conn.statements, conn.params, strict=True))
+            if s.startswith("INSERT INTO schema_migrations") and p == (version,)
+        )
+        assert ddl_index + 1 < insert_index
+
+
+def test_failed_validate_job_fails_the_migration() -> None:
+    """A failing validation job raises and the version is not recorded (m-3404)."""
+    version = "0037_validate_ck_orchestration_plan_item_sla_basis_source"
+    validate_sql = (BUNDLED_SQL_DIR / f"{version}.sql").read_text(encoding="utf-8")
+
+    class FailingWaitConn(FakeConn):
+        def execute(self, sql: str, params: tuple[Any, ...] | None = None) -> Any:
+            validate_job = self.job_by_sql.get(validate_sql)
+            if sql == "CALL sys.wait_for_job(%s)" and params == (validate_job,):
+                raise RuntimeError("validation job failed")
+            return super().execute(sql, params)
+
+    conn = FailingWaitConn()
+    with pytest.raises(RuntimeError, match="validation job failed"):
+        run_migrations(conn, BUNDLED_SQL_DIR)
+
+    assert version not in conn.applied
 
 
 def test_wait_falls_back_to_polling_when_no_job_id(
@@ -189,7 +249,7 @@ def test_wait_falls_back_to_polling_when_no_job_id(
     class NoJobConn(FakeConn):
         def execute(self, sql: str, params: tuple[Any, ...] | None = None) -> Any:
             result = super().execute(sql, params)
-            if _is_async_index_ddl(sql):
+            if _is_async_ddl(sql):
                 return FakeResult([])  # no job id (e.g. a fake)
             return result
 
@@ -217,7 +277,7 @@ def test_wait_gives_up_on_a_stuck_job() -> None:
             if sql.startswith("SELECT job_id FROM sys.jobs"):
                 return FakeResult([("job-stuck",)])
             result = super().execute(sql, params)
-            if _is_async_index_ddl(sql):
+            if _is_async_ddl(sql):
                 return FakeResult([])
             return result
 

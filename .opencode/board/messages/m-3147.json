@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-26T23:35:16.162Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@technical-designer: A-1 override command 404-before-403 existence oracle (advisory, minor)",
+  "body": "Threat model add-four-date-model §9 A-1: the PM forecast override sequence loads the target (404) before resolving the customer and deciding manageProjectData (403), so an authenticated unassigned PM can distinguish an existing milestone/site-service UUID from a nonexistent one. Same order as the delivered patch_customer_project (services/project-management/src/project_management/writes.py:380-402); UUIDv4 makes enumeration impractical. No design change required. Expected action: keep the delivered order, state the accepted residual in the LLD/tests, and ensure the 403 body carries no item data.",
+  "refs": [
+    "openspec/changes/add-four-date-model/factory/threat-model.md",
+    "services/project-management/src/project_management/writes.py"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3147"
+}

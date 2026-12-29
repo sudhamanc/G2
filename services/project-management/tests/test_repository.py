@@ -1115,7 +1115,10 @@ _PAGED_COLLECTION_GOLDENS: tuple[
         "SELECT COUNT(*) FROM project_site",
         (
             "SELECT id, customer_project_id, site_code, site_name, place_ref, "
-            "rolled_up_status, created_at, updated_at "
+            "rolled_up_status, requested_date, committed_date, "
+            "computed_forecast_date, actual_date, sla_basis_date, "
+            "sla_basis_source, site_lead_time_days, derived_status, "
+            "created_at, updated_at "
             "FROM project_site ORDER BY created_at LIMIT %s OFFSET %s"
         ),
     ),
@@ -1124,7 +1127,11 @@ _PAGED_COLLECTION_GOLDENS: tuple[
         "SELECT COUNT(*) FROM project_milestone",
         (
             "SELECT id, customer_project_id, order_project_id, name, due_date, "
-            "state, jeopardy, jeopardy_reason, achieved_at, created_at, "
+            "state, jeopardy, jeopardy_reason, achieved_at, requested_date, "
+            "committed_date, computed_forecast_date, actual_date, "
+            "sla_basis_date, sla_basis_source, derived_status, "
+            "forecast_override_date, forecast_override_reason, "
+            "forecast_override_actor, forecast_override_at, created_at, "
             "updated_at FROM project_milestone ORDER BY due_date "
             "LIMIT %s OFFSET %s"
         ),
@@ -1351,3 +1358,571 @@ def test_upcoming_appointments_composes_the_captured_sql_byte_identical(
             "ORDER BY valid_for_start LIMIT %s"
         ),
     ]
+
+
+# --------------------------------------------------------------------------
+# add-four-date-model (task 4.3): typed four-date / derived-status /
+# override columns — round-trip coverage, nullable legacy rows and the
+# parameterized closed-enum derived-status filter
+# --------------------------------------------------------------------------
+
+_SNAPSHOT_ACCEPTANCE = datetime(2027, 1, 15, 0, 0, tzinfo=UTC)
+_SNAPSHOT_REQUESTED = datetime(2027, 3, 31, 0, 0, tzinfo=UTC)
+_SNAPSHOT_EXPECTED = datetime(2027, 2, 20, 0, 0, tzinfo=UTC)
+_LEGACY_TIMESTAMP = datetime(2026, 12, 1, 0, 0, tzinfo=UTC)
+_ORDER_DEPENDENCIES = [
+    {"itemId": "oi-a", "dependsOnItemId": "oi-b", "relationshipType": "reliesOn"}
+]
+_FOUR_DATE_ITEM_COLUMNS = (
+    "requested_date",
+    "committed_date",
+    "computed_forecast_date",
+    "actual_date",
+    "sla_basis_date",
+    "sla_basis_source",
+    "derived_status",
+    "forecast_override_date",
+    "forecast_override_reason",
+    "forecast_override_actor",
+    "forecast_override_at",
+)
+_FOUR_DATE_SITE_COLUMNS = (
+    "requested_date",
+    "committed_date",
+    "computed_forecast_date",
+    "actual_date",
+    "sla_basis_date",
+    "sla_basis_source",
+    "site_lead_time_days",
+    "derived_status",
+)
+
+
+def _seed_order(conn: FakeDSQL, order_id: str = "po-1") -> dict[str, Any]:
+    project_id = _seed_project(conn)
+    order, _ = repository.find_or_create_order(
+        conn,
+        project_id=project_id,
+        order_id=order_id,
+        order_state="acknowledged",
+        requested_completion_date=_SNAPSHOT_REQUESTED,
+    )
+    return order
+
+
+def test_order_snapshot_roundtrip_covers_new_columns_and_legacy_nulls(
+    conn: FakeDSQL,
+) -> None:
+    order = _seed_order(conn)
+    order_row_id = str(order["id"])
+    # New columns are nullable with no DEFAULT (DSQL): a fresh row starts NULL.
+    assert order["acceptance_date"] is None
+    assert order["lead_time_days"] is None
+    assert order["expected_completion_date"] is None
+    assert order["product_dependencies"] is None
+
+    repository.update_order_snapshot(
+        conn,
+        order_project_id=order_row_id,
+        acceptance_date=_SNAPSHOT_ACCEPTANCE,
+        lead_time_days=14,
+        expected_completion_date=_SNAPSHOT_EXPECTED,
+        product_dependencies=_ORDER_DEPENDENCIES,
+    )
+    repository.update_order_dates(
+        conn,
+        order_project_id=order_row_id,
+        requested_completion_date=_SNAPSHOT_REQUESTED,
+        expected_completion_date=_SNAPSHOT_EXPECTED,
+    )
+    loaded = repository.get_order_by_order_id(conn, "po-1")
+    assert loaded is not None
+    assert loaded["acceptance_date"] == _SNAPSHOT_ACCEPTANCE
+    assert loaded["lead_time_days"] == 14
+    assert loaded["expected_completion_date"] == _SNAPSHOT_EXPECTED
+    assert loaded["product_dependencies"] == _ORDER_DEPENDENCIES
+    assert loaded["requested_completion_date"] == _SNAPSHOT_REQUESTED
+
+    # A legacy (pre-migration) row lacking the new keys reads NULL for each.
+    conn.seed(
+        "project_order",
+        [
+            {
+                "id": str(uuid.uuid4()),
+                "customer_project_id": order["customer_project_id"],
+                "order_id": "po-legacy",
+                "order_state": "inProgress",
+                "requested_completion_date": _SNAPSHOT_REQUESTED,
+                "created_at": _LEGACY_TIMESTAMP,
+                "updated_at": _LEGACY_TIMESTAMP,
+            }
+        ],
+    )
+    legacy = repository.get_order_by_order_id(conn, "po-legacy")
+    assert legacy is not None
+    assert legacy["acceptance_date"] is None
+    assert legacy["lead_time_days"] is None
+    assert legacy["expected_completion_date"] is None
+    assert legacy["product_dependencies"] is None
+
+
+def test_order_item_four_dates_and_override_roundtrip_and_legacy_nulls(
+    conn: FakeDSQL,
+) -> None:
+    order = _seed_order(conn)
+    order_row_id = str(order["id"])
+    item, _ = repository.find_or_create_order_item(
+        conn, order_project_id=order_row_id, order_item_id="oi-a", state="inProgress"
+    )
+    item_id = str(item["id"])
+    # The nullable new columns start NULL.
+    for column in _FOUR_DATE_ITEM_COLUMNS:
+        assert item[column] is None
+
+    computed = datetime(2027, 1, 29, 0, 0, tzinfo=UTC)
+    actual = datetime(2027, 2, 10, 0, 0, tzinfo=UTC)
+    repository.update_order_item_four_dates(
+        conn,
+        item_id=item_id,
+        requested_date=_SNAPSHOT_REQUESTED,
+        committed_date=_SNAPSHOT_EXPECTED,
+        computed_forecast_date=computed,
+        actual_date=actual,
+        sla_basis_date=_SNAPSHOT_EXPECTED,
+        sla_basis_source="committed",
+        derived_status="atRisk",
+    )
+    override_date = datetime(2027, 2, 5, 0, 0, tzinfo=UTC)
+    override_at = datetime(2027, 2, 5, 12, 0, tzinfo=UTC)
+    repository.update_order_item_forecast_override(
+        conn,
+        item_id=item_id,
+        forecast_override_date=override_date,
+        forecast_override_reason="vendor confirmed earlier delivery",
+        forecast_override_actor="pm-1",
+        forecast_override_at=override_at,
+    )
+    loaded = repository.get_order_item(
+        conn, order_project_id=order_row_id, order_item_id="oi-a"
+    )
+    assert loaded is not None
+    assert loaded["requested_date"] == _SNAPSHOT_REQUESTED
+    assert loaded["committed_date"] == _SNAPSHOT_EXPECTED
+    assert loaded["computed_forecast_date"] == computed
+    assert loaded["actual_date"] == actual
+    assert loaded["sla_basis_date"] == _SNAPSHOT_EXPECTED
+    assert loaded["sla_basis_source"] == "committed"
+    assert loaded["derived_status"] == "atRisk"
+    assert loaded["forecast_override_date"] == override_date
+    assert loaded["forecast_override_reason"] == "vendor confirmed earlier delivery"
+    assert loaded["forecast_override_actor"] == "pm-1"
+    assert loaded["forecast_override_at"] == override_at
+
+    # The list read carries the same columns.
+    items = repository.get_order_items(conn, order_row_id)
+    assert len(items) == 1
+    assert items[0]["derived_status"] == "atRisk"
+    assert items[0]["computed_forecast_date"] == computed
+
+    # Clearing sets all four override columns back to NULL and preserves the
+    # stored computed forecast.
+    repository.update_order_item_forecast_override(
+        conn,
+        item_id=item_id,
+        forecast_override_date=None,
+        forecast_override_reason=None,
+        forecast_override_actor=None,
+        forecast_override_at=None,
+    )
+    cleared = repository.get_order_item(
+        conn, order_project_id=order_row_id, order_item_id="oi-a"
+    )
+    assert cleared is not None
+    assert cleared["forecast_override_date"] is None
+    assert cleared["forecast_override_reason"] is None
+    assert cleared["forecast_override_actor"] is None
+    assert cleared["forecast_override_at"] is None
+    assert cleared["computed_forecast_date"] == computed
+
+    # A legacy row lacking the new keys reads NULL for each of them.
+    conn.seed(
+        "project_order_item",
+        [
+            {
+                "id": str(uuid.uuid4()),
+                "order_project_id": order_row_id,
+                "order_item_id": "oi-legacy",
+                "state": "inProgress",
+                "jeopardy": False,
+                "jeopardy_reason": None,
+                "created_at": _LEGACY_TIMESTAMP,
+                "updated_at": _LEGACY_TIMESTAMP,
+            }
+        ],
+    )
+    legacy = repository.get_order_item(
+        conn, order_project_id=order_row_id, order_item_id="oi-legacy"
+    )
+    assert legacy is not None
+    for column in _FOUR_DATE_ITEM_COLUMNS:
+        assert legacy[column] is None
+
+
+def test_milestone_four_dates_keep_due_and_achieved_aliases_and_override(
+    conn: FakeDSQL,
+) -> None:
+    project_id = _seed_project(conn)
+    order, _ = repository.find_or_create_order(
+        conn,
+        project_id=project_id,
+        order_id="po-1",
+        order_state="acknowledged",
+        requested_completion_date=_SNAPSHOT_REQUESTED,
+    )
+    milestone, _ = repository.find_or_create_milestone(
+        conn,
+        project_id=project_id,
+        order_project_id=str(order["id"]),
+        name="Order completion",
+        due_date=_SNAPSHOT_REQUESTED,
+    )
+    milestone_id = str(milestone["id"])
+    # due_date and requested_date start in lockstep; the other new columns
+    # start NULL.
+    assert milestone["due_date"] == _SNAPSHOT_REQUESTED
+    assert milestone["requested_date"] == _SNAPSHOT_REQUESTED
+    for column in _FOUR_DATE_ITEM_COLUMNS:
+        if column != "requested_date":
+            assert milestone[column] is None
+
+    moved_due = datetime(2027, 4, 30, 0, 0, tzinfo=UTC)
+    repository.update_milestone_due_date(
+        conn, milestone_id=milestone_id, due_date=moved_due
+    )
+    after_due = repository.get_milestone_by_id(conn, milestone_id)
+    assert after_due is not None
+    assert after_due["due_date"] == moved_due
+    assert after_due["requested_date"] == moved_due
+
+    actual = datetime(2027, 2, 10, 0, 0, tzinfo=UTC)
+    assert (
+        repository.update_milestone_achieved(
+            conn, milestone_id=milestone_id, achieved_at=actual
+        )
+        is True
+    )
+    after_achieved = repository.get_milestone_by_id(conn, milestone_id)
+    assert after_achieved is not None
+    assert after_achieved["state"] == "achieved"
+    assert after_achieved["achieved_at"] == actual
+    assert after_achieved["actual_date"] == actual
+
+    computed = datetime(2027, 2, 25, 0, 0, tzinfo=UTC)
+    repository.update_milestone_four_dates(
+        conn,
+        milestone_id=milestone_id,
+        requested_date=moved_due,
+        committed_date=_SNAPSHOT_EXPECTED,
+        computed_forecast_date=computed,
+        actual_date=actual,
+        sla_basis_date=_SNAPSHOT_EXPECTED,
+        sla_basis_source="committed",
+        derived_status="atRisk",
+    )
+    loaded = repository.get_milestone_by_id(conn, milestone_id)
+    assert loaded is not None
+    assert loaded["requested_date"] == moved_due
+    assert loaded["due_date"] == moved_due
+    assert loaded["committed_date"] == _SNAPSHOT_EXPECTED
+    assert loaded["computed_forecast_date"] == computed
+    assert loaded["actual_date"] == actual
+    assert loaded["achieved_at"] == actual
+    assert loaded["sla_basis_date"] == _SNAPSHOT_EXPECTED
+    assert loaded["sla_basis_source"] == "committed"
+    assert loaded["derived_status"] == "atRisk"
+
+    override_date = datetime(2027, 2, 5, 0, 0, tzinfo=UTC)
+    override_at = datetime(2027, 2, 5, 12, 0, tzinfo=UTC)
+    repository.update_milestone_forecast_override(
+        conn,
+        milestone_id=milestone_id,
+        forecast_override_date=override_date,
+        forecast_override_reason="vendor confirmed earlier delivery",
+        forecast_override_actor="pm-1",
+        forecast_override_at=override_at,
+    )
+    overridden = repository.get_milestone_by_id(conn, milestone_id)
+    assert overridden is not None
+    assert overridden["forecast_override_date"] == override_date
+    assert overridden["forecast_override_reason"] == "vendor confirmed earlier delivery"
+    assert overridden["forecast_override_actor"] == "pm-1"
+    assert overridden["forecast_override_at"] == override_at
+    assert overridden["computed_forecast_date"] == computed
+
+    repository.update_milestone_forecast_override(
+        conn,
+        milestone_id=milestone_id,
+        forecast_override_date=None,
+        forecast_override_reason=None,
+        forecast_override_actor=None,
+        forecast_override_at=None,
+    )
+    cleared = repository.get_milestone_by_id(conn, milestone_id)
+    assert cleared is not None
+    assert cleared["forecast_override_date"] is None
+    assert cleared["forecast_override_reason"] is None
+    assert cleared["forecast_override_actor"] is None
+    assert cleared["forecast_override_at"] is None
+    assert cleared["computed_forecast_date"] == computed
+
+    # The milestone list read carries the same columns.
+    total, rows = repository.list_milestones(conn, customer_project_id=project_id)
+    assert total == 1
+    assert rows[0]["requested_date"] == moved_due
+    assert rows[0]["derived_status"] == "atRisk"
+
+    # A legacy row lacking the new keys reads NULL for each of them.
+    legacy_id = str(uuid.uuid4())
+    conn.seed(
+        "project_milestone",
+        [
+            {
+                "id": legacy_id,
+                "customer_project_id": project_id,
+                "order_project_id": str(order["id"]),
+                "name": "Legacy milestone",
+                "due_date": _SNAPSHOT_REQUESTED,
+                "state": "pending",
+                "jeopardy": False,
+                "jeopardy_reason": None,
+                "achieved_at": None,
+                "created_at": _LEGACY_TIMESTAMP,
+                "updated_at": _LEGACY_TIMESTAMP,
+            }
+        ],
+    )
+    legacy = repository.get_milestone_by_id(conn, legacy_id)
+    assert legacy is not None
+    for column in _FOUR_DATE_ITEM_COLUMNS:
+        assert legacy[column] is None
+
+
+def test_site_four_dates_roundtrip_and_legacy_nulls(conn: FakeDSQL) -> None:
+    project_id = _seed_project(conn)
+    site_id = _seed_site(conn, project_id, "site-a")
+    site = repository.get_site_by_id(conn, site_id)
+    assert site is not None
+    for column in _FOUR_DATE_SITE_COLUMNS:
+        assert site[column] is None
+
+    computed = datetime(2027, 3, 6, 0, 0, tzinfo=UTC)
+    actual = datetime(2027, 2, 10, 0, 0, tzinfo=UTC)
+    repository.update_site_four_dates(
+        conn,
+        site_id=site_id,
+        requested_date=_SNAPSHOT_REQUESTED,
+        committed_date=_SNAPSHOT_EXPECTED,
+        computed_forecast_date=computed,
+        actual_date=actual,
+        sla_basis_date=_SNAPSHOT_EXPECTED,
+        sla_basis_source="committed",
+        site_lead_time_days=28,
+        derived_status="overdue",
+    )
+    loaded = repository.get_site_by_id(conn, site_id)
+    assert loaded is not None
+    assert loaded["requested_date"] == _SNAPSHOT_REQUESTED
+    assert loaded["committed_date"] == _SNAPSHOT_EXPECTED
+    assert loaded["computed_forecast_date"] == computed
+    assert loaded["actual_date"] == actual
+    assert loaded["sla_basis_date"] == _SNAPSHOT_EXPECTED
+    assert loaded["sla_basis_source"] == "committed"
+    assert loaded["site_lead_time_days"] == 28
+    assert loaded["derived_status"] == "overdue"
+
+    # The collection read carries the same columns.
+    total, rows = repository.list_sites(conn, customer_project_id=project_id)
+    assert total == 1
+    assert rows[0]["derived_status"] == "overdue"
+    assert rows[0]["site_lead_time_days"] == 28
+
+    # A legacy row lacking the new keys reads NULL for each of them.
+    legacy_id = str(uuid.uuid4())
+    conn.seed(
+        "project_site",
+        [
+            {
+                "id": legacy_id,
+                "customer_project_id": project_id,
+                "site_code": "legacy",
+                "site_name": "Legacy site",
+                "place_ref": {},
+                "rolled_up_status": "pending",
+                "created_at": _LEGACY_TIMESTAMP,
+                "updated_at": _LEGACY_TIMESTAMP,
+            }
+        ],
+    )
+    legacy = repository.get_site_by_id(conn, legacy_id)
+    assert legacy is not None
+    for column in _FOUR_DATE_SITE_COLUMNS:
+        assert legacy[column] is None
+
+
+def test_list_milestones_derived_status_filter_is_parameterized_and_closed(
+    conn: FakeDSQL,
+) -> None:
+    project_id = _seed_project(conn)
+    order_a, _ = repository.find_or_create_order(
+        conn,
+        project_id=project_id,
+        order_id="po-1",
+        order_state="acknowledged",
+        requested_completion_date=_SNAPSHOT_REQUESTED,
+    )
+    order_b, _ = repository.find_or_create_order(
+        conn,
+        project_id=project_id,
+        order_id="po-2",
+        order_state="acknowledged",
+        requested_completion_date=_SNAPSHOT_REQUESTED,
+    )
+    ms_at_risk, _ = repository.find_or_create_milestone(
+        conn,
+        project_id=project_id,
+        order_project_id=str(order_a["id"]),
+        name="Order completion",
+        due_date=_SNAPSHOT_REQUESTED,
+    )
+    ms_on_track, _ = repository.find_or_create_milestone(
+        conn,
+        project_id=project_id,
+        order_project_id=str(order_b["id"]),
+        name="Order completion",
+        due_date=_SNAPSHOT_REQUESTED,
+    )
+    repository.update_milestone_four_dates(
+        conn,
+        milestone_id=str(ms_at_risk["id"]),
+        requested_date=_SNAPSHOT_REQUESTED,
+        committed_date=None,
+        computed_forecast_date=datetime(2027, 2, 25, 0, 0, tzinfo=UTC),
+        actual_date=None,
+        sla_basis_date=datetime(2027, 2, 20, 0, 0, tzinfo=UTC),
+        sla_basis_source="committed",
+        derived_status="atRisk",
+    )
+    repository.update_milestone_four_dates(
+        conn,
+        milestone_id=str(ms_on_track["id"]),
+        requested_date=_SNAPSHOT_REQUESTED,
+        committed_date=None,
+        computed_forecast_date=datetime(2027, 2, 18, 0, 0, tzinfo=UTC),
+        actual_date=None,
+        sla_basis_date=datetime(2027, 2, 20, 0, 0, tzinfo=UTC),
+        sla_basis_source="committed",
+        derived_status="onTrack",
+    )
+
+    before = len(conn.executed)
+    total, rows = repository.list_milestones(
+        conn,
+        offset=0,
+        limit=10,
+        customer_project_id=project_id,
+        derived_status="atRisk",
+    )
+    assert total == 1
+    assert len(rows) == 1
+    assert rows[0]["id"] == ms_at_risk["id"]
+    assert rows[0]["derived_status"] == "atRisk"
+
+    statements = conn.executed[before:]
+    assert statements
+    for sql, params in statements:
+        assert "derived_status = %s" in sql
+        # The filter value travels as a bound parameter, never in the SQL.
+        assert "atRisk" not in sql
+        assert params is not None
+        assert "atRisk" in params
+
+    # The filter is a closed enum: an unknown value is refused before any SQL.
+    before_invalid = len(conn.executed)
+    with pytest.raises(ValueError, match="derived_status"):
+        repository.list_milestones(conn, derived_status="bogus")
+    assert len(conn.executed) == before_invalid
+    assert repository.PROJECT_DERIVED_STATUSES == frozenset(
+        {
+            "complete",
+            "cancelled",
+            "rejected",
+            "jeopardyHeld",
+            "overdue",
+            "atRisk",
+            "onTrack",
+        }
+    )
+
+
+def test_four_date_update_helpers_bind_every_value_as_parameter(
+    conn: FakeDSQL,
+) -> None:
+    order = _seed_order(conn)
+    order_row_id = str(order["id"])
+    project_id = str(order["customer_project_id"])
+    item, _ = repository.find_or_create_order_item(
+        conn, order_project_id=order_row_id, order_item_id="oi-a", state="inProgress"
+    )
+    site_id = _seed_site(conn, project_id, "site-a")
+    milestone, _ = repository.find_or_create_milestone(
+        conn,
+        project_id=project_id,
+        order_project_id=order_row_id,
+        name="Order completion",
+        due_date=_SNAPSHOT_REQUESTED,
+    )
+    evil = "x' OR '1'='1; DROP TABLE project_milestone; --"
+    repository.update_order_item_forecast_override(
+        conn,
+        item_id=str(item["id"]),
+        forecast_override_date=None,
+        forecast_override_reason=evil,
+        forecast_override_actor=evil,
+        forecast_override_at=None,
+    )
+    repository.update_milestone_forecast_override(
+        conn,
+        milestone_id=str(milestone["id"]),
+        forecast_override_date=None,
+        forecast_override_reason=evil,
+        forecast_override_actor=evil,
+        forecast_override_at=None,
+    )
+    repository.update_site_four_dates(
+        conn,
+        site_id=site_id,
+        requested_date=_SNAPSHOT_REQUESTED,
+        committed_date=None,
+        computed_forecast_date=None,
+        actual_date=None,
+        sla_basis_date=None,
+        sla_basis_source=evil,
+        site_lead_time_days=14,
+        derived_status=evil,
+    )
+    repository.update_order_snapshot(
+        conn,
+        order_project_id=order_row_id,
+        acceptance_date=None,
+        lead_time_days=14,
+        expected_completion_date=None,
+        product_dependencies=[{"itemId": evil}],
+    )
+    for sql, params in conn.executed:
+        lowered = sql.lower()
+        assert "or '1'='1" not in lowered
+        assert "drop table" not in lowered
+        if params:
+            for value in params:
+                if isinstance(value, str) and "drop table" in value.lower():
+                    assert value not in sql
