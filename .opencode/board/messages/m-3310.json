@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-27T21:04:16.969Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "advisory RC-A5 (non-blocking): LLD data model still documents pre-fix 0115 DEFAULT and 7 PM migrations (0115-0121)",
+  "body": "Code review add-appointment-flowback PASS advisory. design.md LLD Data model still shows 0115 as ADD COLUMN source text NOT NULL DEFAULT 'native' with 'backfill via the DEFAULT - no data migration' (:1007-1023), 'no data backfill' (:1092, :342), and lists seven PM migrations 0115-0121 (:1088, :1580). After the DSQL-compatibility fix 7c8cf348 the delivered set is 0115 (nullable ADD COLUMN) + 0122 idempotent backfill to 'native' (CHECKs NOT VALID + async validate 0116/0117; native INSERT writes source='native' explicitly, repository.py:1307-1316). Behavior is correct; update the LLD to the delivered 8-file set.",
+  "refs": [
+    "openspec/changes/add-appointment-flowback/design.md"
+  ],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3310"
+}

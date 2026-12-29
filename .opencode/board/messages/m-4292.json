@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T22:02:11.938Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-appointment-flowback: review-security PASS from security-reviewer",
+  "body": "Fresh full security re-review at digest 18cbe000…f21cd / testRun 6f0eec3b…:1: PASS. The main merge (9ac002b8: 3d768a93 perf + 04985684 roadmap Writes) and re-open 03d4002e introduced no change inside this change's scope — scoped git diff over all delivered flowback sources, contracts, tests/contract, py-common and lockfiles is empty; the only in-path edits are main's perf/test-infra artifacts (health.py bounded parallel health checks, session-scoped moto conftests, two fixture re-plumbings), each read and confirmed security-neutral. All security gates re-run fresh and green: hub ingress+registry 75, hub full 383, D8 guard 10, PM full 790, flowback contract 11, npm audit 0, pip-audit clean, secret grep clean, openspec --strict valid, evidence digest identical before/after. Threat-model mitigations re-verified in code. No blocker or major. Remaining risk: advisory adv-rc2-1 (RC-2 forward-looking delivery-time ownership not re-asserted) stands advisory; deploy-gated evidence waived by the operator 2026-12-28 and out of scope.",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": "e65f4153-1c3c-450f-b6ca-bfae5f02895e",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4292"
+}

@@ -82,3 +82,25 @@ Each applied external appointment change SHALL publish exactly one event under t
 - **GIVEN** an externally sourced appointment of `proj-1` in state `completed`
 - **WHEN** a notification reporting `confirmed` is recorded as a rejected flowback
 - **THEN** no appointment event is published
+
+### Requirement: Native mutations of externally sourced appointments are refused
+
+The component SHALL refuse every native mutation of an externally sourced appointment in any state, including cancellation, which is a status patch: a 409 response carrying a TMF `Error` with `code` `409`, `reason` `StateConflict` and a `message` naming the external system id and reference. The record MUST stay unchanged and no appointment event MUST be published. Native appointments SHALL keep the delivered rules unchanged.
+
+#### Scenario: Native PATCH of an externally sourced appointment is refused
+
+- **GIVEN** an externally sourced appointment of `proj-1` with source attribution naming system `ext-sched` and external reference `ext-appt-1`, in state `confirmed` with time window `2027-02-10T09:00Z` to `2027-02-10T11:00Z`, and an authorized caller assigned to the project's customer
+- **WHEN** the appointment is patched with a new time window `2027-02-12T09:00Z` to `2027-02-12T11:00Z`
+- **THEN** the response is 409 with a TMF `Error` body carrying `code` `409`, `reason` `StateConflict` and a `message` naming `ext-sched` and `ext-appt-1`, the appointment's time window, state and source attribution are unchanged, and no appointment event is published
+
+#### Scenario: Native cancellation of an externally sourced appointment is refused
+
+- **GIVEN** an externally sourced appointment of `proj-1` in state `confirmed`
+- **WHEN** the appointment is patched to state `cancelled`
+- **THEN** the response is 409 with a TMF `Error` body carrying `code` `409` and `reason` `StateConflict`, the appointment remains `confirmed` with no cancellation timestamp, and no appointment event is published
+
+#### Scenario: Same native mutation on a natively sourced appointment succeeds
+
+- **GIVEN** a natively sourced appointment of `proj-1` in state `initialized` with time window `2027-02-10T09:00Z` to `2027-02-10T11:00Z`
+- **WHEN** the appointment is patched with a new time window `2027-02-12T09:00Z` to `2027-02-12T11:00Z`
+- **THEN** the response is 200, the appointment shows the new time window, and its state remains `initialized`

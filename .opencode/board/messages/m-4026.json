@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T18:55:49.947Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-4007",
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Security re-review of add-appointment-flowback at digest 23fdcfb728ab6121023351bf4d805f98182c0328a2680ac5f4abf0008dd757d7 and test receipt 9e1f4f35-b2c4-4e02-9467-ca87db128ecb:1: PASS. Scope verified: the two main merges (e90b93da, af57156a) + roadmap-Writes commit f12b5398 touched only .factory/.opencode/AGENTS/README/docs-roadmap-runbook files — git diff 89bfe46b..af57156a shows no file under services/, packages/, contracts/, tests/, apps/, agents/, simulators/, infra/ or this change's design/tasks/proposal/specs changed; working tree adds only the refreshed test-report.md (+log.md) in scope. All security gates re-run fresh at this digest and green: integration-hub 383 passed (focused ingress+registry 75), project-management 790 passed (D8 guard suite 10), flowback contract 11, npm audit 0 vuln, pip-audit none, secret grep clean, openspec validate --strict valid, redocly valid (2 pre-existing projectAcceptance warnings), asyncapi 0 errors/0 warnings/1 info, evidence digest identical before/after. Threat-model mitigations re-verified in code (ingress authn, accept transaction, D8 409 guard after-Cedar/before-txn, mass-assignment, hub source binding, secrets, SSRF, DLQ replay, durable-wait isolation). No blocker or major. Advisory adv-rc2-1 (RC-2 forward-looking delivery-time ownership not re-asserted) re-verified still accurate, stands advisory. Report: openspec/changes/add-appointment-flowback/factory/review-security.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4026"
+}

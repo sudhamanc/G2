@@ -32,7 +32,11 @@ endpoints on ``*.execute-api.us-east-2.amazonaws.com`` are accepted.
 Re-runnable: the module fixture ensures the registry entry + the active
 notification mapping exist (creating them when absent — **no teardown
 delete**: the API's soft delete still occupies the primary key, the hub dev
-suite's lesson). The seeded project is run-scoped and cleaned at teardown.
+suite's lesson). Ordering follows the delivered save-time rules: the entry
+first (its prefixed inbound declaration is a forward-looking ref accepted
+before the mapping exists), then the mapping, then activation — because
+``mappings.create_mapping`` requires a live registry entry. The seeded
+project is run-scoped and cleaned at teardown.
 """
 
 from __future__ import annotations
@@ -216,7 +220,84 @@ def flowback_seed(
         f"arn:aws:secretsmanager:us-east-2:{account}:secret:{CALLBACK_SECRET_NAME}"
     )
 
-    # 2. The mapping (create `proposed` when absent, then activate).
+    # 2. The registry entry (the contract's externalScheduling example).
+    # Created/ensured BEFORE the mapping: `mappings.create_mapping` requires
+    # a live registry entry (400 UnknownReference otherwise). The entry's
+    # `inbound.notification.mapping` is the prefixed forward-looking ref
+    # `ext-sched/appointment-notification` — accepted before the mapping
+    # exists (`registry._check_inbound_mapping` returns when the row is
+    # absent).
+    status, entry = _call(
+        cfg,
+        "GET",
+        f"{HUB_MGMT_API_BASE}/integrationSystem/{SYSTEM_ID}",
+        token=admin_token,
+    )
+    if status == 200 and isinstance(entry, dict):
+        inbound = entry.get("inbound") or {}
+        assert (inbound.get("notification") or {}).get("mapping"), (
+            f"the existing {SYSTEM_ID} entry declares no inbound notification "
+            f"channel: {entry!r}"
+        )
+    else:
+        assert status == 404, (
+            f"GET /integrationSystem/{SYSTEM_ID} returned HTTP {status}: {entry!r}"
+        )
+        status, created = _call(
+            cfg,
+            "POST",
+            f"{HUB_MGMT_API_BASE}/integrationSystem",
+            token=admin_token,
+            body={
+                "id": SYSTEM_ID,
+                "name": "External Scheduling (flowback dev suite)",
+                "kind": "fulfillment",
+                "mode": "simulator",
+                "baseUrl": "https://ext-sched-sim.test",
+                "auth": {"type": "none"},
+                "callback": {
+                    "mode": "webhook",
+                    "verification": "hmac-sha256",
+                    "secretArn": secret_arn,
+                },
+                "timeouts": {"connectMs": 3000, "readMs": 15000},
+                "retry": {
+                    "maxAttempts": 5,
+                    "initialInterval": "PT2S",
+                    "backoffCoefficient": 2.0,
+                    "maxInterval": "PT5M",
+                },
+                "rateLimit": {"requestsPerSecond": 10, "burst": 20},
+                # One minimal valid operation: SystemCreate declares
+                # operations min_length=1 (the contract's externalScheduling
+                # example shape). The notifications route makes no outbound
+                # call, so the operation is inert for the flowback path.
+                "operations": [
+                    {
+                        "name": "bookAppointment",
+                        "method": "POST",
+                        "path": "/appointments",
+                        "completion": "sync",
+                    }
+                ],
+                "health": {"path": "/health", "intervalMinutes": 5},
+                "inbound": {"notification": {"mapping": f"{SYSTEM_ID}/{MAPPING_ID}"}},
+            },
+            idempotency_key=f"fb-sys-{uuid.uuid4().hex[:8]}",
+        )
+        if status == 409:
+            raise IntegrationError(
+                f"POST /integrationSystem returned 409 — a **soft-deleted** row for "
+                f"'{SYSTEM_ID}' still occupies the hub_system primary key (the "
+                "hub dev suite's lesson). Revive it (DSQL: UPDATE hub_system SET "
+                "deleted_at=NULL WHERE id=...) or hard-delete the row."
+            )
+        assert status == 201, (
+            f"POST /integrationSystem failed with HTTP {status}: {created!r}"
+        )
+
+    # 3. The mapping (create `proposed` when absent, then activate). Runs
+    # after the entry exists — `create_mapping` requires a live system row.
     status, listed = _call(
         cfg,
         "GET",
@@ -263,65 +344,6 @@ def flowback_seed(
             f"POST /mapping/{MAPPING_ID}/activate failed with HTTP {status}: "
             f"{activated!r}"
         )
-
-    # 3. The registry entry (the contract's externalScheduling example).
-    status, entry = _call(
-        cfg,
-        "GET",
-        f"{HUB_MGMT_API_BASE}/integrationSystem/{SYSTEM_ID}",
-        token=admin_token,
-    )
-    if status == 200 and isinstance(entry, dict):
-        inbound = entry.get("inbound") or {}
-        assert (inbound.get("notification") or {}).get("mapping"), (
-            f"the existing {SYSTEM_ID} entry declares no inbound notification "
-            f"channel: {entry!r}"
-        )
-        return
-    assert status == 404, (
-        f"GET /integrationSystem/{SYSTEM_ID} returned HTTP {status}: {entry!r}"
-    )
-    status, created = _call(
-        cfg,
-        "POST",
-        f"{HUB_MGMT_API_BASE}/integrationSystem",
-        token=admin_token,
-        body={
-            "id": SYSTEM_ID,
-            "name": "External Scheduling (flowback dev suite)",
-            "kind": "fulfillment",
-            "mode": "simulator",
-            "baseUrl": "https://ext-sched-sim.test",
-            "auth": {"type": "none"},
-            "callback": {
-                "mode": "webhook",
-                "verification": "hmac-sha256",
-                "secretArn": secret_arn,
-            },
-            "timeouts": {"connectMs": 3000, "readMs": 15000},
-            "retry": {
-                "maxAttempts": 5,
-                "initialInterval": "PT2S",
-                "backoffCoefficient": 2.0,
-                "maxInterval": "PT5M",
-            },
-            "rateLimit": {"requestsPerSecond": 10, "burst": 20},
-            "operations": [],
-            "health": {"path": "/health", "intervalMinutes": 5},
-            "inbound": {"notification": {"mapping": f"{SYSTEM_ID}/{MAPPING_ID}"}},
-        },
-        idempotency_key=f"fb-sys-{uuid.uuid4().hex[:8]}",
-    )
-    if status == 409:
-        raise IntegrationError(
-            f"POST /integrationSystem returned 409 — a **soft-deleted** row for "
-            f"'{SYSTEM_ID}' still occupies the hub_system primary key (the "
-            "hub dev suite's lesson). Revive it (DSQL: UPDATE hub_system SET "
-            "deleted_at=NULL WHERE id=...) or hard-delete the row."
-        )
-    assert status == 201, (
-        f"POST /integrationSystem failed with HTTP {status}: {created!r}"
-    )
 
 
 @pytest.fixture(scope="module")

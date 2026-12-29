@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T22:00:40.193Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-appointment-flowback: dispatched review-code to code-reviewer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": "afa3b431-09fe-477d-9478-3849464fb001",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4289"
+}

@@ -741,7 +741,17 @@ under "For detailed design" below. Additive everywhere; migration range for
 build writes the files, this design specifies their content). Hub migrations
 continue the delivered `services/integration-hub/migrations/` numbering from
 0016 — no concurrent change in this wave touches the hub's migration set;
-recorded on the board for the factory's merge check.)*
+recorded on the board for the factory's merge check.)
+
+*Review dispositions recorded (minimal, additive reconciliation; no behavior
+change beyond the dispositions themselves): code-review RC-1/m-2207 — the hub
+ingress model is closed to the same participant/place shape the PM consumer
+enforces (Contracts › 2, Workflows › Entry 1 step 6, Handlers › 3);
+code-review RC-2/m-2204 — `inbound.notification.mapping` MUST use the prefixed
+`<systemId>/<mappingId>` form (Contracts › 1); security-review contract-prose
+nit — the `receiveNotification` processing-order step 3 now names `reason:
+PayloadTooLarge` (Contracts › 1, Workflows › Entry 1 step 4); and the ADDED
+D8 requirement landed, resolving threat-model item tm-1 (Handlers › 4).*
 
 ### Contracts
 
@@ -775,20 +785,27 @@ minor bump; every delivered operation and schema is unchanged).**
   - `500` — the delivered `InternalError` response.
 - **New schema `InboundNotificationConfig`**: `required: [notification]`,
   `additionalProperties: false`; `notification` is an object with
-  `required: [mapping]` (mapping id or `<systemId>/<mappingId>` of this
-  system, `direction: notification`, resolved to the **active** version at
-  delivery time). One channel per system in v1 (the object shape; a future
-  change may widen it to a list).
+  `required: [mapping]` — `mapping` MUST use the prefixed
+  `<systemId>/<mappingId>` form of this system (a bare mapping id is a
+  save-time `400 InvalidInput` — RC-2/m-2204 disposition), `direction:
+  notification`, resolved to the **active** version at delivery time. One
+  channel per system in v1 (the object shape; a future change may widen it to
+  a list).
 - **`inbound` (optional) added to `IntegrationSystem`,
   `IntegrationSystemCreate` and `IntegrationSystemPatch`** (patchable like
   every other object field — replaced wholesale; a subsequent delivery reads
   the new registry version with no deploy). Entries without it are exactly as
   before — the declaration is strictly additive and optional. Save-time
-  validation (documented on the schema): `notification.mapping` must reference
-  a mapping of this system whose `direction` is `notification` (the delivered
-  `_check_mapping_ref` ref-format rule + the direction check), else
-  `400 InvalidInput`. A second create example (`ext-sched`) shows the
-  declaration in use.
+  validation (documented on the schema): `notification.mapping` MUST be the
+  prefixed `<systemId>/<mappingId>` form of this system (a bare id is
+  `400 InvalidInput`), and **when the referenced mapping exists** it must be a
+  mapping of this system whose `direction` is `notification`, else
+  `400 InvalidInput`. A not-yet-existing mapping with the valid prefix is
+  accepted as a forward-looking declaration (a mapping can only be created
+  after its system exists, and the contract's own example declares one);
+  delivery-time resolution (`resolve_active_mapping`) is unchanged — a
+  missing or non-active mapping answers `400 InvalidNotificationPayload` +
+  audit. A second create example (`ext-sched`) shows the declaration in use.
 - **`direction` enum widened to `[request, response, notification]`** on
   `Mapping`, `MappingCreate` and `MappingDirectionFilter` (the DSQL CHECK
   extension follows the delivered 0013–0015 precedent — Data model §2; the
@@ -829,14 +846,18 @@ both event kinds):
 
 - required: `appointment`, `projectRef`, `notificationId`;
 - `appointment` — required `externalRef`; optional `category`, `description`,
-  `validFor { start, end }` (date-time), `relatedParty[] { id, role, name }`,
-  `relatedPlace { id, name }`, `status` (the TMF646 enum — present only when
-  the notification signals a state);
+  `validFor { start, end }` (date-time), `relatedParty[] { id, role, name }`
+  (closed item: `additionalProperties: false`, required `id` + `role` both
+  `minLength: 1`, optional `name`), `relatedPlace { id, name }` (closed:
+  `additionalProperties: false`, optional `id` and `name`), `status` (the
+  TMF646 enum — present only when the notification signals a state);
 - optional `siteRef` (the consumer resolves scoping without a second lookup);
 - per-event-kind requirements are **not** expressed as JSON-Schema conditionals
   but enforced by the hub's closed Pydantic model before publish (create:
   `validFor` required; update: at least one of `status` / `validFor` /
-  `relatedPlace` / `relatedParty`) — a violation is the 400
+  `relatedPlace` / `relatedParty`), including the closed participant/place
+  shape the PM consumer enforces (RC-1/m-2207 disposition — a malformed
+  participant or place is caught at ingress) — a violation is the 400
   `InvalidNotificationPayload` branch, never a published event. Both event
   kinds carry an example on their channel.
 
@@ -1108,7 +1129,7 @@ inside the single route handler:
    registered host through the SSRF guard. Failure → `401`, logged, nothing
    mapped, nothing published.
 4. **Size bound** — raw body > 256 KB (the publish boundary's rule-0 bound) →
-   `400 InvalidInput` / `reason: PayloadTooLarge`. Checked before any
+   `400` / `reason: PayloadTooLarge`. Checked before any
    evaluation (the JSONata evaluation is time-limited, but the bound keeps
    the audit hash cheap and the response honest).
 5. **Mapping** — resolve the declared mapping's **active** version
@@ -1124,7 +1145,11 @@ inside the single route handler:
    `notificationId`, non-empty `projectRef`; create requires a valid time
    window (`validForStart < validForEnd`); update requires at least one of
    `state` / window / place / participants; `state` (when present) is in the
-   TMF646 enum. Failure → the same audit + `400` branch. **This is where the
+   TMF646 enum; `relatedParty` items and `relatedPlace` are validated against
+   the closed participant/place shape the PM consumer enforces (participant
+   requires non-empty `id` + `role`, optional `name`; place allows optional
+   `id` / `name` only; extra keys rejected — RC-1/m-2207 ingress tightening).
+   Failure → the same audit + `400` branch. **This is where the
    notification-id stability contract lives:** a vendor that sends no explicit
    id must have its mapping *derive* a deterministic one — the recommended
    derivation (documented for the mapping author) is a digest of the
@@ -1323,9 +1348,11 @@ Pinned details:
   audit row):** `project-unresolvable`, `site-unresolvable` (siteRef present
   but not belonging to the project), `initial-state-not-allowed`,
   `state-transition-not-allowed`, `terminal-reschedule-not-allowed`,
-  `payload-invalid` (the closed Pydantic model fails on the PM side — a
-  hub-published event that still fails the consumer's model; defense in
-  depth, should never occur). Every rejection: record UNCHANGED, audit row
+  `payload-invalid` (the closed Pydantic model fails on the PM side — the
+  hub ingress now enforces the same closed participant/place shape the
+  consumer model validates (RC-1/m-2207), so a hub-published event that still
+  fails the consumer's model is defense in depth and should never occur).
+  Every rejection: record UNCHANGED, audit row
   appended **in the same transaction as the (non-)change** (the ADR-0021
   pattern), structured log with `correlation_id`, **no event published**
   (the outbox row exists only inside successful transactions).
@@ -1350,9 +1377,13 @@ Pinned details:
 - **Native-path behavior is bit-for-bit unchanged** — the guard is one
   `source` check on a row that, for every delivered scenario, is `native`
   (no external records existed when the delivered scenarios were written).
-- **Traceability (D8's open thread):** the behavior is decided design but has
-  no ADDED requirement in the deltas — the analyst was flagged on m-1522(c);
-  the design and the test plan cover it either way (Test design hooks §).
+- **Traceability (D8's open thread):** **resolved** — the ADDED requirement
+  **"Native mutations of externally sourced appointments are refused"** now
+  exists in `specs/project-management/spec.md` (the requirement plus 3
+  scenarios: native PATCH refused, native cancellation refused, and the same
+  native mutation on a natively sourced appointment succeeding), closing
+  threat-model item **tm-1**; its behavior is exactly this guard (409
+  `StateConflict`, record unchanged, no event, native rules unchanged).
 
 #### 5. PM router (`project_management.router.handler`) — additive fields only
 
@@ -1591,9 +1622,10 @@ every error log line carries `correlation_id` + `system_id` (and the
 
 ### Test design hooks
 
-Traceability plan — every spec scenario (4 PM + 3 hub… precisely: 4
-project-management requirements / 10 scenarios and 3 integration-hub
-requirements / 7 scenarios) to an automated test:
+Traceability plan — every spec scenario (5 PM + 3 hub… precisely: 5
+project-management requirements / 14 scenarios — including the ADDED D8
+refusal requirement and its 3 scenarios — and 3 integration-hub requirements
+/ 8 scenarios) to an automated test:
 
 **Hub (`tests/integration` + `tests/unit`, durable runner NOT needed):**
 

@@ -101,6 +101,30 @@ AppointmentStatus = Literal[
 _writer = OutboxWriter("hub_outbox")
 
 
+class Participant(BaseModel):
+    """A participant (the PM consumer's closed ``_Participant`` shape, RC-1):
+    ``id`` and ``role`` are required non-empty strings, ``name`` is optional;
+    unknown keys are rejected. Enforcing the same closed shape at ingress
+    prevents a hub-accepted notification from being rejected downstream as
+    ``payload-invalid``."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    id: str = Field(min_length=1)
+    role: str = Field(min_length=1)
+    name: str | None = None
+
+
+class Place(BaseModel):
+    """An appointment place (the PM consumer's closed ``_Place`` shape, RC-1):
+    ``id`` and ``name`` are optional strings; unknown keys are rejected."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    id: str | None = None
+    name: str | None = None
+
+
 class NotificationMapped(BaseModel):
     """The closed model the mapped output is validated against (design › LLD
     Entry 1 step 6; threat-model T-5) — **before** the outbox row and before
@@ -117,7 +141,9 @@ class NotificationMapped(BaseModel):
 
     ``relatedParty``/``relatedPlace`` are the participants/place of the design
     text's "state/window/place/participants" — the same names the appointment
-    resource and the asyncapi body use (one shape end to end, no drift)."""
+    resource and the asyncapi body use (one shape end to end, no drift), in
+    the same closed shape the PM consumer enforces (:class:`Participant` /
+    :class:`Place`, RC-1)."""
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
@@ -131,8 +157,8 @@ class NotificationMapped(BaseModel):
     validForStart: datetime | None = None
     validForEnd: datetime | None = None
     state: AppointmentStatus | None = None
-    relatedParty: list[dict[str, Any]] | None = None
-    relatedPlace: dict[str, Any] | None = None
+    relatedParty: list[Participant] | None = None
+    relatedPlace: Place | None = None
 
     @model_validator(mode="after")
     def _check_kind_rules(self) -> NotificationMapped:
@@ -247,9 +273,12 @@ def _mapped_to_event(mapped: NotificationMapped) -> dict[str, Any]:
     if mapped.state is not None:
         appointment["status"] = mapped.state
     if mapped.relatedParty:
-        appointment["relatedParty"] = mapped.relatedParty
+        appointment["relatedParty"] = [
+            participant.model_dump(exclude_none=True)
+            for participant in mapped.relatedParty
+        ]
     if mapped.relatedPlace is not None:
-        appointment["relatedPlace"] = mapped.relatedPlace
+        appointment["relatedPlace"] = mapped.relatedPlace.model_dump(exclude_none=True)
     body: dict[str, Any] = {
         "appointment": appointment,
         "projectRef": mapped.projectRef,

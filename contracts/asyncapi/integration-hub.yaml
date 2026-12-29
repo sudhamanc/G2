@@ -432,9 +432,14 @@ components:
                 the reschedule field on update notifications.
             relatedParty:
               type: array
-              description: The participants, each with their role.
+              description: >
+                The participants, each with their role. Closed shape: an item
+                carries only `id`, `role` and `name`, and extra keys are
+                rejected (`additionalProperties: false`) — validated by the
+                hub at ingress before publish and re-validated by the consumer.
               items:
                 type: object
+                additionalProperties: false
                 required: [id, role]
                 properties:
                   id:
@@ -450,6 +455,7 @@ components:
                     description: The participant's display name (never a secret).
             relatedPlace:
               type: object
+              additionalProperties: false
               properties:
                 id:
                   type: string
@@ -457,7 +463,11 @@ components:
                 name:
                   type: string
                   description: The place display name.
-              description: The place of the appointment, when applicable.
+              description: >
+                The place of the appointment, when applicable. Closed shape:
+                only `id` and `name` (both optional) are allowed — extra keys
+                are rejected, validated at ingress before publish and
+                re-validated by the consumer.
             status:
               type: string
               enum: [initialized, confirmed, cancelled, completed, failed]

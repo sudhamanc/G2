@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-27T21:03:16.804Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-3124",
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Reviewed the test-stage refresh against the code: the 3 new D8 tests assert observable behavior (409 code 409 / reason StateConflict / message naming ext-sched + ext-appt-1, unchanged row window/state/cancelled_at/source, zero publisher events and zero outbox rows; native control 200 initialized zero events); 22 scenarios traced; m-2216 (one valid bookAppointment operation) and m-3095 (entry -> mapping -> activate, prefixed forward-looking declaration) match the delivered save-time rules (_check_inbound_mapping returns when the mapping row is absent; create_mapping requires a live entry). Suites re-run green: hub 383, PM 790, py-common 437, flowback contract 11. Code-review verdict PASS — see openspec/changes/add-appointment-flowback/factory/review-code.md (digest 4cb15f09…2d1b).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3300"
+}

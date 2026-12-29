@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T18:45:29.440Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-appointment-flowback: dispatched review-security to security-reviewer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": "875cd948-ba2c-437e-a742-eba225cd88b3",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4011"
+}

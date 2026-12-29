@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:32:29.238Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-appointment-flowback: validate-spec PASS from spec-validator",
+  "body": "PASS. Source digest unchanged before/after (9c1750dbd85f7c85b63fe9030b0c159ee837dfa2c64d9653ab8edaff7782a676) and confirmed true/not stale; spec digest 03b132ceb89f15340d976ad7baedaa167ff6f619cd0c81acd8872384a8fe7b39 unchanged before/after. OM-PM-51 (baseline §8.6 line 503) is established and the deltas are ADDED-only (hub 3 requirements/8 scenarios; PM 5 requirements/14 scenarios incl. the new native-mutation refusal requirement). Five axes supported: reachable via POST /notifications/{systemId} (per-entry HMAC/OAuth) and the delivered project-management appointment list API; preconditions (registered entry with active notification mapping, known project/site, assigned PM) coexist via additive registry columns; delivered callback auth, publish-boundary source enforcement, Cedar scoping, mapping activation and outbox/dedupe controls do not block the promise; scope is flowback-in only per OM-PM-51 (outbound, polling, jeopardy, UI, simulator excluded); event flowback is distinguishable from manual re-entry or polling and the callback route would drop unsolicited notifications. Counterexample (Portal view) exposed an inaccurate proposal assumption but not a failure of the flowback requirement. Remaining risk: proposal claims a delivered Portal appointment list that does not exist (roadmap #22 planned); merged-spec precedence for externally sourced lifecycle rules is recorded only in design D7/D8 and ADR-0031; the delta grew from 19 to 22 scenarios after the 2026-12-16 test report, so the three new scenarios need traceability and re-test before archive. No open board threads addressed to spec-validator.",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": "6167c3f4-fa15-4493-b743-5437509c601e",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2896"
+}

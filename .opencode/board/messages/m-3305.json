@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-27T21:04:02.547Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: advisory minor (RC-2 residual) — forward-looking inbound mapping declaration does not bind delivery-time ownership",
+  "body": "Advisory minor, non-blocking (allows PASS). RC-2 (m-2204) is verified as specified: inbound.notification.mapping must use the prefixed <systemId>/<mappingId> form on create and PATCH (bare id -> 400 InvalidInput), operation requestMapping/responseMapping keep accepting bare ids, an existing mapping is checked for this system + direction=notification, and a not-yet-existing prefixed declaration is still accepted (registry.py:336-362,624-630,634-661,837-845; test_registry.py 52 passed incl. the 6 RC-2 tests).\n\nResidual observed: mappings.resolve_active_mapping (mappings.py:465-478) still strips the prefix and resolves by mapping_id alone, and receive_notification step 5 (notifications.py:569) does not assert mapping[\"system_id\"] == route system_id nor mapping[\"direction\"] == \"notification\". So a forward-looking declaration A/m1 (accepted before m1 exists) can still resolve to a mapping later created under another system B (hub mapping ids are globally unique) — the exact forward-looking collision m-2204 described is format-tightened, not ownership-bound at delivery time. The code comment at registry.py:640-642 ('the resolved mapping id cannot later belong to another system') overstates the guarantee.\n\nImpact contained: registry edits and mapping authoring require management JWT + Cedar (trusted-internal, TB-5), and the closed NotificationMapped model still gates the output (worst case a 400 + audit or an event shaped by another registered system's trusted mapping). Optional fix: assert mapping[\"system_id\"] == system_id and mapping[\"direction\"] == \"notification\" on the resolved row in receive_notification step 5, or document the residual as accepted in design/contract. Non-actionable advisory; no fix required for PASS. Evidence: review-security.md 2026-12-27 (digest 4cb15f092da6834e91edc596a28938271fd02e673bda233d7b7de36e0f7f2d1b); integration-hub 383 passed, project-management 790 passed.",
+  "refs": [
+    "services/integration-hub/src/integration_hub/mappings.py",
+    "services/integration-hub/src/integration_hub/notifications.py",
+    "services/integration-hub/src/integration_hub/registry.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3305"
+}

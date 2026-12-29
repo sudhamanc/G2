@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T23:20:13.216Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3095",
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed in the add-appointment-flowback test stage (test-only). tests/integration/test_appointment_flowback_dev.py flowback_seed is reordered: (1) callback secret -> (2) ensure/create the ext-sched registry entry (prefixed inbound.notification.mapping = ext-sched/appointment-notification, a forward-looking declaration accepted before the mapping exists; _check_inbound_mapping returns when the mapping row is absent) -> (3) create the proposed notification mapping when absent -> (4) activate when proposed. Confirmed mappings.create_mapping requires a live entry (mappings.py:250-273 raises UnknownReference via repository.load_system; delivered test_mappings_lifecycle asserts 400 UnknownReference). m-2216 fixed in the same fixture (one bookAppointment Operation). Verified: SystemCreate.model_validate(entry) OK locally; uv run pytest tests/integration/test_appointment_flowback_dev.py -q -> 7 skipped (deploy-gated, @pytest.mark.cloud, 7 legs and prefixed ref and cloud marker kept); ruff check/format clean; services/integration-hub 383 passed (incl. test_prefixed_forward_looking_inbound_mapping_is_accepted), services/project-management 790 passed. Report: openspec/changes/add-appointment-flowback/factory/test-report.md (fixture-fix row + Defects). Raiser (tech-writer) verifies/closes.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3123"
+}

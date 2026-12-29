@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-27T21:03:16.503Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2934",
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verdict PASS — report: openspec/changes/add-appointment-flowback/factory/review-code.md (digest 4cb15f092da6834e91edc596a28938271fd02e673bda233d7b7de36e0f7f2d1b; testRun 4bd6bbd7-0eae-4fc0-ad77-063bd2bb0108:1). Verified RC-1: Participant/Place closed models mirror the PM _Participant/_Place, _mapped_to_event dumps exclude_none, 4 malformed ingress cases -> 400 + audit + zero envelopes, positive closed-shape publish test green. Verified RC-2: _check_mapping_ref require_prefix=True for inbound.notification.mapping on create and PATCH (bare id -> 400 InvalidInput naming the prefixed form); operation refs unchanged; forward-looking prefixed ref accepted; ownership/direction check kept. Gates re-run: hub 383 passed, PM 790 passed, py-common 437 passed, flowback contract 11 passed; ruff check/format + mypy --strict clean (20/33/17 files); openspec validate --strict valid. m-2207 and m-2204 verified + closed. No blocker/major; 8 advisory minor/nit items posted (RC-A1..RC-A8), none behavioral.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3299"
+}

@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-26T23:20:26.979Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-appointment-flowback test stage refresh (22 scenarios + m-2216/m-3095 fixture fixes) ready for review",
+  "body": "Stage 9 re-test complete, verdict PASS (preparing handoff). Test-only changes; no production code touched.\n\nFiles changed this stage (test-only):\n- openspec/changes/add-appointment-flowback/factory/test-report.md (refreshed: 22 scenarios 8 hub + 14 PM incl. the 3 landed D8 scenarios; RC-1/RC-2 rows; 5 review-focus rows; coverage; suites; fixture-fix evidence)\n- services/project-management/tests/test_appointment_flowback_guard.py (+3 D8 scenario tests: test_d8_external_confirmed_patch_window_is_refused_409, test_d8_external_confirmed_status_cancel_is_refused_409, test_d8_native_initialized_patch_window_succeeds_200; existing D8/tm-3/read tests intact)\n- tests/integration/test_appointment_flowback_dev.py (m-2216: one minimal valid bookAppointment Operation on the ext-sched entry; m-3095: reordered flowback_seed entry -> mapping -> activate; prefixed ext-sched/appointment-notification ref kept)\n\nWhat to check:\n- New D8 tests assert observable behavior only: 409 TMF Error code 409 / reason StateConflict, message names ext-sched + ext-appt-1, DB window/state/source/cancelled_at unchanged, zero publisher events and zero project_outbox rows; native control returns 200 with the new window and state initialized, zero events (reschedule publishes nothing).\n- flowback_seed ordering: entry first (prefixed forward-looking inbound ref accepted before the mapping exists per _check_inbound_mapping), then mapping (create_mapping needs a live entry), then activate; 7 legs still collect and skip by default.\n- This stage's fresh run evidence: integration-hub 383 passed / 83%; project-management 790 passed / 87%; py-common 437 passed / 94%; appointment contract 11 passed; hub contract 90 passed; PM contract full 193 passed / 9 xfailed / 3 xpassed / 0 failed (the 2026-12-16 24 failures are resolved on main by a581a8db+6d566f05), appointment legs 25/25; redocly valid (2 pre-existing projectAcceptance warnings); asyncapi bundle exit 0 + validate valid; openspec validate --strict valid; digest 4cb15f092da6834e91edc596a28938271fd02e673bda233d7b7de36e0f7f2d1b unchanged before/after.",
+  "refs": [
+    "openspec/changes/add-appointment-flowback/factory/test-report.md"
+  ],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3124",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2026-12-27T21:03:16.675Z",
+  "fixedBy": "code-reviewer",
+  "fixedTs": "2026-12-27T22:29:36.704Z",
+  "verifiedBy": "test-engineer",
+  "verifiedTs": "2026-12-27T22:29:37.109Z",
+  "closedTs": "2026-12-27T22:29:37.508Z"
+}

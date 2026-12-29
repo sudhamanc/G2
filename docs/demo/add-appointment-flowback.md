@@ -67,40 +67,15 @@ SECRET_ARN=$(aws secretsmanager describe-secret \
   --query ARN --output text --profile aws-toolkit --region us-east-2)
 ```
 
-### 2. The notification mapping (create `proposed`, then activate)
+### 2. The registry entry (the contract's `externalScheduling` example)
 
-The vendor payload shape is the design's canonical fixture
-(`{eventId, appointmentId, projectCode, siteCode, category, windowStart,
-windowEnd, changeType, status}`); the mapping translates it to the internal
-appointment shape. `notificationId` = the vendor's `eventId` (a vendor that
-sends no explicit id must derive a stable one — the README's derivation
-contract).
-
-```bash
-curl -s -X POST "$HUB_MGMT/mapping" \
-  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
-  -H "Idempotency-Key: fb-demo-map-$(uuidgen)" \
-  -d '{
-    "id": "appointment-notification",
-    "systemId": "ext-sched",
-    "direction": "notification",
-    "status": "proposed",
-    "description": "appointment-flowback demo mapping",
-    "expression": "{ \"eventKind\": changeType, \"externalRef\": appointmentId, \"notificationId\": eventId, \"projectRef\": projectCode, \"siteRef\": siteCode, \"category\": category, \"validForStart\": windowStart, \"validForEnd\": windowEnd, \"state\": status }"
-  ' > /dev/null
-curl -s -X POST "$HUB_MGMT/mapping/appointment-notification/activate" \
-  -H "Authorization: Bearer $ADMIN_TOKEN" \
-  -H "Idempotency-Key: fb-demo-act-$(uuidgen)" > /dev/null
-```
-
-**Expected:** `201` then `200` — the mapping is **active**. Activation takes
-effect on the very next delivery with **no deploy** (the route resolves the
-active version with no cache).
-
-### 3. The registry entry (the contract's `externalScheduling` example)
-
-The optional `inbound.notification` declaration **is the switch** — a system
-without it answers `404` on the notifications route. The entry carries one
+Create the entry **first** — a mapping's create requires a live registry entry
+(`400 UnknownReference` otherwise), and the `inbound` declaration may name the
+mapping before it exists as a forward-looking declaration. The optional
+`inbound.notification` declaration **is the switch** — a system without it
+answers `404` on the notifications route. The declaration's `mapping` ref
+**must** be the prefixed `<systemId>/<mappingId>` form of this system — a bare
+mapping id is rejected `400 InvalidInput` at save time. The entry carries one
 minimal operation (the registry requires ≥1; the notifications route makes **no
 outbound call**, so the operation is inert for the flowback path).
 
@@ -128,6 +103,39 @@ curl -s -X POST "$HUB_MGMT/integrationSystem" \
 **Expected:** `201` printing `ext-sched`. (A soft-deleted row for the same id
 would answer `409` — revive or hard-delete it first; the hub dev suite's
 lesson.)
+
+### 3. The notification mapping (create `proposed`, then activate)
+
+The vendor payload shape is the design's canonical fixture
+(`{eventId, appointmentId, projectCode, siteCode, category, windowStart,
+windowEnd, changeType, status}`); the mapping translates it to the internal
+appointment shape. `notificationId` = the vendor's `eventId` (a vendor that
+sends no explicit id must derive a stable one — the README's derivation
+contract).
+
+```bash
+curl -s -X POST "$HUB_MGMT/mapping" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: fb-demo-map-$(uuidgen)" \
+  -d '{
+    "id": "appointment-notification",
+    "systemId": "ext-sched",
+    "direction": "notification",
+    "status": "proposed",
+    "description": "appointment-flowback demo mapping",
+    "expression": "{ \"eventKind\": changeType, \"externalRef\": appointmentId, \"notificationId\": eventId, \"projectRef\": projectCode, \"siteRef\": siteCode, \"category\": category, \"validForStart\": windowStart, \"validForEnd\": windowEnd, \"state\": status }"
+  ' > /dev/null
+curl -s -X POST "$HUB_MGMT/mapping/appointment-notification/activate" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Idempotency-Key: fb-demo-act-$(uuidgen)" > /dev/null
+```
+
+**Expected:** `201` then `200` — the mapping is **active** and now satisfies
+the entry's forward-looking `ext-sched/appointment-notification` declaration
+(save-time validation accepts a not-yet-existing prefixed ref; a missing or
+non-active mapping at delivery time answers `400 InvalidNotificationPayload`
+with an audit row). Activation takes effect on the very next delivery with
+**no deploy** (the route resolves the active version with no cache).
 
 ### 4. A project + site for customer-a (the demo's target)
 

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:15:50.415Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-appointment-flowback: requirements PASS from product-analyst",
+  "body": "Added one ADDED requirement (Native mutations of externally sourced appointments are refused) with three scenarios to openspec/changes/add-appointment-flowback/specs/project-management/spec.md: native PATCH of an externally sourced appointment answers 409 StateConflict (code 409, reason StateConflict, message naming system id and reference), record unchanged, no event; native cancellation as a status patch of an externally sourced appointment is refused the same way; the same mutation on a natively sourced appointment succeeds normally. Delta remains additive-only. OpenSpec strict validation passes. Board thread m-1756 answered in m-2879 and marked fixed for security-reviewer verification and closure. No proposal.md edit was needed; its Out of scope line leaves the native-mutation decision to design, which D8 resolved as refusal. Remaining risk: requirement text was trimmed to 428 characters to satisfy OpenSpec's length warning; the message wording detail is carried in the scenarios rather than the requirement body.",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": "70167845-5314-4c41-a817-ebce93c50938",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2881"
+}

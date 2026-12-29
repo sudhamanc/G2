@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-27T21:04:16.702Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "advisory RC-A1 (non-blocking): proposal still claims the Project Portal is the delivered single PM view (spec-validator adv-1)",
+  "body": "Code review add-appointment-flowback PASS advisory (no behavior change; no code fix required). proposal.md:32 and :51 state the Project Portal already lists appointments and is the 'single PM view'; the Portal has no appointment code yet (roadmap #22 planned) and the delivered single view is the project-management appointment list API, which the spec scenarios, implementation and demo use. design.md:1459 repeats the claim (technical-designer's file). Suggested: correct the proposal wording so demo/acceptance does not promise a Portal screen.",
+  "refs": [
+    "openspec/changes/add-appointment-flowback/proposal.md",
+    "openspec/changes/add-appointment-flowback/design.md"
+  ],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "product-analyst",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3306"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T22:04:24.178Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4287",
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Code re-review of add-appointment-flowback at digest 18cbe00044cad5ecd2964455880a9e26f1e4e2d7fe2dd278f7fdec874ebf21cd and test receipt 6f0eec3b-4f9e-4958-87e4-5d3cc72f3059:1: PASS. Scope verified: merge 9ac002b8 brought main-side changes only (3d768a93 perf, 04985684 roadmap Writes) — the change's own artifacts (contracts, notifications.py, registry.py, flowback sources/migrations, guard tests, dev suite, specs/design/tasks/docs) are byte-identical between af57156a and HEAD; git diff af57156a..HEAD over scope paths lists only factory records + main-side perf/test-infra edits (health.py ThreadPoolExecutor, session-scoped-moto conftests) which are main's committed work, covered by the fresh gate runs. All gates re-run fresh at this digest and green: integration-hub 383 passed (83%, ruff+format+mypy --strict clean), project-management 790 passed (87%, 162 warnings = RC-A8), py-common 437 passed (94%), flowback contract 11, hub contract 90, PM contract 193/9xf/3xp/0 failed, appointment legs 25/25, dev suite 7 skipped (deploy-gated), redocly valid (2 pre-existing projectAcceptance warnings), asyncapi 0 errors/0 warnings/1 info, openspec validate --strict valid, evidence digest identical before/after. No blocker or major. Advisory RC-A1..RC-A8 re-verified still accurate (citations checked in the current tree); existing board messages m-3306..m-3313 stand, not re-posted. Report: openspec/changes/add-appointment-flowback/factory/review-code.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4293"
+}

@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-27T21:04:17.093Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "advisory RC-A7 (nit, non-blocking): docs cite PM migrations 0115-0121 and DEFAULT native backfill",
+  "body": "Code review add-appointment-flowback PASS advisory nit. docs/demo/add-appointment-flowback.md:39, docs/runbooks/appointment-flowback.md:28 and services/project-management/README.md:259/:806 describe the PM migration set as 0115-0121 and/or 'DEFAULT native backfills'. Delivered: 0115 adds nullable columns, 0122 idempotent DML backfill sets 'native'. Suggested wording refresh; no code change.",
+  "refs": [
+    "docs/demo/add-appointment-flowback.md",
+    "docs/runbooks/appointment-flowback.md",
+    "services/project-management/README.md"
+  ],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "tech-writer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3312"
+}

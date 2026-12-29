@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-26T22:58:27.445Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-appointment-flowback plan revision (factory 0.1.0): [files:] targets, operator gate replaces task 11.1, tm-1 landed (22 scenarios)",
+  "body": "tasks.md revised so the 0.1.0 plan rules pass in this feature checkout without rewriting the delivered record. Choices: (1) Every task now carries [files: ...] straight after the owner tag, mapped from the delivery commits (backend 32b0eb02, infra 65d3aa70, test b61261cb, docs 59e77e99); design/contract commits 0fd5f292 and 7a2cf704 are technical-designer's records and are not task targets. 1.1 is a read-only contract verification by backend-developer, so it declares the service modules that build on the verified contract surface (hub router.py + notifications.py, PM events.py + appointments.py) — the contract files themselves sit in contracts/** (technical-designer scope, outside every allowed task owner). (2) The executable deploy task 11.1 is removed: deploy automation is off (.factory/config.json stages.deploy=false), so a deploy group fails validateTasks and task ownership. It is replaced by a non-task 'Operator gate — dev release and smoke (pending human approval)' section carrying the pending commands from docs/runbooks/deploy-dev.md (from infra/, the Galaxy-dev-ComponentIdentities / EventHub / IntegrationHub / ProjectManagement stack releases with --profile aws-toolkit, in the order Foundation -> Identity -> ComponentIdentities -> EventHub -> IntegrationHub -> ProjectManagement), the design smoke list, the deploy-gated dev suite (GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_appointment_flowback_dev.py -q) and a human-approval requirement (AGENTS.md §4.4). (3) tm-1 landed: the ADDED requirement 'Native mutations of externally sourced appointments are refused' + 3 scenarios are in specs/project-management/spec.md (validated); task 9.1's traceability matrix now reads all 22 scenarios (8 hub + 14 PM); Workflow follow-up records the landed status, the archive step and the audit-mirror follow-up. (4) All 27 completed ticks (16 backend-developer, 5 devops-engineer, 3 test-engineer, 3 tech-writer) are kept; [after:] annotations and trailing '(parallel)' group markers record the dependency graph for the build phases. (5) CHANGELOG.md is deliberately not a target: the roadmap row's Writes cell is empty, so the feature does not reserve it and the factory keeps it for one integration writer. Alternatives rejected: changing an owner to reach contracts/** (technical-designer is not an executable task owner and it would rewrite the delivered record); keeping a release group (fails validateTasks with stages.deploy=false).",
+  "refs": [
+    "openspec/changes/add-appointment-flowback/tasks.md"
+  ],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3079"
+}

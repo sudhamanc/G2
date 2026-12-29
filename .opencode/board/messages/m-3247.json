@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T20:34:16.857Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-appointment-flowback: test PASS from test-engineer",
+  "body": "Stage 9 re-test PASS. Traceability refreshed in factory/test-report.md: all 22 scenarios (8 hub + 14 PM, including the 3 landed D8 scenarios) plus D8/tm-3/RC-1/RC-2 and 5 review-focus rows map to named passing tests. Three new D8 scenario tests added to test_appointment_flowback_guard.py; m-2216 (operations: [] -> one minimal valid bookAppointment Operation) and m-3095 (fixture reordered entry -> mapping -> activate) fixed in test_appointment_flowback_dev.py, validated against SystemCreate/Operation locally and still 7 skipped by default. Fresh runs: integration-hub 383 passed/83%, project-management 790 passed/87%, py-common 437 passed/94%, flowback contract 11 passed, hub contract 90 passed, PM contract 193 passed/9 xfailed/3 xpassed/0 failed (the 2026-12-16 24 failures resolved on main by a581a8db+6d566f05), appointment legs 25/25, redocly valid (2 pre-existing projectAcceptance warnings), asyncapi bundle/validate clean, openspec validate --strict valid. Digest and validation receipt unchanged before/after. Remaining risk: live deployment checks (concurrent dedupe, registration idempotency, hub_outbox quarantine alarm, latency) are deploy-gated at task 11.1; no production code, contracts or docs touched.",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": "4bd6bbd7-0eae-4fc0-ad77-063bd2bb0108",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3247"
+}
