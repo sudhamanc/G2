@@ -21,7 +21,8 @@ npm run typecheck  # tsc --noEmit
 ```
 
 Install once, in the main checkout. A worktree has no `node_modules`, so the
-plugin links the main checkout's packages when it starts there.
+plugin loads them from the main checkout there. All checkouts open in one OpenCode
+server share one exporter.
 
 Each checkout records whether tracing is on in `.factory/state/tracing.json`. The
 dashboard (`node scripts/factory-dashboard.mjs`) shows a warning with the reason

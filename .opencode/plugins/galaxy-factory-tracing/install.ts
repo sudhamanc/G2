@@ -2,13 +2,13 @@
  * Make the plugin work in every checkout, and record whether it does.
  *
  * Git copies the plugin into a new worktree without `node_modules`, which left
- * tracing switched off there. A worktree links the packages of the main
+ * tracing switched off there. A worktree uses the packages of the main
  * checkout instead. The dashboard reads the recorded state and warns when
  * tracing is off. Only `node:` imports: this runs before any package exists.
  */
-import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const PLUGIN_PATH = join(".opencode", "plugins", "galaxy-factory-tracing");
 
@@ -27,21 +27,19 @@ export function mainCheckout(checkout: string): string | null {
   return dirname(resolve(linked, readFileSync(common, "utf8").trim()));
 }
 
-/** Link the main checkout's packages when this checkout has none. Throws with the fix. */
-export function ensurePackages(checkout: string = CHECKOUT): void {
-  const target = join(checkout, PLUGIN_PATH, "node_modules");
-  if (existsSync(target)) return;
+/**
+ * The `deps.ts` to load: this checkout's own when its packages are installed,
+ * else the main checkout's. Linking the packages here instead does not work:
+ * OpenCode has already remembered that they are missing. Throws with the fix.
+ */
+export function depsModule(checkout: string = CHECKOUT): string {
   const main = mainCheckout(checkout);
-  const source = main && join(main, PLUGIN_PATH, "node_modules");
-  if (!source || !existsSync(source)) {
-    throw new Error(`packages are not installed; run \`npm ci --prefix ${join(main ?? checkout, PLUGIN_PATH)}\``);
+  for (const dir of [checkout, main]) {
+    if (dir && existsSync(join(dir, PLUGIN_PATH, "node_modules"))) {
+      return pathToFileURL(join(dir, PLUGIN_PATH, "deps.ts")).href;
+    }
   }
-  try {
-    symlinkSync(source, target, "dir");
-  } catch (error) {
-    // Another session of the same worktree linked it first.
-    if (!existsSync(target)) throw error;
-  }
+  throw new Error(`packages are not installed; run \`npm ci --prefix ${join(main ?? checkout, PLUGIN_PATH)}\``);
 }
 
 /** Record whether tracing is on in this checkout. Never throws. */

@@ -151,7 +151,7 @@ interface DepsMocks {
   resolveCredentials: ReturnType<typeof vi.fn>;
   started: { name: string; attributes: unknown; options: unknown }[];
   spanProcessorParams: Record<string, unknown>[];
-  sdk: { starts: number; shutdowns: number; startThrows: boolean };
+  sdk: { starts: number; flushes: number; startThrows: boolean };
   startObservation: ReturnType<typeof vi.fn>;
 }
 
@@ -161,7 +161,7 @@ function mockDeps(options: { credentials?: unknown; startThrows?: boolean } = {}
     resolveCredentials: vi.fn(async () => (options.credentials === undefined ? CREDS : options.credentials)),
     started: [],
     spanProcessorParams: [],
-    sdk: { starts: 0, shutdowns: 0, startThrows: options.startThrows === true },
+    sdk: { starts: 0, flushes: 0, startThrows: options.startThrows === true },
     startObservation: vi.fn((name: string, attributes: unknown, opts: unknown) => {
       const obs = makeFakeObs();
       mocks.started.push({ name, attributes, options: opts });
@@ -173,6 +173,9 @@ function mockDeps(options: { credentials?: unknown; startThrows?: boolean } = {}
     LangfuseSpanProcessor: class {
       constructor(params: Record<string, unknown>) {
         mocks.spanProcessorParams.push(params);
+      }
+      async forceFlush() {
+        mocks.sdk.flushes += 1;
       }
     },
   }));
@@ -186,9 +189,6 @@ function mockDeps(options: { credentials?: unknown; startThrows?: boolean } = {}
         mocks.sdk.starts += 1;
         if (mocks.sdk.startThrows) throw new Error("SDK init failed");
       }
-      async shutdown() {
-        mocks.sdk.shutdowns += 1;
-      }
     },
   }));
   return mocks;
@@ -196,6 +196,7 @@ function mockDeps(options: { credentials?: unknown; startThrows?: boolean } = {}
 
 async function loadPlugin() {
   vi.resetModules();
+  delete (globalThis as Record<symbol, unknown>)[Symbol.for("galaxy-factory-tracing.exporter")];
   const mod = await import("../index");
   return mod.default;
 }
@@ -273,6 +274,17 @@ describe("disable precedence (design › Disable; spec: Disabled configuration p
   });
 });
 
+it("checkouts in one server share an exporter, and closing one keeps it running", async () => {
+  const mocks = mockDeps();
+  const plugin = await loadPlugin();
+  const first = await plugin.setup(makeCtx().ctx as never);
+  const second = await plugin.setup(makeCtx().ctx as never);
+  expect(mocks.sdk.starts).toBe(1);
+  await (first as () => Promise<void>)();
+  await (second as () => Promise<void>)();
+  expect(mocks.sdk.flushes).toBe(2);
+});
+
 describe("fail-open (design › Fail-open; spec: Platform unreachable during a factory run)", () => {
   it("dependency import failure → warning + self-disable; startup never breaks", async () => {
     vi.resetModules();
@@ -329,7 +341,7 @@ describe("fail-open (design › Fail-open; spec: Platform unreachable during a f
     const logged = consoleError.mock.calls.map((call) => String(call[0])).join("\n");
     expect(logged).toContain("hook registration failed");
     await (cleanup as () => Promise<void>)();
-    expect(mocks.sdk.shutdowns).toBe(1);
+    expect(mocks.sdk.flushes).toBe(1);
   });
 
   it("a throwing event handler never escapes the event loop", async () => {
@@ -442,7 +454,7 @@ describe("wiring (task 3.5; spec: A factory run with two subagents produces one 
     // Cleanup disposes every registration and shuts the SDK down.
     await (cleanup as () => Promise<void>)();
     expect(state.disposeCount).toBe(4);
-    expect(mocks.sdk.shutdowns).toBe(1);
+    expect(mocks.sdk.flushes).toBe(1);
   });
 
   it("TM-LF-01: the mask callback is wired into LangfuseSpanProcessor and masks secrets", async () => {
