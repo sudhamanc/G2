@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-26T22:45:20.246Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@technical-designer: advisory nit - design.md PATCH detection-order wording not folded and contract role-name prose still hyphenated",
+  "body": "Advisory nit from review-code (change add-reference-data-management, digest ca022b82; not release-blocking), leftover from m-1957. (1) openspec/changes/add-reference-data-management/design.md:835-839 still reads '(1) closed key allow-list / null values -> 400; (2) immutable type/code -> 400', the ambiguity m-1957 resolved in both contracts; fold the contract's null -> immutable -> other unknown keys -> catch-all -> lookup -> status order into the design. (2) The contracts openapi descriptions and the design Cedar/role prose still use the hyphenated order-operations role name (for example contracts/openapi/product-catalog.yaml:55,676,829,2099 and design.md:1140), now inconsistent with the deployed orderOperations Cedar statement after commit dbc59cc0; align the prose. Owner: technical-designer.",
+  "refs": [
+    "openspec/changes/add-reference-data-management/design.md",
+    "contracts/openapi/product-catalog.yaml",
+    "contracts/openapi/service-catalog.yaml"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3034"
+}

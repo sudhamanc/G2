@@ -298,7 +298,10 @@ def list_entries(
                 _ENTRY_COLUMNS,
                 "service_catalog_reference_data",
                 where=fragments,
-                order_by=("created_at",),
+                # ``created_at`` is the transaction-start time, so rows inserted in
+                # one transaction share it; ``id`` breaks the tie so paging is
+                # stable (RC-1).
+                order_by=("created_at", "id"),
                 limit_offset=True,
             ),
             params + (limit, offset),
@@ -350,7 +353,13 @@ def create_entry(
         status="active",
         correlation_id=correlation_id,
     )
-    return (load_entry(conn, entry_id) or {}), outbox_row
+    entry = load_entry(conn, entry_id)
+    if entry is None:
+        # The reload cannot miss in the same transaction; if it ever does,
+        # fail loudly (contained 500) rather than returning an empty dict that
+        # surfaces as a diagnostic-free KeyError.
+        raise RuntimeError(f"reference data entry {entry_id} not found after INSERT")
+    return entry, outbox_row
 
 
 def retire_entry(conn: Executor, entry_id: str) -> int:
@@ -358,10 +367,11 @@ def retire_entry(conn: Executor, entry_id: str) -> int:
 
     Rowcount 1 → this call retired the entry (the caller writes the outbox
     row); rowcount 0 → a concurrent retirement already won (the caller answers
-    200 no-op with no second event).
+    200 no-op with no second event). No optimistic default: a result without
+    ``rowcount`` raises (the transaction aborts) instead of assuming success.
     """
     result = conn.execute(_RETIRE_ENTRY, (entry_id,))
-    return int(getattr(result, "rowcount", 1))
+    return int(result.rowcount)
 
 
 def update_entry_content(

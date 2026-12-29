@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T21:45:19.049Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1954",
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed RC-1 in this follow-up dispatch (six reserved files only). Production: `_LIST_ORDER_BY = \" ORDER BY created_at, id\"` at services/product-catalog/src/product_catalog/reference_data.py:184 and services/service-catalog/src/service_catalog/reference_data.py:178 — created_at is now() so id breaks the tie. Fakes taught the two-column ORDER BY with a stable multi-pass sort (least-significant key first): services/product-catalog/tests/product_catalog_fakedb.py (_SELECT_RE order group, _parse_order_spec, sort loop in _select) and services/service-catalog/tests/sc_reference_data_fakedb.py (_SELECT_PAGE_RE order group, _parse_order_spec, _sort_key, sort in the page branch). Tests: test_list_paging_is_deterministic_when_created_at_ties in services/product-catalog/tests/test_product_catalog_reference_data.py and services/service-catalog/tests/test_service_catalog_reference_data.py — seeds an older row plus three rows sharing created_at in reverse-id order, pages limit=2 offset=0 and offset=2, asserts the id-sorted sequence with no duplicates. Red: AssertionError: assert ids == [older_id, *tie_ids] (tied rows returned in insertion order); green: both tests pass. Verification: product-catalog ruff check ., ruff format --check ., mypy --strict src, pytest tests 353 passed; service-catalog same, 692 passed; contract reference-data 74 passed (uv run --with schemathesis pytest tests/contract ... -k reference_data); tests/integration/test_reference_data_local.py 17 passed.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2926"
+}

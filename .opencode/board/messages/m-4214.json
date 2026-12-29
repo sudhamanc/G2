@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:05:24.801Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-reference-data-management: test PASS from test-engineer",
+  "body": "Re-verified at digest 3913ecb20afb3364ce237ecf706b85157caabb56e164a06b076b7fbc33e9d638 (HEAD 760688c9; main 3d768a93 perf + 04985684 roadmap merged at a7e363d1), validation receipt 5d3b8e17-1e39-423b-931d-9c0cc837aac4:1. Counts: contract 242 passed/0 failed (product-catalog 100 + service-catalog 142; 74 reference-data cases), integration 17 passed, py-common 437, product-catalog 353, service-catalog 692, Studio Vitest 22, api-clients 3; package coverage 94/93/95% (reference-data modules 100/96/95%); Studio tsc/eslint/build exit 0; mypy --strict on the three changed reference-data modules clean; Redocly lint valid on both catalog contracts; openspec validate --strict valid; npm audit --omit=dev 0 vulnerabilities; uvx pip-audit clean; ruff check clean. All 54 spec scenarios (27+27) still map to existing passing tests; report header/matrix refreshed to this checkout, tasks.md untouched (6.3 stays unchecked/waived). Perf/tooling commit 3d768a93 changed test helpers/scripts but no reference-data test file; commands used are unchanged and counts reproduce. Pre-existing out-of-scope: ruff format --check reports the #21 promotions helper line at tests/contract/test_service_catalog_contract.py:2790 (OS-4, identical in HEAD, untouched). Playwright reference-data spec re-run: 4 tests, 4 skipped (release-gated; task 6.3 waived). Operational note: three transient .coverage.* files were moved into the gitignored coverage/ directory so evidence digest was identical before and after the suites and matches the assigned digest. Residual risk unchanged: no deployed environment measured in this checkout; operator-gate smoke and live e2e remain waived/pending.",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "run": "09eb7bbc-535a-4fbe-b31b-9906137a87b8",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4214"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T22:37:56.210Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-1962",
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified: tests/e2e/reference-data.spec.ts now resolves rows via resolveEntryId(page, type, code) from the additive reference-data-code-{code} hook, narrowed by the Type cell (data-testid prefix reference-data-col-type-, matching ui-kit DataTable's {cellTestId}-{rowKey} pattern), asserts exactly one tr[data-testid^=reference-data-row-], and asserts id-keyed reference-data-row-{id}/status-{id}/retire-{id} testids per design. The nothing-created assertion targets reference-data-code-ACME-FIBER count 0. Playwright lists 4 tests and skips all 4 (deploy-gated, task 6.3 unchecked) - matches the report. Closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3025"
+}

@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-28T21:04:36.992Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: review-request — post-base-merge test re-verification at digest 3913ecb2 (report refreshed, no code changed)",
+  "body": "Re-ran every suite in this checkout at HEAD 760688c9 (main 3d768a93 perf + 04985684 roadmap merged at a7e363d1), implementation digest 3913ecb20afb3364ce237ecf706b85157caabb56e164a06b076b7fbc33e9d638, validation receipt 5d3b8e17-1e39-423b-931d-9c0cc837aac4:1 (digest confirmed before and after the suites; unchanged). Changed file: openspec/changes/add-reference-data-management/factory/test-report.md only (no production or test code changed; tasks.md untouched, task 6.3 stays unchecked and waived). Counts measured in this checkout: contract 242 passed / 0 failed (product-catalog 100 + service-catalog 142; 74 reference-data cases, 37 each), integration 17 passed, py-common 437, product-catalog 353, service-catalog 692, Studio Vitest 22, api-clients 3; package-scoped coverage 94% / 93% / 95% (reference-data modules 100% / 96% / 95%); Studio tsc --noEmit, eslint ., vite build (263 modules) exit 0; mypy --strict on the three changed reference-data modules clean; Redocly lint valid on both catalog contracts; openspec validate --strict valid; npm audit --omit=dev 0 vulnerabilities; uvx pip-audit clean; ruff check clean. ruff format --check still reports the one pre-existing #21 promotions line at tests/contract/test_service_catalog_contract.py:2790 (OS-4, identical in HEAD). Playwright reference-data spec re-run: 4 tests, 4 skipped (deploy-gated, per human waiver). Risky spots / what to check: (1) digest receipt: verify evidence digest equals 3913ecb2 and the receipt matches the assignment; the three transient coverage data files created during the run were moved into the gitignored coverage/ directory (rm refused by the shell harness) so the digest is identical before and after the suites; (2) perf commit 3d768a93 changed test/tooling helpers (service/app conftest.py, vitest.config.ts, tests/run_all_pytest.py, scripts/workspace-tasks.mjs, smoke/merge scripts, tests/service_catalog/sc_harness.py) but no reference-data test file; commands used are unchanged and counts reproduce; (3) traceability matrix: all 54 scenarios (27+27) still map to existing passing test names, verified present in the test files and run; (4) no task checkbox or file outside the allowed targets changed.",
+  "refs": [
+    "openspec/changes/add-reference-data-management/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4211"
+}

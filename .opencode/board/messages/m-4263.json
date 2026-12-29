@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:15:17.419Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-reference-data-management: review-code PASS from code-reviewer",
+  "body": "Post-base-merge re-verification at digest 3913ecb20afb3364ce237ecf706b85157caabb56e164a06b076b7fbc33e9d638 (HEAD 760688c9, testRun 09eb7bbc-535a-4fbe-b31b-9906137a87b8:1). The base advance (main 3d768a93 perf + 04985684 roadmap at a7e363d1) changes no reference-data implementation: git diff ba5bc244..HEAD over packages/py-common/src, services/*/src, apps/studio/src, packages/api-clients, contracts and migrations is empty; the scoped 1da869d8..a7e363d1 diff is 13 shared test/tooling/infra-config files only. Independently re-ran every suite and gate in this checkout: unit 437/353/692, contract 242/242, integration 17, Studio Vitest 22, api-clients 3, coverage packages 94/93/94 (modules 100/96/95), Studio typecheck/lint/build (263 modules), ruff, mypy --strict on the three modules, Redocly both contracts, openspec validate --strict, infra four stack suites 133/133 plus infra typecheck/lint; Playwright e2e lists 4 and skips 4 (release-gated). Evidence digest before and after review unchanged and matches the director digest and the report header. Previous verdicts on m-3997, m-2992, m-2470 confirmed; m-4211 answered (replies m-4243/m-4244/m-4245/m-4246). The eight advisory minor/nit findings (m-3029..m-3036) are unchanged, active and waived-open by the human operator decision; no new finding. Residual risk: operator-gated dev smoke matrix and task 6.3 Playwright e2e remain waived/pending (no deployed environment in this checkout); persisted demo entries cause 409 on a repeated live e2e run unless the registry is reset.",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "run": "6ce391b1-f576-4f13-93fd-37772216559c",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4263"
+}

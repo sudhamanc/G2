@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-28T08:19:20.306Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: review-request — post-merge test re-verification at digest 69712fdd (report refreshed, no code changed)",
+  "body": "Re-ran every suite in this checkout at HEAD 449e090d (main f12b5398 merged into change/add-reference-data-management), implementation digest 69712fdd4bb28cb9c875f871b8060eac3b9af3beb21890505c1d0fa351905e5a, validation receipt 5d3b8e17-1e39-423b-931d-9c0cc837aac4:1 (echoed from assignment; the harness denied the validation check command, evidence digest matches the assigned implementation digest).\n\nChanged file: openspec/changes/add-reference-data-management/factory/test-report.md only (no production or test code changed; tasks.md untouched).\n\nCounts measured in this checkout: contract 242 passed / 0 failed (~62.9s), integration 17 passed (~1.3s), py-common 437, product-catalog 353, service-catalog 692, Studio Vitest 22, api-clients 3; coverage package-scoped 94% / 93% / 95% (reference-data modules 100% / 96% / 95%); Studio tsc --noEmit, eslint ., vite build (263 modules) all exit 0; Redocly lint valid on both catalog contracts; openspec validate --strict valid; npm audit --omit=dev 0 vulnerabilities; uvx pip-audit clean; ruff check clean. ruff format --check still reports the one pre-existing #21 promotions line at tests/contract/test_service_catalog_contract.py:2790 (OS-4). Playwright reference-data spec re-run: 4 tests, 4 skipped (deploy-gated; task 6.3 remains unchecked per human waiver).\n\nRisky spots / what to check:\n1. Report header/date/digest/validationRun: verify digest matches evidence digest output and receipt matches assignment.\n2. Coverage was re-run sequentially per package with isolated coverage data files after an initial concurrent run contaminated shared .coverage; report states package-scoped percentages (94/93/95).\n3. Traceability matrix: 54 scenarios (27+27) still mapped; no scenario test name changed.\n4. Confirm no task checkboxes changed (6.3 stays unchecked) and no files outside the allowed targets were touched.",
+  "refs": [
+    "openspec/changes/add-reference-data-management/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3997"
+}

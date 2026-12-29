@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-26T22:16:07.900Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "test re-run PASS — reference-data suites green; e2e testids aligned (m-1962/m-2602); contract paging assertion fixed (DEF-2)",
+  "body": "Test stage PASS for add-reference-data-management on the current checkout (a56c4409 + working tree; validation receipt 5d3b8e17-1e39-423b-931d-9c0cc837aac4:1). Suites: contract 242 passed / 0 failed (both catalog contract files, incl. 74 reference-data cases), integration 17 passed, py-common 437, product-catalog 353, service-catalog 692, Studio Vitest 22, api-clients 3; Studio tsc/eslint/build clean; Redocly valid; openspec validate --strict valid; npm audit + pip-audit clean. FILES: tests/contract/test_product_catalog_contract.py, tests/contract/test_service_catalog_contract.py, tests/e2e/reference-data.spec.ts, openspec/changes/add-reference-data-management/factory/test-report.md. RISKY SPOTS TO CHECK: (1) DEF-2 — the paging contract tests were rewritten from insertion-order (second page == V2) to spec-level partition + repeated-page-stability assertions because RC-1 made ordering ORDER BY created_at, id and the specs fix paging, not ordering; confirm the new assertions do not over- or under-constrain TMF630 paging. (2) e2e resolveEntryId locates rows via the additive reference-data-code-{code} hook, narrows by the Type cell, asserts one tr[data-testid^=reference-data-row-] and takes the id from that row's data-testid; scenarios then assert id-keyed row/status/retire testids per design › UI (m-1962/m-2602). (3) e2e remains deploy-gated (4 skipped; task 6.3 unchecked) — residual risk: persisted demo entries mean a second live run against the same dev registry would 409 unless reset. (4) ruff format reports one pre-existing unformatted promotions line in test_service_catalog_contract.py from #21 (identical in HEAD, untouched; OS-4).",
+  "refs": [
+    "tests/contract/test_product_catalog_contract.py",
+    "tests/contract/test_service_catalog_contract.py",
+    "tests/e2e/reference-data.spec.ts",
+    "openspec/changes/add-reference-data-management/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2992"
+}

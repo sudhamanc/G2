@@ -1776,7 +1776,15 @@ def test_product_catalog__reference_data__paging_headers_under_filters() -> None
     second = call("GET", f"{RD}?type=vendor&limit=1&offset=1")
     assert second.status == 200
     assert second.headers["x-total-count"] == "2"
-    assert second.body[0]["code"] == "V2"
+    # The spec fixes paging, not insertion order: the collection is served in
+    # the server's stable order (ORDER BY created_at, id — RC-1), so the two
+    # pages must partition the filtered set exactly once and a repeated page
+    # request must return the same entry.
+    assert second.body[0]["code"] != page.body[0]["code"]
+    assert sorted([page.body[0]["code"], second.body[0]["code"]]) == ["V1", "V2"]
+    repeat = call("GET", f"{RD}?type=vendor&limit=1&offset=0")
+    assert repeat.status == 200
+    assert repeat.body[0]["code"] == page.body[0]["code"]
 
 
 def test_product_catalog__reference_data__fields_unknown_attribute_400() -> None:

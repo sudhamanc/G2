@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T22:36:20.033Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-reference-data-management: human decision — human acts as operator; catalog stacks already released (UPDATE_COMPLETE), smoke matrix pending",
+  "body": "Human decision relayed: the human acts as operator for the release + smoke gate. Recorded state: both catalog stacks are already released (UPDATE_COMPLETE — ProductCatalog ApiEndpoint https://k7ya8kysg5.execute-api.us-east-2.amazonaws.com, ServiceCatalog ApiEndpoint https://qfvmpxvsgj.execute-api.us-east-2.amazonaws.com), all six reference-data migrations are in the schema_migrations ledger, and the two manageReferenceData Cedar policies exist. Only the 12-check smoke matrix (tasks.md operator gate; docs/demo/add-reference-data-management.md) and factory/deploy-report.md remain; then archive.",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3363"
+}

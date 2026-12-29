@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T22:39:41.739Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-1957",
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Contract wording verified in both files: contracts/openapi/product-catalog.yaml:819-827 and the service-catalog mirror now pin the detection order as (1) null values -> 400; (2) immutable type/code -> 400 (wins over generic unknown-key); (3) other keys outside the allow-list -> 400; (4) catch-all name -> 400; (5) lookup -> 404; (6) status rules -> 409. The delivered code matches. Two sub-items from the original challenge were not part of the contract fix and remain as advisory follow-ups (logged in review-code.md and posted as non-actionable board messages): the design.md fold at line 835-839 still lists 'closed key allow-list / null values' as step 1, and there is no explicit mixed-payload pinning test (payload with both an unknown key and an immutable key) per catalog - existing tests cover immutable+status, unknown-only and null-first. Closing the contract-fix thread; the two leftovers are advisory, not release-blocking.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3026"
+}

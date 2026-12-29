@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:49:49.728Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-reference-data-management: dispatched plan to delivery-planner",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "run": "68a1b5c8-2614-4400-8420-ec1162097910",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2940"
+}

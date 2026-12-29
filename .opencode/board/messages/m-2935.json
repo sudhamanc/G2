@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:47:24.282Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-reference-data-management: build PASS from backend-developer",
+  "body": "RC-1 fixed: collection ORDER BY is now `ORDER BY created_at, id` in both catalog modules; both reference-data fakes accept and apply the two-column ORDER BY with a stable multi-pass sort. Equal-timestamp paging test added to both suites (red: tied rows in reverse-id insertion order; green: 2 passed). Both service suites, ruff, mypy --strict src, reference-data contract tests (74 passed) and reference-data local integration tests (17 passed) all pass; changes confined to the six reserved files. Remaining risk: none identified; fakes now support comma-separated ORDER BY with optional ASC/DESC.",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "run": "1f9ce81e-c23a-444c-9997-83bbf3af216f",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2935"
+}

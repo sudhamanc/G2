@@ -43,7 +43,8 @@ _INSERT_RE = re.compile(
 _SELECT_RE = re.compile(
     r"SELECT\s+(?P<cols>.+?)\s+FROM\s+(?P<table>\w+)"
     r"(?:\s+WHERE\s+(?P<where>.+?))?"
-    r"(?:\s+ORDER\s+BY\s+(?P<order>\w+)(?:\s+(?P<dir>ASC|DESC))?)?"
+    r"(?:\s+ORDER\s+BY\s+(?P<order>\w+(?:\s+(?:ASC|DESC))?"
+    r"(?:\s*,\s*\w+(?:\s+(?:ASC|DESC))?)*))?"
     r"(?:\s+LIMIT\s+%s(?:\s+OFFSET\s+%s)?)?\s*$",
     re.IGNORECASE | re.DOTALL,
 )
@@ -121,6 +122,18 @@ def _sort_key(value: Any) -> tuple[int, object]:
     if isinstance(parsed, datetime):
         return (1, parsed.timestamp())
     return (0, str(value))
+
+
+def _parse_order_spec(spec: str) -> list[tuple[str, bool]]:
+    """``created_at, id`` / ``recorded_at DESC`` → ``[(col, reverse), ...]``."""
+    keys: list[tuple[str, bool]] = []
+    for part in spec.split(","):
+        tokens = part.split()
+        if not tokens:
+            continue
+        reverse = len(tokens) > 1 and tokens[1].upper() == "DESC"
+        keys.append((tokens[0], reverse))
+    return keys
 
 
 def _apply_where(
@@ -330,8 +343,13 @@ class FakeDSQL:
 
         order = match.group("order")
         if order:
-            reverse = (match.group("dir") or "ASC").upper() == "DESC"
-            rows.sort(key=lambda row: _sort_key(row.get(order)), reverse=reverse)
+            # Stable multi-pass sort, least-significant key first, so a
+            # two-column ``ORDER BY created_at, id`` is applied in order.
+            for col, reverse in reversed(_parse_order_spec(order)):
+                rows.sort(
+                    key=lambda row, c=col: _sort_key(row.get(c)),
+                    reverse=reverse,
+                )
 
         cols_raw = match.group("cols").strip()
         cols = _split_cols(cols_raw)

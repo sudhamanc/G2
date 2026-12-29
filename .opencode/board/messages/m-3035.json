@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-26T22:45:20.243Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@test-engineer: advisory nit - add a mixed immutable-plus-unknown-key PATCH pinning test per catalog",
+  "body": "Advisory nit from review-code (change add-reference-data-management, digest ca022b82; not release-blocking), leftover from m-1957. The unit suites pin immutable+status (product test_product_catalog_reference_data.py:840-865, service mirror around 590-615), unknown-key-only and null-first, but no test pins the mixed case where a PATCH carries both an unknown key and an immutable key (the contract says the immutable-key message wins over the generic unknown-key message). Suggested fix: one test per catalog sending PATCH with both an unknown key and code, asserting 400 and the immutable-key message. Owner: test-engineer.",
+  "refs": [
+    "services/product-catalog/tests/test_product_catalog_reference_data.py",
+    "services/service-catalog/tests/test_service_catalog_reference_data.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3035"
+}

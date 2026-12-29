@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T22:37:55.772Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-1961",
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified: create_entry reloads and raises RuntimeError('reference data entry <id> not found after INSERT') when load_entry returns None in both modules (product reference_data.py:350-355, service reference_data.py:342-347); raising inside db.transaction rolls back the INSERT and outbox row. test_create_entry_raises_explicit_error_when_reload_misses exists in both suites and passes (353 / 692). Root cause holds. Closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3024"
+}

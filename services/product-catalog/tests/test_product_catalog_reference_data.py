@@ -10,6 +10,7 @@ retire-never-delete (no DELETE route, no DELETE statement — T-4/V-1).
 
 from __future__ import annotations
 
+import contextvars
 import json
 import uuid
 from collections.abc import Sequence
@@ -17,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from galaxy_common.observability import CORRELATION_ID_RE
 from galaxy_common.testing import make_api_event
 from product_catalog_fakedb import FakeDSQL
 from product_catalog_principals import ADMIN, PM
@@ -638,6 +640,55 @@ def test_list_fields_projection_and_unknown_attribute(
     assert result["statusCode"] == 400
 
 
+def test_list_paging_is_deterministic_when_created_at_ties(
+    as_caller: Any, dsql: Any
+) -> None:
+    # RC-1 (m-1954): rows created in one transaction share now() as
+    # created_at; the collection must order by (created_at, id) so offset/limit
+    # paging is stable — no skipped or duplicated entries at a page boundary.
+    as_caller(PM)
+    older_stamp = "2026-12-14T08:00:00+00:00"
+    tie_stamp = "2026-12-14T09:00:00+00:00"
+    older_id = str(uuid.uuid4())
+    tie_ids = sorted(str(uuid.uuid4()) for _ in range(3))
+
+    def row(entry_id: str, code: str, name: str, stamp: str) -> dict[str, Any]:
+        return {
+            "id": entry_id,
+            "type": "reasonCode",
+            "code": code,
+            "name": name,
+            "description": None,
+            "status": "active",
+            "attributes": {},
+            "created_by": "cm-sub",
+            "created_at": stamp,
+            "updated_at": stamp,
+        }
+
+    rows = [row(older_id, "OLDER", "Older", older_stamp)]
+    # Insert the tied rows in REVERSE id order: only the secondary id sort
+    # yields the deterministic page sequence expected below.
+    for idx, entry_id in enumerate(reversed(tie_ids)):
+        rows.append(row(entry_id, f"TIE-{idx}", f"Tie {idx}", tie_stamp))
+    dsql.seed(TABLE, rows)
+
+    first = router.handler(
+        make_api_event(method="GET", path=COLLECTION, query_string="limit=2&offset=0"),
+        None,
+    )
+    second = router.handler(
+        make_api_event(method="GET", path=COLLECTION, query_string="limit=2&offset=2"),
+        None,
+    )
+    assert first["statusCode"] == second["statusCode"] == 200
+    assert first["headers"]["x-total-count"] == "4"
+    ids = [item["id"] for item in _body(first)]
+    ids += [item["id"] for item in _body(second)]
+    assert ids == [older_id, *tie_ids]
+    assert len(set(ids)) == 4  # no duplicates across the page boundary
+
+
 def test_get_item_returns_the_entry_and_404s(
     as_caller: Any, dsql: Any, vp: Any
 ) -> None:
@@ -1076,23 +1127,23 @@ _REF_COUNT_ALL_SQL = (
 _REF_LIST_NO_FILTER_SQL = (
     "SELECT id, type, code, name, description, status, attributes, created_by, "
     "created_at, updated_at FROM product_catalog_reference_data "
-    "ORDER BY created_at LIMIT %s OFFSET %s"
+    "ORDER BY created_at, id LIMIT %s OFFSET %s"
 )
 _REF_LIST_TYPE_SQL = (
     "SELECT id, type, code, name, description, status, attributes, created_by, "
     "created_at, updated_at FROM product_catalog_reference_data "
-    "WHERE type = %s ORDER BY created_at LIMIT %s OFFSET %s"
+    "WHERE type = %s ORDER BY created_at, id LIMIT %s OFFSET %s"
 )
 _REF_LIST_STATUS_SQL = (
     "SELECT id, type, code, name, description, status, attributes, created_by, "
     "created_at, updated_at FROM product_catalog_reference_data "
-    "WHERE status = %s ORDER BY created_at LIMIT %s OFFSET %s"
+    "WHERE status = %s ORDER BY created_at, id LIMIT %s OFFSET %s"
 )
 _REF_LIST_ALL_SQL = (
     "SELECT id, type, code, name, description, status, attributes, created_by, "
     "created_at, updated_at FROM product_catalog_reference_data "
     "WHERE type = %s AND status = %s "
-    "ORDER BY created_at LIMIT %s OFFSET %s"
+    "ORDER BY created_at, id LIMIT %s OFFSET %s"
 )
 
 
@@ -1221,7 +1272,66 @@ def test_reference_data_composes_sql_through_validated_helpers(
             tuple(reference_data._ENTRY_COLUMNS),
             "product_catalog_reference_data",
             ("type = %s", "status = %s"),
-            ("created_at",),
+            ("created_at", "id"),
             True,
         ),
     ]
+
+
+# ==========================================================================
+# Review follow-ups (RC-4 / RC-5 / RC-6 — add-reference-data-management)
+# ==========================================================================
+
+
+class _NoRowcountResult:
+    """An executor result that exposes no ``rowcount`` attribute (RC-4)."""
+
+    def fetchall(self) -> list[tuple[Any, ...]]:
+        return []
+
+
+class _NoRowcountConn:
+    """Minimal Executor whose results lack ``rowcount`` (RC-4)."""
+
+    def execute(self, sql: str, params: Any = None) -> _NoRowcountResult:
+        return _NoRowcountResult()
+
+    def transaction(self) -> Any:
+        return None
+
+
+def test_retire_entry_without_rowcount_never_claims_success() -> None:
+    # RC-4: a result lacking ``rowcount`` must not be optimistically assumed
+    # to have retired the entry (that would write an outbox event for an
+    # update that may not have applied). Raising aborts the transaction.
+    with pytest.raises(AttributeError):
+        reference_data.retire_entry(_NoRowcountConn(), str(uuid.uuid4()))
+
+
+def test_correlation_id_falls_back_to_a_new_id_when_context_absent() -> None:
+    # RC-5: with no active correlation context the helper must fall back to a
+    # fresh valid id (mirrors service-catalog) — never the empty string.
+    generated = contextvars.Context().run(reference_data._correlation_id)
+    assert generated
+    assert CORRELATION_ID_RE.match(generated) is not None
+
+
+def test_create_entry_raises_explicit_error_when_reload_misses(
+    dsql: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # RC-6: the post-INSERT reload cannot miss in the same transaction; if it
+    # ever does, raise an explicit internal error instead of returning an
+    # empty dict that surfaces as a diagnostic-free KeyError 500.
+    monkeypatch.setattr(reference_data, "load_entry", lambda conn, id_: None)
+    with pytest.raises(RuntimeError, match="not found after INSERT"):
+        reference_data.create_entry(
+            dsql,
+            entry_id=str(uuid.uuid4()),
+            type_="reasonCode",
+            code="RELOAD-MISS",
+            name="Reload miss",
+            description=None,
+            attributes={},
+            created_by="admin-sub",
+            correlation_id="corr-rc6",
+        )

@@ -21,7 +21,7 @@ Pydantic parse (unknown keys incl. ``status`` → 400 naming the key; F-2
 bounds; F-3 code charset) → fixed-type check → catch-all validator on
 ``code`` then ``name`` (shared py-common module, threat-model F-1) → one DSQL
 transaction (INSERT + outbox row; ``23505`` → 409 naming the existing entry).
-Patch: authorize → immutable ``type``/``code`` → ``null`` values → closed
+Patch: authorize → ``null`` values → immutable ``type``/``code`` → closed
 allow-list → catch-all ``name`` → load (404) → status rules (409) / guarded
 retirement (``WHERE status = 'active'`` + outbox row, same transaction) /
 content edit (no event). Payload validity precedes state evaluation.
@@ -55,7 +55,7 @@ from galaxy_common import (
 from galaxy_common.auth import current_caller
 from galaxy_common.db import Executor, count_from, select_from
 from galaxy_common.events import OutboxRow
-from galaxy_common.observability import get_correlation
+from galaxy_common.observability import get_correlation, new_correlation_id
 from galaxy_common.policy import authorize
 from galaxy_common.reference_data import (
     assert_entry_values_ok,
@@ -311,7 +311,10 @@ def list_entries(
                 _ENTRY_COLUMNS,
                 "product_catalog_reference_data",
                 where=fragments,
-                order_by=("created_at",),
+                # ``created_at`` is the transaction-start time, so rows inserted in
+                # one transaction share it; ``id`` breaks the tie so paging is
+                # stable (RC-1).
+                order_by=("created_at", "id"),
                 limit_offset=True,
             ),
             params + (limit, offset),
@@ -363,7 +366,13 @@ def create_entry(
         status="active",
         correlation_id=correlation_id,
     )
-    return (load_entry(conn, entry_id) or {}), outbox_row
+    entry = load_entry(conn, entry_id)
+    if entry is None:
+        # The reload cannot miss in the same transaction; if it ever does,
+        # fail loudly (contained 500) rather than returning an empty dict that
+        # surfaces as a diagnostic-free KeyError.
+        raise RuntimeError(f"reference data entry {entry_id} not found after INSERT")
+    return entry, outbox_row
 
 
 def retire_entry(conn: Executor, entry_id: str) -> int:
@@ -371,10 +380,11 @@ def retire_entry(conn: Executor, entry_id: str) -> int:
 
     Rowcount 1 → this call retired the entry (the caller writes the outbox
     row); rowcount 0 → a concurrent retirement already won (the caller answers
-    200 no-op with no second event).
+    200 no-op with no second event). No optimistic default: a result without
+    ``rowcount`` raises (the transaction aborts) instead of assuming success.
     """
     result = conn.execute(_RETIRE_ENTRY, (entry_id,))
-    return int(getattr(result, "rowcount", 1))
+    return int(result.rowcount)
 
 
 def update_entry_content(
@@ -555,7 +565,7 @@ def _authorize(resource_id: str | None = None) -> None:
 
 def _correlation_id() -> str:
     correlation = get_correlation()
-    return correlation.correlation_id if correlation else ""
+    return correlation.correlation_id if correlation else new_correlation_id()
 
 
 # --------------------------------------------------------------------------
