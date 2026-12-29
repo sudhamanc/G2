@@ -214,22 +214,22 @@ def _assert_503(exc: TmfApiError, *, peer: str) -> None:
 
 
 def test_cross_client_bounds_match_the_agreed_limits() -> None:
-    """Both clients pin the agreed transport limits: 1 s connect, 3 s total,
+    """Both clients pin the agreed transport limits: 1 s connect, 10 s total,
     1 MiB response cap, no redirect following, stdlib http.client only."""
     assert SC_CONNECT_TIMEOUT_S == 1.0
-    assert SC_TOTAL_TIMEOUT_S == 3.0
+    assert SC_TOTAL_TIMEOUT_S == 10.0
     assert SC_MAX_RESPONSE_BYTES == 1024 * 1024
     assert PC_MAX_RESPONSE_BYTES == 1024 * 1024
 
     params = inspect.signature(ProductCatalogClient.__init__).parameters
     assert params["connect_timeout_s"].default == 1.0
-    assert params["total_timeout_s"].default == 3.0
+    assert params["total_timeout_s"].default == 10.0
     assert params["max_bytes"].default == 1024 * 1024
     assert params["allow_http"].default is False
 
     sc_params = inspect.signature(ServiceCatalogClient.__init__).parameters
     assert sc_params["connect_timeout_s"].default == 1.0
-    assert sc_params["total_timeout_s"].default == 3.0
+    assert sc_params["total_timeout_s"].default == 10.0
     assert sc_params["max_bytes"].default == SC_MAX_RESPONSE_BYTES
 
     for path in (SC_CLIENT_PATH, PC_CLIENT_PATH):
@@ -328,18 +328,18 @@ def test_connect_timeout_is_one_second_and_timeout_maps_to_503() -> None:
     assert factory_pc.calls and factory_pc.calls[0][2] == 1.0
 
 
-def test_total_timeout_defaults_to_three_seconds() -> None:
-    """The shared total time budget is 3 s on both clients (the internal
+def test_total_timeout_defaults_to_ten_seconds() -> None:
+    """The shared total time budget is 10 s on both clients (the internal
     attribute the deadline arithmetic reads)."""
     client = ServiceCatalogClient(
         parameter_resolver=_Resolver(SC_BASE_URL),
         connection_factory=_ConnFactory(_FakeResponse()),
     )
-    assert client._total == 3.0
+    assert client._total == 10.0
     pc_client = ProductCatalogClient(
         PC_BASE_URL, connection_factory=_ConnFactory(_FakeResponse())
     )
-    assert pc_client._total == 3.0
+    assert pc_client._total == 10.0
 
 
 # ===========================================================================
