@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T21:21:38.024Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-4617",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Factory decision: DEPLOY-05 is accepted as a smoke-script defect (not a product defect). Verified in code: the projection find_or_create_orderfeed_project (repository.py:422-438, source='orderFeed' AND state='active') is the designed D2 find-or-create and correctly reused customer-a's existing active unassigned orderFeed project 5a7fbdca; the order was accepted by ProductOrdering (625e7b7c) and processed by the PM consumer, so the product path works. The defect is accept_order in scripts/smoke_pm_assignment_and_checklists.py requiring a NEW queue id. Fix dispatched to devops-engineer (files scripts/smoke_pm_assignment_and_checklists.py): accept the existing active unassigned customer-a orderFeed project when no new id appears, keep the ProductOrdering acceptance proof (submission completed + orderId read 200), and model the fake on find-or-create. After the fix: test refresh, both reviews, evidence check, then release stage run 4.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4619"
+}

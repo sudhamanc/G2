@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T21:25:12.335Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-4617",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "DEPLOY-05 fixed in scripts/smoke_pm_assignment_and_checklists.py only. Shared _accept_order now snapshots the queue before submission, requires CPQ sync submission status=completed with 2xx responseStatus and orderId, proves ProductOrdering acceptance with GET productOrder/{orderId} 200 (base path from the contract), and returns either a new active customer-a queue entry or the pre-existing active unassigned customer-a orderFeed project found in the queue (source=orderFeed, state=active, owner null) once accepted; timeout messages distinguish acceptance vs queue. FakeSmokeApi models find-or-create (existing active orderFeed reused, new orderFeed created on fresh), records submission/product-order state, and self-check adds a reuse case. TDD red: reuse self-check FAIL (returned new id, orderId empty); green: --self-check exit 0 smoke checks PASS + 2 new PASS assertions. ruff check/format and py_compile clean. Note for run 4: read-only check shows dev orderFeed project 5a7fbdca has 0 checklists; leg 5 readiness may fail on that legacy project unless dev state/backfill is handled.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4621"
+}

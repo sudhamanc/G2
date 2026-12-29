@@ -77,6 +77,7 @@ FOUNDATION_STACK = "Galaxy-dev-Foundation"
 
 PM_BASE_PATH = "/tmf-api/projectManagement/v5"
 CPQ_SIM_PATH = "/_sim/cpq"
+PRODUCT_ORDERING_BASE_PATH = "/tmf-api/productOrderingManagement/v5"
 
 ADMIN_SECRET = "galaxy/dev/identity/admin-user-password"
 FIXTURE_SECRET = "galaxy/dev/identity/fixture-{username}-password"
@@ -163,6 +164,10 @@ class SmokeApi(Protocol):
     def restore_order_intake(
         self, token: str, prior_target_url: str | None
     ) -> None: ...
+
+    def submit_cpq_order(self, token: str) -> tuple[int, Any]: ...
+
+    def read_product_order(self, token: str, order_id: str) -> tuple[int, Any]: ...
 
     def accept_order(self, token: str) -> str: ...
 
@@ -273,6 +278,10 @@ class FakeSmokeApi:
         self.cpq_config: dict[str, Any] = {"targetUrl": self.initial_cpq_target_url}
         self.cpq_config_puts: list[dict[str, Any]] = []
         self.cpq_submissions = 0
+        self.product_orders: dict[str, dict[str, Any]] = {}
+        self.last_submission: dict[str, Any] = {}
+        self.order_wait_seconds = 0.5
+        self.order_poll_seconds = 0.05
 
     def _init_templates(self) -> None:
         handoff: dict[str, Any] = {
@@ -582,6 +591,7 @@ class FakeSmokeApi:
         customer: str,
         name: str,
         description: str | None = None,
+        source: str = "manual",
         instantiate: bool = True,
     ) -> dict[str, Any]:
         project_id = str(uuid.uuid4())
@@ -592,7 +602,7 @@ class FakeSmokeApi:
             "description": description,
             "customerExternalId": customer,
             "state": "active",
-            "source": "manual",
+            "source": source,
             "ownerUserId": None,
             "executionReadiness": "pending",
             "createdDate": now,
@@ -648,6 +658,16 @@ class FakeSmokeApi:
 
     # -- control methods (fake-only) -------------------------------------
 
+    def seed_orderfeed_project(self, customer: str = "customer-a") -> str:
+        """Seed one pre-existing active unassigned ``orderFeed`` project (the
+        order-feed find-or-create target) and return its id."""
+        project = self._create_project(
+            customer=customer,
+            name="Existing order-feed project",
+            source="orderFeed",
+        )
+        return str(project["id"])
+
     def begin_order_intake(self, token: str) -> str | None:
         actor = self._actor(token)
         if actor is None or not self._is_admin(actor):
@@ -669,20 +689,57 @@ class FakeSmokeApi:
         self.cpq_config_puts.append({"targetUrl": prior_target_url})
         self.cpq_config["targetUrl"] = prior_target_url
 
-    def accept_order(self, token: str) -> str:
+    def _find_active_orderfeed(self, customer: str) -> dict[str, Any] | None:
+        for project in self.projects.values():
+            if (
+                project["customerExternalId"] == customer
+                and project.get("source") == "orderFeed"
+                and project["state"] == "active"
+            ):
+                return project
+        return None
+
+    def submit_cpq_order(self, token: str) -> tuple[int, Any]:
         actor = self._actor(token)
         if actor is None or not self._is_admin(actor):
-            raise SmokeError("accept_order requires the admin token")
+            raise SmokeError("submit_cpq_order requires the admin token")
         if self.cpq_config.get("targetUrl") != self.product_ordering_url:
             raise SmokeError(
                 "CPQ simulator targetUrl is not pointing at ProductOrdering before "
                 "the order submission"
             )
         self.cpq_submissions += 1
-        project = self._create_project(
-            customer="customer-a", name="Smoke order project"
-        )
-        return str(project["id"])
+        order_id = f"fake-order-{self.cpq_submissions}"
+        self.product_orders[order_id] = {"id": order_id, "state": "acknowledged"}
+        self.last_submission = {
+            "status": "completed",
+            "responseStatus": 201,
+            "orderId": order_id,
+        }
+        # The projection's find-or-create (repository.py
+        # find_or_create_orderfeed_project): reuse the customer's active
+        # orderFeed project; create one (unassigned, in the queue) only when
+        # none exists.
+        project = self._find_active_orderfeed("customer-a")
+        if project is None:
+            self._create_project(
+                customer="customer-a",
+                name="Customer project customer-a",
+                source="orderFeed",
+            )
+        return 201, dict(self.last_submission)
+
+    def read_product_order(self, token: str, order_id: str) -> tuple[int, Any]:
+        actor = self._actor(token)
+        if actor is None:
+            return self._auth_error(401, "Unauthorized")
+        order = self.product_orders.get(order_id)
+        if order is None:
+            return self._auth_error(404, "NotFound")
+        return 200, dict(order)
+
+    def accept_order(self, token: str) -> str:
+        return _accept_order(self, token)
 
     def prepare_missing_acceptance_project(self, token: str, name: str) -> str:
         actor = self._actor(token)
@@ -1653,6 +1710,8 @@ class LiveSmokeApi:
     """Live dev API client (HTTP + AppSync Events WebSocket + DSQL fixture)."""
 
     is_live = True
+    order_wait_seconds = 240.0
+    order_poll_seconds = 5.0
 
     def __init__(
         self,
@@ -1851,50 +1910,41 @@ class LiveSmokeApi:
                 f"{body}"
             )
 
-    def accept_order(self, token: str) -> str:
+    def submit_cpq_order(self, token: str) -> tuple[int, Any]:
         status, body = self._cpq_request(
             "PUT", "/scenario", token=token, body={"scenario": "happy"}
         )
         if status != 200:
             raise SmokeError(f"CPQ scenario happy returned HTTP {status}: {body}")
-        before_status, before = self.request(
-            "GET", "/unassignedQueue?limit=100", token=token
-        )
-        if before_status != 200 or not isinstance(before, list):
-            raise SmokeError(
-                f"could not read the unassigned queue: {before_status} {before}"
-            )
-        before_ids = {
-            str(entry.get("id")) for entry in before if isinstance(entry, dict)
-        }
-        status, body = self._cpq_request(
+        return self._cpq_request(
             "POST",
             "/submissions",
             token=token,
             body={"channel": "sync"},
             idempotency_key=_new_idem("cpq"),
         )
-        if status not in (200, 201, 202) or not isinstance(body, dict):
-            raise SmokeError(f"CPQ submission returned HTTP {status}: {body}")
-        deadline = time.time() + 240
-        while time.time() < deadline:
-            queue_status, queue = self.request(
-                "GET", "/unassignedQueue?limit=100", token=token
-            )
-            if queue_status != 200 or not isinstance(queue, list):
-                time.sleep(5)
-                continue
-            for entry in queue:
-                if (
-                    isinstance(entry, dict)
-                    and str(entry.get("id")) not in before_ids
-                    and entry.get("customerExternalId") == "customer-a"
-                ):
-                    return str(entry["id"])
-            time.sleep(5)
-        raise SmokeError(
-            "accepted CPQ order did not appear in the unassigned queue within 240 s"
+
+    def read_product_order(self, token: str, order_id: str) -> tuple[int, Any]:
+        """Read the order back from ProductOrdering: the acceptance proof that
+        the submitted CPQ order reached the real target (not a stub)."""
+        url = (
+            f"{self.product_ordering_url}{PRODUCT_ORDERING_BASE_PATH}/productOrder/"
+            f"{urllib.parse.quote(order_id, safe='')}"
         )
+        headers = {"Accept": "application/json", "Authorization": f"Bearer {token}"}
+        request = urllib.request.Request(url, method="GET", headers=headers)
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout_s) as response:
+                raw = response.read()
+                return response.status, json.loads(raw) if raw else None
+        except urllib.error.HTTPError as exc:
+            raw = exc.read()
+            return exc.code, raw.decode(errors="replace")[:200]
+        except urllib.error.URLError as exc:
+            raise SmokeError(f"could not reach {url}: {exc.reason}") from exc
+
+    def accept_order(self, token: str) -> str:
+        return _accept_order(self, token)
 
     def subscribe(self, token: str, channel: str) -> LiveSubscription:
         subscription = LiveSubscription(token, channel, self.events_url)
@@ -2009,6 +2059,126 @@ def _race_claims(
             futures = [pool.submit(call, token) for token in tokens]
             return [future.result() for future in futures]
     return [call(token) for token in tokens]
+
+
+def _existing_orderfeed_project_in_queue(
+    api: SmokeApi, token: str, queue: list[Any]
+) -> str | None:
+    """The id of a customer-a active unassigned ``orderFeed`` project already
+    in the queue (the projection's find-or-create target), or None."""
+    for entry in queue:
+        if not isinstance(entry, dict):
+            continue
+        entry_id = entry.get("id")
+        if (
+            not entry_id
+            or entry.get("customerExternalId") != "customer-a"
+            or entry.get("state") != "active"
+        ):
+            continue
+        detail_status, detail = api.request(
+            "GET", f"/customerProject/{entry_id}", token=token
+        )
+        if (
+            detail_status == 200
+            and isinstance(detail, dict)
+            and detail.get("source") == "orderFeed"
+            and detail.get("state") == "active"
+            and detail.get("ownerUserId") is None
+        ):
+            return str(entry_id)
+    return None
+
+
+def _accept_order(api: SmokeApi, token: str) -> str:
+    """Submit one CPQ happy order and return the project it lands on.
+
+    The order-feed projection find-or-create (repository.py
+    ``find_or_create_orderfeed_project``) reuses the customer's existing active
+    ``orderFeed`` project, so the accepted order either creates a new
+    unassigned queue entry (fresh environment) or joins the existing active
+    unassigned customer-a orderFeed project in the queue. Both cases must also
+    prove ProductOrdering accepted the order: the CPQ sync submission reports
+    ``status == completed`` with a 2xx ``responseStatus`` and an ``orderId``,
+    and ``GET /productOrder/{orderId}`` on ProductOrdering returns 200."""
+    before_status, before = api.request(
+        "GET", "/unassignedQueue?limit=100", token=token
+    )
+    if before_status != 200 or not isinstance(before, list):
+        raise SmokeError(
+            f"could not read the unassigned queue: {before_status} {before}"
+        )
+    before_ids = {str(entry.get("id")) for entry in before if isinstance(entry, dict)}
+    existing_orderfeed = _existing_orderfeed_project_in_queue(api, token, before)
+    status, body = api.submit_cpq_order(token)
+    if status not in (200, 201, 202) or not isinstance(body, dict):
+        raise SmokeError(f"CPQ submission returned HTTP {status}: {body}")
+    submission_status = body.get("status")
+    if submission_status != "completed":
+        raise SmokeError(
+            f"CPQ submission did not complete: status={submission_status!r} "
+            f"responseStatus={body.get('responseStatus')!r}"
+        )
+    response_status = body.get("responseStatus")
+    if not isinstance(response_status, int) or not (200 <= response_status < 300):
+        raise SmokeError(
+            f"CPQ submission target returned HTTP {response_status!r}; the order "
+            "was not accepted by ProductOrdering"
+        )
+    order_id = body.get("orderId")
+    if not isinstance(order_id, str) or not order_id:
+        raise SmokeError("CPQ submission completed without an orderId")
+    deadline = time.time() + float(getattr(api, "order_wait_seconds", 240.0))
+    poll = float(getattr(api, "order_poll_seconds", 5.0))
+    accepted = False
+    queue_entry_found = False
+    while time.time() < deadline:
+        order_status, order_body = api.read_product_order(token, order_id)
+        if order_status == 200 and isinstance(order_body, dict):
+            accepted = True
+        queue_status, queue = api.request(
+            "GET", "/unassignedQueue?limit=100", token=token
+        )
+        if queue_status == 200 and isinstance(queue, list):
+            entries = {
+                str(entry["id"]): entry
+                for entry in queue
+                if isinstance(entry, dict) and entry.get("id")
+            }
+            for entry_id, entry in entries.items():
+                if (
+                    entry.get("customerExternalId") == "customer-a"
+                    and entry.get("state") == "active"
+                    and entry_id not in before_ids
+                ):
+                    queue_entry_found = True
+                    if accepted:
+                        return entry_id
+            if existing_orderfeed is not None and existing_orderfeed in entries:
+                entry = entries[existing_orderfeed]
+                if (
+                    entry.get("customerExternalId") == "customer-a"
+                    and entry.get("state") == "active"
+                ):
+                    queue_entry_found = True
+                    if accepted:
+                        return existing_orderfeed
+        time.sleep(poll)
+    if accepted and not queue_entry_found:
+        raise SmokeError(
+            f"product order {order_id} was accepted by ProductOrdering but no "
+            "unassigned customer-a queue entry (new or existing active orderFeed "
+            "project) appeared within the wait"
+        )
+    if queue_entry_found and not accepted:
+        raise SmokeError(
+            f"product order {order_id} was not confirmed readable from "
+            f"ProductOrdering (CPQ submission status {submission_status!r}) "
+            "within the wait"
+        )
+    raise SmokeError(
+        "accepted CPQ order did not appear in the unassigned queue within 240 s"
+    )
 
 
 def run_smoke(api: SmokeApi, env: dict[str, str]) -> int:
@@ -2949,6 +3119,28 @@ def self_check() -> int:
         restored == api.initial_cpq_target_url
         and last_put == {"targetUrl": api.initial_cpq_target_url},
         f"restored targetUrl={restored}",
+    )
+
+    reuse_api = FakeSmokeApi()
+    existing_project = reuse_api.seed_orderfeed_project("customer-a")
+    prior_target = reuse_api.begin_order_intake("tok-admin")
+    reused_project = reuse_api.accept_order("tok-admin")
+    reuse_api.restore_order_intake("tok-admin", prior_target)
+    check(
+        "self-check: order leg reuses an existing active unassigned customer-a orderFeed project",
+        reused_project == existing_project and len(reuse_api.projects) == 1,
+        f"existing={existing_project} returned={reused_project}",
+    )
+    submission = reuse_api.last_submission
+    check(
+        "self-check: ProductOrdering acceptance proof holds for the reused-project order",
+        submission.get("status") == "completed"
+        and isinstance(submission.get("responseStatus"), int)
+        and 200 <= submission["responseStatus"] < 300
+        and isinstance(submission.get("orderId"), str)
+        and bool(submission["orderId"])
+        and submission["orderId"] in reuse_api.product_orders,
+        f"orderId={submission.get('orderId', '')}",
     )
     if failures:
         print(f"smoke self-check FAILED ({len(failures)} failures)")
