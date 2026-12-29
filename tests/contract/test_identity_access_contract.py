@@ -211,9 +211,10 @@ def test_identity_access_api_conforms_to_contract(case) -> None:
     "accepts a garbage token" heuristic is unreachable here by design.
 
     ``positive_data_acceptance`` (the ST202 / ``RejectedPositiveData`` check) is
-    excluded for the two create operations whose bodies reference resources that
-    must already exist — ``POST /userRole`` (role, user) and ``POST
-    /customerAssignment`` (user, customer). Its premise — every schema-valid
+    excluded for the three create operations whose bodies reference resources that
+    must already exist — ``POST /userRole`` (role, user), ``POST
+    /customerAssignment`` (user, customer) and ``POST /programAssignment``
+    (program manager, project manager). Its premise — every schema-valid
     request is accepted — does not hold there: Schemathesis generates references
     that are schema-valid but absent from the seeded inventory, and the handlers
     correctly reject them (a TMF 400 for an unknown customer/role;
@@ -228,6 +229,7 @@ def test_identity_access_api_conforms_to_contract(case) -> None:
     if case.method == "POST" and case.operation.path in {
         "/userRole",
         "/customerAssignment",
+        "/programAssignment",
     }:
         excluded_checks.append(positive_data_acceptance)
     case.call_and_validate(excluded_checks=excluded_checks)

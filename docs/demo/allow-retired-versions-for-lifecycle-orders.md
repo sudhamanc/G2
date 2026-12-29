@@ -251,7 +251,7 @@ five-minute demo keeps the sync legs.
 
 ## Links
 
-- Change: `openspec/changes/allow-retired-versions-for-lifecycle-orders/`
+- Change: `openspec/changes/archive/2026-12-23-allow-retired-versions-for-lifecycle-orders/`
   (proposal › Demo story; design › Migration Plan + Detailed design §6.4 —
   the demo/smoke runbook sequence this script follows)
 - Automated end-to-end proof (same sequence, against dev):

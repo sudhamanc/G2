@@ -77,7 +77,6 @@ CONTRACT_PATH = ROOT / "contracts" / "openapi" / "simulators" / "cpq.yaml"
 CONTRACT = yaml.safe_load(CONTRACT_PATH.read_text())
 SCHEMAS = CONTRACT["components"]["schemas"]
 
-CREATION_DATE = "2026-12-06T00:00:00Z"
 
 
 def _resolve(node: Any, root: dict[str, Any], _depth: int = 0) -> Any:
@@ -116,7 +115,6 @@ def _build(template_id: str, *, related_order_id: str | None = None) -> dict[str
         template["productOrder"],
         external_id="cpq-conformance-1",
         related_order_id=related_order_id,
-        creation_date=CREATION_DATE,
     )
 
 
@@ -147,7 +145,7 @@ def test_tmf622__revision_template_builds_a_valid_product_order() -> None:
 
 def test_tmf622__cancellation_builder_shape_is_valid() -> None:
     """The cancellation builder produces a valid TMF622 ``CancelProductOrder``."""
-    cancel = build_cancel_product_order("po-1", creation_date=CREATION_DATE)
+    cancel = build_cancel_product_order("po-1")
     assert _errors(_CANCEL_VALIDATOR, cancel) == []
     assert cancel["@type"] == "CancelProductOrder"
     assert cancel["productOrder"]["id"] == "po-1"

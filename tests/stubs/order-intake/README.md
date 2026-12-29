@@ -23,7 +23,7 @@ It implements the **published product-ordering baseline**
 Contract: the stub serves the TMF622 v5 paths the simulator appends —
 `POST /tmf-api/productOrderingManagement/v5/productOrder` and
 `.../cancelProductOrder`. Design:
-[`openspec/changes/add-cpq-simulator/design.md`](../../openspec/changes/add-cpq-simulator/design.md)
+[`openspec/changes/archive/2026-12-06-add-cpq-simulator/design.md`](../../openspec/changes/archive/2026-12-06-add-cpq-simulator/design.md)
 §2b, §5.3, §6c, §7.
 
 ## Endpoints
@@ -102,7 +102,7 @@ deploy** (`tests/integration/test_cpq_simulator_dev.py`, task 7.5).
 
 ## Links
 
-- Design: `openspec/changes/add-cpq-simulator/design.md` (§2b, §5.3, §6c, §7)
+- Design: `openspec/changes/archive/2026-12-06-add-cpq-simulator/design.md` (§2b, §5.3, §6c, §7)
 - Simulator: `simulators/cpq/README.md`
 - Baseline spec it implements: `openspec/specs/product-ordering/`
 - Deploy/teardown runbook: `docs/runbooks/deploy-dev.md` (§3h, §5)

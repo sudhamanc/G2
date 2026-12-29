@@ -71,7 +71,7 @@ StartResponse = Callable[[str, Iterable[tuple[str, str]]], None]
 #: The deterministic **test** API key (an obviously fake contract value — the
 #: real key lives only in Secrets Manager; this is the fake the harness's
 #: secrets seam returns, never a shipped secret).
-API_KEY = "contract-capture-api-key-not-a-real-secret"
+API_KEY = "test-contract-capture-api-key"
 
 #: The verified admin caller for the control API (JWT is injected, not
 #: verified — see module docstring).

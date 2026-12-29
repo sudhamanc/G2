@@ -138,7 +138,7 @@ SUBMITTER_M2M_CALLER = Caller(
 
 #: A user holding only the order-operations role (the retry's operator).
 ORDER_OPERATIONS_CALLER = Caller(
-    kind="user", subject="ops-contract-sub", roles=("order-operations",)
+    kind="user", subject="ops-contract-sub", roles=("orderOperations",)
 )
 
 #: A user holding no billing action (denied the commands by the deployed

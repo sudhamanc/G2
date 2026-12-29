@@ -56,6 +56,6 @@ See `docs/demo/add-py-common-library.md` for the walkthrough.
 ## Links
 
 - Library: `packages/py-common/README.md`
-- Spec: `openspec/changes/add-py-common-library/specs/py-common/spec.md`
+- Spec: `openspec/changes/archive/2026-12-04-add-py-common-library/specs/py-common/spec.md`
   (requirement "Sample handler demonstrates the conventions end to end")
-- Design: `openspec/changes/add-py-common-library/design.md` (Handlers table)
+- Design: `openspec/changes/archive/2026-12-04-add-py-common-library/design.md` (Handlers table)

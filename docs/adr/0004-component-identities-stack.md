@@ -5,7 +5,7 @@
 - **Deciders:** solution-architect (factory: add-product-catalog, design-fix stage)
 - **Change:** add-product-catalog
 - **Amends:** ADR-0003 (provisioning-location clause only)
-- **Trigger:** deploy blocker m-0076 / `openspec/changes/add-product-catalog/factory/deploy-report.md` §5
+- **Trigger:** deploy blocker m-0076 / `openspec/changes/archive/2026-12-06-add-product-catalog/factory/deploy-report.md` §5
 
 ## Context
 

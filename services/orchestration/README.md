@@ -44,9 +44,9 @@ reason sources, three new event types and a three-pass sweeper — see
 Contracts: [`contracts/openapi/orchestration.yaml`](../../contracts/openapi/orchestration.yaml)
 1.2.0 (the API) and [`contracts/asyncapi/orchestration.yaml`](../../contracts/asyncapi/orchestration.yaml)
 1.1.0 (the ten produced + six consumed event types). Spec deltas:
-[`openspec/changes/add-orchestration/specs/orchestration/spec.md`](../../openspec/changes/add-orchestration/specs/orchestration/spec.md)
+[`openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md)
 and [`openspec/changes/add-four-date-model/specs/orchestration/spec.md`](../../openspec/changes/add-four-date-model/specs/orchestration/spec.md).
-Design: [`openspec/changes/add-orchestration/design.md`](../../openspec/changes/add-orchestration/design.md)
+Design: [`openspec/changes/archive/2026-12-12-add-orchestration/design.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/design.md)
 and [`openspec/changes/add-four-date-model/design.md`](../../openspec/changes/add-four-date-model/design.md).
 ADRs: [`docs/adr/0020-plan-item-durable-execution-lifecycle.md`](../../docs/adr/0020-plan-item-durable-execution-lifecycle.md)
 (the plan-item durable execution) and [`docs/adr/0039-shared-scheduling-defaults-ssm-parameter.md`](../../docs/adr/0039-shared-scheduling-defaults-ssm-parameter.md)
@@ -58,10 +58,10 @@ Contracts: [`contracts/openapi/orchestration.yaml`](../../contracts/openapi/orch
 (the API, 1.2.0) and [`contracts/asyncapi/orchestration.yaml`](../../contracts/asyncapi/orchestration.yaml)
 (the seven produced + five consumed event types — additive `planItem` payload
 fields). Spec deltas:
-[`openspec/changes/add-orchestration/specs/orchestration/spec.md`](../../openspec/changes/add-orchestration/specs/orchestration/spec.md)
+[`openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md)
 and
 [`openspec/changes/add-capability-registry/specs/orchestration/spec.md`](../../openspec/changes/add-capability-registry/specs/orchestration/spec.md).
-Designs: [`openspec/changes/add-orchestration/design.md`](../../openspec/changes/add-orchestration/design.md),
+Designs: [`openspec/changes/archive/2026-12-12-add-orchestration/design.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/design.md),
 [`openspec/changes/add-capability-registry/design.md`](../../openspec/changes/add-capability-registry/design.md).
 ADRs: [`docs/adr/0020-plan-item-durable-execution-lifecycle.md`](../../docs/adr/0020-plan-item-durable-execution-lifecycle.md),
 [`docs/adr/0038-orchestration-pins-capability-routing-manual-task-completion.md`](../../docs/adr/0038-orchestration-pins-capability-routing-manual-task-completion.md).
@@ -871,9 +871,9 @@ capability-routing deploy smoke and performance harness is
   `contracts/asyncapi/orchestration.yaml` (1.1.0),
   `contracts/openapi/project-management.yaml` (1.5.0),
   `contracts/asyncapi/project-management.yaml` (1.3.0)
-- Spec deltas: [`openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md) · [`add-entity-audit-trail` audit delta](../../openspec/changes/add-entity-audit-trail/specs/orchestration/spec.md) · [`add-capability-registry` delta](../../openspec/changes/add-capability-registry/specs/orchestration/spec.md)
-- Design: [`openspec/changes/archive/2026-12-12-add-orchestration/design.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/design.md) · [`add-entity-audit-trail` audit design](../../openspec/changes/add-entity-audit-trail/design.md) · [`add-capability-registry` design](../../openspec/changes/add-capability-registry/design.md)
-- ADRs: [`0020`](../../docs/adr/0020-plan-item-durable-execution-lifecycle.md) (the plan-item durable execution), [`0021`](../../docs/adr/0021-per-component-transactional-audit-trail.md) (the per-component transactional audit trail), [`0036`](../../docs/adr/0038-orchestration-pins-capability-routing-manual-task-completion.md) (capability resolution pinning and manual-task completion)
+- Spec deltas: [`openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md) · [`add-entity-audit-trail` audit delta](../../openspec/changes/archive/2026-12-23-add-entity-audit-trail/specs/orchestration/spec.md) · [`add-capability-registry` delta](../../openspec/changes/add-capability-registry/specs/orchestration/spec.md)
+- Design: [`openspec/changes/archive/2026-12-12-add-orchestration/design.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/design.md) · [`add-entity-audit-trail` audit design](../../openspec/changes/archive/2026-12-23-add-entity-audit-trail/design.md) · [`add-capability-registry` design](../../openspec/changes/add-capability-registry/design.md)
+- ADRs: [`0020`](../../docs/adr/0020-plan-item-durable-execution-lifecycle.md) (the plan-item durable execution), [`0021`](../../docs/adr/0021-per-component-transactional-audit-trail.md) (the per-component transactional audit trail), [`0038`](../../docs/adr/0038-orchestration-pins-capability-routing-manual-task-completion.md) (capability resolution pinning and manual-task completion)
 - `add-four-date-model`: [proposal and design](../../openspec/changes/add-four-date-model/design.md) · ADRs 0039–0043 in [`docs/adr/`](../../docs/adr/)
 - Demo notes: [`docs/demo/add-orchestration.md`](../../docs/demo/add-orchestration.md), [`docs/demo/add-entity-audit-trail.md`](../../docs/demo/add-entity-audit-trail.md)
 - Deploy/teardown runbook: [`docs/runbooks/deploy-dev.md`](../../docs/runbooks/deploy-dev.md)

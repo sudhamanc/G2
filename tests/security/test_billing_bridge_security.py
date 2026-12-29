@@ -456,7 +456,7 @@ class DeployedCedarSemantics:
 
         if action_id in ("submitBillingInstruction", "manageBillingInstruction"):
             # The order-operations User permit OR the named submitter Client.
-            if kind == "User" and "order-operations" in roles:
+            if kind == "User" and "orderOperations" in roles:
                 return IsAuthorizedResult(decision="ALLOW")
             if kind == "Client" and entity_id == SUBMITTER_CLIENT_ID:
                 return IsAuthorizedResult(decision="ALLOW")
@@ -615,7 +615,7 @@ def test_d_cedar_policy_text_matches_the_stack() -> None:
     changes a statement, this test fails and the mirror must be updated."""
     stack = (ROOT / "infra" / "lib" / "billing-bridge-stack.ts").read_text()
     fragments = [
-        'principal.roles.contains("order-operations")',
+        'principal.roles.contains("orderOperations")',
         'principal == Client::"${props.submitterClientId}"',
         'context.sourceComponent == "billing-bridge"',
         'principal == Client::"${props.m2mClientId}"',
@@ -635,10 +635,10 @@ def test_d_cedar_policy_text_matches_the_stack() -> None:
 #: stack drifts.
 _DEPLOYED_POLICY_TEXT = """
 permit(principal, action == GalaxyIdentity::Action::"submitBillingInstruction", resource)
-  when { (principal is User && principal.roles.contains("order-operations"))
+  when { (principal is User && principal.roles.contains("orderOperations"))
     || principal == Client::"client-billing-bridge-m2m" };
 permit(principal, action == GalaxyIdentity::Action::"manageBillingInstruction", resource)
-  when { (principal is User && principal.roles.contains("order-operations"))
+  when { (principal is User && principal.roles.contains("orderOperations"))
     || principal == Client::"client-billing-bridge-m2m" };
 permit(principal == Client::"client-billing-bridge-publisher-m2m",
   action == GalaxyIdentity::Action::"publishEvent", resource)
@@ -718,7 +718,7 @@ def _build_cedar_engine():
     entities = [
         {
             "uid": {"__entity": {"type": "GalaxyIdentity::User", "id": "ops-1"}},
-            "attrs": {"roles": ["order-operations"]},
+            "attrs": {"roles": ["orderOperations"]},
             "parents": [],
         },
         {

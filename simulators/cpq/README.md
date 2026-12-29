@@ -449,13 +449,13 @@ workspaces.
 - Design: [`openspec/changes/archive/2026-12-06-add-cpq-simulator/design.md`](../../openspec/changes/archive/2026-12-06-add-cpq-simulator/design.md)
 - Spec deltas: `openspec/changes/archive/2026-12-06-add-cpq-simulator/specs/simulators/`
   (delivered behavior now in `openspec/specs/simulators/`),
-  `openspec/changes/add-intake-routing-and-agreement/specs/simulators/spec.md`
+  `openspec/changes/archive/2026-12-13-add-intake-routing-and-agreement/specs/simulators/spec.md`
 - Changes: `openspec/changes/archive/2026-12-06-add-cpq-simulator/`,
-  `openspec/changes/add-intake-routing-and-agreement/` (agreement surface,
+  `openspec/changes/archive/2026-12-13-add-intake-routing-and-agreement/` (agreement surface,
   seeding/state control, agreement-aware templates),
-  `openspec/changes/allow-retired-versions-for-lifecycle-orders/` (the
+  `openspec/changes/archive/2026-12-23-allow-retired-versions-for-lifecycle-orders/` (the
   `retired-*` templates/scenarios),
-  `openspec/changes/add-project-hierarchy-model/` (the umbrella/child order
+  `openspec/changes/archive/2026-12-29-add-project-hierarchy-model/` (the umbrella/child order
   templates — a demonstration mechanism only, baseline §0; the requirement is
   the platform's behaviour, so the change carries no `simulators` spec delta)
 - ADR: [`docs/adr/0008-simulator-deployment-and-run-state.md`](../../docs/adr/0008-simulator-deployment-and-run-state.md)

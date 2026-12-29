@@ -253,7 +253,7 @@ preview and dry-run purity.
 - ADRs: `docs/adr/0006-fulfillment-pattern-dsl-versioned-data-contract.md`,
   `docs/adr/0007-decomposition-rule-conditions-restricted-predicates.md`,
   `docs/adr/0036-capability-targeted-call-steps-additive-dsl-form.md`
-- Change: `openspec/changes/add-service-catalog/` (design D3, › The
+- Change: `openspec/changes/archive/2026-12-06-add-service-catalog/` (design D3, › The
   fulfillment-pattern DSL 1.0),
   `openspec/changes/add-capability-registry/` (spec delta
   `specs/fulfillment-patterns/spec.md`)

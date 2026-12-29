@@ -88,6 +88,6 @@ uv run --with schemathesis pytest \
 
 - Contract: [`contracts/openapi/simulators/email-capture.yaml`](../../contracts/openapi/simulators/email-capture.yaml)
 - Consumer component (the `capture` transport): [`services/notifications/README.md`](../../services/notifications/README.md)
-- Spec: [`specs/notifications`](../../openspec/changes/add-notification-service/specs/notifications/spec.md)
+- Spec: [`specs/notifications`](../../openspec/changes/archive/2026-12-25-add-notification-service/specs/notifications/spec.md)
 - Demo (the bounded-retries leg scripts `reject-all` → `happy` here): [`docs/demo/add-notification-service.md`](../../docs/demo/add-notification-service.md)
 - Deploy/teardown: [`docs/runbooks/deploy-dev.md`](../../docs/runbooks/deploy-dev.md) (§3q, §5)

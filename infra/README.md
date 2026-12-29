@@ -144,6 +144,6 @@ both paths at synth — intentional: locks are part of the definition.
 ## Links
 
 - Contract: `contracts/openapi/health.yaml`
-- Change: `openspec/changes/add-platform-baseline/` (proposal, design, specs)
+- Change: `openspec/changes/archive/2026-12-04-add-platform-baseline/` (proposal, design, specs)
 - Deploy runbook: `docs/runbooks/deploy-dev.md`
 - Demo script: `docs/demo/add-platform-baseline.md`

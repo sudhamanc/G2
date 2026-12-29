@@ -402,7 +402,7 @@ aws dynamodb update-item --table-name cpq-simulator-state \
 
 ## Links
 
-- Change: `openspec/changes/add-project-hierarchy-model/` (proposal › Demo
+- Change: `openspec/changes/archive/2026-12-29-add-project-hierarchy-model/` (proposal › Demo
   story, design › Workflows, specs for `product-ordering` /
   `project-management` / `service-ordering`).
 - Component READMEs: `services/product-ordering/README.md` › Project hierarchy

@@ -393,11 +393,11 @@ The `add-four-date-model` change makes the order the source of truth for the
 **committed completion date** (the firm order commitment, FOC) and announces
 date changes so orchestration and project-management refresh their projections
 without a rebuild. Design: `openspec/changes/add-four-date-model/design.md`;
-ADRs [0034](../../docs/adr/0039-shared-scheduling-defaults-ssm-parameter.md)
-(the shared scheduling defaults), [0035](../../docs/adr/0040-shared-four-date-derivation-rules.md)
-(the shared derivation rules), [0036](../../docs/adr/0041-dedicated-cedar-action-for-committed-date.md)
-(the dedicated Cedar action), [0037](../../docs/adr/0042-per-component-scheduled-derived-date-evaluation.md)
-and [0038](../../docs/adr/0043-jeopardy-as-or-of-reason-sources.md).
+ADRs [0039](../../docs/adr/0039-shared-scheduling-defaults-ssm-parameter.md)
+(the shared scheduling defaults), [0040](../../docs/adr/0040-shared-four-date-derivation-rules.md)
+(the shared derivation rules), [0041](../../docs/adr/0041-dedicated-cedar-action-for-committed-date.md)
+(the dedicated Cedar action), [0042](../../docs/adr/0042-per-component-scheduled-derived-date-evaluation.md)
+and [0043](../../docs/adr/0043-jeopardy-as-or-of-reason-sources.md).
 
 - **`expectedCompletionDate`** — the ProductOrder's committed (FOC) date, a
   nullable RFC 3339 `date-time` on the resource (exposed on `listProductOrder`
@@ -479,7 +479,7 @@ order rolls up its status from child orders, child orders reference the
 agreement, parent order and project and target only released sites, and
 revisions follow the site release lifecycle path. Design › Contracts /
 Workflows; ADR-0044/0045 (revision); spec delta
-[`openspec/changes/add-project-hierarchy-model/specs/product-ordering/spec.md`](../../openspec/changes/add-project-hierarchy-model/specs/product-ordering/spec.md).
+[`openspec/changes/archive/2026-12-29-add-project-hierarchy-model/specs/product-ordering/spec.md`](../../openspec/changes/archive/2026-12-29-add-project-hierarchy-model/specs/product-ordering/spec.md).
 
 ### Order classification and hierarchy references
 
@@ -975,22 +975,22 @@ Demo notes: `docs/demo/add-product-ordering.md`,
   documented on the existing `ProductOrderStateChangeEvent`)
 - Spec deltas: `openspec/changes/archive/2026-12-06-add-product-ordering/specs/product-ordering/spec.md`,
   `openspec/changes/archive/2026-12-13-add-intake-routing-and-agreement/specs/product-ordering/spec.md`,
-  `openspec/changes/allow-retired-versions-for-lifecycle-orders/specs/product-ordering/spec.md`,
+  `openspec/changes/archive/2026-12-23-allow-retired-versions-for-lifecycle-orders/specs/product-ordering/spec.md`,
   `openspec/changes/archive/2026-12-23-add-entity-audit-trail/specs/product-ordering/spec.md`,
-  `openspec/changes/add-installed-base-read-and-adopt/specs/product-ordering/spec.md`,
-  `openspec/changes/add-project-hierarchy-model/specs/product-ordering/spec.md`,
+  `openspec/changes/archive/2026-12-23-add-installed-base-read-and-adopt/specs/product-ordering/spec.md`,
+  `openspec/changes/archive/2026-12-29-add-project-hierarchy-model/specs/product-ordering/spec.md`,
   `openspec/changes/add-four-date-model/specs/product-ordering/spec.md`
 - Changes: `openspec/changes/archive/2026-12-06-add-product-ordering/`,
   `openspec/changes/archive/2026-12-13-add-intake-routing-and-agreement/` (proposal, design, tasks,
   `factory/threat-model.md`),
-  `openspec/changes/allow-retired-versions-for-lifecycle-orders/` (the
+  `openspec/changes/archive/2026-12-23-allow-retired-versions-for-lifecycle-orders/` (the
   action-aware version-state rule),
   `openspec/changes/archive/2026-12-23-add-entity-audit-trail/` (the entity audit trail),
-  `openspec/changes/add-installed-base-read-and-adopt/` (lifecycle intake
+  `openspec/changes/archive/2026-12-23-add-installed-base-read-and-adopt/` (lifecycle intake
   validation),
   `openspec/changes/add-four-date-model/` (committed date, date-change event,
   Cedar action),
-  `openspec/changes/add-project-hierarchy-model/` (the release-driven project
+  `openspec/changes/archive/2026-12-29-add-project-hierarchy-model/` (the release-driven project
   hierarchy: roll-up, child-order intake, revision paths)
 - ADRs: `docs/adr/0003-per-component-m2m-publisher-identity.md` (the dedicated
   publisher identity), `docs/adr/0004-component-identities-registry.md` (the

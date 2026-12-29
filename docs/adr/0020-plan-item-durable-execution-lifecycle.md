@@ -145,5 +145,5 @@ their applicable wait phase; an invalid command is a **no-op + audit, never a
 state change** (the execution re-enters the same wait with a fresh callback
 id). The coordinator pre-check stays as written — an optimization that makes
 the rejection path rare. The full rule table is pinned in
-`openspec/changes/add-orchestration/design.md` › Detailed design › Workflows ›
+`openspec/changes/archive/2026-12-12-add-orchestration/design.md` › Detailed design › Workflows ›
 Control-callback validation. No other decision of this ADR changes.

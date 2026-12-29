@@ -90,21 +90,20 @@ activates them.
 
 ### What's delivered vs planned
 
-The configure-without-code machinery — catalogs, decomposition rules,
-fulfillment patterns with dry-run, and the hub's registry, connectors and
-mappings — is **delivered and deployed** (see
-[What's delivered today](#whats-delivered-today)). The orchestration runtime
-that consumes patterns (plan coordinator, plan-item executions, amendments)
-and Galaxy Studio's visual pattern designer are **planned** per the
-[roadmaps](docs/roadmap/order-walking-skeleton.md).
+The configure-without-code machinery is **delivered**: catalogs, decomposition
+rules, fulfillment patterns with dry-run, the hub's registry, connectors and
+mappings, capability routing, and the orchestration runtime that consumes the
+patterns (see [What's delivered today](#whats-delivered-today)). Galaxy Studio's
+visual pattern designer and onboarding wizard and the agents that propose
+mappings are **planned** per the [full-platform roadmap](docs/roadmap/full-platform.md).
 
 ---
 
 ## Architecture at a glance
 
-The proposed end-to-end flow. Solid boxes are **delivered**; dashed boxes are
-**planned** (roadmaps: [order walking skeleton](docs/roadmap/order-walking-skeleton.md),
-[full platform](docs/roadmap/full-platform.md)).
+The end-to-end flow. Every component and simulator below is built. The **ADK
+agents are planned**, and the two UIs are partly built and not hosted yet
+([full platform](docs/roadmap/full-platform.md)).
 
 ```mermaid
 flowchart LR
@@ -280,6 +279,7 @@ tools + an ADK agent**.
 | `party-account` | Customer, party, billing-account references | TMF629, TMF632, TMF666 |
 | `billing-bridge` | NRM integration: billing account, product activation, charge start/stop | TMF666 / TMF678 |
 | `project-management` | Customer projects, sites, milestones, RAID, tasks, appointments, status reports | TMF701, TMF697, TMF646 |
+| `notifications` | Templated email notifications from platform events, with an email-capture simulator in dev | internal |
 | `event-hub` | TMF688 hub/listener registration, event bus, outbox sweeper, DLQ redrive | TMF688 |
 | `model-registry` | Bring-your-own-model profiles, secret references, agent-to-profile bindings | internal |
 | `identity-access` | Cognito, roles, Verified Permissions (Cedar), PM-to-customer assignment | TMF672 |
@@ -318,8 +318,9 @@ required tags (`project=galaxy`, `env`, `component`). Deployed stacks follow
 `Galaxy-dev-<Name>`: Baseline, Foundation (DSQL + idempotency), Identity,
 ComponentIdentities, EventHub, ProductCatalog, ServiceCatalog, CpqSimulator,
 ProductOrdering, ServiceOrdering, PartySimulator, PartyAccount, ModelRegistry,
-IntegrationHub, InventorySync, HubSeed, BillingBridge, InventorySimulator,
-NrmSimulator. See [`infra/README.md`](infra/README.md) and the
+IntegrationHub, InventorySync, HubSeed, BillingBridge, Orchestration,
+ProjectManagement, Notifications, InventorySimulator, NrmSimulator,
+CosmosSimulator, OsoSimulator, EmailCaptureSimulator and two test stubs. See [`infra/README.md`](infra/README.md) and the
 [deploy runbook](docs/runbooks/deploy-dev.md).
 
 **Contract-first:** OpenAPI 3.1 (`contracts/openapi/`) and AsyncAPI 3.0
@@ -337,11 +338,10 @@ specs. Hand-written models that drift from contracts are defects.
 - **CloudWatch Logs + metrics + X-Ray** tracing on every Lambda; durable
   execution history for plan-item workflows.
 - **Event archive in S3**; DLQ depth and redrive visible in the operations UI.
-- **Planned:** **Langfuse** live-tracing for agent runs — ADK callbacks export
-  traces (prompts, tool calls, model profiles, token usage) so every agent
-  interaction is inspectable in the showcase demo. (Not yet wired; tracked with
-  the agent track in
-  [`docs/roadmap/full-platform.md`](docs/roadmap/full-platform.md).)
+- **Langfuse** traces every agent run through one shared foundation,
+  [`packages/agent-tracing`](packages/agent-tracing/README.md), and the
+  factory's own agents through a local OpenCode plugin (ADR-0016, ADR-0017).
+  Product agents start using it when they are built.
 
 ---
 
@@ -368,9 +368,11 @@ workflow), **TMF672** (identity), **TMF652 / TMF640** (integration hub).
 
 ## User interfaces
 
-Two React SPAs (planned per the roadmaps; the walking-skeleton change lands a
-minimal shell first, then feature areas are extended one factory run at a
-time):
+Two React SPAs, extended one factory run at a time. Today the Project Portal has
+projects, documents and notes, the release hierarchy, and live order and site
+status. Galaxy Studio has reference data, orders with the live plan graph, the
+fallout queue and the umbrella-order cockpit. Neither is hosted yet. The full
+target scope:
 
 - **Project Portal** — for customer project managers: portfolio health (RAG)
   and project Gantt; a site × service status matrix and live per-site
@@ -401,38 +403,33 @@ scripted deterministic scenarios:
 | [`simulators/party`](simulators/party/README.md) | Customer/party source of truth | **Delivered** |
 | [`simulators/inventory`](simulators/inventory/README.md) | Product/service/resource inventories | **Delivered** |
 | [`simulators/nrm`](simulators/nrm/README.md) | NRM billing (charge start/stop, confirmations) | **Delivered** |
-| Cosmos (OTT security, third-party fulfillment) | fulfillment | planned |
-| OSO (connectivity fulfillment) | fulfillment | planned |
+| [`simulators/cosmos`](simulators/cosmos/README.md) | Cosmos — OTT security and third-party fulfillment | **Delivered** |
+| [`simulators/oso`](simulators/oso/README.md) | OSO — connectivity fulfillment | **Delivered** |
+| [`simulators/email-capture`](simulators/email-capture/README.md) | Outbound email provider | **Delivered** |
 
 ---
 
 ## What's delivered today
 
-Honest status as of 2026-12-08, from the
-[roadmaps](docs/roadmap/), [CHANGELOG.md](CHANGELOG.md) and factory logs.
-Components not yet built carry **planned-baseline specs** in
-[`openspec/specs/`](openspec/specs/); delivered behavior is specified there as
-changes archive.
+Status as of 2026-12-28, from the [roadmaps](docs/roadmap/),
+[CHANGELOG.md](CHANGELOG.md) and factory logs. Components not yet built carry
+**planned-baseline specs** in [`openspec/specs/`](openspec/specs/).
 
 | Area | State |
 |---|---|
-| Platform baseline — CDK dev environment (us-east-2), health endpoint, smoke test, repo tooling | **Delivered, deployed, archived** |
-| `galaxy_common` shared library (`packages/py-common`) — correlation-aware logging, TMF base models, DSQL access with OCC retry, transactional outbox, idempotency, secret hygiene | **Delivered, deployed, archived** |
-| Identity & access — Cognito PKCE + M2M, Verified Permissions/Cedar, PM-to-customer assignment | **Delivered, deployed, archived** |
-| Event hub — TMF688 hub/listener, EventBridge bus, SQS+DLQ, outbox sweeper, DLQ redrive (+ hygiene follow-ups) | **Delivered, deployed, archived** |
-| Product catalog — TMF620 specs, characteristics, versions, lifecycle, events | **Delivered, deployed, archived** |
-| Service catalog — TMF633 CFS/RFS specs, decomposition rules, fulfillment patterns + dry-run | **Delivered, deployed, archived** |
-| CPQ simulator | **Delivered, deployed, archived** |
-| Product ordering — TMF622 intake (sync + async, idempotent), validation against the active catalog, revisions, cancellation | **Delivered, deployed, archived** |
-| Integration hub — system registry, generic connectors, signed callback receivers, JSONata mappings, hub seam (`/invoke` + `/poll`), simulator→live switch with no deploy | **Delivered, deployed, archived** |
-| Service ordering — TMF641 decomposition into service orders, per site | **Built, tested, deployed to dev** (archiving pending) |
-| Inventory sync — TMF637/638/639 updates to simulated sources of truth + local projection, reconciliation sweeper | **Built, tested, deployed to dev** (archiving pending) |
-| Model registry — BYO model profiles, secret references (Secrets Manager only), agent-to-profile bindings, rebind with no deploy | **Built, tested, deployed to dev** (archiving pending) |
-| Party & account — TMF629/632/666 customer, party and billing-account references + party simulator | **Built, tested, reviewed** (deploy pending) |
-| Billing bridge + NRM simulator — charge start/stop instructions, fallout with bounded retries, reconciliation sweeper | **Deployed to dev, deferred** — known defect BB-DEV-3 (async confirmation path) under focused diagnosis |
-| Orchestration — plan coordinator, plan-item durable executions, jeopardy, fallout, amendments | **Planned** (walking-skeleton change 6) |
-| Cosmos + OSO simulators, end-to-end walking-skeleton wiring (minimal UIs) | **Planned** (walking-skeleton changes 8–9) |
-| Project management, all ADK agents + AgentCore Gateway, full Galaxy Studio and Project Portal | **Planned** ([full-platform roadmap](docs/roadmap/full-platform.md)) |
+| Platform baseline, `galaxy_common`, identity & access, event hub | **Deployed, archived** |
+| Product catalog and service catalog, with effective dates, environments and approved promotion | **Deployed, archived** |
+| Reference data management in both catalogs | **Deployed, archived.** One e2e task was waived |
+| Product ordering, with intake routing, agreements and retired-version rules | **Deployed, archived** |
+| Service ordering, orchestration, integration hub, inventory sync (with installed-base read and adopt) | **Deployed, archived** |
+| Party & account, billing bridge, model registry, notifications | **Deployed, archived** |
+| Project management: core, reporting and appointments, documents and notes, audit trail | **Deployed, archived** |
+| CPQ, Cosmos, OSO, NRM, inventory, party and email-capture simulators | **Deployed, archived** |
+| Langfuse agent tracing and the factory command center | **Delivered, archived** |
+| Appointment flowback, project hierarchy, four-date model, capability registry, archetype registry, shared outbox publisher | **Built, tested, reviewed.** In the next dev release |
+| Order operations, umbrella cockpit and project status screens (Studio and Portal) | **Built and reviewed.** Hosting needs a decision, see the [walking skeleton](docs/roadmap/order-walking-skeleton.md) |
+| PM assignment queue, handoff and closure checklists | **In progress** (`add-pm-assignment-and-checklists`, 44 of 58 tasks) |
+| ADK agents, AgentCore Gateway, the rest of Studio and Portal, bulk operations and the other stakeholder gaps | **Planned** ([full platform](docs/roadmap/full-platform.md), [stakeholder gaps](docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md)) |
 
 ---
 
@@ -446,6 +443,9 @@ packages/
   ui-kit/                  shared design system (TS)
   api-clients/             TS clients generated from contracts/
   py-common/               galaxy_common shared library
+  fulfillment-dsl/         fulfillment-pattern DSL
+  fulfillment-core/        shared fulfillment-simulator core
+  agent-tracing/           Langfuse tracing foundation for agents
 services/<component>/      one folder per component (Python Lambdas): src/, tests/, README.md
 agents/<agent>/            ADK agents (src/, evals/, README.md)
 simulators/<system>/       cpq, cosmos, oso, nrm, inventories, party
@@ -532,7 +532,7 @@ collaboration board (CLI + live UI) and the OpenSpec workflow — live in
 | [`AGENTS.md`](AGENTS.md) | Single source of truth: architecture (§2), OpenSpec (§3), factory (§4), tech stack (§5), standards (§8) |
 | [`docs/factory.md`](docs/factory.md) | The software factory: agents, pipeline, handoffs, collaboration board |
 | [`docs/architecture/architecture-brief.md`](docs/architecture/architecture-brief.md) | Detailed system brief: C4 diagrams, data model, flows |
-| [`docs/roadmap/`](docs/roadmap/) | Initiative roadmaps: [platform foundations](docs/roadmap/platform-foundations.md), [order walking skeleton](docs/roadmap/order-walking-skeleton.md), [full platform](docs/roadmap/full-platform.md) |
+| [`docs/roadmap/`](docs/roadmap/) | Initiative roadmaps: [platform foundations](docs/roadmap/platform-foundations.md), [order walking skeleton](docs/roadmap/order-walking-skeleton.md), [full platform](docs/roadmap/full-platform.md), [stakeholder gaps](docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md), [factory tooling](docs/roadmap/factory-tooling.md) |
 | [`docs/adr/`](docs/adr/) | Architecture decision records |
 | [`docs/runbooks/`](docs/runbooks/) | Operational runbooks (e.g. [deploy-dev](docs/runbooks/deploy-dev.md)) |
 | [`docs/demo/`](docs/demo/) | Demo scripts per change |

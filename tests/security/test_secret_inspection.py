@@ -23,7 +23,9 @@ Three levels:
 from __future__ import annotations
 
 import json
+import os
 import re
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 import pytest
@@ -108,10 +110,15 @@ _PLACEHOLDER_RE = re.compile(
 
 
 def _iter_scannable_files():
-    for path in ROOT.rglob("*"):
+    for folder, dirs, names in os.walk(ROOT):
+        # Prune here: walking every node_modules and .venv takes minutes.
+        dirs[:] = [d for d in dirs if d not in _SKIP_DIRS]
+        yield from _scannable(Path(folder) / name for name in names)
+
+
+def _scannable(paths: Iterable[Path]) -> Iterator[Path]:
+    for path in paths:
         if not path.is_file():
-            continue
-        if any(part in _SKIP_DIRS for part in path.relative_to(ROOT).parts):
             continue
         if path.suffix.lower() not in _SCAN_EXTS:
             continue

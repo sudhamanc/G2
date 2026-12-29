@@ -129,6 +129,14 @@ _FIELDS_ALLOWLIST: dict[str, frozenset[str]] = {
     ),
 }
 
+#: The contract's required attributes per type: a ``fields=`` selection keeps
+#: them, so it can never produce a schema-violating body.
+_REQUIRED_FIELDS: dict[str, frozenset[str]] = {
+    "product": frozenset({"id", "@type", "status", "sourceSystem", "readAt"}),
+    "service": frozenset({"id", "@type", "state", "sourceSystem", "readAt"}),
+    "resource": frozenset({"id", "@type", "sourceSystem", "readAt"}),
+}
+
 #: The SR-TM-2 boundary bound: every filter/query parameter of the read
 #: collection APIs carries ``maxLength: 256`` in the contract and this mirrored
 #: Pydantic-free check — an over-length value is a TMF 400 InvalidInput **at
@@ -367,10 +375,13 @@ def _select(request: TmfRequest, inventory_type: str) -> list[str]:
     return fields
 
 
-def _project(entry: dict[str, Any], fields: list[str]) -> dict[str, Any]:
+def _project(
+    entry: dict[str, Any], fields: list[str], inventory_type: str
+) -> dict[str, Any]:
     if not fields:
         return entry
-    return {key: value for key, value in entry.items() if key in fields}
+    kept = _REQUIRED_FIELDS[inventory_type].union(fields)
+    return {key: value for key, value in entry.items() if key in kept}
 
 
 def _authorize_read() -> None:
@@ -411,7 +422,9 @@ def list_handler_for(
             offset=offset,
             limit=limit,
         )
-        selected = [_project(entry, selected_fields) for entry in entries]
+        selected = [
+            _project(entry, selected_fields, inventory_type) for entry in entries
+        ]
         return TmfResponse(
             200,
             selected,
@@ -443,7 +456,7 @@ def item_handler_for(
         if not entry_id:
             raise TmfApiError(TmfErrorKind.NOT_FOUND)
         entry, _system_id = read_by_id(inventory_type, entry_id)
-        return TmfResponse(200, _project(entry, selected_fields))
+        return TmfResponse(200, _project(entry, selected_fields, inventory_type))
 
     return tmf_handler(
         core, handler_name=f"installedBase.{inventory_type}.get", auth=auth_config()

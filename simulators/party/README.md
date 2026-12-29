@@ -24,7 +24,7 @@ Key properties:
 Contract: [`contracts/openapi/simulators/party.yaml`](../../contracts/openapi/simulators/party.yaml)
 (OpenAPI 3.1; the published description is the machine-readable contract a live
 party system with the same shape would satisfy). Spec delta:
-[`openspec/changes/add-party-account/specs/simulators/spec.md`](../../openspec/changes/add-party-account/specs/simulators/spec.md).
+[`openspec/changes/archive/2026-12-08-add-party-account/specs/simulators/spec.md`](../../openspec/changes/archive/2026-12-08-add-party-account/specs/simulators/spec.md).
 
 ## Data API — vendor-style, unauthenticated
 

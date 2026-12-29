@@ -76,7 +76,7 @@ This ADR is the sibling decision for collection reads.
    `baseUrl + path` behaviour; the invoke wire shape, auth, idempotency,
    rate limiting, mappings and the `hub_caller` gate are unchanged.
 5. **Delivered as an additive integration-hub spec delta** in
-   `openspec/changes/add-installed-base-read-and-adopt/specs/integration-hub/
+   `openspec/changes/archive/2026-12-23-add-installed-base-read-and-adopt/specs/integration-hub/
    spec.md` (one ADDED requirement, six scenarios), with the proposal's
    capability list updated by the product-analyst (raised on the board).
 

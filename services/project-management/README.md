@@ -60,12 +60,12 @@ Contracts: [`contracts/openapi/project-management.yaml`](../../contracts/openapi
 and
 [`openspec/changes/archive/2026-12-11-add-project-reporting-and-appointments/specs/project-management/spec.md`](../../openspec/changes/archive/2026-12-11-add-project-reporting-and-appointments/specs/project-management/spec.md)
 and
-[`openspec/changes/add-project-hierarchy-model/specs/project-management/spec.md`](../../openspec/changes/add-project-hierarchy-model/specs/project-management/spec.md)
+[`openspec/changes/archive/2026-12-29-add-project-hierarchy-model/specs/project-management/spec.md`](../../openspec/changes/archive/2026-12-29-add-project-hierarchy-model/specs/project-management/spec.md)
 and
 [`openspec/changes/add-four-date-model/specs/project-management/spec.md`](../../openspec/changes/add-four-date-model/specs/project-management/spec.md).
 Designs: [`openspec/changes/archive/2026-12-10-add-project-management-core/design.md`](../../openspec/changes/archive/2026-12-10-add-project-management-core/design.md)
 and [`openspec/changes/archive/2026-12-11-add-project-reporting-and-appointments/design.md`](../../openspec/changes/archive/2026-12-11-add-project-reporting-and-appointments/design.md)
-and [`openspec/changes/add-project-hierarchy-model/design.md`](../../openspec/changes/add-project-hierarchy-model/design.md)
+and [`openspec/changes/archive/2026-12-29-add-project-hierarchy-model/design.md`](../../openspec/changes/archive/2026-12-29-add-project-hierarchy-model/design.md)
 and [`openspec/changes/add-four-date-model/design.md`](../../openspec/changes/add-four-date-model/design.md).
 
 ## Resources — the 57-operation API surface
@@ -813,7 +813,7 @@ Rollout groups as sub-projects, releases as execution batches, the site
 release lifecycle state with the derived change path, and the internal M2M
 release view. Design › Workflows / Handlers; ADR-0046 (the PM tables and the
 derived change path); spec delta
-[`openspec/changes/add-project-hierarchy-model/specs/project-management/spec.md`](../../openspec/changes/add-project-hierarchy-model/specs/project-management/spec.md).
+[`openspec/changes/archive/2026-12-29-add-project-hierarchy-model/specs/project-management/spec.md`](../../openspec/changes/archive/2026-12-29-add-project-hierarchy-model/specs/project-management/spec.md).
 
 ### Rollout groups — sub-projects with their own project manager
 
@@ -1448,10 +1448,10 @@ Demo notes: `docs/demo/add-project-management-core.md`,
 - Spec delta (#6 core): [`specs/project-management`](../../openspec/changes/archive/2026-12-10-add-project-management-core/specs/project-management/spec.md)
 - Spec delta (#7 appointments + reports): [`specs/project-management`](../../openspec/changes/archive/2026-12-11-add-project-reporting-and-appointments/specs/project-management/spec.md)
 - Spec delta (audit trail): [`specs/project-management`](../../openspec/changes/archive/2026-12-23-add-entity-audit-trail/specs/project-management/spec.md)
-- Spec delta (flowback): [`specs/project-management`](../../openspec/changes/add-appointment-flowback/specs/project-management/spec.md)
-- Spec delta (documents + notes): [`specs/project-management`](../../openspec/changes/add-project-documents-and-notes/specs/project-management/spec.md) · [`specs/project-portal`](../../openspec/changes/add-project-documents-and-notes/specs/project-portal/spec.md)
+- Spec delta (flowback): [`specs/project-management`](../../openspec/changes/archive/2026-12-28-add-appointment-flowback/specs/project-management/spec.md)
+- Spec delta (documents + notes): [`specs/project-management`](../../openspec/changes/archive/2026-12-23-add-project-documents-and-notes/specs/project-management/spec.md) · [`specs/project-portal`](../../openspec/changes/archive/2026-12-23-add-project-documents-and-notes/specs/project-portal/spec.md)
 - Spec delta (four-date model): [`specs/project-management`](../../openspec/changes/add-four-date-model/specs/project-management/spec.md)
-- Design (LLD): [`design.md`](../../openspec/changes/add-project-management-core/design.md) · [`design.md` (#7)](../../openspec/changes/add-project-reporting-and-appointments/design.md) · [`design.md` (audit)](../../openspec/changes/add-entity-audit-trail/design.md) · [`design.md` (flowback)](../../openspec/changes/add-appointment-flowback/design.md) · [`design.md` (documents + notes)](../../openspec/changes/add-project-documents-and-notes/design.md) · [`design.md` (four-date model)](../../openspec/changes/add-four-date-model/design.md) · [`design.md` (hierarchy)](../../openspec/changes/add-project-hierarchy-model/design.md)
+- Design (LLD): [`design.md`](../../openspec/changes/archive/2026-12-10-add-project-management-core/design.md) · [`design.md` (#7)](../../openspec/changes/archive/2026-12-11-add-project-reporting-and-appointments/design.md) · [`design.md` (audit)](../../openspec/changes/archive/2026-12-23-add-entity-audit-trail/design.md) · [`design.md` (flowback)](../../openspec/changes/archive/2026-12-28-add-appointment-flowback/design.md) · [`design.md` (documents + notes)](../../openspec/changes/archive/2026-12-23-add-project-documents-and-notes/design.md) · [`design.md` (four-date model)](../../openspec/changes/add-four-date-model/design.md) · [`design.md` (hierarchy)](../../openspec/changes/archive/2026-12-29-add-project-hierarchy-model/design.md)
 - API contract: [`contracts/openapi/project-management.yaml`](../../contracts/openapi/project-management.yaml) (1.5.0 — four dates, SLA basis, derived status, `derivedStatus` filter, forecast-override operations)
 - Event contract: [`contracts/asyncapi/project-management.yaml`](../../contracts/asyncapi/project-management.yaml) (1.3.0 — includes `SiteStateChangeEvent` and the expanded `MilestoneStateChangeEvent`)
 - Contracts touched by `add-four-date-model`:
@@ -1461,7 +1461,7 @@ Demo notes: `docs/demo/add-project-management-core.md`,
   `contracts/asyncapi/orchestration.yaml` (1.1.0),
   `contracts/openapi/project-management.yaml` (1.5.0),
   `contracts/asyncapi/project-management.yaml` (1.3.0)
-- ADR: [`0031 — external appointments are external-system-authoritative`](../../docs/adr/0031-external-appointments-external-system-authoritative.md) · [`0023 — document content via presigned S3 upload`](../../docs/adr/0023-document-content-presigned-s3-upload.md) · [`0034 — shared scheduling defaults`](../../docs/adr/0039-shared-scheduling-defaults-ssm-parameter.md) · [`0035 — shared four-date derivation rules`](../../docs/adr/0040-shared-four-date-derivation-rules.md) · [`0036 — dedicated Cedar action for the committed date`](../../docs/adr/0041-dedicated-cedar-action-for-committed-date.md) · [`0037 — per-component scheduled derived-date evaluation`](../../docs/adr/0042-per-component-scheduled-derived-date-evaluation.md) · [`0038 — jeopardy as OR of reason sources`](../../docs/adr/0043-jeopardy-as-or-of-reason-sources.md) · [`0035 — intake hierarchy reference lookup (sync product-ordering → project-management, SSM config seam)`](../../docs/adr/0045-intake-hierarchy-reference-lookup-sync-project-management.md) · [`0036 — release-driven hierarchy PM tables, derived change path`](../../docs/adr/0046-release-driven-hierarchy-pm-tables-derived-change-path.md)
+- ADR: [`0031 — external appointments are external-system-authoritative`](../../docs/adr/0031-external-appointments-external-system-authoritative.md) · [`0023 — document content via presigned S3 upload`](../../docs/adr/0023-document-content-presigned-s3-upload.md) · [`0039 — shared scheduling defaults`](../../docs/adr/0039-shared-scheduling-defaults-ssm-parameter.md) · [`0040 — shared four-date derivation rules`](../../docs/adr/0040-shared-four-date-derivation-rules.md) · [`0041 — dedicated Cedar action for the committed date`](../../docs/adr/0041-dedicated-cedar-action-for-committed-date.md) · [`0042 — per-component scheduled derived-date evaluation`](../../docs/adr/0042-per-component-scheduled-derived-date-evaluation.md) · [`0043 — jeopardy as OR of reason sources`](../../docs/adr/0043-jeopardy-as-or-of-reason-sources.md) · [`0045 — intake hierarchy reference lookup (sync product-ordering → project-management, SSM config seam)`](../../docs/adr/0045-intake-hierarchy-reference-lookup-sync-project-management.md) · [`0046 — release-driven hierarchy PM tables, derived change path`](../../docs/adr/0046-release-driven-hierarchy-pm-tables-derived-change-path.md)
 - Runbook: [`docs/runbooks/deploy-dev.md`](../../docs/runbooks/deploy-dev.md) (§3o — deploy + the document upload-policy edit procedure; §5 — rollback/teardown) · flowback operations: [`docs/runbooks/appointment-flowback.md`](../../docs/runbooks/appointment-flowback.md)
 - Demo: [`docs/demo/add-project-management-core.md`](../../docs/demo/add-project-management-core.md) · [`docs/demo/add-project-reporting-and-appointments.md`](../../docs/demo/add-project-reporting-and-appointments.md) · [`docs/demo/add-appointment-flowback.md`](../../docs/demo/add-appointment-flowback.md) · [`docs/demo/add-project-documents-and-notes.md`](../../docs/demo/add-project-documents-and-notes.md) · [`docs/demo/add-project-hierarchy-model.md`](../../docs/demo/add-project-hierarchy-model.md)
-- Spec delta (release-driven hierarchy): [`specs/project-management`](../../openspec/changes/add-project-hierarchy-model/specs/project-management/spec.md)
+- Spec delta (release-driven hierarchy): [`specs/project-management`](../../openspec/changes/archive/2026-12-29-add-project-hierarchy-model/specs/project-management/spec.md)

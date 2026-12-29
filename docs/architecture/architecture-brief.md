@@ -4,16 +4,13 @@ A comprehensive architecture brief for the Galaxy 2.0 repository: a TMF-standard
 order management system (OMS) for complex managed enterprise orders, built as an
 art-of-the-possible showcase on AWS serverless infrastructure.
 
-> **Delivery status at the time of writing (2026-12-04).** This brief is honest
-> about what exists versus what is planned. **Delivered and deployed:** the
-> platform baseline (Act 1 — CDK dev environment in `us-east-2`, live health
-> endpoint) and the shared `galaxy_common` library (Act 2). **Built, deploy in
-> progress:** `identity-access` (Act 3 — Cognito + Verified Permissions;
-> `Galaxy-dev-Foundation` is `CREATE_COMPLETE`, `Galaxy-dev-Identity` is being
-> re-deployed after two Cedar-syntax fixes). **Planned next:** the TMF688
-> `event-hub` (Act 4) and everything downstream — the order walking skeleton,
-> catalog-driven orchestration, integration hub, simulators, UIs and agents.
-> Diagrams mark planned elements explicitly.
+> **Delivery status as of 2026-12-28.** The platform foundation, every backend
+> component in AGENTS.md §2.1, the shared notification service and all the
+> simulators are built and run in the `us-east-2` dev environment. The Project
+> Portal and Galaxy Studio have their first working screens but no hosting stack.
+> The ADK agents and AgentCore Gateway are planned. Diagrams mark planned
+> elements explicitly. The [README](../../README.md#whats-delivered-today) holds
+> the delivery table and the [changelog](../../CHANGELOG.md) the detail per change.
 
 ## Table of contents
 
@@ -26,7 +23,7 @@ art-of-the-possible showcase on AWS serverless infrastructure.
   - [C4 Container Diagram](#c4-container-diagram)
   - [C4 Container Diagram Explanation](#c4-container-diagram-explanation)
   - [Request Flow Sequence — identity & access](#request-flow-sequence--identity--access)
-  - [Request Flow Sequence — order orchestration, planned](#request-flow-sequence--order-orchestration-planned)
+  - [Request Flow Sequence — order orchestration](#request-flow-sequence--order-orchestration)
   - [Technology Stack](#technology-stack)
 - [Agent Observability (Langfuse)](#agent-observability-langfuse)
 - [System Data Models](#system-data-models)
@@ -35,7 +32,7 @@ art-of-the-possible showcase on AWS serverless infrastructure.
 - [API Endpoints](#api-endpoints)
   - [Public API Endpoints](#public-api-endpoints)
   - [Internal API Endpoints](#internal-api-endpoints)
-  - [Planned API surface](#planned-api-surface)
+  - [Component APIs](#component-apis)
 - [Deployment Architecture](#deployment-architecture)
 - [Document Metadata](#document-metadata)
 
@@ -147,9 +144,8 @@ open indefinitely. New products need catalog data and patterns, not code.
 
 ## C4 System Context Diagram
 
-The system in its environment. External systems are **simulated** (dashed
-edges, marked *planned*); the solid, delivered edges are the identity & access
-and health paths that exist today.
+The system in its environment. External systems are **simulated**. Every edge
+below exists today.
 
 ```mermaid
 graph TD
@@ -160,10 +156,10 @@ graph TD
     end
 
     subgraph Galaxy ["📦 Galaxy 2.0 — TMF OMS showcase"]
-        PORTAL["🖥️ Project Portal<br/>React SPA — planned"]
-        STUDIO["🖥️ Galaxy Studio<br/>React SPA — planned"]
-        APIS["🎯 Galaxy component APIs<br/>API Gateway HTTP API + Lambda — planned except identity"]
-        AUTHZ["🔐 Identity and access<br/>Cognito + Verified Permissions — deploying"]
+        PORTAL["🖥️ Project Portal<br/>React SPA — partly built, not hosted"]
+        STUDIO["🖥️ Galaxy Studio<br/>React SPA — partly built, not hosted"]
+        APIS["🎯 Galaxy component APIs<br/>API Gateway HTTP API + Lambda"]
+        AUTHZ["🔐 Identity and access<br/>Cognito + Verified Permissions"]
     end
 
     subgraph Ext ["🌐 External systems — simulated, never built"]
@@ -180,11 +176,11 @@ graph TD
     PORTAL -->|HTTPS REST TMF622/641/701| APIS
     STUDIO -->|HTTPS REST + AppSync Events| APIS
     APIS --> AUTHZ
-    CPQ -.->|planned: TMF622 order intake via integration hub| APIS
-    APIS -.->|planned: TMF640/TMF652 connectors, callbacks, polling| COSMOS
-    APIS -.->|planned: connectors| OSO
-    APIS -.->|planned: TMF666/678 billing bridge| NRM
-    APIS -.->|planned: TMF637/638/639 inventory updates| INV
+    CPQ -->|TMF622 order intake via integration hub| APIS
+    APIS -->|TMF640/TMF652 connectors, callbacks, polling| COSMOS
+    APIS -->|connectors| OSO
+    APIS -->|TMF666/678 billing bridge| NRM
+    APIS -->|TMF637/638/639 inventory updates| INV
 
     classDef user fill:#fff3e0,stroke:#ef6c00,color:#4e2600
     classDef system fill:#e1f5fe,stroke:#0277bd,color:#012a3a
@@ -195,9 +191,7 @@ graph TD
 ```
 
 **Legend:** orange = people/systems, blue = Galaxy components, purple = external
-simulated systems. Solid edges exist today; dashed edges are planned (the order
-walking skeleton and integration hub are the next initiatives after the
-platform foundations).
+simulated systems.
 
 ---
 
@@ -205,9 +199,9 @@ platform foundations).
 
 ### C4 Container Diagram
 
-The delivered deployment reality: one CDK app (`infra/`) in `us-east-2` with one
-stack per component group. Stacks 1–2 are deployed; stack 3 is mid-deploy;
-stack 4 (event hub) and the component stacks beyond it are planned.
+One CDK app (`infra/`) in `us-east-2` with one stack per component group: 28
+stacks in dev. The diagram groups the component stacks, which all follow the same
+shape.
 
 ```mermaid
 graph TD
@@ -221,7 +215,7 @@ graph TD
         IDEM[("⚡ galaxy-idempotency<br/>DynamoDB on-demand, TTL 24h")]
     end
 
-    subgraph Identity ["☁️ Galaxy-dev-Identity — built, deploy in progress"]
+    subgraph Identity ["☁️ Galaxy-dev-Identity — delivered, deployed"]
         COG["🔑 Cognito user pool galaxy-dev-users<br/>groups admin, customerProjectManager"]
         VP["🛡️ Verified Permissions<br/>Cedar policy store GalaxyIdentity"]
         IAPI["🌐 galaxy-dev-identity<br/>API Gateway HTTP API"]
@@ -230,10 +224,20 @@ graph TD
         SEC["🔒 Secrets Manager<br/>galaxy/dev/identity/* secrets"]
     end
 
-    subgraph PlannedStacks ["☁️ Planned — event-hub and component stacks"]
-        BUS[["📨 EventBridge custom bus<br/>TMF688 hub — planned"]]
-        DLQ[["📬 per-consumer SQS + DLQ<br/>maxReceiveCount 5 — planned"]]
-        COMPS["🧩 component Lambdas<br/>ordering, orchestration, catalog, hub — planned"]
+    subgraph Events ["☁️ Galaxy-dev-EventHub — delivered, deployed"]
+        BUS[["📨 EventBridge custom bus<br/>TMF688 hub"]]
+        DLQ[["📬 per-consumer SQS + DLQ<br/>maxReceiveCount 5"]]
+    end
+
+    subgraph Components ["☁️ Component stacks — delivered, deployed"]
+        COMPS["🧩 component Lambdas<br/>catalogs, ordering, orchestration, hub, inventory,<br/>party, billing, projects, models, notifications"]
+        DUR["⏳ plan-item durable executions<br/>one per plan item"]
+        SIMS["🧪 simulators<br/>CPQ, Cosmos, OSO, NRM, inventory, party, email"]
+    end
+
+    subgraph Planned ["☁️ Planned"]
+        WEB["🖥️ SPA hosting<br/>S3 + CloudFront + WAF"]
+        AGENTS["🤖 ADK agents<br/>AgentCore Runtime and Gateway"]
     end
 
     HAPI -->|proxy integration| HFN
@@ -245,19 +249,24 @@ graph TD
     CUSTOM -->|apply migrations and seed| DSQL
     CUSTOM -->|write generated secrets| SEC
     CUSTOM -->|provision M2M client| COG
-    COMPS -.->|planned: outbox events| BUS
-    BUS -.->|planned: fan-out| DLQ
+    COMPS -->|outbox events| BUS
+    BUS -->|fan-out| DLQ
+    DLQ -->|consume| COMPS
+    COMPS -->|start and signal| DUR
+    DUR -->|calls through integration-hub| SIMS
+    SIMS -->|signed callbacks| COMPS
+    COMPS -->|SQL via IAM auth token| DSQL
+    WEB -.-> COMPS
+    AGENTS -.->|MCP tools| COMPS
 
     classDef delivered fill:#e8f5e9,stroke:#2e7d32,color:#1b3d1e
-    classDef deploying fill:#fff8e1,stroke:#f9a825,color:#4e3c00
     classDef planned fill:#eceff1,stroke:#607d8b,color:#263238,stroke-dasharray: 5 5
     class HAPI,HFN,DSQL,IDEM delivered
-    class COG,VP,IAPI,IFN,CUSTOM,SEC deploying
-    class BUS,DLQ,COMPS planned
+    class COG,VP,IAPI,IFN,CUSTOM,SEC,BUS,DLQ,COMPS,DUR,SIMS delivered
+    class WEB,AGENTS planned
 ```
 
-**Legend:** green = delivered and deployed, amber = built with deploy in
-progress, grey dashed = planned.
+**Legend:** green = delivered and deployed, grey dashed = planned.
 
 ### C4 Container Diagram Explanation
 
@@ -292,7 +301,7 @@ auth is **required by default** — a handler constructed without an explicit
 anonymous endpoint cannot happen by accident. `services/sample-handler` is
 test-only executable documentation of these conventions (no deployed edge).
 
-**Deploying — `Galaxy-dev-Identity` (Act 3, `add-identity-access`).** The
+**Delivered — `Galaxy-dev-Identity` (Act 3, `add-identity-access`).** The
 platform's single identity and authorization service:
 
 - **Cognito** user pool `galaxy-dev-users` with a PKCE public client
@@ -317,14 +326,32 @@ platform's single identity and authorization service:
   and B, demo records, the PM→customer-A assignment). The seed carries an
   explicit CloudFormation dependency on the migration resource.
 
-**Planned — event hub and component stacks (Act 4 onward).** The `event-hub`
-stack adds the EventBridge custom bus (the TMF688 hub), per-consumer SQS queues
-with DLQs (`maxReceiveCount` 5), the outbox sweeper and DLQ redrive. Every
-§2.1 component (product-catalog, service-catalog, product-ordering,
-service-ordering, orchestration, integration-hub, inventory-sync,
-party-account, billing-bridge, project-management, model-registry) then lands
-as its own stack of Lambdas on the same DSQL cluster, plus the two React apps,
-the ADK agents on Bedrock AgentCore and the simulators.
+**Delivered — event hub and component stacks.** `Galaxy-dev-EventHub` holds the
+EventBridge custom bus (the TMF688 hub), per-consumer SQS queues with DLQs
+(`maxReceiveCount` 5), the outbox sweeper and DLQ redrive. Each §2.1 component has
+its own stack of Lambdas on the shared DSQL cluster. Notifications has a dedicated
+cluster. Two pairs of components work together closely:
+
+- **Catalogs and archetypes.** `service-catalog` holds the archetype and modifier
+  registry, and `product-catalog` validates each specification's declaration
+  against it (ADR-0034, ADR-0035). Both support effective dates, environments and
+  approved promotion.
+- **Orchestration and the hub.** A pattern step names a system or a capability.
+  `integration-hub` resolves a capability to an adapter through effective-dated
+  routing rules, and orchestration pins the result on the plan item. With no
+  matching rule the step becomes a manual task (ADR-0036 to ADR-0038).
+
+Two models span components:
+
+- **Four dates.** Plan items, sites and milestones carry requested, committed,
+  forecast and actual dates. At-Risk and Overdue are derived from them and feed
+  jeopardy (ADR-0039 to ADR-0043).
+- **Project hierarchy.** An umbrella order rolls up its child orders. A project has
+  rollout groups, and releases that release their sites for execution (ADR-0044 to
+  ADR-0046).
+
+**Planned.** Hosting for the two React apps, and the ADK agents on Bedrock
+AgentCore with their MCP tools.
 
 #### Request Flow Sequence — identity & access
 
@@ -390,10 +417,9 @@ unit tests) and the Act-3 demo script (`scripts/demo-identity-access.py`):
   `identity_audit_entry` row (in the same transaction for changes); the audit
   table is append-only by convention with an admin-only read API.
 
-#### Request Flow Sequence — order orchestration, planned
+#### Request Flow Sequence — order orchestration
 
-The heart of the eventual system, for context on where the platform is going.
-One product order becomes a plan; each plan item is its own durable execution;
+The heart of the system. One product order becomes a plan; each plan item is its own durable execution;
 the coordinator is a plain event-driven Lambda, so nothing lives at order level
 and orders can stay open beyond the 1-year durable-execution limit.
 
@@ -426,9 +452,8 @@ sequenceDiagram
     ORCH->>ORCH: saga compensation in reverse order, then fallout task
 ```
 
-This flow is **planned** (the order walking skeleton is the initiative
-immediately after platform-foundations). It is included so readers understand
-what the delivered foundation is being built for.
+See [`services/orchestration`](../../services/orchestration/README.md) for the
+coordinator, jeopardy, fallout and amendment rules.
 
 ### Technology Stack
 
@@ -436,7 +461,7 @@ what the delivered foundation is being built for.
 
 - Python 3.13 (services, workflows, connectors, simulators, agents) — Lambda runtime `python3.13`
 - TypeScript ~5.9 (UIs, CDK), Node.js ≥ 22.20
-- AWS Lambda Durable Functions (Python SDK) — one execution per plan item *(planned)*
+- AWS Lambda Durable Functions (Python SDK) — one execution per plan item
 - Google ADK (Python) on Amazon Bedrock AgentCore Runtime *(planned)*
 
 **Frameworks & Libraries (Python, delivered):**
@@ -449,27 +474,28 @@ what the delivered foundation is being built for.
 - boto3 (lazy imports so unit tests run anywhere)
 - Tooling: `uv` workspace, `ruff`, `mypy --strict`, `pytest` + `hypothesis` + `moto`
 
-**Frameworks & Libraries (TypeScript, delivered/planned):**
+**Frameworks & Libraries (TypeScript):**
 
 - AWS CDK (`aws-cdk-lib` 2.278, `cdk-nag` 3.1) — IaC
-- React 19, Vite, TanStack Router + Query, shadcn/ui, AG Grid, React Flow,
-  Monaco, RJSF, Vitest, Playwright *(planned — UIs not yet built)*
+- React 19, Vite, TanStack Router + Query, shadcn/ui, Vitest, Playwright
+- AG Grid, React Flow, Monaco, RJSF *(for the planned Studio designers)*
 
 **Data Storage:**
 
 - Aurora DSQL (domain data; single-Region cluster, usage-based, IAM auth, OCC
   retry, `CREATE INDEX ASYNC`, no `CREATE TYPE` — enums as `text` + `CHECK`)
-- DynamoDB (idempotency, later callback correlation and TTL key-value; on-demand)
-- S3 (documents, event archive) *(planned)*
+- DynamoDB (idempotency, callback correlation and TTL key-value; on-demand)
+- S3 (project documents)
 - No ElastiCache — caching is in-memory per execution environment plus the
   Parameters and Secrets Lambda Extension (a VPC-bound cache is banned)
 
 **Infrastructure:**
 
 - AWS Lambda (scale-to-zero), API Gateway HTTP API v2 with explicit `$default`
-  stage (access logs, throttling), EventBridge custom bus + Scheduler *(planned)*
+  stage (access logs, throttling), EventBridge custom bus + Scheduler
 - Amazon Cognito (user pool, PKCE + M2M clients), Amazon Verified Permissions
-  (Cedar), AWS AppSync Events for live UI updates *(planned)*
+  (Cedar), AWS AppSync Events for live UI updates *(interface built, ADR-0047;
+  the API itself is being added by `add-pm-assignment-and-checklists`)*
 - S3 + CloudFront + AWS WAF for frontend hosting *(planned)*
 - Everything in `us-east-2`; no VPC, no NAT gateways anywhere
 
@@ -651,15 +677,13 @@ index form DSQL supports.)*
   the decision helper. It carries the `correlation_id` so a trace follows a
   request across the platform.
 - **Data flows outward, not inward.** Galaxy *updates* the external inventories
-  (party, product, service, resource) but never owns them; the eventual
+  (party, product, service, resource) but never owns them; the
   `inventory-sync` component keeps a local projection as a read model. Domain
   events flow through the transactional outbox: an event row is written in the
   same DSQL transaction as the state change, published right after commit, and
-  a scheduled sweeper republishes anything left unpublished *(planned with the
-  event hub)*.
+  a scheduled sweeper republishes anything left unpublished.
 - **Ownership convention:** one shared DSQL cluster, tables namespaced per
-  component (`identity_*` today; `product_order_*`, `orchestration_plan_*`,
-  etc. later). Idempotency keys live in DynamoDB, not DSQL.
+  component (`identity_*`, `product_order_*`, `orchestration_plan_*` and so on). Idempotency keys live in DynamoDB, not DSQL.
 
 ---
 
@@ -698,17 +722,27 @@ route):
   effects, throttled 50 rps / 100 burst. Not a TMF resource. *(system internal —
   smoke-test target)*
 
-### Planned API surface
+### Component APIs
 
-The remaining §2.1 components land as their own HTTP APIs with the same
-conventions (all planned): product-catalog (TMF620), service-catalog
-(TMF633 + fulfillment patterns), product-ordering (TMF622, TMF679),
-service-ordering (TMF641), orchestration (TMF701), integration-hub
-(TMF652/TMF640 southbound), inventory-sync (TMF637/638/639), party-account
-(TMF629/632/666), billing-bridge (TMF666/678 shapes), project-management
-(TMF701/697/646 + custom `customerProject`), event-hub (TMF688 hub/listener),
-model-registry (internal). Each component's OpenAPI spec is also exposed as MCP
-tools through AgentCore Gateway for its ADK agent.
+Each component has its own HTTP API with the same conventions. The contracts in
+[`contracts/openapi/`](../../contracts/openapi/) are authoritative.
+
+| Component | TMF shape |
+|---|---|
+| `product-catalog` | TMF620, plus promotion requests and reference data |
+| `service-catalog` | TMF633, plus fulfillment patterns, archetypes, modifiers and reference data |
+| `product-ordering` | TMF622, TMF679 |
+| `service-ordering` | TMF641 |
+| `orchestration` | TMF701, plus fallout tasks, manual tasks and order status |
+| `integration-hub` | TMF652 / TMF640 southbound, plus systems, mappings, capabilities, adapters and routes |
+| `inventory-sync` | TMF637, TMF638, TMF639 |
+| `party-account` | TMF629, TMF632, TMF666 |
+| `billing-bridge` | TMF666 / TMF678 shapes |
+| `project-management` | TMF701, TMF697, TMF646, TMF667-shaped documents, plus `customerProject`, rollout groups and releases |
+| `event-hub` | TMF688 hub/listener |
+| `model-registry`, `notifications` | internal, TMF630 style |
+
+Exposing each contract as MCP tools through AgentCore Gateway is planned.
 
 **Authentication & user management** are centralized in the delivered
 identity-access API above: Cognito authorization-code + PKCE for browser users,
@@ -722,7 +756,7 @@ scheme referenced by every component contract.
 **One CDK app, one stack per component group** (`infra/`, TypeScript,
 `aws-cdk-lib` 2.278), deployed to the **dev environment in `us-east-2`** with
 profile `aws-toolkit`. Deploy order is enforced by stack dependencies:
-Foundation → Identity → (event-hub → components).
+Foundation → Identity → ComponentIdentities → EventHub → components.
 
 - **Compliance gate before deploy:** `cdk-nag` (AwsSolutions ruleset) must pass;
   every suppression is acknowledged with a written reason on the construct
@@ -761,8 +795,8 @@ Foundation → Identity → (event-hub → components).
 | Field | Value |
 |---|---|
 | Document | `docs/architecture/architecture-brief.md` |
-| Generated | 2026-12-04 |
-| Repository | Galaxy 2.0 (`/Users/sudhamanc/Desktop/Github/Galaxy2.0`), branch `change/add-identity-access` |
+| Generated | 2026-12-04, refreshed 2026-12-28 |
+| Repository | Galaxy 2.0, `main` |
 | Sources | `AGENTS.md` (§1, §2, §5, §7), `docs/roadmap/platform-foundations.md`, `services/identity-access/` (code, migrations, README), `packages/py-common/`, `services/health/`, `services/sample-handler/`, `infra/lib/` (baseline-, foundation-, identity-stack), `contracts/openapi/`, `openspec/specs/` (platform-baseline, py-common), `docs/demo/`, `docs/runbooks/`, `CHANGELOG.md` |
 | Diagram tooling | Mermaid `graph TD`, `sequenceDiagram`, `erDiagram` — standard syntax, no C4-plugin constructs |
-| Status honesty | Delivered: baseline (deployed), py-common (library). Deploying: identity-access. Planned: event-hub and all downstream components, UIs, agents, simulators — marked explicitly in every diagram |
+| Status honesty | Planned elements are marked in every diagram: SPA hosting, and the ADK agents with AgentCore Gateway |

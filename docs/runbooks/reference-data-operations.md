@@ -245,7 +245,7 @@ walks the same surface.
 
 ## Links
 
-- Change: `openspec/changes/add-reference-data-management/` (proposal, design
+- Change: `openspec/changes/archive/2026-12-28-add-reference-data-management/` (proposal, design
   › Error model / › Configuration, tasks, `factory/threat-model.md`)
 - ADR: `docs/adr/0021-reference-data-registry-per-component-tmf630.md`
 - Component READMEs: `services/product-catalog/README.md` › Reference-data

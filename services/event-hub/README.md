@@ -20,7 +20,7 @@ Contracts: [`contracts/openapi/event-hub.yaml`](../../contracts/openapi/event-hu
 (the platform envelope — the single reference every component uses).
 Spec: [`openspec/specs/event-hub/spec.md`](../../openspec/specs/event-hub/spec.md)
 (main spec; the `fix-event-hub-followups` delta —
-[`openspec/changes/fix-event-hub-followups/specs/event-hub/spec.md`](../../openspec/changes/fix-event-hub-followups/specs/event-hub/spec.md) —
+[`openspec/changes/archive/2026-12-07-fix-event-hub-followups/specs/event-hub/spec.md`](../../openspec/changes/archive/2026-12-07-fix-event-hub-followups/specs/event-hub/spec.md) —
 adds the activation-acknowledgment and failed-registration requirements).
 Delivered baseline: change `add-event-hub`, archived at
 [`openspec/changes/archive/2026-12-05-add-event-hub/`](../../openspec/changes/archive/2026-12-05-add-event-hub/)
@@ -367,11 +367,11 @@ different query) are documented in
 
 - Contracts: `contracts/openapi/event-hub.yaml`, `contracts/asyncapi/event-hub.yaml`
 - Spec: `openspec/specs/event-hub/spec.md` (main) +
-  `openspec/changes/fix-event-hub-followups/specs/event-hub/spec.md` (delta)
+  `openspec/changes/archive/2026-12-07-fix-event-hub-followups/specs/event-hub/spec.md` (delta)
 - Changes: `add-event-hub` (archived:
   `openspec/changes/archive/2026-12-05-add-event-hub/` — proposal, design,
   tasks, `factory/threat-model.md`, `factory/test-report.md`) and
-  `fix-event-hub-followups` (`openspec/changes/fix-event-hub-followups/`)
+  `fix-event-hub-followups` (`openspec/changes/archive/2026-12-07-fix-event-hub-followups/`)
 - Deploy/teardown runbook: `docs/runbooks/deploy-dev.md`
 - Demo scripts: `docs/demo/add-event-hub.md`,
   `docs/demo/fix-event-hub-followups.md`

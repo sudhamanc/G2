@@ -464,7 +464,7 @@ def test_cedar_manage_assignment_excludes_system_clients() -> None:
     assert "manageInventoryAssignment" in statement
     assert "principal is User" in statement
     assert "Client::" not in statement  # no system client is named
-    assert "admin" in statement and "order-operations" in statement
+    assert "admin" in statement and "orderOperations" in statement
 
 
 def test_cedar_submit_update_names_role_and_pinned_client() -> None:
@@ -474,7 +474,7 @@ def test_cedar_submit_update_names_role_and_pinned_client() -> None:
     (T-2; board m-0329)."""
     statement = _statement("submitUpdate")
     assert "submitInventoryUpdate" in statement
-    assert 'principal.roles.contains("order-operations")' in statement
+    assert 'principal.roles.contains("orderOperations")' in statement
     assert "Client::" in statement  # the pinned submitter client
     assert "${props.submitterClientId}" in statement  # interpolated at deploy
 

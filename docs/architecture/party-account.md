@@ -176,7 +176,7 @@ attempts.
   before every outbox row is written.
 - Closed command payloads (`additionalProperties: false`); parameterized SQL
   only; the source-of-truth URL is fixed stack configuration (no SSRF surface).
-- Full detail: `openspec/changes/add-party-account/factory/threat-model.md`.
+- Full detail: `openspec/changes/archive/2026-12-08-add-party-account/factory/threat-model.md`.
 
 ## Seams (deliberately not built here)
 
@@ -198,8 +198,8 @@ attempts.
 - ADR-0003/0004 — per-component M2M publisher identity + ComponentIdentities
   stack ([`docs/adr/0003-per-component-m2m-publisher-identity.md`](../adr/0003-per-component-m2m-publisher-identity.md),
   [`docs/adr/0004-component-identities-stack.md`](../adr/0004-component-identities-stack.md))
-- Design (HLD + LLD): `openspec/changes/add-party-account/design.md`
-- Spec deltas: `openspec/changes/add-party-account/specs/party-account/spec.md`,
+- Design (HLD + LLD): `openspec/changes/archive/2026-12-08-add-party-account/design.md`
+- Spec deltas: `openspec/changes/archive/2026-12-08-add-party-account/specs/party-account/spec.md`,
   `…/specs/simulators/spec.md`
 - Deploy/teardown runbook: [`docs/runbooks/deploy-dev.md`](../runbooks/deploy-dev.md) (§3j, §5)
 - Demo notes: [`docs/demo/add-party-account.md`](../demo/add-party-account.md)

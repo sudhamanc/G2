@@ -61,6 +61,6 @@ The handler is bundled into the Lambda asset by `GalaxyPythonFunction`
 ## Links
 
 - Contract: `contracts/openapi/health.yaml`
-- Change: `openspec/changes/add-platform-baseline/` (proposal, design, specs,
+- Change: `openspec/changes/archive/2026-12-04-add-platform-baseline/` (proposal, design, specs,
   `factory/test-report.md`)
 - Deploy runbook: `docs/runbooks/deploy-dev.md`

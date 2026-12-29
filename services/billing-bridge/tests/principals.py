@@ -8,7 +8,7 @@ from galaxy_common.auth import Caller
 #: retry — retry additionally requires a user principal, design D10). The
 #: kebab spelling is accepted alongside the canonical camel Cognito group
 #: (BB-DEV-4).
-ORDER_OPERATIONS = Caller(kind="user", subject="ops-sub", roles=("order-operations",))
+ORDER_OPERATIONS = Caller(kind="user", subject="ops-sub", roles=("orderOperations",))
 
 #: A user holding the canonical camel ``orderOperations`` Cognito group
 #: (infra/lib/identity-stack.ts) — the gate must match this spelling too

@@ -1153,7 +1153,7 @@ direction) rather than leaking.
   ADR-0021 per-component transactional audit trail); reference consumers:
   `services/{product-ordering,project-management,orchestration}/src/*/audit.py`.
 - The `reference_data` module was added by `add-reference-data-management`
-  (`openspec/changes/add-reference-data-management/design.md` › Handlers ›
+  (`openspec/changes/archive/2026-12-28-add-reference-data-management/design.md` › Handlers ›
   "Shared py-common module"; ADR-0021
   `docs/adr/0021-reference-data-registry-per-component-tmf630.md`); reference
   consumers: `services/{product-catalog,service-catalog}/src/*/reference_data.py`.

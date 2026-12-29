@@ -32,9 +32,9 @@ Contracts: [`contracts/openapi/service-ordering.yaml`](../../contracts/openapi/s
 (the five event types). Spec delta:
 [`openspec/changes/archive/2026-12-08-add-service-ordering/specs/service-ordering/spec.md`](../../openspec/changes/archive/2026-12-08-add-service-ordering/specs/service-ordering/spec.md)
 and
-[`openspec/changes/add-project-hierarchy-model/specs/service-ordering/spec.md`](../../openspec/changes/add-project-hierarchy-model/specs/service-ordering/spec.md).
+[`openspec/changes/archive/2026-12-29-add-project-hierarchy-model/specs/service-ordering/spec.md`](../../openspec/changes/archive/2026-12-29-add-project-hierarchy-model/specs/service-ordering/spec.md).
 Design: [`openspec/changes/archive/2026-12-08-add-service-ordering/design.md`](../../openspec/changes/archive/2026-12-08-add-service-ordering/design.md)
-and [`openspec/changes/add-project-hierarchy-model/design.md`](../../openspec/changes/add-project-hierarchy-model/design.md).
+and [`openspec/changes/archive/2026-12-29-add-project-hierarchy-model/design.md`](../../openspec/changes/archive/2026-12-29-add-project-hierarchy-model/design.md).
 Demo: [`docs/demo/add-service-ordering.md`](../../docs/demo/add-service-ordering.md)
 and [`docs/demo/add-project-hierarchy-model.md`](../../docs/demo/add-project-hierarchy-model.md)
 (the umbrella-exclusion leg).
@@ -112,7 +112,7 @@ Because orchestration builds plans from service orders only, an umbrella order
 produces no orchestration plan — no orchestration change was needed.
 
 Spec delta:
-[`openspec/changes/add-project-hierarchy-model/specs/service-ordering/spec.md`](../../openspec/changes/add-project-hierarchy-model/specs/service-ordering/spec.md);
+[`openspec/changes/archive/2026-12-29-add-project-hierarchy-model/specs/service-ordering/spec.md`](../../openspec/changes/archive/2026-12-29-add-project-hierarchy-model/specs/service-ordering/spec.md);
 unit tests: `tests/test_decomposition_exclusion.py`.
 
 ## Dual-entry idempotency model

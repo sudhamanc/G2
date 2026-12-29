@@ -27,15 +27,15 @@ Contracts: [`contracts/openapi/inventory-sync.yaml`](../../contracts/openapi/inv
 1.1.0 (the API) and [`contracts/asyncapi/inventory-sync.yaml`](../../contracts/asyncapi/inventory-sync.yaml)
 (the event types — four order-scoped + the batch-scoped adoption family). Spec
 deltas:
-[`specs/inventory-sync/spec.md`](../../openspec/changes/add-inventory-sync/specs/inventory-sync/spec.md)
+[`specs/inventory-sync/spec.md`](../../openspec/changes/archive/2026-12-08-add-inventory-sync/specs/inventory-sync/spec.md)
 (34 scenarios) and
-[`specs/simulators/spec.md`](../../openspec/changes/add-inventory-sync/specs/simulators/spec.md)
+[`specs/simulators/spec.md`](../../openspec/changes/archive/2026-12-08-add-inventory-sync/specs/simulators/spec.md)
 (18 scenarios — the [inventory simulator](../../simulators/inventory/README.md));
-[`add-installed-base-read-and-adopt` deltas](../../openspec/changes/add-installed-base-read-and-adopt/specs/inventory-sync/spec.md)
+[`add-installed-base-read-and-adopt` deltas](../../openspec/changes/archive/2026-12-23-add-installed-base-read-and-adopt/specs/inventory-sync/spec.md)
 (reads + adoption). Designs:
-[`openspec/changes/add-inventory-sync/design.md`](../../openspec/changes/add-inventory-sync/design.md)
+[`openspec/changes/archive/2026-12-08-add-inventory-sync/design.md`](../../openspec/changes/archive/2026-12-08-add-inventory-sync/design.md)
 and
-[`openspec/changes/add-installed-base-read-and-adopt/design.md`](../../openspec/changes/add-installed-base-read-and-adopt/design.md).
+[`openspec/changes/archive/2026-12-23-add-installed-base-read-and-adopt/design.md`](../../openspec/changes/archive/2026-12-23-add-installed-base-read-and-adopt/design.md).
 
 ## Resources — the 26-operation API surface
 
@@ -597,13 +597,13 @@ Demo notes: `docs/demo/add-inventory-sync.md`.
 - Contracts: `contracts/openapi/inventory-sync.yaml` (1.1.0),
   `contracts/asyncapi/inventory-sync.yaml`,
   `contracts/openapi/simulators/inventory.yaml` (1.1.0)
-- Spec deltas: `openspec/changes/add-inventory-sync/specs/inventory-sync/spec.md`,
-  `openspec/changes/add-inventory-sync/specs/simulators/spec.md`,
-  `openspec/changes/add-installed-base-read-and-adopt/specs/inventory-sync/spec.md`,
-  `openspec/changes/add-installed-base-read-and-adopt/specs/simulators/spec.md`
-- Changes: `openspec/changes/add-inventory-sync/` (proposal, design, tasks,
+- Spec deltas: `openspec/changes/archive/2026-12-08-add-inventory-sync/specs/inventory-sync/spec.md`,
+  `openspec/changes/archive/2026-12-08-add-inventory-sync/specs/simulators/spec.md`,
+  `openspec/changes/archive/2026-12-23-add-installed-base-read-and-adopt/specs/inventory-sync/spec.md`,
+  `openspec/changes/archive/2026-12-23-add-installed-base-read-and-adopt/specs/simulators/spec.md`
+- Changes: `openspec/changes/archive/2026-12-08-add-inventory-sync/` (proposal, design, tasks,
   `factory/threat-model.md`),
-  `openspec/changes/add-installed-base-read-and-adopt/` (proposal, design,
+  `openspec/changes/archive/2026-12-23-add-installed-base-read-and-adopt/` (proposal, design,
   tasks, `factory/threat-model.md`, `factory/test-report.md`)
 - ADRs: `docs/adr/0012-inventory-update-lifecycle-plain-lambda-reconciliation-sweeper.md`
   (the reconciliation-sweeper lifecycle — no durable executions; extended by
