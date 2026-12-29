@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T20:22:38.358Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: review-security PASS from security-reviewer",
+  "body": "Post-PASS security re-verification of DEP-01 at HEAD 36846ae5 (fix bc5e9ba2), digest 35da17e37b21fd69382b88d6f354d3e606b21644fb391e00cebdb821feb772de (unchanged before/after), testRun b99fa042-1c06-4334-acfb-9da187cdb41c:1. DEP-01 is security-sound and complete: the IdentityAccess HTTP API now wires GET/POST /programAssignment and GET/DELETE /programAssignment/{id} through the existing route loop, HttpLambdaIntegration and identityAccessFunction; independent parity check over contracts/openapi/identity-access.yaml and the stack source gives 17 contract paths = 25 path+method pairs = 25 wired route keys (missing 0, extra 0), no route/method beyond the contract. Exposure-to-contract only: handlers/router dispatch already existed; handler-side Cognito JWT auth (tmf_handler auth=auth_config()), manageIdentity on IdentityResource before any work (Cedar permits unchanged: adminFullAccess + pre-existing NotificationsIdentityRead named client), Idempotency-Key required on POST/DELETE (400 MissingIdempotencyKey), duplicate pair 409, invalid sides 400, unknown id 404, same-transaction identity_audit_entry for create/delete, parameterized SQL, no secrets/PII; no gateway authorizer or IAM/Lambda change (no-authorizer test still asserts zero Authorizer resources). Nothing else changed since the cycle-2 PASS (bba5963a): product diff eac1f710..HEAD is empty outside the two infra files; only factory reports/board messages and the change-scoped agent permission sync. Fresh checks at this digest: targeted security suites 53 passed (incl. 5 real-Cedar router tests), identity-access service 138 passed, contract pair 345 passed 0 xfailed/xpassed, infra 36 suites/770 passed (incl. 25-key route test, no-authorizer test, cdk-nag synth), secret gates 15 passed/2 skipped (cloud), npm audit 0, route parity script 25=25. All cycle-1 fixes (SEC-01/SEC-03/SEC-02/CR-1) remain verified in the unchanged product tree. Residuals unchanged and accepted: ICA-12 (no DB-level DSQL grants), DEF-PM-07 (pillow 13.0.0), MAIN-SEC-01/m-4503 out of scope, m-3409/O-1 fallback poll, unscoped PGM rule reads/template maintenance, m-4418 Studio out of scope, dev-env Playwright e2e gated, CR-12 advisory fail-closed. No blocker or major defect remains.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "cd8765ea-cb4c-40bb-ba81-211ea5309848",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4593"
+}

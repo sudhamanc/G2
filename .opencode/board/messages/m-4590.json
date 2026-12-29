@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T20:21:07.011Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: review-code PASS from code-reviewer",
+  "body": "Cycle-3 code review PASS on digest 35da17e37b21fd69382b88d6f354d3e606b21644fb391e00cebdb821feb772de (unchanged before/after), testRun b99fa042-1c06-4334-acfb-9da187cdb41c:1. DEP-01 is correctly fixed: IdentityAccess stack wires 25 route keys = 25 contract path+method pairs over 17 paths (missing 0, extra 0; GET/POST /programAssignment and GET/DELETE /programAssignment/{id} in contract order), and the stack test pins the exact 25-key set via routeKeys.size === expected.length. Re-ran on HEAD: infra jest 36 suites/770 passed, infra lint/typecheck exit 0, identity-access contract 31 passed, openspec --strict valid. Diff since cycle-2 PASS (eac1f710..HEAD) has only infra/lib/identity-access-stack.ts and infra/test/identity-access-stack.test.ts as product changes (plus board/factory records and change-scoped permission sync). m-4583 acked/answered; m-4574 verification confirmed in-thread. Only advisory findings remain (CR-12 m-4564, CR-5/6/10/11). Residual risk: dev re-release, second seed and 10-leg smoke remain the 13.4 operator gate; live dev-env Playwright e2e gated.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "3e65492d-3f32-4aed-aa87-71071e5b3a41",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4590"
+}

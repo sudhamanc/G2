@@ -1,9 +1,9 @@
 # Security review — add-pm-assignment-and-checklists
 
-- Stage: review-security (implementation review, cycle 2 of 2) · Agent: security-reviewer · Date: 2026-12-29
-- Checkout: `/Users/sudhamanc/Desktop/Github/Galaxy2.0-worktrees/add-pm-assignment-and-checklists`, branch `change/add-pm-assignment-and-checklists`, HEAD `eac1f710` (test-report refresh; product fixes at `c599b870`, generated-client fix at `a00b6dba`)
-- Implementation digest reviewed: `bba5963ad6f6268c5a8736e22f4b5de115873d6bbf363cf922969439b31e04e3` (recomputed before and after review — unchanged; matches the assignment)
-- testRun echoed from the assignment: `385f9a4c-b1a2-4bae-9f1f-05af553214c9:1`
+- Stage: review-security (post-PASS re-verification, cycle 3) · Agent: security-reviewer · Date: 2026-12-29
+- Checkout: `/Users/sudhamanc/Desktop/Github/Galaxy2.0-worktrees/add-pm-assignment-and-checklists`, branch `change/add-pm-assignment-and-checklists`, HEAD `36846ae5` (DEP-01 fix `bc5e9ba2` + cycle-6 test refresh; earlier cycle-2 tree `eac1f710`)
+- Implementation digest reviewed: `35da17e37b21fd69382b88d6f354d3e606b21644fb391e00cebdb821feb772de` (recomputed before and after review — unchanged; matches the assignment). The cycle-2 PASS was at digest `bba5963ad6f6268c5a8736e22f4b5de115873d6bbf363cf922969439b31e04e3`.
+- testRun echoed from the assignment: `b99fa042-1c06-4334-acfb-9da187cdb41c:1` (cycle-2 testRun was `385f9a4c-b1a2-4bae-9f1f-05af553214c9:1`)
 - Scope: the cycles-1→2 delta `git diff ed46ff8f..HEAD -- packages services contracts tests infra apps` (8 product files: `directory.py`, `policy.py`, `assignment.py`, `checklists.py`, `domain/checklists.py`, `domain/workspace.py`, `reads.py`, `workspace.py`; plus tests and the additive regenerated client) reviewed against the cycle-1 report and the threat model of record `factory/threat-model.md` (final state §8/§9). No contract, infra, UI or route change since cycle 1.
 
 ## Verdict: PASS
@@ -113,3 +113,39 @@ Probe scripts were written outside the repository (temporary directory) and no p
 
 ## Re-review requirement for the next cycle (none needed for PASS)
 No blocker or major finding remains. Cycle 2 of 2 closes this stage; any future change to the checklist collections, the collection row-filter, `directory.customer_scope`, the rule PATCH path or the overdue SQL must re-run the four real-Cedar router tests named above plus the independent probes.
+
+## 6. Re-verification after DEP-01 fix (cycle 3, post-PASS) — PASS
+
+- **Reviewed:** HEAD `36846ae5` (DEP-01 infra fix `bc5e9ba2` + cycle-6 test refresh), digest `35da17e37b21fd69382b88d6f354d3e606b21644fb391e00cebdb821feb772de` (recomputed before and after review — unchanged), testRun `b99fa042-1c06-4334-acfb-9da187cdb41c:1`.
+- **What changed since the cycle-2 PASS (`bba5963a` / `eac1f710`):** exactly two product files — `infra/lib/identity-access-stack.ts` (adds `GET`/`POST /programAssignment` and `GET`/`DELETE /programAssignment/{id}` to the IdentityAccess route list, in contract order after `customerAssignment`) and `infra/test/identity-access-stack.test.ts` (expected route list gains those four keys, exact-size assertion stays at 25). `git diff eac1f710..HEAD -- services packages contracts tests apps scripts` is **empty**: no service, contract, handler, UI, generated client or test-code change. Other commits since `eac1f710` are the committed cycle-2 reports/board messages, the change-scoped agent-permission sync (`c08dbfc0`, factory config only) and the cycle-6 test report.
+- **DEP-01 (blocker, m-4574):** the deployed IdentityAccess HTTP API omitted the `/programAssignment` routes that `contracts/openapi/identity-access.yaml` declares, so the dev seed's `GET /programAssignment` returned 404 at API Gateway before reaching the Lambda. The handlers and router dispatch already existed in the delivered code; the fix is exposure-to-contract, not new surface.
+
+### Security assessment of the DEP-01 route wiring
+
+| Check | Finding |
+|---|---|
+| Route parity vs contract (independent script over `identity-access.yaml` + stack source) | 17 contract paths → **25 path+method pairs** = **25 wired route keys**; missing 0, extra 0; the 4 `/programAssignment` keys present (GET/POST collection, GET/DELETE item) matching `listProgramAssignment`, `createProgramAssignment`, `getProgramAssignment`, `deleteProgramAssignment`. No route or method added beyond the contract. |
+| Wiring and shared resources | All 25 routes go through the single existing `HttpLambdaIntegration` (`IdentityAccessIntegration`) to the existing `identityAccessFunction` via the same route loop; no new Lambda, integration, IAM statement, Cognito action or authorizer change. Stack test pins 25 expected `RouteKey`s with `routeKeys.size === expected.length`, and the no-gateway-authorizer test still asserts zero `AWS::ApiGatewayV2::Authorizer` resources (handler-side auth by design, APIG4 acknowledged with written reason). |
+| Authentication | Every per-resource handler is a `tmf_handler(..., auth=auth_config())` (required-by-default Cognito JWT) — `program_assignments.handler` is wired identically to the delivered `assignments.handler`; unauthenticated requests reach the Lambda and get a TMF 401. The router never authenticates or authorizes on its own and returns only a TMF 404 for unknown paths. |
+| Authorization | All four operations call `_authorize()` → `manageIdentity` on `IdentityResource` **before any work**. Cedar permits for `manageIdentity` are unchanged: `adminFullAccess` (`principal is User && roles.contains("admin")`) and the pre-existing `NotificationsIdentityRead` named-M2M-client permit (delivered before this change; unchanged by DEP-01). Non-admin callers get a TMF 403 and no change; no new permit or principal was introduced. |
+| Command safety (create/delete) | `POST`/`DELETE` require `Idempotency-Key` (400 `MissingIdempotencyKey` via `require_idempotency_key`, same pattern as `/customerAssignment`); duplicate `(pgm, pm)` pair → 409; invalid sides → 400 through the shared directory helper (both users active, PM side holds the PM role); unknown id → 404; `identity_audit_entry` (`programAssignment.create` / `programAssignment.delete`) written in the same transaction; all SQL is parameterized (`%s` / `= %s`). No SQL injection or mass-assignment path (closed Pydantic body `ProgramAssignmentCreate`). |
+| Data exposure | A supervision row is admin-managed config metadata (two user ids + timestamp); listing is admin-only and filters by `programManager`/`projectManager` with bound parameters. No secret, token or credential in handler code, responses, logs or audit rows. |
+| Blast radius of the 404 | The route omission was a functional deploy blocker (seed failed, no writes occurred), not a security gap: the handlers already had admin-only authorization and the same idempotency/audit controls; the missing route meant the endpoints were unreachable, never over-permissive. |
+| Residuals | Unchanged: ICA-12 (shared DSQL admin login, no DB-level grants), DEF-PM-07 (`pillow` 13.0.0 pip-audit advisory), MAIN-SEC-01 (m-4503, pre-existing main-branch timeout assertions), m-3409/O-1 fallback poll, unscoped PGM rule reads / template maintenance, m-4418 Studio out of scope, CR-12 advisory (malformed UUID filter 500, fail-closed), dev-env Playwright e2e gated. |
+
+### Fresh checks at digest 35da17e3 (this review)
+
+| Check | Command / method | Result |
+|---|---|---|
+| Evidence digest before review | `node .factory/node_modules/software-factory/bin/software-factory.mjs evidence digest add-pm-assignment-and-checklists` | `35da17e37b21fd69382b88d6f354d3e606b21644fb391e00cebdb821feb772de` — matches assignment (re-run after report write: unchanged) |
+| Targeted security suites (real Cedar) | `uv run --with cedarpy pytest tests/security/test_pm_assignment_policy.py tests/security/test_pm_assignment_appsync_auth.py tests/security/test_pm_assignment_gates.py -q` | **53 passed** |
+| Identity-access service suite | `uv run pytest services/identity-access/tests -q` | **138 passed** |
+| Contract pair | `uv run --with schemathesis pytest tests/contract/test_project_management_contract.py tests/contract/test_identity_access_contract.py -q` | **345 passed**, 0 xfailed/xpassed |
+| Infra suite (routes, no-authorizer, cdk-nag synth, config discipline) | `npm run test -w @galaxy/infra` | **36 suites / 770 tests passed** |
+| Secret scan / inspection gates | `uv run --with cedarpy pytest tests/security/test_secret_scan_gate.py tests/security/test_secret_inspection.py -q` | **15 passed, 2 skipped (cloud)** |
+| Dependencies (npm) | `npm audit --omit=dev` | **0 vulnerabilities** |
+| Route parity (independent) | Temp-dir Python script: `identity-access.yaml` paths+methods vs the stack routes array | **25 = 25, missing 0, extra 0** |
+| Product delta since cycle-2 PASS | `git diff eac1f710..HEAD --stat -- services packages contracts tests apps scripts` | **empty** (only the two infra files changed) |
+| DEP-01 fix diff | `git diff eac1f710..HEAD -- infra` | route list +4 keys, stack test +4 expected keys and exact-size 25; nothing else |
+
+**Verdict (cycle 3): PASS** — DEP-01 is a correct, in-contract route exposure with unchanged handler-side authentication, admin-only authorization, idempotency and same-transaction audit. Nothing else changed since the cycle-2 PASS; all cycle-1 fixes remain verified in the unchanged product tree. No blocker or major security defect remains.

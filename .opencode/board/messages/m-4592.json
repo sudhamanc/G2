@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T20:22:18.302Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-4584",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Security re-review PASS at digest 35da17e37b21fd69382b88d6f354d3e606b21644fb391e00cebdb821feb772de (unchanged before/after), testRun b99fa042-1c06-4334-acfb-9da187cdb41c:1. DEP-01 verified independently: contract identity-access.yaml has 17 paths / 25 path+method pairs; stack routes array + synthesized template have 25 wired RouteKeys, missing 0, extra 0 (GET/POST /programAssignment, GET/DELETE /programAssignment/{id} present; same HttpLambdaIntegration/identityAccessFunction; no gateway authorizer by design). Security-sound: routes were contract-declared and router-dispatched before; handler-side Cognito JWT auth (tmf_handler auth=auth_config()), manageIdentity on IdentityResource before any work (permits unchanged: adminFullAccess + pre-existing NotificationsIdentityRead named client), POST/DELETE require Idempotency-Key (400 MissingIdempotencyKey), duplicate 409, invalid sides 400, same-txn identity_audit_entry, parameterized SQL, no secrets. Product delta since cycle-2 PASS (bba5963a) is empty outside the two infra files. Fresh checks: security suites 53, identity-access 138, contract pair 345 (0 xfailed), infra 36 suites/770 (incl. route + no-authorizer + cdk-nag synth), secret gates 15/2 skipped, npm audit 0. Report: openspec/changes/add-pm-assignment-and-checklists/factory/review-security.md §6 (and threat-model.md §8.6 updated).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4592"
+}

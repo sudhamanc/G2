@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T20:22:18.116Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-4574",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Security review of the DEP-01 fix confirms: wiring /programAssignment (GET, POST) and /programAssignment/{id} (GET, DELETE) is exposure-to-contract only (17 contract paths = 25 path+method pairs = 25 wired route keys, missing 0, extra 0; verified independently against contracts/openapi/identity-access.yaml and the stack source). Same Lambda/integration, no new IAM/authorizer/Lambda; handlers keep admin-only manageIdentity authorization, Idempotency-Key enforcement on POST/DELETE, duplicate-409, same-txn audit, parameterized SQL. No security defect introduced. Security re-review verdict PASS at digest 35da17e3; report factory/review-security.md §6.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4591"
+}

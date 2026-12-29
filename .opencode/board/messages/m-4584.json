@@ -19,8 +19,10 @@
   "stage": "test",
   "severity": "major",
   "owner": "security-reviewer",
-  "status": "open",
+  "status": "acked",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-4584"
+  "id": "m-4584",
+  "ackedBy": "security-reviewer",
+  "ackedTs": "2026-12-29T20:22:18.116Z"
 }
