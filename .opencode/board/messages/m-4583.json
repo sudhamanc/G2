@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-29T20:17:06.469Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Test cycle 6 refresh: DEP-01 IdentityAccess route fix verified (25 = 25 keys, infra 770 green), fresh digest for re-review",
+  "body": "Test cycle 6 refresh on HEAD bc5e9ba2 (DEP-01 IdentityAccess route fix commit on top of the cycle-5 tree eac1f710). Only delta since cycle 5: infra/lib/identity-access-stack.ts wires /programAssignment (GET, POST) and /programAssignment/{id} (GET, DELETE) on the IdentityAccess HTTP API in contract order after customerAssignment, and infra/test/identity-access-stack.test.ts extends the expected route list by those four keys with the exact-size assertion (25 route keys). No service, contract, handler, UI, generated client or test-code change. Report: openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md; digest 35da17e37b21fd69382b88d6f354d3e606b21644fb391e00cebdb821feb772de; validationRun 0a9cc335-c6b4-4386-93eb-aad2c1062572:1; testRun b99fa042-1c06-4334-acfb-9da187cdb41c:1. Route parity verified on this tree: contract 17 paths = 25 path+method pairs; source routes array and synthesized template have 25 route keys, missing 0, extra 0; 4 new keys GET/POST /programAssignment and GET/DELETE /programAssignment/{id}. Re-run: npm run test -w @galaxy/infra 36 suites / 770 tests passed (incl. identity-access-stack route test pinning 25 keys and pm-assignment-config.test.ts 17 tests); infra lint/typecheck exit 0; npm run synth -w @galaxy/infra 30 stacks cdk-nag clean exit 0; contract pair (project-management + identity-access) 345 passed, 0 xfailed/xpassed; test_pm_assignment_{policy,appsync_auth,gates}.py 53 passed; integration 26 passed; portal 198, ui-kit 122, api-clients 8; openspec strict valid. Carried forward from cycle 5 (unaffected by the infra-only delta): api-clients codegen freshness clean, api-clients lint/typecheck, portal build, studio typecheck, runxfail 22, targeted security 136, existing PM harness 35, entity/four-date contract 59, lambda bundles 30/21/17/13, seed/smoke self-check exit 0, ruff clean, npm audit 0, pillow CVE-2026-137940 accepted residual DEF-PM-07, Playwright dev-env e2e 8 skipped (no live dev env; 13.4 gate not run), full combined tests/security 16 pre-existing failures (14 m-0200 cross-harness + 2 MAIN-SEC-01/m-4503), vertical slice 9/9. DEP-01/m-4574 recorded RESOLVED, verified in the report. Re-review requested (cycle 2) for the DEP-01 fix: verify the route wiring/contract parity and the stack test pin, and re-confirm the change at the new digest.",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md",
+    "infra/lib/identity-access-stack.ts",
+    "infra/test/identity-access-stack.test.ts"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4583"
+}

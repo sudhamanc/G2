@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-29T20:17:15.376Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Security re-review cycle 2: DEP-01 route wiring verified (contract routes only, 25 = 25), fresh digest",
+  "body": "Test cycle 6 refresh on HEAD bc5e9ba2 (DEP-01 IdentityAccess route fix on top of cycle-5 tree eac1f710). Only delta since cycle 5: infra/lib/identity-access-stack.ts wires /programAssignment (GET, POST) and /programAssignment/{id} (GET, DELETE) in contract order after customerAssignment; infra/test/identity-access-stack.test.ts extends the expected route list by those four keys with an exact-size assertion (25 route keys). No service, contract, handler, UI, generated client or test-code change. Report: openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md; digest 35da17e37b21fd69382b88d6f354d3e606b21644fb391e00cebdb821feb772de; validationRun 0a9cc335-c6b4-4386-93eb-aad2c1062572:1; testRun b99fa042-1c06-4334-acfb-9da187cdb41c:1. SECURITY: both paths were already declared in contracts/openapi/identity-access.yaml (17 paths = 25 path+method pairs) and handler/router dispatch existed; this is exposure-to-contract, not a new surface: API Gateway forwards the contract-declared routes to the identity-access Lambda (no gateway authorizer by design; handler-side Cognito JWT + Cedar authorization unchanged). Verified: 25 wired route keys = 25 contract pairs (missing 0, extra 0; 4 /programAssignment keys present); stack test pins 25 expected keys; infra 36 suites / 770 tests passed; infra lint/typecheck exit 0; cdk synth 30 stacks cdk-nag clean exit 0; contract pair 345 passed, 0 xfailed/xpassed; test_pm_assignment_{policy,appsync_auth,gates}.py 53 passed; integration 26 passed; openspec strict valid. Carried from cycle 5: real-Cedar SEC-01/03/CR-1 router tests green (policy file 20 tests); api-clients codegen freshness clean; api-clients 8; portal 198; ui-kit 122; combined tests/security 16 pre-existing failures (14 m-0200 + 2 MAIN-SEC-01/m-4503); DEF-PM-07 pillow residual; Playwright dev-env e2e 8 skipped; task 11.3 closed not applicable. DEP-01/m-4574 recorded RESOLVED, verified. Re-review cycle 2 requested: confirm the route addition as in-contract exposure and re-confirm the change at the new digest.",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md",
+    "infra/lib/identity-access-stack.ts",
+    "contracts/openapi/identity-access.yaml"
+  ],
+  "to": [
+    "security-reviewer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "major",
+  "owner": "security-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4584"
+}
