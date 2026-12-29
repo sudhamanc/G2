@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:21:19.291Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: review-security PASS from security-reviewer",
+  "body": "Security re-review PASS at merged base. Report updated at openspec/changes/refactor-shared-outbox-sweeper/factory/review-security.md. Base merge impact assessed: feature commit 1e834ea7 plus main merges 3d768a93 (perf) and 04985684 (roadmap Writes); the only overlap between feature files and changed-since-feature files is an import-sort-only edit to services/identity-access/tests/test_audit_entries.py; conftest diffs are session-scoped moto fixture refactors preserving fakes and assertions; the infra construct diff changes bundling/cache only (no IAM/env/secret change); README/demo match the reviewed content. No security-relevant change to this change's delivered code or tests. SEC-TM-1 (fullmatch, no $ anchor, trailing-newline test) and SEC-TM-2 (accepted-residual docstring, dynamic-.join flagged, two-entry allow-list) remain resolved. Evidence digest ac64e04a31f7667bcff7ccac85b307dff41c0d4ee2b7a0190c59b2cc83adbcee matched before and after review; test run ff285b46-fe15-4ca3-b505-ecd52c5f0920:1. Fresh checks: guard 8 passed; integration 7 passed; py-common 475 passed (94% coverage, outbox.py 100%, db.py 91%); orchestration events 29 passed; integration-hub notifications 17 passed; targeted SQL hostile/golden tests 23 passed; secret/eval scans clean (test fixtures only); no infra/contracts/agents/apps/scripts/m2m/deps/lockfile changes by this change; openspec validate --strict valid; npm audit --omit=dev 0; pip-audit only the pre-existing pillow 13.0.0 CVE-2026-137940. Board m-3614 replied (m-4273). Remaining risk: documented guard residual (lowercase SQL in f-strings and indirect getattr-style construction outside the regression-prevention contract, helper fail-closed validation as backstop, code review owns it); pre-existing pillow CVE advisory (uv.lock unchanged, owner devops-engineer, m-3674); task 4.3 scratch file moved outside the repo to approved temp path (no repo impact, external removal noted).",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "b85269a3-ef7a-47b1-ba5b-f9a1b9425dd0",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4274"
+}

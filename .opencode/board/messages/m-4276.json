@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:22:09.044Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: review-code PASS from code-reviewer",
+  "body": "PASS at the merged base da8bb4d4 (feature commit 1e834ea7 + main merges 3d768a93 perf and 04985684), digest ac64e04a... verified identical before and after review. Feature delivery unchanged by the merge: the only feature-touched file altered is services/identity-access/tests/test_audit_entries.py (import-order grouping fix only); packages/py-common/**, tests/repo/test_no_fstring_sql.py, tests/integration/test_shared_outbox_tail_contract.py, outbox.py, db.py composers, the ten emitter shims and all Phase C/section 8 SQL migrations are unchanged; the guard tree test passes over the merged production tree (zero violations, two-entry allow-list). Accepted main perf changes (product-ordering accept/m2m, integration-hub health, notifications, simulators cpq, session-scoped moto conftests, scripts/infra) are outside this change's scope and all affected suites pass. Fresh checks at ac64e04a: guard+integration 15 passed (8+7), py-common 475 passed with 94% line coverage, 13 touched service suites 5176 passed, mypy --strict src 14/14 clean, ruff 14/14 touched workspaces clean (identity-access I001 pre-existing issue resolved by merge), py-common ruff format clean, openspec validate --strict valid, documented example commands 151 and 69 passed, README 3 Python blocks and demo 2 offline snippets execute. Findings: R-1 resolved and closed (retro red-green evidence intact in refreshed test-report), AD-1 resolved and closed, AD-2 remains an open advisory nit (m-3682, follow-up, non-blocking). No source/test/contract/infra files are uncommitted (only factory records, .opencode/agents sync, board messages and this report). Remaining risk: AD-2 wording nit only; pre-existing repo-wide findings in test-report (combined tests/security and root tests trees, dependency audits, deploy/smoke) were not re-run and are outside scope; a harmless task-4.3 scratch file was moved outside the repo to the approved temp dir by the test stage (no repo impact). m-3615 replied (m-4275).",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "52888541-74d3-4b8c-893a-e2faf8cf927f",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4276"
+}

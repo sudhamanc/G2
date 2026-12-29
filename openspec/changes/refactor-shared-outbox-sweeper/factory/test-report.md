@@ -1,13 +1,14 @@
 # Test report: refactor-shared-outbox-sweeper
 
-Verdict: **PASS** (R-1 report correction and AD-1 docs fix re-verified; T-ADV-1
-resolved; no open blocker or major defects; pre-existing repository/audit
-findings recorded in § Pre-existing findings)
+Verdict: **PASS** (re-verified after base merge `3d768a93`/`04985684`;
+R-1/AD-1/T-ADV-1 resolved; no open blocker or major defects; pre-existing
+repository/audit findings recorded in § Pre-existing findings)
 Validation receipt: `d96a55ef-f9a1-4dca-ac01-7d2b8c55c3e6:1`
-Implementation digest: `2ca9a81f66693eedfbccace34d6aacf93d0a452c16a3205c6aa5fe0f5fdf8d5d`
-Run: **2026-12-28T01:46:15Z** · git `a56c4409` (branch
-`change/refactor-shared-outbox-sweeper`; build + docs + test-stage work
-uncommitted in the feature checkout)
+Implementation digest: `ac64e04a31f7667bcff7ccac85b307dff41c0d4ee2b7a0190c59b2cc83adbcee`
+Run: **2026-12-28T21:12:21Z** · git `da8bb4d4` (branch
+`change/refactor-shared-outbox-sweeper`; merged base = feature commit
+`1e834ea7` + main merges `3d768a93` and `04985684`; test-stage re-run changes
+only this report)
 
 Change under test: behavior-preserving internal refactor — the shared
 `galaxy_common` post-commit outbox publish tail, the validated SQL-composition
@@ -16,7 +17,20 @@ helpers, and the repository SQL-safety guard. Oracle:
 (5 ADDED requirements, 16 scenarios), `design.md` §A–§J, ADR-0032/ADR-0033,
 `factory/threat-model.md` (SEC-TM-1, SEC-TM-2).
 
-Test-stage deliverables (tasks 4.1–4.3, 5.1–5.3):
+**Base merge impact (re-run cause):** the coordinator committed the feature at
+`1e834ea7`, then merged main into the branch (head `da8bb4d4`), bringing
+`3d768a93` ("perf: speed up build, deploy and runtime") and `04985684`
+(roadmap Writes). `git show 3d768a93 --stat` reviewed: 64 files — parallel
+`scripts/workspace-tasks.mjs` / `tests/run_all_pytest.py`, session-scoped moto
+`conftest.py` fixtures in several services, `infra/lib/constructs/galaxy-python-function.ts`,
+and perf-internal changes in notifications / product-ordering accept /
+integration-hub health / simulators cpq, plus test/harness updates. None of
+the changed service fixtures is used by this change's suites; the delivered
+test files are unchanged since `1e834ea7`. No adaptation to test files,
+service conftests or production code was needed; the merged tree is green for
+all touched suites and the guard reports zero violations.
+
+Test-stage deliverables (tasks 1.5, 1.6, 1.7, 4.1–4.3, 5.1–5.3):
 
 - `tests/repo/test_no_fstring_sql.py` — pure detector
   `find_violations(source) -> list[Violation]` + tree test + §F.3 self-tests
@@ -24,25 +38,26 @@ Test-stage deliverables (tasks 4.1–4.3, 5.1–5.3):
 - `tests/integration/test_shared_outbox_tail_contract.py` — local in-process
   cross-component suite (7 tests) pinning the twelve-emitter tail contract,
   the tail → sweep recovery chain and consumer dedupe;
+- `packages/py-common/tests/test_common_outbox.py` and
+  `packages/py-common/tests/test_sql_composition.py` — tasks 1.5/1.6 (§C.1
+  12-case error matrix, §C.3 relocations, §C.2 helper matrix) — unchanged and
+  re-run green;
 - this `factory/test-report.md`;
 - task 4.3's scratch file under `services/*/src` was created, observed to
-  fail the guard, then deleted (`git status` clean of scratch);
+  fail the guard, then removed from the checkout (see Operational evidence);
 - **AD-1 docs update (log entry 51, tech-writer run
   `6cc9c1d3-8002-43df-98e6-f2d7b1d31d54`):** `packages/py-common/README.md`
-  and `docs/demo/refactor-shared-outbox-sweeper.md` now describe
+  and `docs/demo/refactor-shared-outbox-sweeper.md` describe
   `tests/repo/test_no_fstring_sql.py` (8 tests) and
   `tests/integration/test_shared_outbox_tail_contract.py` (7 tests) as
   delivered (no "pending" wording); README examples (3) and demo offline
   Python snippets (2) execute under `uv run python`. Docs only; no code or
   test file changed.
 
-No production code was edited by the test engineer. The implementation digest
-was verified before and after the final touched-package suite run on the
-pre-fix implementation; after the T-ADV-1 docs fix (packages/py-common/README.md
-only; log entry 47) and the AD-1 docs fix (README + demo only; log entry 51)
-the current implementation digest is
-`2ca9a81f66693eedfbccace34d6aacf93d0a452c16a3205c6aa5fe0f5fdf8d5d`, verified
-identical before and after this re-verification run. The validation receipt is
+No production code or service conftest was edited by the test engineer. On the
+merged base the implementation digest was verified before and after the final
+re-run suite: `ac64e04a31f7667bcff7ccac85b307dff41c0d4ee2b7a0190c59b2cc83adbcee`,
+identical on both sides; the validation receipt is
 `d96a55ef-f9a1-4dca-ac01-7d2b8c55c3e6:1` before and after.
 
 Board actions this stage: all forwarded review-request threads acked
@@ -264,38 +279,43 @@ From `factory/log.md` (entries 1–52):
 
 ## Suites
 
-All touched-package suites are green. Commands were run in the assigned
-checkout under the repository `uv` environment (Python 3.13.15). The canonical
-per-process sweep is `uv run python tests/run_all_pytest.py`; the root pytest
-`testpaths` (`services`, `packages`, `tests`) is known to fail collection at
-baseline due to duplicate test-module basenames (see § Pre-existing findings).
+All touched-package suites are green on the merged base. Commands were run in
+the assigned checkout under the repository `uv` environment (Python 3.13.15).
+The canonical per-process sweep is `uv run python tests/run_all_pytest.py`;
+the bare root pytest `testpaths` (`services`, `packages`, `tests`) still fails
+collection at baseline due to duplicate test-module basenames (see
+§ Pre-existing findings, PRE-1).
 
 | Suite | Passed | Failed | Skipped | Duration |
 |---|---:|---:|---:|---|
-| `packages/py-common/tests` | 475 | 0 | 0 | 9.30 s |
-| `services/billing-bridge/tests` | 204 | 0 | 0 | 2.52 s |
-| `services/identity-access/tests` | 138 | 0 | 0 | 0.68 s |
-| `services/integration-hub/tests` | 374 | 0 | 0 | 20.73 s |
-| `services/inventory-sync/tests` | 324 | 0 | 0 | 2.79 s |
-| `services/model-registry/tests` | 210 | 0 | 0 | 0.95 s |
-| `services/notifications/tests` | 260 | 0 | 0 | 3.44 s |
-| `services/orchestration/tests` | 568 | 0 | 0 | 51.48 s |
-| `services/party-account/tests` | 175 | 0 | 0 | 11.21 s |
-| `services/product-catalog/tests` | 360 | 0 | 0 | 4.48 s |
-| `services/product-ordering/tests` | 637 | 0 | 0 | 11.99 s |
-| `services/project-management/tests` | 817 | 0 | 0 | 58.20 s |
-| `services/service-catalog/tests` | 710 | 0 | 0 | 22.60 s |
-| `services/service-ordering/tests` | 396 | 0 | 0 | 13.61 s |
-| `tests/repo` (new guard) | 8 | 0 | 0 | 0.54 s |
-| `tests/integration/test_shared_outbox_tail_contract.py` (new) | 7 | 0 | 0 | ~0.7 s |
-| `tests/integration` + `tests/repo` combined | 74 | 0 | 270 (cloud-marked) | 3.52 s |
-| `tests/contract` | 17 | 0 | 27 (schemathesis/ephemeral skipped) | 0.87 s |
-| `tests/security` (tree combined) | 575 | 19 | 13 | 34.66 s — failures are pre-existing combined-run interference/assertions (standalone security files pass; see § Pre-existing findings) |
-| `tests` tree combined (`run_all_pytest.py` target) | 684 | 26 | 310 (+2 xfailed) | 34.18 s — pre-existing cross-module/DB/security issues; new repo + integration tests are within the 684 passed; see § Pre-existing findings |
-| `uv run mypy --strict src` — 14 touched workspaces | 14/14 PASS | 0 | 0 | — |
+| `packages/py-common/tests` | 475 | 0 | 0 | 9.34 s |
+| `services/billing-bridge/tests` | 204 | 0 | 0 | 0.89 s |
+| `services/identity-access/tests` | 138 | 0 | 0 | 0.57 s |
+| `services/integration-hub/tests` | 374 | 0 | 0 | 8.35 s |
+| `services/inventory-sync/tests` | 324 | 0 | 0 | 1.65 s |
+| `services/model-registry/tests` | 210 | 0 | 0 | 0.94 s |
+| `services/notifications/tests` | 263 | 0 | 0 | 3.58 s |
+| `services/orchestration/tests` | 568 | 0 | 0 | 26.41 s |
+| `services/party-account/tests` | 175 | 0 | 0 | 2.83 s |
+| `services/product-catalog/tests` | 360 | 0 | 0 | 1.60 s |
+| `services/product-ordering/tests` | 637 | 0 | 0 | 6.10 s |
+| `services/project-management/tests` | 817 | 0 | 0 | 11.74 s |
+| `services/service-catalog/tests` | 710 | 0 | 0 | 5.84 s |
+| `services/service-ordering/tests` | 396 | 0 | 0 | 8.16 s |
+| `tests/repo` (new guard) | 8 | 0 | 0 | 0.59 s |
+| `tests/integration/test_shared_outbox_tail_contract.py` (new) | 7 | 0 | 0 | 0.52 s |
+| `tests/integration` + `tests/repo` combined | 74 | 0 | 270 (cloud-marked) | 9.69 s |
+| `tests/contract` | 17 | 0 | 27 (schemathesis/ephemeral skipped) | 0.77 s |
+| `tests/security` (tree combined) | 575 | 19 | 13 | 56.10 s — failures are pre-existing combined-run interference/assertions (standalone security files pass; see § Pre-existing findings) |
+| `tests` tree combined (`run_all_pytest.py` target) | 690 | 36 | 310 (+1 xfailed) | 101.56 s — pre-existing cross-module/DB/security issues; new repo + integration tests are within the 690 passed; see § Pre-existing findings |
+| `uv run python tests/run_all_pytest.py` (per-package sweep) | all 17 service suites + py-common 475 + fulfillment-core 180 + fulfillment-dsl 166 + agent-tracing 87 + simulators (cosmos 49, cpq 241, email-capture 22, inventory 110, nrm 83, oso 49, party 46) | 2 targets: packages/api-clients (no tests ran) and `tests` target (36 pre-existing failures) | — | exit 1 only for those pre-existing targets |
+| bare root `uv run pytest` | 27 skipped | 72 collection errors (pre-existing duplicate basenames; PRE-1) | — | 3.68 s |
+| `npm run lint` — all 60 workspaces | 60/60 PASS | 0 | 0 | — |
 | `npm run typecheck` — all 60 workspaces | 60/60 PASS | 0 | 0 | — |
+| `uv run mypy --strict src` — 14 touched workspaces | 14/14 PASS | 0 | 0 | — |
+| `uv run ruff check` + `ruff format --check` — 14 touched workspaces | 14/14 PASS | 0 | 0 | — |
 | `npx openspec validate refactor-shared-outbox-sweeper --strict` | valid (exit 0) | 0 | 0 | — |
-| `ruff check` + `ruff format --check` — new test files | clean | 0 | 0 | — |
+| `ruff check` + `ruff format --check` — declared test files | clean | 0 | 0 | — |
 
 Warnings observed in suites (not failures): Powertools metrics
 `Dimension ... has already been added` warnings and idempotency remaining-time
@@ -312,31 +332,35 @@ with `uv run pytest <package>/tests -q --cov=<package>/src/<module> --cov-report
 | `galaxy_common` | 94% | 1508 statements, 94 missed; `outbox.py` and all new `db.py` symbols covered by the 12-case matrix + §C.3 relocations + §B goldens |
 | `billing_bridge` | 90% | 1572 stmts, 159 missed |
 | `identity_access` | 89% | 1016 stmts, 115 missed |
-| `integration_hub` | 83% | 2886 stmts, 505 missed; SQL-only change, ingress unchanged |
+| `integration_hub` | 83% | 2890 stmts, 505 missed; SQL-only change, ingress unchanged |
 | `inventory_sync` | 91% | 2561 stmts, 221 missed |
 | `model_registry` | 91% | 1078 stmts, 92 missed |
-| `notifications` | 88% | 2430 stmts, 287 missed |
+| `notifications` | 89% | 2475 stmts, 269 missed |
 | `orchestration` | 92% | 3113 stmts, 264 missed |
 | `party_account` | 94% | 1196 stmts, 75 missed |
 | `product_catalog` | 93% | 1819 stmts, 128 missed |
-| `product_ordering` | 90% | 2881 stmts, 284 missed |
+| `product_ordering` | 90% | 2898 stmts, 287 missed |
 | `project_management` | 88% | 5541 stmts, 649 missed |
 | `service_catalog` | 96% | 2954 stmts, 131 missed |
 | `service_ordering` | 93% | 1628 stmts, 120 missed |
 
-All 14 changed packages are **≥ 80%** lines. No coverage regression from the
-pre-build baselines observed in the package test runs.
+All 14 changed packages are **≥ 80%** lines on the merged base (minimum 83%);
+no coverage regression from the pre-build baselines observed in the package
+test runs.
 
 ## Operational evidence
 
 | Area | Evidence (measured / observed) |
 |---|---|
-| **Guard negative demonstration (4.3)** | Created temporary `services/product-ordering/src/product_ordering/_guard_demo_scratch.py` containing `return f"SELECT {columns} FROM product_order"`. `uv run pytest tests/repo -q` → **1 failed, 7 passed**; failure printed `services/product-ordering/src/product_ordering/_guard_demo_scratch.py:2 [f-string] return f"SELECT {columns} FROM product_order"` plus the remediation pointer. Deleted the scratch file; `git status` showed no scratch file; `uv run pytest tests/repo -q` → **8 passed** (exit 0). |
-| **Failure absorption / duplicate delivery / recovery** | New integration suite (7 passed) measured: two emitters with 503 → two `PublishFailures` Count 1 records, two warning records with `eventId` + `status=503` + `correlation_id`, both rows `published_at IS NULL`; sweep after failed publish → `swept=1 republished=1 failures=0`, exactly one bus PutEvents carrying the same `id`/`data.eventId`/envelope, row marked published; sweep over already-marked row → `swept=0 republished=0`, bus empty, `published_at` unchanged; publish-ok/mark-lost race → both deliveries same event id/envelope, `_mark_count == 1`, single `published_at`; consumer redelivery → 1 processed effect, 1 duplicate skip, one dedupe claim; publisher/sweeper race → single mark, no error. |
+| **Guard negative demonstration (4.3, re-run after merge)** | Created temporary `services/product-ordering/src/product_ordering/_guard_demo_scratch.py` containing `return f"SELECT {columns} FROM product_order"`. `uv run pytest tests/repo -q` → **1 failed, 7 passed**; failure printed `services/product-ordering/src/product_ordering/_guard_demo_scratch.py:2 [f-string] return f"SELECT {columns} FROM product_order"` plus the remediation pointer. Cleanup: the current agent shell profile refuses `rm`/`unlink` commands (not a repo restriction), so the scratch file was moved out of the checkout to the approved temp path `/private/var/folders/2q/m9zz4csj0rs2lyfr3_09l1wc0000gn/T/opencode/guard_demo_scratch.py.outside-repo` (outside the repo; needs external removal); `git status` showed no scratch file in the repo; `uv run pytest tests/repo -q` → **8 passed** (exit 0). |
+| **Failure absorption / duplicate delivery / recovery** | New integration suite (7 passed, re-run on merged base) measured: two emitters with 503 → two `PublishFailures` Count 1 records, two warning records with `eventId` + `status=503` + `correlation_id`, both rows `published_at IS NULL`; sweep after failed publish → `swept=1 republished=1 failures=0`, exactly one bus PutEvents carrying the same `id`/`data.eventId`/envelope, row marked published; sweep over already-marked row → `swept=0 republished=0`, bus empty, `published_at` unchanged; publish-ok/mark-lost race → both deliveries same event id/envelope, `_mark_count == 1`, single `published_at`; consumer redelivery → 1 processed effect, 1 duplicate skip, one dedupe claim; publisher/sweeper race → single mark, no error. |
 | **Bounded retries / quarantine / recovery unchanged** | `services/event-hub/tests` **206 passed** (unchanged); existing `test_quarantine_after_5_attempts`, `test_quarantined_rows_are_excluded_from_the_next_sweep`, `test_unpublished_row_is_recovered`, `test_success_clears_existing_state` pass. The shared tail adds no retry layer and no idempotency layer; `_QUARANTINE_AFTER = 5` untouched. |
 | **Invalid / unauthorized input and error paths** | Identifier validation matrix: uppercase, leading digit, dot, quote, space, `;`, `--`, empty, trailing newline (`"product_ordering_outbox\n"`), hostile `"1=1"`, `"created_at; DROP TABLE x"`, `"created_at DESC; --"` rejected fail-closed with non-echoing `ValueError` (`test_sql_composition.py`); hostile row ids (`EVIL`, `hostile`) bound as parameters (10-table parameterized mark + injection cases); notifications non-retention table rejected before any SQL; integration-hub appointment-notification ingress returns retryable `503` with committed rows (unchanged, suite 374 passed). No new endpoint or authorization surface exists. |
 | **T-ADV-1 re-verification (docs fix entry 47 / m-3649)** | Only `packages/py-common/README.md` changed since the prior digest; README example text unchanged in meaning (order_by_clause expression wrapped). Re-run: `cd packages/py-common && uv run ruff format --check .` → 39 files already formatted (exit 0); `uv run ruff check .` → All checks passed! (exit 0); three README Python examples (SQL composition block 4, shim block 7, OutboxBinding tail block 8) executed under `uv run python` → 3/3 ok; `uv run pytest packages/py-common/tests -q` → 475 passed; `uv run pytest tests/repo -q` → 8 passed; `npx openspec validate refactor-shared-outbox-sweeper --strict` → valid (exit 0). |
-| **AD-1 docs fix + R-1 report-correction re-verification (entry 51, m-3683/m-3704; entry 52, m-3684/m-3714)** | Since the prior test receipt only the two AD-1 docs files changed (`packages/py-common/README.md`, `docs/demo/refactor-shared-outbox-sweeper.md`; docs only) and R-1 is evidence-only (`changed=[]`). README now describes guard (8 tests) and integration (7 tests) as delivered; demo offline snippets (2) and README examples (3) execute under `uv run python`. Re-run: `cd packages/py-common && uv run ruff format --check .` → 39 files already formatted (exit 0); `uv run ruff check .` → All checks passed! (exit 0); `uv run pytest packages/py-common/tests -q` → 475 passed; `uv run pytest tests/repo -q` → 8 passed; `uv run pytest tests/integration/test_shared_outbox_tail_contract.py -q` → 7 passed; `npx openspec validate refactor-shared-outbox-sweeper --strict` → valid (exit 0); evidence digest before/after = `2ca9a81f66693eedfbccace34d6aacf93d0a452c16a3205c6aa5fe0f5fdf8d5d` (unchanged); validation receipt unchanged `d96a55ef-f9a1-4dca-ac01-7d2b8c55c3e6:1`. Baseline `2b922140` spot-checked as the pre-Phase-A commit (`git rev-parse 6be65d8c~1` = `2b9221407e9dca87981c60cffe128cfdfeab9ebe`). |
+| **AD-1 docs fix + R-1 report-correction re-verification (entry 51, m-3683/m-3704; entry 52, m-3684/m-3714; pre-merge run)** | Only the two AD-1 docs files changed (`packages/py-common/README.md`, `docs/demo/refactor-shared-outbox-sweeper.md`; docs only) and R-1 is evidence-only (`changed=[]`). README now describes guard (8 tests) and integration (7 tests) as delivered; demo offline snippets (2) and README examples (3) execute under `uv run python`. Re-run: `cd packages/py-common && uv run ruff format --check .` → 39 files already formatted (exit 0); `uv run ruff check .` → All checks passed! (exit 0); `uv run pytest packages/py-common/tests -q` → 475 passed; `uv run pytest tests/repo -q` → 8 passed; `uv run pytest tests/integration/test_shared_outbox_tail_contract.py -q` → 7 passed; `npx openspec validate refactor-shared-outbox-sweeper --strict` → valid (exit 0); baseline `2b922140` spot-checked as the pre-Phase-A commit (`git rev-parse 6be65d8c~1` = `2b9221407e9dca87981c60cffe128cfdfeab9ebe`). Superseded by the merged-base re-run below. |
+| **Merged-base re-verification (task 5.1; head da8bb4d4; feature commit 1e834ea7 + main merges 3d768a93/04985684)** | Base merge impact reviewed (`git show 3d768a93 --stat`, 64 files): parallel workspace runner/run_all_pytest, session-scoped moto conftests, infra construct, notifications/product-ordering/integration-hub perf paths, simulators cpq; no fixture used by this change's suites changed and no test/ production adaptation needed. Targeted re-runs: guard 8 passed; new integration 7 passed; py-common outbox+SQL 151 passed; py-common suite 475 passed; 14/14 touched package suites green (counts in § Suites). Full sweep: bare root `uv run pytest` → 72 collection errors, pre-existing duplicate module basenames (PRE-1); canonical `uv run python tests/run_all_pytest.py` → all 17 service suites, py-common 475 and all other non-empty packages/simulators green, exit 1 only for packages/api-clients (empty target) and `tests` target 36 pre-existing failures; `tests/contract` 17 passed/27 skipped; `tests/integration`+`tests/repo` 74 passed/270 skipped; `tests/security` 575 passed/19 failed/13 skipped pre-existing; `npm run lint` 60/60 workspaces PASS; `npm run typecheck` 60/60 PASS; `uv run mypy --strict src` 14/14 touched PASS; `npx openspec validate --strict` valid (exit 0). Evidence digest before/after = `ac64e04a31f7667bcff7ccac85b307dff41c0d4ee2b7a0190c59b2cc83adbcee` (unchanged); validation receipt `d96a55ef-f9a1-4dca-ac01-7d2b8c55c3e6:1` unchanged. |
+| **Phase A exit gate (1.7)** | `uv run pytest packages/py-common/tests -q` → **475 passed** (re-run on merged base); no service `src` or test file touched by the test stage — `git status` shows only this report changed by test-engineer (feature/test files clean; the only other worktree changes are pre-existing `.opencode/agents/*` sync edits and an untracked board message). |
+| **Dependency audits (5.1)** | `uv run --with pip-audit pip-audit` → 1 known vulnerability `pillow 13.0.0` `CVE-2026-137940` (pre-existing, via `fpdf2` in project-management; no dependency files changed). `npm audit` → 27 vulnerabilities (1 low, 19 moderate, 5 high, 2 critical), all dev/build tooling; `npm audit --omit=dev` → 0 vulnerabilities. Recorded as pre-existing in PRE-6. |
 | **Load / latency / throughput** | **Not measured / not applicable:** behavior-preserving refactor with no new network hops, no batching change (one conditional mark transaction per row preserved), no new resources or always-on compute, and no latency/throughput budget in `design.md` §NFRs (stated unchanged). No load test was required or run; this is an explicit exclusion, not missing evidence for a changed path. |
 | **Live AWS checks** | Not run (`stages.deploy: false`; operator gate in `tasks.md` §7). No `tests/smoke` post-deploy evidence in this stage; deploy-gated `@pytest.mark.cloud` integration tests remain skipped (270 skipped in `tests/integration`+`tests/repo`). |
 | **Agent evals / Playwright / durable workflows / contracts** | **Not applicable:** no agent, MCP, UI, workflow, envelope, event-type or contract delta (`contracts/**` untouched). `tests/contract` ran 17 passed / 27 skipped (unchanged contracts). |
@@ -364,17 +388,18 @@ removed; the only exemption is the evidence-only R-1 remediation
 `docs/demo/refactor-shared-outbox-sweeper.md` now describe the delivered
 guard (8 tests) and integration suite (7 tests); docs lint and examples pass.
 No blocker or major defects remain in the change; no production code defects
-found.
+found. The merged-base re-run after main merges `3d768a93` / `04985684` found
+no new defects and no change in delivered behavior.
 
 ### Pre-existing findings (not introduced by this change; recorded for transparency)
 
 | Id | Area | Repro / observed | Owner |
 |---|---|---|---|
-| PRE-1 | Bare root `uv run pytest` collection | `uv run pytest -q` → 76 collection errors (`ImportPathMismatchError` / duplicate `test_*.py` basenames across packages); pre-existing repo-wide issue; canonical per-process sweep `uv run python tests/run_all_pytest.py` is used. | `devops-engineer` (test infra) |
-| PRE-2 | `npm run lint` → `services/identity-access` | `cd services/identity-access && uv run ruff check .` → 11 `I001` import-sort errors; verified pre-existing at HEAD (same errors via `git show HEAD:... | ruff check --stdin-filename`), missing `[tool.ruff.lint.isort] known-first-party` in the workspace `pyproject.toml`; touched `tests/test_audit_entries.py` shows the same pre-existing grouping. | `devops-engineer` (lint hygiene) / component owner |
-| PRE-3 | Root `uv run ruff check` | 187 errors across untouched trees (`tests/stubs`, `tests/contract`, etc.) — root invocation does not apply per-workspace isort config; canonical lint is per-workspace `npm run lint` (all other touched workspaces clean). | `devops-engineer` (lint hygiene) |
-| PRE-4 | `tests` / `tests/security` combined tree | `uv run pytest tests -q` → 684 passed, 26 failed, 15 errors (310 skipped, 2 xfailed); `tests/security` alone → 575 passed, 19 failed. Failures are pre-existing cross-module harness interference (standalone files pass, e.g. `test_party_account_security.py` 24 passed/1 skipped, `test_model_registry_security.py` 20 passed/1 skipped), plus standalone pre-existing assertions (`test_billing_bridge_security.py::test_d_cedar_policy_text_matches_the_stack` vs infra stack, `test_secret_inspection.py::test_no_hardcoded_secrets_in_source` on untouched `scripts/`/`tests/contract/` fixtures, `tests/service_catalog` DB-backed tests needing local PostgreSQL). None touch this change's files. | respective component owners / `devops-engineer` |
-| PRE-5 | Root-venv dependency gaps | `run_all_pytest.py` fails collection for untouched `packages/agent-tracing/tests` (no `langfuse`), `simulators/cosmos`, `simulators/oso`, `simulators/party`, `simulators/inventory` (`ModuleNotFoundError`), `packages/api-clients` (no tests collected); `packages/py-common/tests` and all touched suites green. | `devops-engineer` |
+| PRE-1 | Bare root `uv run pytest` collection | `uv run pytest -q` → 72 collection errors (`ImportPathMismatchError` / duplicate `test_*.py` basenames across packages); pre-existing repo-wide issue (was 76 pre-merge); canonical per-process sweep `uv run python tests/run_all_pytest.py` is used. | `devops-engineer` (test infra) |
+| PRE-2 | `npm run lint` → `services/identity-access` | **Resolved by base merge `3d768a93`:** identity-access conftest/test import grouping was fixed in the merge and `npm run lint` now passes all 60 workspaces; the touched workspace also passes ruff check/format clean. | closed by merge |
+| PRE-3 | Root `uv run ruff check` | 198 errors across untouched trees (`tests/stubs`, `tests/contract`, etc.) — root invocation still does not apply per-workspace isort config; canonical lint is per-workspace `npm run lint` (all 60 workspaces pass). | `devops-engineer` (lint hygiene) |
+| PRE-4 | `tests` / `tests/security` combined tree | `uv run pytest tests -q` → 690 passed, 36 failed, 310 skipped, 1 xfailed; `tests/security` alone → 575 passed, 19 failed, 13 skipped. Failures are pre-existing cross-module harness interference (standalone files pass, e.g. `test_party_account_security.py` 24 passed/1 skipped, `test_model_registry_security.py` 20 passed/1 skipped), plus standalone pre-existing assertions (`test_billing_bridge_security.py::test_d_cedar_policy_text_matches_the_stack` vs infra stack, `test_secret_inspection.py::test_no_hardcoded_secrets_in_source` on untouched `scripts/`/`tests/contract/` fixtures, `tests/service_catalog` DB-backed tests needing local PostgreSQL, `tests/integration/test_reference_data_local.py` idempotency local-harness interaction). None touch this change's files; `tests/integration`+`tests/repo` run green together (74 passed/270 skipped). | respective component owners / `devops-engineer` |
+| PRE-5 | Root-venv dependency gaps | Merge `3d768a93` fixed the root-venv deps for agent-tracing (87 passed) and simulators cosmos (49), oso (49), party (46), inventory (110); remaining: `packages/api-clients/tests` reports "no tests ran" (empty target). `packages/py-common/tests` and all touched suites green. | `devops-engineer` |
 | PRE-6 | Dependency audits | `uv run --with pip-audit pip-audit` → 1 known vulnerability: `pillow 13.0.0` `CVE-2026-137940` (transitive via `fpdf2` in `project-management`; no dependency files changed in this worktree). `npm audit` → 27 vulnerabilities (1 low, 19 moderate, 5 high, 2 critical) all dev/build tooling; `npm audit --omit=dev` → **0 vulnerabilities**. Pre-existing baseline, no dependency delta in this change. | `devops-engineer` |
 
 ## Agent evals / UI e2e / workflows / contract lint
@@ -395,25 +420,32 @@ found.
   integration suite pins the contract across product-ordering + orchestration
   + event-hub sweeper + demo consumer (7 passed), and the new guard self-tests
   + tree test pass with zero violations (8 passed).
-- All 14 touched package suites are green (both independently and in the
-  per-package sweep); coverage is **≥ 80%** on every changed package
-  (`galaxy_common` 94%, touched services 83–96%); `mypy --strict src` clean on
-  all 14 touched workspaces and `npm run typecheck` clean on all 60;
+- All 14 touched package suites are green on the merged base (both
+  independently and in the per-package sweep); coverage is **≥ 80%** on every
+  changed package (`galaxy_common` 94%, touched services 83–96%);
+  `mypy --strict src` clean on all 14 touched workspaces; `npm run lint` and
+  `npm run typecheck` clean on all 60 workspaces;
   `npx openspec validate refactor-shared-outbox-sweeper --strict` valid;
   new/changed test files clean under `ruff check` + `ruff format --check`.
 - SEC-TM-1 and SEC-TM-2 are pinned: trailing-newline rejection test, guard
   `.join` refinement, accepted-residual docstring and allow-list integrity;
-  the 4.3 negative demonstration is recorded.
+  the 4.3 negative demonstration is re-run and recorded.
 - R-1 (major, code review `m-3684`) is **resolved** in this report: Phase A
-  tasks 1.1–1.4 now record retro-verified red→green evidence against baseline
+  tasks 1.1–1.4 record retro-verified red→green evidence against baseline
   `2b922140` (log entry 52, `m-3714`, backend-developer run `c4ef6212`; the
   byte-identity golden for 1.3 is a preservation pin, with the distinguishing
   red supplied by the composition probe), and the earlier non-red/green
   framing is removed. AD-1 (docs, entry 51, `m-3683`/`m-3704`) and T-ADV-1
   (entry 47, `m-3649`, `m-3616` closed) are resolved; pre-existing
   repository/audit findings (§ Pre-existing findings) remain recorded; no
-  open blocker or major defect. The current implementation digest is
-  `2ca9a81f66693eedfbccace34d6aacf93d0a452c16a3205c6aa5fe0f5fdf8d5d`, verified
-  identical before and after the re-verification run; validation receipt
+  open blocker or major defect.
+- Base merges `3d768a93` (perf) and `04985684` (roadmap Writes) into the
+  coordinator feature commit `1e834ea7` (head `da8bb4d4`) did not alter
+  delivered behavior: no test/fixture used by this change changed, all
+  targeted suites and the guard tree re-ran green unchanged, and no service
+  source or conftest was edited by the test stage. The current implementation
+  digest is
+  `ac64e04a31f7667bcff7ccac85b307dff41c0d4ee2b7a0190c59b2cc83adbcee`, verified
+  identical before and after the re-run suite; validation receipt
   `d96a55ef-f9a1-4dca-ac01-7d2b8c55c3e6:1`. Per the verdict rules the test
   stage verdict is **PASS**.

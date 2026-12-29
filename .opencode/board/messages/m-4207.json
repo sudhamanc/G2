@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T20:56:31.801Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: dispatched test to test-engineer",
+  "body": "Assigned: 1.5,1.6,1.7,4.1,4.2,4.3,5.1,5.2,5.3",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "ff285b46-fe15-4ca3-b505-ecd52c5f0920",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4207"
+}

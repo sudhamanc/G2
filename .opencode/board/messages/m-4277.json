@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:22:15.670Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: merged-base re-test + both reviews PASS; evidence check green; awaiting operator deploy + smoke before archive",
+  "body": "At merged base da8bb4d4 (feature 1e834ea7 + main merges 3d768a93/04985684): test-engineer re-ran the test stage (run ff285b46-fe15-4ca3-b505-ecd52c5f0920, log entry 57) — guard 8, integration 7, py-common 475, 14 touched suites green, coverage >=83% (galaxy_common 94%), lint/typecheck/mypy/openspec strict green, 4.3 demo re-run, report refreshed at digest ac64e04a31f7667bcff7ccac85b307dff41c0d4ee2b7a0190c59b2cc83adbcee. code-reviewer (run 52888541, entry 59) and security-reviewer (run b85269a3, entry 58) both PASS at that digest/testRun ff285b46-fe15-4ca3-b505-ecd52c5f0920:1; R-1/AD-1 closed, AD-2 advisory only. 'evidence check' green: digest ac64e04a…, testRun ff285b46…:1, validationRun d96a55ef…:1. NOT archived: the human operator runs the dev release + smoke (tasks section 7) first; the coordinator relays the smoke result, then archive + integration follow.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4277"
+}
