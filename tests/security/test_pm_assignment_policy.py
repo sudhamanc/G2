@@ -2119,3 +2119,133 @@ def test_router__dangling_checklist_item_is_404_with_real_cedar() -> None:
         dangling = call("GET", f"{BASE}/projectChecklistItem/{_RC_DANGLING_ITEM_ID}")
         _assert_error(dangling, 404, "NotFound")
         assert _RC_MISSING_CHECKLIST_ID in dangling.body["message"]
+
+
+# ---------------------------------------------------------------------------
+# DEPLOY-09 (m-4662 / m-4680 LLD option A) — real-Cedar router test: claim on
+# an owned row authorizes manageProjectAssignment on the role-only
+# UnassignedQueue permit (no targetOwner context); the coverage guard then
+# yields 400 InvalidTarget for non-covering PM/PGM/admin; non-queue roles and
+# M2M clients are 403; the covering non-owner PM reaches 409 AlreadyClaimed.
+# Assign/transfer keep the owner-based ProjectRecord pick (non-owner 403).
+# ---------------------------------------------------------------------------
+
+_PM2_OWNER_CALLER = Caller(
+    kind="user", subject=PM_SECOND_SUB, roles=("customerProjectManager",)
+)
+
+
+def test_router__claim_on_owned_row_authorizes_unassigned_queue_with_real_cedar() -> (
+    None
+):
+    """DEPLOY-09: a staggered/covering non-owner PM claiming an owned project
+    authorizes manageProjectAssignment on UnassignedQueue (no targetOwner) and
+    gets 409 AlreadyClaimed; non-covering PM/PGM/admin get 400 InvalidTarget;
+    non-queue roles and M2M clients get 403; assign/transfer on an owned row
+    still authorize on ProjectRecord with targetOwner = the current owner and
+    a non-owner gets 403; the owner re-claim is 409. No refusal mutates the
+    project, history or events."""
+    _set_project_owner(PROJ_A_ID, PM_CALLER.subject)
+    client = deps.get_vp_client()
+    before_history = list(dsql().tables.get("project_assignment_history", []))
+    before_events = len(_published())
+
+    # 1. Covering non-owner PM claims the owned row -> 409 AlreadyClaimed.
+    set_caller(_PM2_OWNER_CALLER)  # pm-second covers c-1 and c-2, not the owner
+    denied = call(
+        "POST",
+        f"{BASE}/customerProject/{PROJ_A_ID}/claim",
+        headers=_idem("key-rc-owned-claim-loser"),
+    )
+    _assert_error(denied, 409, "AlreadyClaimed")
+    claim_calls = [
+        entry
+        for entry in client.calls
+        if entry["principal"]["entityId"] == PM_SECOND_SUB
+        and entry["action"]["actionId"] == "manageProjectAssignment"
+    ]
+    assert claim_calls, "the claim decision went through the helper"
+    last_claim = claim_calls[-1]
+    assert last_claim["resource"]["entityType"] == "UnassignedQueue"
+    assert last_claim["resource"]["entityId"] == str(PROJ_A_ID)
+    assert "targetOwner" not in last_claim["context"]
+    assert last_claim["context"]["targetCustomer"]["string"] == "c-1"
+
+    # 2. Non-covering PM claiming an owned project -> 400 InvalidTarget.
+    _set_project_owner(PROJ_B_ID, PM_SECOND_SUB)
+    set_caller(PM_CALLER)  # covers c-1 only; PROJ_B is c-2 and owned
+    non_covering = call(
+        "POST",
+        f"{BASE}/customerProject/{PROJ_B_ID}/claim",
+        headers=_idem("key-rc-owned-nc-pm"),
+    )
+    _assert_error(non_covering, 400, "InvalidTarget")
+
+    # 3. PGM / admin not also an active covering PM -> 400 InvalidTarget.
+    for caller, key in ((PGM_CALLER, "pgm"), (ADMIN_CALLER, "admin")):
+        set_caller(caller)
+        result = call(
+            "POST",
+            f"{BASE}/customerProject/{PROJ_A_ID}/claim",
+            headers=_idem(f"key-rc-owned-nonpm-{key}"),
+        )
+        _assert_error(result, 400, "InvalidTarget")
+
+    # 4. Non-queue roles and M2M clients -> 403 Forbidden.
+    for caller, key in (
+        (INTERNAL_READ_ONLY_CALLER, "ro"),
+        (ORDER_OPERATIONS_CALLER, "ops"),
+        (NO_ROLE_CALLER, "none"),
+        (PM_M2M_CALLER, "m2m"),
+    ):
+        set_caller(caller)
+        result = call(
+            "POST",
+            f"{BASE}/customerProject/{PROJ_A_ID}/claim",
+            headers=_idem(f"key-rc-owned-deny-{key}"),
+        )
+        _assert_error(result, 403, "Forbidden")
+
+    # 5. Assign/transfer on an owned row keep the owner-based ProjectRecord
+    #    pick: a non-owner covering PM's transfer is 403 and the Cedar call
+    #    carries ProjectRecord with targetOwner = the current owner.
+    set_caller(_PM2_OWNER_CALLER)
+    transfer = call(
+        "POST",
+        f"{BASE}/customerProject/{PROJ_A_ID}/transfer",
+        headers=_idem("key-rc-owned-transfer-nonowner"),
+        json_body={"targetOwner": PM_CALLER.subject},
+    )
+    _assert_error(transfer, 403, "Forbidden")
+    transfer_calls = [
+        entry
+        for entry in client.calls
+        if entry["principal"]["entityId"] == PM_SECOND_SUB
+        and entry["resource"]["entityType"] == "ProjectRecord"
+        and entry["resource"]["entityId"] == str(PROJ_A_ID)
+    ]
+    assert transfer_calls, "transfer must still authorize on ProjectRecord"
+    assert transfer_calls[-1]["context"]["targetOwner"]["string"] == PM_CALLER.subject
+
+    # 6. The owner re-claiming the owned row is still 409 AlreadyClaimed.
+    set_caller(PM_CALLER)
+    owner_reclaim = call(
+        "POST",
+        f"{BASE}/customerProject/{PROJ_A_ID}/claim",
+        headers=_idem("key-rc-owned-owner-reclaim"),
+    )
+    _assert_error(owner_reclaim, 409, "AlreadyClaimed")
+
+    # No refusal mutated the projects, history or events (admin reads both
+    # projects so the assertions do not hit the PM's customer row-filter).
+    set_caller(ADMIN_CALLER)
+    assert (
+        call("GET", f"{BASE}/customerProject/{PROJ_A_ID}").body["ownerUserId"]
+        == PM_CALLER.subject
+    )
+    assert (
+        call("GET", f"{BASE}/customerProject/{PROJ_B_ID}").body["ownerUserId"]
+        == PM_SECOND_SUB
+    )
+    assert list(dsql().tables.get("project_assignment_history", [])) == before_history
+    assert len(_published()) == before_events

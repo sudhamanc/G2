@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-29T22:17:44.145Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Security re-review: DEPLOY-09 claim-on-owned-row re-verification (real Cedar) + deploy-run-4 fixes at fresh digest",
+  "body": "Test cycle 10 refresh on HEAD 50d4f308 (deploy-run-4 fixes). SECURITY: DEPLOY-09 LLD option A — claim now always authorizes manageProjectAssignment on the role-only UnassignedQueue permit with no targetOwner (owned rows included), then closed guard -> caller coverage (non-covering PM/PGM/admin 400 InvalidTarget) -> conditional claim (covering non-owner PM 409 AlreadyClaimed); non-queue roles/M2M 403; assign/transfer keep owner-based ProjectRecord (non-owner 403). No contract, Cedar permit, schema or infra change. Real-Cedar router test added and green (policy file 21 tests) proving the resource choice, no targetOwner on claim, deny 403 for non-queue/M2M, 400 InvalidTarget for non-covering PM/PGM/admin, and ProjectRecord unchanged for assign/transfer; 2 contract tests added; targeted security 137 passed; full combined security 726 passed / 16 pre-existing failures (14 m-0200 + 2 MAIN-SEC-01/m-4503) / 2 cloud skipped. DEPLOY-07/08/10 + docs: smoke frame parser string/list, leg 3 assignment-required per m-3409, ui-kit live transport normalizer (4 new tests; 126 total) — smoke tooling + UI client normalizer only, no server auth surface change. Report: openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md; digest 1ad352589047575fb3f48143067e9c6f9c8470863fa8882bc9cce2e56e4f081a; validationRun 0a9cc335-c6b4-4386-93eb-aad2c1062572:1; testRun 0e0683ae-9a86-43bd-aa58-e4fe02b5575a:1. Suites: contract pair 347 passed, PM 1198 (91%), py-common 620 (95%), identity 138 (89%), integration 26, portal 198, ui-kit 126, api-clients 8, infra 770, smoke/seed self-checks exit 0, ruff/format/py_compile clean, openspec strict valid. Carried from cycle 9: DEP-01 route parity 25=25, codegen freshness, CR-14/15/16/13 assertions; DEF-PM-07 pillow residual; Playwright dev-env 8 skipped; task 11.3 closed not applicable. Re-review requested: confirm DEPLOY-09 authorization ordering (TM-4 holds) and re-confirm at the new digest.",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md",
+    "tests/security/test_pm_assignment_policy.py",
+    "services/project-management/src/project_management/assignment.py"
+  ],
+  "to": [
+    "security-reviewer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "major",
+  "owner": "security-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4695"
+}

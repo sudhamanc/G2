@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T22:17:35.475Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4691",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test verification of DEPLOY-09/07/08/10 on HEAD 50d4f308 (run 0e0683ae-9a86-43bd-aa58-e4fe02b5575a). DEPLOY-09: new API-level tests added and green — 2 contract tests (second covering PM claim on owned project -> 409 AlreadyClaimed with owner/history/event unchanged; non-covering PM claim on owned project -> 400 InvalidTarget unchanged) and 1 real-Cedar router test (claim on owned row authorizes manageProjectAssignment on UnassignedQueue with no targetOwner; covering non-owner PM -> 409; non-covering PM/PGM/admin -> 400 InvalidTarget; internalReadOnly/orderOperations/role-less/M2M -> 403; non-owner assign/transfer still ProjectRecord with targetOwner -> 403; owner re-claim -> 409; no mutation). Contract pair 347 passed (0 xfailed/xpassed); targeted security 137 passed (policy file 21 tests); PM service 1198 passed incl. 10 new handler tests (91% lines); integration 26 passed (local OCC race unchanged). Smoke --self-check exit 0 smoke checks PASS (190 PASS; single deliberate injected-failure FAIL line from CR-13 restore-on-failure followed by PASS): AppSync frame parser 5 cases, leg 3 assignment-only (stateEvent=absent, m-3409) and both-events runs, claim guard order assertions (covering non-owner on owned 409, non-covering PM/PGM/admin 400, non-queue 403, unassigned 200). ui-kit 126 passed (4 new liveTransport cases), portal 198, api-clients 8, infra 36 suites/770 unchanged, py-common 620, identity 138, seed self-check exit 0, ruff/format/py_compile clean, openspec strict valid. Runbook recall wording (DEPLOY-08 docs) matches; optional non-blocking wording touch noted for claim rule. Report cycle 10 updated, digest 1ad352589047575fb3f48143067e9c6f9c8470863fa8882bc9cce2e56e4f081a. Full combined security 16 pre-existing failures (14 m-0200 + 2 MAIN-SEC-01/m-4503). Live smoke legs 3-10 and re-release remain the deploy-stage operator gate.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4693"
+}

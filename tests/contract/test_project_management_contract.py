@@ -4901,3 +4901,84 @@ def test_my_follow_ups_overdue_flag_is_true_within_the_first_day_past_due() -> N
     assert _PAST_DUE_TASK_ID in entries
     assert entries[_PAST_DUE_TASK_ID]["daysPastDue"] == 0
     assert _FUTURE_TASK_ID not in entries
+
+
+# ===========================================================================
+# DEPLOY-09 (m-4662 / m-4680 LLD option A) — claim on an owned row: every
+# claim authorizes on the role-only UnassignedQueue permit, then the closed
+# guard, the caller-coverage guard (400 InvalidTarget) and the conditional
+# claim UPDATE (0 rows -> 409 AlreadyClaimed). Assign/transfer keep the
+# owner-based ProjectRecord pick. The real-Cedar side is in
+# tests/security/test_pm_assignment_policy.py.
+# ===========================================================================
+
+_PM2_CALLER = PM_CALLER.__class__(
+    kind="user", subject=PM_SECOND_SUB, roles=("customerProjectManager",)
+)
+
+
+def test_second_covering_pm_claim_on_owned_project_is_409_already_claimed() -> None:
+    """DEPLOY-09 / m-4662 (spec 'Concurrent claims resolve to one winner',
+    staggered loser): a covering PM who loads a project another PM already
+    owns and claims it is refused 409 AlreadyClaimed (never 403), the owner
+    stays the first claimant, no second history row or event is written."""
+    set_caller(_PM2_CALLER)  # pm-second, active PM covering c-1 and c-2
+    first = call(
+        "POST",
+        f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}/claim",
+        headers=_idem("key-owned-claim-1"),
+    )
+    assert first.status == 200, first.body
+    assert first.body["ownerUserId"] == PM_SECOND_SUB
+    assert len(table_rows("project_assignment_history")) == 1
+    assert len(_events_named("CustomerProjectAssignmentChangeEvent")) == 1
+
+    # A different covering PM (staggered loser: loads the row after the winner
+    # committed) claims the owned project -> 409 AlreadyClaimed, never 403.
+    set_caller(PM_CALLER)  # pm-contract-sub covers c-1; not the owner
+    second = call(
+        "POST",
+        f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}/claim",
+        headers=_idem("key-owned-claim-2"),
+    )
+    _assert_tmf_error(second, 409)
+    assert second.body["reason"] == "AlreadyClaimed"
+    assert (
+        call("GET", f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}").body["ownerUserId"]
+        == PM_SECOND_SUB
+    )
+    assert len(table_rows("project_assignment_history")) == 1
+    assert len(_events_named("CustomerProjectAssignmentChangeEvent")) == 1
+
+
+def test_non_covering_pm_claim_on_owned_project_is_400_invalid_target() -> None:
+    """DEPLOY-09 / m-4680 (guard order): the caller-coverage guard precedes
+    the claim transaction, so a non-covering active PM claiming an owned
+    project is 400 InvalidTarget (never 403, never 409), the owner is
+    unchanged and nothing is written or published."""
+    set_caller(_PM2_CALLER)
+    first = call(
+        "POST",
+        f"{CUSTOMER_PROJECTS}/{PROJ_B_ID}/claim",
+        headers=_idem("key-owned-nc-1"),
+    )
+    assert first.status == 200, first.body  # pm-second covers c-2; PROJ_B is c-2
+    assert first.body["ownerUserId"] == PM_SECOND_SUB
+    before_history = len(table_rows("project_assignment_history"))
+    before_events = len(_events_named("CustomerProjectAssignmentChangeEvent"))
+
+    # pm-contract-sub covers c-1 only; PROJ_B (c-2) is owned by pm-second.
+    set_caller(PM_CALLER)
+    refused = call(
+        "POST",
+        f"{CUSTOMER_PROJECTS}/{PROJ_B_ID}/claim",
+        headers=_idem("key-owned-nc-2"),
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidTarget"
+    assert (
+        call("GET", f"{CUSTOMER_PROJECTS}/{PROJ_B_ID}").body["ownerUserId"]
+        == PM_SECOND_SUB
+    )
+    assert len(table_rows("project_assignment_history")) == before_history
+    assert len(_events_named("CustomerProjectAssignmentChangeEvent")) == before_events
