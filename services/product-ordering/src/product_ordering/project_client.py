@@ -35,7 +35,7 @@ percent-encoded so a crafted value can never alter the route.
 - **One bounded call per intake:** the project's identity, customer (the
   PM-scoping key), state and every site's release state/change path come back
   in a single GET.
-- **Timeouts and retries:** connect 2 s / read 3 s; **no retries in the request
+- **Timeouts and retries:** connect 2 s / read 10 s; **no retries in the request
   path** (retry ownership is layered, AGENTS.md §2.4 — the sender retries with
   the same idempotency key on the sync entry, SQS redelivery covers the async
   entry).
@@ -81,7 +81,7 @@ logger = logging.getLogger(__name__)
 
 #: Connect / read timeouts — the design › Integration budget (one round trip).
 CONNECT_TIMEOUT_S = 2.0
-READ_TIMEOUT_S = 3.0
+READ_TIMEOUT_S = 10.0
 _MAX_RESPONSE_BYTES = 1024 * 1024
 
 #: The project-management contract base path (the ``releaseView`` route).
@@ -139,7 +139,7 @@ class ProjectTransport(Protocol):
 
 
 class _BoundedTransport:
-    """The default ``http.client`` transport: connect 2 s / read 3 s, bounded
+    """The default ``http.client`` transport: connect 2 s / read 10 s, bounded
     response, **no redirects followed**, no retries (the base URL is
     infrastructure-written configuration — one bounded GET per call)."""
 
@@ -166,6 +166,10 @@ class _BoundedTransport:
         conn = cls(host, port, timeout=self._connect)
         try:
             conn.request("GET", path, headers=headers)
+            if conn.sock is not None:
+                # A service that has been idle needs seconds before the first byte,
+                # so the header wait has the read budget, not the connect timeout.
+                conn.sock.settimeout(self._read)
             response = conn.getresponse()
             status = response.status
             if status != 200:

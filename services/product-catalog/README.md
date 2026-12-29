@@ -326,7 +326,7 @@ demo script
 - **Inbound peer read:** validation reads the registry with the caller's own
   forwarded bearer token plus `X-Correlation-Id`/`traceparent` — at most two
   bounded GETs (`GET /archetype?code=<code>&limit=1` and
-  `GET /modifier?status=active&limit=1000`), 1 s connect / 3 s total, 1 MiB
+  `GET /modifier?status=active&limit=1000`), 1 s connect / 10 s total, 1 MiB
   cap, no redirects, no retries, token never logged. An unreachable or
   invalid registry is **fail closed**: `503 UpstreamUnavailable` naming the
   archetype and modifier registry, nothing stored/changed/audited, no event.
@@ -582,7 +582,7 @@ recovered by the sweeper.
   standalone `ServiceCatalogClient` reads archetypes and active modifier
   definitions with the caller's forwarded bearer token (`Authorization`,
   `X-Correlation-Id`, `traceparent`) — at most two bounded GETs per
-  validation, 1 s connect / 3 s total, 1 MiB cap, no redirects, no retries,
+  validation, 1 s connect / 10 s total, 1 MiB cap, no redirects, no retries,
   token never logged. The base URL is fixed configuration resolved at runtime
   from the SSM parameter named by `GALAXY_SERVICE_CATALOG_ENDPOINT_PARAMETER`
   (`/galaxy/<env>/service-catalog/api-endpoint`), read once per execution

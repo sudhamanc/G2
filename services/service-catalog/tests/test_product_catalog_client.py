@@ -609,7 +609,7 @@ def test_list_active_product_specs_shared_deadline_expiry_mid_paging_is_503(
     second = [_spec_item(str(uuid.UUID(int=200 + i))) for i in range(50)]
 
     def advance() -> None:
-        clock["now"] = 104.0
+        clock["now"] = 111.0
 
     script = _Script(
         [

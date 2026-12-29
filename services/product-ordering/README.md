@@ -593,7 +593,7 @@ from the SSM parameter named by `PROJECT_MANAGEMENT_BASE_URL_PARAM`
 (`/galaxy/<env>/project-management/api-endpoint`) via the platform's
 **Parameters mechanism** (a cached boto3 `GetParameter` read) — **base URL
 cached per execution environment, response never cached** (site release state
-is read fresh at every intake; ADR-0045). Connect 2 s / read 3 s, **no retries
+is read fresh at every intake; ADR-0045). Connect 2 s / read 10 s, **no retries
 in the request path** (the caller's idempotent retry is the retry layer). The
 project id is canonicalised and percent-encoded; the referenced project's
 `href` is never fetched (no SSRF surface — the parameter is

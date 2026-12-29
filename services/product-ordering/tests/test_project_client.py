@@ -32,6 +32,7 @@ import inspect
 import json
 import logging
 import threading
+import time
 import uuid
 from typing import Any
 
@@ -807,13 +808,13 @@ def test_default_token_provider_reuses_the_component_m2m_token(
 
 
 # --------------------------------------------------------------------------
-# Timeouts (connect 2 s / read 3 s) and the real bounded transport
+# Timeouts (connect 2 s / read 10 s) and the real bounded transport
 # --------------------------------------------------------------------------
 
 
-def test_timeouts_are_connect_2s_read_3s() -> None:
+def test_timeouts_are_connect_2s_read_10s() -> None:
     assert project_client.CONNECT_TIMEOUT_S == 2.0
-    assert project_client.READ_TIMEOUT_S == 3.0
+    assert project_client.READ_TIMEOUT_S == 10.0
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
@@ -821,6 +822,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         self.server.request_headers = dict(self.headers)
+        time.sleep(getattr(self.server, "response_delay", 0))
         body = getattr(self.server, "response_body", b"")
         status = getattr(self.server, "response_status", 200)
         self.send_response(status)
@@ -899,3 +901,13 @@ def test_bounded_transport_sends_the_request_headers(server: Any) -> None:
     assert status == 200
     received = {k.lower(): v for k, v in getattr(server, "request_headers", {}).items()}
     assert received.get("authorization") == f"Bearer {TOKEN}"
+
+
+def test_slow_first_byte_is_not_cut_at_the_connect_timeout(server: Any) -> None:
+    """The first byte has the read budget: an idle upstream answers slowly."""
+    server.response_body = b"{}"
+    server.response_delay = 0.6
+    transport = project_client._BoundedTransport(
+        connect_timeout_s=0.2, read_timeout_s=5.0, max_bytes=1024
+    )
+    assert transport.get(url=_local_url(server), headers={}) == (200, b"{}")

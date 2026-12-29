@@ -10,7 +10,7 @@ request data (no SSRF surface, T-8).
   **version id** (``{version_id: (expiry, view)}``), TTL **60 s** — active
   versions are immutable in place. **Negative results are never cached** (a
   failure must not stick).
-- **Timeouts and retries:** connect 2 s / read 5 s per GET; **no retries in
+- **Timeouts and retries:** connect 2 s / read 10 s per GET; **no retries in
   the request path** (retry ownership is layered, AGENTS.md §2.4 — the sender
   retries with the same key on the sync entry, SQS redelivery covers the async
   entry).
@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 CACHE_TTL_S = 60.0
 
 _CONNECT_TIMEOUT_S = 2.0
-_READ_TIMEOUT_S = 5.0
+_READ_TIMEOUT_S = 10.0
 _MAX_RESPONSE_BYTES = 1024 * 1024
 
 _LIFECYCLE_STATES = frozenset({"draft", "test", "active", "retired"})
@@ -208,6 +208,10 @@ class _BoundedTransport:
         conn = cls(self._host, self._port, timeout=self._connect)
         try:
             conn.request("GET", path, headers=headers)
+            if conn.sock is not None:
+                # A service that has been idle needs seconds before the first byte,
+                # so the header wait has the read budget, not the connect timeout.
+                conn.sock.settimeout(self._read)
             response = conn.getresponse()
             status = response.status
             if status != 200:

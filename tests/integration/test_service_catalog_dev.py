@@ -133,7 +133,8 @@ _MANAGED_HARDWARE_DECLARATION: dict[str, Any] = {
 #: TM-03 URL guard (same policy as scripts/smoke-test.mjs and the demo script).
 ALLOWED_HOST_SUFFIX = "execute-api.us-east-2.amazonaws.com"
 
-REQUEST_TIMEOUT_S = 20
+#: The API answers within 30 s; a listener registration alone may take over 20 s.
+REQUEST_TIMEOUT_S = 35
 
 #: The event leg's rule-activation probe: a freshly-registered listener's
 #: EventBridge rule only matches events published *after* it activates, and
@@ -520,14 +521,18 @@ def _register_listener(
     cfg: dict[str, str], token: str, consumer_id: str, query: str
 ) -> str:
     """Register a hub listener; returns the subscription id."""
-    status, body, _ = hub_call(
-        cfg,
-        "POST",
-        f"{HUB_API_BASE}/hub",
-        token=token,
-        body={"callback": f"sqs:{consumer_id}", "query": query},
-        idempotency_key=str(uuid.uuid4()),
-    )
+    # 503 means EventBridge did not activate the new rule in time: try again.
+    for _ in range(3):
+        status, body, _ = hub_call(
+            cfg,
+            "POST",
+            f"{HUB_API_BASE}/hub",
+            token=token,
+            body={"callback": f"sqs:{consumer_id}", "query": query},
+            idempotency_key=str(uuid.uuid4()),
+        )
+        if status != 503:
+            break
     if status == 201 and isinstance(body, dict):
         return str(body["id"])
     raise IntegrationError(f"POST /hub returned HTTP {status} — expected 201: {body!r}")

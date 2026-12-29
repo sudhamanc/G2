@@ -557,7 +557,7 @@ creates it).
 - **product-catalog (outbound read, ADR-0005 / ADR-0035):** the base URL is
   the fixed stack output `GALAXY_PRODUCT_CATALOG_URL` — never derived from
   request data — and every call forwards the **caller's bearer** plus
-  `X-Correlation-Id`/`traceparent`; stdlib `http.client`, 1 s connect / 3 s
+  `X-Correlation-Id`/`traceparent`; stdlib `http.client`, 1 s connect / 10 s
   total, no retry, no redirects, ≤ 1 MiB.
   - **Rule save/activate** performs ≤ 1 GET of a product spec version. The id
     must be a canonical UUID (a non-UUID is rejected `400 UnknownReference`
@@ -571,7 +571,7 @@ creates it).
   - **Registry guards** (`add-archetype-registry`) read the active
     product-specification collection: `GET /productSpecification?lifecycleStatus=active&limit=100&fields=archetype,modifiers`
     (plus `archetype=<code>` for an archetype guard; **no environment filter**
-    — all environments), paged via `offset` under a shared 3 s deadline and at
+    — all environments), paged via `offset` under a shared 10 s deadline and at
     most 10 pages. Each page must carry integer `X-Total-Count` and
     `X-Result-Count`; the client returns the list only when
     `remaining = X-Total-Count - (offset + len(items)) == 0` — a page cap or

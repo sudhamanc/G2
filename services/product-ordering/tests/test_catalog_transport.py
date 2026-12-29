@@ -17,6 +17,7 @@ from __future__ import annotations
 import http.server
 import json
 import threading
+import time
 from typing import Any
 
 import pytest
@@ -29,6 +30,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         self.server.request_headers = dict(self.headers)
+        time.sleep(getattr(self.server, "response_delay", 0))
         body = getattr(self.server, "response_body", b"")
         status = getattr(self.server, "response_status", 200)
         self.send_response(status)
@@ -106,3 +108,18 @@ def test_bounded_transport_sends_the_request_headers(server: Any) -> None:
     assert status == 200
     received = {k.lower(): v for k, v in getattr(server, "request_headers", {}).items()}
     assert received.get("authorization") == "Bearer t", "the header is forwarded"
+
+
+def test_slow_first_byte_is_not_cut_at_the_connect_timeout(server: Any) -> None:
+    """The first byte has the read budget: an idle upstream answers slowly."""
+    server.response_body = b"{}"
+    server.response_delay = 0.6
+    transport = _BoundedTransport(
+        host="127.0.0.1",
+        port=server.server_address[1],
+        secure=False,
+        connect_timeout_s=0.2,
+        read_timeout_s=5.0,
+        max_bytes=1024,
+    )
+    assert transport.get(path="/x", headers={}) == (200, b"{}")
