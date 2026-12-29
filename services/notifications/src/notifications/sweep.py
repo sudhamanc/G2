@@ -56,6 +56,7 @@ existing hub alarm watches).
 from __future__ import annotations
 
 import time
+import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -267,7 +268,9 @@ def run_sweep(
                 # the deterministic synthetic source id (ADR-0027).
                 context = resolution.EventContext(
                     source_ref=f"sweep:{task_id}:{category}:{due_date.isoformat()}",
-                    correlation_id="",
+                    # The sweep starts this flow, and the hub rejects an
+                    # envelope without a correlation id.
+                    correlation_id=str(uuid.uuid4()),
                     task=task_context,
                 )
                 result = resolution.resolve_specifiers(

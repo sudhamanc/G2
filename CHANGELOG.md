@@ -37,6 +37,9 @@ spec folders (AGENTS.md §2.1).
 - **Smoke scripts:** the dev smokes and integration tests declare the archetype
   that every product specification now needs. The local smoke-script tests no
   longer run live checks against dev.
+- **notifications:** deadline-sweep notifications carry a correlation id. The
+  event hub rejected them without one, and recovery retried the same rows every
+  minute. Migration 0019 repairs the rows already stuck.
 - **orchestration:** migration 0025 no longer puts a `CHECK` inside
   `ADD COLUMN`, which Aurora DSQL rejects. Migrations 0045–0048 add and
   validate the two checks. A repository test now covers every component's
