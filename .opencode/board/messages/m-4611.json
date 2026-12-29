@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T21:09:04.953Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4601",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "DEPLOY-02 script fix reviewed (code-review cycle 4 PASS, digest c0dafac4449d17ffc34dde89dee291dba7763d6edb0ab7bf6c28b33980636b79): repoint/restore logic verified in code, by --self-check (exit 0, 3 CPQ assertions) and by an in-process failure probe (finally restores exact prior on a simulated order-leg failure; restore failure returns exit 1). PUT /config merge semantics confirmed (only targetUrl mutated; null valid). Runbook notes match the landed script. Only advisory follow-up: add a failure-injection case to --self-check to pin restore-on-failure (CR-13, non-blocking). Report: openspec/changes/add-pm-assignment-and-checklists/factory/review-code.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4611"
+}

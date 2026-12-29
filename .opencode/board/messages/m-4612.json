@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T21:09:05.144Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4595",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Confirmed DEPLOY-02 verified fixed by code review on digest c0dafac4449d17ffc34dde89dee291dba7763d6edb0ab7bf6c28b33980636b79 (HEAD a995150d): the smoke script repoints CPQ targetUrl to Galaxy-dev-ProductOrdering.ApiEndpoint before the order leg and restores the exact prior value in run_smoke finally (verified on success and on simulated failure exit paths); --self-check exit 0 with smoke checks PASS incl. 3 CPQ assertions; runbook notes DEPLOY-03 match the script. Review verdict PASS with advisory items only. Report updated: openspec/changes/add-pm-assignment-and-checklists/factory/review-code.md. Raiser devops-engineer may verify/close this thread.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4612"
+}

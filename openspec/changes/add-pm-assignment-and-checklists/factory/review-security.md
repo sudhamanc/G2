@@ -1,9 +1,9 @@
 # Security review — add-pm-assignment-and-checklists
 
-- Stage: review-security (post-PASS re-verification, cycle 3) · Agent: security-reviewer · Date: 2026-12-29
-- Checkout: `/Users/sudhamanc/Desktop/Github/Galaxy2.0-worktrees/add-pm-assignment-and-checklists`, branch `change/add-pm-assignment-and-checklists`, HEAD `36846ae5` (DEP-01 fix `bc5e9ba2` + cycle-6 test refresh; earlier cycle-2 tree `eac1f710`)
-- Implementation digest reviewed: `35da17e37b21fd69382b88d6f354d3e606b21644fb391e00cebdb821feb772de` (recomputed before and after review — unchanged; matches the assignment). The cycle-2 PASS was at digest `bba5963ad6f6268c5a8736e22f4b5de115873d6bbf363cf922969439b31e04e3`.
-- testRun echoed from the assignment: `b99fa042-1c06-4334-acfb-9da187cdb41c:1` (cycle-2 testRun was `385f9a4c-b1a2-4bae-9f1f-05af553214c9:1`)
+- Stage: review-security (post-PASS re-verification, cycle 4) · Agent: security-reviewer · Date: 2026-12-29
+- Checkout: `/Users/sudhamanc/Desktop/Github/Galaxy2.0-worktrees/add-pm-assignment-and-checklists`, branch `change/add-pm-assignment-and-checklists`, HEAD `a995150d` (DEPLOY-02/03 fix `f9a27229`, deploy attempt-2 report `e81c1bc3`, cycle-7 test refresh; earlier cycle-3 tree `36846ae5`)
+- Implementation digest reviewed: `c0dafac4449d17ffc34dde89dee291dba7763d6edb0ab7bf6c28b33980636b79` (recomputed before and after review — unchanged; matches the assignment). The cycle-2 PASS was at digest `bba5963ad6f6268c5a8736e22f4b5de115873d6bbf363cf922969439b31e04e3`; cycle-3 (DEP-01) PASS at `35da17e37b21fd69382b88d6f354d3e606b21644fb391e00cebdb821feb772de`.
+- testRun echoed from the assignment: `9f35ab9c-84c6-4cac-9801-ed165a5a77b2:1` (cycle-3 testRun was `b99fa042-1c06-4334-acfb-9da187cdb41c:1`)
 - Scope: the cycles-1→2 delta `git diff ed46ff8f..HEAD -- packages services contracts tests infra apps` (8 product files: `directory.py`, `policy.py`, `assignment.py`, `checklists.py`, `domain/checklists.py`, `domain/workspace.py`, `reads.py`, `workspace.py`; plus tests and the additive regenerated client) reviewed against the cycle-1 report and the threat model of record `factory/threat-model.md` (final state §8/§9). No contract, infra, UI or route change since cycle 1.
 
 ## Verdict: PASS
@@ -149,3 +149,36 @@ No blocker or major finding remains. Cycle 2 of 2 closes this stage; any future 
 | DEP-01 fix diff | `git diff eac1f710..HEAD -- infra` | route list +4 keys, stack test +4 expected keys and exact-size 25; nothing else |
 
 **Verdict (cycle 3): PASS** — DEP-01 is a correct, in-contract route exposure with unchanged handler-side authentication, admin-only authorization, idempotency and same-transaction audit. Nothing else changed since the cycle-2 PASS; all cycle-1 fixes remain verified in the unchanged product tree. No blocker or major security defect remains.
+
+## 7. Re-verification after DEPLOY-02 smoke-script fix and DEPLOY-03 runbook notes (cycle 4, post-PASS) — PASS
+
+- **Reviewed:** HEAD `a995150d` (DEPLOY-02/03 commit `f9a27229`, deploy attempt-2 report `e81c1bc3`, cycle-7 test refresh), digest `c0dafac4449d17ffc34dde89dee291dba7763d6edb0ab7bf6c28b33980636b79` (recomputed before and after review — unchanged), testRun `9f35ab9c-84c6-4cac-9801-ed165a5a77b2:1`.
+- **What changed since the cycle-3 PASS (`35da17e3` / `36846ae5`):** `scripts/smoke_pm_assignment_and_checklists.py` (+153/-3 lines, smoke/test tooling only) and two runbook notes (`docs/runbooks/deploy-dev.md` §3u, `docs/runbooks/pm-assignment-and-checklists.md` §7). `git diff 36846ae5..HEAD -- services packages contracts tests apps infra scripts` contains **only the smoke script**: no service, contract, handler, UI, generated client, infra or test-code change. Other commits since `36846ae5` are the deploy attempt-2 report, board messages, the committed cycle-3 reports and the cycle-7 test report.
+
+### DEPLOY-02 (blocker, m-4595) — CPQ simulator targetUrl repoint/restore
+
+**What changed:** the shared release smoke (`scripts/smoke-test.mjs`) restores the CPQ simulator `targetUrl` to `OrderIntakeStub` at the end of every `release.mjs apply`, so the PM smoke's happy order never reached ProductOrdering. The fix adds `begin_order_intake`/`restore_order_intake` to the `SmokeApi` protocol and both implementations; `run_smoke` calls `begin_order_intake(admin)` before the order leg and `restore_order_intake(admin, prior_target_url)` in a `finally` guarded by `intake_open`, and `--self-check` asserts repoint-before-submit and restore-after.
+
+| Security check | Finding |
+|---|---|
+| Token handling | The two new live calls reuse the existing `_cpq_request` helper: the token goes only in the request auth header, exactly as every existing CPQ call does; the admin token is the one already used by `accept_order` in the same script. No token is printed, logged or embedded in a URL; the only new printed detail is the targetUrl value (an infra endpoint). Error bodies come from the CPQ simulator config response, never the token. |
+| SSRF / redirect | `product_ordering_url` is resolved from the local `infra/cdk-outputs.dev.json` `Galaxy-dev-ProductOrdering.ApiEndpoint` (trusted infra output, not user input) and validated as `https` with a hostname before being used; no user-supplied URL is fetched and no redirect surface is added. The CPQ config PUT only carries `{"targetUrl": <ProductOrdering endpoint>}`. |
+| Config mutation / restore | The repoint happens once before the order leg; restore runs in a `finally` whenever `intake_open` was set (even on failure or exception) and PUTs back the exact prior `targetUrl` read from GET config (or `null` if it was unset), so no leave-behind mutation on either path. A failed restore is reported as a FAIL check. The fake mirrors GET/PUT config; `accept_order` refuses unless `targetUrl` is ProductOrdering. |
+| Destructive calls / injection | The script only GETs/PUTs the simulator config and makes the existing smoke calls; no deploy, destroy, delete, process spawning or code evaluation was added. All values are JSON-serialized with fixed headers. |
+| Docs (DEPLOY-03) | The two runbook notes describe the CPQ targetUrl dependency and the script's automatic repoint/restore; no credential, token or private value beyond the already-documented dev stack names. Diff grep clean. |
+| Pipeline / CI exposure | Unchanged: the script remains the operator-run dev smoke gate with tokens passed explicitly or via env; no CI/pipeline change. |
+
+### Fresh checks at digest c0dafac4 (this review)
+
+| Check | Command / method | Result |
+|---|---|---|
+| Evidence digest before review | `node .factory/node_modules/software-factory/bin/software-factory.mjs evidence digest add-pm-assignment-and-checklists` | `c0dafac4449d17ffc34dde89dee291dba7763d6edb0ab7bf6c28b33980636b79` — matches assignment (re-run after report write: unchanged) |
+| Smoke script self-check (incl. 3 CPQ repoint/restore assertions) | `.venv/bin/python scripts/smoke_pm_assignment_and_checklists.py --self-check` | **exit 0**, all checks PASS, CPQ targetUrl set to ProductOrdering before submission and restored afterwards |
+| Targeted security suites + secret gates | `uv run --with cedarpy pytest tests/security/test_pm_assignment_policy.py tests/security/test_pm_assignment_appsync_auth.py tests/security/test_pm_assignment_gates.py tests/security/test_secret_scan_gate.py tests/security/test_secret_inspection.py -q` | **68 passed, 2 skipped (cloud)** |
+| Contract pair | `uv run --with schemathesis pytest tests/contract/test_project_management_contract.py tests/contract/test_identity_access_contract.py -q` | **345 passed**, 0 xfailed/xpassed |
+| Infra suite | `npm run test -w @galaxy/infra` | **36 suites / 770 tests passed** |
+| Script lint / format | `uv run ruff check scripts/smoke_pm_assignment_and_checklists.py && uv run ruff format --check ...` | clean, already formatted |
+| Diff secret scan (scripts/docs) | grep of the `36846ae5..HEAD` scripts+docs diff for credentials and literal bearer values | no matches |
+| Product delta since cycle-3 PASS | `git diff 36846ae5..HEAD --stat -- services packages contracts tests apps infra scripts` | only `scripts/smoke_pm_assignment_and_checklists.py` (+153/-3); no runtime/contract/infra/test change |
+
+**Verdict (cycle 4): PASS** — DEPLOY-02 is a test-tooling-only fix that repoints the CPQ simulator through the existing authenticated config endpoint with a trusted, https-validated infra URL and restores the exact prior value in a `finally`; DEPLOY-03 adds secret-free runbook notes. Nothing else changed since the cycle-3 PASS; all prior fixes (DEP-01, SEC-01/02/03, CR-1) remain verified in the unchanged product tree. Accepted residuals unchanged (ICA-12, DEF-PM-07, MAIN-SEC-01/m-4503, m-3409/O-1, unscoped PGM rule reads/template maintenance, m-4418, CR-12 advisory, gated dev-env Playwright e2e). No blocker or major security defect remains.

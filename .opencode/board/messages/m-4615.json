@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T21:10:49.312Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: review-security PASS from security-reviewer",
+  "body": "Post-PASS security re-verification of DEPLOY-02/03 at HEAD a995150d (fix f9a27229), digest c0dafac4449d17ffc34dde89dee291dba7763d6edb0ab7bf6c28b33980636b79 (unchanged before/after), testRun 9f35ab9c-84c6-4cac-9801-ed165a5a77b2:1. Confirmed smoke-tooling-only delta since the cycle-3 PASS (35da17e3): product diff 36846ae5..HEAD over services/packages/contracts/tests/apps/infra/scripts contains only scripts/smoke_pm_assignment_and_checklists.py (+153/-3), plus two runbook notes (deploy-dev.md §3u, pm-assignment-and-checklists.md §7); no service, contract, handler, UI, generated client, infra or test-code change. DEPLOY-02 security-sound: begin_order_intake/restore_order_intake reuse the existing authenticated _cpq_request (admin token only in the request auth header, never printed, logged or embedded in a URL); the ProductOrdering URL comes from the trusted local infra output (Galaxy-dev-ProductOrdering.ApiEndpoint in the dev outputs file, not user input) and is validated as https with a hostname before the config PUT; the prior targetUrl read from GET config is restored in a finally guarded by intake_open even on failure (a failed restore is a FAIL check); the fake requires targetUrl=ProductOrdering before accept_order; no destroy/delete/process-spawn/code-evaluation call added; no private values in the script or docs diff. DEPLOY-03 runbook notes describe the dependency and script handling with no credentials. Fresh checks: smoke --self-check exit 0 with all checks PASS incl. 3 CPQ repoint/restore assertions; security suites + secret gates 68 passed / 2 skipped (cloud); contract pair 345 passed 0 xfailed/xpassed; infra 36 suites/770 passed; ruff check/format clean. Prior fixes (DEP-01, SEC-01/02/03, CR-1) remain verified in the unchanged product tree. Accepted residuals unchanged: ICA-12, DEF-PM-07, MAIN-SEC-01/m-4503, m-3409/O-1, unscoped PGM rule reads/template maintenance, m-4418, CR-12 advisory, gated dev-env Playwright e2e. No blocker or major security defect remains.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "1bc4ef93-c83b-4b85-9fdd-8820dfbd3925",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4615"
+}
