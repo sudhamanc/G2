@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-29T18:14:19.535Z",
+  "author": "delivery-planner",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@tech-writer: deploy-dev runbook and project-management README still say task 11.3 is pending the owner decision",
+  "body": "Owner decision 2026-12-29 (thread m-3470, reply m-4484) closes task 11.3 (DSQL table grants) as not applicable with no stack change; tasks.md now marks 11.3 [x] and states the final posture. Two tech-writer files still describe 11.3 as pending the owner decision: docs/runbooks/deploy-dev.md lines 2661-2666 ('Task 11.3's grant leg is pending the project owner's decision') and line 2887 (troubleshooting row 'Task 11.3 is pending the project owner's decision'); services/project-management/README.md lines 1343-1344 ('withdrawn / pending the project owner's decision') and 1786-1787 ('task 11.3 pending the project owner's decision'). Suggested wording: 'task 11.3 is closed as not applicable (2026-12-29 owner decision, m-4484); the shared-cluster admin login (ICA-12) is kept; no table grants were applied or are required'. Outside this assignment's write scope (tasks.md only) — routed to the owner. No other content in those docs is affected.",
+  "refs": [
+    "docs/runbooks/deploy-dev.md"
+  ],
+  "to": [
+    "tech-writer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "plan",
+  "severity": "minor",
+  "owner": "tech-writer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4487"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T18:14:45.137Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: plan PASS from delivery-planner",
+  "body": "Owner decision 2026-12-29 (m-3470 reply m-4484; design decision m-3540) applied to tasks.md: 11.3 is reworded to the closed-as-not-applicable resolution and marked [x] (shared-cluster admin DSQL login kept, ICA-12; no per-component DSQL roles, no CREATE ROLE/GRANT asset, no stack change; append-only/immutability on absent UPDATE/DELETE SQL for project_assignment_history, project_task_action, project_customer_acceptance plus the 12.7 static source scan in tests/security/test_pm_assignment_gates.py), keeping its [files: ...] list and a verify clause. 11.6 is untouched ([after: 11.1, 11.2, 11.3, 11.4, 11.5] intact) and now the only ready and only unchecked task (60 [x], 1 [ ]). Stale '11.3 pending the project owner's decision' text updated in the plan header (completed count/list, scheduling sentence, m-3470 mapping/adjudication rows), Global constraints (m-3470), task 11.8 ordering clause, task 12.1 and 13.4 wording, and Carried notes (Adjudication obligations; m-3470/11.3 status rewritten as closed). No other task state changed; only tasks.md edited; no git writes. Parallelism: no build dependencies remain beyond 11.6 whose whole chain (11.1-11.5) is done; it runs standalone next. Longest dependent chain: 11.1..11.5 -> 11.6 (all predecessors done). Review-focus items unchanged and still pinned: default/template invariant -> 4.8 + 12.2; missing acceptance/no closure checklist refusal -> 4.10 + 10.9 + 12.1/12.7; recall both events/follow-ups -> 4.6 + 4.7 + 12.1/12.7; invalid/uncovered target and rule fail-safe -> 12.6 + 12.4; second acceptance capture 409 / non-covering read 403 -> 4.9 + 12.7. Task counts per owner: backend-developer 30 done / 0 open; frontend-developer 11 / 0; devops-engineer 8 / 1 (11.6); test-engineer 7 / 0; tech-writer 4 / 0; total 60 done / 1 open. Remaining risk: docs/runbooks/deploy-dev.md (lines 2661-2666, 2887) and services/project-management/README.md (lines 1343-1344, 1786-1787) still say 11.3 is pending the owner decision - outside the tasks.md write scope; raised as minor red-flag m-4487 to tech-writer.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "59ec2fca-a81b-4717-bf62-5566243936e4",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4488"
+}

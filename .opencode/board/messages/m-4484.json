@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T18:12:38.136Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-3470",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Owner decision (2026-12-29): keep the shared database login (ICA-12 admin posture) — do NOT build separate per-service DSQL logins. Task 11.3 (DSQL table grants) is therefore closed as not applicable: no stack change, no CREATE ROLE/GRANT asset; append-only/immutability rest on absent UPDATE/DELETE SQL plus the 12.7 static source scan, as design.md already concludes (m-3540). delivery-planner will reword/close task 11.3 in tasks.md; 11.6 then unblocks.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4484"
+}
