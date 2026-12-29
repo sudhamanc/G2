@@ -30,6 +30,8 @@ spec folders (AGENTS.md §2.1).
 
 ### Fixed
 
+- **Release script:** a stack that is already up to date no longer stops the
+  release, so a release that failed part-way can be run again.
 - **orchestration:** migration 0025 no longer puts a `CHECK` inside
   `ADD COLUMN`, which Aurora DSQL rejects. Migrations 0045–0048 add and
   validate the two checks. A repository test now covers every component's

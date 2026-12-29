@@ -854,13 +854,14 @@ def resolve_system(
 
 
 def discover_systems(
-    cfg: Config, admin_token: str, args: argparse.Namespace
+    cfg: Config, admin_token: str, args: argparse.Namespace, *, needs_simulators: bool
 ) -> dict[str, RegisteredSystem]:
     sys_a = resolve_system(cfg, admin_token, args.system_a, args.operation_a)
     sys_b = resolve_system(cfg, admin_token, args.system_b, args.operation_b)
     if sys_a.system_id == sys_b.system_id:
         raise SmokeBlocked("--system-a and --system-b must be two distinct registered systems")
-    for system_id in (sys_a.system_id, sys_b.system_id):
+    # Only legs 5 and perf run orders and count the simulators' work records.
+    for system_id in (sys_a.system_id, sys_b.system_id) if needs_simulators else ():
         if system_id not in cfg.sim_control_bases:
             raise SmokeBlocked(
                 f"no simulator control base is available for system '{system_id}' — the "
@@ -3235,7 +3236,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"BLOCKED: {exc}", file=sys.stderr)
             return 2
         tokens = prepare_tokens(cfg, run, created_users)
-        systems = discover_systems(cfg, tokens["admin"], args)
+        systems = discover_systems(
+            cfg,
+            tokens["admin"],
+            args,
+            needs_simulators=bool({"5", "perf"} & set(selected_legs)),
+        )
 
         state: dict[str, Any] = {"run": run}
         runners: dict[str, Callable[[Config, dict[str, str], dict[str, RegisteredSystem], str, dict[str, Any]], None]] = {

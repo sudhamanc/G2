@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { compareStack, dirtyFiles, ordered, parseArgs, unsafeChanges } from '../../scripts/release.mjs';
+import { compareStack, dirtyFiles, isEmptyChangeSet, ordered, parseArgs, unsafeChanges } from '../../scripts/release.mjs';
 
 const T = (Resources) => ({ Resources });
 const fn = (key) => ({ Type: 'AWS::Lambda::Function', Properties: { Code: key } });
@@ -61,6 +61,16 @@ test('stacks are released after the stacks they depend on', () => {
   const s = (dependencies) => ({ type: 'aws:cloudformation:stack', properties: {}, dependencies });
   const manifest = { artifacts: { C: s(['B', 'C.assets']), B: s(['A']), A: s([]), 'C.assets': { type: 'cdk:asset-manifest' } } };
   assert.deepEqual(ordered(manifest, new Set(['C', 'A'])), ['A', 'C']);
+});
+
+test('only an empty change set counts as nothing to change', () => {
+  const StatusReason = "The submitted information didn't contain changes. Submit different information to create a change set.";
+  const empty = { Status: 'FAILED', StatusReason, Changes: [] };
+  assert.equal(isEmptyChangeSet(empty), true);
+  assert.equal(isEmptyChangeSet({ ...empty, StatusReason: 'Template format error' }), false);
+  assert.equal(isEmptyChangeSet({ ...empty, StatusReason: undefined }), false);
+  assert.equal(isEmptyChangeSet({ ...empty, Changes: [change('Remove', 'AWS::SQS::Queue')] }), false);
+  assert.equal(isEmptyChangeSet({ ...empty, Status: 'CREATE_COMPLETE' }), false);
 });
 
 test('only the dev target is accepted', () => {
