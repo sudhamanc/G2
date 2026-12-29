@@ -14,7 +14,7 @@
 
 - [x] 3.1 [devops-engineer] Release to create the addresses. verify: stack outputs exist
 - [x] 3.2 [devops-engineer] Register the addresses for sign-in and document transfer, and release. verify: the hosting checks in `scripts/smoke-test.mjs` pass
-- [ ] 3.3 [test-engineer] Sign in to both apps and load data. verify: recorded in `factory/deploy-report.md`
+- [x] 3.3 [test-engineer] Sign in to both apps and load data. verify: recorded in `factory/deploy-report.md`
 
 ## 4. Docs
 

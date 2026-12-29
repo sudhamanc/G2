@@ -220,3 +220,8 @@ Archive readiness confirmed: evidence check green (digest de38c716de2803b901600c
 - Artifacts: openspec/changes/add-vertical-slice-ui/factory/test-report.md,openspec/changes/add-vertical-slice-ui/factory/review-code.md,openspec/changes/add-vertical-slice-ui/factory/review-security.md
 - Issues: none
 - Decision: Archive NOT executed; awaiting human decision on the deploy gate (4 options presented).
+## 45. deploy · factory · PASS · 2026-12-29T17:50:17Z
+Both apps are hosted in dev by add-web-hosting. The project owner signed in and saw order plans in Studio and customer projects in the Portal.
+- Artifacts: openspec/changes/add-vertical-slice-ui/factory/deploy-report.md
+- Issues: none
+- Decision: Deploy gate met; archive.

@@ -3,6 +3,16 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## Roadmap and release records (2026-12-29)
+
+### Changed
+
+- **add-vertical-slice-ui** is archived. Both apps are live in dev and passed the
+  sign-in check.
+- **Roadmap:** three changes are planned. `scope-order-reads-to-assigned-customers`
+  stops project managers reading other customers' orders through the API.
+  `add-customer-order-search` and `show-order-items` follow it.
+
 ## add-web-hosting (2026-12-28)
 
 ### Added
