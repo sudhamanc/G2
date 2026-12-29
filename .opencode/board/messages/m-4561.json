@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T19:16:59.575Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: test PASS from test-engineer",
+  "body": "Cycle 5 refresh after the single generated-client fix (m-4547/TS-CLIENT-01) on HEAD a00b6dba: the only product delta since the cycle-4 tree is packages/api-clients/src/generated/project-management.ts (+12/-2: acceptance PATCH/DELETE 400/401/403/500/503 response declarations and refreshed descriptions from the DEF-PM-03 contract; no contract, service, handler, UI or test change; no test files edited). Freshness now clean: npm run codegen -w @galaxy/api-clients produces no diff (byte-identical regenerate). Re-run green on this tree: api-clients lint/typecheck exit 0 and test 8/8; project-portal 198/198 tests and build (tsc --noEmit && vite build) exit 0; studio typecheck exit 0 (second api-clients consumer); contract pair (project-management + identity-access) 345 passed, 0 xfailed/xpassed; test_pm_assignment_policy.py 20 passed incl. the 5 real-Cedar SEC-01/03/CR-1 router tests; test_vertical_slice_ui_security.py 9/9 on the clean tree. Carried forward from cycle 4 (unaffected by the additive type-only delta): project-management 1188 (91% lines), identity-access 138 (89%), py-common 620 (95%), runxfail 22, targeted security 136 (2 cloud skipped), integration 26, existing PM harness 35, entity/four-date contract 59, ui-kit 122, infra 36 suites/770, lambda bundles 30/21/17/13, seed/smoke self-check exit 0, openspec strict valid, ruff clean, npm audit 0. All 123 spec scenarios, review-focus items, the CR-9 row and adjudication rows remain PASS in the report (cycle 4/5 verification). Report updated to cycle 5, digest bba5963ad6f6268c5a8736e22f4b5de115873d6bbf363cf922969439b31e04e3; TS-CLIENT-01 recorded RESOLVED/verified. Honest SKIPs/residuals: Playwright dev-env e2e 8 skipped (no deployed dev env; 13.4 operator gate not run); full combined tests/security 16 pre-existing failures (14 m-0200 cross-harness + 2 MAIN-SEC-01 archetype timeout assertions m-4503); pillow 13.0.0 CVE-2026-137940 accepted residual DEF-PM-07; task 11.3 closed not applicable. Board: m-4547 verified and closed as raiser (reply m-4557); m-4554 answered and fixed (m-4558); cycle-2 re-review requests posted to code-reviewer (m-4559) and security-reviewer (m-4560).",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "385f9a4c-b1a2-4bae-9f1f-05af553214c9",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4561"
+}

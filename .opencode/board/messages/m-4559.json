@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-29T19:16:34.934Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Test cycle 5 refresh: generated-client fix verified, TS-CLIENT-01 closed, fresh digest for cycle-2 re-review",
+  "body": "Test cycle 5 refresh on HEAD a00b6dba (only packages/api-clients/src/generated/project-management.ts changed since the cycle-4 tree 30d3a8dc: +12/-2 generated type declarations/descriptions for the DEF-PM-03 acceptance responses; no contract, service, handler, UI or test change since cycle 4; no test files edited in cycle 5). Report: openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md; digest bba5963ad6f6268c5a8736e22f4b5de115873d6bbf363cf922969439b31e04e3; validationRun 0a9cc335-c6b4-4386-93eb-aad2c1062572:1; testRun 385f9a4c-b1a2-4bae-9f1f-05af553214c9:1. Re-run on this tree: `npm run codegen -w @galaxy/api-clients` produces no diff (freshness clean; TS-CLIENT-01/m-4547 verified and closed); api-clients lint/typecheck exit 0, test 8/8; project-portal test 198/198 and build (`tsc --noEmit && vite build`) exit 0; studio typecheck exit 0; contract pair (project-management + identity-access) 345 passed, 0 xfailed/xpassed; test_pm_assignment_policy.py 20 passed (incl. 5 real-Cedar router tests); test_vertical_slice_ui_security.py 9/9 on the clean tree. Carried forward from cycle 4 (unaffected by the additive type-only delta): project-management 1188 (91% lines), identity-access 138 (89%), py-common 620 (95%), contract runxfail 22, targeted security 136 (2 cloud skipped), integration 26, existing PM harness 35, entity/four-date contract 59, ui-kit 122, infra 36 suites/770, lambda bundles 30/21/17/13, seed/smoke self-check exit 0, openspec strict valid, ruff clean, npm audit 0, pillow CVE-2026-137940 accepted residual DEF-PM-07, Playwright dev-env e2e 8 skipped (no live dev env; 13.4 gate not run), full combined tests/security 16 pre-existing failures (14 m-0200 cross-harness + 2 MAIN-SEC-01 archetype timeouts m-4503). Cycle-4 CR-9 API-level tests (13: 8 contract + 5 real-Cedar) and traceability rows remain as reported in cycle 4; TS-CLIENT-01 is now RESOLVED/verified. Re-review cycle 2 requested: verify the regenerated client freshness and the carried-forward test evidence for the current digest; all prior CR-1..CR-4/CR-8/SEC-01..03 fixes remain verified at the API level.",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md",
+    "packages/api-clients/src/generated/project-management.ts"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4559"
+}

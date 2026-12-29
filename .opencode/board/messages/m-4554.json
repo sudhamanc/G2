@@ -18,8 +18,12 @@
   "stage": "build",
   "severity": "minor",
   "owner": "test-engineer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-4554"
+  "id": "m-4554",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-29T19:16:34.511Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-29T19:16:34.904Z"
 }
