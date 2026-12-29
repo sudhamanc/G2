@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T21:01:25.305Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: deploy CHANGES_REQUESTED from devops-engineer",
+  "body": "Release apply exit 0 at 0d3055f6 (28 stacks updated, IdentityAccess 25 routes incl. programAssignment, built-in smoke green); seed exit 0 twice (creates=2 supervision then creates=0); dev smoke exit 1 at leg 1 because CPQ targetUrl points at OrderIntakeStub so the happy order never reached ProductOrdering; legs 2-10 skipped; deploy report written.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "dd5b5e53-92b9-47e7-bcec-8a99d0ba0ef3",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4596"
+}
