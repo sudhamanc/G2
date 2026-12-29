@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-29T18:35:04.466Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Post-merge re-verification of test hardening 12.1-12.7 on HEAD ed46ff8f (PASS; report digest updated)",
+  "body": "Post-merge test cycle 3 on HEAD ed46ff8f (origin/main merged at 7c593275; task 11.6 added). Files changed by test-engineer this run: openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md (report updated: new digest, post-merge suite results, coverage 91/89/94, closed-not-applicable 11.3 note, MAIN-SEC-01 observation). No test code changed this run; the hardening suites stand as sent in m-4455 (tests/contract/{project_management_wsgi.py,identity_wsgi.py,test_project_management_contract.py,test_identity_access_contract.py,conftest.py}, tests/integration/test_pm_assignment_{local,target_coverage,bridge_routing}.py, tests/security/test_pm_assignment_{policy,appsync_auth,gates}.py, tests/e2e/project-portal-pm-workspace.spec.ts). Re-run results: full contract 337 passed, 0 xfailed/xpassed (pins lifted, conftest _PM_CONTRACT_AHEAD_OF_ROUTER_XFAIL empty); targeted security 131 passed; integration 26 passed; infrastructure 36 suites/770 tests incl. pm-assignment-config.test.ts 17/17 and capability-routing 30 stacks; portal 198, ui-kit 122; lambda bundles 30/21/17/13; coverage project-management 91%, identity-access 89%, py-common 94%. RISKY SPOTS TO CHECK: (1) report now lists MAIN-SEC-01 (pre-existing merged-main test_archetype_registry_security.py timeout 10.0 vs 3.0 after commit 701a7484) as advisory out-of-scope, raised m-4503 to backend-developer; (2) the report was edited by a python script; verify the suite/traceability tables remain consistent (139 PASS rows, no FAIL) and digest ee9ee423208d8b7649bbe1f105a4460d5f738dc06f1fc08e5863a0e68205372a matches evidence digest; (3) Playwright e2e remains 8 skipped (no deployed dev env; 13.4 gate not run) and pillow CVE-2026-137940 remains accepted residual DEF-PM-07; (4) no production/contract/spec files were edited by test-engineer in this run.",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md",
+    "tests/contract/conftest.py",
+    "tests/security/test_pm_assignment_gates.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4507"
+}

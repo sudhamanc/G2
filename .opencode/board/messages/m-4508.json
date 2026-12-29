@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T18:35:36.443Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: test PASS from test-engineer",
+  "body": "Post-merge re-verification on HEAD ed46ff8f (origin/main merged at 7c593275; task 11.6 added) is PASS. All 123 spec scenarios (86 project-management + 14 identity-access + 23 project-portal), 5 review-focus items and all adjudication/12.x clauses map to passing tests in openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md (139 PASS rows, no FAIL). Coverage 91% project-management, 89% identity-access, 94% py-common. Contract conformance pins remain lifted (337 passed, 0 xfailed/xpassed; --runxfail 22 passed). Test code was unchanged this cycle; only the report was edited. Honest SKIPs/residuals: Playwright dev-env e2e 8 skipped (no deployed dev environment; 13.4 operator gate not run); pip-audit pre-existing pillow 13.0.0 CVE-2026-137940 accepted residual DEF-PM-07; full combined tests/security directory shows 14 pre-existing m-0200 cross-harness failures (component suites pass in isolation) plus 2 pre-existing merged-main archetype timeout assertions from commit 701a7484 (raised as red-flag m-4503 to backend-developer, outside this assignment's files). Task 11.3 remains closed as not applicable (no table-level grants claimed). Board: m-4497 and m-4500 answered (m-4504, m-4505); m-4455 updated (m-4506); m-4507 posted to code-reviewer for the post-merge report.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "ae96cbd0-014d-4abc-a89a-a2dee7ff4e67",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4508"
+}
