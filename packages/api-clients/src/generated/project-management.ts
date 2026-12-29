@@ -1323,14 +1323,14 @@ export interface paths {
         post?: never;
         /**
          * Delete an acceptance record (always refused)
-         * @description **Always refused.** The acceptance record is immutable and never deleted. Every DELETE is answered with a TMF `409` (reason `ImmutableRecord`); the record is unchanged.
+         * @description **Always refused.** The acceptance record is immutable and never deleted. Every DELETE is answered with a TMF `409` (reason `ImmutableRecord`); the record is unchanged. Authentication and the required `Idempotency-Key` are checked first (TMF `401`; `400` `MissingIdempotencyKey`), then the refusal. The refusal does not depend on the `{id}`: an unknown id is also answered `409`, never `404`.
          */
         delete: operations["deleteProjectAcceptance"];
         options?: never;
         head?: never;
         /**
          * Modify an acceptance record (always refused)
-         * @description **Always refused.** The acceptance record is immutable — there is no mutation path. Every PATCH is answered with a TMF `409` (reason `ImmutableRecord`) and the record is unchanged; the operation is declared so the immutability guarantee is contract-testable.
+         * @description **Always refused.** The acceptance record is immutable — there is no mutation path. Every PATCH is answered with a TMF `409` (reason `ImmutableRecord`) and the record is unchanged; the operation is declared so the immutability guarantee is contract-testable. Authentication and the required `Idempotency-Key` are checked first (TMF `401`; `400` `MissingIdempotencyKey`), then the refusal. The refusal does not depend on the `{id}`: an unknown id is also answered `409`, never `404`.
          */
         patch: operations["patchProjectAcceptance"];
         trace?: never;
@@ -6605,6 +6605,9 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             /** @description The record is immutable. TMF-shaped `409` with non-empty `code` and `reason` (`ImmutableRecord`); the record is unchanged. */
             409: {
                 headers: {
@@ -6614,6 +6617,8 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     patchProjectAcceptance: {
@@ -6639,6 +6644,9 @@ export interface operations {
             };
         };
         responses: {
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             /** @description The record is immutable. TMF-shaped `409` with non-empty `code` and `reason` (`ImmutableRecord`); the record is unchanged. */
             409: {
                 headers: {
@@ -6648,6 +6656,8 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     listOverdueTask: {

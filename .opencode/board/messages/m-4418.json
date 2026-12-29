@@ -17,8 +17,11 @@
   "stage": "build",
   "severity": "major",
   "owner": "frontend-developer",
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-4418"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "frontend-developer",
+  "id": "m-4418",
+  "fixedBy": "frontend-developer",
+  "fixedTs": "2026-12-29T19:13:09.459Z",
+  "closedTs": "2026-12-29T19:13:09.645Z"
 }

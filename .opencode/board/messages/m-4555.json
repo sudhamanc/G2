@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T19:13:33.886Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from frontend-developer",
+  "body": "Regenerated packages/api-clients/src/generated/project-management.ts from contracts/openapi/project-management.yaml (DEF-PM-03); diff is only the 400/401/403/500/503 response declarations and updated descriptions on patchProjectAcceptance/deleteProjectAcceptance. Codegen rerun is byte-identical (fresh). api-clients lint/typecheck/test (8 pass), project-portal test (198 pass) and build pass. m-4547 replied and marked fixed; m-4418 answered and closed as a pre-existing Studio defect outside this change's Writes (follow-up); review-request m-4554 posted to test-engineer. Remaining: raiser test-engineer to verify and close m-4547; m-3562 fixed awaiting its raiser (devops-engineer).",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "cf458b74-584f-4abe-a4a9-5c566ee21a6e",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4555"
+}

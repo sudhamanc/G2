@@ -18,8 +18,10 @@
   "stage": "test",
   "severity": "minor",
   "owner": "frontend-developer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-4547"
+  "id": "m-4547",
+  "fixedBy": "frontend-developer",
+  "fixedTs": "2026-12-29T19:13:05.047Z"
 }
