@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T20:52:20.280Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from devops-engineer",
+  "body": "Task 2.5 PASS: bundles were already byte-identical at base (pm synced c6bc31db/47b3fc33; identity c4740df4) so no SQL changed; added explicit parity tests pinning 0029-0051 and 0013/0014. Red observed on stale bundles from c6bc31db^/c4740df4^, green after re-sync from services (pm 17, ia 13 passed); ruff/format/mypy clean; infra jest 642 passed; cdk synth exit 0 nag-clean. Risk: pinned name tuples need updating if a migration is renamed.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "8b982846-ee2e-4998-88ca-5ba77585bbd8",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3276"
+}

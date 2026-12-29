@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T21:26:10.612Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from devops-engineer",
+  "body": "DEPLOY-05 fixed: shared _accept_order reuses an existing active unassigned customer-a orderFeed project in the queue and proves ProductOrdering acceptance (CPQ submission completed+2xx+orderId, GET productOrder 200); fake models find-or-create; self-check red then green; ruff/format/py_compile clean. Residual risk: legacy dev project 5a7fbdca has 0 checklists (leg 5).",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "e169a2d2-2852-4558-bf1e-11b8f2fcdc0a",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4623"
+}

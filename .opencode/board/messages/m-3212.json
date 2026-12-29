@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-26T23:54:21.857Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 10.7 revised-spec API client regeneration",
+  "body": "Task 10.7 done. Regenerated packages/api-clients from contracts (project-management 1.5.0, identity-access 1.2.0; asyncapi 1.3.0 has no api-clients codegen artifact — recall both-events change is contract/asyncapi-validate scope). Changed: packages/api-clients/src/generated/project-management.ts, packages/api-clients/src/generated/identity-access.ts, packages/api-clients/tests/codegen-output.test.mjs. Codegen ran clean (23 clients, exit 0; only the two generated files differ, clients.ts unchanged). TDD: 5 new codegen-output assertions observed red (old generated output), then green after codegen; node --test 8/8 pass. npm run lint, typecheck (tsc --noEmit, strict incl. typed-client.smoke.ts) and test all exit 0. Verify: no MyFollowUpChecklistItem/checklistItems in generated pm (grep count 0); UnassignedQueueEntry/Collection present and listUnassignedQueue returns UnassignedQueueEntryCollection; patchCustomerProject 409 references GateConflictError with OpenMandatoryClosureItems/MissingCustomerAcceptance/NoClosureChecklist; ClosureAcceptanceItemRequired present 5x (create/patch template); explicit-template 404/selection wording present; identity-access role identifiers camelCase. What to check: generated diffs match the contract revisions only, no hand edits, codegen-output test covers the revised shapes; contract tests for the new 400/404/409 cases remain test-engineer scope.",
+  "refs": [
+    "packages/api-clients/src/generated/project-management.ts",
+    "packages/api-clients/src/generated/identity-access.ts",
+    "packages/api-clients/tests/codegen-output.test.mjs"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3212",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-29T03:05:21.225Z"
+}

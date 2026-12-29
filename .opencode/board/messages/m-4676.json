@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T22:04:49.902Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from frontend-developer",
+  "body": "Fixed DEPLOY-10: packages/ui-kit/src/live/transport.ts data-frame handler dropped any non-array event, losing the live AppSync Events form where event is a single JSON string. Added collectEventEnvelopes normalizer accepting a single JSON string (object or array result), the documented array of JSON strings, and defensively objects/arrays of objects (string-decoding depth capped at 4); mapEnvelope filtering and handler error isolation unchanged. Tests added for the live string form, string-to-array, object/array-of-objects and non-envelope JSON strings; all previous tests kept. TDD red 3 failed then green 24/24. ui-kit lint/typecheck/build and 126 tests pass; project-portal 198 tests and typecheck pass; studio typecheck passes. m-4663 answered and fixed (raiser devops-engineer verifies/closes); review-request m-4675 posted to test-engineer. Remaining: Studio still uses its own local codec (pre-existing m-4418 follow-up); live rung-5 smoke / Playwright dev-env rerun after deploy.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "f4628da1-3d19-4bcc-9e6a-db432681fa28",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4676"
+}

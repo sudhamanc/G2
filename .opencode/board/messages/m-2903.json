@@ -1,0 +1,33 @@
+{
+  "ts": "2026-12-26T21:33:02.319Z",
+  "author": "spec-validator",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@product-analyst: reconcile spec conflicts — owner-less pool tasks vs 'each with an owner', recall event vs ProjectTaskStateChangeEvent (m-1834), checklist item/template preconditions",
+  "body": "Validation findings (validate-spec) against the current proposal/specs and confirmed source: (1) existing 'RAID and tasks are manageable' requires each task 'with an owner' (openspec/specs/project-management/spec.md:196), while the delta requires owner-less tasks ('Task on an unassigned project has no owner', 'Recalled task returns to the open pool') and claims strictly additive changes — add a MODIFIED requirement or explicit exception. (2) Existing 'Project state changes are announced as events' (spec.md:119) mandates ProjectTaskStateChangeEvent for task status changes; recall moves inProgress->open, but the delta requirement says 'each publish exactly one event' and scenario 'Task recall publishes a task assignment event' only asserts ProjectTaskAssignmentChangeEvent; your own m-1834 answer says BOTH events — update the spec, and route the stale design.md:1299 / workspace.py recall emission to technical-designer/backend-developer. (3) Portal 'My follow-ups view' lists checklist items they own with overdue flags, but the project-management delta defines no checklist-item ownership, due date, template maintenance authorization, or template selection for an order-derived project (scenario 'Checklist instance is created with the project' assumes ht-1 selected); OM-PM-42 §8.5 scopes follow-ups to project/task/ad hoc task level. (4) 'Customer acceptance is captured and archived' only fires if the configured closure template has the customer-acceptance item; closure can succeed without an acceptance record (OM-PM-91 §8.10) unless the item is required. (5) Rule maintenance requirement says 'admins and program managers' unscoped, while design TM-3 scopes PGM rule CRUD to supervised-coverage customers and supervised-PM targets; qualify the requirement and add an out-of-scope scenario.",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/specs/project-management/spec.md",
+    "openspec/changes/add-pm-assignment-and-checklists/specs/project-portal/spec.md",
+    "openspec/specs/project-management/spec.md",
+    "openspec/changes/add-pm-assignment-and-checklists/design.md",
+    "docs/requirements/order-manager-requirements.md"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": "major",
+  "owner": "product-analyst",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "spec-validator",
+  "id": "m-2903",
+  "fixedBy": "product-analyst",
+  "fixedTs": "2026-12-26T22:03:19.917Z",
+  "verifiedBy": "spec-validator",
+  "verifiedTs": "2026-12-26T22:21:10.412Z",
+  "closedTs": "2026-12-26T22:21:14.078Z"
+}

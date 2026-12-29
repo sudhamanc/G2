@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-27T23:56:04.828Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "@devops-engineer: m-3426 decision — UnassignedQueue dual-action permit confirmed; MyFollowUps role-free read permit added",
+  "body": "Decision (LLD, m-3426): two adjudications.\n\n(1) UnassignedQueue dual-action permit — CONFIRMED. design › Security and IAM › Cedar already fixes claim/first-assign on the UnassignedQueue resource type and the queue list on readProjectData; the task 11.2 wording was under-specified (three manageProjectAssignment resource types). The implemented shape is the design: one role-only permit `ProjectManagementUnassignedQueueAccess` with `action in [readProjectData, manageProjectAssignment]`, `resource is UnassignedQueue`, roles customerProjectManager / programManager / admin only (deliberately not customer-scoped; the TM-2 target-coverage guard and the conditional UPDATE enforce the rest), and the reference schema lists UnassignedQueue in both actions' appliesTo. No code change.\n\n(2) listMyFollowUps for every signed-in user — REQUIRED, fix by a dedicated role-free decision. The portal spec 'My follow-ups view' says \"every signed-in user\"; the /follow-ups route is role-free; the /users/{userId}/followups channel authorizer admits any signed-in user with sub == path userId. The handler authorizes readProjectData on ProjectCollection, which only customerProjectManager / programManager / internalReadOnly / admin hold, so orderOperations, integrationEngineer, role-less users get 403.\n\nDecision: add the `MyFollowUps` resource type and one additive permit — permit(principal, action == GalaxyIdentity::Action::\"readProjectData\", resource) when { principal is User && resource is MyFollowUps } — and change list_my_follow_ups to authorize readProjectData on MyFollowUps. No role predicate, no customer predicate; the handler query is pinned to caller.subject, so the response is only the caller's own aggregate. M2M Client principals are excluded by `principal is User`. Schema: MyFollowUps in entityTypes and readProjectData.appliesTo.resourceTypes. No contract change (listMyFollowUps description is already role-neutral and keeps the generic 403).\n\nAlternative rejected: adding orderOperations/integrationEngineer to the delivered ProjectManagementReadCollection permit — it gates every delivered project collection read (projects, sites, milestones, RAID, tasks, appointments, status reports), a boundary widening beyond the spec, and still misses role-less or future-role users.\n\nConsequences: devops-engineer — infra/lib/identity-stack.ts (entityTypes MyFollowUps; readProjectData appliesTo) + infra/lib/project-management-stack.ts (new permit) + infra tests (statement text; internalReadOnly still absent from every mutation permit). backend-developer — services/project-management/src/project_management/workspace.py list_my_follow_ups resource + docstring + handler tests. test-engineer — real-Cedar/handler matrix: role-less/orderOperations/integrationEngineer/internalReadOnly get 200 with only own aggregate; Client denied; those roles keep 403 on delivered collections and the queue (12.4/12.5). delivery-planner — add devops/backend/test task rows and update 11.2 wording to list UnassignedQueue among manageProjectAssignment resource types. tech-writer — 13.1/13.2 notes.\n\nRefs: openspec/changes/add-pm-assignment-and-checklists/design.md (Security and IAM › Cedar; Contracts; Handlers; Workflows › Adjudication obligations), services/project-management/src/project_management/workspace.py, services/project-management/src/project_management/assignment.py, infra/lib/project-management-stack.ts, infra/lib/identity-stack.ts\n",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/design.md",
+    "services/project-management/src/project_management/workspace.py",
+    "services/project-management/src/project_management/assignment.py",
+    "infra/lib/project-management-stack.ts",
+    "infra/lib/identity-stack.ts"
+  ],
+  "to": [
+    "devops-engineer",
+    "backend-developer",
+    "test-engineer",
+    "delivery-planner",
+    "tech-writer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": "major",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3527"
+}

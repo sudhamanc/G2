@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T03:18:05.424Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from backend-developer",
+  "body": "Fixed DEF-PM-01 (unassignedQueue now returns summary-only UnassignedQueueEntry via events.unassigned_queue_entry_to_resource with the contract fields allow-list), DEF-PM-02 (all six new list handlers validate fields/filters/enums before authorization and project responses via apply_fields with required sets), and DEF-PM-04 (ProjectChecklistItem exposes itemKey, null for ordinary items). All unit checks, contract repros, full contract module (294 passed, 12 xpassed) and target-coverage integration suite are green. Residual risk: tests/contract/conftest.py still pins 12 operations (delivery-planner to lift); tests/security/test_pm_assignment_policy.py remains skipped by suite guards in this environment; sibling DEF-PM-05 changes to writes.py/test_writes.py remain in the shared tree.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "bd7dbb7f-4b55-4dc4-8711-0476732bda19",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4472"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T22:59:37.507Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from frontend-developer",
+  "body": "Revised-spec /follow-ups implemented: checklist-items panel and MyFollowUpChecklistItem removed, two panels only (owned projects / open or in-progress tasks incl. ad hoc), overdue flags, due dates, project links, live transfer without reload and 30000 ms fallback poll kept; fixtures and readOnly fixture updated with no checklistItems. Lint, typecheck, 74 tests and build green in apps/project-portal. Only the three declared files changed; sibling 10.9 files present in the worktree and untouched. Remaining note: worktree node_modules symlink resolves @galaxy/api-clients tsc types to the main checkout's stale generated file, so the follow-ups test fixture uses a local projects/tasks aggregate type to typecheck against both; no runtime impact.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "e27999c8-f822-4ffe-8974-7e9edec16505",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3421"
+}

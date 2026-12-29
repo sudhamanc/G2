@@ -30,12 +30,16 @@ from galaxy_common.auth import current_caller
 from galaxy_common.policy import authorize
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from project_management import deps, domain, events, repository
+from project_management import deps, domain, events, reads, repository
 from project_management.config import BASE_PATH, auth_config
 from project_management.domain import assignment as assignment_domain
 from project_management.domain import checklists as checklists_domain
 from project_management.reads import (
+    apply_fields,
     page_headers,
+    parse_bool_filter,
+    parse_fields,
+    parse_filter,
     parse_paging,
     path_id,
     uuid_or_404,
@@ -61,6 +65,9 @@ __all__ = [
 _ASSIGNMENT_ACTION = "manageProjectAssignment"
 _TEMPLATE_RESOURCE = "ProjectChecklistTemplate"
 _PROJECT_RECORD = "ProjectRecord"
+
+#: The contract checklist-item state enum (ChecklistItemStateFilter).
+_CHECKLIST_ITEM_STATES = ("open", "complete")
 
 
 # --------------------------------------------------------------------------
@@ -135,6 +142,17 @@ def _validation_error(exc: ValidationError) -> TmfApiError:
     )
 
 
+def _enum_filter(
+    request: TmfRequest, name: str, allowed: tuple[str, ...]
+) -> str | None:
+    """An enum query filter, validated against the contract enum (an invalid
+    or empty value is a schema violation → 400 InvalidInput)."""
+    value = parse_filter(request, name)
+    if value is not None and value not in allowed:
+        raise domain.invalid_input(f"{name} must be one of {', '.join(allowed)}")
+    return value
+
+
 def _template_resource(row: dict[str, Any]) -> dict[str, Any]:
     resource_id = str(row["id"])
     return {
@@ -175,6 +193,10 @@ def _checklist_item_resource(row: dict[str, Any]) -> dict[str, Any]:
         "href": f"{BASE_PATH}/projectChecklistItem/{resource_id}",
         "@type": "ProjectChecklistItem",
         "projectChecklistId": str(row["project_checklist_id"]),
+        # The reserved semantic key copied from the template item (contract ›
+        # ProjectChecklistItem.itemKey, nullable and meaningful: null marks an
+        # ordinary item, ``customerAcceptance`` the acceptance-capturing item).
+        "itemKey": row.get("item_key"),
         "label": row["label"],
         "mandatory": row["mandatory"],
         "state": row["state"],
@@ -232,23 +254,40 @@ def _authorize_read(project_id: str) -> None:
     )
 
 
+def _acceptance_project_scope(
+    customer_filter: str | None,
+) -> tuple[str | None, list[str] | None]:
+    """The ``(customerProjectId filter, allowed project ids)`` pair for the
+    acceptance collection read — the shared delivered sub-resource row-filter
+    (``reads._subresource_project_ids``): a PM/PGM filtering by a project of an
+    unassigned customer (or an unknown project) is refused 403 with no data;
+    otherwise the query is narrowed to the caller's scoped project ids; admins,
+    M2M clients and the read-only role see all."""
+    return reads._subresource_project_ids(customer_project_filter=customer_filter)
+
+
 # --------------------------------------------------------------------------
 # Template CRUD (6.4)
 # --------------------------------------------------------------------------
 
 
 def list_project_checklist_template(request: TmfRequest) -> TmfResponse:
-    """``GET /projectChecklistTemplate`` — admin/PGM-readable; filters ``kind``
-    + ``active``."""
-    _authorize_template()
+    """``GET /projectChecklistTemplate`` — admin/PGM-readable; validates the
+    contract query parameters (``fields=`` allow-list; enum ``kind``; boolean
+    ``active``)."""
     offset, limit = parse_paging(request)
-    kind = request.query.get("kind")
-    active_raw = request.query.get("active")
-    active = None if active_raw is None else active_raw.strip().lower() == "true"
+    fields = parse_fields(request, domain.PROJECT_CHECKLIST_TEMPLATE_FIELDS)
+    kind = _enum_filter(request, "kind", checklists_domain.KINDS)
+    active = parse_bool_filter(request, "active")
+    _authorize_template()
     total, rows = checklists_domain.list_templates(
         deps.get_provider(), offset=offset, limit=limit, kind=kind, active=active
     )
-    items = [_template_resource(row) for row in rows]
+    items = apply_fields(
+        [_template_resource(row) for row in rows],
+        fields,
+        domain.PROJECT_CHECKLIST_TEMPLATE_REQUIRED,
+    )
     return TmfResponse(200, items, headers=page_headers(total, len(items)))
 
 
@@ -264,7 +303,9 @@ def get_project_checklist_template(request: TmfRequest) -> TmfResponse:
 
 def create_project_checklist_template(request: TmfRequest) -> TmfResponse:
     """``POST /projectChecklistTemplate`` — items inline on create, immutable
-    after; audited (TM-5)."""
+    after; a closure template without a mandatory ``customerAcceptance`` item
+    is 400 ``ClosureAcceptanceItemRequired`` (nothing written, no audit row);
+    audited (TM-5)."""
     _authorize_template()
     if request.json is None:
         raise domain.invalid_input("a projectChecklistTemplate body is required")
@@ -282,7 +323,15 @@ def create_project_checklist_template(request: TmfRequest) -> TmfResponse:
         name=body.name,
         priority=body.priority,
         active=body.active,
-        items=[item.model_dump() for item in body.items],
+        items=[
+            {
+                "label": item.label,
+                "mandatory": item.mandatory,
+                "item_key": item.itemKey,
+                "default_owner_user_id": item.defaultOwnerUserId,
+            }
+            for item in body.items
+        ],
     )
     return TmfResponse(
         201,
@@ -293,7 +342,9 @@ def create_project_checklist_template(request: TmfRequest) -> TmfResponse:
 
 def patch_project_checklist_template(request: TmfRequest) -> TmfResponse:
     """``PATCH /projectChecklistTemplate/{id}`` — ``name``/``active`` only (the
-    items are immutable); audited (TM-5)."""
+    items are immutable); the update re-validates the closure invariant against
+    the stored items (400 ``ClosureAcceptanceItemRequired``, nothing changed);
+    audited (TM-5)."""
     _authorize_template()
     template_id = str(uuid_or_404(path_id(request, "projectChecklistTemplate")))
     if request.json is None:
@@ -333,24 +384,38 @@ def delete_project_checklist_template(request: TmfRequest) -> TmfResponse:
 
 
 def list_project_checklist(request: TmfRequest) -> TmfResponse:
-    """``GET /projectChecklist`` — filters ``customerProjectId`` + ``kind``."""
+    """``GET /projectChecklist`` — filters ``customerProjectId`` + ``kind``
+    (contract query parameters validated: ``fields=`` allow-list, non-empty
+    ``customerProjectId``, enum ``kind``). PM customer-scoping applies via each
+    checklist's project: filtering by a project of an unassigned customer is
+    refused 403 (no data) and an unfiltered read is row-filtered to the
+    caller's scoped project ids."""
+    offset, limit = parse_paging(request)
+    fields = parse_fields(request, domain.PROJECT_CHECKLIST_FIELDS)
+    customer = parse_filter(request, "customerProjectId")
+    kind = _enum_filter(request, "kind", checklists_domain.KINDS)
     authorize(
         action="readProjectData",
         resource="ProjectCollection",
         vp_client=deps.get_vp_client(),
         provider=deps.get_provider(),
     )
-    offset, limit = parse_paging(request)
-    customer = request.query.get("customerProjectId")
-    kind = request.query.get("kind")
+    customer, project_ids = reads._subresource_project_ids(
+        customer_project_filter=customer
+    )
     total, rows = checklists_domain.list_checklists(
         deps.get_provider(),
         offset=offset,
         limit=limit,
         customer_project_id=customer,
+        customer_project_ids=project_ids,
         kind=kind,
     )
-    items = [_checklist_resource(row) for row in rows]
+    items = apply_fields(
+        [_checklist_resource(row) for row in rows],
+        fields,
+        domain.PROJECT_CHECKLIST_REQUIRED,
+    )
     return TmfResponse(200, items, headers=page_headers(total, len(items)))
 
 
@@ -364,26 +429,67 @@ def get_project_checklist(request: TmfRequest) -> TmfResponse:
     return TmfResponse(200, _checklist_resource(row))
 
 
+def _checklist_item_scope(
+    checklist_filter: str | None,
+) -> tuple[str | None, list[str] | None]:
+    """The ``(projectChecklistId filter, allowed checklist ids)`` pair for the
+    checklist-item collection read.
+
+    A caller filtering by a checklist whose project belongs to an unassigned
+    customer (or an unknown checklist) is refused 403 with no data; otherwise
+    the query is narrowed to the checklists of the caller's scoped projects
+    (resolved through each item's checklist's ``customer_project_id``).
+    Admins, M2M clients and the read-only role see all.
+    """
+    if not reads.row_filter_applies():
+        return checklist_filter, None
+    if checklist_filter is not None:
+        checklist = checklists_domain.get_checklist(
+            deps.get_provider(), checklist_filter
+        )
+        if checklist is None:
+            raise domain.forbidden()
+        project_filter = str(checklist["customer_project_id"])
+        # Delegates the customer-scope check (unknown/unassigned project → 403).
+        reads._subresource_project_ids(customer_project_filter=project_filter)
+        return checklist_filter, None
+    _filter, project_ids = reads._subresource_project_ids(customer_project_filter=None)
+    return None, checklists_domain.checklist_ids_for_projects(
+        deps.get_provider(), project_ids or []
+    )
+
+
 def list_project_checklist_item(request: TmfRequest) -> TmfResponse:
     """``GET /projectChecklistItem`` — filters ``projectChecklistId`` +
-    ``state``."""
+    ``state`` (contract query parameters validated: ``fields=`` allow-list,
+    non-empty ``projectChecklistId``, enum ``state``). PM customer-scoping
+    applies via each item's checklist's project: filtering by a checklist of an
+    unassigned customer is refused 403 (no data) and an unfiltered read is
+    row-filtered to the caller's scoped project ids."""
+    offset, limit = parse_paging(request)
+    fields = parse_fields(request, domain.PROJECT_CHECKLIST_ITEM_FIELDS)
+    checklist_id = parse_filter(request, "projectChecklistId")
+    state = _enum_filter(request, "state", _CHECKLIST_ITEM_STATES)
     authorize(
         action="readProjectData",
         resource="ProjectCollection",
         vp_client=deps.get_vp_client(),
         provider=deps.get_provider(),
     )
-    offset, limit = parse_paging(request)
-    checklist_id = request.query.get("projectChecklistId")
-    state = request.query.get("state")
+    checklist_id, checklist_ids = _checklist_item_scope(checklist_id)
     total, rows = checklists_domain.list_checklist_items(
         deps.get_provider(),
         offset=offset,
         limit=limit,
         project_checklist_id=checklist_id,
+        project_checklist_ids=checklist_ids,
         state=state,
     )
-    items = [_checklist_item_resource(row) for row in rows]
+    items = apply_fields(
+        [_checklist_item_resource(row) for row in rows],
+        fields,
+        domain.PROJECT_CHECKLIST_ITEM_REQUIRED,
+    )
     return TmfResponse(200, items, headers=page_headers(total, len(items)))
 
 
@@ -396,8 +502,11 @@ def get_project_checklist_item(request: TmfRequest) -> TmfResponse:
     checklist = checklists_domain.get_checklist(
         deps.get_provider(), str(row["project_checklist_id"])
     )
-    if checklist is not None:
-        _authorize_read(str(checklist["customer_project_id"]))
+    if checklist is None:
+        # SEC-02 / CR-7: fail closed when the parent checklist row is absent —
+        # never return an item without resolving and authorizing its project.
+        raise domain.not_found("checklist", str(row["project_checklist_id"]))
+    _authorize_read(str(checklist["customer_project_id"]))
     return TmfResponse(200, _checklist_item_resource(row))
 
 
@@ -465,19 +574,33 @@ def complete_project_checklist_item(request: TmfRequest) -> TmfResponse:
 
 def list_project_acceptance(request: TmfRequest) -> TmfResponse:
     """``GET /projectAcceptance`` — filter ``customerProjectId``; the read path
-    is not gated by project state (retrievable after closure)."""
+    is not gated by project state (retrievable after closure). PM
+    customer-scoping applies: filtering by a project of a customer the caller
+    does not cover is refused 403 (no data) and an unfiltered read is
+    row-filtered to the caller's assigned customers. Validates the contract
+    query parameters (``fields=`` allow-list; non-empty ``customerProjectId``)."""
+    offset, limit = parse_paging(request)
+    fields = parse_fields(request, domain.PROJECT_ACCEPTANCE_FIELDS)
+    customer = parse_filter(request, "customerProjectId")
     authorize(
         action="readProjectData",
         resource="ProjectCollection",
         vp_client=deps.get_vp_client(),
         provider=deps.get_provider(),
     )
-    offset, limit = parse_paging(request)
-    customer = request.query.get("customerProjectId")
+    customer, project_ids = _acceptance_project_scope(customer)
     total, rows = checklists_domain.list_acceptances(
-        deps.get_provider(), offset=offset, limit=limit, customer_project_id=customer
+        deps.get_provider(),
+        offset=offset,
+        limit=limit,
+        customer_project_id=customer,
+        customer_project_ids=project_ids,
     )
-    items = [_acceptance_resource(row) for row in rows]
+    items = apply_fields(
+        [_acceptance_resource(row) for row in rows],
+        fields,
+        domain.PROJECT_ACCEPTANCE_REQUIRED,
+    )
     return TmfResponse(200, items, headers=page_headers(total, len(items)))
 
 

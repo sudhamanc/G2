@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -16,6 +17,8 @@ from galaxy_common.testing import make_api_event
 
 from project_management import deps, repository, writes
 from project_management.config import BASE_PATH
+
+NOW = datetime(2026, 12, 14, 9, 0, 0, tzinfo=UTC)
 
 
 def _post(
@@ -51,6 +54,100 @@ def project_id(dsql: Any) -> str:
         return str(row["id"])
 
     return db.transaction(work, provider=deps.get_provider())
+
+
+def _seed_checklist(dsql: Any, checklist_id: str, project_id: str, kind: str) -> None:
+    dsql.seed(
+        "project_checklist",
+        [
+            {
+                "id": checklist_id,
+                "customer_project_id": project_id,
+                "kind": kind,
+                "template_id": None,
+                "created_at": NOW,
+            }
+        ],
+    )
+
+
+def _seed_checklist_item(
+    dsql: Any,
+    item_id: str,
+    checklist_id: str,
+    label: str,
+    *,
+    mandatory: bool = True,
+    state: str = "open",
+    item_key: str | None = None,
+) -> None:
+    dsql.seed(
+        "project_checklist_item",
+        [
+            {
+                "id": item_id,
+                "project_checklist_id": checklist_id,
+                "template_item_id": None,
+                "item_key": item_key,
+                "label": label,
+                "mandatory": mandatory,
+                "state": state,
+                "assigned_to_user_id": None,
+                "completed_by_user_id": "user-pm" if state == "complete" else None,
+                "completed_at": NOW if state == "complete" else None,
+                "created_at": NOW,
+            }
+        ],
+    )
+
+
+def _seed_acceptance(dsql: Any, project_id: str) -> None:
+    dsql.seed(
+        "project_customer_acceptance",
+        [
+            {
+                "id": "acc-1",
+                "customer_project_id": project_id,
+                "accepted_by_user_id": "user-pm",
+                "accepted_at": NOW,
+                "evidence_reference": "ev-1",
+            }
+        ],
+    )
+
+
+def _close_project(project_id: str) -> None:
+    def work(conn: Any) -> None:
+        conn.execute(
+            "UPDATE project_customer_project SET state = 'closed' WHERE id = %s",
+            (project_id,),
+        )
+
+    db.transaction(work, provider=deps.get_provider())
+
+
+def _seed_rule_match(dsql: Any, *, target: str = PM.subject) -> None:
+    """An active rule mapping the assigned customer to ``target`` plus the
+    directory rows that validate the target (active project manager covering
+    ``ASSIGNED_CUSTOMER``; the customer assignment is seeded by the ``dsql``
+    fixture)."""
+    dsql.seed("identity_user", [{"user_id": target, "status": "active"}])
+    dsql.seed("identity_role", [{"id": "role-pm", "name": "customerProjectManager"}])
+    dsql.seed("identity_user_role", [{"user_id": target, "role_id": "role-pm"}])
+    dsql.seed(
+        "project_assignment_rule",
+        [
+            {
+                "id": "rule-1",
+                "priority": 1,
+                "customer_external_id": ASSIGNED_CUSTOMER,
+                "target_user_id": target,
+                "active": True,
+                "created_at": NOW,
+                "updated_at": NOW,
+            }
+        ],
+    )
 
 
 # --------------------------------------------------------------------------
@@ -138,6 +235,54 @@ def test_create_for_unassigned_customer_is_refused_no_row(
     assert publisher.published == []
 
 
+def test_rule_match_at_creation_returns_the_rule_assigned_owner(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any
+) -> None:
+    """DEF-PM-05 / Spec: 'Matching rule assigns the owner at creation' — the
+    rule evaluation runs after the creation transaction commits (D3), so the
+    201 resource must be built from the refreshed committed row and carry the
+    rule-assigned ``ownerUserId``."""
+    _seed_rule_match(dsql)
+    as_caller(ADMIN)
+    created = _post(
+        writes.create_customer_project_handler,
+        f"{BASE_PATH}/customerProject",
+        {"customerExternalId": ASSIGNED_CUSTOMER, "name": "Rule assigned"},
+    )
+    assert created["statusCode"] == 201, created["body"]
+    body = json.loads(created["body"])
+    assert body["ownerUserId"] == PM.subject
+    row = db.transaction(
+        lambda conn: repository.get_project_by_id(conn, body["id"]),
+        provider=deps.get_provider(),
+    )
+    assert row is not None
+    assert row["owner_user_id"] == PM.subject
+
+
+def test_rule_match_creation_succeeds_when_the_response_refresh_fails(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fail-safe (D3): a failure refreshing the post-rule row never fails an
+    already-committed creation — the 201 falls back to the creation row."""
+    _seed_rule_match(dsql)
+    as_caller(ADMIN)
+
+    def _boom(conn: Any, project_id: str) -> Any:
+        raise RuntimeError("refresh read failed")
+
+    monkeypatch.setattr(repository, "get_project_by_id", _boom)
+    created = _post(
+        writes.create_customer_project_handler,
+        f"{BASE_PATH}/customerProject",
+        {"customerExternalId": ASSIGNED_CUSTOMER, "name": "Rule assigned"},
+    )
+    assert created["statusCode"] == 201, created["body"]
+    projects = dsql.tables["project_customer_project"]
+    assert len(projects) == 1
+    assert projects[0]["owner_user_id"] == PM.subject
+
+
 def test_non_patchable_field_is_rejected(
     as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
 ) -> None:
@@ -179,6 +324,19 @@ def test_patch_renames_and_closes_with_events(
     assert body["name"] == "Renamed"
     # A rename publishes no state-change event (only state changes do).
     assert publisher.published == []
+
+    # 4.10 closure gate: a complete closure checklist plus a captured
+    # customer-acceptance record is required to close.
+    _seed_checklist(dsql, "cl-closure", project_id, "closure")
+    _seed_checklist_item(
+        dsql,
+        "ci-acc",
+        "cl-closure",
+        "Customer acceptance",
+        state="complete",
+        item_key="customerAcceptance",
+    )
+    _seed_acceptance(dsql, project_id)
 
     response = _patch(
         writes.patch_customer_project_handler,
@@ -223,6 +381,304 @@ def test_patch_missing_project_is_404(
     )
     assert response["statusCode"] == 404
     assert publisher.published == []
+
+
+# --------------------------------------------------------------------------
+# 4.10 — closure gate (pinned order) and the closed-project guard
+# --------------------------------------------------------------------------
+
+
+def test_close_without_closure_checklist_is_409_no_closure_checklist(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    """Scenario: Closing a project with no closure checklist is refused.
+
+    The first gate step: no closure checklist → 409 ``NoClosureChecklist``
+    even when no customer-acceptance record exists; the project stays active
+    and no event is published."""
+    as_caller(ADMIN)
+    response = _patch(
+        writes.patch_customer_project_handler,
+        f"{BASE_PATH}/customerProject/{project_id}",
+        {"state": "closed"},
+    )
+    assert response["statusCode"] == 409
+    body = json.loads(response["body"])
+    assert body["reason"] == "NoClosureChecklist"
+    assert "closure checklist" in body["message"]
+    assert "openItems" not in body
+    row = db.transaction(
+        lambda conn: repository.get_project_by_id(conn, project_id),
+        provider=deps.get_provider(),
+    )
+    assert row is not None and row["state"] == "active"
+    assert publisher.published == []
+
+
+def test_close_with_open_mandatory_closure_items_is_409_naming_each_item(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    """Scenario: Closure is refused while mandatory items are open.
+
+    Open mandatory closure items are reported before the missing acceptance
+    record; each open mandatory item is named (id, label, mandatory) and an
+    open optional item never blocks; the project stays active, no event."""
+    as_caller(ADMIN)
+    _seed_checklist(dsql, "cl-closure", project_id, "closure")
+    _seed_checklist_item(dsql, "cc-1", "cl-closure", "Supplier invoice clearance")
+    _seed_checklist_item(dsql, "cc-2", "cl-closure", "Final site sign-off")
+    _seed_checklist_item(dsql, "cc-3", "cl-closure", "Handover pack", state="complete")
+    _seed_checklist_item(dsql, "cc-4", "cl-closure", "Nice to have", mandatory=False)
+    response = _patch(
+        writes.patch_customer_project_handler,
+        f"{BASE_PATH}/customerProject/{project_id}",
+        {"state": "closed"},
+    )
+    assert response["statusCode"] == 409
+    body = json.loads(response["body"])
+    assert body["reason"] == "OpenMandatoryClosureItems"
+    open_items = body["openItems"]
+    assert {item["id"]: item["label"] for item in open_items} == {
+        "cc-1": "Supplier invoice clearance",
+        "cc-2": "Final site sign-off",
+    }
+    assert all(item["mandatory"] is True for item in open_items)
+    message = body["message"]
+    assert message.startswith("Closure refused: open mandatory closure items:")
+    for expected in (
+        "cc-1",
+        "Supplier invoice clearance",
+        "cc-2",
+        "Final site sign-off",
+    ):
+        assert expected in message
+    # The open-items refusal precedes the missing-acceptance check.
+    assert "customer acceptance" not in message.lower()
+    row = db.transaction(
+        lambda conn: repository.get_project_by_id(conn, project_id),
+        provider=deps.get_provider(),
+    )
+    assert row is not None and row["state"] == "active"
+    assert publisher.published == []
+
+
+def test_close_with_complete_items_but_no_acceptance_is_409_missing_acceptance(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    """Scenario: Closure is refused when no customer acceptance record exists.
+
+    All mandatory closure items are complete — even the reserved
+    ``customerAcceptance`` item — but the gate checks the acceptance record
+    itself: 409 ``MissingCustomerAcceptance`` naming the missing acceptance;
+    the project stays active and no event is published."""
+    as_caller(ADMIN)
+    _seed_checklist(dsql, "cl-closure", project_id, "closure")
+    _seed_checklist_item(
+        dsql,
+        "ci-acc",
+        "cl-closure",
+        "Customer acceptance",
+        state="complete",
+        item_key="customerAcceptance",
+    )
+    _seed_checklist_item(
+        dsql, "ci-inv", "cl-closure", "Supplier invoice clearance", state="complete"
+    )
+    response = _patch(
+        writes.patch_customer_project_handler,
+        f"{BASE_PATH}/customerProject/{project_id}",
+        {"state": "closed"},
+    )
+    assert response["statusCode"] == 409
+    body = json.loads(response["body"])
+    assert body["reason"] == "MissingCustomerAcceptance"
+    assert "customer acceptance" in body["message"].lower()
+    assert "openItems" not in body
+    row = db.transaction(
+        lambda conn: repository.get_project_by_id(conn, project_id),
+        provider=deps.get_provider(),
+    )
+    assert row is not None and row["state"] == "active"
+    assert publisher.published == []
+
+
+def test_close_succeeds_with_complete_checklist_and_captured_acceptance(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    """Scenario: Closure succeeds when the checklist is complete and acceptance
+    is captured — 200, state closed, exactly one state-change event."""
+    as_caller(ADMIN)
+    _seed_checklist(dsql, "cl-closure", project_id, "closure")
+    _seed_checklist_item(
+        dsql,
+        "ci-acc",
+        "cl-closure",
+        "Customer acceptance",
+        state="complete",
+        item_key="customerAcceptance",
+    )
+    _seed_acceptance(dsql, project_id)
+    response = _patch(
+        writes.patch_customer_project_handler,
+        f"{BASE_PATH}/customerProject/{project_id}",
+        {"state": "closed"},
+        key="k-close",
+    )
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert body["state"] == "closed"
+    assert len(publisher.published) == 1
+    envelope = publisher.published[0]
+    assert (
+        envelope["type"] == "galaxy.project-management.CustomerProjectStateChangeEvent"
+    )
+    assert envelope["subject"] == project_id
+    assert envelope["data"]["event"]["customerProject"]["state"] == "closed"
+    row = db.transaction(
+        lambda conn: repository.get_project_by_id(conn, project_id),
+        provider=deps.get_provider(),
+    )
+    assert row is not None and row["state"] == "closed"
+
+
+def test_patch_closed_project_is_409_project_closed(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    """Scenario: Closed project rejects mutations — PATCH project (any field,
+    including a redundant state: closed) is 409 ``ProjectClosed``, the project
+    is unchanged and no event is published."""
+    as_caller(ADMIN)
+    _close_project(project_id)
+    for key, payload in (
+        ("k-rename", {"name": "Renamed"}),
+        ("k-close-again", {"state": "closed"}),
+    ):
+        response = _patch(
+            writes.patch_customer_project_handler,
+            f"{BASE_PATH}/customerProject/{project_id}",
+            payload,
+            key=key,
+        )
+        assert response["statusCode"] == 409
+        body = json.loads(response["body"])
+        assert body["reason"] == "ProjectClosed"
+        assert "closed" in body["message"]
+    row = db.transaction(
+        lambda conn: repository.get_project_by_id(conn, project_id),
+        provider=deps.get_provider(),
+    )
+    assert row is not None
+    assert row["name"] == "Acme rollout"
+    assert row["state"] == "closed"
+    assert publisher.published == []
+
+
+def test_create_task_on_closed_project_is_409_project_closed(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    """Scenario: Closed project rejects mutations — task create is 409
+    ``ProjectClosed``; no task is written and no event is published."""
+    as_caller(PM)
+    _close_project(project_id)
+    response = _post(
+        writes.create_project_task_handler,
+        f"{BASE_PATH}/projectTask",
+        {"customerProjectId": project_id, "title": "Blocked", "owner": "pm-1"},
+    )
+    assert response["statusCode"] == 409
+    assert json.loads(response["body"])["reason"] == "ProjectClosed"
+    assert dsql.tables.get("project_task", []) == []
+    assert publisher.published == []
+
+
+def test_patch_task_on_closed_project_is_409_project_closed(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    """Scenario: Closed project rejects mutations — task patch (field and
+    status) is 409 ``ProjectClosed``; the task is unchanged, no new event."""
+    as_caller(PM)
+    created = _post(
+        writes.create_project_task_handler,
+        f"{BASE_PATH}/projectTask",
+        {"customerProjectId": project_id, "title": "Survey site", "owner": "pm-1"},
+    )
+    task_id = json.loads(created["body"])["id"]
+    assert len(publisher.published) == 1
+    _close_project(project_id)
+    response = _patch(
+        writes.patch_project_task_handler,
+        f"{BASE_PATH}/projectTask/{task_id}",
+        {"title": "Renamed", "status": "completed"},
+        key="k-patch",
+    )
+    assert response["statusCode"] == 409
+    assert json.loads(response["body"])["reason"] == "ProjectClosed"
+    row = db.transaction(
+        lambda conn: repository.get_task_by_id(conn, task_id),
+        provider=deps.get_provider(),
+    )
+    assert row is not None
+    assert row["title"] == "Survey site"
+    assert row["status"] == "open"
+    assert len(publisher.published) == 1
+
+
+def test_create_ra_item_on_closed_project_is_409_project_closed(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    """Scenario: Closed project rejects mutations — RAID create on a closed
+    project is 409 ``ProjectClosed``; no item is written, no event."""
+    as_caller(PM)
+    _close_project(project_id)
+    response = _post(
+        writes.create_ra_item_handler,
+        f"{BASE_PATH}/raItem",
+        {
+            "customerProjectId": project_id,
+            "raType": "risk",
+            "title": "Blocked",
+            "owner": "pm-1",
+        },
+    )
+    assert response["statusCode"] == 409
+    assert json.loads(response["body"])["reason"] == "ProjectClosed"
+    assert dsql.tables.get("project_ra_item", []) == []
+    assert publisher.published == []
+
+
+def test_patch_ra_item_on_closed_project_is_409_project_closed(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    """Scenario: Closed project rejects mutations — RAID patch on a closed
+    project is 409 ``ProjectClosed``; the item is unchanged, no new event."""
+    as_caller(PM)
+    created = _post(
+        writes.create_ra_item_handler,
+        f"{BASE_PATH}/raItem",
+        {
+            "customerProjectId": project_id,
+            "raType": "risk",
+            "title": "Cabling risk",
+            "owner": "pm-1",
+        },
+    )
+    item_id = json.loads(created["body"])["id"]
+    assert len(publisher.published) == 1
+    _close_project(project_id)
+    response = _patch(
+        writes.patch_ra_item_handler,
+        f"{BASE_PATH}/raItem/{item_id}",
+        {"title": "Renamed"},
+        key="k-patch",
+    )
+    assert response["statusCode"] == 409
+    assert json.loads(response["body"])["reason"] == "ProjectClosed"
+    row = db.transaction(
+        lambda conn: repository.get_ra_item_by_id(conn, item_id),
+        provider=deps.get_provider(),
+    )
+    assert row is not None and row["title"] == "Cabling risk"
+    assert len(publisher.published) == 1
 
 
 # --------------------------------------------------------------------------

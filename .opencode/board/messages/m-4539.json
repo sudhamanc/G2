@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T18:59:01.875Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-4521",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Addressed CR-7 advisory (same defect as SEC-02) in checklists.py: get_project_checklist_item fails closed 404 when the parent checklist is missing before any item return. Test: test_checklist_handlers.py::test_checklist_item_read_with_missing_parent_checklist_is_404 (red DID NOT RAISE TmfApiError; green passed).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4539"
+}

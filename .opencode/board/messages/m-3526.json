@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-27T23:56:04.750Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "@backend-developer: m-3425 decision — inline User entity carries sub; principal.sub permit key kept",
+  "body": "Decision (LLD, m-3425): the owning-PM `ProjectRecord` permit condition `context.targetOwner == principal.sub` is kept unchanged; the fix goes in the shared helper, which must send the caller subject as a `sub` attribute on the inline `User` entity alongside `roles`.\n\nVerified against the tree: packages/py-common/src/galaxy_common/policy.py:284-294 builds the inline User entity with `roles` only; infra/lib/project-management-stack.ts:317 reads `principal.sub`; infra/lib/identity-stack.ts:1098-1105 already declares `User.sub: String`. Real-Cedar probe (devops-engineer): Allow with `sub`, Deny (missing attribute) with roles-only. So the flaw is in the helper, not the permit.\n\nDecision: `galaxy_common.policy.authorize` sends `{\"identifier\": principal, \"attributes\": {\"roles\": {\"set\": [...]}, \"sub\": {\"string\": caller.subject}}}` for user principals; `Client` principals still send no `entities`. `Caller.subject` is the Cognito `sub` and the same value stored in `project_customer_owner`/`project_customer_project.owner_user_id`. Additive and backward compatible (existing permits ignore the attribute; schema validation OFF stays valid and STRICT enablement already has the declared shape). No permit or infra change.\n\nAlternative rejected: a new `context.callerSub` key in the Cedar context, read by an edited permit. It would rewrite deployed policy statements and diverge from ADR-0024 decision 4 wording while fixing the same one-line helper gap.\n\nConsequences: backend-developer — packages/py-common/src/galaxy_common/policy.py (+ docstring/comment) and packages/py-common/tests/test_policy.py (inline entity carries roles + sub == caller.subject; Client caller sends no entities; existing non-PGM/backward-compat assertions unchanged). devops-engineer — none (permit text and User.sub already deployed by 11.2). test-engineer — real-Cedar/smoke owning-PM allow vs non-owner deny (12.4, 11.7 smoke leg). delivery-planner — add the py-common task row/traceability. No contract change.\n\nRefs: openspec/changes/add-pm-assignment-and-checklists/design.md (Handlers › Py-common; Security and IAM › Cedar; Workflows › Adjudication obligations from the build threads), packages/py-common/src/galaxy_common/policy.py, infra/lib/project-management-stack.ts, infra/lib/identity-stack.ts\n",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/design.md",
+    "packages/py-common/src/galaxy_common/policy.py",
+    "infra/lib/project-management-stack.ts",
+    "infra/lib/identity-stack.ts"
+  ],
+  "to": [
+    "backend-developer",
+    "test-engineer",
+    "delivery-planner"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": "major",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3526"
+}

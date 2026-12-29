@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T03:05:21.724Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3239",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": "4.7",
+  "subject": null,
+  "body": "Verified task 4.7 via 12.2/12.4: contract:test_my_follow_ups_shape_has_only_projects_and_tasks_no_checklist_items, pm:test_pm_workspace_handlers follow-ups tests, and real-Cedar sec:test_pm_assignment_policy.py::test_policy__my_followups_role_free_for_signed_in_users_client_refused + test_router__my_followups_role_free_and_client_refused_with_real_cedar all pass; response is {projects,tasks} only, no checklistItems, Client refused, same roles keep 403 on collections/queue.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4438"
+}

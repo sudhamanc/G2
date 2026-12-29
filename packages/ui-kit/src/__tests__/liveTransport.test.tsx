@@ -420,7 +420,7 @@ describe('createWebSocketTransport — data frames', () => {
     });
   });
 
-  it('ignores data frames for unknown ids, non-array events and malformed frames without throwing', async () => {
+  it('ignores data frames for unknown ids, non-JSON string events and malformed frames without throwing', async () => {
     const transport = createTransport();
     const ws = await openAndAck(transport);
     const received: LiveEvent[] = [];
@@ -432,6 +432,79 @@ describe('createWebSocketTransport — data frames', () => {
     ws.emitRaw('{malformed');
     ws.emitRaw(JSON.stringify({ type: 'unknown_frame' }));
     ws.emitFrame({ type: 'data', id, event: [JSON.stringify({ type: 123 })] });
+
+    expect(received).toEqual([]);
+    expect(transport.state()).toBe('connected');
+  });
+
+  // DEPLOY-10: the live AppSync Events probe observed a data frame whose
+  // `event` field is a single JSON string (one envelope), while the documented
+  // form is an array of JSON strings. Both must deliver the same LiveEvent.
+  it('accepts a data frame whose event is a single live JSON string (DEPLOY-10)', async () => {
+    const transport = createTransport();
+    const ws = await openAndAck(transport);
+    const received: LiveEvent[] = [];
+    transport.subscribe(['/orders/po-1'], (event) => received.push(event));
+    const id = ws.frames().find((frame) => frame.type === 'subscribe')?.id as string;
+
+    ws.emitFrame({ type: 'data', id, event: JSON.stringify(envelope()) });
+
+    expect(received).toEqual([
+      {
+        id: 'evt-1',
+        type: 'galaxy.orchestration.PlanItemStateChangeEvent',
+        subject: 'pi-2',
+        data: { planItem: { id: 'pi-2', planId: 'plan-po-1', state: 'completed' } },
+        correlationId: 'corr-1',
+        orderId: 'po-1',
+      },
+    ]);
+    expect(transport.state()).toBe('connected');
+  });
+
+  it('accepts a JSON string event that decodes to an array of envelopes', async () => {
+    const transport = createTransport();
+    const ws = await openAndAck(transport);
+    const received: LiveEvent[] = [];
+    transport.subscribe(['/orders/po-1'], (event) => received.push(event));
+    const id = ws.frames().find((frame) => frame.type === 'subscribe')?.id as string;
+
+    ws.emitFrame({
+      type: 'data',
+      id,
+      event: JSON.stringify([envelope(), envelope({ id: 'evt-2', subject: 'pi-3' })]),
+    });
+
+    expect(received.map((event) => event.id)).toEqual(['evt-1', 'evt-2']);
+    expect(received[1]?.subject).toBe('pi-3');
+    expect(transport.state()).toBe('connected');
+  });
+
+  it('defensively accepts already-parsed envelope objects and arrays of objects in event', async () => {
+    const transport = createTransport();
+    const ws = await openAndAck(transport);
+    const received: LiveEvent[] = [];
+    transport.subscribe(['/orders/po-1'], (event) => received.push(event));
+    const id = ws.frames().find((frame) => frame.type === 'subscribe')?.id as string;
+
+    ws.emitFrame({ type: 'data', id, event: envelope() });
+    ws.emitFrame({ type: 'data', id, event: [envelope({ id: 'evt-2' }), envelope({ id: 'evt-3' })] });
+
+    expect(received.map((event) => event.id)).toEqual(['evt-1', 'evt-2', 'evt-3']);
+    expect(transport.state()).toBe('connected');
+  });
+
+  it('ignores JSON string events that decode to neither an envelope object nor an array, without throwing', async () => {
+    const transport = createTransport();
+    const ws = await openAndAck(transport);
+    const received: LiveEvent[] = [];
+    transport.subscribe(['/orders/po-1'], (event) => received.push(event));
+    const id = ws.frames().find((frame) => frame.type === 'subscribe')?.id as string;
+
+    ws.emitFrame({ type: 'data', id, event: JSON.stringify('just a string') });
+    ws.emitFrame({ type: 'data', id, event: JSON.stringify(42) });
+    ws.emitFrame({ type: 'data', id, event: JSON.stringify(null) });
+    ws.emitFrame({ type: 'data', id, event: JSON.stringify([]) });
 
     expect(received).toEqual([]);
     expect(transport.state()).toBe('connected');

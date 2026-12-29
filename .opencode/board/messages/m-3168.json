@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:41:35.939Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from backend-developer",
+  "body": "Task 4.6: recall_task writes ProjectTaskAssignmentChangeEvent (owner null, status open, action recalled, actor) and ProjectTaskStateChangeEvent (status open) in the same outbox transaction; bypass_task writes one state event (status bypassed) and no assignment event; rejected recall/bypass write no outbox row; docstrings updated in workspace.py and events.py. Checks green: ruff check/format, mypy --strict src (bare `mypy --strict` needs a target), pytest 791 passed. Pre-existing: `mypy --strict tests` has unrelated errors (FakeDSQL vs Executor protocol in tests/fakedb.py, conftest.py, and other test files); not caused by this change.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "ddd16bcc-3fb3-4d0f-b40f-bb848e038627",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3168"
+}

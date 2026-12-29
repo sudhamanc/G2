@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-29T21:59:14.923Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@factory: live AppSync data frame event is a JSON string — UI transport expects array (DEPLOY-10)",
+  "body": "Live probe on dev AppSync Events (wss realtime endpoint, authenticated subscription) shows a data frame with frame[\"event\"] as a JSON string (Python str, 435 chars, valid JSON object), not an array of JSON strings as documented/tested. packages/ui-kit/src/live/transport.ts:270-271 does const events = frame.event; if (!Array.isArray(events)) break; so the real portal/Studio live transport would ignore all events (Playwright dev-env e2e was skipped). apps/project-portal/src/lib/events/transport.ts wraps the same ui-kit transport. Owner frontend-developer (confirm and handle string/list event payloads; smoke script DEPLOY-07 is the same protocol mismatch).",
+  "refs": [
+    "packages/ui-kit/src/live/transport.ts"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "deploy",
+  "severity": "major",
+  "owner": "frontend-developer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4663",
+  "fixedBy": "frontend-developer",
+  "fixedTs": "2026-12-29T22:04:11.511Z"
+}

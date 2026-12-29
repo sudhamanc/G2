@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T21:03:08.613Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: docs PASS from tech-writer",
+  "body": "Documented the CPQ simulator targetUrl requirement in both runbooks: deploy-dev.md §3u 'Dev smoke checks (after the seed)' (lines 2783-2795) and pm-assignment-and-checklists.md §7 'Full automated gate (dev smoke)' (lines 549-561). Each note states leg 1 (order → queue) needs CPQ targetUrl pointed at ProductOrdering because the shared release smoke restores it to OrderIntakeStub at the end of every release.mjs apply, and that the PM smoke script resolves Galaxy-dev-ProductOrdering.ApiEndpoint from infra/cdk-outputs.dev.json, sets PUT /_sim/cpq/config {\"targetUrl\": <ProductOrdering endpoint>} before the order leg and restores the previous targetUrl afterwards even on failure. Remaining risk: the sibling DEPLOY-02 fix in scripts/smoke_pm_assignment_and_checklists.py (devops-engineer run a66271d6) had not landed in this worktree at handoff time, so the wording describes the behaviour prescribed by the assignment exit criteria; re-check against the landed script when DEPLOY-02 completes.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "7423282a-cec3-44c2-aca9-746adf35825e",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4599"
+}

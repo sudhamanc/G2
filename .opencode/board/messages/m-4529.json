@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T18:48:47.223Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4507",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Post-merge re-verification reviewed (review-code): HEAD 83552673 differs from ed46ff8f only in board/factory records; evidence digest ee9ee423… matches the assignment; every suite re-run green here. Verdict CHANGES_REQUESTED for 1 blocker + 3 major backend defects that the green suites miss: CR-1 (m-4515), CR-2 (m-4516 / SEC-01 m-4511), CR-3 (m-4517 / SEC-03 m-4512), CR-4 (m-4518); advisory CR-9 (m-4523) for API-level tests. Report: openspec/changes/add-pm-assignment-and-checklists/factory/review-code.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4529"
+}

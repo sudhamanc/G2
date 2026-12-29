@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T18:12:41.740Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: owner decision — task 11.3 closed as not applicable (shared DSQL login kept)",
+  "body": "Owner decided 2026-12-29: keep the shared database login (ICA-12 admin posture). Task 11.3 DSQL table grants is closed as not applicable; no stack change; append-only/immutability rest on absent UPDATE/DELETE SQL plus the 12.7 static source scan.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4485"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T18:48:46.984Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4455",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test hardening reviewed and suites re-run in this checkout (review-code): project-management 1173, identity-access 138, py-common 616, new security 48, integration 26, full contract 337 passed/0 xfailed-xpassed, portal 198, ui-kit 122, api-clients codegen 8, infra 36 suites/770, authorizer 30, bridge 21 — all green; pins lifted; report digest matches. Review-code verdict is CHANGES_REQUESTED because the traceability does not cover four backend defects: CR-1 rule PATCH scope, CR-2 checklist collection scoping, CR-3 PGM/internalReadOnly collection row-filter, CR-4 overdueTask customerProjectId filter (challenges m-4515..m-4518). Advisory CR-9 (m-4523): add API-level contract/real-Cedar tests + traceability rows after the fixes.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4528"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T18:49:26.745Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: review-code CHANGES_REQUESTED from code-reviewer",
+  "body": "Full feature review completed against the revised specs, design, contracts (1.5.0/1.2.0/1.3.0), threat model and test report (digest ee9ee423..., testRun ae96cbd0-...:1, unchanged before/after). All reported suites re-run green (1173/138/616/48/26/337/198/122/8/770/30/21; openspec strict valid; ruff clean), and the resolved test-stage defects hold. Four defects remain in the delivered test coverage gaps: CR-1 blocker — PATCH /projectAssignmentRule authorizes only the pre-patch row, so a programManager can retarget an in-scope rule to an out-of-scope customer/unsupervised PM (TM-3 bypass); CR-2 major — GET /projectChecklist and GET /projectChecklistItem have no PM row-filter and disclose other customers' checklist data (same as security SEC-01); CR-3 major — collection row-filter omits the PGM supervised union (oversight collections empty; SEC-03) and empties internalReadOnly collections despite the read-any permit; CR-4 major — GET /overdueTask ignores its contract customerProjectId filter and paginates an unbounded select in memory. Seven advisory minors/nits (CR-5..CR-11) posted as non-actionable messages. Board challenges m-4515..m-4518 raised for backend-developer; m-3427/m-3560/m-4455/m-4507 answered. Remaining risk after fixes: live dev-environment e2e remains gated.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "d8d6e2c0-55a2-486d-8000-748497edac3e",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4530"
+}

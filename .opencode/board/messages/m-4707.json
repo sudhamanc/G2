@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T22:26:25.599Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: review-code PASS from code-reviewer",
+  "body": "Cycle-7 code review PASS on digest 1ad352589047575fb3f48143067e9c6f9c8470863fa8882bc9cce2e56e4f081a (unchanged before/after), testRun 0e0683ae-9a86-43bd-aa58-e4fe02b5575a:1. DEPLOY-09 verified: _authorize_assignment is mode-aware — claim always authorizes manageProjectAssignment on the role-only UnassignedQueue permit with no targetOwner, assign/transfer keep the owner-based ProjectRecord pick with targetOwner; guard order load 404 -> Cedar (403/503) -> closed 409 ProjectClosed -> caller/target coverage 400 InvalidTarget/503 -> conditional UPDATE WHERE owner_user_id IS NULL -> 0 rows -> 409 AlreadyClaimed; matches every design matrix row (covering PM 200/409; non-covering PM/inactive PM and PGM/admin not covering 400 on unassigned and owned; non-queue roles/M2M 403; closed 409 after Cedar); assign/transfer unchanged. Tests: 10 handler, 2 contract, 1 real-Cedar router test, all green (PM 1198, contract 347/0 xfail, targeted security 77 incl. policy 21). DEPLOY-10 normalizer verified for single JSON string, JSON-string array and objects with string decode depth cap 4, malformed ignored, handler isolation preserved (ui-kit 126, lint/typecheck, portal 198/typecheck). DEPLOY-07/08 smoke parser 5 cases, leg 3 requires ProjectTaskAssignmentChangeEvent (subject task id, ownerUserId null, status open) and accepts state event best-effort (assignment-only run passes), fake claim guard order matches handler with 200/409/400/403 assertions; smoke --self-check exit 0, 190 PASS, one deliberate CR-13 FAIL line; runbook recall wording matches. Seed self-check exit 0, ruff/format/py_compile clean, openspec strict valid. Advisory only: new CR-18 (ui-kit collectEventEnvelopes depth cap covers string decode only; nested arrays recurse unbounded — RangeError reproduced through the actual transport at depth 6000, frame dropped, socket stays connected), new CR-19 (services/project-management README claim row still pre-DEPLOY-09), plus carried CR-17/12/5/6/10/11 and DEPLOY-04. m-4694 answered; m-4662 DEPLOY-09 confirmation posted. Remaining risk: live dev smoke legs 3-10 and release-stage re-run are the operator gate.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "152b5f9e-d020-4206-9e19-7b4aa65e33c0",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4707"
+}

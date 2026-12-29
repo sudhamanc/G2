@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-26T22:04:48.885Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "D-OM-PM-10: handoff checklist gates execution readiness at the project level (recorded OM-PM-10 scope narrowing)",
+  "body": "Product decision for add-pm-assignment-and-checklists (fixes val-1 / m-2901).\n\nDecision: OM-PM-10 \"Configurable handoff checklist gating execution\" is delivered as a project-level execution-readiness gate: marking a project ready for execution is refused with 409 naming the open mandatory handoff items, readiness is reported on the project, and the checklist is configurable through handoff templates. Downstream enforcement — blocking order fulfillment, decomposition, orchestration or site release until the project is ready — is deliberately NOT part of this change. The narrowing is recorded explicitly in proposal.md (What Changes, Out of scope, Assumptions) and in the requirement text (\"This gate is project-level only\") of specs/project-management/spec.md.\n\nRationale: the delivered order path fulfills automatically from order acceptance (OM-DEC/OM-ORD) while the project is a side effect of the accepted order (OM-PM-96); gating fulfillment on project readiness is a cross-component behavior change to product-ordering/decomposition/orchestration needing its own spec deltas, contracts and release semantics. OM-INT-01 auto-release is Planned and change #9 owns site readiness/release gating.\n\nAlternatives rejected: (a) adding the downstream fulfillment/orchestration gate in this change — out of scope, no covering delta for those components, conflicts with the delivered order-to-fulfillment path, re-opens design/contracts/code/tests late; (b) leaving the narrowing unrecorded — rejected, it silently narrows a human-confirmed requirement.\n\nIf the product owner wants true execution gating, a new change consuming the exposed executionReadiness attribute would own it. Consequence: design D6 already documents the unwired gate and now matches the recorded decision.\n",
+  "refs": [
+    "docs/requirements/order-manager-requirements.md",
+    "openspec/changes/add-pm-assignment-and-checklists/proposal.md",
+    "openspec/changes/add-pm-assignment-and-checklists/specs/project-management/spec.md",
+    "openspec/changes/add-pm-assignment-and-checklists/design.md"
+  ],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2967"
+}

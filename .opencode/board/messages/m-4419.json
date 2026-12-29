@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-29T02:13:05.569Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: Review request — Portal AppSync Events transport Bearer credential (m-3562)",
+  "body": "Portal AppSync Events transport credential fix for m-3562. Files changed: apps/project-portal/src/lib/events/transport.ts (toBearerToken + wrapper over @galaxy/ui-kit createWebSocketTransport), apps/project-portal/src/lib/events/LiveEventsProvider.tsx (wraps getAccessToken for the shared provider so production presents Bearer), apps/project-portal/src/test/liveEvents.test.tsx (Bearer assertions in header subprotocol + subscribe frames, idempotency, provider passes Bearer). Risky spots to check: (1) Authorization value is now \"Bearer <jwt>\" in both header-<base64url JSON> subprotocol and subscribe.authorization, host = appsync-api host; confirm against real AppSync Events Lambda authorizer in 12.5 (handler.py strips optional leading Bearer, so verification should still pass); (2) no AppSync API key in any browser path; (3) 30000 ms fallback poll and invalidation map unchanged; (4) token absent/empty still opens no socket. Checks: focused liveEvents red 4 failed -> green 32 passed; portal lint/typecheck/test 197 passed/build green. Out-of-scope: apps/studio umbrella-cockpit transport still has graphql-ws frames (separate red-flag raised).",
+  "refs": [
+    "apps/project-portal/src/lib/events/transport.ts",
+    "apps/project-portal/src/lib/events/LiveEventsProvider.tsx",
+    "apps/project-portal/src/test/liveEvents.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4419",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-29T03:05:25.378Z"
+}

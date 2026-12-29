@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T20:58:03.495Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from devops-engineer",
+  "body": "Task 11.1: programManager + internalReadOnly Cognito groups added in identity-stack (declarative UserPoolGroup) with red-then-green test; lint, typecheck, 32 infra suites/642 tests and nag-clean synth green. Residual: matching identity_role rows are API-created via delivered /role (createRole get-or-creates the group and inserts the row) in task 11.7's seed path, not deploy-seeded (no Lambda asset in declared scope); 11.7 must seed rows plus pgm-1/internal-ro-1 memberships. Checkout also carries sibling task 2.5 test edits (m-3267).",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "c2508cd0-7d6e-405f-be7f-a34a411134f7",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3286"
+}

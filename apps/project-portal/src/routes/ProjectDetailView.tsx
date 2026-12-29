@@ -1,12 +1,18 @@
 /**
- * /projects/:projectId — project detail (task 10.4).
+ * /projects/:projectId — project detail (task 10.4), revised closure refusals
+ * (task 10.9).
  *
  * Handoff + closure checklist panels (item state; completing actor +
  * timestamp; complete action with confirmation), gate indication, and the
  * ready-for-execution / close actions — a gate refusal (TMF 409) renders the
- * `openItems[]` named list instead of proceeding. Completing the last
- * mandatory item clears the gate via the checklist event + project refetch.
- * Read-only users see the panels without controls (task 10.5).
+ * `openItems[]` named list instead of proceeding; the closure gate's
+ * revised-spec refusals render `gate-missing-acceptance`
+ * (MissingCustomerAcceptance) and `gate-no-closure-checklist`
+ * (NoClosureChecklist) from the 409 reason/message. The reserved
+ * `customerAcceptance` item carries the acceptance evidence field
+ * (`checklist-acceptance-evidence`). Completing the last mandatory item clears
+ * the gate via the checklist event + project refetch. Read-only users see the
+ * panels without controls (task 10.5).
  *
  * Stored-XSS check (threat-model S15): checklist labels, evidence refs, task
  * titles and bypass reasons render as React text nodes — escaped by
@@ -85,6 +91,47 @@ function GateOpenItems({ items }: { items: { id: string; label: string }[] }) {
   );
 }
 
+/** 409 MissingCustomerAcceptance — the closure refusal names the missing customer acceptance (task 10.9). */
+function GateMissingAcceptance({ message }: { message: string }) {
+  return (
+    <div data-testid="gate-missing-acceptance" role="alert" className="rounded-md border border-jeopardy/40 bg-jeopardy-bg px-4 py-3">
+      <p className="text-sm font-semibold text-foreground">Cannot close — customer acceptance is missing.</p>
+      <p className="mt-1 text-sm text-foreground">{message}</p>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Complete the customer-acceptance item (capturing the evidence reference), then retry.
+      </p>
+    </div>
+  );
+}
+
+/** 409 NoClosureChecklist — the project has no closure checklist to gate on (task 10.9). */
+function GateNoClosureChecklist({ message }: { message: string }) {
+  return (
+    <div data-testid="gate-no-closure-checklist" role="alert" className="rounded-md border border-jeopardy/40 bg-jeopardy-bg px-4 py-3">
+      <p className="text-sm font-semibold text-foreground">Cannot close — the project has no closure checklist.</p>
+      <p className="mt-1 text-sm text-foreground">{message}</p>
+    </div>
+  );
+}
+
+/** Render a gate refusal by its 409 reason/message (tasks 10.4, 10.9). */
+function GateRefusal({ error }: { error: ApiError }) {
+  switch (error.gateRefusal) {
+    case 'missing-acceptance':
+      return <GateMissingAcceptance message={error.parsed.message} />;
+    case 'no-closure-checklist':
+      return <GateNoClosureChecklist message={error.parsed.message} />;
+    case 'open-items':
+      return <GateOpenItems items={error.openItems} />;
+    default:
+      return (
+        <p role="alert" data-testid="gate-action-error" className="text-sm text-danger">
+          {error.parsed.message}
+        </p>
+      );
+  }
+}
+
 // ---------------------------------------------------------- checklist panel
 
 function ChecklistPanel({
@@ -128,28 +175,45 @@ function ChecklistPanel({
     },
     {
       header: 'Actions',
-      render: (item) =>
-        item.state === 'open' && canComplete ? (
-          <ConfirmAction
-            label="Complete"
-            title={`Complete "${item.label}"?`}
-            description={
-              item.itemKey === 'customerAcceptance'
-                ? 'Completing the customer-acceptance item captures the acceptance record (immutable, archived).'
-                : 'The item will be marked complete with you as the completing actor.'
-            }
-            confirmLabel="Complete item"
-            triggerTestId={`checklist-complete-${item.id}`}
-            dialogTestId={`checklist-complete-dialog-${item.id}`}
-            confirmTestId={`checklist-complete-confirm-${item.id}`}
-            onConfirm={async () => {
-              await complete.mutateAsync({
-                itemId: item.id,
-                evidenceReference: item.itemKey === 'customerAcceptance' && evidence.trim() ? evidence.trim() : undefined,
-              });
-            }}
-          />
-        ) : null,
+      render: (item) => {
+        if (item.state !== 'open' || !canComplete) return null;
+        const isAcceptance = item.itemKey === 'customerAcceptance';
+        return (
+          <div className="flex flex-col gap-2">
+            {isAcceptance ? (
+              <label className="block text-sm">
+                <span className="font-medium text-foreground">Evidence reference (customer acceptance)</span>
+                <input
+                  data-testid="checklist-acceptance-evidence"
+                  value={evidence}
+                  onChange={(e) => setEvidence(e.target.value)}
+                  className="mt-1 w-full max-w-md rounded-md border border-border bg-background px-2 py-1.5 text-sm"
+                  placeholder="Document reference captured with the acceptance (optional)"
+                />
+              </label>
+            ) : null}
+            <ConfirmAction
+              label="Complete"
+              title={`Complete "${item.label}"?`}
+              description={
+                isAcceptance
+                  ? 'Completing the customer-acceptance item captures the acceptance record (immutable, archived).'
+                  : 'The item will be marked complete with you as the completing actor.'
+              }
+              confirmLabel="Complete item"
+              triggerTestId={`checklist-complete-${item.id}`}
+              dialogTestId={`checklist-complete-dialog-${item.id}`}
+              confirmTestId={`checklist-complete-confirm-${item.id}`}
+              onConfirm={async () => {
+                await complete.mutateAsync({
+                  itemId: item.id,
+                  evidenceReference: isAcceptance && evidence.trim() ? evidence.trim() : undefined,
+                });
+              }}
+            />
+          </div>
+        );
+      },
     },
   ];
 
@@ -158,18 +222,6 @@ function ChecklistPanel({
       <h3 id={`${kind}-checklist-heading`} className="text-sm font-semibold text-foreground capitalize">
         {kind} checklist
       </h3>
-      {kind === 'closure' && canComplete ? (
-        <label className="block text-sm">
-          <span className="font-medium text-foreground">Evidence reference (customer acceptance)</span>
-          <input
-            data-testid="acceptance-evidence"
-            value={evidence}
-            onChange={(e) => setEvidence(e.target.value)}
-            className="mt-1 w-full max-w-md rounded-md border border-border bg-background px-2 py-1.5 text-sm"
-            placeholder="Document reference captured with the acceptance (optional)"
-          />
-        </label>
-      ) : null}
       {complete.error ? (
         <p role="alert" data-testid={`${kind}-checklist-error`} className="text-sm text-danger">
           {errorMessage(complete.error)}
@@ -434,15 +486,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
               />
             ) : null}
           </div>
-          {gateError ? (
-            gateError.openItems.length > 0 ? (
-              <GateOpenItems items={gateError.openItems} />
-            ) : (
-              <p role="alert" data-testid="gate-action-error" className="text-sm text-danger">
-                {gateError.parsed.message}
-              </p>
-            )
-          ) : null}
+          {gateError ? <GateRefusal error={gateError} /> : null}
           {markReady.isSuccess || close.isSuccess ? (
             <p role="status" data-testid="gate-action-success" className="text-sm text-success">
               Done — the project state refreshed.

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T19:00:40.591Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from backend-developer",
+  "body": "Fixed CR-1 (PATCH rule re-authorizes merged customer/target and rejects empty values), SEC-01/CR-2 (checklist and checklist-item collections PM/PGM customer-scoped), SEC-03/CR-3 (shared directory.customer_scope gives PGM supervised union in collection row-filter; internalReadOnly reads all), CR-4 (overdueTask customerProjectId filter plus SQL COUNT/LIMIT/OFFSET), SEC-02/CR-7 (dangling checklist item returns 404), and CR-8 (follow-ups overdue flag uses due_date < now). All targeted checks pass; API-level contract/real-Cedar tests for these fixes (CR-9) remain in the test-engineer's file list. m-4503 is the pre-existing merged-main archetype timeout defect, answered as out of scope in its thread; m-4469 verified still fixed and closed.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "5f9d8eca-ebf4-42ab-afc1-0f1bcb8988c3",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4543"
+}

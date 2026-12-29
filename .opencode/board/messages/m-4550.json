@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T19:11:30.392Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: test PASS from test-engineer",
+  "body": "Review fix round 1 verified at the API level on HEAD c599b870 (backend fix commit on top of ed46ff8f). New CR-9 tests: 8 in tests/contract/test_project_management_contract.py (module now 314 collected) and 5 real-Cedar router tests in tests/security/test_pm_assignment_policy.py (file now 20 tests). Proven: PATCH /projectAssignmentRule re-authorizes merged scope (retarget to c-2 or unsupervised pm-second -> 403, row unchanged, no rule.update audit; empty/whitespace merged values -> 400 InvalidInput; in-scope PATCH -> 200 + audit); GET /projectChecklist and GET /projectChecklistItem PM scoping filtered/unfiltered with foreign filters 403 no data, PGM supervised union, admin unfiltered; PGM supervised-union collection reads on /customerProject, /projectSite, /projectTask, /projectChecklist and /projectAcceptance (in-scope visible, out-of-scope filter 403, wider union, unassignment revokes) and internalReadOnly collection read-all; GET /overdueTask?customerProjectId= filter composed with role scope with honest SQL paging headers (3 total / 2+1 pages / 1 filtered) and PM/PGM out-of-scope 403; dangling checklist item 404 for read-any and PM callers; myFollowUps overdue true for a task 2 h past due (daysPastDue 0 on /overdueTask) and false for a future task. Suites: project-management 1188 (91% lines), identity-access 138 (89%), py-common 620 (95%), contract pair 345 passed 0 xfailed/xpassed (runxfail 22), targeted security 136 passed (2 cloud skipped), integration 26, existing PM harness 35, entity/four-date contract 59, portal 198, ui-kit 122, api-clients 8, infra 36 suites/770, lambda bundles 30/21/17/13, seed/smoke self-check exit 0, openspec strict valid, ruff check/format clean. All 123 spec scenarios, 5 review-focus items, the CR-9 row and all adjudication rows remain PASS in the report. Honest SKIPs/advisories: Playwright dev-env e2e 8 skipped (no deployed dev env; 13.4 operator gate not run); full combined tests/security 16 pre-existing failures (14 m-0200 cross-harness plus 2 MAIN-SEC-01 archetype timeout assertions from merged main 701a7484, m-4503); pillow 13.0.0 CVE-2026-137940 accepted residual DEF-PM-07; new advisory TS-CLIENT-01 (m-4547, owner frontend-developer): npm run codegen rewrites packages/api-clients/src/generated/project-management.ts because the DEF-PM-03 acceptance response declarations added to the contract in 2c372acb were never regenerated; file was outside this assignment's list and restored after the check. Task 11.3 remains closed not applicable (no table-level grants claimed). Board: m-4542 answered and fixed (m-4545), m-4523 answered (m-4546), re-review requests posted to code-reviewer (m-4548) and security-reviewer (m-4549).",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "be47ed0f-9227-446a-994a-9ab64fa085fb",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4550"
+}

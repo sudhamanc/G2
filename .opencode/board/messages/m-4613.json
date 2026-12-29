@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T21:09:26.222Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: review-code PASS from code-reviewer",
+  "body": "Cycle-4 code review PASS on digest c0dafac4449d17ffc34dde89dee291dba7763d6edb0ab7bf6c28b33980636b79 (unchanged before/after), testRun 9f35ab9c-84c6-4cac-9801-ed165a5a77b2:1. DEPLOY-02 verified: script resolves Galaxy-dev-ProductOrdering.ApiEndpoint from outputs, reads prior targetUrl via GET /_sim/cpq/config, repoints before leg 1, restores the exact prior value in run_smoke finally (guarded by intake_open), and fails the run if restore fails; --self-check exits 0 with 3 new CPQ assertions; an in-process probe confirmed restore on a simulated order-leg failure, exit 1 on restore failure, exact restore on success, and null restore for unset prior. Simulator GET/PUT /config require admin and PUT is a validated merge (only targetUrl changes; null valid). DEPLOY-03 runbook notes match the script and shared smoke restore behavior. Only product delta since cycle-3 PASS is the smoke script + two runbook notes; seed --self-check exit 0, ruff/format/py_compile clean, openspec --strict valid. m-4605/m-4601 acked and answered, m-4595 confirmed. Advisory only: new CR-13 (self-check covers success-path restore only; failure-path verified by probe), carried CR-12/5/6/10/11 and DEPLOY-04 note. Residual risk: live dev smoke legs 2-10 and release-stage re-run remain the operator gate.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "92b9c6c9-da99-477a-ba19-56387008a0ea",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4613"
+}

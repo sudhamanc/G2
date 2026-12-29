@@ -50,6 +50,7 @@ from galaxy_common.audit import (
 )
 from galaxy_common.auth import current_caller
 from galaxy_common.db import _rows_of
+from galaxy_common.directory import customer_scope
 from galaxy_common.policy import authorize
 from galaxy_common.scheduling import (
     Basis,
@@ -294,36 +295,38 @@ def apply_fields_one(
 
 
 def row_filter_applies() -> bool:
-    """True for a non-admin **user** principal (a PM); admins and M2M see
-    all."""
+    """True for a non-admin **user** principal whose reads are row-filtered by
+    customer assignment (a PM / PGM). Admins, M2M clients and the
+    ``internalReadOnly`` role (the read-any permit) see all collections."""
     caller = current_caller()
     if caller is None:
         return False
     if caller.kind != "user":
         return False
-    return "admin" not in caller.roles
+    return "admin" not in caller.roles and "internalReadOnly" not in caller.roles
 
 
 def assigned_customers(user_sub: str) -> list[str]:
-    """The caller's assigned customer keys (the scoping source of truth —
-    ``identity_customer_assignment``, read at decision time; ADR-0011)."""
-
-    def work(conn: Any) -> list[str]:
-        rows = _rows_of(
-            conn.execute(
-                "SELECT customer_key FROM identity_customer_assignment "
-                "WHERE user_id = %s",
-                (user_sub,),
-            )
-        )
-        return [str(row[0]) for row in rows]
-
-    return db.transaction(work, provider=deps.get_provider())
+    """The caller's decision-time customer scope: their own
+    ``identity_customer_assignment`` rows plus, for a ``programManager``, the
+    customers of the PMs they supervise (``identity_program_assignment`` →
+    those PMs' assignments). The same union ``galaxy_common.policy.authorize``
+    computes (ADR-0024 decision 3) — one shared resolution via
+    ``galaxy_common.directory.customer_scope``."""
+    caller = current_caller()
+    roles = (
+        caller.roles
+        if caller is not None and caller.kind == "user" and caller.subject == user_sub
+        else ()
+    )
+    scope, _supervised = customer_scope(user_sub, roles, provider=deps.get_provider())
+    return scope
 
 
 def _collection_row_filter() -> list[str] | None:
-    """The row-filter for a collection read: the PM's assigned customer keys,
-    or None (admins/M2M see all)."""
+    """The row-filter for a collection read: the caller's scoped customer keys
+    (PM: assigned; PGM: own + supervised PMs' union), or None (admins, M2M
+    clients and the read-only role see all)."""
     if not row_filter_applies():
         return None
     caller = current_caller()

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T22:04:02.099Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: docs PASS from tech-writer",
+  "body": "Aligned both runbooks' leg-3 recall wording with accepted residual m-3409 and the delivered bridge behaviour. deploy-dev.md §3u 'Dev smoke checks (after the seed)' leg 3 (lines 2809-2817): recall's guaranteed event on /projects/{projectId} is ProjectTaskAssignmentChangeEvent; the paired ProjectTaskStateChangeEvent is a best-effort same-batch hint (accepted when the bridge sees the pair in the same SQS batch, acknowledged without publishing in a separate batch); a standalone bypass state event is not published and its liveness rides the <=30 s fallback poll. pm-assignment-and-checklists.md §7 'Full automated gate (dev smoke)': leg list item (lines 540-541) now says recall delivers the ProjectTaskAssignmentChangeEvent (paired state event when present); new 'Recall live-event guarantee (m-3409)' note (lines 563-572) states the same guarantee/hint/fallback semantics and the smoke check requirement. Remaining risk: the sibling DEPLOY-07/08 script fix (devops-engineer run 0a040034) had not landed in the shared checkout at handoff, so the leg-3 check in scripts/smoke_pm_assignment_and_checklists.py still requires both events; re-verify wording once the script lands. Sibling frontend-developer's packages/ui-kit liveTransport.test.tsx edit is present in the shared checkout but untouched by this task.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "1dc7cf44-d313-4532-b9d3-2d40bc6816f3",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4673"
+}

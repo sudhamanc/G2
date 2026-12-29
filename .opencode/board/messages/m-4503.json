@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-29T18:33:49.628Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "Pre-existing merged-main red test: archetype registry security expects 3.0 s total timeout after 701a7484 set 10.0",
+  "body": "Not caused by add-pm-assignment-and-checklists, found while re-running tests/security on merged HEAD ed46ff8f. tests/security/test_archetype_registry_security.py::test_cross_client_bounds_match_the_agreed_limits (assert SC_TOTAL_TIMEOUT_S == 3.0) and ::test_total_timeout_defaults_to_three_seconds (assert client._total == 3.0) fail in isolation: commit 701a7484 changed services/product-catalog/src/product_catalog/service_catalog_client.py TOTAL_TIMEOUT_S 3.0 -> 10.0 (and sibling clients) without updating the archetype security expectations. Repro: uv run --with cedarpy pytest tests/security/test_archetype_registry_security.py -q -k 'cross_client_bounds or total_timeout_defaults' -> 2 failed (10.0 == 3.0). Owner backend-developer: update the test expectations to the agreed 10 s timeout (or reconcile the agreed limits twice) - test file tests/security/test_archetype_registry_security.py is outside this test-engineer assignment's files list.",
+  "refs": [
+    "tests/security/test_archetype_registry_security.py",
+    "services/product-catalog/src/product_catalog/service_catalog_client.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4503"
+}

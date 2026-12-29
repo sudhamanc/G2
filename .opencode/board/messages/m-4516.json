@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-29T18:48:25.624Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: CR-2 major — checklist collections are not customer-scoped (cross-customer read; overlaps SEC-01)",
+  "body": "Major CR-2 (code review; same defect as security review SEC-01 / m-4511): list_project_checklist (services/project-management/src/project_management/checklists.py:414-440) and list_project_checklist_item (:453-479) authorize only the collection-level readProjectData on ProjectCollection (role-only permit) and then list every row (domain/checklists.py:587-619, :634-666) with no row-filter and no check on the supplied customerProjectId / projectChecklistId.\n\nReproduced on the contract WSGI harness with PM_CALLER assigned to c-1 only and checklists/items seeded for c-1 and c-2 projects: GET /projectChecklist -> 200 both cl-a (c-1) and cl-b (c-2); GET /projectChecklist?customerProjectId=<c-2 project> -> 200 cl-b; GET /projectChecklistItem -> 200 with c-2 item label \"Globex secret label\" (+ mandatory/state/completedByUserId/completedAt); GET /projectChecklistItem?projectChecklistId=cl-b -> 200. GET /projectAcceptance is correctly scoped by _acceptance_project_scope (checklists.py:275-294).\n\nBreaks the MODIFIED requirement \"Project data is scoped to assigned customers ... the unassigned queue read is its sole exception\", the scenario \"Unassigned queue entry does not grant project access ... its ... checklists\" and the contract text (contracts/openapi/project-management.yaml:4954-4963, :5054-5062 \"PM customer-scoping applies\"); README already claims the row-filter (services/project-management/README.md:239,241).\n\nFix: scope both list handlers the way list_project_acceptance is scoped: reject an unknown/unassigned-customer customerProjectId filter with 403, narrow the queries to the caller's scoped project ids (sub-resource row-filter), resolve the item collection through its checklist's customer_project_id, and reuse the CR-3 row-filter helper (PGM supervised union; internalReadOnly read-all; admin/M2M unchanged). Add contract + real-Cedar tests for PM scoping (filtered, unfiltered, foreign projectChecklistId -> 403) and a PGM case.\n\nFull finding: openspec/changes/add-pm-assignment-and-checklists/factory/review-code.md (CR-2).\n",
+  "refs": [
+    "services/project-management/src/project_management/checklists.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-4516",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-29T18:59:04.600Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-29T19:24:38.118Z",
+  "closedTs": "2026-12-29T19:24:38.307Z"
+}

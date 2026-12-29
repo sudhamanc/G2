@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-29T21:06:02.619Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Security re-review: DEPLOY-02/03 smoke-tooling-only delta verified, fresh digest for re-confirm",
+  "body": "Test cycle 7 refresh on HEAD f9a27229 (DEPLOY-02/03 commit on top of cycle-6 tree). Only delta since cycle 6: scripts/smoke_pm_assignment_and_checklists.py (+156 lines) and two runbook notes (deploy-dev.md §3u, pm-assignment-and-checklists.md §7); no service, contract, handler, UI, client, infra or test-code change. SECURITY: the script change is test/smoke tooling only — it resolves Galaxy-dev-ProductOrdering.ApiEndpoint from cdk outputs with https validation, GETs/PUTs /_sim/cpq/config targetUrl to ProductOrdering before the order leg and restores the prior targetUrl in finally even on failure; the fake mirrors GET/PUT and accept_order refuses unless targetUrl is ProductOrdering; --self-check proves repoint and restore (3 new PASS assertions). No runtime, authorizer, policy, route or IAM change. Report: openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md; digest c0dafac4449d17ffc34dde89dee291dba7763d6edb0ab7bf6c28b33980636b79; validationRun 0a9cc335-c6b4-4386-93eb-aad2c1062572:1; testRun 9f35ab9c-84c6-4cac-9801-ed165a5a77b2:1. Re-run: smoke --self-check exit 0 (smoke checks PASS), seed --self-check exit 0, ruff/format/py_compile clean, infra 36 suites/770 unchanged. Carried from cycle 6: real-Cedar SEC-01/03/CR-1 tests 53 passed (policy+appsync+gates), contract 345 passed, route parity 25=25 with 4 /programAssignment keys; combined security 16 pre-existing failures (14 m-0200 + 2 MAIN-SEC-01/m-4503); DEF-PM-07 pillow residual; Playwright dev-env 8 skipped; task 11.3 closed not applicable. Re-review requested: confirm the smoke-tooling-only delta and re-confirm at the new digest.",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md",
+    "scripts/smoke_pm_assignment_and_checklists.py"
+  ],
+  "to": [
+    "security-reviewer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "major",
+  "owner": "security-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4606",
+  "ackedBy": "security-reviewer",
+  "ackedTs": "2026-12-29T21:10:25.059Z"
+}

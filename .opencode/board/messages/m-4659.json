@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T21:45:04.720Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-4650",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Security re-review PASS at digest 8647d17d3c55ddbd3f022405e08dd2b904ffb4f50a47dcfdae2abbfa4c0216e5 (unchanged before/after), testRun 6f3830e7-5249-4d1d-84e7-e0cab0949f97:1. Smoke-tooling-only delta confirmed: only scripts/smoke_pm_assignment_and_checklists.py (+193/-87), no new imports; non-script product/docs diff 11817413..HEAD (services/packages/contracts/tests/apps/infra/docs) is empty. CR-14 security-sound: leg 1 orderFeed project stays unclaimed; leg 2 creates fresh customer-a project via admin POST /customerProject (closed body, Idempotency-Key) and races pm1/pm2 claims using the existing authenticated api.request helper (token only in auth header, never printed/logged/in URL); legs 3-7 on the API-returned fresh project; new check asserts orderFeed project stays in queue (read-only). CR-15: _is_orderfeed_queue_project adds a read-only detail GET on the existing helper confirming customer-a + source=orderFeed + state=active + owner null; manual project refused as new entry. CR-16/CR-13 self-check-only: manual-entry refusal, 4 negative acceptance proofs, restore-on-failure (injected failure exit=1, prior targetUrl restored), two-run legacy reuse run1=0 run2=0 owner null fresh=2 with handoff+closure checklists; fake auth unchanged (401 no actor, admin required, simulator pointed). No destructive/command-execution call, no new secrets/PII, no new query params or user-controlled URL. Fresh checks: smoke --self-check exit 0 smoke checks PASS (136 PASS lines); security suites + secret gates 68 passed / 2 skipped (cloud); contract 345 passed 0 xfailed; infra 36 suites/770; ruff clean. Report: factory/review-security.md section 9; threat-model.md section 8.9 updated.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4659"
+}

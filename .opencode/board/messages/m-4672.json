@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T22:01:37.013Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: dispatched docs to tech-writer",
+  "body": "Assigned: DEPLOY-08-DOCS",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "1dc7cf44-d313-4532-b9d3-2d40bc6816f3",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4672"
+}

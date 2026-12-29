@@ -1,0 +1,19 @@
+{
+  "ts": "2026-12-29T22:09:42.844Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-4503",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Confirmed out of scope for this DEPLOY-09 assignment (declared files: services/project-management/src/project_management/assignment.py and tests/test_assignment_handlers.py only). tests/security/test_archetype_registry_security.py remains outside backend-developer's declared write scope for this fix and the defect is a pre-existing merged-main change (701a7484) unrelated to add-pm-assignment-and-checklists; leaving it to the owning role/test-engineer file list as recorded in m-4541.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4685"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T02:21:49.444Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from devops-engineer",
+  "body": "Updated infra/test/capability-routing-stack.test.ts for the delivered 29-stack list (added Galaxy-dev-PortalEvents, counts/comments 28->29, no-capability-routing assertion preserved). Observed red then green; full infra jest suite 745/745, lint and typecheck clean. Only that single file changed by this assignment; task 11.8 working-tree edits left untouched.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "81b04dc2-6600-4068-8f0c-b075f8cb3e9c",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4431"
+}

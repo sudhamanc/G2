@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T03:29:03.337Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4475",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified m-4469 fix: services/project-management/tests 1172 passed (publish-after-commit + publish-failure fail-safe unit tests); tests/integration/test_pm_assignment_target_coverage.py 12 passed and test_pm_assignment_local.py 6 passed; rule-mode assignment event present in project_outbox. No duplicate publish observed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4481"
+}

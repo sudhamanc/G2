@@ -2584,6 +2584,330 @@ curl -si "$PM_BASE/customerProject/<project-id>/releaseView" \
 | Backfill appears to have run twice | Re-ran `0154` | It is a no-op by design (no events, no audit entries) — nothing to fix |
 | `releaseView` returns data for a user token | The Cedar `sourceComponent` binding is missing | The read is M2M-only; check the additive `readProjectReleaseView` permit binds `sourceComponent == "product-ordering"` |
 
+## 3u. PM assignment and checklists — operator gate (add-pm-assignment-and-checklists)
+
+This change ships with **deployment disabled** (`stages.deploy: false`): there
+is **no executable deploy task in `tasks.md`** — no `cdk deploy` task, and no
+scheduling or seeding step that runs on its own. The dev release (stacks +
+migrations + seed) and the dev smoke checks are a **human-approved operator
+release gate** that must be executed by the operator **before the change is
+archived** (AGENTS.md §4.4; factory deploy-off rule). This section records the
+required release order, the exact commands, the seed idempotency check, the
+dev smoke checks, and the rollback/teardown notes. The operator does **not**
+add a new `cdk deploy` form — the per-stack commands below are the existing
+stacks' deploys, and the order is the constraint this gate states.
+
+### Preflight
+
+From the repo root:
+
+```bash
+aws sts get-caller-identity --profile aws-toolkit
+npm run infra:check
+```
+
+**Expected:** the STS call returns the dev account, and `npm run infra:check`
+(lint + typecheck + tests across the workspaces, then `cdk synth` with the
+region/tag aspects and cdk-nag) exits 0 with **zero findings**. If
+credentials are expired the human runs `aws login --profile aws-toolkit` and
+the gate is blocked until then. The synth stage alone (same cdk-nag gate):
+
+```bash
+cd infra
+npx cdk synth --profile aws-toolkit
+```
+
+**Expected:** synth succeeds with cdk-nag clean beyond the delivered
+baseline (no new finding; the deployments add no hourly-charged resource).
+
+### Deploy order
+
+Deploy **in this order** (later steps consume earlier outputs — Identity
+groups + Cedar schema and IdentityAccess routes must exist before the seed
+runs; the `PortalEvents` stack has a stack-level dependency on
+`ProjectManagement` and one-way edges to EventHub/ComponentIdentities, so it
+goes **after** ProjectManagement):
+
+1. **`Galaxy-dev-Identity`** — the `programManager` and `internalReadOnly`
+   Cognito groups (declarative `UserPoolGroup`, task 11.1) and the identity
+   migrations bundle including **`0013_identity_program_assignment.sql`** and
+   **`0014_idx_identity_program_assignment_pgm.sql`** (task 2.4); the Cedar
+   schema addenda — `manageProjectAssignment`, the `UnassignedQueue`,
+   `ProjectAssignmentRule`, `ProjectChecklistTemplate` and `MyFollowUps`
+   entity types, `UnassignedQueue` in both `readProjectData.appliesTo` and
+   `manageProjectAssignment.appliesTo`, `MyFollowUps` in
+   `readProjectData.appliesTo` (tasks 11.2 + 11.8).
+2. **`Galaxy-dev-IdentityAccess`** — the `programAssignment` routes
+   (`list/create/get/deleteProgramAssignment`) on the delivered router
+   (admin-only, idempotent, audited; task 5.1).
+3. **`Galaxy-dev-ProjectManagement`** — the migrations bundle **`0029`–`0051`**
+   (23 files: the three ALTERs, the eight new `project_*` tables, ten
+   `CREATE INDEX ASYNC` files, the readiness CHECK and backfill — task 2.x,
+   parity-tested), and **Cedar only**: the additive permits (task 11.2 — the
+   extended role lists, the owning-PM/supervising-PGM `ProjectRecord` permit,
+   the `UnassignedQueue` **dual-action** permit
+   `ProjectManagementUnassignedQueueAccess`, the oversight-scoped
+   `ProjectAssignmentRule` write permit + its unscoped read permit, the
+   `ProjectChecklistTemplate` permit, the `internalReadOnly` read-any permit)
+   **plus** the role-free **`ProjectManagementOwnFollowUpsRead`** permit on
+   `MyFollowUps` (task 11.8).
+4. **`Galaxy-dev-PortalEvents`** — the AppSync Events API (namespaces
+   `/projects/{projectId}` and `/users/{userId}/followups`), the portal
+   bridge consumer queue + Lambda and its hub registration, the publish-side
+   API-key secret (held by the bridge only), and the **AppSync Events Lambda
+   authorizer** wired as the subscription authorizer (tasks 11.4 + 11.5).
+5. **The seed** (idempotent API-created data — see below).
+
+> **No DSQL table grants.** Table-level `GRANT`s are **withdrawn / not
+> applicable** on the shared Foundation cluster: every component Lambda
+> connects as the built-in DSQL `admin` role (ICA-12), so table-level grants
+> are not expressible (m-3470 / decision m-3540). Task **11.3 is closed as not
+> applicable** (2026-12-29 project owner decision, m-4484 / decision m-3540):
+> the shared admin DSQL login is kept (ICA-12), there are no per-component
+> DSQL roles and no stack change; it is not part of this release. The operator
+> must **not** claim that table grants were applied. Append-only and
+> acceptance immutability rest on the code-level control: no `UPDATE`/`DELETE`
+> SQL exists for `project_assignment_history`, `project_task_action` or
+> `project_customer_acceptance` (the acceptance archive has a single `INSERT`),
+> enforced by the static source-scan test of task 12.7, alongside the
+> always-409 contract routes, the second-capture 409 and the Cedar permits.
+
+Deploy the four stacks from `infra/` (the approval prompt is the human gate):
+
+```bash
+cd infra
+npx cdk deploy Galaxy-dev-Identity --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+npx cdk deploy Galaxy-dev-IdentityAccess --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+npx cdk deploy Galaxy-dev-ProjectManagement --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+npx cdk deploy Galaxy-dev-PortalEvents --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+```
+
+**Expected:** each deploy completes; `infra/cdk-outputs.dev.json` contains
+`Galaxy-dev-ProjectManagement.ApiEndpoint`,
+`Galaxy-dev-IdentityAccess.IdentityAccessApiUrl`,
+`Galaxy-dev-Identity.UserPoolClientId`/`UserPoolId`,
+`Galaxy-dev-PortalEvents.EventsApiRealtimeEndpoint`. The ProjectManagement
+migration custom resource is content-triggered, so the deploy re-invokes it
+and records `0029`–`0051` in the `schema_migrations` ledger (re-running is a
+no-op); the Identity migration custom resource records `0013`/`0014`.
+
+Verify the bundle copies are byte-identical to the service migrations (the
+delivered parity tests) **before** deploying:
+
+```bash
+(cd infra/lambda/project-management-migrations && uv run pytest tests/test_migrations.py -q)
+(cd infra/lambda/migrations && uv run pytest tests/test_migrations.py -q)
+```
+
+**Expected:** both suites pass (the project-management parity test pins
+`0029`–`0051` verbatim; the identity bundle pins `0013`/`0014`).
+
+Confirm the migration custom resources completed and applied the new
+versions:
+
+```bash
+aws cloudformation describe-stack-events --stack-name Galaxy-dev-ProjectManagement \
+  --profile aws-toolkit --region us-east-2
+aws cloudformation describe-stack-events --stack-name Galaxy-dev-Identity \
+  --profile aws-toolkit --region us-east-2
+```
+
+**Expected:** `Custom::GalaxyProjectManagementMigrations` and
+`Custom::GalaxyMigrations` are `CREATE_COMPLETE` / `UPDATE_COMPLETE`; the
+migration functions' log groups report the applied set (the
+`schema_migrations` ledger now carries PM `0029`–`0051` and identity
+`0013`/`0014`; a re-run applies `0`). Diagnose a failed migration or
+registration resource with the same `describe-stack-events` call.
+
+### Seed run (idempotent) and its idempotency check
+
+The seed is **API-created** (never hard-coded in a component or a migration)
+and idempotent by natural key. It creates the demo users in every role
+(`pm-1`, `pm-2`, `pgm-1`, `internal-ro-1`, `admin`, and the deactivated
+`pm-deactivated`), the four TMF672 role rows (`admin`, `customerProjectManager`,
+`programManager`, `internalReadOnly`) and their `/userRole` memberships, the
+customer assignments (`pm-1`→`customer-a`, `pm-2`→`customer-a`/`customer-b`),
+the supervision (`pgm-1`→`pm-1`/`pm-2`), the handoff template (mandatory mix,
+priority 1, active) and the **closure template whose items include the
+mandatory `customerAcceptance` item** (`itemKey: customerAcceptance` — the
+template invariant; a closure template without it is refused `400
+ClosureAcceptanceItemRequired`), and the three rules (`customer-b` → `pm-2`,
+plus the deactivated-target and non-covering-target fail-safe rules). The
+script refuses a closure payload that lacks the mandatory item before it calls
+the API.
+
+From the repo root (it resolves the API URLs from
+`infra/cdk-outputs.dev.json` and signs in as `galaxy-admin`; the admin token
+can be passed instead with `--admin-token`):
+
+```bash
+AWS_PROFILE=aws-toolkit .venv/bin/python scripts/seed_pm_assignment_and_checklists.py
+```
+
+**Expected:** exit 0, `seed complete: creates=<N> by_kind={...}
+deactivated=...` (the first run issues the creates it needs; on an
+already-seeded environment `creates=0`).
+
+**Idempotency check — run it a second time:**
+
+```bash
+AWS_PROFILE=aws-toolkit .venv/bin/python scripts/seed_pm_assignment_and_checklists.py
+```
+
+**Expected:** exit 0 with **`creates=0`** (no creates on the second run;
+state unchanged). The same invariant can be proven without AWS first:
+
+```bash
+.venv/bin/python scripts/seed_pm_assignment_and_checklists.py --self-check
+```
+
+**Expected:** `seed self-check PASS`, exit 0 — including "closure template
+payload carries a mandatory customerAcceptance item" and "second run issues no
+creates". A config error exits 2; a seed failure prints `seed failed: …` and
+exits 1.
+
+### Dev smoke checks (after the seed)
+
+Run the smoke script from the repo root. It resolves the PM API URL, the CPQ
+simulator URL and the AppSync Events URL from `infra/cdk-outputs.dev.json`,
+signs in as the seeded demo users (passwords from Secrets Manager; tokens can
+be passed explicitly with `--admin-token`/`--pm1-token`/`--pm2-token`/
+`--pgm-token`/`--readonly-token`) and needs the Foundation cluster endpoint
+for the `MissingCustomerAcceptance` fixture. It never deploys or destroys
+anything.
+
+**CPQ simulator target requirement:** leg 1 (order → queue) only succeeds
+when the CPQ simulator's `targetUrl` points at ProductOrdering; an order
+accepted by `Galaxy-dev-OrderIntakeStub` is recorded there and never reaches
+ProductOrdering, so no `ProductOrder` event reaches ProjectManagement. The
+shared release smoke (`scripts/smoke-test.mjs`) repoints the simulator for
+its own agreement/intake checks and restores it to `OrderIntakeStub` at the
+end of every `release.mjs apply`. The PM smoke script handles this itself: it
+resolves `Galaxy-dev-ProductOrdering.ApiEndpoint` from
+`infra/cdk-outputs.dev.json`, sets
+`PUT /_sim/cpq/config {"targetUrl": <ProductOrdering endpoint>}` for the run
+and restores the previous `targetUrl` afterwards, even when a leg fails. No
+manual repointing is needed before or after the run.
+
+```bash
+AWS_PROFILE=aws-toolkit .venv/bin/python scripts/smoke_pm_assignment_and_checklists.py
+```
+
+**Expected:** every leg prints `PASS`, ending `smoke checks PASS`, exit 0.
+The ten legs and their observable outcomes:
+
+1. **order → queue** — an accepted CPQ order for `customer-a` appears in the
+   **summary-only** unassigned queue (`customerExternalId: customer-a`, state
+   `active`, no `sites`/`tasks` keys).
+2. **two-claim race** — `pm-1` and `pm-2` claim the project concurrently:
+   exactly one `200`, one `409 AlreadyClaimed`; the winner owns the project
+   and it leaves the queue.
+3. **recall emits the assignment event** — the recalled task returns `open`
+   with owner `null`; `/projects/{projectId}` receives the
+   `ProjectTaskAssignmentChangeEvent` (guaranteed by payload). The paired
+   `ProjectTaskStateChangeEvent` is a **best-effort same-batch hint**
+   (m-3409): the check accepts it when the bridge sees the pair in the same
+   SQS batch, and still passes when the state event lands in a separate
+   batch and is acknowledged without publishing. A standalone bypass state
+   event is likewise not published; its liveness rides the ≤30 s fallback
+   poll.
+4. **follow-ups without checklist items** — `GET /myFollowUps` has exactly
+   the keys `projects` and `tasks`, no `checklistItems`, and is scoped to the
+   caller.
+5. **readiness gate** — `readyForExecution` is `409
+   OpenMandatoryChecklistItems` naming the open mandatory handoff items
+   (readiness stays `pending`), then `200` `ready` once they are complete (an
+   open optional item does not block).
+6. **closure gate order** — `409 NoClosureChecklist` for a project without a
+   closure checklist; `409 MissingCustomerAcceptance` with the checklist
+   items complete (message names the acceptance); `409
+   OpenMandatoryClosureItems` naming the open mandatory closure items.
+7. **acceptance immutable** — PATCH and DELETE of the acceptance record and a
+   second capture with a different key are `409 ImmutableRecord`; one record
+   exists; it stays retrievable unchanged after closure, and closure succeeds
+   once the checklist is complete and acceptance captured.
+8. **overdue scoping** — `pm-1` sees only own, `pm-2` only own, `pgm-1` the
+   supervised union, `admin` and `internalReadOnly` all; entries carry task,
+   project, owner, due date and `daysPastDue`.
+9. **read-only refusal** — `internalReadOnly` gets `403 Forbidden` on the
+   unassigned queue, claim, readiness, rule maintenance and checklist
+   completion, while reading any customer's project (`200`) and all overdue.
+10. **AppSync** — `pm-1`'s own `/users/{pm-1-sub}/followups` channel accepts
+    and receives the transfer event; `pm-2` subscribing to
+    `/users/{pm-1-sub}/followups` is refused.
+
+The same legs can be proven without AWS first:
+
+```bash
+.venv/bin/python scripts/smoke_pm_assignment_and_checklists.py --self-check
+```
+
+**Expected:** `smoke checks PASS`, exit 0.
+
+Review and record the result in
+`openspec/changes/add-pm-assignment-and-checklists/factory/deploy-report.md`
+(stacks, outputs, seed creates / idempotency re-run, smoke output summary,
+tag and idle-cost checks, rollback notes). The gate is complete only when the
+deploy, the second seed run (`creates=0`) and every smoke leg have passed.
+
+### Rollback and teardown
+
+Rollback is the reverse of this gate; nothing in the change is destructive to
+delivered data (all migrations are additive and the delivered tables keep
+their new nullable columns, which the rolled-back code ignores):
+
+- **Remove the PortalEvents stack** (the AppSync Events API, bridge queue,
+  Lambda and authorizer — the change's only new stack):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-PortalEvents --profile aws-toolkit
+  ```
+
+- **Revert the additive Cedar/group entries** — redeploy the previous code of
+  the three stacks: `Galaxy-dev-Identity` (the two new groups and the schema
+  addenda), `Galaxy-dev-IdentityAccess` (the `programAssignment` routes) and
+  `Galaxy-dev-ProjectManagement` (the additive Cedar permits including
+  `ProjectManagementOwnFollowUpsRead`). There are **no DSQL table grants to
+  revert** (task 11.3 closed as not applicable — see above): the grant leg
+  was never applied. The
+  migration ledger entries for `0029`–`0051` remain harmless to the
+  rolled-back code; do **not** drop tables to roll back without an explicit
+  human decision (dropping the tables is destructive; the additive columns
+  and tables are inert to the previous code).
+- **Seed data is DSQL rows, deleted via the APIs** — the configuration rows
+  can be removed through the delivered endpoints (as `admin`, with tokens):
+  the rules (`DELETE /projectAssignmentRule/{id}`), the templates
+  (`DELETE /projectChecklistTemplate/{id}`, once no instance is left), the
+  supervision (`DELETE /programAssignment/{id}`), the customer assignments
+  (`DELETE /customerAssignment/{id}`), the role memberships
+  (`DELETE /userRole/{id}`). The demo users' fixture passwords remain as
+  Secrets Manager secrets (`galaxy/dev/identity/fixture-<username>-password`)
+  — remove them only on explicit human decision. Projects, tasks, checklists
+  and acceptance records created by the smoke have **no delete API** — they
+  are removed only with the shared DSQL cluster (Foundation teardown, an
+  explicit human decision, AGENTS.md §4.4).
+- **Re-seed** after a rollback with the same seed command; it is get-or-create
+  and a second run creates nothing.
+
+### Common failures
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| `cdk deploy Galaxy-dev-PortalEvents` fails at hub registration | The PM stack (or EventHub/ComponentIdentities) was not deployed first, or the PM M2M client is missing from ComponentIdentities | Deploy in the order above: Identity → IdentityAccess → ProjectManagement → PortalEvents |
+| A `projectAssignment` call returns `401`/`404` | `Galaxy-dev-IdentityAccess` was not redeployed (routes absent) | Redeploy `Galaxy-dev-IdentityAccess` |
+| Seed fails resolving an API URL | `infra/cdk-outputs.dev.json` is stale (missing `ApiEndpoint` or `IdentityAccessApiUrl`) | Re-run the deploys with `--outputs-file cdk-outputs.dev.json`; pass `--api-url` / `--identity-api-url` explicitly if needed |
+| Seed second run reports `creates > 0` | The environment was changed between runs (a row deleted or a user missing) | Inspect the summary's `by_kind`; the seed is get-or-create — a deleted row is legitimately re-created. Re-run once more and confirm `creates=0` |
+| Smoke fails at leg 6 (`MissingCustomerAcceptance`) | The script could not reach DSQL to build the legacy-checklist fixture (missing Foundation `DsqlClusterEndpoint` output or credentials) | Check the `Galaxy-dev-Foundation.DsqlClusterEndpoint` output and `AWS_PROFILE=aws-toolkit` |
+| Smoke fails at a real-Cedar leg with `403` for the owning PM | `packages/py-common` policy helper does not carry the inline `User` `sub` attribute (m-3425) in the deployed code | Confirm the deployed PM API bundle includes the py-common fix (task 3.3) and redeploy `Galaxy-dev-ProjectManagement` |
+| Smoke fails at leg 4/9 for `orderOperations`/`integrationEngineer`/role-less callers | `MyFollowUps` permit/schema or the `list_my_follow_ups` resource change (tasks 6.7/11.8) missing from the deployed stacks | Confirm 11.8 is in `Galaxy-dev-Identity` + `Galaxy-dev-ProjectManagement`, task 6.7 in the PM API bundle; redeploy |
+| Smoke fails at leg 10 (AppSync) | The PortalEvents stack (Events API + authorizer) is not deployed, or the events URL output is missing | Deploy `Galaxy-dev-PortalEvents`; pass `--events-url wss://<api-id>.appsync-realtime-api.us-east-2.amazonaws.com/event/realtime` |
+| Operator asks whether table grants were applied | Task 11.3 is closed as not applicable (2026-12-29 project owner decision, m-4484 / decision m-3540): the shared admin DSQL login is kept (ICA-12), no per-component DSQL roles, no stack change | Record "not applied / not applicable"; do not claim grants; do not hand-write grants |
+
 ## 4. Smoke test, then idempotency re-run
 
 From the repo root, run the smoke test (it reads the URL from

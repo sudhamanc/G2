@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T21:34:00.802Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: review-security PASS from security-reviewer",
+  "body": "Post-PASS security re-verification of DEPLOY-05/06 at HEAD 207c6c50 (fix 43a73834 / 11817413), digest 2c5e29160d3e349645cb5000625c78fc7b2fc7d5d09311edbb11f6a8967d8f26 (unchanged before/after), testRun 173f5c02-d5f1-493d-9f5b-6d9a7c06cac9:1. Confirmed smoke-tooling-only delta since the cycle-4 PASS (c0dafac4): git diff f9a27229..HEAD over services/packages/contracts/tests/apps/infra/docs is empty; only scripts/smoke_pm_assignment_and_checklists.py (+331/-47) changed, with no new imports. DEPLOY-05 security-sound: _accept_order validates the CPQ sync submission (completed, integer 2xx responseStatus, non-empty orderId), proves ProductOrdering acceptance via GET {product_ordering_url}/tmf-api/productOrderingManagement/v5/productOrder/{quote(orderId, safe='')} 200 where the URL comes from the trusted https+hostname-validated infra output (DEPLOY-02 guard) and carries the admin Authorization header exactly like the existing helpers (no SSRF, no path/query injection, no auth bypass, no token printed, logged or embedded in a URL); the existing orderFeed project is discovered read-only through the admin unassigned queue + GET /customerProject/{id} (source/state/owner checks only, no mutation). DEPLOY-06: legs 5-7 create a fresh customer-a project via POST /customerProject (admin token, closed body, Idempotency-Key) and claim it with the race winner via POST /customerProject/{id}/claim (owner token, Idempotency-Key) through the existing authenticated api.request helper — the same class of dev smoke data as existing smoke projects; readiness/acceptance/closure run on that fresh project and the legacy zero-checklist reused orderFeed project stays on legs 1-4. FakeSmokeApi mirrors production auth (401 without actor, admin required for submit, simulator-pointed check, 404 unknown order, find-or-create reuse). No destructive, deploy, delete, process-spawn or code-evaluation call added; no new secrets or PII. Fresh checks: smoke --self-check exit 0 (87 PASS / 0 FAIL, incl. reuse, acceptance-proof and legacy fresh-project assertions); security suites + secret gates 68 passed / 2 skipped (cloud); contract pair 345 passed 0 xfailed/xpassed; infra 36 suites/770 passed; ruff check/format clean. All prior fixes (DEPLOY-01/02/03, SEC-01/02/03, CR-1) remain verified in the unchanged product tree. Accepted residuals unchanged: ICA-12, DEF-PM-07, MAIN-SEC-01/m-4503, m-3409/O-1, unscoped PGM rule reads/template maintenance, m-4418 Studio out of scope, CR-12/CR-13 advisories, DEPLOY-04 note, gated dev-env Playwright e2e. No blocker or major security defect remains.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "54a774b4-4cb2-46cc-93b2-399995e8503f",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4641"
+}

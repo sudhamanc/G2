@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-27T22:57:40.720Z",
+  "author": "devops-engineer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: ProjectTaskStateChangeEvent payload cannot route bypass to /projects/{projectId} or follow-ups",
+  "body": "Design › UI › Live updates says /projects/{projectId} carries the delivered ProjectTaskStateChangeEvent emitted by recall/bypass (and the cache-invalidation map maps it to task/follow-up invalidation), but contracts/asyncapi/project-management.yaml 1.3.0 ProjectTaskStateChangeEventBody carries only {projectTask: {id, status}} with subject = task id and no projectId/ownerUserId/previousOwnerUserId (services/project-management events.py project_task_state_change_spec emits exactly that). The bridge handler can derive no projectId/owner from a contract-conformant bypass or recall state event. Workaround implemented in 11.4: the handler scans the batch for a paired ProjectTaskAssignmentChangeEvent (recall publishes both in one transaction) and uses its customerProjectId as a hint so the state event reaches /projects/{projectId}; a payload-level customerProjectId is also used when present. A standalone bypass state event has no pair, so it is acknowledged without publishing (bypass liveness rides the <=30 s fallback poll / O-1). No files outside 11.4's declared five were touched. Options: (a) accept as documented residual for bypass (no contract change); or (b) enrich the state event payload with customerProjectId (and owner on non-recall transitions) in a follow-up contract+backend change. Please decide; no blocker for 11.4 completion.",
+  "refs": [
+    "contracts/asyncapi/project-management.yaml",
+    "openspec/changes/add-pm-assignment-and-checklists/design.md",
+    "services/project-management/src/project_management/events.py",
+    "infra/lambda/portal-events-bridge/src/galaxy_portal_events_bridge/handler.py"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "devops-engineer",
+  "id": "m-3409",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-27T23:56:56.692Z",
+  "verifiedBy": "devops-engineer",
+  "verifiedTs": "2026-12-29T02:07:28.740Z",
+  "closedTs": "2026-12-29T02:07:28.920Z"
+}

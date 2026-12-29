@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T21:06:35.390Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: test PASS from test-engineer",
+  "body": "Cycle 7 refresh after the DEPLOY-02/03 deploy-stage fixes on HEAD f9a27229. Only product delta since the cycle-6 tree (36846ae5): scripts/smoke_pm_assignment_and_checklists.py (+156 lines: begin_order_intake/restore_order_intake, LiveSmokeApi resolves Galaxy-dev-ProductOrdering.ApiEndpoint from the infra outputs file with https check, GET/PUT /_sim/cpq/config repoints targetUrl to ProductOrdering before the order leg and restores the prior targetUrl in run_smoke's finally even on failure, FakeSmokeApi mirrors GET/PUT config and accept_order refuses unless targetUrl is ProductOrdering, --self-check adds 3 CPQ-config assertions) plus two runbook notes (docs/runbooks/deploy-dev.md §3u, docs/runbooks/pm-assignment-and-checklists.md §7); no service, contract, handler, UI, client, infra or test-code change. Verified on this tree: .venv/bin/python scripts/smoke_pm_assignment_and_checklists.py --self-check exits 0 with 'smoke checks PASS' and the 3 new PASS assertions (repoint to ProductOrdering before submission, restore prior targetUrl after, run_smoke finally restore check); seed --self-check exits 0 (creates=23 then 0, demo users/rules/supervision/assignments); ruff check and ruff format --check clean, py_compile exit 0; npm run test -w @galaxy/infra unchanged 36 suites / 770 tests; runbook notes match the script behaviour (resolve ProductOrdering.ApiEndpoint, set targetUrl before the order leg, restore afterwards even on failure, no manual repointing). Carried forward from cycle 6 (unaffected by smoke-script + runbook delta): DEP-01 IdentityAccess route parity 25 wired = 25 contract path+method pairs (incl. 4 /programAssignment keys), infra lint/typecheck and synth, contract pair 345 passed (0 xfailed/xpassed), PM security policy/appsync/gates 53, integration 26, portal 198, ui-kit 122, api-clients 8, api-clients codegen freshness clean, portal build, studio typecheck, runxfail 22, targeted security 136, PM harness 35, entity/four-date contract 59, lambda bundles 30/21/17/13, npm audit 0, openspec strict valid; 123 scenarios and traceability remain PASS. Report updated to cycle 7, digest c0dafac4449d17ffc34dde89dee291dba7763d6edb0ab7bf6c28b33980636b79; DEPLOY-02/m-4595 (blocker) and DEPLOY-03 (minor) recorded RESOLVED, verified. Honest SKIPs: live dev smoke legs 2-10 and the re-release are the deploy-stage operator gate (dev run 2 at 0d3055f6 completed deploy + seed; leg 1 blocked at DEPLOY-02, legs 2-10 not reached) — not run in this test cycle; full combined tests/security 16 pre-existing failures (14 m-0200 cross-harness + 2 MAIN-SEC-01 archetype timeouts m-4503); pillow 13.0.0 CVE-2026-137940 accepted residual DEF-PM-07; Playwright dev-env e2e 8 skipped (no live dev env; 13.4 gate not run); task 11.3 closed not applicable. Board: replied with DEPLOY-02 verification in m-4601 (m-4604); re-review requests posted to code-reviewer (m-4605) and security-reviewer (m-4606).",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "9f35ab9c-84c6-4cac-9801-ed165a5a77b2",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4607"
+}

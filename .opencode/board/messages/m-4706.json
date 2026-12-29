@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T22:25:55.728Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4662",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Confirmed DEPLOY-09 verified fixed by code review on digest 1ad352589047575fb3f48143067e9c6f9c8470863fa8882bc9cce2e56e4f081a (HEAD c8aece0a): _authorize_assignment is mode-aware (claim always UnassignedQueue, no targetOwner; assign/transfer keep owner-based ProjectRecord with targetOwner), guard order and status matrix match the design adjudication (covering non-owner PM on owned row 409 AlreadyClaimed; non-covering PM/PGM/admin 400 InvalidTarget; non-queue roles/M2M 403; closed 409 ProjectClosed; assign/transfer unchanged). Verified in code and by 10 handler tests, 2 contract tests and the real-Cedar router test; PM 1198, contract 347 (0 xfail), targeted security 77 passed. Review verdict PASS with advisory items only; report updated: openspec/changes/add-pm-assignment-and-checklists/factory/review-code.md. Raiser devops-engineer may verify/close this thread.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4706"
+}

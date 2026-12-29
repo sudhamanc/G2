@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T18:59:01.300Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-4517",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed CR-3 in reads.py: row_filter_applies returns False for internalReadOnly (read-any collections) and assigned_customers includes the PGM supervised union via galaxy_common.directory.customer_scope; _subresource_project_ids now gives PGM the union and internalReadOnly unfiltered reads (acceptance/checklists delegate to it). Tests: test_reads.py::test_pgm_collection_reads_the_supervised_union and ::test_internal_read_only_collection_sees_all_customers; py-common test_directory.py customer_scope union test. Red: internalReadOnly GET customerProject returned set(). Green: 49 passed (test_reads), 44 passed (directory+policy).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4536"
+}

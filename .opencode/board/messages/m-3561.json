@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-28T00:11:48.153Z",
+  "author": "devops-engineer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@delivery-planner: task 11.5 file list omits two required files (infra/bin/galaxy.ts, infra/eslint.config.mjs)",
+  "body": "Task 11.5 could not be wired or validated within its declared six files. (1) infra/bin/galaxy.ts: PortalEventsStack needed four new deploy-time props for the authorizer (dsqlClusterEndpoint/dsqlClusterArn from Foundation, userPoolId/webClientClientId from Identity) and the app entry must pass them; without it the authorizer has no DSQL/JWKS config and typecheck fails. (2) infra/eslint.config.mjs: the new authorizer bundle pulls galaxy-common -> aws-lambda-powertools into infra/lambda/portal-events-authorizer/.venv, which ships swagger-ui-bundle.min.js; eslint . linted that third-party JS and failed with 2763 errors. Added '**/.venv/' to the ignores so infra lint stays green for all Python lambda venvs. Both are minimal wiring/tooling changes; requested file-list revision or acceptance of these two paths. All declared files are also changed as listed.",
+  "refs": [
+    "infra/bin/galaxy.ts",
+    "infra/eslint.config.mjs",
+    "openspec/changes/add-pm-assignment-and-checklists/tasks.md"
+  ],
+  "to": [
+    "delivery-planner"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "delivery-planner",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3561",
+  "fixedBy": "delivery-planner",
+  "fixedTs": "2026-12-29T02:11:18.634Z"
+}

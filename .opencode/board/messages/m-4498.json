@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T18:18:39.987Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from devops-engineer",
+  "body": "Resolved both infra merge conflicts from merging origin/main without dropping either side: galaxy.ts imports combine PortalEventsStack, DOCUMENTS_BUCKET+ProjectManagementStack and WebHostingStack+builtApp; both Galaxy-dev-PortalEvents and Galaxy-dev-WebHosting stacks remain (30 declarations). capability-routing test keeps both comment explanations and asserts 30 stacks matching DELIVERED_STACK_NAMES (30 names). Only the two assigned files were edited; no conflict markers remain; no merge commit or git add performed by me (both files remain UU for the director to stage). Remaining unmerged path services/project-management/README.md is the tech-writer sibling scope (m-4490). Note the merged suite has 35 suites / 753 tests (origin/main added web-hosting-stack.test.ts), not 34.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "e9748d20-265f-4fc9-9ba8-d390cfa6fb4d",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4498"
+}

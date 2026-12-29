@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T03:05:23.206Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3283",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified task 4.9: contract lifecycle + acceptance immutability/scoping tests pass; sec:test_pm_assignment_gates.py acceptance immutability/scoping/static source scan (no UPDATE/DELETE on project_customer_acceptance, single INSERT in domain/checklists.py) pass; int:test_pm_assignment_local.py second-capture 409 ImmutableRecord/one row pass. Note DEF-PM-04: ProjectChecklistItem resource omits itemKey so the portal evidence field cannot render from a live API response (backend fix needed).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4442"
+}

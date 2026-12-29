@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:55:12.103Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: dispatched build to devops-engineer",
+  "body": "Assigned: 2.5",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "8b982846-ee2e-4998-88ca-5ba77585bbd8",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3217"
+}

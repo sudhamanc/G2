@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T03:13:06.197Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: lld PASS from technical-designer",
+  "body": "DEF-PM-03 fixed in contracts/openapi/project-management.yaml: patchProjectAcceptance and deleteProjectAcceptance now declare 400 BadRequest (InvalidInput / MissingIdempotencyKey), 401 Unauthorized, 403 Forbidden, 500 InternalServerError and 503 ServiceUnavailable alongside the inline 409 ImmutableRecord; descriptions note auth + Idempotency-Key precede the refusal and that an unknown id also returns 409 (404 not declared, unreachable). No handler or test changes; design.md Error model already covers these statuses so it was left unchanged. Checks: Redocly lint valid (0 errors, 2 pre-existing operation-2xx-response warnings on the always-409 routes), openspec validate --strict valid, PATCH/DELETE projectAcceptance conformance 2 passed under --runxfail, explicit new-operation auth/idempotency tests 29 passed. Note: the literal repro selector -k 'conformance and projectAcceptance' deselects all 306 tests (the conformance function is test_project_management_api_conforms_to_contract); the working selector -k 'conforms and projectAcceptance' runs 4, with GET /projectAcceptance still failing ST201 = DEF-PM-02 (backend-developer, out of scope). Remaining risk: tests/contract/conftest.py still xfails the 12 new PM operations (DEF-PM-08, delivery-planner) until those pins are lifted.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "7dc198d1-eda3-4f5a-94b1-014616f9f7b6",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4467"
+}

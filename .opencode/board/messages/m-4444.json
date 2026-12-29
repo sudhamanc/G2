@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T03:05:23.972Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3365",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified task 4.10: sec:test_pm_assignment_gates.py::test_closure_refusal_order_no_closure_then_open_items_then_missing_acceptance (pinned order, each refusal leaves active, no state event), test_closure_succeeds_only_with_items_complete_and_acceptance_captured (one state event), test_closed_project_rejects_every_mutation_with_409_project_closed over 13 mutation endpoints and test_closed_project_guard_runs_after_cedar_unauthorized_caller_gets_403; contract lifecycle tests also pass. No defect in 4.10.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4444"
+}

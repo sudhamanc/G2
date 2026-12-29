@@ -55,7 +55,7 @@ const ORCHESTRATION_M2M_CLIENT_ID = 'orchestration-m2m-id-5678';
 const INVENTORY_SYNC_M2M_CLIENT_ID = 'inventory-sync-m2m-id-1234';
 const INTEGRATION_HUB_PUBLISHER_CLIENT_ID = 'integration-hub-m2m-id-3456';
 
-/** The delivered stack names declared in `infra/bin/galaxy.ts` (29 stacks). */
+/** The delivered stack names declared in `infra/bin/galaxy.ts` (30 stacks). */
 const DELIVERED_STACK_NAMES = [
   'Galaxy-dev-Baseline',
   'Galaxy-dev-BillingBridge',
@@ -80,6 +80,7 @@ const DELIVERED_STACK_NAMES = [
   'Galaxy-dev-OsoSimulator',
   'Galaxy-dev-PartyAccount',
   'Galaxy-dev-PartySimulator',
+  'Galaxy-dev-PortalEvents',
   'Galaxy-dev-ProductCatalog',
   'Galaxy-dev-ProductOrdering',
   'Galaxy-dev-ProjectManagement',
@@ -359,13 +360,16 @@ function stageAccessLogFormats(template: Template): string[] {
 }
 
 describe('Capability-routing stacks — no new stack (V-11)', () => {
-  test('infra/bin/galaxy.ts declares exactly the 29 delivered stacks and no capability-routing stack', () => {
+  test('infra/bin/galaxy.ts declares exactly the 30 delivered stacks and no capability-routing stack', () => {
     const entry = fs.readFileSync(path.join(__dirname, '..', 'bin', 'galaxy.ts'), 'utf8');
     const names = [...entry.matchAll(/new\s+[A-Za-z0-9]+Stack\(app,\s*'([^']+)'/g)].map(
       (match) => match[1],
     );
-    // Every stack is pinned to us-east-2 (AGENTS.md §7); this change adds none.
-    expect(names).toHaveLength(29);
+    // Every stack is pinned to us-east-2 (AGENTS.md §7). The 30 include
+    // Galaxy-dev-PortalEvents (add-pm-assignment-and-checklists task 11.4) and
+    // Galaxy-dev-WebHosting (add-web-hosting, ADR-0048); this change adds none
+    // and no capability-routing stack exists.
+    expect(names).toHaveLength(30);
     expect([...names].sort()).toEqual([...DELIVERED_STACK_NAMES].sort());
     for (const name of names) {
       expect(name).not.toMatch(/capab|routing/i);

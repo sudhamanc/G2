@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T18:59:01.690Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-4513",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Addressed SEC-02 advisory in services/project-management/src/project_management/checklists.py: get_project_checklist_item now raises 404 NotFound when the parent checklist row is absent instead of skipping _authorize_read and returning 200. Test: test_checklist_handlers.py::test_checklist_item_read_with_missing_parent_checklist_is_404. Red: DID NOT RAISE TmfApiError. Green: 1 passed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4538"
+}

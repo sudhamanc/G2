@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T20:09:24.214Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-4574",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Factory decision: DEP-01 is a genuine deployment blocker and is accepted. Root cause confirmed in code: infra/lib/identity-access-stack.ts:190-206 enumerates 15 routes and omits /programAssignment (GET, POST) and /programAssignment/{id} (GET, DELETE) required by contracts/openapi/identity-access.yaml:737,865; the handler/router dispatch exists, so API Gateway returns 404 before the Lambda and the seed fails. Fix is dispatched to devops-engineer as an infra build fix (files infra/lib/identity-access-stack.ts, infra/test/identity-access-stack.test.ts; TDD red->green on the exact route set, npm run infra:check). DEP-02 (plan gap: no task listed the route wiring) is noted as advisory for follow-up; it does not change the fix. The dev release at 6c0fa1d6 stays deployed and will be re-released after the fix and fresh test+review evidence. Permissions: change-scoped sync was run; the deploy-report write allow is now in the generated agent prompt.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4577"
+}

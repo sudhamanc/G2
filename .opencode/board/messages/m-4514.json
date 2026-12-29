@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T18:44:31.561Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: review-security CHANGES_REQUESTED from security-reviewer",
+  "body": "Independent security review of the post-merge implementation (HEAD ed46ff8f) plus final alignment of factory/threat-model.md. Earlier threat-model controls are verified fixed and sound in the delivered code: TM-1 AppSync Events Lambda authorizer (valid Cognito user JWT only, sub==path userId, project coverage with PGM union and admin pass, M2M/API key refused, TTL 0, fail closed) and publish key only read by the bridge from Secrets Manager (no key in the frontend); TM-2 target-coverage guard (400 InvalidTarget, manual 503 fail-closed, rule fail-safe skip); TM-3 PGM rule scoping; TM-5 same-txn config audit; internalReadOnly deny-by-absence; unassigned-queue summary-only exception; acceptance immutability (single INSERT, static source scan); O-1 fallback poll 30 s; m-3425/3426b/3409/3470 state, m-3562 Bearer transport, m-4489/main-merge + task 11.6 config discipline. Two new major defects found and reproduced on the contract WSGI harness: SEC-01 cross-customer read on GET /projectChecklist and GET /projectChecklistItem (PM assigned to c-1 receives c-2's checklists and items, filtered and unfiltered), and SEC-03 PGM collection reads do not resolve the supervised union (portal oversight view returns empty; fail-closed, no disclosure). One advisory minor SEC-02 (getProjectChecklistItem skips authorization if the parent checklist row is missing). Residuals recorded: ICA-12 shared-cluster admin DSQL posture (task 11.3 withdrawn, code-level append-only control + static source scan), unscoped PGM rule reads and template maintenance, DEF-PM-07 pillow advisory, MAIN-SEC-01 out-of-scope main-branch defect. Implementation digest ee9ee423208d8b7649bbe1f105a4460d5f738dc06f1fc08e5863a0e68205372a unchanged before and after review; testRun ae96cbd0-014d-4abc-a89a-a2dee7ff4e67:1. Re-review required after the SEC-01 and SEC-03 fixes. factory/threat-model.md was updated to the final state and is listed in artifacts; review-security.md is the stage report in changed.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "e648335f-4b63-4c10-990a-394dd1328b98",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4514"
+}

@@ -10,15 +10,17 @@ unchanged, and the caller-scoped follow-ups.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from galaxy_common.auth import Caller, use_caller
 from galaxy_common.handler import TmfRequest, parse_request
+from galaxy_common.policy import IsAuthorizedResult
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError
 
+from project_management import deps
 from project_management.checklists import (
     complete_project_checklist_item,
     delete_project_acceptance,
@@ -30,6 +32,7 @@ from project_management.config import BASE_PATH
 from project_management.workspace import (
     bypass_project_task,
     list_my_follow_ups,
+    list_overdue_task,
     recall_project_task,
 )
 
@@ -45,8 +48,12 @@ TEMPLATE_ID = "e5f6a7b8-0000-4000-8000-000000000001"
 ACCEPTANCE_ID = "b7c8d9e0-0000-4000-8000-000000000009"
 
 
-def _request(method: str, path: str, *, body: Any = None) -> TmfRequest:
-    return parse_request(make_api_event(method=method, path=path, body=body))
+def _request(
+    method: str, path: str, *, body: Any = None, query: str = ""
+) -> TmfRequest:
+    return parse_request(
+        make_api_event(method=method, path=path, body=body, query_string=query)
+    )
 
 
 def _project(owner: str | None = "user-pm", state: str = "active") -> dict[str, Any]:
@@ -64,16 +71,23 @@ def _project(owner: str | None = "user-pm", state: str = "active") -> dict[str, 
     }
 
 
-def _task(owner: str | None = "user-pm", status: str = "open") -> dict[str, Any]:
+def _task(
+    owner: str | None = "user-pm",
+    status: str = "open",
+    *,
+    task_id: str = TASK_ID,
+    project_id: str = PROJECT_ID,
+    due_date: datetime | None = None,
+) -> dict[str, Any]:
     return {
-        "id": TASK_ID,
-        "customer_project_id": PROJECT_ID,
+        "id": task_id,
+        "customer_project_id": project_id,
         "site_id": None,
         "title": "Confirm access",
         "description": None,
         "owner": owner,
         "status": status,
-        "due_date": None,
+        "due_date": due_date,
         "transitions": [],
         "created_by": "user-pm",
         "created_at": NOW,
@@ -287,14 +301,64 @@ def test_unauthorized_caller_403_state_unchanged(
     assert dsql.tables["project_task"][0]["owner"] == "user-pm"
 
 
-def test_follow_ups_contain_only_the_caller_entries(
-    dsql: Any, vp: Any, pm_directory: Any
-) -> None:
+OTHER_PM = Caller(kind="user", subject="user-other", roles=("customerProjectManager",))
+ROLELESS = Caller(kind="user", subject="user-roleless", roles=())
+INTEGRATION = Caller(
+    kind="user", subject="user-integration", roles=("integrationEngineer",)
+)
+READ_ONLY = Caller(kind="user", subject="user-readonly", roles=("internalReadOnly",))
+
+
+class _FollowUpsReadPolicy:
+    """Unit stand-in for the role-free ``MyFollowUps`` read permit (m-3426):
+    records every decision, allows ``readProjectData`` on ``MyFollowUps`` for
+    any ``User`` principal (no role condition, no customer condition) and
+    denies anything else; the real-Cedar allow/deny leg is pinned by 12.4."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    def is_authorized(
+        self,
+        *,
+        policy_store_id: str,
+        principal: dict[str, Any],
+        action: dict[str, Any],
+        resource: dict[str, Any],
+        context: dict[str, Any],
+        entities: list[dict[str, Any]] | None,
+    ) -> IsAuthorizedResult:
+        self.calls.append(
+            {
+                "policy_store_id": policy_store_id,
+                "principal": principal,
+                "action": action,
+                "resource": resource,
+                "context": context,
+                "entities": entities,
+            }
+        )
+        allowed = (
+            principal.get("entityType") == "User"
+            and action.get("actionId") == "readProjectData"
+            and resource.get("entityType") == "MyFollowUps"
+        )
+        return IsAuthorizedResult(decision="ALLOW" if allowed else "IMPLICIT_DENY")
+
+
+def _install_follow_ups_policy() -> _FollowUpsReadPolicy:
+    policy = _FollowUpsReadPolicy()
+    deps.set_vp_client(policy)
+    return policy
+
+
+def _seed_follow_up_entries(dsql: Any) -> None:
     dsql.seed(
         "project_customer_project",
         [
             _project(owner="user-pm"),
             {**_project(), "id": "other-project", "owner_user_id": "user-other"},
+            {**_project(), "id": "unassigned-project", "owner_user_id": None},
         ],
     )
     dsql.seed(
@@ -302,6 +366,16 @@ def test_follow_ups_contain_only_the_caller_entries(
         [
             _task(owner="user-pm", status="open"),
             {**_task(), "id": "other-task", "owner": "user-other", "status": "open"},
+            {
+                **_task(
+                    task_id="pool-task",
+                    project_id="unassigned-project",
+                    owner=None,
+                ),
+                "status": "open",
+            },
+            {**_task(task_id="completed-task"), "status": "completed"},
+            {**_task(task_id="bypassed-task"), "status": "bypassed"},
         ],
     )
     dsql.seed(
@@ -330,10 +404,211 @@ def test_follow_ups_contain_only_the_caller_entries(
             },
         ],
     )
+
+
+def test_follow_ups_contain_only_the_caller_entries(
+    dsql: Any, pm_directory: Any
+) -> None:
+    _seed_follow_up_entries(dsql)
+    _install_follow_ups_policy()
     with use_caller(PM):
         resp = list_my_follow_ups(_request("GET", f"{BASE_PATH}/myFollowUps"))
     assert resp.status == 200
+    # The response carries `projects` and `tasks` only — no checklistItems key.
+    assert set(resp.body) == {"projects", "tasks"}
+    assert "checklistItems" not in resp.body
     # Only the caller's entries.
     assert [p["id"] for p in resp.body["projects"]] == [PROJECT_ID]
     assert [t["id"] for t in resp.body["tasks"]] == [TASK_ID]
-    assert [ci["id"] for ci in resp.body["checklistItems"]] == [ITEM_ID]
+
+
+def test_follow_ups_authorize_read_project_data_on_my_follow_ups(
+    dsql: Any, pm_directory: Any
+) -> None:
+    _seed_follow_up_entries(dsql)
+    policy = _install_follow_ups_policy()
+    with use_caller(PM):
+        resp = list_my_follow_ups(_request("GET", f"{BASE_PATH}/myFollowUps"))
+    assert resp.status == 200
+    assert len(policy.calls) == 1
+    call = policy.calls[0]
+    assert call["action"]["actionId"] == "readProjectData"
+    assert call["resource"]["entityType"] == "MyFollowUps"
+    assert set(resp.body) == {"projects", "tasks"}
+    assert "checklistItems" not in resp.body
+    assert [p["id"] for p in resp.body["projects"]] == [PROJECT_ID]
+    assert [t["id"] for t in resp.body["tasks"]] == [TASK_ID]
+
+
+@pytest.mark.parametrize(
+    "caller",
+    [ROLELESS, OPS, INTEGRATION, READ_ONLY],
+    ids=["roleless", "orderOperations", "integrationEngineer", "internalReadOnly"],
+)
+def test_follow_ups_every_signed_in_user_reads_only_their_own(
+    dsql: Any, pm_directory: Any, caller: Caller
+) -> None:
+    own_project_id = f"project-{caller.subject}"
+    own_task_id = f"task-{caller.subject}"
+    dsql.seed(
+        "project_customer_project",
+        [
+            {**_project(owner=caller.subject), "id": own_project_id},
+            {**_project(owner="user-other"), "id": "other-project"},
+        ],
+    )
+    dsql.seed(
+        "project_task",
+        [
+            _task(
+                owner=caller.subject,
+                task_id=own_task_id,
+                project_id=own_project_id,
+            ),
+            _task(
+                owner="user-other",
+                task_id="other-task",
+                project_id="other-project",
+            ),
+        ],
+    )
+    policy = _install_follow_ups_policy()
+    with use_caller(caller):
+        resp = list_my_follow_ups(_request("GET", f"{BASE_PATH}/myFollowUps"))
+    assert resp.status == 200
+    assert set(resp.body) == {"projects", "tasks"}
+    assert "checklistItems" not in resp.body
+    # Only the caller's own entries — nothing belonging to user-other.
+    assert [p["id"] for p in resp.body["projects"]] == [own_project_id]
+    assert [t["id"] for t in resp.body["tasks"]] == [own_task_id]
+    assert policy.calls[0]["action"]["actionId"] == "readProjectData"
+    assert policy.calls[0]["resource"]["entityType"] == "MyFollowUps"
+
+
+def test_follow_ups_drop_completed_bypassed_and_unassigned_tasks(
+    dsql: Any, pm_directory: Any
+) -> None:
+    dsql.seed("identity_user", [{"user_id": "user-other", "status": "active"}])
+    dsql.seed("identity_role", [{"id": "role-pm", "name": "customerProjectManager"}])
+    dsql.seed("identity_user_role", [{"user_id": "user-other", "role_id": "role-pm"}])
+    _seed_follow_up_entries(dsql)
+    _install_follow_ups_policy()
+    with use_caller(PM):
+        resp = list_my_follow_ups(_request("GET", f"{BASE_PATH}/myFollowUps"))
+    assert resp.status == 200
+    # Completed and bypassed tasks leave the caller's follow-ups.
+    assert [t["id"] for t in resp.body["tasks"]] == [TASK_ID]
+    # The owner-less task of the unassigned project appears in no one's.
+    with use_caller(OTHER_PM):
+        other = list_my_follow_ups(_request("GET", f"{BASE_PATH}/myFollowUps"))
+    other_task_ids = {t["id"] for t in other.body["tasks"]}
+    assert "pool-task" not in other_task_ids
+    assert "pool-task" not in {t["id"] for t in resp.body["tasks"]}
+
+
+def test_follow_ups_overdue_flag_is_set_from_the_due_date(
+    dsql: Any, pm_directory: Any
+) -> None:
+    past_due = datetime.now(UTC) - timedelta(days=2)
+    future_due = datetime.now(UTC) + timedelta(days=30)
+    dsql.seed("project_customer_project", [_project(owner="user-pm")])
+    dsql.seed(
+        "project_task",
+        [
+            _task(task_id="past-task", due_date=past_due),
+            _task(task_id="future-task", due_date=future_due),
+        ],
+    )
+    _install_follow_ups_policy()
+    with use_caller(PM):
+        resp = list_my_follow_ups(_request("GET", f"{BASE_PATH}/myFollowUps"))
+    assert resp.status == 200
+    by_id = {t["id"]: t for t in resp.body["tasks"]}
+    assert by_id["past-task"]["overdue"] is True
+    assert by_id["past-task"]["dueDate"] is not None
+    assert by_id["future-task"]["overdue"] is False
+
+
+def test_overdue_task_validates_fields_and_customer_project_filter(
+    dsql: Any, vp: Any
+) -> None:
+    """DEF-PM-02 (ST201): GET /overdueTask validates its contract query
+    parameters — an unknown ``fields=`` attribute and an empty
+    ``customerProjectId`` filter are TMF 400 InvalidInput."""
+    with use_caller(ADMIN):
+        for query in ("fields=totallyUnknown", "customerProjectId="):
+            with pytest.raises(TmfApiError) as exc_info:
+                list_overdue_task(
+                    _request("GET", f"{BASE_PATH}/overdueTask", query=query)
+                )
+            assert exc_info.value.kind.value == 400
+            assert exc_info.value.reason == "InvalidInput"
+
+
+def test_overdue_task_applies_customer_project_id_filter_and_role_scope(
+    dsql: Any, vp: Any
+) -> None:
+    """CR-4: GET /overdueTask?customerProjectId=<proj> returns only that
+    project's overdue tasks (admin), and a PM filtering a project outside its
+    scope is refused 403."""
+    past_due = datetime.now(UTC) - timedelta(days=2)
+    dsql.seed(
+        "project_customer_project",
+        [
+            {**_project(owner="user-pm"), "id": PROJECT_ID},
+            {**_project(), "id": "other-project", "owner_user_id": "user-other"},
+        ],
+    )
+    dsql.seed(
+        "project_task",
+        [
+            _task(task_id="task-a", project_id=PROJECT_ID, due_date=past_due),
+            _task(task_id="task-b", project_id="other-project", due_date=past_due),
+        ],
+    )
+    with use_caller(ADMIN):
+        resp = list_overdue_task(
+            _request(
+                "GET",
+                f"{BASE_PATH}/overdueTask",
+                query=f"customerProjectId={PROJECT_ID}",
+            )
+        )
+    assert resp.status == 200
+    assert [t["id"] for t in resp.body] == ["task-a"]
+    assert resp.headers["X-Total-Count"] == "1"
+    assert resp.headers["X-Result-Count"] == "1"
+    with use_caller(PM), pytest.raises(TmfApiError) as exc_info:
+        list_overdue_task(
+            _request(
+                "GET",
+                f"{BASE_PATH}/overdueTask",
+                query="customerProjectId=other-project",
+            )
+        )
+    assert exc_info.value.kind.value == 403
+
+
+def test_follow_ups_overdue_flag_is_set_within_the_first_day_past_due(
+    dsql: Any, pm_directory: Any
+) -> None:
+    """CR-8: a task less than 24 hours past its due date is flagged overdue —
+    the same ``due_date < now`` predicate ``/overdueTask`` uses (not whole
+    days)."""
+    within_day = datetime.now(UTC) - timedelta(hours=2)
+    future_due = datetime.now(UTC) + timedelta(days=30)
+    dsql.seed("project_customer_project", [_project(owner="user-pm")])
+    dsql.seed(
+        "project_task",
+        [
+            _task(task_id="just-past-task", due_date=within_day),
+            _task(task_id="future-task", due_date=future_due),
+        ],
+    )
+    _install_follow_ups_policy()
+    with use_caller(PM):
+        resp = list_my_follow_ups(_request("GET", f"{BASE_PATH}/myFollowUps"))
+    assert resp.status == 200
+    by_id = {t["id"]: t for t in resp.body["tasks"]}
+    assert by_id["just-past-task"]["overdue"] is True
+    assert by_id["future-task"]["overdue"] is False

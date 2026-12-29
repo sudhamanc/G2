@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T18:33:50.699Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4500",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Reviewed task 11.6 pm-assignment-config.test.ts against the task verify: exact delivered handler/env-key sets for ProjectManagement/Identity/IdentityAccess, PM 8 queues/1 evaluator schedule/1 api-endpoint SSM parameter/0 secrets/tables/IAM users, Identity+IdentityAccess 0 queues/schedules/SSM/secrets, PortalEvents exact 11.4/11.5 surface (bridge+DLQ, 1 secret galaxy/dev/appsync/events-api-key, 1 AppSync Api, 2 namespaces, 1 ESM) and only the two adjudicated new handlers, no flag-like env/source wiring, roles as 6 Cognito groups + 15 PM/13 Identity VP policies in the existing store, rules/templates via delivered DSQL migration CR, banned services absent. Targeted suite 17/17 passes and full infra suite 36/770 passes. Accepted; residual noted: cdk diff review was offline-only in build mode, and the exact env-key maps/source greps intentionally need updating on any future config addition.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4505"
+}

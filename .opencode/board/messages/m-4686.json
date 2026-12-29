@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-29T22:09:45.755Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: DEPLOY-09 claim authorizes on UnassignedQueue for owned rows",
+  "body": "Implemented DEPLOY-09 LLD adjudication (m-4680 option A) in services/project-management/src/project_management/assignment.py (_authorize_assignment mode-aware: claim -> UnassignedQueue, no targetOwner context; assign/transfer keep row-owner pick ProjectRecord/UnassignedQueue + targetOwner=current owner) and tests in services/project-management/tests/test_assignment_handlers.py (staggered covering-PM loser 409 AlreadyClaimed + UnassignedQueue/no targetOwner assertion; non-covering PM and PGM/admin 400 InvalidTarget on owned row; non-owner assign/transfer 403 ProjectRecord; internalReadOnly/orderOperations/role-less 403; owner re-claim 409; existing OCC race test unchanged). Risky spots to check: guard order unchanged (authenticate -> idempotency -> load 404 -> Cedar -> closed 409 -> coverage 400 -> conditional UPDATE -> 409 AlreadyClaimed); claim still passes targetCustomer context (only targetOwner omitted); no domain or mark_project_ready_for_execution change. Checks: services/project-management ruff check/format/mypy --strict src/pytest -q 1198 passed; tests/security/test_pm_assignment_policy.py 20 passed with cedarpy; tests/integration/test_pm_assignment_local.py 6 passed. Only the two declared files changed.",
+  "refs": [
+    "services/project-management/src/project_management/assignment.py",
+    "services/project-management/tests/test_assignment_handlers.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4686"
+}

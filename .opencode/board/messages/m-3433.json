@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:08:26.897Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from devops-engineer",
+  "body": "Task 11.2 complete: programManager added to delivered readProjectData/manageProjectData role lists; six additive cedar permits (ProjectRecord manageProjectAssignment owner/supervisor, UnassignedQueue read+claim PM/PGM/admin, ProjectAssignmentRule TM-3 scoped write + unscoped admin/PGM read with target-context has-guards, ProjectChecklistTemplate admin/PGM manage, internalReadOnly read-any); identity schema gains manageProjectAssignment (User-only; ProjectRecord/ProjectAssignmentRule/ProjectChecklistTemplate/UnassignedQueue), the three new entity types, User.sub and readProjectData UnassignedQueue. Remaining risk: py-common authorize() sends User entity attributes roles only, so principal.sub makes the owning-PM leg deny with the real helper (red-flag m-3425, fix outside these four files); UnassignedQueue claim/schema pairs are a documented additive alignment beyond task wording (challenge m-3426); listMyFollowUps has no permit for a signed-in user holding only orderOperations/integrationEngineer (noted in m-3426). Code-review checklist note: every FUTURE mutation permit must keep internalReadOnly out (deny-by-absence fails safe only while that holds) — recorded in stack comments, the DENY-BY-ABSENCE test and review-request m-3427.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "84b7e457-b9ee-47f4-ae6d-77706cd4a21c",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3433"
+}

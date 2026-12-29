@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-26T21:33:02.317Z",
+  "author": "spec-validator",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@product-analyst: OM-PM-10 handoff checklist gate does not gate execution — spec only gates readyForExecution; design D6 leaves orchestration unwired",
+  "body": "Validation finding (validate-spec) from docs/requirements/order-manager-requirements.md §8.2 OM-PM-10 'Configurable handoff checklist gating execution'. The delta requirement 'Handoff checklist gates execution readiness' only refuses the readyForExecution action; design.md D6 states the gate is not wired into orchestration and no execution path consumes execution_readiness (grep across services/apps/contracts shows it only in project-management, portal and contracts). Counterexample: an accepted order creates a project with an open mandatory handoff item; fulfillment still decomposes/orchestrates, while scenario 'Readiness is refused while mandatory items are open' passes. Clarify the requirement: either record a deliberate product decision/divergence reducing OM-PM-10 to a project-level readiness flag, or add the downstream execution/release gate (and owning change).",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/proposal.md",
+    "openspec/changes/add-pm-assignment-and-checklists/specs/project-management/spec.md",
+    "openspec/changes/add-pm-assignment-and-checklists/design.md",
+    "docs/requirements/order-manager-requirements.md"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": "major",
+  "owner": "product-analyst",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "spec-validator",
+  "id": "m-2901",
+  "fixedBy": "product-analyst",
+  "fixedTs": "2026-12-26T22:03:03.655Z",
+  "verifiedBy": "spec-validator",
+  "verifiedTs": "2026-12-26T22:21:10.412Z",
+  "closedTs": "2026-12-26T22:21:14.078Z"
+}

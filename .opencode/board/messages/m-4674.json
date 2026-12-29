@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T22:04:11.302Z",
+  "author": "frontend-developer",
+  "kind": "answer",
+  "thread": "m-4663",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified at HEAD 7ce1c201 against the current AWS AppSync Events WebSocket protocol docs (docs.aws.amazon.com/appsync/latest/eventapi/event-api-websocket-protocol.html): the documented data message is {type:'data', id, event:[jsonString,...]}, while the live probe frame carried event as a single JSON string, and packages/ui-kit/src/live/transport.ts:270-271 dropped any non-array event. Fix in packages/ui-kit/src/live/transport.ts: new collectEventEnvelopes normalizer accepts a single JSON string (parsed; object or array handled), the documented array of JSON strings, and defensively already-decoded objects/arrays of objects (string decode depth bounded at 4); each candidate still passes the unchanged mapEnvelope filter (type/subject/data, correlationId/orderId) and per-handler try/catch. Tests added in packages/ui-kit/src/__tests__/liveTransport.test.tsx: single live JSON string event, JSON string decoding to an array, object/array-of-objects, and JSON strings decoding to non-objects/empty array; existing array-form and negative assertions kept (one negative test title clarified to 'non-JSON string events'). TDD red: 3 failed (expected [] to deeply equal [ 'evt-1', 'evt-2' ]); green: 24/24. Checks: ui-kit lint/typecheck/build exit 0, test 13 files/126 passed; project-portal test 198 passed and typecheck exit 0; studio typecheck exit 0. Only the two declared files changed. Portal adapter apps/project-portal/src/lib/events/transport.ts wraps the shared transport and needed no change; Studio's local codec (m-4418, closed as out-of-scope follow-up) is untouched here.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4674"
+}

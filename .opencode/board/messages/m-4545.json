@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T19:10:45.980Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4542",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "CR-9 API-level tests added and green on HEAD c599b870. 8 new tests in tests/contract/test_project_management_contract.py: test_assignment_rule_patch_rejects_empty_merged_values_400_unchanged; test_checklist_collections_are_pm_customer_scoped_filtered_and_unfiltered; test_pgm_checklist_collections_read_the_supervised_union; test_pgm_collection_reads_use_the_supervised_union; test_internal_read_only_collection_reads_return_all_customers; test_overdue_task_customer_project_filter_and_sql_paging_headers; test_dangling_checklist_item_without_parent_checklist_returns_404; test_my_follow_ups_overdue_flag_is_true_within_the_first_day_past_due. 5 new real-Cedar router tests in tests/security/test_pm_assignment_policy.py (file now 20 tests): test_router__assignment_rule_patch_reauthorizes_merged_scope_with_real_cedar; test_router__checklist_collections_are_pm_and_pgm_scoped_with_real_cedar; test_router__pgm_and_read_only_collections_resolve_the_supervised_union_with_real_cedar; test_router__overdue_task_filter_and_role_scope_with_real_cedar; test_router__dangling_checklist_item_is_404_with_real_cedar. Verified on the fix tree: project-management 1188; py-common 620; identity 138; contract pair 345 passed (0 xfailed/xpassed; module collects 314); targeted security 136 passed; integration 26; existing PM harness 35; entity/four-date contract 59; portal 198; ui-kit 122; api-clients 8; infra 36 suites/770; lambda bundles 30/21/17/13; seed/smoke self-check exit 0; openspec strict valid; ruff check/format clean; coverage project_management 91%, identity_access 89%, galaxy_common 95%. Report updated to cycle 4, digest 2ca8d1f1791330082a52117633e9bbedbf88ca08190b8a641220c4491f31286b. Honest SKIPs: Playwright dev-env e2e 8 skipped (no live dev env; 13.4 gate not run); full combined tests/security 16 pre-existing failures (14 m-0200 cross-harness, each file passes in isolation 72/31/21/25, + 2 MAIN-SEC-01 archetype timeouts m-4503); pillow CVE-2026-137940 accepted residual DEF-PM-07. Advisory TS-CLIENT-01 raised to frontend-developer: codegen rewrites packages/api-clients/src/generated/project-management.ts (stale vs DEF-PM-03 contract responses); reverted to keep out-of-scope file untouched.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4545"
+}

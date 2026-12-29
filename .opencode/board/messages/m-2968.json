@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-26T22:04:48.959Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "D-UNASSIGNED-QUEUE: shared unassigned queue is an explicit MODIFIED cross-customer read exception; assignment targets must cover the project customer",
+  "body": "Product decision for add-pm-assignment-and-checklists (fixes val-2 / m-2904, and the coverage precondition part).\n\nDecision: the shared unassigned queue stays cross-customer and is recorded as the sole exception to assigned-customer scoping through three MODIFIED requirements carrying full updated content: project-management \"Project data is scoped to assigned customers\", identity-access \"A customer project manager sees only assigned customers data\", and project-portal \"Scoped login and access\". Callers holding customerProjectManager, programManager or admin may read queue entries; internalReadOnly and other roles are refused 403. Entries carry the project summary resource (id, name, description, customer reference, state, readiness, timestamps) and never sites, tasks or other detail; a direct request for the project remains 403 for non-covering callers.\n\nDecision (same finding): every assignment target — the caller on claim, the named target on assign/transfer, and the rule target — MUST be an active customerProjectManager holding a customer assignment covering the project's customer (design TM-2 OPTION A). Manual commands return 400 InvalidTarget; a directory outage fails closed with 503; the rule path fails safe (project stays unassigned, creation never blocked). Program-manager rule maintenance is scoped to supervised coverage and supervised-PM targets (TM-3), 403 otherwise.\n\nRationale: OM-PM-02 requires a shared queue for the default PM group; OM-PM-98 scoping remains intact for every project read and every detail. The TM-2 guard means a non-covering caller can neither claim nor receive the project, bounding the disclosure to customer references and project summary among internal PM staff (threat model S3/S9).\n\nAlternatives rejected: row-filtering the queue to covered customers — empties the shared claim pool for customers with no assigned PM and for PGMs (coverage derives from supervised PMs assignments) and forces rework of ADR-0024 decision 5, contracts, code, portal, tests and threat model; leaving the coverage check out of the spec — rejected because it leaves tests and contracts contradicting the implemented 400 InvalidTarget.\n\nConsequences: the three MODIFIED requirements take effect at archive; design D2, ADR-0024 decision 5, contracts and code already implement the exception; tests must assert the MODIFIED scoping rules.\n",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/proposal.md",
+    "openspec/changes/add-pm-assignment-and-checklists/specs/project-management/spec.md",
+    "openspec/changes/add-pm-assignment-and-checklists/specs/identity-access/spec.md",
+    "openspec/changes/add-pm-assignment-and-checklists/specs/project-portal/spec.md",
+    "docs/adr/0024-program-manager-supervision-decision-time-context.md"
+  ],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2968"
+}

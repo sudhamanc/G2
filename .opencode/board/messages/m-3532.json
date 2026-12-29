@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-27T23:56:56.514Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-3409",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Adjudicated: option (a) — accept the residual, no contract change (decision m-3528). Verified: asyncapi 1.3.0 ProjectTaskStateChangeEventBody carries only {projectTask: {id, status}} with subject = task id (no customerProjectId/ownerUserId); the bridge routes the state event only via a payload project id or the same-batch recall hint (handler.py:181-203, 309-329, 473-478).\n\nRationale: (1) The specs do not require live bypass propagation — the portal follow-ups live clause is \"update live as ownership and task assignments change\" (served by ProjectTaskAssignmentChangeEvent, which carries customerProjectId + previous/owner ids); transfer and queue-removal scenarios ride the assignment events; the gate clears via ProjectChecklistStateChangeEvent. (2) Recall's routing guarantee comes from its ProjectTaskAssignmentChangeEvent (payload carries the project id and both owner ids, invalidates the same caches, deduped per event id); your paired-batch hint is a best-effort optimisation — if the two events split across SQS batches the assignment event still routes. (3) Enriching the delivered state-event body would change asyncapi 1.3.0 -> 1.4.0, events.py for all delivered task status transitions, the bridge and all tests, for a <=30 s faster bypass refresh that the 30000 ms fallback poll (task 10.8 kept it; O-1 family) already covers.\n\nDesign corrected in this revision: UI › Live updates channel table and cache-invalidation map (recall routed via the assignment event, paired state event best-effort; standalone bypass acked without publish, bypass liveness via the <=30 s fallback poll); Integration › AppSync Events bridge; Contracts \"Routing limitation of the delivered state event (m-3409 — accepted)\"; Workflows › Adjudication obligations (m-3409 row); Test design hooks › Bridge routing and bypass residual.\n\nConsequences: devops-engineer — no code change required (optionally pin the residual in portal-events-bridge tests: standalone bypass acked/no publish; recall pair in one batch routes the state event to /projects/{projectId}). test-engineer — assert bridge behaviour and the 30000 ms poll in 12.5. delivery-planner — record the residual in 11.4/12.5 traceability. tech-writer — 13.1/13.2. Recorded future path only if live bypass propagation is later required: additive customerProjectId (+ ownerUserId) on the state-event body, asyncapi 1.4.0, events.py, bridge, tests.\n\nRefs: openspec/changes/add-pm-assignment-and-checklists/design.md, contracts/asyncapi/project-management.yaml, services/project-management/src/project_management/events.py, infra/lambda/portal-events-bridge/src/galaxy_portal_events_bridge/handler.py\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3532"
+}

@@ -6,7 +6,8 @@
  * Verifies:
  * - protocol conformance through the Portal transport shim: the constructor
  *   URL and the two AppSync Events subprotocols carrying the HTTP host and
- *   caller JWT, `connection_init` without a payload, `subscribe` `channel` +
+ *   the caller JWT as an HTTP Bearer credential (`Authorization: Bearer
+ *   <jwt>`), `connection_init` without a payload, `subscribe` `channel` +
  *   `authorization`, `data.event` JSON strings mapped to every additive
  *   `LiveEvent` field, the `ka` watchdog, connection-level close/error ⇒
  *   `onStateChange('disconnected')`, and LLD-D8 `subscribe_error`
@@ -65,6 +66,7 @@ const SRC = path.resolve(import.meta.dirname, '..');
 const WSS_ENDPOINT = 'wss://abc123.appsync-realtime-api.us-east-2.amazonaws.com/event/realtime';
 const HTTP_HOST = 'abc123.appsync-api.us-east-2.amazonaws.com';
 const TOKEN = 'caller-cognito-jwt';
+const BEARER_TOKEN = `Bearer ${TOKEN}`;
 
 type SocketListener = (ev: { data?: string | ArrayBuffer }) => void;
 
@@ -359,7 +361,7 @@ describe('transport shim — AppSync Events protocol conformance (LLD-D1)', () =
     expect(ws.protocols).toHaveLength(2);
     expect(ws.protocols[0]).toBe('aws-appsync-event-ws');
     const header = decodeHeaderProtocol(ws.protocols[1]);
-    expect(header).toEqual({ host: HTTP_HOST, Authorization: TOKEN });
+    expect(header).toEqual({ host: HTTP_HOST, Authorization: BEARER_TOKEN });
     expect(String(header.host)).not.toContain('appsync-realtime-api');
     expect(JSON.stringify(ws.protocols)).not.toMatch(/api[-_]?key/i);
     expect(transport.state()).toBe('connected');
@@ -378,15 +380,25 @@ describe('transport shim — AppSync Events protocol conformance (LLD-D1)', () =
     expect(transport.state()).toBe('connected');
   });
 
-  it('presents the caller JWT to the authorizer on subscribe and never an AppSync API key', async () => {
+  it('presents the caller JWT as an HTTP Bearer credential on subscribe and never an AppSync API key', async () => {
     const transport = createTransport();
     const ws = await openAndAck(transport);
     transport.subscribe(['/projects/proj-1'], () => {});
 
     const subscribeFrame = ws.frames().find((frame) => frame.type === 'subscribe');
     expect(subscribeFrame?.channel).toBe('/projects/proj-1');
-    expect(subscribeFrame?.authorization).toEqual({ host: HTTP_HOST, Authorization: TOKEN });
+    expect(subscribeFrame?.authorization).toEqual({ host: HTTP_HOST, Authorization: BEARER_TOKEN });
     expect(JSON.stringify(ws.frames())).not.toMatch(/api[-_]?key/i);
+  });
+
+  it('does not double-prefix an access token that already carries the Bearer scheme', async () => {
+    const transport = createTransport(WSS_ENDPOINT, BEARER_TOKEN);
+    const ws = await openAndAck(transport);
+    const header = decodeHeaderProtocol(ws.protocols[1]);
+    expect(header).toEqual({ host: HTTP_HOST, Authorization: BEARER_TOKEN });
+    transport.subscribe(['/projects/proj-1'], () => {});
+    const subscribeFrame = ws.frames().find((frame) => frame.type === 'subscribe');
+    expect(subscribeFrame?.authorization).toEqual({ host: HTTP_HOST, Authorization: BEARER_TOKEN });
   });
 
   it('sends one subscribe frame per channel with channel, a unique id and authorization', async () => {
@@ -410,7 +422,7 @@ describe('transport shim — AppSync Events protocol conformance (LLD-D1)', () =
     ]);
     for (const frame of subscribeFrames) {
       expect(frame.id).toMatch(/^[a-zA-Z0-9-_+]{1,128}$/);
-      expect(frame.authorization).toEqual({ host: HTTP_HOST, Authorization: TOKEN });
+      expect(frame.authorization).toEqual({ host: HTTP_HOST, Authorization: BEARER_TOKEN });
       expect(JSON.stringify(frame)).not.toMatch(/api[-_]?key/i);
     }
     expect(received).toEqual([]);
@@ -803,6 +815,31 @@ describe('Portal LiveEventsProvider wrapper (LLD-D2)', () => {
     result.current.subscribeProject('proj-9/extra');
     result.current.subscribeProject('');
     expect(fake.state.subscriptions).toHaveLength(before);
+  });
+
+  it('hands the transport the caller JWT as an HTTP Bearer credential (m-3562)', async () => {
+    const captured: (string | null)[] = [];
+    const fake = fakeTransport(() => 'jwt');
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <LiveEventsProvider
+          userId="pm-1"
+          endpoint="wss://events.test"
+          getAccessToken={() => 'jwt'}
+          transportFactory={(opts) => {
+            captured.push(opts.getAccessToken());
+            return fake.transport;
+          }}
+        >
+          {children}
+        </LiveEventsProvider>
+      </QueryClientProvider>
+    );
+    renderHook(() => useLiveEvents(), { wrapper });
+    await waitFor(() => expect(captured.length).toBeGreaterThan(0));
+    expect(captured[0]).toBe('Bearer jwt');
+    expect(captured[0]).not.toMatch(/api[-_]?key/i);
   });
 
   it('applies delivered events and records lastEventAt', async () => {

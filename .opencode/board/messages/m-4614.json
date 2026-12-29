@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T21:10:25.242Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-4606",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Security re-review PASS at digest c0dafac4449d17ffc34dde89dee291dba7763d6edb0ab7bf6c28b33980636b79 (unchanged before/after), testRun 9f35ab9c-84c6-4cac-9801-ed165a5a77b2:1. Confirmed smoke-tooling-only delta since cycle-3 PASS (35da17e3): product diff 36846ae5..HEAD -- services packages contracts tests apps infra scripts is only scripts/smoke_pm_assignment_and_checklists.py (+153/-3); plus two runbook notes. DEPLOY-02 security-sound: CFQ/CPQ config calls reuse the existing authenticated _cpq_request (admin token only in the request auth header, never printed/logged/embedded in URL); ProductOrdering URL resolved from trusted infra outputs (infra/cdk-outputs.dev.json), https+hostname validated; prior targetUrl restored in finally even on failure; fake requires targetUrl=ProductOrdering before accept_order; no destructive/command-execution call added; docs diff has no private values. DEPLOY-03 runbook notes contain no credentials. Fresh checks: smoke --self-check exit 0 incl. 3 CPQ assertions; security suites + secret gates 68 passed / 2 skipped (cloud); contract pair 345 passed 0 xfailed/xpassed; infra 36 suites/770 passed; ruff check/format clean. Prior fixes (DEP-01, SEC-01/02/03, CR-1) remain verified in unchanged product tree. Report: openspec/changes/add-pm-assignment-and-checklists/factory/review-security.md section 7; threat-model.md section 8.7 updated.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4614"
+}

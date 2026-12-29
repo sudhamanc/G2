@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T03:05:26.610Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4424",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified task 6.7 with real Cedar: sec:test_pm_assignment_policy.py::test_policy__my_followups_role_free_for_signed_in_users_client_refused and test_router__my_followups_role_free_and_client_refused_with_real_cedar pass: role-less/orderOperations/integrationEngineer/internalReadOnly get 200 own {projects,tasks} only, Client principals 403; those roles still 403 on collections/queue; pm:test_pm_workspace_handlers follow-ups tests pass.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4450"
+}

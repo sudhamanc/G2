@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T03:05:21.040Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3207",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified task 4.8 via 12.2/12.7: contract closure template create/update 400 ClosureAcceptanceItemRequired with nothing written/no audit row, 201 with mandatory customerAcceptance item; lowest-priority active default, no active template no instance, unknown/wrong-kind explicit template 404 with no project created; sec:test_pm_assignment_gates.py closure invariant + template default tests and pm:test_checklist_domain/test_checklist_handlers all pass. Note DEF-PM-04 (ProjectChecklistItem resource omits itemKey) is in _checklist_item_resource, separate from 4.8.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4436"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T03:29:48.532Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: test PASS from test-engineer",
+  "body": "Test cycle 2 PASS after fix round 1. Re-verified DEF-PM-01/02/03/04/05/06 and m-4469 fixes with the previously failing repro tests and full suites. DEF-PM-08 pins lifted from tests/contract/conftest.py (_PM_CONTRACT_AHEAD_OF_ROUTER_XFAIL = frozenset()): full project-management 1.5.0 + identity-access 1.2.0 Schemathesis conformance run is 337 passed, 0 failed, 0 xfailed, 0 xpassed; --runxfail over the 12 new PM operations is 22 passed. All spec scenarios in the three deltas have at least one passing test in factory/test-report.md; review-focus and adjudication rows all PASS. Coverage: project_management 91%, identity_access 89%, galaxy_common 94% (threshold 80%). Remaining honest SKIPs/residuals: Playwright dev-environment e2e is 8 skipped (no deployed dev environment; 13.4 operator gate not run); full combined tests/security directory shows 15 pre-existing cross-harness interference failures (m-0200 class) plus the pre-existing vertical-slice protected-paths scope guard, with each affected component suite passing in isolation; pillow 13.0.0 pip-audit CVE-2026-137940 is the accepted residual advisory (DEF-PM-07, no fix version). Task 11.3 table-level DSQL grants remain not delivered per the owner decision; the code-level append-only control passes the static source scan and no deployed table grant is claimed.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "f4ff380e-91b6-40fc-b8ec-579275895ad4",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4483"
+}

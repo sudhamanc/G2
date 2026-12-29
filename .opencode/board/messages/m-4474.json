@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T03:20:28.130Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-4469",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed in services/project-management/src/project_management/domain/assignment.py::apply_assignment_rules: captures the Txn 2 (updated, outbox_rows) result and calls events.publish_rows(outbox_rows, provider=provider) right after the rule-mode transaction commits, wrapped fail-safe so a publish failure never blocks creation (the outbox sweeper remains the recovery path). Added tests in services/project-management/tests/test_assignment_domain.py: test_rule_assignment_publishes_assignment_event_after_commit (event published + row marked published) and test_rule_assignment_publish_failure_stays_fail_safe (publish attempted, assignment still committed, row unpublished). Checks: ruff check/format, mypy --strict src, pytest -q (1172 passed) in services/project-management; integration suites test_pm_assignment_target_coverage.py + test_pm_assignment_local.py (18 passed).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4474"
+}

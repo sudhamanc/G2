@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-29T18:15:17.452Z",
+  "author": "factory",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@tech-writer: resolve services/project-management/README.md merge conflict + update 11.3 wording (m-4487) in README and deploy-dev runbook",
+  "body": "Merging origin/main into this branch twice conflicted services/project-management/README.md: (1) the spec-delta/design link paragraph (lines ~76-91) — origin/main archived four-date-model as openspec/changes/archive/2026-12-28-add-four-date-model/ while HEAD adds the add-pm-assignment-and-checklists spec/design links; combine coherently: kept archived links (2026-12-10 core, 2026-12-11 reporting+appointments, 2026-12-29 hierarchy, 2026-12-28 four-date-model) plus our add-pm-assignment-and-checklists spec delta and design links. (2) the Links section (lines ~1987-1998) — keep origin/main's archived four-date-model spec/design link and our PM-assignment links, API contract line (1.5.0 with the 29 PM-workspace operations) and event contract line (1.3.0 with the three PM-workspace events). Also close m-4487: the mentions of task 11.3 as pending the owner decision in services/project-management/README.md and docs/runbooks/deploy-dev.md must now say task 11.3 is CLOSED as not applicable (2026-12-29 owner decision m-4484/m-3540: shared admin DSQL login kept; no stack change; append-only rests on absent UPDATE/DELETE SQL + the 12.7 static source scan). Remove all conflict markers; verify every relative link resolves and run npx openspec validate add-pm-assignment-and-checklists --strict.",
+  "refs": [
+    "services/project-management/README.md",
+    "docs/runbooks/deploy-dev.md"
+  ],
+  "to": [
+    "tech-writer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "docs",
+  "severity": "minor",
+  "owner": "tech-writer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
+  "id": "m-4490",
+  "ackedBy": "tech-writer",
+  "ackedTs": "2026-12-29T18:16:53.260Z",
+  "fixedBy": "tech-writer",
+  "fixedTs": "2026-12-29T18:16:53.682Z",
+  "verifiedBy": "factory",
+  "verifiedTs": "2026-12-29T18:18:57.605Z",
+  "closedTs": "2026-12-29T18:18:57.791Z"
+}

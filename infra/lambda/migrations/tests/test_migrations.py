@@ -250,6 +250,32 @@ def test_bundled_sql_is_byte_identical_to_service_migrations() -> None:
         assert bundled[name] == content, f"{name} drifted from the source migrations"
 
 
+# The add-pm-assignment-and-checklists identity-access migration set (task 2.5)
+# is pinned explicitly: the directory-wide parity test above derives its
+# expected set from services/identity-access/migrations/, so a file missing
+# from BOTH sides would still pass it. This list pins 0013/0014 so both files
+# must be present in the bundle byte-identical to their services sources.
+PROGRAM_ASSIGNMENT_MIGRATIONS = (
+    "0013_identity_program_assignment.sql",
+    "0014_idx_identity_program_assignment_pgm.sql",
+)
+
+
+def test_program_assignment_migrations_0013_0014_are_bundled_verbatim() -> None:
+    for name in PROGRAM_ASSIGNMENT_MIGRATIONS:
+        source = SERVICE_MIGRATIONS_DIR / name
+        bundled = BUNDLED_SQL_DIR / name
+        assert source.is_file(), f"{name} is missing from {SERVICE_MIGRATIONS_DIR}"
+        assert bundled.is_file(), (
+            f"{name} is missing from the bundled sql/ — re-sync "
+            "infra/lambda/migrations/src/galaxy_migrations/sql/ from "
+            "services/identity-access/migrations/"
+        )
+        assert bundled.read_bytes() == source.read_bytes(), (
+            f"{name} drifted from services/identity-access/migrations/"
+        )
+
+
 # ------------------------------------------------------------------ handler
 
 

@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-26T23:54:03.057Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 4.8 closure template invariant and selection",
+  "body": "Task 4.8 done. Changed: services/project-management/src/project_management/domain/checklists.py, services/project-management/src/project_management/checklists.py, services/project-management/tests/test_checklist_domain.py, services/project-management/tests/test_checklist_handlers.py (new). Checks: ruff check/format, mypy --strict src, pytest (809 passed) all green. Risky spots: closure invariant validated in create_template before any write and in update_template against stored items (400 ClosureAcceptanceItemRequired, no row/audit/event); create handler now maps camelCase itemKey/defaultOwnerUserId to domain item_key/default_owner_user_id; _instantiate_kind rejects unknown and wrong-kind explicit template ids with 404 (creation transaction rolls back — no project/checklist/event). Check: closure create/update without mandatory customerAcceptance item -> 400 and nothing written; create with it -> 201; lowest-priority active default; no active template -> no instance; unknown/wrong-kind explicit template -> 404 with no project created.",
+  "refs": [
+    "services/project-management/src/project_management/domain/checklists.py",
+    "services/project-management/src/project_management/checklists.py",
+    "services/project-management/tests/test_checklist_domain.py",
+    "services/project-management/tests/test_checklist_handlers.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3207",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-29T03:05:20.840Z"
+}

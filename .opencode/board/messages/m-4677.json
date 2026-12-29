@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T22:06:12.259Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-4664",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "DEPLOY-07/08 fixed in scripts/smoke_pm_assignment_and_checklists.py only. DEPLOY-07: new _events_from_data_frame normalizes frame.event as JSON string (object or array of events), array of JSON strings, or list of objects, ignoring malformed items; LiveSubscription.wait_until uses it; FakeSubscription now emits data frames in string (default) or list form and parses via helper. DEPLOY-08: leg 3 requires ProjectTaskAssignmentChangeEvent (subject task id, data ownerUserId null, status open) via _recall_assignment_received, accepts the paired state event when present (2s best-effort wait, recorded stateEvent=present/absent) and passes with assignment alone per m-3409; check renamed. Self-check adds frame parser cases (string single, string array, list strings, malformed ignored, objects), fake emits both forms, and an assignment-only run (emit_recall_state_event=False). TDD red: string frames yielded 263/445 raw char events; assignment-only run rc=1 leg 3 failed. Green: --self-check exit 0 smoke checks PASS; ruff check/format and py_compile clean.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4677"
+}

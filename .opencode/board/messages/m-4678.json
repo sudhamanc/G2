@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-29T22:06:17.399Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "DEPLOY-07/08 smoke AppSync parsing and recall event check fix for review",
+  "body": "Only scripts/smoke_pm_assignment_and_checklists.py changed. DEPLOY-07: _events_from_data_frame handles frame.event JSON string (object or JSON array), array of JSON strings, list of objects, ignores malformed items; LiveSubscription.wait_until uses it; FakeSubscription.deliver emits string (default) or list frames and parses via helper; self-check parser cases for all forms via FrameSocket + LiveSubscription. DEPLOY-08: leg 3 now requires ProjectTaskAssignmentChangeEvent (subject task id, owner null, status open) via _recall_assignment_received, accepts ProjectTaskStateChangeEvent when present (2s wait, stateEvent present/absent detail), passes with assignment only per m-3409; check renamed; FakeSmokeApi emit_recall_state_event toggle; self-check runs assignment-only fake (appsync_frame_form=list) and asserts rc 0. TDD red: string frames char-iterated (events=263/445), assignment-only rc=1 leg3 failed; green --self-check exit 0 smoke checks PASS; ruff/format/py_compile clean.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4678"
+}

@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-29T19:10:46.696Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Security re-review cycle 2: SEC-01/03 fixes verified at API level with real Cedar + contract tests",
+  "body": "Test cycle 4 on HEAD c599b870 (backend review fix round 1 commit on top of ed46ff8f). Report: openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md; digest 2ca8d1f1791330082a52117633e9bbedbf88ca08190b8a641220c4491f31286b; validationRun 0a9cc335-c6b4-4386-93eb-aad2c1062572:1; testRun be47ed0f-9227-446a-994a-9ab64fa085fb:1. Files changed this test run: tests/contract/test_project_management_contract.py (8 new CR-9 tests; module collects 314), tests/security/test_pm_assignment_policy.py (5 new real-Cedar router tests; file 20 tests), openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md (cycle 4: traceability rows updated, CR-9 adjudication row, suites/coverage/operational evidence/defects; new advisory TS-CLIENT-01 generated-client drift raised to frontend-developer). Suites on this tree: project-management 1188 (cov 91%), identity-access 138 (89%), py-common 620 (95%), contract pair 345 passed 0 xfailed/xpassed (runxfail 22), targeted security 136 passed (2 cloud skipped), integration 26, existing PM harness 35, entity/four-date contract 59, portal 198, ui-kit 122, api-clients 8, infra 36 suites/770, lambda bundles 30/21/17/13, seed/smoke self-check exit 0, openspec strict valid, ruff check/format clean. RISKY SPOTS TO CHECK: (1) the 5 real-Cedar router tests rely on harness-seeded checklists/acceptances and per-test supervision rows (identity_program_assignment) to exercise the PGM union and revocation; (2) the contract overdue test seeds due dates relative to datetime.now(UTC) (-3d/-2d/-1d and +/-2h) — deterministic within the day, no sleeps; (3) full combined tests/security still shows 16 pre-existing failures (14 m-0200 cross-harness + 2 MAIN-SEC-01 archetype timeouts, m-4503) with all our files passing; vertical slice passes 9/9 when protected paths are clean; (4) codegen freshness check produced a diff in packages/api-clients/src/generated/project-management.ts, restored to HEAD and raised TS-CLIENT-01; (5) Playwright e2e remains 8 skipped (no deployed dev env; 13.4 gate not run); pillow CVE-2026-137940 remains accepted residual DEF-PM-07; task 11.3 closed not applicable. Re-review requested for cycle 2: verify the API-level coverage of CR-1..CR-4, CR-8, SEC-01..03 and the updated traceability. SECURITY FOCUS: SEC-01/CR-2 corrected by tests/contract/test_project_management_contract.py::test_checklist_collections_are_pm_customer_scoped_filtered_and_unfiltered + ::test_pgm_checklist_collections_read_the_supervised_union and tests/security/test_pm_assignment_policy.py::test_router__checklist_collections_are_pm_and_pgm_scoped_with_real_cedar (PM unfiltered/filtered only c-1; foreign project/checklist filter 403 no data; PGM union; admin unfiltered). SEC-03/CR-3 corrected by ::test_pgm_collection_reads_use_the_supervised_union + ::test_internal_read_only_collection_reads_return_all_customers (contract) and test_router__pgm_and_read_only_collections_resolve_the_supervised_union_with_real_cedar (real Cedar: in-scope visible, out-of-scope filter 403, wider union, unassignment revokes; internalReadOnly read-all across /customerProject, /projectSite, /projectTask, /projectChecklist, /projectAcceptance). SEC-02/CR-7 dangling item 404 for read-any and PM callers (contract + real Cedar). CR-1 blocker: test_router__assignment_rule_patch_reauthorizes_merged_scope_with_real_cedar (PATCH retarget to c-2 / unsupervised pm-second -> 403, row unchanged, no rule.update audit; empty merged -> 400 InvalidInput; in-scope -> 200 + audit) + contract empty-value test. CR-4: overdueTask filter/scope with real Cedar and SQL paging headers. CR-8: follow-up overdue flag 2 h past due. Connectivity/authorizer/gates suites unchanged and green (136 targeted). Threat-model residuals unchanged (ICA-12 shared admin posture, code-level append-only control, DEF-PM-07 pillow, MAIN-SEC-01 m-4503).",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md",
+    "tests/security/test_pm_assignment_policy.py",
+    "tests/contract/test_project_management_contract.py"
+  ],
+  "to": [
+    "security-reviewer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "major",
+  "owner": "security-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4549",
+  "ackedBy": "security-reviewer",
+  "ackedTs": "2026-12-29T19:26:25.680Z"
+}

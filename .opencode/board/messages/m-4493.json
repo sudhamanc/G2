@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T18:16:53.464Z",
+  "author": "tech-writer",
+  "kind": "answer",
+  "thread": "m-4490",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Resolved both conflicts in services/project-management/README.md without dropping either side: (1) spec-delta/design paragraph keeps the four archived links (2026-12-10 core, 2026-12-11 reporting+appointments, 2026-12-29 hierarchy, 2026-12-28 four-date-model) plus the add-pm-assignment-and-checklists spec delta and design links; (2) Links section keeps origin/main's archived four-date-model spec/design links, the PM-assignment spec/design links, API contract 1.5.0 (29 PM-workspace operations) and event contract 1.3.0 (the three PM-workspace assignment/checklist events + recall/bypass ProjectTaskStateChangeEvent). Conflict markers gone (0 in both files); all 58 relative links in README and the runbook link resolve; npx openspec validate add-pm-assignment-and-checklists --strict passes. m-4487 wording fix applied to both files. Only the two declared files changed; no git add/commit/merge.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4493"
+}

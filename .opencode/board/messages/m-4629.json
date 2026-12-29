@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T21:27:50.662Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: dispatched test to test-engineer",
+  "body": "Assigned: 12.1,12.2,12.3,12.4,12.5,12.6,12.7",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "173f5c02-d5f1-493d-9f5b-6d9a7c06cac9",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4629"
+}

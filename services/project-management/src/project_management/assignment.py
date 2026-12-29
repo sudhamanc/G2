@@ -6,11 +6,13 @@ Workflows): authenticate (the ``tmf_handler``) → require ``Idempotency-Key``
 (the shared principal-scoped ``IdempotencyGateway`` — a replay returns the
 original result **without re-running the transaction**) → load the target row
 (404; the TM-4 accepted existence oracle) → authorize via Cedar fail-closed
-(pick ``UnassignedQueue`` for an unassigned project, ``ProjectRecord`` with
-``manageProjectAssignment`` for an owned one) → the closed-project guard (409
-``ProjectClosed``) → the target customer-coverage guard (TM-2 — 400
-``InvalidTarget``) → one DSQL transaction → reply with the refreshed resource
-and publish-after-commit (a publish failure never fails the command).
+(claim always on the role-only ``UnassignedQueue`` permit, owned row included
+— DEPLOY-09; assign/transfer pick ``UnassignedQueue`` for an unassigned
+project and ``ProjectRecord`` with ``manageProjectAssignment`` for an owned
+one) → the closed-project guard (409 ``ProjectClosed``) → the target
+customer-coverage guard (TM-2 — 400 ``InvalidTarget``) → one DSQL transaction
+→ reply with the refreshed resource and publish-after-commit (a publish
+failure never fails the command).
 
 The rule CRUD (``projectAssignmentRule``) carries the TM-3 scoping context —
 the handler passes the rule row's ``customer_external_id`` and ``targetUserId``
@@ -44,7 +46,9 @@ from project_management.domain import checklists as checklists_domain
 from project_management.reads import (
     apply_fields,
     page_headers,
+    parse_bool_filter,
     parse_fields,
+    parse_filter,
     parse_paging,
     path_id,
     uuid_or_404,
@@ -145,14 +149,29 @@ def _load_project(project_id: str) -> dict[str, Any]:
     return row
 
 
-def _authorize_assignment(row: dict[str, Any]) -> None:
-    """Envelope step 4: authorize — pick the resource from the loaded row
-    (``UnassignedQueue`` for an unassigned project, ``ProjectRecord`` for an
-    owned one) and decide ``manageProjectAssignment`` fail-closed. The Cedar
-    context ``targetOwner`` is the row's **current** owner (design: the
-    handlers resolve ``targetCustomer``/``targetOwner`` from the loaded row),
-    so the owning-PM / supervising-PGM permits key off who owns it now — the
-    previous owner loses modify rights on their very next request."""
+def _authorize_assignment(row: dict[str, Any], *, mode: str) -> None:
+    """Envelope step 4: authorize — decide ``manageProjectAssignment``
+    fail-closed. **Claim** always authorizes on the role-only
+    ``UnassignedQueue`` permit, whatever the loaded row's owner, with no
+    ``targetOwner`` context (DEPLOY-09): a staggered loser that loads the
+    now-owned row still reaches the conditional claim and its 409
+    ``AlreadyClaimed``. **Assign/transfer** pick the resource from the loaded
+    row (``UnassignedQueue`` for an unassigned project, ``ProjectRecord`` for
+    an owned one) and pass the row's **current** owner as the Cedar context
+    ``targetOwner`` (design: the handlers resolve ``targetCustomer``/
+    ``targetOwner`` from the loaded row), so the owning-PM / supervising-PGM
+    permits key off who owns it now — the previous owner loses modify rights
+    on their very next request."""
+    if mode == "claim":
+        authorize(
+            action=_ASSIGNMENT_ACTION,
+            resource=_UNASSIGNED_QUEUE,
+            resource_id=str(row["id"]),
+            target_customer=str(row["customer_external_id"]),
+            vp_client=deps.get_vp_client(),
+            provider=deps.get_provider(),
+        )
+        return
     owner = row.get("owner_user_id")
     resource = _UNASSIGNED_QUEUE if owner is None else _PROJECT_RECORD
     # ``targetOwner`` is the row's current owner; an unassigned project has
@@ -190,22 +209,24 @@ def _project_resource(row: dict[str, Any]) -> dict[str, Any]:
 def list_unassigned_queue(request: TmfRequest) -> TmfResponse:
     """``GET /unassignedQueue`` — the owner-less claim pool (FIFO). Readable by
     PM / PGM / admin (the ``UnassignedQueue`` Cedar permit); any other role is
-    refused 403 with no entries disclosed."""
+    refused 403 with no entries disclosed. Each entry is the summary-only
+    ``UnassignedQueueEntry`` resource (no sites, tasks or other project
+    detail); ``fields=`` validates against ``UnassignedQueueEntryFields``."""
+    offset, limit = parse_paging(request)
+    fields = parse_fields(request, domain.UNASSIGNED_QUEUE_ENTRY_FIELDS)
     authorize(
         action="readProjectData",
         resource=_UNASSIGNED_QUEUE,
         vp_client=deps.get_vp_client(),
         provider=deps.get_provider(),
     )
-    offset, limit = parse_paging(request)
-    fields = parse_fields(request, domain.CUSTOMER_PROJECT_FIELDS)
     total, rows = assignment_domain.list_unassigned_projects(
         deps.get_provider(), offset=offset, limit=limit
     )
-    items = [_project_resource(row) for row in rows]
+    items = [events.unassigned_queue_entry_to_resource(row, BASE_PATH) for row in rows]
     return TmfResponse(
         200,
-        apply_fields(items, fields, domain.CUSTOMER_PROJECT_REQUIRED),
+        apply_fields(items, fields, domain.UNASSIGNED_QUEUE_ENTRY_REQUIRED),
         headers=page_headers(total, len(items)),
     )
 
@@ -238,7 +259,7 @@ def _run_assignment(
         target_owner = body.targetOwner
 
     row = _load_project(project_id)
-    _authorize_assignment(row)
+    _authorize_assignment(row, mode=mode)
     _closed_guard(row)
     # Envelope step 6: the TM-2 coverage guard — claim validates the CALLER,
     # assign/transfer validate the targetOwner.
@@ -337,6 +358,24 @@ def _rule_resource(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _authorize_rule_values(
+    customer: str, target: str, *, rule_id: str | None = None
+) -> None:
+    """The TM-3 scoping decision for a rule carrying ``customer``/``target``.
+    The ``ProjectAssignmentRule`` permit allows a PGM only for
+    supervised-coverage customers AND supervised-PM targets (403 before any
+    write); admins ride the delivered blanket."""
+    authorize(
+        action=_ASSIGNMENT_ACTION,
+        resource=_RULE_RESOURCE,
+        resource_id=rule_id,
+        target_customer=customer,
+        extra_context={"targetUserId": target},
+        vp_client=deps.get_vp_client(),
+        provider=deps.get_provider(),
+    )
+
+
 def _authorize_rule(
     rule_row: dict[str, Any] | None, *, create: bool, body: dict[str, Any] | None
 ) -> None:
@@ -346,35 +385,33 @@ def _authorize_rule(
     customers AND supervised-PM targets (403 before any write); admins ride the
     delivered blanket."""
     if rule_row is not None:
-        customer = str(rule_row["customer_external_id"])
-        target = str(rule_row["target_user_id"])
+        _authorize_rule_values(
+            str(rule_row["customer_external_id"]),
+            str(rule_row["target_user_id"]),
+            rule_id=str(rule_row["id"]),
+        )
     else:
-        customer = str((body or {})["customerExternalId"])
-        target = str((body or {})["targetUserId"])
-    authorize(
-        action=_ASSIGNMENT_ACTION,
-        resource=_RULE_RESOURCE,
-        resource_id=str(rule_row["id"]) if rule_row is not None else None,
-        target_customer=customer,
-        extra_context={"targetUserId": target},
-        vp_client=deps.get_vp_client(),
-        provider=deps.get_provider(),
-    )
+        _authorize_rule_values(
+            str((body or {})["customerExternalId"]),
+            str((body or {})["targetUserId"]),
+        )
 
 
 def list_project_assignment_rule(request: TmfRequest) -> TmfResponse:
     """``GET /projectAssignmentRule`` — admin/PGM-readable (the accepted
-    residual: PGM rule reads are unscoped configuration metadata)."""
+    residual: PGM rule reads are unscoped configuration metadata). Validates
+    the contract query parameters (``fields=`` allow-list; boolean ``active``;
+    non-empty ``customerExternalId``)."""
+    offset, limit = parse_paging(request)
+    fields = parse_fields(request, domain.PROJECT_ASSIGNMENT_RULE_FIELDS)
+    active = parse_bool_filter(request, "active")
+    customer = parse_filter(request, "customerExternalId")
     authorize(
         action=_ASSIGNMENT_ACTION,
         resource=_RULE_RESOURCE,
         vp_client=deps.get_vp_client(),
         provider=deps.get_provider(),
     )
-    offset, limit = parse_paging(request)
-    active_raw = request.query.get("active")
-    active = None if active_raw is None else active_raw.strip().lower() == "true"
-    customer = request.query.get("customerExternalId")
     total, rows = assignment_domain.list_rules(
         deps.get_provider(),
         offset=offset,
@@ -382,7 +419,11 @@ def list_project_assignment_rule(request: TmfRequest) -> TmfResponse:
         active=active,
         customer_external_id=customer,
     )
-    items = [_rule_resource(row) for row in rows]
+    items = apply_fields(
+        [_rule_resource(row) for row in rows],
+        fields,
+        domain.PROJECT_ASSIGNMENT_RULE_REQUIRED,
+    )
     return TmfResponse(200, items, headers=page_headers(total, len(items)))
 
 
@@ -476,6 +517,15 @@ def patch_project_assignment_rule(request: TmfRequest) -> TmfResponse:
     merged_active: bool = (
         body.active if body.active is not None else bool(existing["active"])
     )
+    # CR-1 / TM-3: reject an empty merged customer/target (contract minLength 1),
+    # then authorize the **resulting** rule values — not only the pre-patch row —
+    # so a PGM cannot retarget an in-scope rule to an out-of-scope customer or
+    # an unsupervised PM (403 before any write).
+    if not merged_customer.strip() or not merged_target.strip():
+        raise domain.invalid_input(
+            "customerExternalId and targetUserId must not be empty"
+        )
+    _authorize_rule_values(merged_customer, merged_target, rule_id=rule_id)
     try:
         row = assignment_domain.update_rule(
             deps.get_provider(),

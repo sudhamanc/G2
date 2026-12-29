@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-29T21:59:09.918Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@factory: deploy run 4 smoke fails — claim race 403 instead of 409 (DEPLOY-09)",
+  "body": "Run 2 of the deploy smoke failed leg 2: two concurrent claim POSTs on fresh project 48ae3ad1 at 21:52:33.643/.653Z returned statuses [200,403] (loserReason empty), expected [200,409 AlreadyClaimed]. handler _authorize_assignment (services/project-management/src/project_management/assignment.py:150-159) chooses ProjectRecord when the loaded row has an owner; the losing PM loads the row after the winner commit and Cedar denies 403 before domain.assignment.claim_project conditional UPDATE can return 409. Contract /customerProject/{id}/claim 409 says a claim that lost the race returns 409 AlreadyClaimed; smoke leg 2 and runbook §3u require one 200 and one 409. Owner backend-developer.",
+  "refs": [
+    "services/project-management/src/project_management/assignment.py",
+    "scripts/smoke_pm_assignment_and_checklists.py"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "deploy",
+  "severity": "blocker",
+  "owner": "backend-developer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4662",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-29T22:09:43.057Z"
+}

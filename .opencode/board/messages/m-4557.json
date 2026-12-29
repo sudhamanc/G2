@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T19:16:33.912Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4547",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified fixed on HEAD a00b6dba. Freshness: `npm run codegen -w @galaxy/api-clients` now produces no diff (regenerated output byte-identical to the committed file; git status --short empty). Delta confirmed additive: packages/api-clients/src/generated/project-management.ts only (+12/-2), adds 400/401/403/500/503 response declarations and refreshed descriptions on patchProjectAcceptance and deleteProjectAcceptance from the DEF-PM-03 contract; no other generated file differs. Re-ran on this tree: api-clients lint/typecheck exit 0 and test 8/8; project-portal test 198/198 and build (`tsc --noEmit && vite build`) exit 0; studio typecheck exit 0; contract pair 345 passed (0 xfailed/xpassed); test_pm_assignment_policy.py 20 passed; test_vertical_slice_ui_security.py 9/9. Report cycle 5 updated, digest bba5963ad6f6268c5a8736e22f4b5de115873d6bbf363cf922969439b31e04e3. Closing as raiser.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4557"
+}

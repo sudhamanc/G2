@@ -24,6 +24,7 @@ import { OrchestrationStack } from '../lib/orchestration-stack';
 import { OrderIntakeStubStack } from '../lib/order-intake-stub-stack';
 import { PartyAccountStack } from '../lib/party-account-stack';
 import { PartySimulatorStack } from '../lib/party-simulator-stack';
+import { PortalEventsStack } from '../lib/portal-events-stack';
 import { DOCUMENTS_BUCKET, ProjectManagementStack } from '../lib/project-management-stack';
 import { WebHostingStack, builtApp } from '../lib/web-hosting-stack';
 import { ProductCatalogStack } from '../lib/product-catalog-stack';
@@ -633,6 +634,49 @@ const projectManagement = new ProjectManagementStack(app, 'Galaxy-dev-ProjectMan
   // m-1143). Additive.
   notificationsM2mClientId: componentIdentities.notificationsClientId,
 });
+
+// 4k-ter. The portal-events stack (add-pm-assignment-and-checklists task 11.4;
+// design › UI › Live updates + Integration › AppSync Events bridge):
+// Galaxy-dev-PortalEvents — the AppSync Events API (namespaces `/projects/
+// {projectId}` and `/users/{userId}/followups`), the publish-side API key
+// secret (`galaxy/dev/appsync/events-api-key`, held by the bridge Lambda
+// ONLY), the bridge consumer queue + DLQ + ESM and the single component-scoped
+// hub listener registration (`sqs:portal-events`, `component=project-management`).
+// HMAC/API-key grant boundary (TM-1): the shared events API key is publish-side
+// only; browser subscriptions use the AppSync Events Lambda authorizer wired by
+// task 11.5. Hub acceptance (former task 7.2): the delivered PM publish binding
+// (`sourceComponent == "project-management"`, project-management-stack.ts)
+// covers all project-management event types with NO new registration, listener
+// or queue on the publisher side — this stack adds only the portal bridge's own
+// consumer lane. Deploy order: ... → EventHub → ProjectManagement → PortalEvents
+// (one-way edges: EventHub apiEndpoint + ComponentIdentities PM M2M client id;
+// the stack-level dependency below carries the operator runbook's order — the
+// bridge consumes project-management events).
+const portalEvents = new PortalEventsStack(app, 'Galaxy-dev-PortalEvents', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  // The hub HTTP API endpoint (the deploy-time listener registration target).
+  hubApiUrl: eventHub.apiEndpoint,
+  // The Cognito client-credentials token endpoint lives on the user-pool
+  // domain host (the delivered derivation — same shape as the PM stack).
+  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
+  // The delivered project-management M2M client id (ComponentIdentities): its
+  // existing `projectManagementRegisterHub` Cedar permit covers the single
+  // `sqs:portal-events` registration — no new Cedar policy.
+  m2mClientId: componentIdentities.projectManagementClientId,
+  // Task 11.5 (TM-1) subscription Lambda authorizer wiring: the shared
+  // Foundation DSQL cluster for the decision-time identity-directory and
+  // project-customer reads, plus the Identity pool/web-client ids for Cognito
+  // JWKS verification (audience = the PKCE web client only; browser user
+  // tokens, never the publish-side API key).
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+});
+portalEvents.addStackDependency(
+  projectManagement,
+  'PortalEvents bridges project-management events; deploy after ProjectManagement',
+);
 
 // 4l. The model-registry stack (add-model-registry task 6.2; design › §10/§11):
 // the bring-your-own-model registry — API router Lambda (handler-side auth),

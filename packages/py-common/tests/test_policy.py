@@ -299,12 +299,13 @@ def test_user_principal_carries_roles_entity_and_assignments() -> None:
         "entityType": "User",
         "entityId": "user-1",
     }
-    # Inline principal entity with the roles attribute (no entity sync).
+    # Inline principal entity with the roles and sub attributes (no entity sync).
     assert call["entities"] == [
         {
             "identifier": {"entityType": "User", "entityId": "user-1"},
             "attributes": {
                 "roles": {"set": [{"string": "customerProjectManager"}]},
+                "sub": {"string": "user-1"},
             },
         }
     ]
@@ -322,6 +323,28 @@ def test_user_principal_carries_roles_entity_and_assignments() -> None:
         "actionId": "readDemoRecord",
     }
     assert call["resource"] == {"entityType": "DemoRecord", "entityId": "record-9"}
+
+
+def test_inline_user_entity_carries_sub_equal_to_caller_subject() -> None:
+    """m-3425 / decision m-3526: the owning-PM `ProjectRecord` permit reads
+    `principal.sub`, so the inline `User` entity carries the caller subject as
+    a Cedar String attribute alongside `roles`."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = AssignmentsExecutor(assignments=["customer-a"])
+    with use_caller(_user(subject="cognito-sub-42", roles=("customerProjectManager",))):
+        authorize(
+            action="manageProjectAssignment",
+            resource="ProjectRecord",
+            resource_id="project-7",
+            target_customer="customer-a",
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    entities = vp.calls[0]["entities"]
+    assert entities is not None and len(entities) == 1
+    attributes = entities[0]["attributes"]
+    assert attributes["sub"] == {"string": "cognito-sub-42"}
+    assert attributes["roles"] == {"set": [{"string": "customerProjectManager"}]}
 
 
 def test_client_principal_skips_assignments_and_roles() -> None:

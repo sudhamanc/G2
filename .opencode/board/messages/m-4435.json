@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T03:05:20.648Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3165",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified task 4.6 via 12.3/12.5 and unit suites: int:test_pm_assignment_local.py::test_recall_writes_both_outbox_rows_and_bypass_writes_one_state_event (one ProjectTaskAssignmentChangeEvent owner null/status open/action recalled + one ProjectTaskStateChangeEvent status open; bypass one state event only), pm:test_workspace_domain.py + pm:test_events.py (both pinned payloads, same-transaction commit), contract:test_recall_returns_task_to_pool_and_publishes_both_events and bypass tests. All pass.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4435"
+}

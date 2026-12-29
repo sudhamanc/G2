@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T21:03:59.916Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-4595",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "DEPLOY-02 fixed in scripts/smoke_pm_assignment_and_checklists.py only. run_smoke calls begin_order_intake(admin) before leg 1 and restores the prior CPQ targetUrl in a finally even on failure. LiveSmokeApi resolves Galaxy-dev-ProductOrdering.ApiEndpoint from outputs, GETs /_sim/cpq/config, PUTs targetUrl=ProductOrdering before POST /submissions, and PUTs the prior targetUrl back after. FakeSmokeApi mirrors GET/PUT config and accept_order fails unless targetUrl is ProductOrdering. TDD: red FAIL CPQ targetUrl is not pointing at ProductOrdering before submission (exit 1); green --self-check exit 0 with smoke checks PASS plus 3 new PASS assertions. ruff check, ruff format --check, py_compile clean.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4600"
+}

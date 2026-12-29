@@ -1,0 +1,30 @@
+{
+  "ts": "2026-12-26T21:33:02.320Z",
+  "author": "spec-validator",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: task recall emits only ProjectTaskAssignmentChangeEvent despite existing spec requirement + product-analyst m-1834 (both events)",
+  "body": "Validation finding (validate-spec): existing requirement 'Project state changes are announced as events' (openspec/specs/project-management/spec.md:119) mandates one ProjectTaskStateChangeEvent per task status change; recall moves inProgress->open. Product-analyst m-1834 answered that recall must publish BOTH ProjectTaskAssignmentChangeEvent and ProjectTaskStateChangeEvent (one of each). However design.md D4/per-command table line 1299 still says one ProjectTaskAssignmentChangeEvent and services/project-management/src/project_management/domain/workspace.py recall_task (lines 257-316) / events.py (lines 429-434, 643-647) explicitly skip the state event. Update design.md D4/event tables/tasks/contracts + implementation once the spec wording is fixed (spec owner product-analyst). This also affects the #17 notification consumer event contract.",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/design.md",
+    "openspec/changes/add-pm-assignment-and-checklists/specs/project-management/spec.md",
+    "services/project-management/src/project_management/domain/workspace.py",
+    "services/project-management/src/project_management/events.py",
+    "openspec/specs/project-management/spec.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2902",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-26T23:06:20.730Z"
+}

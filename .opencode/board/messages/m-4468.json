@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-29T03:13:34.633Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: DEF-PM-05 fix — POST /customerProject 201 reflects the rule-assigned owner",
+  "body": "Files changed: services/project-management/src/project_management/writes.py (create_customer_project refreshes the committed project row after apply_assignment_rules; new _refresh_project_row helper with fail-safe fallback to the creation row; added logging); services/project-management/tests/test_writes.py (added _seed_rule_match helper and tests test_rule_match_at_creation_returns_the_rule_assigned_owner, test_rule_match_creation_succeeds_when_the_response_refresh_fails). Risky spots to check: (1) refresh is a post-commit second read after D3 rule evaluation — create event still published before rule evaluation, 201 resource built from the refreshed committed row; (2) refresh read failure returns the creation row (fail-safe, creation never fails); (3) order-derived path (consumer->projection.ensure_project) returns outbox rows and builds no HTTP resource, so no response-staleness there; (4) original repro tests/integration/test_pm_assignment_target_coverage.py::test_rule_with_valid_covering_target_assigns_owner_removes_queue_and_records_rule_mode passes unchanged. Checks: unit red (assert None == 'user-pm', tests/test_writes.py:254) then green; integration repro 1 passed; services/project-management ruff check/format --check/mypy --strict src clean; pytest -q 1149 passed. No tests/integration or tests/contract files edited.",
+  "refs": [
+    "services/project-management/src/project_management/writes.py",
+    "services/project-management/tests/test_writes.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": "DEF-PM-05",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4468",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-29T03:29:02.068Z"
+}

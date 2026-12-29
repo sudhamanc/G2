@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Galaxy Identity & Access Management API
   summary: TMF672-shaped administration of users, roles and PM-to-customer assignments, plus the customer-scoped demonstration collection
-  version: 1.1.0
+  version: 1.2.0
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -15,10 +15,15 @@ info:
       to manage named roles and role assignments, following TMF630 conventions.
       TM Forum's published TMF672 v5 resource set is `permissionSet` /
       `permissionSpecification`; Galaxy's named-role model (`admin`,
-      `customerProjectManager`) is shaped after TMF672 (User Roles & Permissions
-      Management) but uses Galaxy fields, because no published TMF672 version
-      defines a standalone `role` / `userRole` pair. The TMF672 relationship is
-      recorded here rather than inventing fields that do not exist upstream.
+      `customerProjectManager`, `programManager`, `internalReadOnly`) is shaped
+      after TMF672 (User Roles & Permissions Management) but uses Galaxy
+      fields, because no published TMF672 version defines a standalone `role` /
+      `userRole` pair. Role identifiers are the delivered role record / Cognito
+      group names (`customerProjectManager`, `programManager`,
+      `internalReadOnly`, `admin`); the `programManager` and `internalReadOnly`
+      roles are data seeded through the delivered `/role` resource. The TMF672
+      relationship is recorded here rather than inventing fields that do not
+      exist upstream.
     - **Galaxy-extended resources** (`user`, `customerAssignment`,
       `auditEntry`, `demoCustomer`, `demoCustomerRecord`) in TMF630 style.
     - The **security scheme** declared below (`cognitoBearer`) is the standard
@@ -50,7 +55,10 @@ security:
   - cognitoBearer: []
 tags:
   - name: role
-    description: TMF672-shaped named roles (admin, customerProjectManager, …).
+    description: >
+      TMF672-shaped named roles — the delivered identifiers `admin`,
+      `customerProjectManager`, `programManager`, `internalReadOnly` (and the
+      other seeded roles), managed through this resource.
   - name: userRole
     description: TMF672-shaped assignment of a role to a user.
   - name: user
@@ -798,15 +806,16 @@ paths:
       operationId: createProgramAssignment
       summary: Assign a project manager to a program manager
       description: >
-        Assigns a project-manager user to a program manager, giving the
-        program manager read/assign/transfer rights over that PM's projects
+        Assigns a `customerProjectManager` user to a `programManager`, giving
+        the program manager read/assign/transfer rights over that PM's projects
         (decision-time effect; ADR-0024). Both users must exist; the
-        project-manager side must hold the **project-manager** role (an
+        supervised-PM side must hold the **`customerProjectManager`** role (an
         invalid target is rejected with a TMF-shaped `400`). Requires an
         `Idempotency-Key`; a duplicate submission returns the original result
-        and creates exactly one assignment record. **Admin-only** — a
+        and creates exactly one assignment record. **`admin`-only** — a
         non-admin caller is refused with a TMF-shaped `403` and no assignment
-        changes.
+        changes. Changes take effect for the next policy decision, with no
+        redeployment.
       tags: [programAssignment]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -1785,7 +1794,7 @@ components:
         projectManager:
           allOf:
             - $ref: "#/components/schemas/Reference"
-          description: The supervised project manager (by Cognito `sub`; must hold the project-manager role).
+          description: The supervised project manager (by Cognito `sub`; must hold the `customerProjectManager` role).
         assignedAt:
           type: string
           format: date-time
@@ -1804,7 +1813,7 @@ components:
         projectManager:
           allOf:
             - $ref: "#/components/schemas/Reference"
-          description: The project manager to supervise (by Cognito `sub`; must exist and hold the project-manager role).
+          description: The project manager to supervise (by Cognito `sub`; must exist and hold the `customerProjectManager` role).
     ProgramAssignmentCollection:
       type: array
       description: A page of supervision assignments.

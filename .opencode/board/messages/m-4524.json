@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-29T18:48:37.556Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: advisory CR-10 — PROGRAM_MANAGER_ROLE constant holds customerProjectManager",
+  "body": "Nit (non-blocking): packages/py-common/src/galaxy_common/directory.py:42 names the project-manager role constant PROGRAM_MANAGER_ROLE; suggest PROJECT_MANAGER_ROLE and references. Report: factory/review-code.md CR-10.",
+  "refs": [
+    "packages/py-common/src/galaxy_common/directory.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4524"
+}

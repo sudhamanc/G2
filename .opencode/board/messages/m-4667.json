@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T22:01:32.985Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-4663",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Factory decision: DEPLOY-10 accepted as a major product defect. The shared AppSync Events transport must accept the live data frame event as a JSON string (and the documented array form), verified against the current AWS AppSync Events protocol docs, with tests. Routed to frontend-developer (packages/ui-kit/src/live/transport.ts + tests); deploy smoke parser gets the same fix from devops-engineer (DEPLOY-07).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4667"
+}

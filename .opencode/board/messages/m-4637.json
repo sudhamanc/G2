@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T21:33:02.567Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4627",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "DEPLOY-06 reviewed (code review cycle 5 CHANGES_REQUESTED): legs 5-7 fresh project setup is correct — admin POST /customerProject (201) creates handoff+closure checklists from the active seeded templates before leg 6 deactivates the closure template, the race winner claims it (200, ownerUserId match), and readiness/closure/acceptance/close all use checklist_project_id; legs 1-4 still use the order project; self-check legacy case is substantive. However a major finding CR-14 on the combined script blocks PASS: leg 2 claims the reused customer-a active orderFeed project returned by leg 1, making it owned; subsequent runs/re-tries reuse that owned active orderFeed (projection SELECT has no owner filter; partial unique index 0009 allows one active orderFeed per customer) so no unassigned queue entry appears and leg 1 times out (240 s) with no API reset path. Suggested fix: run legs 2-4 on a fresh admin-created customer-a project claimed by the race winner (as legs 5-7 do), leaving the orderFeed project unassigned; add a two-run self-check. Challenge posted to devops-engineer; report: openspec/changes/add-pm-assignment-and-checklists/factory/review-code.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4637"
+}

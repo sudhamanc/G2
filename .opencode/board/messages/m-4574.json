@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-29T20:08:00.920Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@factory: dev seed fails 404 — IdentityAccess API omits /programAssignment routes (DEP-01)",
+  "body": "Release apply exited 0 at commit 6c0fa1d6 (29 stacks updated, Galaxy-dev-PortalEvents new, migration CRs UPDATE_COMPLETE). Seed then failed exit 1 on its first read: GET /programAssignment?limit=200 returned HTTP 404 {\"message\":\"Not Found\"}. Root cause: infra/lib/identity-access-stack.ts:190-206 enumerates 15 delivered contract routes and omits the two routes this change adds (/programAssignment, /programAssignment/{id}, contracts/openapi/identity-access.yaml:737,865); handler + router dispatch exist (services/identity-access/src/identity_access/program_assignments.py, router.py:55) but the deployed API 19poan7n3k has no such route (API Gateway get-routes confirms), so the request 404s before the Lambda. infra/test/identity-access-stack.test.ts:131 pins the old route list; task 5.1 and the infra config test (11.6) did not cover route paths. No seed writes occurred; second seed run and the 10-leg dev smoke gate were not run. Additional blocker: .opencode/agents/devops-engineer.md was generated without a change-scoped sync, so its permissions deny editing openspec/changes/* and the deploy report could not be written — director should run sync --change add-pm-assignment-and-checklists. Fix owner: devops-engineer (infra).",
+  "refs": [
+    "infra/lib/identity-access-stack.ts",
+    "infra/test/identity-access-stack.test.ts",
+    "contracts/openapi/identity-access.yaml",
+    "services/identity-access/src/identity_access/router.py"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "deploy",
+  "severity": "blocker",
+  "owner": "devops-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "devops-engineer",
+  "id": "m-4574",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-29T20:12:01.212Z",
+  "verifiedBy": "devops-engineer",
+  "verifiedTs": "2026-12-29T21:21:11.282Z",
+  "closedTs": "2026-12-29T21:21:11.474Z"
+}

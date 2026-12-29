@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T19:26:25.680Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-4513",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified fixed in c599b870: checklists.py get_project_checklist_item raises 404 NotFound when the parent checklist row is absent (checklists.py:505-508). Independent contract WSGI probe: dangling item returns 404 for PM, internalReadOnly and admin; real-Cedar test_router__dangling_checklist_item_is_404_with_real_cedar and unit test test_checklist_item_read_with_missing_parent_checklist_is_404 pass. Recorded in factory/review-security.md (cycle 2, PASS; digest bba5963a).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4568"
+}

@@ -11,10 +11,11 @@ append-only action row + the event) → reply + publish-after-commit. The bypass
 reason is mandatory (400 ``BypassReasonRequired`` before the transaction); the
 transfer target must be an active user (400 ``InvalidTarget``).
 
-The overdue / follow-ups reads are derived at query time and scoped to the
-caller's role (PM → owned, PGM → supervised union, admin / internal-read-only →
-all); the follow-ups aggregate is unpaged (documented deviation — per-user
-cardinality is small).
+The overdue read is derived at query time and scoped to the caller's role (PM
+→ owned, PGM → supervised union, admin / internal-read-only → all). The
+follow-ups read is caller-scoped and role-free (``MyFollowUps``, m-3426 — every
+signed-in user reads only their own aggregate) and unpaged (documented
+deviation — per-user cardinality is small).
 """
 
 from __future__ import annotations
@@ -40,7 +41,10 @@ from project_management.config import BASE_PATH, auth_config
 from project_management.domain import assignment as assignment_domain
 from project_management.domain import workspace as workspace_domain
 from project_management.reads import (
+    apply_fields,
     page_headers,
+    parse_fields,
+    parse_filter,
     parse_paging,
     path_id,
     uuid_or_404,
@@ -250,22 +254,31 @@ def _overdue_resource(entry: dict[str, Any]) -> dict[str, Any]:
 
 def list_overdue_task(request: TmfRequest) -> TmfResponse:
     """``GET /overdueTask`` — derived at query time, scoped to the caller's
-    role (PM → owned, PGM → supervised, admin / internal-read-only → all)."""
+    role (PM → owned, PGM → supervised, admin / internal-read-only → all).
+    Validates the contract query parameters (``fields=`` allow-list; the
+    non-empty ``customerProjectId`` filter)."""
+    offset, limit = parse_paging(request)
+    fields = parse_fields(request, domain.OVERDUE_TASK_FIELDS)
+    customer_project_id = parse_filter(request, "customerProjectId")
     authorize(
         action="readProjectData",
         resource="ProjectCollection",
         vp_client=deps.get_vp_client(),
         provider=deps.get_provider(),
     )
-    offset, limit = parse_paging(request)
     total, entries = workspace_domain.list_overdue_tasks(
         deps.get_provider(),
         caller_sub=_actor(),
         roles=_caller_roles(),
+        customer_project_id=customer_project_id,
         offset=offset,
         limit=limit,
     )
-    items = [_overdue_resource(entry) for entry in entries]
+    items = apply_fields(
+        [_overdue_resource(entry) for entry in entries],
+        fields,
+        domain.OVERDUE_TASK_REQUIRED,
+    )
     return TmfResponse(200, items, headers=page_headers(total, len(items)))
 
 
@@ -290,24 +303,19 @@ def _followup_task_resource(entry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _followup_checklist_item_resource(entry: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "id": entry["id"],
-        "label": entry["label"],
-        "customerProjectId": entry.get("customerProjectId"),
-        "mandatory": entry["mandatory"],
-        "state": entry["state"],
-        "overdue": entry.get("overdue", False),
-    }
-
-
 def list_my_follow_ups(request: TmfRequest) -> TmfResponse:
     """``GET /myFollowUps`` — the caller's aggregate (owned projects / open
-    tasks incl. ad hoc / open checklist items), scoped to the caller; unpaged
-    (documented deviation)."""
+    tasks incl. ad hoc; no checklist items — D-FOLLOWUPS-CHECKLISTS / m-2970),
+    scoped to the caller; unpaged (documented deviation).
+
+    Authorizes ``readProjectData`` on the role-free ``MyFollowUps`` resource
+    type (m-3426): every signed-in user may read their own aggregate (no role
+    or customer condition in the permit); the query is pinned to
+    ``caller.subject``, so the response carries only the caller's own entries.
+    """
     authorize(
         action="readProjectData",
-        resource="ProjectCollection",
+        resource="MyFollowUps",
         vp_client=deps.get_vp_client(),
         provider=deps.get_provider(),
     )
@@ -317,9 +325,6 @@ def list_my_follow_ups(request: TmfRequest) -> TmfResponse:
     body = {
         "projects": [_followup_project_resource(p) for p in aggregate["projects"]],
         "tasks": [_followup_task_resource(t) for t in aggregate["tasks"]],
-        "checklistItems": [
-            _followup_checklist_item_resource(ci) for ci in aggregate["checklistItems"]
-        ],
     }
     return TmfResponse(200, body)
 

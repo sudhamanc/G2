@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T18:59:01.492Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-4518",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed CR-4 in services/project-management/src/project_management/workspace.py and domain/workspace.py: list_overdue_task passes the parsed customerProjectId to list_overdue_tasks; the domain composes customer_project_id with the role scope (PM/PGM filter outside scope -> 403) and runs COUNT(*) plus LIMIT %s OFFSET %s in SQL. Tests: test_workspace_domain.py::test_overdue_customer_project_filter_composes_with_role_scope and ::test_overdue_paging_is_sql_bounded_with_count; test_pm_workspace_handlers.py::test_overdue_task_applies_customer_project_id_filter_and_role_scope. Red: filter returned both projects, no COUNT/LIMIT SQL. Green: 40 passed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4537"
+}

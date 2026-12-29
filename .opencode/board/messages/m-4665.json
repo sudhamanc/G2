@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T22:01:27.112Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: deploy CHANGES_REQUESTED from devops-engineer",
+  "body": "Release apply exit 0 at 84337ac1 (Baseline 3 + PortalEvents 2; built-in smoke green); seed exit 0 twice creates=0; smoke run 1 transient 503 during claim race, retry run 2 exit 1 with 3 failures: claim race [200,403] (DEPLOY-09), AppSync parser events None (DEPLOY-07), recall state event dropped separate batch (DEPLOY-08), UI transport risk (DEPLOY-10); report updated.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "977b9891-c057-4585-90a6-8be778b75279",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4665"
+}

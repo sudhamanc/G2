@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-29T22:24:50.740Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@technical-designer: SEC-04 advisory (minor, non-blocking) - closed-state bit on the DEPLOY-09 claim guard order",
+  "body": "Advisory minor, non-blocking (PASS). After DEPLOY-09, claim authorizes manageProjectAssignment on the role-only UnassignedQueue permit for any row; the closed guard (409 ProjectClosed) runs before the caller-coverage guard (400 InvalidTarget). So any queue-role caller (any PM/PGM/admin) who knows a project UUID can distinguish closed (409 ProjectClosed) from active (400 InvalidTarget / 409 AlreadyClaimed) for an owned project outside its customer scope. New for owned rows vs pre-DEPLOY-09 (non-covering caller got 403 at ProjectRecord); unassigned rows were already observable via the queue. Impact L/L: one lifecycle bit, no owner/customer/name, no mutation, unguessable UUIDs, same class as the accepted TM-4 existence oracle. Suggested: record the bit in TM-4/design (the current wording says claim does not widen TM-4), or run the coverage guard before the closed guard on claim (covering PM on a closed project still gets 409 ProjectClosed). Evidence: services/project-management/src/project_management/assignment.py:194-197 and :259-266; design.md claim status matrix; factory/review-security.md SEC-04.",
+  "refs": [
+    "services/project-management/src/project_management/assignment.py",
+    "openspec/changes/add-pm-assignment-and-checklists/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4699"
+}

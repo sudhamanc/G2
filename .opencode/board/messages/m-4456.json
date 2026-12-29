@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T03:07:02.028Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: test FAIL from test-engineer",
+  "body": "Test hardening 12.1-12.7 delivered: complete traceability matrix (86 project-management + 14 identity-access + 23 project-portal scenarios, review focus and adjudication rows), contract/identity tests, local-PostgreSQL concurrency/idempotency integration, real-Cedar policy matrix + helper router tests, AppSync authorizer + bridge routing tests, target-coverage/rule-fail-safe tests, gate/lifecycle/audit/static append-only source scan, and a gated Playwright e2e spec. 7 defects reported: DEF-PM-01 UnassignedQueue returns CustomerProject-shaped items (@type/source/ownerUserId; ST108); DEF-PM-02 new list handlers ignore declared fields= allow-list and filter minLength/enum validation (ST201); DEF-PM-03 contract PATCH/DELETE projectAcceptance/{id} declares only 409 while 401/400 are reachable (ST103); DEF-PM-04 ProjectChecklistItem resource omits itemKey so the portal acceptance-evidence field is unreachable against the real API; DEF-PM-05 POST /customerProject returns stale ownerUserId null when a rule assigned the owner; DEF-PM-06 authorizer test API_KEY sentinel trips the existing notifications hardcoded-key scan; DEF-PM-07 pre-existing pillow 13.0.0 pip-audit advisory. Suites: py-common 616, project-management 1147, identity-access 138, portal Vitest 197, ui-kit 122, infra 745, contract 310 pass/15 fail/9 xfail/3 xpass, new security 48 pass, local integration 6 pass, bridge 8 pass, target-coverage 10 pass/2 fail. Playwright e2e SKIP (no deployed dev environment; 13.4 operator gate not run). Pre-existing combined tests/security cross-harness failures (16, m-0200 class) remain when the whole directory runs in one process; affected suites pass in isolation.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "1f97709d-691a-4e2a-8924-02d2343edda4",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4456"
+}

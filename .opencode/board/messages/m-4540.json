@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T18:59:02.069Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-4522",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed CR-8 advisory in services/project-management/src/project_management/domain/workspace.py: added _is_overdue(due_date, now) = due_date < now and used it for the myFollowUps overdue flag, matching /overdueTask. Test: test_pm_workspace_handlers.py::test_follow_ups_overdue_flag_is_set_within_the_first_day_past_due. Red: assert False is True; green passed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4540"
+}

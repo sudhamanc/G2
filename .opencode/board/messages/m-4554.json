@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-29T19:13:13.343Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review request - regenerated project-management API client (m-4547)",
+  "body": "Regenerated packages/api-clients/src/generated/project-management.ts with `npm run codegen -w @galaxy/api-clients` from contracts/openapi/project-management.yaml (DEF-PM-03), addressing TS-CLIENT-01. Single file changed: packages/api-clients/src/generated/project-management.ts (12 insertions, 2 deletions) - adds 400/401/403/500/503 response declarations and refreshed descriptions on patchProjectAcceptance and deleteProjectAcceptance only; no other generated file differs from HEAD. Risky spots: none behavioural (type declarations only, additive); verify only this file differs and that codegen is fresh (second codegen run leaves the file byte-identical, sha256 102c04b0...). Checks run in this assignment: api-clients lint/typecheck exit 0, test 8/8 pass; project-portal test 198/198 pass and build exit 0. Please re-run the client freshness check (TS-CLIENT-01) on the director's commit.",
+  "refs": [
+    "packages/api-clients/src/generated/project-management.ts",
+    "contracts/openapi/project-management.yaml"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4554",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-29T19:16:34.511Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-29T19:16:34.904Z"
+}

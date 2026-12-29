@@ -1,0 +1,30 @@
+{
+  "ts": "2026-12-29T21:00:45.528Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@factory: deploy run 2 smoke leg 1 fails — CPQ targetUrl points at OrderIntakeStub (DEPLOY-02)",
+  "body": "Release apply exited 0 at 0d3055f6 (28 stacks updated, IdentityAccess 25 routes incl. programAssignment); seed exit 0 twice (first creates=2 supervision, second creates=0). Dev smoke exited 1 at leg 1: accepted CPQ order did not appear in the unassigned queue within 240 s. Root cause: GET /_sim/cpq/config targetUrl = fc5n3l2qu0 = Galaxy-dev-OrderIntakeStub ApiEndpoint, restored there at the end of every release by scripts/smoke-test.mjs:697-699; the smoke happy submission (201 at 20:53:35Z) went to the stub (POST productOrder 20:53:37Z) and never reached ProductOrdering, so no order event reached the ProjectManagement consumer (only the cust-1 party-account 404 DLQ retry from the shared agreement smoke). scripts/smoke_pm_assignment_and_checklists.py accept_order does not set targetUrl to Galaxy-dev-ProductOrdering.ApiEndpoint. Legs 2-10 not run. Fix owner: devops-engineer (scripts). Report written to openspec/changes/add-pm-assignment-and-checklists/factory/deploy-report.md.",
+  "refs": [
+    "scripts/smoke_pm_assignment_and_checklists.py",
+    "scripts/smoke-test.mjs"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "deploy",
+  "severity": "blocker",
+  "owner": "devops-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "devops-engineer",
+  "id": "m-4595",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-29T21:04:01.219Z",
+  "verifiedBy": "devops-engineer",
+  "verifiedTs": "2026-12-29T21:21:11.282Z",
+  "closedTs": "2026-12-29T21:21:11.474Z"
+}

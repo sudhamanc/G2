@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T21:34:19.250Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: review-code CHANGES_REQUESTED from code-reviewer",
+  "body": "Cycle-5 code review CHANGES_REQUESTED on digest 2c5e29160d3e349645cb5000625c78fc7b2fc7d5d09311edbb11f6a8967d8f26 (unchanged before/after), testRun 173f5c02-d5f1-493d-9f5b-6d9a7c06cac9:1. DEPLOY-06 legs 5-7 fresh-project flow and the DEPLOY-05 acceptance proof are verified correct (negative probes reject rejected/4xx/missing-orderId; ProductOrdering GET productOrder/{orderId} 200 required; fresh project created before the closure toggle, claimed by the race winner, used consistently; self-check green; ruff/format/py_compile/openspec clean). One major defect CR-14 (devops-engineer, challenge m-4636): leg 2 claims the reused customer-a active orderFeed project accepted by leg 1; the projection then reuses that owned active orderFeed forever (repository SELECT has no owner filter; migration 0009 unique partial index), so no unassigned queue entry appears again and a second run or a retry after any failure at/after leg 2 fails leg 1 after 240 s with no API reset path (no unassign; legacy 0-checklist project 409 NoClosureChecklist on close). Reproduced in-process: run1 rc=0 leaves orderFeed owner set, run2 rc=1 at leg 1; injected leg-5 failure then clean retry rc=1 at leg 1. Suggested fix: run legs 2-4 on a fresh admin-created project claimed by the race winner (like legs 5-7), leave the orderFeed project unassigned, and add a two-run self-check. Advisory only otherwise: CR-15, CR-16, carried CR-13/12/5/6/10/11 and DEPLOY-04. Remaining risk: live dev smoke legs 2-10 and release re-run are the operator gate; live legs 2-10 have never been exercised.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "83981ec4-cd46-43b3-a4dc-196e6dde675c",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4642"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T18:49:40.280Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: dispatched build to backend-developer",
+  "body": "Assigned: m-4511,m-4512,m-4513,m-4515,m-4516,m-4517,m-4518,m-4521,m-4522",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "5f9d8eca-ebf4-42ab-afc1-0f1bcb8988c3",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4531"
+}

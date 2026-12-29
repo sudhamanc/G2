@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T21:29:33.253Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: test PASS from test-engineer",
+  "body": "Cycle 8 refresh after the DEPLOY-05/06 smoke-script fixes on HEAD 11817413 (43a73834 DEPLOY-05 + 11817413 DEPLOY-06 on top of the cycle-7 tree a995150d). Only product delta since cycle 7: scripts/smoke_pm_assignment_and_checklists.py (+331/-47); no service, contract, handler, UI, client, infra, docs or test-code change. Script delta: _accept_order snapshots the queue, requires the CPQ sync submission (completed + 2xx responseStatus + orderId), proves ProductOrdering acceptance via GET productOrder/{orderId} 200, and accepts a new active customer-a queue entry or the pre-existing active unassigned customer-a orderFeed project (D2 find-or-create reuse); FakeSmokeApi models find-or-create and a legacy zero-checklist orderFeed project; legs 5-7 create a fresh customer-a project via POST /customerProject (handoff + closure checklists instantiated, status=201), claim it with the race winner (200), and use checklist_project_id for readiness/acceptance/closure while legs 1-4 stay on project_id. Verified on this tree: .venv/bin/python scripts/smoke_pm_assignment_and_checklists.py --self-check exits 0 with 'smoke checks PASS' (two runs: fresh order + legacy reused zero-checklist orderFeed order) and the new PASS assertions — order leg reuses an existing active unassigned customer-a orderFeed project (existing=returned id), ProductOrdering acceptance proof holds for the reused-project order (orderId=fake-order-1), reused legacy orderFeed project (0 checklists) passes legs 5-7 on a fresh claimed project (run_smoke=0, legacy != fresh), per-run legs 5-7 setup fresh project status=201 and race-winner claim 200, and the 3 CPQ repoint/restore assertions still pass; seed --self-check exits 0 (creates=23 then 0); ruff check/format and py_compile clean; npm run test -w @galaxy/infra unchanged 36 suites / 770 tests; runbook notes in deploy-dev.md §3u and pm-assignment-and-checklists.md §7 remain consistent with the script (CPQ repoint/restore unchanged); optional non-blocking wording touch noted for tech-writer (leg 1 may reuse an existing active customer-a orderFeed project; legs 5-7 run on a fresh claimed project) — docs not edited here. Carried forward from cycle 7 (unaffected by smoke-script delta): DEP-01 route parity 25 wired = 25 contract path+method pairs, infra lint/typecheck and synth, contract pair 345 passed (0 xfailed/xpassed), PM security policy/appsync/gates 53, integration 26, portal 198, ui-kit 122, api-clients 8, codegen freshness clean, portal build, studio typecheck, runxfail 22, targeted security 136, PM harness 35, entity/four-date contract 59, lambda bundles 30/21/17/13, npm audit 0, openspec strict valid; 123 scenarios and traceability remain PASS. Report updated to cycle 8, digest 2c5e29160d3e349645cb5000625c78fc7b2fc7d5d09311edbb11f6a8967d8f26; DEPLOY-05/m-4617 and DEPLOY-06 recorded RESOLVED, verified. Honest SKIPs: live dev smoke (run 3 at 0bf25cd5 reached leg 1 and failed at DEPLOY-05; legs 2-10 and the re-release remain the deploy-stage operator gate) not run in this test cycle; full combined tests/security 16 pre-existing failures (14 m-0200 cross-harness + 2 MAIN-SEC-01 archetype timeouts m-4503); pillow 13.0.0 CVE-2026-137940 accepted residual DEF-PM-07; Playwright dev-env e2e 8 skipped (no live dev env; 13.4 gate not run); task 11.3 closed not applicable. Board: replied with DEPLOY-05/06 verification in m-4627 (m-4630); re-review requests posted to code-reviewer (m-4631) and security-reviewer (m-4632).",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "173f5c02-d5f1-493d-9f5b-6d9a7c06cac9",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4633"
+}

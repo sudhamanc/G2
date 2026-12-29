@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T22:03:29.040Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-1529",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Confirmed (m-1834) and now codified in specs/project-management/spec.md: (1) recall publishes BOTH events — requirements 'Tasks can be recalled and bypassed' and 'Assignment and checklist changes are announced as events', with scenarios 'Recall publishes a task-assignment event and a task-state event' and 'Task recall publishes a task-assignment and a task-state event'; bypass publishes ProjectTaskStateChangeEvent. (2) Overdue PM scope confirmed as owned projects: 'Overdue tasks are reported' now says customerProjectManager sees overdue tasks of projects they own, programManager those of projects of their overseen PMs, and admin/internalReadOnly see all. Consequence of (1): design.md D4 / per-command table / Events table, contracts/asyncapi/project-management.yaml, domain/workspace.py recall_task + events.py and tests are stale — routed to technical-designer (val-5) and backend-developer.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2964"
+}

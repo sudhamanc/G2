@@ -452,6 +452,106 @@ def test_appointment_events_never_log_a_secret_or_url(
 
 
 # --------------------------------------------------------------------------
+# PM-workspace recall / bypass events (D-RECALL-EVENTS, task 4.6)
+# --------------------------------------------------------------------------
+
+
+def test_recall_publishes_both_event_specs_with_pinned_payloads() -> None:
+    """D-RECALL-EVENTS: a recall carries one assignment event (owner null,
+    status open, action recalled, actor) and one state event (status open)."""
+    from datetime import UTC, datetime
+
+    from galaxy_common.events import build_envelope
+
+    changed_at = datetime(2026, 12, 14, 9, 0, 0, tzinfo=UTC)
+    assignment = build_envelope(
+        events.project_task_assignment_change_spec(
+            task_id="t-1",
+            project_id="proj-1",
+            action="recalled",
+            previous_owner_user_id="pm-1",
+            owner_user_id=None,
+            status="open",
+            actor_user_id="pm-1",
+            changed_at=changed_at,
+        ),
+        correlation_id="corr-recall-1",
+    )
+    state = build_envelope(
+        events.project_task_state_change_spec(row={"id": "t-1", "status": "open"}),
+        correlation_id="corr-recall-1",
+    )
+    assert (
+        assignment["type"]
+        == "galaxy.project-management.ProjectTaskAssignmentChangeEvent"
+    )
+    assert assignment["subject"] == "t-1"
+    body = assignment["data"]["event"]
+    assert body["action"] == "recalled"
+    assert body["ownerUserId"] is None
+    assert body["status"] == "open"
+    assert body["actorUserId"] == "pm-1"
+    assert state["type"] == "galaxy.project-management.ProjectTaskStateChangeEvent"
+    assert state["subject"] == "t-1"
+    assert state["data"]["event"]["projectTask"] == {"id": "t-1", "status": "open"}
+
+
+def test_task_state_change_event_accepts_bypassed_status() -> None:
+    """Contract enum extended: a bypass reports status ``bypassed``."""
+    from galaxy_common.events import build_envelope
+
+    envelope = build_envelope(
+        events.project_task_state_change_spec(row={"id": "t-1", "status": "bypassed"}),
+        correlation_id="corr-bypass-1",
+    )
+    assert envelope["type"] == "galaxy.project-management.ProjectTaskStateChangeEvent"
+    assert envelope["subject"] == "t-1"
+    assert envelope["data"]["event"]["projectTask"] == {
+        "id": "t-1",
+        "status": "bypassed",
+    }
+
+
+def test_recall_events_commit_in_the_same_transaction(dsql: Any) -> None:
+    """Both recall outbox rows commit atomically — and roll back together when
+    the transaction aborts."""
+    from datetime import UTC, datetime
+
+    changed_at = datetime(2026, 12, 14, 9, 0, 0, tzinfo=UTC)
+
+    def write_both(conn: Any) -> None:
+        events.write_task_assignment_change_event(
+            conn,
+            task_id="t-1",
+            project_id="proj-1",
+            action="recalled",
+            previous_owner_user_id="pm-1",
+            owner_user_id=None,
+            status="open",
+            actor_user_id="pm-1",
+            changed_at=changed_at,
+        )
+        events.write_task_state_change_event(conn, row={"id": "t-1", "status": "open"})
+
+    def failing_work(conn: Any) -> None:
+        write_both(conn)
+        raise RuntimeError("abort")
+
+    with use_correlation("corr-recall-2"), pytest.raises(RuntimeError):
+        db.transaction(failing_work, provider=deps.get_provider())
+    assert dsql.tables.get("project_outbox", []) == []
+
+    with use_correlation("corr-recall-3"):
+        db.transaction(write_both, provider=deps.get_provider())
+    rows = dsql.tables["project_outbox"]
+    assert len(rows) == 2
+    assert {row["event_type"] for row in rows} == {
+        "ProjectTaskAssignmentChangeEvent",
+        "ProjectTaskStateChangeEvent",
+    }
+
+
+# --------------------------------------------------------------------------
 # add-four-date-model (task 4.2): the SiteStateChangeEvent outbox writer and
 # the expanded MilestoneStateChangeEvent body — four dates, SLA basis and
 # source, derived status and forecastOverridden; never the override reason.

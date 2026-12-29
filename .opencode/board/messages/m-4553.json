@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T19:13:07.203Z",
+  "author": "frontend-developer",
+  "kind": "answer",
+  "thread": "m-4418",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified at HEAD 30d3a8dc: apps/studio/src/features/umbrella-cockpit/UmbrellaCockpitScreen.tsx is present on origin/main (delivered by change/add-vertical-slice-ui, commit 4ba9e31b) and still defines its local graphql-ws createWebSocketTransport; it is unchanged in this worktree. apps/studio is not in this change's declared Writes (roadmap row: apps/project-portal, packages/ui-kit, packages/api-clients, services/project-management, services/identity-access, packages/py-common, scripts, contracts, tests, docs, infra, CHANGELOG.md), so it is not edited in add-pm-assignment-and-checklists. The shared fix for the same defect class (m-3562) is packages/ui-kit/src/live/transport.ts createWebSocketTransport: aws-appsync-event-ws + header-<base64url({host,Authorization})> subprotocols, connection_init without payload, subscribe {type,id,channel,authorization:{host,Authorization}} with the Bearer credential, data frames {type,data,id,event}. Studio can reuse it when Studio is changed in its own follow-up. Closing as a pre-existing Studio defect carried as a follow-up outside this feature.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4553"
+}

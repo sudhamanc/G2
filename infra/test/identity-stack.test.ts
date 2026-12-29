@@ -93,6 +93,26 @@ describe('IdentityStack — Cognito (5.2)', () => {
       GroupName: 'orderOperations',
     });
   });
+
+  test('the programManager and internalReadOnly groups seed additively (task 11.1, D11)', () => {
+    // add-pm-assignment-and-checklists task 11.1 (design › D11; Security and
+    // IAM › IAM): the two new role groups seed through the identity stack's
+    // declarative group mechanism (the delivered integrationEngineer /
+    // orderOperations pattern) under the exact camelCase role identifiers the
+    // spec and the role-keyed Cedar policies use (no hyphenated aliases,
+    // m-2971). Group membership populates the token's `cognito:groups` claim,
+    // and the TMF672 `role` resource maps 1:1 to these groups.
+    const template = synthIdentity();
+    const groups = template.findResources('AWS::Cognito::UserPoolGroup');
+    const names = Object.values(groups).map(
+      (g) => (g.Properties as { GroupName: string }).GroupName,
+    );
+    expect(names).toContain('programManager');
+    expect(names).toContain('internalReadOnly');
+    // Exact camelCase identifiers — never the hyphenated aliases.
+    expect(names).not.toContain('program-manager');
+    expect(names).not.toContain('internal-read-only');
+  });
 });
 
 describe('IdentityStack — Verified Permissions (5.4)', () => {
@@ -475,10 +495,26 @@ describe('IdentityStack — Cedar reference schema (add-service-catalog 6.3, TM-
     // deadline sweep), pinned by the Notifications stack's
     // notificationsProjectRead named-Client permit (board m-1143).
     expect(action.appliesTo.principalTypes).toEqual(['User', 'Client']);
-    expect(action.appliesTo.resourceTypes).toEqual(['ProjectCollection', 'ProjectRecord']);
+    // add-pm-assignment-and-checklists (task 11.2): readProjectData also
+    // applies to UnassignedQueue — the queue read authorizes readProjectData
+    // on that resource type (the UnassignedQueue permit in the
+    // project-management stack).
+    // add-pm-assignment-and-checklists (task 11.8; m-3426 (b) / decision
+    // m-3527): MyFollowUps joins readProjectData's resourceTypes — the
+    // role-free own-follow-ups permit authorizes readProjectData on it for
+    // every signed-in User.
+    expect(action.appliesTo.resourceTypes).toEqual([
+      'ProjectCollection',
+      'ProjectRecord',
+      'UnassignedQueue',
+      'MyFollowUps',
+    ]);
     for (const r of action.appliesTo.resourceTypes) {
       expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
     }
+    // 11.8: MyFollowUps is a declared entity type (the reference schema is
+    // self-consistent; the handler passes resource="MyFollowUps").
+    expect(schema.GalaxyIdentity.entityTypes).toHaveProperty('MyFollowUps');
   });
 
   test('registers GalaxyIdentity::Action manageProjectData (add-project-management-core 7.1, design §5)', () => {
@@ -923,6 +959,65 @@ describe('IdentityStack — entity-audit-trail Cedar grant (add-entity-audit-tra
       }
     }
   });
+
+  test('registers the pm-assignment Cedar schema (add-pm-assignment-and-checklists 11.2, design › Security and IAM › Cedar)', () => {
+    // The single ownership-sensitive action (ADR-0024 decision 4) applies to
+    // User principals only (an M2M client never assigns). Resource types:
+    // ProjectRecord (owning PM / supervising PGM), ProjectAssignmentRule (TM-3
+    // scoped PGM rule maintenance + unscoped rule read), ProjectChecklistTemplate
+    // (admin + PGM template maintenance) and UnassignedQueue (the shared claim
+    // pool — the handler picks UnassignedQueue for an unassigned project, where
+    // claim/first-assign authorize with manageProjectAssignment). Reference
+    // schema only (validation OFF); every resource type is a declared entity
+    // type.
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as { Schema?: { CedarJson?: string } };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, { shape?: { attributes?: Record<string, unknown> } }>;
+      };
+    };
+    const action = schema.GalaxyIdentity.actions.manageProjectAssignment;
+    expect(action).toBeDefined();
+    expect(action.appliesTo.principalTypes).toEqual(['User']);
+    expect(action.appliesTo.resourceTypes).toEqual([
+      'ProjectRecord',
+      'ProjectAssignmentRule',
+      'ProjectChecklistTemplate',
+      'UnassignedQueue',
+    ]);
+    for (const r of action.appliesTo.resourceTypes) {
+      expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
+    }
+    // the User entity declares roles + sub: the owning-PM leg of the
+    // ProjectRecord permit reads `principal.sub` (the caller subject).
+    const userAttributes = schema.GalaxyIdentity.entityTypes.User.shape?.attributes ?? {};
+    expect(userAttributes).toHaveProperty('roles');
+    expect(userAttributes).toHaveProperty('sub');
+  });
+
+  test('registers the MyFollowUps resource type for readProjectData (add-pm-assignment-and-checklists 11.8, m-3426 (b))', () => {
+    // design › Security and IAM › Cedar — Own follow-ups (MyFollowUps
+    // resource type); m-3426 (b) / decision m-3527: the role-free
+    // own-follow-ups permit authorizes readProjectData on MyFollowUps, so the
+    // reference schema declares MyFollowUps as an entity type and lists it in
+    // readProjectData.appliesTo.resourceTypes. Reference-only (validation OFF).
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as { Schema?: { CedarJson?: string } };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const action = schema.GalaxyIdentity.actions.readProjectData;
+    expect(action).toBeDefined();
+    expect(action.appliesTo.resourceTypes).toContain('MyFollowUps');
+    expect(schema.GalaxyIdentity.entityTypes).toHaveProperty('MyFollowUps');
+    // The existing principalTypes pair is unchanged.
+    expect(action.appliesTo.principalTypes).toEqual(['User', 'Client']);
+  });
 });
 
 describe('IdentityStack — capability-routing Cedar schema and grants (add-capability-registry 1.7, threat-model V-2)', () => {
@@ -1194,9 +1289,9 @@ describe('IdentityStack — hierarchy Cedar schema (add-project-hierarchy-model 
       }
     }
     // The schema action list carries the three new actions alongside the
-    // delivered ones (48 delivered + 3 = 51).
+    // delivered ones (48 delivered + 3, plus one from add-pm-assignment-and-checklists = 52).
     const actionNames = Object.keys(schema.GalaxyIdentity.actions);
-    expect(actionNames).toHaveLength(51);
+    expect(actionNames).toHaveLength(52);
     for (const [name] of expected) {
       expect(actionNames).toContain(name);
     }

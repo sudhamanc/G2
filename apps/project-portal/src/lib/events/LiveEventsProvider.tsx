@@ -4,7 +4,8 @@
  *
  * - renders `LiveEventsProvider` from `@galaxy/ui-kit` with the session
  *   enabled only while a user is signed in, the config-optional AppSync
- *   Events endpoint and the caller's in-memory Cognito JWT (never an API
+ *   Events endpoint and the caller's in-memory Cognito JWT presented as an
+ *   HTTP Bearer credential (`Bearer <jwt>`, red-flag m-3562; never an API
  *   key — threat-model S4, I5);
  * - applies the Portal cache-invalidation map once per accepted event:
  *   `applyEventToCache(event, queryClient, { userId, projectId })`, deriving
@@ -39,6 +40,7 @@ import {
   type Unsubscribe,
 } from '@galaxy/ui-kit';
 import { applyEventToCache, type InvalidationContext } from './invalidation';
+import { toBearerToken } from './transport';
 
 export interface LiveEventsContextValue {
   connectionState: ConnectionState;
@@ -102,7 +104,7 @@ export function LiveEventsProvider({
     <SharedLiveEventsProvider
       enabled={Boolean(userId)}
       endpoint={endpoint}
-      getAccessToken={getAccessToken}
+      getAccessToken={() => toBearerToken(getAccessToken())}
       transportFactory={transportFactory}
       onEvent={handleEvent}
     >

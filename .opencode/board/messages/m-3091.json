@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T23:06:01.348Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-2902",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed in this LLD run (design.md + the three contracts; services not edited at this stage). design.md now pins TWO recall events everywhere: D4, the per-command table recall row, HLD Events table, Risks (resolved bullet), For-detailed-design Q4, Workflows › Build obligations, Error model/test hooks — exactly one ProjectTaskAssignmentChangeEvent (owner null, status open, action recalled, actor) AND exactly one delivered ProjectTaskStateChangeEvent (status open), both in the same transaction (D-RECALL-EVENTS m-2969 / m-1834); bypass publishes exactly one ProjectTaskStateChangeEvent (status bypassed) and no assignment event. contracts/asyncapi/project-management.yaml 1.2.0→1.3.0: projectTaskAssignmentChange message/channel/operation/message description now state recall publishes both; projectTaskStateChange channel/message/operation updated; ProjectTaskStateChangeEventBody.status enum gains 'bypassed'; added taskRecalled and taskBypassed examples. contracts/openapi/project-management.yaml 1.4.0→1.5.0: recallProjectTask and bypassProjectTask descriptions updated; plus the analyst's routing consequences: myFollowUps drops checklistItems (schema MyFollowUpChecklistItem removed), summary-only UnassignedQueueEntry(+Collection/Fields), closure gate 409 reasons/examples MissingCustomerAcceptance and NoClosureChecklist, closure template create/update 400 ClosureAcceptanceItemRequired, explicit template instantiation 404 + lowest-priority default + no-active-template no-instance, unassigned-queue/internalReadOnly/role-identifier wording, assignedToUserId/defaultOwnerUserId deprecated and documented unused by follow-ups. contracts/openapi/identity-access.yaml 1.1.0→1.2.0 (wording-only: role identifiers customerProjectManager/programManager/internalReadOnly/admin). Lint results: Redocly project-management valid (2 pre-existing warnings on the always-409 acceptance PATCH/DELETE operations; 0 errors), identity-access valid; @asyncapi/cli validate 0 errors/0 warnings (1 info: latest-version 3.1.0); npx openspec validate add-pm-assignment-and-checklists --strict green. Implementation staleness remains and is recorded as build obligations in design.md Workflows › Build obligations from the revised spec (backend-developer): domain/workspace.py recall_task + events.py (emit ProjectTaskStateChangeEvent same txn), get_my_follow_ups/list_my_follow_ups drop checklistItems, domain/checklists.py template validation, writes.py patch_customer_project closure gate wiring (gate_closure_open_items defined but unwired; MissingCustomerAcceptance/NoClosureChecklist/ProjectClosed), second acceptance capture 409 ImmutableRecord, plus MCP/evals and portal FollowUpsView (frontend-developer) and tasks.md traceability (delivery-planner).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3091"
+}

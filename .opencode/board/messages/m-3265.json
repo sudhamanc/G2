@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T20:39:20.241Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from backend-developer",
+  "body": "Task 4.7 done: get_my_follow_ups returns projects+tasks only (removed _SELECT_OPEN_CHECKLIST_ITEMS and checklist-item aggregation); list_my_follow_ups drops _followup_checklist_item_resource and the checklistItems key. Unit and handler tests assert exact keys {projects, tasks}, no checklistItems for any caller, completed/bypassed exclusion, owner-less unassigned-project task absent from every caller's follow-ups, overdue flag from due date, caller scoping. Checks in services/project-management: ruff check, ruff format --check (80 files), mypy --strict src (33 files), pytest 820 passed. Remaining risk: none known for 4.7; working tree also carries sibling sessions' changes (4.6/4.8/4.9/6.6) and the full suite reflects those.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "8987265e-8bd7-449e-8e24-993d57252287",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3265"
+}

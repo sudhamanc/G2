@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-26T23:06:20.587Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD/contracts aligned to the revised spec (val-5/m-2902): recall emits both events; closure/template error reasons; follow-ups and queue shapes; versions 1.5.0 / 1.3.0 / 1.2.0",
+  "body": "Key design/contract choices in this LLD revision (openspec/changes/add-pm-assignment-and-checklists/design.md + contracts; services untouched). (1) Recall events: exactly one ProjectTaskAssignmentChangeEvent (owner null, status open, action recalled, actor) AND exactly one delivered ProjectTaskStateChangeEvent (status open), same transaction; bypass publishes exactly one ProjectTaskStateChangeEvent (status bypassed) and no assignment event. Rationale: revised spec + D-RECALL-EVENTS m-2969 / m-1834; alternatives rejected: single assignment event carrying status (m-1529 default, superseded), new generic action event type. (2) New TMF error reasons (documented in Error model and contracts): 400 ClosureAcceptanceItemRequired (closure template create/update without a mandatory customerAcceptance item); 409 MissingCustomerAcceptance (closure with no captured acceptance record; message names it); 409 NoClosureChecklist (closure with no closure checklist; closure gate order: no checklist → open mandatory items → no acceptance record). Rationale: revised spec scenarios require 400/409 refusals naming the blocker; alternatives rejected: reusing InvalidInput/InvalidTarget (loses testable, spec-named reasons) and a template-only guarantee (the gate checks the acceptance record itself). (3) myFollowUps drops checklistItems (schema MyFollowUpChecklistItem removed; template-item defaultOwnerUserId and item assignedToUserId marked deprecated/unused by follow-ups). Rationale: OM-PM-42 / D-FOLLOWUPS-CHECKLISTS m-2970; alternative rejected: per-item ownership/due-date model (no spec support). (4) unassignedQueue returns the new summary-only UnassignedQueueEntry(+Collection/Fields) instead of CustomerProjectCollection, with cross-customer read documented as the explicit sole exception and a queue entry granting no project access; internalReadOnly refused 403. Rationale: D-UNASSIGNED-QUEUE m-2968 + MODIFIED scoping requirements. (5) Explicit template instantiation: named handoffTemplateId/closureTemplateId must exist and match the kind else 404 with no project created; default = lowest-priority active template of the kind; no active template of a kind → no instance; ProjectChecklistTemplate resource now exposes priority and ProjectChecklistItemFields includes itemKey (additive, matches built domain output). (6) Role identifiers normalised to customerProjectManager, programManager, internalReadOnly, admin across design and contract descriptions (D11 / m-2971). (7) Versions: contracts/openapi/project-management.yaml 1.4.0→1.5.0; contracts/asyncapi/project-management.yaml 1.2.0→1.3.0; contracts/openapi/identity-access.yaml 1.1.0→1.2.0 (wording-only). The checklistItems member removal and the queue response-schema change are deliberate corrections inside this still-unarchived change (no released consumer); every other contract edit is additive. Checks: Redocly project-management valid with 2 pre-existing warnings (always-409 acceptance PATCH/DELETE, 0 errors), identity-access valid; @asyncapi/cli validate 0 errors/0 warnings/1 info; openspec validate add-pm-assignment-and-checklists --strict green. Downstream: backend-developer/frontend-developer/delivery-planner build obligations are listed in design.md Workflows › Build obligations from the revised spec; security-reviewer should note S19 follow-ups narrowing and the accepted unscoped programManager template maintenance.",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/design.md",
+    "contracts/openapi/project-management.yaml",
+    "contracts/asyncapi/project-management.yaml",
+    "contracts/openapi/identity-access.yaml"
+  ],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3092"
+}

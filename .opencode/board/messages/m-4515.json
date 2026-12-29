@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-29T18:48:25.572Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: CR-1 blocker — PATCH projectAssignmentRule authorizes the pre-patch row only (TM-3 scope bypass)",
+  "body": "Blocker CR-1 (code review): patch_project_assignment_rule (services/project-management/src/project_management/assignment.py:457-506) calls _authorize_rule(existing, ...) with the PRE-patch row's customer_external_id/target_user_id (line 466) and then writes the merged body values with no second authorization. _authorize_rule (lines 344-366) is the only Cedar decision in the handler.\n\nImpact: a programManager who oversees pm-1 (customer c-1) can create c-1 -> pm-1 (allowed), then PATCH that rule to {\"customerExternalId\":\"c-2\",\"targetUserId\":\"pm-2\"} -> _authorize_rule(existing) passes on the old in-scope values, update_rule (domain/assignment.py:689-709) commits the out-of-scope rule; every later c-2 project is assigned to pm-2. A dual-roled PGM can retarget to itself. Violates the spec requirement/scenario \"Program manager rule maintenance outside the oversight scope is refused\" (create/update/delete) and the contract for patchProjectAssignmentRule (\"out-of-scope -> TMF 403 before any write\"); TM-3 privilege escalation across customers. Also merged customerExternalId/targetUserId are not checked non-empty (contract ProjectAssignmentRulePatch minLength 1).\n\nEvidence: tests/security/test_pm_assignment_policy.py::test_router__template_maintenance_and_rule_scope_with_real_cedar (lines 1464-1515) only tests POST scope; no PATCH/DELETE out-of-scope case exists.\n\nFix: merge the patch first, then authorize against the resulting rule's customerExternalId + targetUserId (keep the existing-row decision too if desired) before update_rule; reject empty merged strings with 400 InvalidInput; add a real-Cedar router test where PATCH retargets an in-scope rule to an out-of-scope customer and to an unsupervised target -> 403, row unchanged, no rule.update audit row, plus an in-scope PATCH -> 200.\n\nFull finding: openspec/changes/add-pm-assignment-and-checklists/factory/review-code.md (CR-1).\n",
+  "refs": [
+    "services/project-management/src/project_management/assignment.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "blocker",
+  "owner": "backend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-4515",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-29T18:59:04.215Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-29T19:24:37.739Z",
+  "closedTs": "2026-12-29T19:24:37.929Z"
+}

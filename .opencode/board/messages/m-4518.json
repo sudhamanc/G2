@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-29T18:48:25.715Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: CR-4 major — GET /overdueTask ignores the contract customerProjectId filter and scans unbounded",
+  "body": "Major CR-4 (code review): GET /overdueTask ignores its contract-declared customerProjectId filter. workspace.py:255-281 parses it (line 262: parse_filter(request, \"customerProjectId\") return value discarded) and calls workspace_domain.list_overdue_tasks without a customer filter (domain/workspace.py:469-522 has no such parameter). The contract declares $ref CustomerProjectIdFilter (contracts/openapi/project-management.yaml:5450-5471). Reproduced on the contract WSGI harness (admin caller, both seeded tasks overdue): GET /overdueTask?customerProjectId=<PROJ_B_ID> -> 200 with both PROJ_A and PROJ_B tasks.\n\nSame domain function also selects every overdue task (_SELECT_OVERDUE_ALL, domain/workspace.py:90-94) and paginates in memory (page = tasks[offset:offset+limit] at :504; total = len(tasks) at :503) — an unbounded scan even though index M13 (status, due_date) exists.\n\nFix: thread customer_project_id into list_overdue_tasks as a predicate composed with the role scope (refuse/403 or empty for a PM/PGM filtering a project outside scope per the collection row-filter convention), push LIMIT/OFFSET + a SELECT count(*) into SQL, and add contract tests for filtered/unfiltered overdue reads and paging headers.\n\nFull finding: openspec/changes/add-pm-assignment-and-checklists/factory/review-code.md (CR-4).\n",
+  "refs": [
+    "services/project-management/src/project_management/workspace.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-4518",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-29T18:59:05.217Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-29T19:24:38.881Z",
+  "closedTs": "2026-12-29T19:24:39.071Z"
+}

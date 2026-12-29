@@ -1,0 +1,35 @@
+{
+  "ts": "2026-12-27T23:33:14.042Z",
+  "author": "devops-engineer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: task 11.3 DSQL table grants cannot be implemented in the four declared files - no DSQL role/grant mechanism exists on the shared cluster (design IAM / S12/S18/B3 vs delivered ICA-12 admin)",
+  "body": "BLOCKED for task 11.3 (DSQL grants). Findings from the assigned checkout (change/add-pm-assignment-and-checklists, base a56c4409):\n\n1. Task 11.3 asks for table-level SQL grants: the project-management role gains the eight new project_* tables (SELECT/INSERT/UPDATE as used; no DELETE on project_assignment_history, project_task_action; project_customer_acceptance SELECT/INSERT only) and the identity-access role gains identity_program_assignment (SELECT/INSERT/DELETE) (design.md:2031-2039; factory/threat-model.md:26 B3, :53 S12, :59 S18; tasks.md:103).\n\n2. Neither declared stack has a DSQL role or table-level grant mechanism. Every Lambda in the two stacks connects as the built-in `admin` DSQL role on the shared Foundation cluster, with `dsql:DbConnectAdmin`: infra/lib/project-management-stack.ts:461-463 (MigrationFunction; comment \"a custom role would need a CREATE ROLE bootstrap no stack performs\"), :693, :906, :1042, :1213; infra/lib/identity-stack.ts:466-471 (MigrationFunction), :513, :590. infra/lib/identity-access-stack.ts:121-122, :141 has the same posture (and is not in this task's declared file list).\n\n3. The only table-grant bootstrap in the repo is the dedicated-cluster notifications pattern: infra/lambda/notifications-migrations/src/galaxy_notifications_migrations/handler.py:110-161 (CREATE ROLE galaxy, AWS IAM GRANT per RuntimeRoleArns, GRANT ... ON ALL TABLES). It lives in a Lambda asset on a dedicated cluster, not in a stack, and is not usable from the four declared files.\n\n4. The two migration CRs these stacks run only apply bundled SQL files: infra/lambda/project-management-migrations/src/galaxy_project_management_migrations/handler.py:44-53, :76-77 and infra/lambda/migrations/src/galaxy_migrations/handler.py:39-48, :71-72 (user default `admin`; no grant/role property). No bundled SQL contains a GRANT statement (only comments in 0032/0034 claim \"append-only by grant\"). Both handler files - and any new role-bootstrap Lambda asset - are outside the declared file list (infra/lambda/*).\n\n5. Consequence: no change limited to infra/lib/project-management-stack.ts, infra/lib/identity-stack.ts and the two test files can execute a GRANT. Passing grant metadata to the CR would be inert (handlers ignore unknown properties) and misleading. On the shared cluster a GRANT to a new role is also inert for enforcement unless runtime functions switch from `admin` to that role - a non-additive role split across all existing tables/functions (including identity-access-stack.ts, outside the files) that contradicts the design's \"no new execution roles / additive grants only\" and the ICA-12 posture.\n\n6. Security note for the record: S12's \"append-only by grant (no DELETE on these tables)\" and S18/B3 table-grant controls are not realized on the shared cluster today; append-only currently rests on absent DELETE/UPDATE SQL in code.\n\nOptions for the director / design owner:\n(a) widen scope + design decision: per-component DSQL roles on the shared cluster (or a new grants bootstrap Lambda asset), plus runtime env/IAM switch to those roles and grants on the pre-existing tables those roles touch - file list would grow beyond the four declared files (including identity-access-stack.ts and the migration/grants asset); or\n(b) reconcile design/threat-model: record that the shared-cluster admin posture cannot express table-level grants, revise B3/S12/S18 to code-level append-only evidence, and close 11.3 as not-applicable with no change to the four files.\n\nNo files changed by this session; baseline infra lint exit 0, typecheck exit 0, the two stack suites 105/105 pass.",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/design.md",
+    "openspec/changes/add-pm-assignment-and-checklists/factory/threat-model.md",
+    "openspec/changes/add-pm-assignment-and-checklists/tasks.md",
+    "infra/lib/project-management-stack.ts",
+    "infra/lib/identity-stack.ts",
+    "infra/lib/identity-access-stack.ts",
+    "infra/lambda/project-management-migrations/src/galaxy_project_management_migrations/handler.py",
+    "infra/lambda/migrations/src/galaxy_migrations/handler.py",
+    "infra/lambda/notifications-migrations/src/galaxy_notifications_migrations/handler.py"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "blocker",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
+  "id": "m-3470",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-28T00:02:23.336Z",
+  "closedTs": "2026-12-29T18:12:41.672Z"
+}

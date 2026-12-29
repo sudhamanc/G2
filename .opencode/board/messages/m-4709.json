@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T22:32:59.936Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: deploy PASS from devops-engineer",
+  "body": "Release apply exit 0 at b827bae2 (ProjectManagement 9, PortalEvents 2, Baseline 3; built-in smoke green); seed exit 0 twice creates=0; dev smoke exit 0 all 10 legs PASS ending smoke checks PASS on first run (claim race [200,409]; AppSync legs pass; stateEvent=absent accepted per m-3409); deploy report updated for release 5.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "49ac727d-4663-4300-a871-9fc782d98286",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4709"
+}

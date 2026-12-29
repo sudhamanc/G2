@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-29T18:41:47.631Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: advisory SEC-02 getProjectChecklistItem skips authorization when the parent checklist row is missing",
+  "body": "Advisory minor (non-blocking). services/project-management/src/project_management/checklists.py get_project_checklist_item calls _authorize_read only when the parent checklist row is found; if the checklist row were missing (dangling reference; no delete path exists today), the item would be returned 200 to any caller with the ProjectCollection read permit. Defense-in-depth: refuse (404 or 403) when the parent checklist is absent. No reproduction with normal data; recorded in factory/review-security.md as advisory.",
+  "refs": [
+    "services/project-management/src/project_management/checklists.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4513"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:55:32.406Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from frontend-developer",
+  "body": "Task 10.7 done: codegen regenerated project-management 1.5.0 + identity-access 1.2.0 clients clean; only the 3 declared files changed. pm drops MyFollowUpChecklistItem/checklistItems, adds summary-only UnassignedQueueEntry, closure gate 409 reasons/GateConflictError.openItems, ClosureAcceptanceItemRequired, explicit-template 404/selection; identity-access role identifiers camelCase. Codegen-output test red (5 failures) then green (8/8); lint/typecheck/test exit 0. asyncapi 1.3.0 has no api-clients codegen artifact (recall both-events is contract/asyncapi-validate scope); new contract-case tests remain test-engineer scope.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "aa443bf4-f686-4db8-84fb-7ff9cb3c8f8b",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3220"
+}

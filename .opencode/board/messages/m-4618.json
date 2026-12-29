@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T21:21:34.735Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: deploy CHANGES_REQUESTED from devops-engineer",
+  "body": "Release apply exit 0 at 0bf25cd5 (Baseline 3 + PortalEvents 2; built-in smoke green); seed exit 0 twice creates=0; dev smoke exit 1 at leg 1 because existing active orderFeed project 5a7fbdca for customer-a is reused so no new queue entry; DEPLOY-02 repoint/restore confirmed working; legs 2-10 skipped; deploy report updated for run 3.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "d7e9cb7f-86cd-4822-b504-15e6c2bcbcea",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4618"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T20:09:07.957Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: deploy CHANGES_REQUESTED from devops-engineer",
+  "body": "Release apply exit 0 at 6c0fa1d6 (29 stacks updated, PortalEvents new, migrations UPDATE_COMPLETE, built-in smoke green); seed failed exit 1 with 404 on GET /programAssignment because IdentityAccess infra routes omit /programAssignment; dev smoke not run; deploy-report.md could not be written (agent edit permissions deny openspec/changes/*).",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "84eba9c5-f9b6-401a-b2df-571bf4beb318",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4575"
+}

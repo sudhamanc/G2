@@ -1,0 +1,31 @@
+{
+  "ts": "2026-12-29T02:20:22.134Z",
+  "author": "factory",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@devops-engineer: infra capability-routing stack-count test fails (29 vs 28) after the PortalEvents stack from task 11.4",
+  "body": "During task 11.8 verification the full infra jest suite (npm run test -w @galaxy/infra) is 744/745: infra/test/capability-routing-stack.test.ts asserts expect(names).toHaveLength(28) and DELIVERED_STACK_NAMES lists 28 stacks, but infra/bin/galaxy.ts now declares 29 stacks because task 11.4 added Galaxy-dev-PortalEvents (new PortalEventsStack). This is a regression from this change, not a pre-existing failure: the test must be updated for the delivered PortalEvents stack (add 'Galaxy-dev-PortalEvents' to DELIVERED_STACK_NAMES, adjust the count to 29 and the 28-stack comments, keep the no-capability-routing assertion). Fix scope: infra/test/capability-routing-stack.test.ts only; then re-run the full infra jest suite and report the result.",
+  "refs": [
+    "infra/test/capability-routing-stack.test.ts",
+    "infra/bin/galaxy.ts",
+    "infra/lib/portal-events-stack.ts"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "devops-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
+  "id": "m-4427",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-29T02:21:33.627Z",
+  "verifiedBy": "factory",
+  "verifiedTs": "2026-12-29T18:18:56.811Z",
+  "closedTs": "2026-12-29T18:18:57.009Z"
+}

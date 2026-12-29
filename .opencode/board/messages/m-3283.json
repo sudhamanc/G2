@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-27T20:55:48.201Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 4.9 acceptance integrity and scoping — review request",
+  "body": "Task 4.9 complete on add-pm-assignment-and-checklists. Files: services/project-management/src/project_management/domain/checklists.py, services/project-management/src/project_management/checklists.py, services/project-management/tests/test_checklist_domain.py, services/project-management/tests/test_checklist_handlers.py. Changed: (1) acceptance capture restricted to the closure checklist's reserved customerAcceptance item (a handoff item with that key no longer captures; domain test proves it); (2) listProjectAcceptance now applies PM customer scoping (403 on a customerProjectId filter the caller does not cover; unfiltered read row-filtered to assigned customers via customer_project_ids ANY filter); (3) confirmatory handler/domain tests for second capture with a different Idempotency-Key -> 409 ImmutableRecord and exactly one row, non-covering GET -> 403 no data, covering GET 200 after closure, PATCH/DELETE always 409 ImmutableRecord, evidence reference inert/verbatim, single INSERT path and no UPDATE/DELETE SQL. Risky spots to check: listProjectAcceptance scoping mirrors reads._subresource_project_ids using row_filter_applies/assigned_customers (PGM/internalReadOnly behavior follows the delivered collection pattern); acceptance capture now requires kind=closure. Checks: ruff check/format, mypy --strict src (33 files), pytest 832 passed in services/project-management.",
+  "refs": [
+    "services/project-management/src/project_management/domain/checklists.py",
+    "services/project-management/src/project_management/checklists.py",
+    "services/project-management/tests/test_checklist_domain.py",
+    "services/project-management/tests/test_checklist_handlers.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3283",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-29T03:05:23.002Z"
+}

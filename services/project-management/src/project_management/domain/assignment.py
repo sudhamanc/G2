@@ -573,7 +573,7 @@ def apply_assignment_rules(
     # event. A conflict (the project was claimed/assigned concurrently) fails
     # safe to unassigned.
     try:
-        _run_mode(
+        _updated, outbox_rows = _run_mode(
             provider,
             project_id=project_id,
             target_owner=target_user_id,
@@ -591,6 +591,18 @@ def apply_assignment_rules(
             error_type=type(exc).__name__,
         )
         return False
+    # Txn 2 committed (design D3 / Flow 2): publish the
+    # CustomerProjectAssignmentChangeEvent now (publish-after-commit). The
+    # publish tail already absorbs hub failures and leaves the row for the hub
+    # sweeper; wrap it anyway so an unexpected publish error can never fail the
+    # creation (fail-safe, D3).
+    try:
+        events.publish_rows(outbox_rows, provider=provider)
+    except Exception as exc:  # noqa: BLE001 — publish failure never blocks creation
+        _logger.warning(
+            "assignment event publish failed; the outbox sweeper will recover it",
+            extra={"project_id": project_id, "error_type": type(exc).__name__},
+        )
     return True
 
 

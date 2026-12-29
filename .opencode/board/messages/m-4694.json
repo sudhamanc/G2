@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-29T22:17:39.628Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Test cycle 10 refresh: DEPLOY-09 claim-on-owned-row + deploy-run-4 fixes verified (contract/real-Cedar tests added), fresh digest",
+  "body": "Test cycle 10 refresh on HEAD 50d4f308 (deploy-run-4 fixes: DEPLOY-09 2217cfef + DEPLOY-09-SMOKE 50d4f308, DEPLOY-07/08/10 + DEPLOY-08 docs 46fb0e0f, on top of cycle-9 tree 846a4fa3). Delta: services/project-management assignment.py + 10 handler tests; packages/ui-kit transport.ts + 4 liveTransport tests; scripts/smoke_pm_assignment_and_checklists.py; runbook recall wording; design.md adjudication (not in digest). Also test-engineer files: 2 new contract tests + 1 new real-Cedar router test (policy file 21 tests). Report: openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md; digest 1ad352589047575fb3f48143067e9c6f9c8470863fa8882bc9cce2e56e4f081a; validationRun 0a9cc335-c6b4-4386-93eb-aad2c1062572:1; testRun 0e0683ae-9a86-43bd-aa58-e4fe02b5575a:1. Re-run: contract pair 347 passed (0 xfailed/xpassed; 7 claim tests incl. 2 new DEPLOY-09); real-Cedar DEPLOY-09 test passed; targeted security 137 passed; full combined security 726 passed/16 pre-existing (14 m-0200 + 2 MAIN-SEC-01/m-4503)/2 skipped; PM 1198 (91%), py-common 620 (95%), identity 138 (89%), integration 26, portal 198, ui-kit 126 (incl. 4 new liveTransport cases), api-clients 8, infra 770, smoke --self-check exit 0 smoke checks PASS (AppSync parser 5 cases, assignment-only leg 3, claim guard order assertions), seed self-check exit 0, ruff/format/py_compile clean, openspec strict valid. Runbook recall wording matches; optional non-blocking wording touch for claim rule noted. Carried from cycle 9: codegen freshness, portal build, studio typecheck, runxfail 22, PM harness 35, entity/four-date contract 59, lambda bundles, npm audit 0; SKIPs: pillow DEF-PM-07, Playwright dev-env 8 skipped, live dev smoke operator gate. Re-review requested: verify DEPLOY-09 mode-aware claim auth (LLD option A) and DEPLOY-07/08/10 fixes at the new digest.",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md",
+    "tests/contract/test_project_management_contract.py",
+    "tests/security/test_pm_assignment_policy.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "major",
+  "owner": "code-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4694",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2026-12-29T22:25:55.323Z"
+}

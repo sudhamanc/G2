@@ -84,29 +84,41 @@ from hypothesis import settings as _hypothesis_settings
 from project_management_wsgi import (
     ADMIN_CALLER,
     CUSTOMER_A,
+    CUSTOMER_B,
     IDEMPOTENCY_TABLE,
+    INTERNAL_READ_ONLY_CALLER,
+    INTERNAL_READ_ONLY_SUB,
     MS_A_ID,
+    PGM_CALLER,
+    PGM_SUB,
+    PM_CALLER,
+    PM_SECOND_SUB,
     PROJ_A_ID,
     PROJ_B_ID,
     RA_1_ID,
+    SEED_TS,
     SITE_A1_ID,
     SITE_A2_ID,
     SITE_B1_ID,
     TASK_1_ID,
     app,
+    audit_rows,
     call,
     caller_injection,
     dsql,
     idempotency_table_env,
     order_client,
+    outbox_rows,
     published_envelopes,
     reset_harness,
     reset_upload_policy_reader,
     s3,
+    seed_rows,
     set_caller,
     set_policy,
     set_upload_policy,
     ssm,
+    table_rows,
 )
 from schemathesis.pytest import parametrize
 from schemathesis.specs.openapi.checks import (
@@ -2622,3 +2634,2351 @@ def test_order_release_view__policy_unavailable_503_fails_closed() -> None:
     _assert_tmf_error(failed, 503)
     assert failed.body["reason"] == "PolicyServiceUnavailable"
     assert "site-a" not in json.dumps(failed.body)
+
+
+# ===========================================================================
+# add-pm-assignment-and-checklists (task 12.2): explicit contract shape tests
+# for the PM-workspace operations of project-management 1.5.0.
+# ===========================================================================
+
+UNASSIGNED_QUEUE = f"{BASE}/unassignedQueue"
+ASSIGNMENT_RULES = f"{BASE}/projectAssignmentRule"
+CHECKLIST_TEMPLATES = f"{BASE}/projectChecklistTemplate"
+CHECKLISTS = f"{BASE}/projectChecklist"
+CHECKLIST_ITEMS = f"{BASE}/projectChecklistItem"
+ACCEPTANCES = f"{BASE}/projectAcceptance"
+OVERDUE = f"{BASE}/overdueTask"
+FOLLOW_UPS = f"{BASE}/myFollowUps"
+MISSING_UUID = "00000000-0000-4000-8000-000000000001"
+
+
+def _idem(key: str) -> dict[str, str]:
+    return {"Idempotency-Key": key}
+
+
+def _events_named(event_type: str) -> list[dict[str, Any]]:
+    """The published CloudEvents envelopes of one event type."""
+    suffix = f".{event_type}"
+    return [e for e in published_envelopes() if str(e.get("type", "")).endswith(suffix)]
+
+
+def _all_events() -> list[dict[str, Any]]:
+    return list(published_envelopes())
+
+
+def _create_project(
+    customer: str = "c-1",
+    name: str = "Contract project",
+    *,
+    closure_template_id: str | None = None,
+    handoff_template_id: str | None = None,
+    key: str = "key-project-create",
+) -> Any:
+    body: dict[str, Any] = {"customerExternalId": customer, "name": name}
+    if closure_template_id is not None:
+        body["closureTemplateId"] = closure_template_id
+    if handoff_template_id is not None:
+        body["handoffTemplateId"] = handoff_template_id
+    return call("POST", CUSTOMER_PROJECTS, headers=_idem(key), json_body=body)
+
+
+def _create_template(
+    kind: str,
+    name: str,
+    items: list[dict[str, Any]],
+    *,
+    priority: int = 0,
+    active: bool = True,
+    key: str,
+) -> Any:
+    return call(
+        "POST",
+        CHECKLIST_TEMPLATES,
+        headers=_idem(key),
+        json_body={
+            "kind": kind,
+            "name": name,
+            "priority": priority,
+            "active": active,
+            "items": items,
+        },
+    )
+
+
+# --- Unassigned queue (summary-only cross-customer exception) ----------------
+
+
+def test_unassigned_queue_lists_only_ownerless_projects_with_paging_headers() -> None:
+    """Spec: 'New project appears in the unassigned queue' — a project with an
+    owner leaves the queue; the collection pages with the TMF630 headers."""
+    for row in dsql().tables["project_customer_project"]:
+        if str(row["id"]) == str(PROJ_B_ID):
+            row["owner_user_id"] = PM_SECOND_SUB
+    result = call("GET", f"{UNASSIGNED_QUEUE}?offset=0&limit=10")
+    assert result.status == 200, result.body
+    assert result.headers["x-total-count"] == "1"
+    assert result.headers["x-result-count"] == "1"
+    assert [entry["id"] for entry in result.body] == [str(PROJ_A_ID)]
+    assert result.body[0]["customerExternalId"] == CUSTOMER_A
+    assert result.body[0].get("createdDate")
+
+
+def test_unassigned_queue_entry_shape_is_the_summary_only_unassigned_queue_entry() -> (
+    None
+):
+    """Contract: ``listUnassignedQueue`` returns ``UnassignedQueueEntry``
+    items — the summary-only resource type (id, name, description, customer
+    reference, state, readiness, timestamps) with no sites, tasks or other
+    project detail. The entry is NOT a ``CustomerProject`` resource."""
+    result = call("GET", UNASSIGNED_QUEUE)
+    assert result.status == 200, result.body
+    assert result.body, "the seeded owner-less projects appear in the queue"
+    allowed_keys = {
+        "id",
+        "href",
+        "@type",
+        "@baseType",
+        "@schemaLocation",
+        "name",
+        "description",
+        "customerExternalId",
+        "state",
+        "executionReadiness",
+        "createdDate",
+        "lastUpdated",
+    }
+    for entry in result.body:
+        assert entry["@type"] == "UnassignedQueueEntry", (
+            "contract › UnassignedQueueEntry.@type is const 'UnassignedQueueEntry'"
+        )
+        assert set(entry) <= allowed_keys, (
+            f"summary-only entry leaked non-schema attributes: "
+            f"{sorted(set(entry) - allowed_keys)}"
+        )
+        assert "sites" not in entry and "tasks" not in entry
+
+
+# --- Commands: Idempotency-Key + authentication ------------------------------
+
+
+@pytest.mark.parametrize(
+    "method,path,body",
+    [
+        ("POST", f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}/claim", None),
+        (
+            "POST",
+            f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}/assign",
+            {"targetOwner": PM_SECOND_SUB},
+        ),
+        (
+            "POST",
+            f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}/transfer",
+            {"targetOwner": PM_SECOND_SUB},
+        ),
+        ("POST", f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}/readyForExecution", None),
+        (
+            "POST",
+            ASSIGNMENT_RULES,
+            {"priority": 1, "customerExternalId": "c-1", "targetUserId": PM_SECOND_SUB},
+        ),
+        ("PATCH", f"{ASSIGNMENT_RULES}/{MISSING_UUID}", {"active": False}),
+        ("DELETE", f"{ASSIGNMENT_RULES}/{MISSING_UUID}", None),
+        (
+            "POST",
+            CHECKLIST_TEMPLATES,
+            {"kind": "handoff", "name": "H", "items": [{"label": "Item"}]},
+        ),
+        ("PATCH", f"{CHECKLIST_TEMPLATES}/{MISSING_UUID}", {"name": "Renamed"}),
+        ("DELETE", f"{CHECKLIST_TEMPLATES}/{MISSING_UUID}", None),
+        ("POST", f"{CHECKLIST_ITEMS}/{MISSING_UUID}/complete", None),
+        ("PATCH", f"{ACCEPTANCES}/{MISSING_UUID}", {"evidenceReference": "ev-1"}),
+        ("DELETE", f"{ACCEPTANCES}/{MISSING_UUID}", None),
+        ("POST", f"{PROJECT_TASKS}/{TASK_1_ID}/recall", None),
+        ("POST", f"{PROJECT_TASKS}/{TASK_1_ID}/bypass", {"reason": "superseded"}),
+        (
+            "POST",
+            f"{PROJECT_TASKS}/{TASK_1_ID}/transfer",
+            {"targetOwner": PM_SECOND_SUB},
+        ),
+    ],
+)
+def test_new_commands_require_idempotency_key(
+    method: str, path: str, body: dict[str, Any] | None
+) -> None:
+    """AGENTS.md §8.2 / contract: every PM-workspace command requires an
+    ``Idempotency-Key`` — missing → TMF 400 ``MissingIdempotencyKey``."""
+    result = call(
+        method,
+        path,
+        json_body=body,
+        content_type=(
+            "application/merge-patch+json" if method == "PATCH" else "application/json"
+        ),
+    )
+    _assert_tmf_error(result, 400)
+    assert result.body["reason"] == "MissingIdempotencyKey"
+
+
+@pytest.mark.parametrize(
+    "method,path,body",
+    [
+        ("GET", UNASSIGNED_QUEUE, None),
+        ("GET", ASSIGNMENT_RULES, None),
+        (
+            "POST",
+            ASSIGNMENT_RULES,
+            {"priority": 1, "customerExternalId": "c-1", "targetUserId": PM_SECOND_SUB},
+        ),
+        ("GET", CHECKLIST_TEMPLATES, None),
+        ("GET", CHECKLISTS, None),
+        ("GET", CHECKLIST_ITEMS, None),
+        ("POST", f"{CHECKLIST_ITEMS}/{MISSING_UUID}/complete", None),
+        ("GET", ACCEPTANCES, None),
+        ("PATCH", f"{ACCEPTANCES}/{MISSING_UUID}", {}),
+        ("DELETE", f"{ACCEPTANCES}/{MISSING_UUID}", None),
+        ("GET", OVERDUE, None),
+        ("GET", FOLLOW_UPS, None),
+        ("POST", f"{PROJECT_TASKS}/{TASK_1_ID}/recall", None),
+    ],
+)
+def test_new_operations_require_authentication(
+    method: str, path: str, body: dict[str, Any] | None
+) -> None:
+    """Spec: 'Unauthenticated queue request is refused' (and the platform-wide
+    401 rule) — no bearer token → TMF 401 ``MissingToken`` with no data."""
+    result = call(
+        method,
+        path,
+        headers={"Authorization": None},
+        json_body=body,
+        content_type=(
+            "application/merge-patch+json" if method == "PATCH" else "application/json"
+        ),
+    )
+    _assert_tmf_error(result, 401)
+    assert result.body["reason"] == "MissingToken"
+    assert not isinstance(result.body, list)
+
+
+# --- Claim / assign / transfer + events + idempotent replay ------------------
+
+
+def test_claim_by_covering_pm_succeeds_records_history_and_publishes_event() -> None:
+    """Spec: 'Project manager claims an unassigned project' and 'Assignment
+    removes the project from the queue' and 'Project assignment publishes
+    exactly one event' — 200, owner set, history recorded with actor and
+    timestamp, queue entry gone, exactly one
+    ``CustomerProjectAssignmentChangeEvent`` with a populated ``correlationid``,
+    and a replay with the same key returns the original result without a
+    second history row or event."""
+    set_caller(PM_CALLER)  # pm-contract-sub, active PM covering c-1
+    claimed = call(
+        "POST", f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}/claim", headers=_idem("key-claim-1")
+    )
+    assert claimed.status == 200, claimed.body
+    assert claimed.body["ownerUserId"] == PM_CALLER.subject
+    assert claimed.body["executionReadiness"] == "pending"
+
+    # The queue no longer lists the project.
+    queue = call("GET", UNASSIGNED_QUEUE)
+    assert str(PROJ_A_ID) not in {entry["id"] for entry in queue.body}
+
+    history = [
+        row
+        for row in table_rows("project_assignment_history")
+        if str(row.get("customer_project_id")) == str(PROJ_A_ID)
+    ]
+    assert len(history) == 1
+    assert history[0]["mode"] == "claim"
+    assert history[0]["owner_user_id"] == PM_CALLER.subject
+    assert history[0]["actor_user_id"] == PM_CALLER.subject
+    assert history[0].get("acted_at")
+
+    events = _events_named("CustomerProjectAssignmentChangeEvent")
+    assert len(events) == 1
+    envelope = events[0]
+    assert envelope["type"] == (
+        "galaxy.project-management.CustomerProjectAssignmentChangeEvent"
+    )
+    assert envelope["source"] == "urn:galaxy:project-management"
+    assert envelope["subject"] == str(PROJ_A_ID)
+    assert envelope.get("correlationid")
+    event = envelope["data"]["event"]
+    assert event["customerProjectId"] == str(PROJ_A_ID)
+    assert event["assignment"]["ownerUserId"] == PM_CALLER.subject
+    assert event["assignment"]["previousOwnerUserId"] is None
+    assert event["assignment"]["mode"] == "claim"
+
+    # Idempotent replay: same status/body, no second history row, no second event.
+    replay = call(
+        "POST", f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}/claim", headers=_idem("key-claim-1")
+    )
+    assert replay.status == 200
+    assert replay.body == claimed.body
+    assert len(table_rows("project_assignment_history")) == 1
+    assert len(_events_named("CustomerProjectAssignmentChangeEvent")) == 1
+
+
+def test_second_claim_with_a_new_key_is_409_already_claimed() -> None:
+    """Spec: 'Concurrent claims resolve to one winner' (the sequential
+    invariant) — a second claim of the now-owned project with a different
+    key is refused 409 ``AlreadyClaimed`` with a TMF Error body; the owner
+    stays the first claimant."""
+    set_caller(PM_CALLER)
+    first = call(
+        "POST", f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}/claim", headers=_idem("key-race-1")
+    )
+    assert first.status == 200
+    second = call(
+        "POST", f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}/claim", headers=_idem("key-race-2")
+    )
+    _assert_tmf_error(second, 409)
+    assert second.body["reason"] == "AlreadyClaimed"
+    owner = call("GET", f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}").body["ownerUserId"]
+    assert owner == PM_CALLER.subject
+    assert len(table_rows("project_assignment_history")) == 1
+
+
+def test_claim_by_non_covering_pm_is_400_invalid_target_no_mutation_no_event() -> None:
+    """Spec: 'Claim by a project manager who does not cover the project's
+    customer is rejected' — 400 ``InvalidTarget``, project stays unassigned,
+    no history row, no event."""
+    set_caller(PM_CALLER)  # covers c-1 only; PROJ_B is c-2
+    result = call(
+        "POST", f"{CUSTOMER_PROJECTS}/{PROJ_B_ID}/claim", headers=_idem("key-cover-1")
+    )
+    _assert_tmf_error(result, 400)
+    assert result.body["reason"] == "InvalidTarget"
+    assert table_rows("project_assignment_history") == []
+    assert outbox_rows() == []
+    assert call("GET", f"{CUSTOMER_PROJECTS}/{PROJ_B_ID}").body["ownerUserId"] is None
+
+
+def test_assign_and_transfer_record_ownership_and_publish_events() -> None:
+    """Spec: 'Program manager assigns a project manually', 'Owning project
+    manager transfers a project' and 'Project assignment publishes exactly
+    one event' — assign then transfer: history rows carry previous/new owner,
+    mode, actor and timestamp; one event per change."""
+    assigned = call(
+        "POST",
+        f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}/assign",
+        headers=_idem("key-assign-1"),
+        json_body={"targetOwner": PM_CALLER.subject},
+    )
+    assert assigned.status == 200, assigned.body
+    assert assigned.body["ownerUserId"] == PM_CALLER.subject
+
+    transferred = call(
+        "POST",
+        f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}/transfer",
+        headers=_idem("key-transfer-1"),
+        json_body={"targetOwner": PM_SECOND_SUB},
+    )
+    assert transferred.status == 200, transferred.body
+    assert transferred.body["ownerUserId"] == PM_SECOND_SUB
+
+    history = [
+        row
+        for row in table_rows("project_assignment_history")
+        if str(row.get("customer_project_id")) == str(PROJ_A_ID)
+    ]
+    assert [row["mode"] for row in history] == ["assign", "transfer"]
+    assert history[0]["previous_owner_user_id"] is None
+    assert history[0]["owner_user_id"] == PM_CALLER.subject
+    assert history[0]["actor_user_id"] == ADMIN_CALLER.subject
+    assert history[1]["previous_owner_user_id"] == PM_CALLER.subject
+    assert history[1]["owner_user_id"] == PM_SECOND_SUB
+    assert history[1]["actor_user_id"] == ADMIN_CALLER.subject
+
+    events = _events_named("CustomerProjectAssignmentChangeEvent")
+    assert len(events) == 2
+    second = events[1]["data"]["event"]["assignment"]
+    assert second["previousOwnerUserId"] == PM_CALLER.subject
+    assert second["ownerUserId"] == PM_SECOND_SUB
+    assert second["mode"] == "transfer"
+
+
+@pytest.mark.parametrize(
+    "path,target",
+    [
+        (f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}/assign", "no-such-user"),
+        (f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}/assign", INTERNAL_READ_ONLY_SUB),
+        (f"{CUSTOMER_PROJECTS}/{PROJ_B_ID}/assign", PM_CALLER.subject),
+        (f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}/transfer", "no-such-user"),
+        (f"{CUSTOMER_PROJECTS}/{PROJ_B_ID}/transfer", PM_CALLER.subject),
+    ],
+)
+def test_assignment_to_invalid_or_uncovered_target_is_400_invalid_target(
+    path: str, target: str
+) -> None:
+    """Spec: 'Assignment to an invalid target is rejected' and 'Assignment to a
+    target outside the project's customer coverage is rejected' — 400
+    ``InvalidTarget``, owner unchanged, no history row, no event."""
+    result = call(
+        "POST",
+        path,
+        headers=_idem("key-invalid-target"),
+        json_body={"targetOwner": target},
+    )
+    _assert_tmf_error(result, 400)
+    assert result.body["reason"] == "InvalidTarget"
+    assert table_rows("project_assignment_history") == []
+    assert outbox_rows() == []
+
+
+def test_assignment_fails_closed_503_when_identity_directory_unreachable() -> None:
+    """Spec: 'Assignment fails closed when the identity directory is
+    unreachable' — 503 ``ServiceUnavailable`` and the owner is unchanged."""
+    dsql()._fail_on = "FROM identity_user"
+    result = call(
+        "POST",
+        f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}/assign",
+        headers=_idem("key-dir-down"),
+        json_body={"targetOwner": PM_CALLER.subject},
+    )
+    _assert_tmf_error(result, 503)
+    assert result.body["reason"] == "ServiceUnavailable"
+    assert table_rows("project_assignment_history") == []
+    assert outbox_rows() == []
+    assert call("GET", f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}").body["ownerUserId"] is None
+
+
+def test_assignment_policy_deny_is_403_no_change_and_policy_unavailable_503() -> None:
+    """Contract 403/503 shapes for the assignment commands: a policy deny
+    changes nothing and publishes nothing; an unavailable policy service fails
+    closed with 503 ``PolicyServiceUnavailable``."""
+    set_policy(decision="EXPLICIT_DENY")
+    denied = call(
+        "POST",
+        f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}/transfer",
+        headers=_idem("key-deny-transfer"),
+        json_body={"targetOwner": PM_SECOND_SUB},
+    )
+    _assert_tmf_error(denied, 403)
+    assert table_rows("project_assignment_history") == []
+    assert outbox_rows() == []
+
+    reset_harness()
+    set_policy(raises=RuntimeError("VP timeout"))
+    failed = call(
+        "POST",
+        f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}/claim",
+        headers=_idem("key-503-claim"),
+    )
+    _assert_tmf_error(failed, 503)
+    assert failed.body["reason"] == "PolicyServiceUnavailable"
+    assert table_rows("project_assignment_history") == []
+
+
+def test_assignment_unknown_or_malformed_project_id_is_404() -> None:
+    """The envelope loads the target row before any write: unknown or
+    malformed project id → TMF 404 naming nothing sensitive, no mutation."""
+    unknown = call(
+        "POST", f"{CUSTOMER_PROJECTS}/{MISSING_UUID}/claim", headers=_idem("key-404-1")
+    )
+    _assert_tmf_error(unknown, 404)
+    assert MISSING_UUID in unknown.body["message"]
+
+    malformed = call(
+        "POST", f"{CUSTOMER_PROJECTS}/not-a-uuid/claim", headers=_idem("key-404-2")
+    )
+    _assert_tmf_error(malformed, 404)
+
+    no_events = _all_events()
+    assert no_events == []
+    assert table_rows("project_assignment_history") == []
+
+
+# --- Rule CRUD + audit + conflict -------------------------------------------
+
+
+def test_assignment_rule_create_list_get_patch_delete_with_audit_rows() -> None:
+    """Contract: rule CRUD round-trip; closed payloads reject unknown keys;
+    every mutation writes one ``identity_audit_entry`` row (TM-5) with the
+    action, target rule id and the verified actor; the rule list pages with
+    TMF630 headers and filters ``active``/``customerExternalId``."""
+    created = call(
+        "POST",
+        ASSIGNMENT_RULES,
+        headers=_idem("key-rule-create"),
+        json_body={
+            "priority": 1,
+            "customerExternalId": "c-1",
+            "targetUserId": PM_SECOND_SUB,
+            "active": True,
+        },
+    )
+    assert created.status == 201, created.body
+    assert created.body["@type"] == "ProjectAssignmentRule"
+    assert created.body["priority"] == 1
+    assert created.body["customerExternalId"] == "c-1"
+    assert created.body["targetUserId"] == PM_SECOND_SUB
+    assert created.body["active"] is True
+    assert created.headers["location"] == created.body["href"]
+    rule_id = created.body["id"]
+
+    listed = call("GET", f"{ASSIGNMENT_RULES}?active=true&customerExternalId=c-1")
+    assert listed.status == 200
+    assert listed.headers["x-total-count"] == "1"
+    assert [item["id"] for item in listed.body] == [rule_id]
+    assert call("GET", f"{ASSIGNMENT_RULES}?customerExternalId=c-9").body == []
+
+    fetched = call("GET", f"{ASSIGNMENT_RULES}/{rule_id}")
+    assert fetched.status == 200
+    assert fetched.body["id"] == rule_id
+
+    patched = call(
+        "PATCH",
+        f"{ASSIGNMENT_RULES}/{rule_id}",
+        headers=_idem("key-rule-patch"),
+        json_body={"active": False},
+        content_type="application/merge-patch+json",
+    )
+    assert patched.status == 200
+    assert patched.body["active"] is False
+    assert patched.body["priority"] == 1
+
+    deleted = call(
+        "DELETE", f"{ASSIGNMENT_RULES}/{rule_id}", headers=_idem("key-rule-delete")
+    )
+    assert deleted.status == 204
+    assert deleted.body is None
+
+    gone = call("GET", f"{ASSIGNMENT_RULES}/{rule_id}")
+    _assert_tmf_error(gone, 404)
+
+    audits = [
+        row
+        for row in audit_rows()
+        if row.get("action") in ("rule.create", "rule.update", "rule.delete")
+    ]
+    assert [row["action"] for row in audits] == [
+        "rule.create",
+        "rule.update",
+        "rule.delete",
+    ]
+    assert all(row["target"] == rule_id for row in audits)
+    assert all(row["actor"] == ADMIN_CALLER.subject for row in audits)
+
+
+def test_assignment_rule_closed_payload_and_duplicate_priority() -> None:
+    """The rule payload is closed (unknown key → 400 naming it) and a priority
+    already used by another rule is a TMF 409 Conflict (unique priority)."""
+    unknown_key = call(
+        "POST",
+        ASSIGNMENT_RULES,
+        headers=_idem("key-rule-unknown-key"),
+        json_body={
+            "priority": 5,
+            "customerExternalId": "c-1",
+            "targetUserId": PM_SECOND_SUB,
+            "bogus": True,
+        },
+    )
+    _assert_tmf_error(unknown_key, 400)
+
+    created = call(
+        "POST",
+        ASSIGNMENT_RULES,
+        headers=_idem("key-rule-dup-1"),
+        json_body={
+            "priority": 7,
+            "customerExternalId": "c-1",
+            "targetUserId": PM_SECOND_SUB,
+        },
+    )
+    assert created.status == 201
+    dsql()._unique_violation_on = "INSERT INTO project_assignment_rule"
+    duplicate = call(
+        "POST",
+        ASSIGNMENT_RULES,
+        headers=_idem("key-rule-dup-2"),
+        json_body={
+            "priority": 7,
+            "customerExternalId": "c-2",
+            "targetUserId": PM_SECOND_SUB,
+        },
+    )
+    _assert_tmf_error(duplicate, 409)
+    assert duplicate.body["reason"] == "Conflict"
+    assert len(table_rows("project_assignment_rule")) == 1
+
+
+# --- Checklist templates (closure invariant, immutable items, TemplateInUse) --
+
+
+def test_closure_template_requires_mandatory_customer_acceptance_item() -> None:
+    """Spec: 'Closure template without a mandatory customer-acceptance item is
+    rejected' — 400 ``ClosureAcceptanceItemRequired`` on create; nothing
+    stored, no audit row, no event. A template with the item is 201."""
+    without_item = _create_template(
+        "closure",
+        "No acceptance",
+        [{"label": "Supplier clearance", "mandatory": True}],
+        key="key-tpl-bad-1",
+    )
+    _assert_tmf_error(without_item, 400)
+    assert without_item.body["reason"] == "ClosureAcceptanceItemRequired"
+
+    optional_only = _create_template(
+        "closure",
+        "Optional acceptance",
+        [{"label": "Acceptance", "mandatory": False, "itemKey": "customerAcceptance"}],
+        key="key-tpl-bad-2",
+    )
+    _assert_tmf_error(optional_only, 400)
+    assert optional_only.body["reason"] == "ClosureAcceptanceItemRequired"
+
+    assert table_rows("project_checklist_template") == []
+    assert [
+        row
+        for row in audit_rows()
+        if str(row.get("action", "")).startswith("template.")
+    ] == []
+    assert _all_events() == []
+
+    good = _create_template(
+        "closure",
+        "Closure",
+        [
+            {"label": "Supplier clearance", "mandatory": True},
+            {
+                "label": "Customer acceptance",
+                "mandatory": True,
+                "itemKey": "customerAcceptance",
+            },
+        ],
+        key="key-tpl-good",
+    )
+    assert good.status == 201, good.body
+    assert good.body["kind"] == "closure"
+    assert [item["mandatory"] for item in good.body["items"]] == [True, True]
+    assert len(table_rows("project_checklist_template")) == 1
+
+
+def test_handoff_template_crud_items_immutable_and_update_revalidates_closure() -> None:
+    """Spec: 'Admin creates a handoff template with mandatory and optional
+    items' — 201 with items and flags; PATCH only accepts name/active (items
+    are immutable → 400); a stored closure template lacking the mandatory
+    customerAcceptance item is refused 400 on update with nothing changed and
+    no audit row (the update re-validates the stored items)."""
+    created = _create_template(
+        "handoff",
+        "Sales handoff",
+        [
+            {"label": "Signed order form", "mandatory": True},
+            {"label": "Kickoff notes", "mandatory": False},
+        ],
+        key="key-tpl-handoff",
+    )
+    assert created.status == 201, created.body
+    assert created.body["name"] == "Sales handoff"
+    assert [(i["label"], i["mandatory"]) for i in created.body["items"]] == [
+        ("Signed order form", True),
+        ("Kickoff notes", False),
+    ]
+    template_id = created.body["id"]
+
+    immutable = call(
+        "PATCH",
+        f"{CHECKLIST_TEMPLATES}/{template_id}",
+        headers=_idem("key-tpl-items-patch"),
+        json_body={"items": [{"label": "Changed"}]},
+        content_type="application/merge-patch+json",
+    )
+    _assert_tmf_error(immutable, 400)
+
+    renamed = call(
+        "PATCH",
+        f"{CHECKLIST_TEMPLATES}/{template_id}",
+        headers=_idem("key-tpl-rename"),
+        json_body={"name": "Renamed handoff", "active": False},
+        content_type="application/merge-patch+json",
+    )
+    assert renamed.status == 200, renamed.body
+    assert renamed.body["name"] == "Renamed handoff"
+    assert renamed.body["active"] is False
+
+    # A legacy/seeded closure template without the mandatory acceptance item
+    # cannot be updated (re-validated against the stored items).
+    seed_rows(
+        "project_checklist_template",
+        [
+            {
+                "id": "b0000000-0000-4000-8000-000000000001",
+                "kind": "closure",
+                "name": "Legacy closure",
+                "priority": 0,
+                "active": True,
+                "created_at": SEED_TS,
+                "updated_at": SEED_TS,
+            }
+        ],
+    )
+    seed_rows(
+        "project_checklist_template_item",
+        [
+            {
+                "id": "b0000000-0000-4000-8000-000000000011",
+                "template_id": "b0000000-0000-4000-8000-000000000001",
+                "label": "Invoice clearance",
+                "mandatory": True,
+                "item_key": None,
+                "default_owner_user_id": None,
+                "document_type_binding": None,
+                "position": 0,
+            }
+        ],
+    )
+    before = [dict(row) for row in table_rows("project_checklist_template")]
+    before_audits = len(audit_rows())
+    refused = call(
+        "PATCH",
+        f"{CHECKLIST_TEMPLATES}/b0000000-0000-4000-8000-000000000001",
+        headers=_idem("key-tpl-legacy-update"),
+        json_body={"name": "Changed"},
+        content_type="application/merge-patch+json",
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "ClosureAcceptanceItemRequired"
+    assert table_rows("project_checklist_template") == before
+    assert len(audit_rows()) == before_audits
+
+    actions = [
+        row.get("action")
+        for row in audit_rows()
+        if str(row.get("target")) == template_id
+    ]
+    assert actions == ["template.create", "template.update"]
+
+
+def test_template_in_use_refused_409_and_unused_delete_204() -> None:
+    """Spec: 'Deleting an instantiated template is refused' (409
+    ``TemplateInUse``) and 'Template change affects only subsequent projects'
+    (instances copy items). An unused template deletes 204; the used one
+    remains."""
+    used = _create_template(
+        "handoff",
+        "Used handoff",
+        [{"label": "A", "mandatory": True}],
+        priority=5,
+        key="key-tpl-used",
+    )
+    unused = _create_template(
+        "handoff",
+        "Unused handoff",
+        [{"label": "B", "mandatory": False}],
+        priority=9,
+        key="key-tpl-unused",
+    )
+    assert used.status == 201 and unused.status == 201
+    used_id = used.body["id"]
+    unused_id = unused.body["id"]
+
+    project = _create_project("c-1", "Template project", handoff_template_id=used_id)
+    assert project.status == 201, project.body
+
+    refused = call(
+        "DELETE", f"{CHECKLIST_TEMPLATES}/{used_id}", headers=_idem("key-tpl-del-used")
+    )
+    _assert_tmf_error(refused, 409)
+    assert refused.body["reason"] == "TemplateInUse"
+    assert call("GET", f"{CHECKLIST_TEMPLATES}/{used_id}").status == 200
+
+    deleted = call(
+        "DELETE",
+        f"{CHECKLIST_TEMPLATES}/{unused_id}",
+        headers=_idem("key-tpl-del-unused"),
+    )
+    assert deleted.status == 204
+    assert call("GET", f"{CHECKLIST_TEMPLATES}/{unused_id}").status == 404
+
+    delete_audits = [
+        row
+        for row in audit_rows()
+        if row.get("action") == "template.delete" and row.get("target") == unused_id
+    ]
+    assert len(delete_audits) == 1
+
+
+# --- Checklists, gates and acceptance (spec scenarios, contract shapes) ------
+
+
+def test_checklist_lifecycle_readiness_closure_and_acceptance() -> None:
+    """The end-to-end contract shapes for the revised spec:
+
+    * manual create with an explicit closure template instantiates an open
+      checklist from it (the lowest-priority active default for handoff);
+    * readiness is refused 409 ``OpenMandatoryChecklistItems`` with
+      ``openItems[]`` naming the open mandatory item (project stays pending);
+    * completing the item records actor + timestamp, publishes one
+      ``ProjectChecklistStateChangeEvent`` and readiness then succeeds;
+    * closure is refused 409 ``OpenMandatoryClosureItems`` with ``openItems[]``
+      while the mandatory closure items are open;
+    * completing the reserved item with an evidence reference captures the
+      immutable acceptance (one record, actor, timestamp, evidence);
+    * a second capture with a different key is 409 ``ImmutableRecord``;
+    * closing succeeds (200, state closed) once items are complete and the
+      acceptance is captured; the acceptance stays retrievable unchanged;
+    * PATCH/DELETE of the acceptance are always 409 ``ImmutableRecord``.
+    """
+    handoff = _create_template(
+        "handoff",
+        "Handoff",
+        [{"label": "Confirm site access", "mandatory": True}],
+        priority=1,
+        key="key-life-handoff",
+    )
+    closure = _create_template(
+        "closure",
+        "Closure",
+        [
+            {"label": "Supplier invoice clearance", "mandatory": True},
+            {
+                "label": "Customer acceptance",
+                "mandatory": True,
+                "itemKey": "customerAcceptance",
+            },
+        ],
+        priority=1,
+        key="key-life-closure",
+    )
+    assert handoff.status == 201 and closure.status == 201
+
+    created = _create_project(
+        "c-1",
+        "Lifecycle project",
+        closure_template_id=closure.body["id"],
+        key="key-life-create",
+    )
+    assert created.status == 201, created.body
+    project_id = created.body["id"]
+    assert created.body["ownerUserId"] is None
+    assert created.body["executionReadiness"] == "pending"
+
+    checklists = call("GET", f"{CHECKLISTS}?customerProjectId={project_id}")
+    assert checklists.status == 200
+    assert checklists.headers["x-total-count"] == "2"
+    by_kind = {row["kind"]: row for row in checklists.body}
+    assert by_kind["handoff"]["templateId"] == handoff.body["id"]
+    assert by_kind["closure"]["templateId"] == closure.body["id"]
+    assert all(row["customerProjectId"] == project_id for row in checklists.body)
+
+    handoff_items = call(
+        "GET", f"{CHECKLIST_ITEMS}?projectChecklistId={by_kind['handoff']['id']}"
+    )
+    assert handoff_items.status == 200
+    assert len(handoff_items.body) == 1
+    handoff_item = handoff_items.body[0]
+    assert handoff_item["label"] == "Confirm site access"
+    assert handoff_item["mandatory"] is True
+    assert handoff_item["state"] == "open"
+
+    closure_items = call(
+        "GET", f"{CHECKLIST_ITEMS}?projectChecklistId={by_kind['closure']['id']}"
+    )
+    assert closure_items.status == 200
+    assert [item["label"] for item in closure_items.body] == [
+        "Supplier invoice clearance",
+        "Customer acceptance",
+    ]
+    invoice_item, acceptance_item = closure_items.body
+    assert acceptance_item["label"] == "Customer acceptance"
+
+    # Readiness refused while the mandatory handoff item is open.
+    events_before = len(_all_events())
+    gate = call(
+        "POST",
+        f"{CUSTOMER_PROJECTS}/{project_id}/readyForExecution",
+        headers=_idem("key-ready-1"),
+    )
+    _assert_tmf_error(gate, 409)
+    assert gate.body["reason"] == "OpenMandatoryChecklistItems"
+    assert gate.body["openItems"] == [
+        {
+            "id": handoff_item["id"],
+            "label": "Confirm site access",
+            "mandatory": True,
+        }
+    ]
+    assert gate.body["message"].count(handoff_item["id"]) == 1
+    assert len(_all_events()) == events_before
+    assert (
+        call("GET", f"{CUSTOMER_PROJECTS}/{project_id}").body["executionReadiness"]
+        == "pending"
+    )
+
+    # Completing the item records actor + timestamp and publishes one event.
+    completed = call(
+        "POST",
+        f"{CHECKLIST_ITEMS}/{handoff_item['id']}/complete",
+        headers=_idem("key-complete-handoff"),
+    )
+    assert completed.status == 200, completed.body
+    assert completed.body["state"] == "complete"
+    assert completed.body["completedByUserId"] == ADMIN_CALLER.subject
+    assert completed.body.get("completedAt")
+    checklist_events = _events_named("ProjectChecklistStateChangeEvent")
+    assert len(checklist_events) == 1
+    assert checklist_events[0]["subject"] == by_kind["handoff"]["id"]
+    assert (
+        checklist_events[0]["data"]["event"]["projectChecklistItemId"]
+        == (handoff_item["id"])
+    )
+    assert checklist_events[0]["data"]["event"]["completedByUserId"] == (
+        ADMIN_CALLER.subject
+    )
+    assert checklist_events[0].get("correlationid")
+
+    # Re-completing the same item is an idempotent no-op (no second event).
+    again = call(
+        "POST",
+        f"{CHECKLIST_ITEMS}/{handoff_item['id']}/complete",
+        headers=_idem("key-complete-handoff-2"),
+    )
+    assert again.status == 200
+    assert again.body["completedByUserId"] == ADMIN_CALLER.subject
+    assert len(_events_named("ProjectChecklistStateChangeEvent")) == 1
+
+    ready = call(
+        "POST",
+        f"{CUSTOMER_PROJECTS}/{project_id}/readyForExecution",
+        headers=_idem("key-ready-2"),
+    )
+    assert ready.status == 200, ready.body
+    assert ready.body["executionReadiness"] == "ready"
+
+    # Closure refused while mandatory closure items are open.
+    close_gate = call(
+        "PATCH",
+        f"{CUSTOMER_PROJECTS}/{project_id}",
+        headers=_idem("key-close-1"),
+        json_body={"state": "closed"},
+        content_type="application/merge-patch+json",
+    )
+    _assert_tmf_error(close_gate, 409)
+    assert close_gate.body["reason"] == "OpenMandatoryClosureItems"
+    assert {item["id"] for item in close_gate.body["openItems"]} == {
+        invoice_item["id"],
+        acceptance_item["id"],
+    }
+    assert close_gate.body["message"].count(invoice_item["id"]) == 1
+    assert call("GET", f"{CUSTOMER_PROJECTS}/{project_id}").body["state"] == "active"
+
+    # Complete the non-acceptance mandatory item: closure still refused because
+    # the acceptance is not captured yet.
+    invoice_done = call(
+        "POST",
+        f"{CHECKLIST_ITEMS}/{invoice_item['id']}/complete",
+        headers=_idem("key-complete-invoice"),
+    )
+    assert invoice_done.status == 200
+    assert invoice_done.body["state"] == "complete"
+    still_open = call(
+        "PATCH",
+        f"{CUSTOMER_PROJECTS}/{project_id}",
+        headers=_idem("key-close-2"),
+        json_body={"state": "closed"},
+        content_type="application/merge-patch+json",
+    )
+    _assert_tmf_error(still_open, 409)
+    assert still_open.body["reason"] == "OpenMandatoryClosureItems"
+    assert [item["id"] for item in still_open.body["openItems"]] == [
+        acceptance_item["id"]
+    ]
+    assert call("GET", f"{CUSTOMER_PROJECTS}/{project_id}").body["state"] == "active"
+
+    # The non-acceptance completion captures no acceptance.
+    assert call("GET", f"{ACCEPTANCES}?customerProjectId={project_id}").body == []
+
+    # Complete the reserved customer-acceptance item with an evidence ref.
+    captured = call(
+        "POST",
+        f"{CHECKLIST_ITEMS}/{acceptance_item['id']}/complete",
+        headers=_idem("key-complete-acceptance"),
+        json_body={"evidenceReference": "ev-1"},
+    )
+    assert captured.status == 200, captured.body
+    assert captured.body["state"] == "complete"
+    assert captured.body["completedByUserId"] == ADMIN_CALLER.subject
+
+    acceptances = call("GET", f"{ACCEPTANCES}?customerProjectId={project_id}")
+    assert acceptances.status == 200
+    assert acceptances.headers["x-total-count"] == "1"
+    assert len(acceptances.body) == 1
+    acceptance = acceptances.body[0]
+    assert acceptance["customerProjectId"] == project_id
+    assert acceptance["acceptedByUserId"] == ADMIN_CALLER.subject
+    assert acceptance["acceptedAt"]
+    assert acceptance["evidenceReference"] == "ev-1"
+    acceptance_id = acceptance["id"]
+
+    # A second capture with a different Idempotency-Key is 409 ImmutableRecord.
+    second = call(
+        "POST",
+        f"{CHECKLIST_ITEMS}/{acceptance_item['id']}/complete",
+        headers=_idem("key-complete-acceptance-2"),
+        json_body={"evidenceReference": "ev-2"},
+    )
+    _assert_tmf_error(second, 409)
+    assert second.body["reason"] == "ImmutableRecord"
+    assert len(call("GET", f"{ACCEPTANCES}?customerProjectId={project_id}").body) == 1
+
+    # PATCH/DELETE of the acceptance are always 409 ImmutableRecord.
+    patch = call(
+        "PATCH",
+        f"{ACCEPTANCES}/{acceptance_id}",
+        headers=_idem("key-acceptance-patch"),
+        json_body={"evidenceReference": "ev-3"},
+        content_type="application/merge-patch+json",
+    )
+    _assert_tmf_error(patch, 409)
+    assert patch.body["reason"] == "ImmutableRecord"
+    delete = call(
+        "DELETE",
+        f"{ACCEPTANCES}/{acceptance_id}",
+        headers=_idem("key-acceptance-delete"),
+    )
+    _assert_tmf_error(delete, 409)
+    assert delete.body["reason"] == "ImmutableRecord"
+
+    # Closure now succeeds and publishes the delivered state event.
+    closed = call(
+        "PATCH",
+        f"{CUSTOMER_PROJECTS}/{project_id}",
+        headers=_idem("key-close-3"),
+        json_body={"state": "closed"},
+        content_type="application/merge-patch+json",
+    )
+    assert closed.status == 200, closed.body
+    assert closed.body["state"] == "closed"
+    assert len(_events_named("CustomerProjectStateChangeEvent")) == 1
+
+    # Acceptance stays retrievable unchanged after closure.
+    fetched = call("GET", f"{ACCEPTANCES}/{acceptance_id}")
+    assert fetched.status == 200
+    assert fetched.body == acceptance
+
+
+def test_checklist_item_resource_exposes_the_reserved_item_key() -> None:
+    """Contract › ``ProjectChecklistItem`` declares the ``itemKey`` attribute
+    copied from the template item; the portal identifies the reserved
+    customer-acceptance item by ``item.itemKey === 'customerAcceptance'`` to
+    render the evidence-reference field (task 10.9). The reserved item MUST
+    carry ``itemKey: "customerAcceptance"`` on the API resource."""
+    closure = _create_template(
+        "closure",
+        "Closure keyed",
+        [
+            {
+                "label": "Customer acceptance",
+                "mandatory": True,
+                "itemKey": "customerAcceptance",
+            }
+        ],
+        key="key-itemkey-closure",
+    )
+    assert closure.status == 201, closure.body
+    created = _create_project(
+        "c-1",
+        "Item key project",
+        closure_template_id=closure.body["id"],
+        key="key-itemkey-project",
+    )
+    assert created.status == 201, created.body
+    project_id = created.body["id"]
+    checklists = call(
+        "GET", f"{CHECKLISTS}?customerProjectId={project_id}&kind=closure"
+    )
+    assert len(checklists.body) == 1
+    items = call(
+        "GET", f"{CHECKLIST_ITEMS}?projectChecklistId={checklists.body[0]['id']}"
+    )
+    assert len(items.body) == 1
+    assert items.body[0]["label"] == "Customer acceptance"
+    assert items.body[0].get("itemKey") == "customerAcceptance"
+
+
+def test_closure_refused_without_closure_checklist_409_no_closure_checklist() -> None:
+    """Spec: 'Closing a project with no closure checklist is refused' — 409
+    ``NoClosureChecklist`` naming the blocker; the project stays active and
+    nothing is published."""
+    result = call(
+        "PATCH",
+        f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}",
+        headers=_idem("key-close-no-checklist"),
+        json_body={"state": "closed"},
+        content_type="application/merge-patch+json",
+    )
+    _assert_tmf_error(result, 409)
+    assert result.body["reason"] == "NoClosureChecklist"
+    assert call("GET", f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}").body["state"] == "active"
+    assert _all_events() == []
+
+
+def test_manual_create_with_unknown_or_wrong_kind_template_is_404_no_project() -> None:
+    """Spec: 'Unknown named template is rejected' and the wrong-kind explicit
+    template → 404 with no project created (the creation transaction rolls
+    back)."""
+    closure = _create_template(
+        "closure",
+        "Closure only",
+        [{"label": "Acceptance", "mandatory": True, "itemKey": "customerAcceptance"}],
+        key="key-wrong-kind-closure",
+    )
+    assert closure.status == 201
+    before = len(table_rows("project_customer_project"))
+
+    unknown = _create_project(
+        "c-1",
+        "Unknown template",
+        handoff_template_id=MISSING_UUID,
+        key="key-unknown-tpl",
+    )
+    _assert_tmf_error(unknown, 404)
+    assert MISSING_UUID in unknown.body["message"]
+
+    wrong_kind = _create_project(
+        "c-1",
+        "Wrong kind",
+        handoff_template_id=closure.body["id"],
+        key="key-wrong-kind",
+    )
+    _assert_tmf_error(wrong_kind, 404)
+
+    assert len(table_rows("project_customer_project")) == before
+    assert table_rows("project_checklist") == []
+    assert _all_events() == []
+
+
+def test_project_create_without_active_template_creates_no_checklist_instance() -> None:
+    """Spec: 'No active template of a kind creates no checklist instance' —
+    the project exists, no checklist; readiness has no open mandatory items to
+    block."""
+    created = _create_project("c-1", "No templates", key="key-no-templates")
+    assert created.status == 201, created.body
+    project_id = created.body["id"]
+    assert call("GET", f"{CHECKLISTS}?customerProjectId={project_id}").body == []
+    ready = call(
+        "POST",
+        f"{CUSTOMER_PROJECTS}/{project_id}/readyForExecution",
+        headers=_idem("key-ready-no-templates"),
+    )
+    assert ready.status == 200, ready.body
+    assert ready.body["executionReadiness"] == "ready"
+
+
+# --- Tasks lifecycle + events ------------------------------------------------
+
+
+def test_recall_returns_task_to_pool_and_publishes_both_events() -> None:
+    """Spec: 'Recalled task returns to the open pool' and 'Recall publishes a
+    task-assignment event and a task-state event' — 200, owner null, status
+    open, transition recorded; exactly one of each event in the outbox."""
+    # Seed an in-progress task owned by pm-contract-sub on project A.
+    seed_rows(
+        "project_task",
+        [
+            {
+                "id": "a1000000-0000-4000-8000-000000000777",
+                "customer_project_id": PROJ_A_ID,
+                "site_id": None,
+                "title": "In-flight survey",
+                "description": None,
+                "owner": PM_CALLER.subject,
+                "status": "inProgress",
+                "due_date": None,
+                "transitions": [],
+                "created_by": ADMIN_CALLER.subject,
+                "created_at": SEED_TS,
+                "updated_at": SEED_TS,
+            }
+        ],
+    )
+    task_id = "a1000000-0000-4000-8000-000000000777"
+    result = call(
+        "POST", f"{PROJECT_TASKS}/{task_id}/recall", headers=_idem("key-recall-1")
+    )
+    assert result.status == 200, result.body
+    assert result.body["owner"] is None
+    assert result.body["status"] == "open"
+    assert len(result.body["transitions"]) >= 1
+
+    assignment_events = _events_named("ProjectTaskAssignmentChangeEvent")
+    state_events = _events_named("ProjectTaskStateChangeEvent")
+    assert len(assignment_events) == 1
+    assert len(state_events) == 1
+    assert assignment_events[0]["subject"] == task_id
+    event = assignment_events[0]["data"]["event"]
+    assert event["ownerUserId"] is None
+    assert event["status"] == "open"
+    assert event["action"] == "recalled"
+    assert event["actorUserId"] == ADMIN_CALLER.subject
+    assert state_events[0]["subject"] == task_id
+    assert state_events[0]["data"]["event"]["projectTask"]["status"] == "open"
+
+    actions = [
+        row
+        for row in table_rows("project_task_action")
+        if str(row.get("project_task_id")) == task_id
+    ]
+    assert len(actions) == 1
+    assert actions[0]["action"] == "recall"
+    assert actions[0]["actor_user_id"] == ADMIN_CALLER.subject
+    assert actions[0].get("acted_at")
+
+
+def test_bypass_requires_reason_publishes_state_only_and_removes_from_overdue() -> None:
+    """Spec: 'Bypass without a reason is rejected' (400
+    ``BypassReasonRequired``), 'Bypassed task with a reason leaves open
+    counts' — status bypassed, recorded actor/timestamp/reason, exactly one
+    ``ProjectTaskStateChangeEvent`` with status bypassed and no assignment
+    event."""
+    seed_rows(
+        "project_task",
+        [
+            {
+                "id": "a1000000-0000-4000-8000-000000000778",
+                "customer_project_id": PROJ_A_ID,
+                "site_id": None,
+                "title": "Past due task",
+                "description": None,
+                "owner": PM_CALLER.subject,
+                "status": "open",
+                "due_date": SEED_TS,
+                "transitions": [],
+                "created_by": ADMIN_CALLER.subject,
+                "created_at": SEED_TS,
+                "updated_at": SEED_TS,
+            }
+        ],
+    )
+    task_id = "a1000000-0000-4000-8000-000000000778"
+
+    no_reason = call(
+        "POST",
+        f"{PROJECT_TASKS}/{task_id}/bypass",
+        headers=_idem("key-bypass-empty"),
+        json_body={"reason": "   "},
+    )
+    _assert_tmf_error(no_reason, 400)
+    assert no_reason.body["reason"] == "BypassReasonRequired"
+    assert outbox_rows() == []
+
+    missing_reason = call(
+        "POST",
+        f"{PROJECT_TASKS}/{task_id}/bypass",
+        headers=_idem("key-bypass-missing"),
+        json_body={},
+    )
+    _assert_tmf_error(missing_reason, 400)
+
+    bypassed = call(
+        "POST",
+        f"{PROJECT_TASKS}/{task_id}/bypass",
+        headers=_idem("key-bypass-ok"),
+        json_body={"reason": "superseded by task t-2"},
+    )
+    assert bypassed.status == 200, bypassed.body
+    assert bypassed.body["status"] == "bypassed"
+    state_events = _events_named("ProjectTaskStateChangeEvent")
+    assert len(state_events) == 1
+    assert state_events[0]["data"]["event"]["projectTask"]["status"] == "bypassed"
+    assert _events_named("ProjectTaskAssignmentChangeEvent") == []
+
+    actions = [
+        row
+        for row in table_rows("project_task_action")
+        if str(row.get("project_task_id")) == task_id
+    ]
+    assert len(actions) == 1
+    assert actions[0]["action"] == "bypass"
+    assert actions[0]["reason"] == "superseded by task t-2"
+    assert actions[0]["actor_user_id"] == ADMIN_CALLER.subject
+    assert actions[0].get("acted_at")
+
+    overdue = call("GET", OVERDUE)
+    assert overdue.status == 200
+    assert task_id not in {entry["id"] for entry in overdue.body}
+    assert overdue.headers["x-total-count"] == str(len(overdue.body))
+
+
+def test_bypass_and_recall_of_a_completed_task_are_409_task_final_state() -> None:
+    """Spec: 'Bypassing a completed task is refused' / 'Recalling a completed
+    task is refused' — 409 ``TaskFinalState``, state unchanged, no event."""
+    seed_rows(
+        "project_task",
+        [
+            {
+                "id": "a1000000-0000-4000-8000-000000000779",
+                "customer_project_id": PROJ_A_ID,
+                "site_id": None,
+                "title": "Done task",
+                "description": None,
+                "owner": PM_CALLER.subject,
+                "status": "completed",
+                "due_date": None,
+                "transitions": [],
+                "created_by": ADMIN_CALLER.subject,
+                "created_at": SEED_TS,
+                "updated_at": SEED_TS,
+            }
+        ],
+    )
+    task_id = "a1000000-0000-4000-8000-000000000779"
+    bypass = call(
+        "POST",
+        f"{PROJECT_TASKS}/{task_id}/bypass",
+        headers=_idem("key-bypass-final"),
+        json_body={"reason": "nope"},
+    )
+    _assert_tmf_error(bypass, 409)
+    assert bypass.body["reason"] == "TaskFinalState"
+    recall = call(
+        "POST", f"{PROJECT_TASKS}/{task_id}/recall", headers=_idem("key-recall-final")
+    )
+    _assert_tmf_error(recall, 409)
+    assert recall.body["reason"] == "TaskFinalState"
+    assert call("GET", f"{PROJECT_TASKS}/{task_id}").body["status"] == "completed"
+    assert outbox_rows() == []
+
+
+def test_task_transfer_to_inactive_target_is_400_and_active_target_succeeds() -> None:
+    """Spec: 'Task reassignment to an inactive target is rejected' (400
+    ``InvalidTarget``) and 'Task reassignment to an active target is evented
+    via the task update' — a transfer to an active user is 200, records the
+    action and publishes one ``ProjectTaskAssignmentChangeEvent``."""
+    seed_rows(
+        "identity_user",
+        [{"user_id": "u-deactivated", "status": "deactivated"}],
+    )
+    inactive = call(
+        "POST",
+        f"{PROJECT_TASKS}/{TASK_1_ID}/transfer",
+        headers=_idem("key-transfer-task-inactive"),
+        json_body={"targetOwner": "u-deactivated"},
+    )
+    _assert_tmf_error(inactive, 400)
+    assert inactive.body["reason"] == "InvalidTarget"
+    assert call("GET", f"{PROJECT_TASKS}/{TASK_1_ID}").body["owner"] == "pm-1"
+
+    transferred = call(
+        "POST",
+        f"{PROJECT_TASKS}/{TASK_1_ID}/transfer",
+        headers=_idem("key-transfer-task-active"),
+        json_body={"targetOwner": PM_SECOND_SUB},
+    )
+    assert transferred.status == 200, transferred.body
+    assert transferred.body["owner"] == PM_SECOND_SUB
+    events = _events_named("ProjectTaskAssignmentChangeEvent")
+    assert len(events) == 1
+    assert events[0]["data"]["event"]["ownerUserId"] == PM_SECOND_SUB
+    assert events[0]["data"]["event"]["previousOwnerUserId"] == "pm-1"
+    assert events[0]["data"]["event"]["action"] == "transferred"
+
+
+def test_task_update_owner_path_records_and_events_the_change() -> None:
+    """Spec: 'Task reassignment to an active target is evented via the task
+    update' — PATCH ``owner`` on the delivered task update records the action
+    row and publishes one ``ProjectTaskAssignmentChangeEvent``."""
+    patched = call(
+        "PATCH",
+        f"{PROJECT_TASKS}/{TASK_1_ID}",
+        headers=_idem("key-patch-task-owner"),
+        json_body={"owner": PM_SECOND_SUB},
+        content_type="application/merge-patch+json",
+    )
+    assert patched.status == 200, patched.body
+    assert patched.body["owner"] == PM_SECOND_SUB
+    events = _events_named("ProjectTaskAssignmentChangeEvent")
+    assert len(events) == 1
+    assert events[0]["data"]["event"]["ownerUserId"] == PM_SECOND_SUB
+    actions = [
+        row
+        for row in table_rows("project_task_action")
+        if str(row.get("project_task_id")) == str(TASK_1_ID)
+    ]
+    assert len(actions) == 1
+    assert actions[0]["action"] == "transfer"
+    assert actions[0]["new_owner"] == PM_SECOND_SUB
+
+
+# --- Follow-ups + overdue reads ----------------------------------------------
+
+
+def test_my_follow_ups_shape_has_only_projects_and_tasks_no_checklist_items() -> None:
+    """Spec: 'My follow-ups view' / contract ``MyFollowUps`` — the body has
+    exactly ``projects`` and ``tasks`` (no ``checklistItems`` key anywhere);
+    scoped to the caller (owned projects + open/in-progress tasks only)."""
+    # Give the PM an owned project and an open task assigned to the PM.
+    for row in dsql().tables["project_customer_project"]:
+        if str(row["id"]) == str(PROJ_A_ID):
+            row["owner_user_id"] = PM_CALLER.subject
+    for row in dsql().tables["project_task"]:
+        if str(row["id"]) == str(TASK_1_ID):
+            row["owner"] = PM_CALLER.subject
+    set_caller(PM_CALLER)
+    result = call("GET", FOLLOW_UPS)
+    assert result.status == 200, result.body
+    assert set(result.body) == {"projects", "tasks"}
+    assert "checklistItems" not in json.dumps(result.body)
+    assert [project["id"] for project in result.body["projects"]] == [str(PROJ_A_ID)]
+    assert [task["id"] for task in result.body["tasks"]] == [str(TASK_1_ID)]
+    assert result.body["tasks"][0]["overdue"] is False
+
+    # Another signed-in caller (no owned projects/tasks) sees an empty aggregate
+    # — never the PM's entries.
+    set_caller(PM_CALLER.__class__(kind="user", subject="someone-else", roles=()))
+    other = call("GET", FOLLOW_UPS)
+    assert other.status == 200
+    assert other.body == {"projects": [], "tasks": []}
+
+
+def test_overdue_task_entries_carry_contract_fields_and_paging_headers() -> None:
+    """Spec: 'Past-due open task becomes overdue' / contract ``OverdueTask``
+    — an entry carries the task, project, owner, due date and ``daysPastDue``;
+    the collection pages with TMF630 headers."""
+    seed_rows(
+        "project_task",
+        [
+            {
+                "id": "a1000000-0000-4000-8000-000000000780",
+                "customer_project_id": PROJ_A_ID,
+                "site_id": None,
+                "title": "Overdue task",
+                "description": None,
+                "owner": PM_CALLER.subject,
+                "status": "open",
+                "due_date": SEED_TS,
+                "transitions": [],
+                "created_by": ADMIN_CALLER.subject,
+                "created_at": SEED_TS,
+                "updated_at": SEED_TS,
+            }
+        ],
+    )
+    result = call("GET", f"{OVERDUE}?limit=10")
+    assert result.status == 200, result.body
+    assert result.headers["x-total-count"] == "1"
+    assert result.headers["x-result-count"] == "1"
+    entry = result.body[0]
+    assert entry["id"] == "a1000000-0000-4000-8000-000000000780"
+    assert entry["@type"] == "OverdueTask"
+    assert entry["customerProjectId"] == str(PROJ_A_ID)
+    assert entry["customerExternalId"] == CUSTOMER_A
+    assert entry["owner"] == PM_CALLER.subject
+    assert entry["dueDate"]
+    assert entry["daysPastDue"] >= 1
+    assert entry["href"].endswith(f"/projectTask/{entry['id']}")
+
+
+def test_internal_read_only_overdue_read_is_allowed_and_queue_read_is_denied() -> None:
+    """Spec: 'Read-only caller sees all overdue tasks' / 'Read-only user
+    cannot read the unassigned queue' — with a scripted policy decision the
+    overdue collection is a 200 for the read-only caller; the 403 shape is the
+    queue read denied by policy."""
+    set_caller(INTERNAL_READ_ONLY_CALLER)
+    assert call("GET", OVERDUE).status == 200
+    assert call("GET", FOLLOW_UPS).status == 200
+
+    set_policy(decision="EXPLICIT_DENY")
+    denied = call("GET", UNASSIGNED_QUEUE)
+    _assert_tmf_error(denied, 403)
+    assert not isinstance(denied.body, list)
+
+
+# --- Contract query-parameter validation on the new collections ---------------
+
+
+_NEW_COLLECTION_FIELDS = [
+    ASSIGNMENT_RULES,
+    CHECKLIST_TEMPLATES,
+    CHECKLISTS,
+    CHECKLIST_ITEMS,
+    ACCEPTANCES,
+    OVERDUE,
+]
+
+
+@pytest.mark.parametrize("path", _NEW_COLLECTION_FIELDS)
+def test_new_collections_reject_an_unknown_fields_attribute(path: str) -> None:
+    """TMF630: ``fields=`` is validated against the contract allow-list — an
+    unknown attribute is a TMF 400 naming it (the delivered read handlers use
+    ``parse_fields``; a schema-violating request must not be accepted)."""
+    result = call("GET", f"{path}?fields=totallyUnknown")
+    _assert_tmf_error(result, 400)
+    assert result.body["reason"] == "InvalidInput"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        f"{CHECKLISTS}?customerProjectId=",
+        f"{CHECKLISTS}?kind=not-a-kind",
+        f"{CHECKLIST_ITEMS}?projectChecklistId=",
+        f"{CHECKLIST_ITEMS}?state=not-a-state",
+        f"{CHECKLIST_TEMPLATES}?kind=not-a-kind",
+        f"{ACCEPTANCES}?customerProjectId=",
+        f"{OVERDUE}?customerProjectId=",
+    ],
+)
+def test_new_collections_reject_empty_or_out_of_enum_filters(path: str) -> None:
+    """Every string filter declares ``minLength: 1`` and the enum filters
+    declare their values; a schema-violating query is rejected with a TMF 400
+    (never silently treated as no filter)."""
+    result = call("GET", path)
+    _assert_tmf_error(result, 400)
+
+
+def test_template_change_affects_only_subsequent_projects() -> None:
+    """Spec: 'Template change affects only subsequent projects' — the project
+    created from the first template keeps its copied items; a later project
+    copies the changed default template's items."""
+    first = _create_template(
+        "handoff",
+        "First handoff",
+        [{"label": "Signed order form", "mandatory": True}],
+        priority=1,
+        active=True,
+        key="key-tpl-scope-first",
+    )
+    assert first.status == 201, first.body
+    project_one = _create_project(
+        "c-1",
+        "First project",
+        handoff_template_id=first.body["id"],
+        key="key-tpl-scope-p1",
+    )
+    assert project_one.status == 201, project_one.body
+    p1 = project_one.body["id"]
+
+    second = _create_template(
+        "handoff",
+        "Second handoff",
+        [{"label": "Kickoff notes", "mandatory": False}],
+        priority=2,
+        active=True,
+        key="key-tpl-scope-second",
+    )
+    assert second.status == 201, second.body
+    deactivated = call(
+        "PATCH",
+        f"{CHECKLIST_TEMPLATES}/{first.body['id']}",
+        headers=_idem("key-tpl-scope-deactivate"),
+        json_body={"active": False},
+        content_type="application/merge-patch+json",
+    )
+    assert deactivated.status == 200, deactivated.body
+
+    project_two = _create_project("c-1", "Second project", key="key-tpl-scope-p2")
+    assert project_two.status == 201, project_two.body
+    p2 = project_two.body["id"]
+
+    def handoff_items(project_id: str) -> list[dict[str, Any]]:
+        checklists = call(
+            "GET", f"{CHECKLISTS}?customerProjectId={project_id}&kind=handoff"
+        )
+        assert len(checklists.body) == 1
+        items = call(
+            "GET", f"{CHECKLIST_ITEMS}?projectChecklistId={checklists.body[0]['id']}"
+        )
+        return items.body
+
+    assert [item["label"] for item in handoff_items(p1)] == ["Signed order form"]
+    assert [item["label"] for item in handoff_items(p2)] == ["Kickoff notes"]
+    assert all(item["state"] == "open" for item in handoff_items(p1))
+
+
+def test_order_derived_project_instantiates_the_default_checklist_templates() -> None:
+    """Spec: 'Order-derived project instantiates the default templates' —
+    the shared creation service (order-feed consumer) instantiates one handoff
+    and one closure checklist in the creation transaction, copying each default
+    template's items as open."""
+    from project_management import consumer
+
+    handoff = _create_template(
+        "handoff",
+        "Order handoff",
+        [
+            {"label": "Signed order form", "mandatory": True},
+            {"label": "Kickoff notes", "mandatory": False},
+        ],
+        priority=1,
+        key="key-order-handoff",
+    )
+    closure = _create_template(
+        "closure",
+        "Order closure",
+        [
+            {
+                "label": "Customer acceptance",
+                "mandatory": True,
+                "itemKey": "customerAcceptance",
+            }
+        ],
+        priority=1,
+        key="key-order-closure",
+    )
+    assert handoff.status == 201 and closure.status == 201
+
+    order_id = "po-order-template"
+    order_customer = "c-3"  # a customer with no pre-existing project (D2 creates one)
+    order_client().orders[order_id] = {
+        "id": order_id,
+        "@type": "ProductOrder",
+        "state": "acknowledged",
+        "relatedParty": [
+            {
+                "role": "customer",
+                "partyOrPartyRole": {"@type": "PartyRef", "id": order_customer},
+            }
+        ],
+        "place": [{"@type": "GeographicSite", "code": "site-a", "name": "Site A"}],
+        "productOrderItem": [{"id": "oi-1"}],
+        "requestedCompletionDate": "2027-03-31T00:00:00+00:00",
+    }
+    event_id = "evt-order-template-1"
+    envelope = {
+        "detail": {
+            "specversion": "1.0",
+            "id": event_id,
+            "source": "urn:galaxy:product-ordering",
+            "type": "galaxy.product-ordering.ProductOrderCreateEvent",
+            "subject": order_id,
+            "datacontenttype": "application/json",
+            "correlationid": "corr-order-template",
+            "orderid": order_id,
+            "data": {
+                "eventId": event_id,
+                "eventTime": "2026-12-08T00:00:00+00:00",
+                "eventType": "ProductOrderCreateEvent",
+                "correlationId": "corr-order-template",
+                "event": {},
+            },
+        }
+    }
+    record = {
+        "messageId": "m-order-template",
+        "body": json.dumps(envelope),
+        "attributes": {"approximateReceiveCount": "1"},
+        "eventSourceARN": (
+            "arn:aws:sqs:us-east-2:123456789012:galaxy-eventhub-project-management"
+        ),
+    }
+    result = consumer.handler({"Records": [record]}, None)
+    assert result == {"batchItemFailures": []}
+
+    projects = [
+        row
+        for row in dsql().tables["project_customer_project"]
+        if str(row.get("customer_external_id")) == order_customer
+    ]
+    assert len(projects) == 1, "the order-derived project was created"
+    project_id = str(projects[0]["id"])
+
+    checklists = call("GET", f"{CHECKLISTS}?customerProjectId={project_id}")
+    assert checklists.status == 200
+    assert checklists.headers["x-total-count"] == "2"
+    by_kind = {row["kind"]: row for row in checklists.body}
+    assert by_kind["handoff"]["templateId"] == handoff.body["id"]
+    assert by_kind["closure"]["templateId"] == closure.body["id"]
+
+    handoff_items = call(
+        "GET", f"{CHECKLIST_ITEMS}?projectChecklistId={by_kind['handoff']['id']}"
+    ).body
+    assert [
+        (item["label"], item["mandatory"], item["state"]) for item in handoff_items
+    ] == [
+        ("Signed order form", True, "open"),
+        ("Kickoff notes", False, "open"),
+    ]
+    closure_items = call(
+        "GET", f"{CHECKLIST_ITEMS}?projectChecklistId={by_kind['closure']['id']}"
+    ).body
+    assert [
+        (item["label"], item["mandatory"], item["state"]) for item in closure_items
+    ] == [("Customer acceptance", True, "open")]
+
+
+# ===========================================================================
+# Review fix round 1 (CR-1..CR-4, CR-8, SEC-01..SEC-03) — API-level tests
+# (CR-9 / m-4523). The contract WSGI harness drives the real router; the scope
+# decisions against the real Cedar policy set are in
+# tests/security/test_pm_assignment_policy.py (real-Cedar router tests).
+# ===========================================================================
+
+_CHECKLIST_A_ID = "d1000000-0000-4000-8000-000000000001"
+_CHECKLIST_B_ID = "d1000000-0000-4000-8000-000000000002"
+_CHECKLIST_ITEM_A_ID = "d1000000-0000-4000-8000-000000000011"
+_CHECKLIST_ITEM_B_ID = "d1000000-0000-4000-8000-000000000012"
+_ACCEPTANCE_A_ID = "d1000000-0000-4000-8000-000000000021"
+_ACCEPTANCE_B_ID = "d1000000-0000-4000-8000-000000000022"
+_DANGLING_ITEM_ID = "d1000000-0000-4000-8000-000000000031"
+_MISSING_CHECKLIST_ID = "d1000000-0000-4000-8000-000000000099"
+_OVERDUE_A1_ID = "d1000000-0000-4000-8000-000000000501"
+_OVERDUE_A2_ID = "d1000000-0000-4000-8000-000000000502"
+_OVERDUE_B1_ID = "d1000000-0000-4000-8000-000000000503"
+_PAST_DUE_TASK_ID = "d1000000-0000-4000-8000-000000000511"
+_FUTURE_TASK_ID = "d1000000-0000-4000-8000-000000000512"
+
+
+def _seed_checklists_items_and_acceptances() -> None:
+    """Seed one checklist, one checklist item and one acceptance for each
+    seeded project (c-1's PROJ_A and c-2's PROJ_B) — the rows the PM / PGM /
+    read-only collection-scoping tests read (SEC-01/CR-2, SEC-03/CR-3)."""
+    seed_rows(
+        "project_checklist",
+        [
+            {
+                "id": _CHECKLIST_A_ID,
+                "customer_project_id": PROJ_A_ID,
+                "kind": "handoff",
+                "template_id": None,
+                "created_at": SEED_TS,
+            },
+            {
+                "id": _CHECKLIST_B_ID,
+                "customer_project_id": PROJ_B_ID,
+                "kind": "handoff",
+                "template_id": None,
+                "created_at": SEED_TS,
+            },
+        ],
+    )
+    seed_rows(
+        "project_checklist_item",
+        [
+            {
+                "id": _CHECKLIST_ITEM_A_ID,
+                "project_checklist_id": _CHECKLIST_A_ID,
+                "template_item_id": None,
+                "item_key": None,
+                "label": "Acme handoff item",
+                "mandatory": True,
+                "state": "open",
+                "assigned_to_user_id": None,
+                "completed_by_user_id": None,
+                "completed_at": None,
+                "created_at": SEED_TS,
+            },
+            {
+                "id": _CHECKLIST_ITEM_B_ID,
+                "project_checklist_id": _CHECKLIST_B_ID,
+                "template_item_id": None,
+                "item_key": None,
+                "label": "Globex secret label",
+                "mandatory": True,
+                "state": "open",
+                "assigned_to_user_id": None,
+                "completed_by_user_id": None,
+                "completed_at": None,
+                "created_at": SEED_TS,
+            },
+        ],
+    )
+    seed_rows(
+        "project_customer_acceptance",
+        [
+            {
+                "id": _ACCEPTANCE_A_ID,
+                "customer_project_id": PROJ_A_ID,
+                "accepted_by_user_id": PM_CALLER.subject,
+                "accepted_at": SEED_TS,
+                "evidence_reference": "ev-a",
+            },
+            {
+                "id": _ACCEPTANCE_B_ID,
+                "customer_project_id": PROJ_B_ID,
+                "accepted_by_user_id": "pm-2",
+                "accepted_at": SEED_TS,
+                "evidence_reference": "ev-b",
+            },
+        ],
+    )
+
+
+def _seed_pgm_supervision(pm_sub: str) -> None:
+    """Seed ``pgm-contract-sub`` supervising ``pm_sub`` in the identity
+    directory (the decision-time supervision resolution reads it)."""
+    dsql().seed(
+        "identity_program_assignment",
+        [
+            {
+                "id": "e1000000-0000-4000-8000-000000000001",
+                "program_manager_user_id": PGM_SUB,
+                "project_manager_user_id": pm_sub,
+            }
+        ],
+    )
+
+
+def _set_project_owner(project_id: Any, owner: str) -> None:
+    for row in dsql().tables["project_customer_project"]:
+        if str(row["id"]) == str(project_id):
+            row["owner_user_id"] = owner
+
+
+def _seed_overdue_tasks() -> None:
+    """Three overdue open tasks: two on PROJ_A (c-1) and one on PROJ_B (c-2),
+    with distinct due dates so ordering and paging are deterministic."""
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime.now(UTC)
+    rows = [
+        (_OVERDUE_A1_ID, PROJ_A_ID, PM_CALLER.subject, now - timedelta(days=3)),
+        (_OVERDUE_A2_ID, PROJ_A_ID, PM_CALLER.subject, now - timedelta(days=1)),
+        (_OVERDUE_B1_ID, PROJ_B_ID, PM_SECOND_SUB, now - timedelta(days=2)),
+    ]
+    seed_rows(
+        "project_task",
+        [
+            {
+                "id": task_id,
+                "customer_project_id": project_id,
+                "site_id": None,
+                "title": f"Overdue {task_id}",
+                "description": None,
+                "owner": owner,
+                "status": "open",
+                "due_date": due,
+                "transitions": [],
+                "created_by": ADMIN_CALLER.subject,
+                "created_at": SEED_TS,
+                "updated_at": SEED_TS,
+            }
+            for task_id, project_id, owner, due in rows
+        ],
+    )
+
+
+def test_assignment_rule_patch_rejects_empty_merged_values_400_unchanged() -> None:
+    """CR-1 / m-4515 (contract surface): a PATCH leaving either merged
+    customerExternalId or targetUserId empty (or whitespace-only) is a TMF
+    400 InvalidInput, the rule row is unchanged and no rule.update audit row
+    is written; the scope re-authorization of the merged values against the
+    real Cedar policy set is proven in the real-Cedar router test."""
+    created = call(
+        "POST",
+        ASSIGNMENT_RULES,
+        headers=_idem("key-rule-empty-create"),
+        json_body={
+            "priority": 11,
+            "customerExternalId": "c-1",
+            "targetUserId": PM_SECOND_SUB,
+        },
+    )
+    assert created.status == 201, created.body
+    rule_id = created.body["id"]
+    before = [dict(row) for row in table_rows("project_assignment_rule")]
+
+    for index, body in enumerate(
+        (
+            {"customerExternalId": ""},
+            {"targetUserId": ""},
+            {"customerExternalId": "   "},
+            {"targetUserId": "   "},
+        )
+    ):
+        result = call(
+            "PATCH",
+            f"{ASSIGNMENT_RULES}/{rule_id}",
+            headers=_idem(f"key-rule-empty-patch-{index}"),
+            json_body=body,
+            content_type="application/merge-patch+json",
+        )
+        _assert_tmf_error(result, 400)
+        assert result.body["reason"] == "InvalidInput"
+
+    assert [dict(row) for row in table_rows("project_assignment_rule")] == before
+    assert [row for row in audit_rows() if row.get("action") == "rule.update"] == []
+
+    # A valid PATCH still updates the row and writes the one audit entry.
+    patched = call(
+        "PATCH",
+        f"{ASSIGNMENT_RULES}/{rule_id}",
+        headers=_idem("key-rule-empty-valid-patch"),
+        json_body={"priority": 12},
+        content_type="application/merge-patch+json",
+    )
+    assert patched.status == 200, patched.body
+    assert patched.body["priority"] == 12
+    updates = [row for row in audit_rows() if row.get("action") == "rule.update"]
+    assert len(updates) == 1
+    assert updates[0]["target"] == rule_id
+
+
+def test_checklist_collections_are_pm_customer_scoped_filtered_and_unfiltered() -> None:
+    """SEC-01 / CR-2 / m-4511 / m-4516: GET /projectChecklist and
+    GET /projectChecklistItem are PM customer-scoped through each checklist's
+    project — an unfiltered read returns only the caller's assigned customer's
+    rows, filtering by an unassigned customer's project / checklist is 403
+    with no data, and the admin read stays unfiltered."""
+    _seed_checklists_items_and_acceptances()
+
+    set_caller(PM_CALLER)  # assigned to c-1 only
+    checklists = call("GET", CHECKLISTS)
+    assert checklists.status == 200, checklists.body
+    assert checklists.headers["x-total-count"] == "1"
+    assert [row["id"] for row in checklists.body] == [_CHECKLIST_A_ID]
+    assert [row["customerProjectId"] for row in checklists.body] == [str(PROJ_A_ID)]
+    assert "Globex" not in json.dumps(checklists.body)
+
+    filtered = call("GET", f"{CHECKLISTS}?customerProjectId={PROJ_A_ID}")
+    assert filtered.status == 200
+    assert [row["id"] for row in filtered.body] == [_CHECKLIST_A_ID]
+
+    foreign = call("GET", f"{CHECKLISTS}?customerProjectId={PROJ_B_ID}")
+    _assert_tmf_error(foreign, 403)
+    assert _CHECKLIST_B_ID not in json.dumps(foreign.body)
+
+    items = call("GET", CHECKLIST_ITEMS)
+    assert items.status == 200, items.body
+    assert items.headers["x-total-count"] == "1"
+    assert [row["id"] for row in items.body] == [_CHECKLIST_ITEM_A_ID]
+    assert "Globex secret label" not in json.dumps(items.body)
+
+    filtered_items = call(
+        "GET", f"{CHECKLIST_ITEMS}?projectChecklistId={_CHECKLIST_A_ID}"
+    )
+    assert filtered_items.status == 200
+    assert [row["id"] for row in filtered_items.body] == [_CHECKLIST_ITEM_A_ID]
+
+    foreign_items = call(
+        "GET", f"{CHECKLIST_ITEMS}?projectChecklistId={_CHECKLIST_B_ID}"
+    )
+    _assert_tmf_error(foreign_items, 403)
+    assert "Globex secret label" not in json.dumps(foreign_items.body)
+
+    # An unknown checklist id is refused the same way (403, no data).
+    unknown_items = call("GET", f"{CHECKLIST_ITEMS}?projectChecklistId={MISSING_UUID}")
+    _assert_tmf_error(unknown_items, 403)
+
+    # Admin (unfiltered) still sees both customers' rows.
+    set_caller(ADMIN_CALLER)
+    all_checklists = call("GET", CHECKLISTS)
+    assert all_checklists.status == 200
+    assert {row["id"] for row in all_checklists.body} == {
+        _CHECKLIST_A_ID,
+        _CHECKLIST_B_ID,
+    }
+    assert all_checklists.headers["x-total-count"] == "2"
+    all_items = call("GET", CHECKLIST_ITEMS)
+    assert all_items.status == 200
+    assert {row["id"] for row in all_items.body} == {
+        _CHECKLIST_ITEM_A_ID,
+        _CHECKLIST_ITEM_B_ID,
+    }
+
+
+def test_pgm_checklist_collections_read_the_supervised_union() -> None:
+    """SEC-01/CR-2 PGM case + SEC-03/CR-3: a programManager's checklist
+    collections are row-filtered to the union of the supervised PMs'
+    customers — a supervised PM covering c-1 only shows c-1 rows and refuses
+    the c-2 filters 403; supervising a PM covering both customers widens the
+    union; removing supervision revokes on the next request."""
+    _seed_checklists_items_and_acceptances()
+    _seed_pgm_supervision(PM_CALLER.subject)  # pm-contract-sub covers c-1 only
+    set_caller(PGM_CALLER)
+
+    checklists = call("GET", CHECKLISTS)
+    assert checklists.status == 200, checklists.body
+    assert [row["id"] for row in checklists.body] == [_CHECKLIST_A_ID]
+    foreign = call("GET", f"{CHECKLISTS}?customerProjectId={PROJ_B_ID}")
+    _assert_tmf_error(foreign, 403)
+    items = call("GET", CHECKLIST_ITEMS)
+    assert items.status == 200
+    assert [row["id"] for row in items.body] == [_CHECKLIST_ITEM_A_ID]
+    foreign_items = call(
+        "GET", f"{CHECKLIST_ITEMS}?projectChecklistId={_CHECKLIST_B_ID}"
+    )
+    _assert_tmf_error(foreign_items, 403)
+
+    # Supervising pm-second (covers c-1 and c-2) widens the union to both.
+    dsql().tables["identity_program_assignment"] = [
+        {
+            "id": "e1000000-0000-4000-8000-000000000002",
+            "program_manager_user_id": PGM_SUB,
+            "project_manager_user_id": PM_SECOND_SUB,
+        }
+    ]
+    both_checklists = call("GET", CHECKLISTS)
+    assert both_checklists.status == 200
+    assert {row["id"] for row in both_checklists.body} == {
+        _CHECKLIST_A_ID,
+        _CHECKLIST_B_ID,
+    }
+    filtered_b = call("GET", f"{CHECKLISTS}?customerProjectId={PROJ_B_ID}")
+    assert filtered_b.status == 200
+    assert [row["id"] for row in filtered_b.body] == [_CHECKLIST_B_ID]
+    both_items = call("GET", CHECKLIST_ITEMS)
+    assert {row["id"] for row in both_items.body} == {
+        _CHECKLIST_ITEM_A_ID,
+        _CHECKLIST_ITEM_B_ID,
+    }
+    filtered_items_b = call(
+        "GET", f"{CHECKLIST_ITEMS}?projectChecklistId={_CHECKLIST_B_ID}"
+    )
+    assert [row["id"] for row in filtered_items_b.body] == [_CHECKLIST_ITEM_B_ID]
+
+    # Removing supervision revokes oversight on the next request.
+    dsql().tables["identity_program_assignment"] = []
+    revoked = call("GET", CHECKLISTS)
+    assert revoked.status == 200
+    assert revoked.body == []
+    revoked_filter = call("GET", f"{CHECKLISTS}?customerProjectId={PROJ_A_ID}")
+    _assert_tmf_error(revoked_filter, 403)
+
+
+def test_pgm_collection_reads_use_the_supervised_union() -> None:
+    """SEC-03 / CR-3 / m-4512 / m-4517: a programManager's collection reads
+    resolve the decision-time supervised union across /customerProject,
+    /projectSite, /projectTask, /projectChecklist and /projectAcceptance —
+    in-scope rows are visible, an out-of-scope project filter is 403 (no
+    data), a wider supervised union shows both customers' rows, and removing
+    supervision revokes on the next decision."""
+    _seed_checklists_items_and_acceptances()
+    _seed_pgm_supervision(PM_CALLER.subject)  # covers c-1 only
+    set_caller(PGM_CALLER)
+
+    projects = call("GET", CUSTOMER_PROJECTS)
+    assert projects.status == 200, projects.body
+    assert [row["id"] for row in projects.body] == [str(PROJ_A_ID)]
+    assert "Globex" not in json.dumps(projects.body)
+    sites = call("GET", PROJECT_SITES)
+    assert sites.status == 200
+    assert {row["customerProjectId"] for row in sites.body} == {str(PROJ_A_ID)}
+    tasks = call("GET", PROJECT_TASKS)
+    assert tasks.status == 200
+    assert {row["customerProjectId"] for row in tasks.body} == {str(PROJ_A_ID)}
+    checklists = call("GET", CHECKLISTS)
+    assert [row["id"] for row in checklists.body] == [_CHECKLIST_A_ID]
+    acceptances = call("GET", ACCEPTANCES)
+    assert [row["id"] for row in acceptances.body] == [_ACCEPTANCE_A_ID]
+
+    # Out-of-scope filters refused 403 with no data.
+    for path in (
+        f"{CUSTOMER_PROJECTS}?customerExternalId={CUSTOMER_B}",
+        f"{PROJECT_SITES}?customerProjectId={PROJ_B_ID}",
+        f"{PROJECT_TASKS}?customerProjectId={PROJ_B_ID}",
+        f"{CHECKLISTS}?customerProjectId={PROJ_B_ID}",
+        f"{ACCEPTANCES}?customerProjectId={PROJ_B_ID}",
+    ):
+        refused = call("GET", path)
+        _assert_tmf_error(refused, 403)
+        assert "Globex" not in json.dumps(refused.body), path
+
+    # Supervising pm-second (covers c-1 and c-2) widens the union to both.
+    dsql().tables["identity_program_assignment"] = [
+        {
+            "id": "e1000000-0000-4000-8000-000000000002",
+            "program_manager_user_id": PGM_SUB,
+            "project_manager_user_id": PM_SECOND_SUB,
+        }
+    ]
+    both_projects = call("GET", CUSTOMER_PROJECTS)
+    assert {row["id"] for row in both_projects.body} == {
+        str(PROJ_A_ID),
+        str(PROJ_B_ID),
+    }
+    both_sites = call("GET", f"{PROJECT_SITES}?customerProjectId={PROJ_B_ID}")
+    assert both_sites.status == 200
+    assert {row["customerProjectId"] for row in both_sites.body} == {str(PROJ_B_ID)}
+    both_tasks = call("GET", f"{PROJECT_TASKS}?customerProjectId={PROJ_B_ID}")
+    assert both_tasks.status == 200
+    assert {row["customerProjectId"] for row in both_tasks.body} == {str(PROJ_B_ID)}
+    both_checklists = call("GET", f"{CHECKLISTS}?customerProjectId={PROJ_B_ID}")
+    assert both_checklists.status == 200
+    assert [row["id"] for row in both_checklists.body] == [_CHECKLIST_B_ID]
+    both_acceptances = call("GET", f"{ACCEPTANCES}?customerProjectId={PROJ_B_ID}")
+    assert both_acceptances.status == 200
+    assert [row["id"] for row in both_acceptances.body] == [_ACCEPTANCE_B_ID]
+    filtered_customer = call(
+        "GET", f"{CUSTOMER_PROJECTS}?customerExternalId={CUSTOMER_B}"
+    )
+    assert filtered_customer.status == 200
+    assert [row["id"] for row in filtered_customer.body] == [str(PROJ_B_ID)]
+
+    # Removing supervision revokes oversight on the next request: the PGM has
+    # no own assignments, so the collections are empty and filters are 403.
+    dsql().tables["identity_program_assignment"] = []
+    revoked_projects = call("GET", CUSTOMER_PROJECTS)
+    assert revoked_projects.status == 200
+    assert revoked_projects.body == []
+    revoked_sites = call("GET", PROJECT_SITES)
+    assert revoked_sites.status == 200
+    assert revoked_sites.body == []
+    revoked_filter = call("GET", f"{ACCEPTANCES}?customerProjectId={PROJ_A_ID}")
+    _assert_tmf_error(revoked_filter, 403)
+
+
+def test_internal_read_only_collection_reads_return_all_customers() -> None:
+    """SEC-03 / CR-3 / m-4512 / m-4517: the internalReadOnly role holds the
+    read-any permit — its collections (/customerProject, /projectSite,
+    /projectTask, /projectChecklist, /projectAcceptance) return every
+    customer's rows despite the caller holding no identity_customer_assignment
+    rows."""
+    _seed_checklists_items_and_acceptances()
+    set_caller(INTERNAL_READ_ONLY_CALLER)
+
+    projects = call("GET", CUSTOMER_PROJECTS)
+    assert projects.status == 200, projects.body
+    assert {row["id"] for row in projects.body} == {
+        str(PROJ_A_ID),
+        str(PROJ_B_ID),
+    }
+    sites = call("GET", PROJECT_SITES)
+    assert sites.status == 200
+    assert {row["customerProjectId"] for row in sites.body} == {
+        str(PROJ_A_ID),
+        str(PROJ_B_ID),
+    }
+    tasks = call("GET", PROJECT_TASKS)
+    assert tasks.status == 200
+    assert {row["customerProjectId"] for row in tasks.body} == {
+        str(PROJ_A_ID),
+        str(PROJ_B_ID),
+    }
+    checklists = call("GET", CHECKLISTS)
+    assert checklists.status == 200
+    assert {row["id"] for row in checklists.body} == {
+        _CHECKLIST_A_ID,
+        _CHECKLIST_B_ID,
+    }
+    acceptances = call("GET", ACCEPTANCES)
+    assert acceptances.status == 200
+    assert {row["id"] for row in acceptances.body} == {
+        _ACCEPTANCE_A_ID,
+        _ACCEPTANCE_B_ID,
+    }
+    filtered_b = call("GET", f"{PROJECT_SITES}?customerProjectId={PROJ_B_ID}")
+    assert filtered_b.status == 200
+    assert {row["customerProjectId"] for row in filtered_b.body} == {str(PROJ_B_ID)}
+
+
+def test_overdue_task_customer_project_filter_and_sql_paging_headers() -> None:
+    """CR-4 / m-4518: GET /overdueTask applies its contract customerProjectId
+    filter composed with the role scope and paginates in SQL with honest
+    headers — only the requested project's rows, X-Total-Count is the total
+    count (not the page length), X-Result-Count is the page length, ordered by
+    due date; a PM filtering an out-of-scope project is 403 with no data."""
+    _seed_overdue_tasks()
+    _set_project_owner(PROJ_A_ID, PM_CALLER.subject)
+    _set_project_owner(PROJ_B_ID, PM_SECOND_SUB)
+
+    # Admin: unfiltered pages over the SQL total (3 tasks, dates -3d, -2d, -1d).
+    page = call("GET", f"{OVERDUE}?limit=2")
+    assert page.status == 200, page.body
+    assert page.headers["x-total-count"] == "3"
+    assert page.headers["x-result-count"] == "2"
+    assert [entry["id"] for entry in page.body] == [_OVERDUE_A1_ID, _OVERDUE_B1_ID]
+
+    page_two = call("GET", f"{OVERDUE}?limit=2&offset=2")
+    assert page_two.status == 200
+    assert page_two.headers["x-total-count"] == "3"
+    assert page_two.headers["x-result-count"] == "1"
+    assert [entry["id"] for entry in page_two.body] == [_OVERDUE_A2_ID]
+
+    filtered = call("GET", f"{OVERDUE}?customerProjectId={PROJ_B_ID}")
+    assert filtered.status == 200, filtered.body
+    assert [entry["id"] for entry in filtered.body] == [_OVERDUE_B1_ID]
+    assert filtered.headers["x-total-count"] == "1"
+    assert filtered.headers["x-result-count"] == "1"
+
+    filtered_a = call("GET", f"{OVERDUE}?customerProjectId={PROJ_A_ID}&limit=1")
+    assert filtered_a.status == 200
+    assert [entry["id"] for entry in filtered_a.body] == [_OVERDUE_A1_ID]
+    assert filtered_a.headers["x-total-count"] == "2"
+    assert filtered_a.headers["x-result-count"] == "1"
+
+    # PM owning PROJ_A only: scoped to owned projects, out-of-scope filter 403.
+    set_caller(PM_CALLER)
+    scoped = call("GET", OVERDUE)
+    assert scoped.status == 200
+    assert {entry["id"] for entry in scoped.body} == {
+        _OVERDUE_A1_ID,
+        _OVERDUE_A2_ID,
+    }
+    assert scoped.headers["x-total-count"] == "2"
+    refused = call("GET", f"{OVERDUE}?customerProjectId={PROJ_B_ID}")
+    _assert_tmf_error(refused, 403)
+    assert _OVERDUE_B1_ID not in json.dumps(refused.body)
+    in_scope = call("GET", f"{OVERDUE}?customerProjectId={PROJ_A_ID}")
+    assert in_scope.status == 200
+    assert {entry["id"] for entry in in_scope.body} == {
+        _OVERDUE_A1_ID,
+        _OVERDUE_A2_ID,
+    }
+
+
+def test_dangling_checklist_item_without_parent_checklist_returns_404() -> None:
+    """SEC-02 / CR-7 / m-4513 / m-4521: an item row whose parent checklist row
+    is missing fails closed with 404 (it is never returned 200 without
+    resolving and authorizing its project)."""
+    seed_rows(
+        "project_checklist_item",
+        [
+            {
+                "id": _DANGLING_ITEM_ID,
+                "project_checklist_id": _MISSING_CHECKLIST_ID,
+                "template_item_id": None,
+                "item_key": None,
+                "label": "Dangling item",
+                "mandatory": True,
+                "state": "open",
+                "assigned_to_user_id": None,
+                "completed_by_user_id": None,
+                "completed_at": None,
+                "created_at": SEED_TS,
+            }
+        ],
+    )
+    # The read-any role would have been served 200 by the old fail-open path.
+    set_caller(INTERNAL_READ_ONLY_CALLER)
+    dangling = call("GET", f"{CHECKLIST_ITEMS}/{_DANGLING_ITEM_ID}")
+    _assert_tmf_error(dangling, 404)
+    assert dangling.body["reason"] == "NotFound"
+    assert _MISSING_CHECKLIST_ID in dangling.body["message"]
+
+    set_caller(PM_CALLER)
+    pm_dangling = call("GET", f"{CHECKLIST_ITEMS}/{_DANGLING_ITEM_ID}")
+    _assert_tmf_error(pm_dangling, 404)
+
+
+def test_my_follow_ups_overdue_flag_is_true_within_the_first_day_past_due() -> None:
+    """CR-8 / m-4522: the follow-up overdue flag uses the same ``due_date <
+    now`` predicate as /overdueTask — a task 1-23h past due is overdue true
+    (daysPastDue 0 on /overdueTask, so the old whole-days check hid it) and a
+    not-yet-due task is overdue false."""
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime.now(UTC)
+    seed_rows(
+        "project_task",
+        [
+            {
+                "id": _PAST_DUE_TASK_ID,
+                "customer_project_id": PROJ_A_ID,
+                "site_id": None,
+                "title": "Due two hours ago",
+                "description": None,
+                "owner": PM_CALLER.subject,
+                "status": "open",
+                "due_date": now - timedelta(hours=2),
+                "transitions": [],
+                "created_by": ADMIN_CALLER.subject,
+                "created_at": SEED_TS,
+                "updated_at": SEED_TS,
+            },
+            {
+                "id": _FUTURE_TASK_ID,
+                "customer_project_id": PROJ_A_ID,
+                "site_id": None,
+                "title": "Due in two hours",
+                "description": None,
+                "owner": PM_CALLER.subject,
+                "status": "open",
+                "due_date": now + timedelta(hours=2),
+                "transitions": [],
+                "created_by": ADMIN_CALLER.subject,
+                "created_at": SEED_TS,
+                "updated_at": SEED_TS,
+            },
+        ],
+    )
+    set_caller(PM_CALLER)
+    follow = call("GET", FOLLOW_UPS)
+    assert follow.status == 200, follow.body
+    by_id = {task["id"]: task for task in follow.body["tasks"]}
+    assert by_id[_PAST_DUE_TASK_ID]["overdue"] is True
+    assert by_id[_FUTURE_TASK_ID]["overdue"] is False
+
+    # The same task is listed by /overdueTask with daysPastDue 0 — the two
+    # reads agree on the predicate.
+    set_caller(ADMIN_CALLER)
+    overdue = call("GET", OVERDUE)
+    assert overdue.status == 200, overdue.body
+    entries = {entry["id"]: entry for entry in overdue.body}
+    assert _PAST_DUE_TASK_ID in entries
+    assert entries[_PAST_DUE_TASK_ID]["daysPastDue"] == 0
+    assert _FUTURE_TASK_ID not in entries
+
+
+# ===========================================================================
+# DEPLOY-09 (m-4662 / m-4680 LLD option A) — claim on an owned row: every
+# claim authorizes on the role-only UnassignedQueue permit, then the closed
+# guard, the caller-coverage guard (400 InvalidTarget) and the conditional
+# claim UPDATE (0 rows -> 409 AlreadyClaimed). Assign/transfer keep the
+# owner-based ProjectRecord pick. The real-Cedar side is in
+# tests/security/test_pm_assignment_policy.py.
+# ===========================================================================
+
+_PM2_CALLER = PM_CALLER.__class__(
+    kind="user", subject=PM_SECOND_SUB, roles=("customerProjectManager",)
+)
+
+
+def test_second_covering_pm_claim_on_owned_project_is_409_already_claimed() -> None:
+    """DEPLOY-09 / m-4662 (spec 'Concurrent claims resolve to one winner',
+    staggered loser): a covering PM who loads a project another PM already
+    owns and claims it is refused 409 AlreadyClaimed (never 403), the owner
+    stays the first claimant, no second history row or event is written."""
+    set_caller(_PM2_CALLER)  # pm-second, active PM covering c-1 and c-2
+    first = call(
+        "POST",
+        f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}/claim",
+        headers=_idem("key-owned-claim-1"),
+    )
+    assert first.status == 200, first.body
+    assert first.body["ownerUserId"] == PM_SECOND_SUB
+    assert len(table_rows("project_assignment_history")) == 1
+    assert len(_events_named("CustomerProjectAssignmentChangeEvent")) == 1
+
+    # A different covering PM (staggered loser: loads the row after the winner
+    # committed) claims the owned project -> 409 AlreadyClaimed, never 403.
+    set_caller(PM_CALLER)  # pm-contract-sub covers c-1; not the owner
+    second = call(
+        "POST",
+        f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}/claim",
+        headers=_idem("key-owned-claim-2"),
+    )
+    _assert_tmf_error(second, 409)
+    assert second.body["reason"] == "AlreadyClaimed"
+    assert (
+        call("GET", f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}").body["ownerUserId"]
+        == PM_SECOND_SUB
+    )
+    assert len(table_rows("project_assignment_history")) == 1
+    assert len(_events_named("CustomerProjectAssignmentChangeEvent")) == 1
+
+
+def test_non_covering_pm_claim_on_owned_project_is_400_invalid_target() -> None:
+    """DEPLOY-09 / m-4680 (guard order): the caller-coverage guard precedes
+    the claim transaction, so a non-covering active PM claiming an owned
+    project is 400 InvalidTarget (never 403, never 409), the owner is
+    unchanged and nothing is written or published."""
+    set_caller(_PM2_CALLER)
+    first = call(
+        "POST",
+        f"{CUSTOMER_PROJECTS}/{PROJ_B_ID}/claim",
+        headers=_idem("key-owned-nc-1"),
+    )
+    assert first.status == 200, first.body  # pm-second covers c-2; PROJ_B is c-2
+    assert first.body["ownerUserId"] == PM_SECOND_SUB
+    before_history = len(table_rows("project_assignment_history"))
+    before_events = len(_events_named("CustomerProjectAssignmentChangeEvent"))
+
+    # pm-contract-sub covers c-1 only; PROJ_B (c-2) is owned by pm-second.
+    set_caller(PM_CALLER)
+    refused = call(
+        "POST",
+        f"{CUSTOMER_PROJECTS}/{PROJ_B_ID}/claim",
+        headers=_idem("key-owned-nc-2"),
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidTarget"
+    assert (
+        call("GET", f"{CUSTOMER_PROJECTS}/{PROJ_B_ID}").body["ownerUserId"]
+        == PM_SECOND_SUB
+    )
+    assert len(table_rows("project_assignment_history")) == before_history
+    assert len(_events_named("CustomerProjectAssignmentChangeEvent")) == before_events

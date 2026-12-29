@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-29T21:21:14.475Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@factory: deploy run 3 smoke leg 1 fails — existing active orderFeed project reused (DEPLOY-05)",
+  "body": "Release apply exit 0 at 0bf25cd5 (Baseline 3 + PortalEvents 2 build-version changes, others no change); seed exit 0 twice creates=0. Smoke exit 1: FAIL accepted CPQ order did not appear in unassigned queue within 240 s; PASS CPQ targetUrl restored to OrderIntakeStub. DEPLOY-02 repoint worked: CPQ config GET/PUT to ProductOrdering 21:14:46Z, submission 21:14:47Z, ProductOrdering POST productOrder 21:14:47Z order 625e7b7c (read 200 acknowledged, relatedParty customer-a), PM consumer processed event 92f9e9f0 at 21:14:50Z. But customer-a already has active orderFeed project 5a7fbdca (created 2026-12-13, owner null, in queue); find_or_create_orderfeed_project reuses it so no new queue entry exists. accept_order requires an id not in before_ids, so it times out. Owner devops-engineer (scripts/smoke_pm_assignment_and_checklists.py): accept existing active unassigned customer-a orderFeed project when no new id appears, keep ProductOrdering acceptance proof, model fake on find-or-create. Report updated in factory/deploy-report.md.",
+  "refs": [
+    "scripts/smoke_pm_assignment_and_checklists.py",
+    "services/project-management/src/project_management/repository.py"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "deploy",
+  "severity": "blocker",
+  "owner": "devops-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4617",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-29T21:25:13.584Z"
+}

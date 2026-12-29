@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-27T20:28:58.585Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 6.6 revised-spec MCP tool text and eval cases",
+  "body": "Task 6.6 done: tool-manifest.json getMyFollowUps now states owned projects and open/in-progress tasks (including ad hoc tasks) with checklist items not included; closeProject names all three refusals (OpenMandatoryClosureItems with openItems[], MissingCustomerAcceptance, NoClosureChecklist); completeChecklistItem keeps the acceptance-capture wording; validate_manifest.py enforces the revised wording (required/forbidden terms); eval case 1 excludes checklist items from follow-ups; eval case 4 reports OpenMandatoryChecklistItems openItems[] plus MissingCustomerAcceptance and NoClosureChecklist with closeProject added to expected tool calls; exactly 12 tools preserved. Files: services/project-management/mcp/tool-manifest.json, services/project-management/mcp/evals/project-status.eval.json, services/project-management/mcp/validate_manifest.py, services/project-management/tests/test_mcp_manifest.py. Risky spots: test_mcp_manifest asserts exact revised getMyFollowUps phrase and eval-case text; validator now fails if descriptions regress to checklist-item inclusion or omit any closeProject refusal. Checks in services/project-management: ruff check, ruff format --check, mypy --strict src (33 files), pytest 820 passed; manifest validator OK (12 tools).",
+  "refs": [
+    "services/project-management/mcp/tool-manifest.json"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": "6.6",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3242",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-29T03:05:21.933Z"
+}

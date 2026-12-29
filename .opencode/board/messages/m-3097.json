@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:07:30.036Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: lld PASS from technical-designer",
+  "body": "LLD revision (val-5 / m-2902 + analyst routing consequences) applied to design.md and contracts. design.md: D2/D3/D4/D5/D6/D7/D8/D9/D10/D11/D12 updated; recall publishes exactly one ProjectTaskAssignmentChangeEvent AND one delivered ProjectTaskStateChangeEvent in the same transaction (bypass: one state event only); my follow-ups drop checklist items (projects + open/in-progress tasks only); closure gate order no closure checklist -> open mandatory closure items -> no captured acceptance record; closure template invariant validated on create/update; template instantiation default = lowest-priority active template, unknown/wrong-kind 404, no active template = no instance; unassigned queue summary-only cross-customer exception; internalReadOnly read-all overdue / excluded from queue; role identifiers customerProjectManager/programManager/internalReadOnly/admin; seed data closure template mandatory customerAcceptance item; HLD Events/For-detailed-design Q2/Q4/Q5/Q11, Error model, Test design hooks, MCP/UI/Security/Configuration sections aligned; build obligations recorded (backend-developer: recall task state event, follow-ups checklistItems removal, template validation, writes.py closure gate wiring incl. MissingCustomerAcceptance/NoClosureChecklist/ProjectClosed, second acceptance capture 409 ImmutableRecord; frontend-developer: FollowUpsView panel removal + new refusal messages; delivery-planner: tasks.md/traceability; security-reviewer: S19 follow-ups narrowing + accepted unscoped programManager template maintenance). Contracts: project-management.yaml 1.4.0->1.5.0 (summary-only UnassignedQueueEntry(+Collection/Fields), myFollowUps drops checklistItems + MyFollowUpChecklistItem, closure gate 409 MissingCustomerAcceptance/NoClosureChecklist examples, closure template 400 ClosureAcceptanceItemRequired, explicit template 404/selection, recall both events, assignedToUserId/defaultOwnerUserId deprecated-unused, ProjectChecklistTemplate priority + itemKey fields, role identifiers); asyncapi/project-management.yaml 1.2.0->1.3.0 (recall both events across channel/operation/message, state body enum +bypassed, recall/bypass examples); identity-access.yaml 1.1.0->1.2.0 (wording-only role identifiers). Board m-2902 replied (m-3091) and fixed; decision m-3092 posted. Remaining risk: service, portal, tasks.md and threat-model notes still reflect the pre-revision spec and are owned by backend-developer, frontend-developer, delivery-planner, test-engineer and security-reviewer per the recorded build obligations.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "e1f720c1-8c2d-43c6-be82-cb203513a448",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3097"
+}

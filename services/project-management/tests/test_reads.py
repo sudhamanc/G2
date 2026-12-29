@@ -15,6 +15,8 @@ from typing import Any
 import pytest
 from conftest import ADMIN, ASSIGNED_CUSTOMER, PM, UNASSIGNED_CUSTOMER
 from galaxy_common import db
+from galaxy_common.auth import Caller
+from galaxy_common.policy import IsAuthorizedResult
 from galaxy_common.scheduling_config import (
     SchedulingDefaults,
     parse_scheduling_defaults,
@@ -1560,3 +1562,95 @@ def test_milestone_of_unassigned_customer_is_refused_with_no_item_data(
     assert response["statusCode"] == 403
     assert milestone_id not in response["body"]
     assert "Secret milestone" not in response["body"]
+
+
+# --------------------------------------------------------------------------
+# SEC-03 / CR-3 — PGM supervised union and internalReadOnly read-all in the
+# collection row-filter
+# --------------------------------------------------------------------------
+
+PGM = Caller(kind="user", subject="user-pgm", roles=("programManager",))
+READ_ONLY = Caller(kind="user", subject="user-ro", roles=("internalReadOnly",))
+
+
+class _AllowReadPolicy:
+    """Unit policy stand-in allowing every read decision — these tests prove
+    the handler's customer row-filter (PGM supervised union, read-only
+    pass-through); the real-Cedar permits are verified by the security suite."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    def is_authorized(self, **kwargs: Any) -> IsAuthorizedResult:
+        self.calls.append(kwargs)
+        return IsAuthorizedResult(decision="ALLOW")
+
+
+def test_pgm_collection_reads_the_supervised_union(
+    as_caller: Any, dsql: Any, seeded: Any, publisher: Any
+) -> None:
+    """SEC-03 / CR-3: a PGM's collection read resolves the supervised PMs'
+    customer union (the same decision-time scope Cedar uses): in-scope projects
+    are listed, out-of-scope hidden, an out-of-scope filter refused 403, and
+    unassignment revokes on the next read."""
+    deps.set_vp_client(_AllowReadPolicy())
+    dsql.seed(
+        "identity_customer_assignment",
+        [{"user_id": "user-pm2", "customer_key": UNASSIGNED_CUSTOMER}],
+    )
+    dsql.seed(
+        "identity_program_assignment",
+        [
+            {
+                "id": "pa-1",
+                "program_manager_user_id": PGM.subject,
+                "project_manager_user_id": "user-pm2",
+                "assigned_at": datetime.now(UTC),
+            }
+        ],
+    )
+    as_caller(PGM)
+    response = _get(reads.list_customer_project_handler, f"{BASE_PATH}/customerProject")
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert [p["customerExternalId"] for p in body] == [UNASSIGNED_CUSTOMER]
+    response = _get(
+        reads.list_customer_project_handler,
+        f"{BASE_PATH}/customerProject",
+        f"customerExternalId={UNASSIGNED_CUSTOMER}",
+    )
+    assert response["statusCode"] == 200
+    response = _get(
+        reads.list_customer_project_handler,
+        f"{BASE_PATH}/customerProject",
+        f"customerExternalId={ASSIGNED_CUSTOMER}",
+    )
+    assert response["statusCode"] == 403
+    # Unassignment revokes oversight on the next decision.
+    dsql.tables["identity_program_assignment"].clear()
+    response = _get(reads.list_customer_project_handler, f"{BASE_PATH}/customerProject")
+    assert response["statusCode"] == 200
+    assert json.loads(response["body"]) == []
+
+
+def test_internal_read_only_collection_sees_all_customers(
+    as_caller: Any, dsql: Any, seeded: Any, publisher: Any
+) -> None:
+    """CR-3: the read-only role's read-any permit covers collections — it sees
+    all customers' projects (no row-filter), and its customer filter is not
+    refused."""
+    deps.set_vp_client(_AllowReadPolicy())
+    as_caller(READ_ONLY)
+    response = _get(reads.list_customer_project_handler, f"{BASE_PATH}/customerProject")
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert {p["customerExternalId"] for p in body} == {
+        ASSIGNED_CUSTOMER,
+        UNASSIGNED_CUSTOMER,
+    }
+    response = _get(
+        reads.list_customer_project_handler,
+        f"{BASE_PATH}/customerProject",
+        f"customerExternalId={UNASSIGNED_CUSTOMER}",
+    )
+    assert response["statusCode"] == 200

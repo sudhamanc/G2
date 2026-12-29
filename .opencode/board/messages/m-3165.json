@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-26T23:39:34.598Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 4.6 recall/bypass events",
+  "body": "Task 4.6 done. Changed: domain/workspace.py (recall_task now writes ProjectTaskAssignmentChangeEvent + ProjectTaskStateChangeEvent in the same transaction; bypass confirmed state-only), events.py (docstrings), tests/test_workspace_domain.py, tests/test_events.py. Checks: ruff check/format, mypy --strict src, pytest (791 passed) all green. Check: recall emits exactly one of each event type with owner null/status open/action recalled and state open; bypass emits one state event status bypassed and no assignment event; rejected recall/bypass writes no outbox row.",
+  "refs": [
+    "services/project-management/src/project_management/domain/workspace.py",
+    "services/project-management/src/project_management/events.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3165",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-29T03:05:20.468Z"
+}

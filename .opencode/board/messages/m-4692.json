@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T22:11:16.373Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from devops-engineer",
+  "body": "DEPLOY-09-SMOKE fixed in scripts/smoke_pm_assignment_and_checklists.py: fake claim guard order now role 403 -> closed 409 -> coverage 400 InvalidTarget -> owned 409 AlreadyClaimed -> 200; self-check pins covering/non-covering/PGM/admin/non-queue/unassigned cases; red then green; ruff/format/py_compile clean; m-4662 replied.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "ee3d3758-e122-4b00-b776-cc6c3550c2e8",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4692"
+}

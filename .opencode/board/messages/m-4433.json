@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T02:30:19.097Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: docs PASS from tech-writer",
+  "body": "Tasks 13.1-13.4 delivered in exactly the five declared files. 13.1: services/project-management/README.md now documents the 29 new operations, the 20 event types incl. the three new events and the recall/bypass ProjectTaskStateChangeEvent usage (with the m-3409 standalone-bypass fallback-poll residual), every listed error reason, the closure-template invariant and closure gate order, the summary-only unassigned queue exception under the dual-action UnassignedQueue permit, role-free MyFollowUps follow-ups (no checklist items, every signed-in user, M2M Client refused), the assignment_rule_skipped dimensions, append-only/no-table-grant posture (ICA-12, m-3470), migrations 0029-0051 and the new MCP tools; services/identity-access/README.md documents the programAssignment resource (4 operations), migrations 0013/0014, the programManager/internalReadOnly scope rules, decision-time supervision resolution and the Cedar schema additions; all relative links and in-page anchors resolve. 13.2: docs/runbooks/pm-assignment-and-checklists.md covers queue/rule operations, the five skip dimensions, template management, closure-gate troubleshooting, recall/bypass event routing, follow-ups scope, AppSync authorizer refusal causes and the O-1/m-3409 poll note. 13.3: docs/demo/add-pm-assignment-and-checklists.md is a ~5-minute beat-by-beat script mapping 1:1 to the demo story with exact calls and expected results/reasons. 13.4: docs/runbooks/deploy-dev.md gains section 3u with preflight, the parity-checked deploy order (Identity+0013/0014, IdentityAccess, ProjectManagement 0029-0051 + Cedar incl. UnassignedQueue dual-action and ProjectManagementOwnFollowUpsRead, PortalEvents), the explicit no-DSQL-table-grants/11.3-pending statement, the idempotent seed run with creates=0 check, the ten dev smoke legs, rollback/teardown and the human operator gate. Remaining risk: nothing was deployed; the live dev run of the runbook/demo commands and the smoke script (the 13.2/13.3 verify legs) is pending the human-approved 13.4 operator gate, and factory/test-report.md (12.x) and deploy-report.md do not exist yet. Sibling tasks 6.7 and 11.8 are already present in the tree and are documented as delivered. No git writes performed.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "f8a4cf84-2fe2-4cb3-8ced-8f0d0307158e",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4433"
+}

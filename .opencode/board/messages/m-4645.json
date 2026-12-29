@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-29T21:39:24.184Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "CR-14/15/16/13 smoke repeatability and acceptance proof fixes for review",
+  "body": "Only scripts/smoke_pm_assignment_and_checklists.py changed. CR-14: leg 1 order_project_id stays unassigned; leg 2 races claims on fresh admin-created customer-a project; legs 3-7 on that fresh claimed project; added check orderFeed project stays in queue after race. CR-15: _accept_order new-entry branch uses _is_orderfeed_queue_project (detail source orderFeed, state active, owner null, customer-a). CR-16: self-check manual-new-entry rejection, 4 negative acceptance proof cases, two-run repeatability with legacy 0-checklist reused orderFeed asserting both runs 0 and owner null, fresh projects 2 with handoff+closure checklists. CR-13: failing-order fake pins restore of prior targetUrl and exit 1. Checks: --self-check exit 0 smoke checks PASS, ruff check/format, py_compile clean; red observed on pre-fix variant (run2=1, source=manual, owner1=sub-pm-1).",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "code-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4645",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2026-12-29T21:44:13.949Z"
+}

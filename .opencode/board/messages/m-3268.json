@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-27T20:45:40.712Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 11.1 programManager + internalReadOnly Cognito groups",
+  "body": "Task 11.1 build done. Changed: infra/lib/identity-stack.ts — adds the `programManager` and `internalReadOnly` Cognito groups via the identity stack's declarative `cognito.UserPoolGroup` mechanism (delivered integrationEngineer/orderOperations pattern); infra/test/identity-stack.test.ts — new test asserts both groups seed and hyphenated aliases are absent.\nChecks: npm run lint/typecheck/test/synth --workspace @galaxy/infra all green (32 suites, 642 tests; synth nag-clean). TDD: red observed (expected 'programManager', received admin/customerProjectManager/integrationEngineer/orderOperations), then green.\nCheck: (1) both groups exist in the Galaxy-dev-Identity template under exact camelCase names with descriptions; (2) token claim follow-through — a member's `cognito:groups` carries the group after membership, and the matching `identity_role` rows are created through the delivered `/role` API (`createRole` get-or-creates the backing group and inserts the row; design › D11 / contracts: the two new roles are data seeded through the delivered `/role` resource), to be exercised via `POST /role` + `POST /userRole` in the seed/operator path (task 11.7) for `pgm-1`/`internal-ro-1`; note no deploy-time DSQL row seed exists in the declared two-file scope (no Lambda asset); (3) additive-only: no delivered group or Cedar policy changed.",
+  "refs": [
+    "infra/lib/identity-stack.ts",
+    "infra/test/identity-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3268",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-29T03:05:22.624Z"
+}

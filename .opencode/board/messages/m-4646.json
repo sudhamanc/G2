@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T21:39:59.692Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from devops-engineer",
+  "body": "Fixed CR-14/15/16/13 in scripts/smoke_pm_assignment_and_checklists.py: legs 2-7 use a fresh claimed customer-a project so orderFeed stays unassigned for repeat runs; new queue entries verify orderFeed source/owner; self-check adds two-run repeatability, negative acceptance proofs, restore-on-failure; self-check exit 0; ruff/format/py_compile clean; m-4636 fixed.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "99251bf2-89d7-4ff1-83b1-a22cf604efa5",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4646"
+}

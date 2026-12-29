@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T21:44:14.215Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4645",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "CR-14/15/16/13 reviewed (code review cycle 6 PASS, digest 8647d17d3c55ddbd3f022405e08dd2b904ffb4f50a47dcfdae2abbfa4c0216e5): CR-14 verified fixed (legs 2-7 fresh claimed project, orderFeed unassigned after race; two-run rc=0/rc=0 and retry-after-failure rc=0 probes); CR-15 new-entry validation via _is_orderfeed_queue_project verified; CR-16 four negative acceptance-proof cases + manual-new-entry refusal + two-run legacy repeatability verified substantive; CR-13 restore-on-failure pinned (exit=1, prior targetUrl restored). One advisory minor CR-17: leg-6 closure-template toggle is outside a finally; injected failure mid-toggle leaves the template inactive and the immediate retry fails leg 7 (retry's leg 6 reactivates, so a further run passes); suggest restoring the prior active value in finally and a self-check failure-injection retry. Report: openspec/changes/add-pm-assignment-and-checklists/factory/review-code.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4656"
+}

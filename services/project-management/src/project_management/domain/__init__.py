@@ -50,6 +50,18 @@ __all__ = [
     "MILESTONE_REQUIRED",
     "NOTE_FIELDS",
     "NOTE_REQUIRED",
+    "OVERDUE_TASK_FIELDS",
+    "OVERDUE_TASK_REQUIRED",
+    "PROJECT_ACCEPTANCE_FIELDS",
+    "PROJECT_ACCEPTANCE_REQUIRED",
+    "PROJECT_ASSIGNMENT_RULE_FIELDS",
+    "PROJECT_ASSIGNMENT_RULE_REQUIRED",
+    "PROJECT_CHECKLIST_FIELDS",
+    "PROJECT_CHECKLIST_ITEM_FIELDS",
+    "PROJECT_CHECKLIST_ITEM_REQUIRED",
+    "PROJECT_CHECKLIST_REQUIRED",
+    "PROJECT_CHECKLIST_TEMPLATE_FIELDS",
+    "PROJECT_CHECKLIST_TEMPLATE_REQUIRED",
     "PROJECT_SITE_FIELDS",
     "PROJECT_SITE_REQUIRED",
     "PROJECT_TASK_FIELDS",
@@ -63,6 +75,8 @@ __all__ = [
     "STATUS_REPORT_FIELDS",
     "STATUS_REPORT_REQUIRED",
     "TASK_STATUSES",
+    "UNASSIGNED_QUEUE_ENTRY_FIELDS",
+    "UNASSIGNED_QUEUE_ENTRY_REQUIRED",
     "JeopardySignal",
     "file_too_large",
     "forbidden_note_delete",
@@ -371,6 +385,130 @@ DOCUMENT_REQUIREMENT_FIELDS = frozenset(
 )
 DOCUMENT_REQUIREMENT_REQUIRED = frozenset(
     {"productSpecificationRef", "documentType", "enabled", "createdDate"}
+)
+
+#: add-pm-assignment-and-checklists — the ``fields=`` allow-lists (contract ›
+#: UnassignedQueueEntryFields / ProjectAssignmentRuleFields /
+#: ProjectChecklistTemplateFields / ProjectChecklistFields /
+#: ProjectChecklistItemFields / ProjectAcceptanceFields / OverdueTaskFields —
+#: the schema's attribute enum; an unknown attribute is a 400) and the
+#: contract ``required`` attributes (identity excluded) of the seven resources.
+#: ``apply_fields`` always keeps identity + required so a selection can never
+#: produce a schema-violating response.
+UNASSIGNED_QUEUE_ENTRY_FIELDS = frozenset(
+    {
+        "id",
+        "href",
+        "@type",
+        "name",
+        "description",
+        "customerExternalId",
+        "state",
+        "executionReadiness",
+        "createdDate",
+        "lastUpdated",
+    }
+)
+UNASSIGNED_QUEUE_ENTRY_REQUIRED = frozenset(
+    {"name", "customerExternalId", "state", "createdDate"}
+)
+PROJECT_ASSIGNMENT_RULE_FIELDS = frozenset(
+    {
+        "id",
+        "href",
+        "@type",
+        "@baseType",
+        "@schemaLocation",
+        "priority",
+        "customerExternalId",
+        "targetUserId",
+        "active",
+    }
+)
+PROJECT_ASSIGNMENT_RULE_REQUIRED = frozenset(
+    {"priority", "customerExternalId", "targetUserId", "active"}
+)
+PROJECT_CHECKLIST_TEMPLATE_FIELDS = frozenset(
+    {
+        "id",
+        "href",
+        "@type",
+        "@baseType",
+        "@schemaLocation",
+        "kind",
+        "name",
+        "priority",
+        "active",
+        "items",
+    }
+)
+PROJECT_CHECKLIST_TEMPLATE_REQUIRED = frozenset({"kind", "name", "active", "items"})
+PROJECT_CHECKLIST_FIELDS = frozenset(
+    {
+        "id",
+        "href",
+        "@type",
+        "@baseType",
+        "@schemaLocation",
+        "customerProjectId",
+        "kind",
+        "templateId",
+        "createdDate",
+    }
+)
+PROJECT_CHECKLIST_REQUIRED = frozenset({"customerProjectId", "kind", "createdDate"})
+PROJECT_CHECKLIST_ITEM_FIELDS = frozenset(
+    {
+        "id",
+        "href",
+        "@type",
+        "@baseType",
+        "@schemaLocation",
+        "projectChecklistId",
+        "itemKey",
+        "label",
+        "mandatory",
+        "state",
+        "assignedToUserId",
+        "completedByUserId",
+        "completedAt",
+    }
+)
+PROJECT_CHECKLIST_ITEM_REQUIRED = frozenset(
+    {"projectChecklistId", "label", "mandatory", "state"}
+)
+PROJECT_ACCEPTANCE_FIELDS = frozenset(
+    {
+        "id",
+        "href",
+        "@type",
+        "@baseType",
+        "@schemaLocation",
+        "customerProjectId",
+        "acceptedByUserId",
+        "acceptedAt",
+        "evidenceReference",
+    }
+)
+PROJECT_ACCEPTANCE_REQUIRED = frozenset(
+    {"customerProjectId", "acceptedByUserId", "acceptedAt"}
+)
+OVERDUE_TASK_FIELDS = frozenset(
+    {
+        "id",
+        "href",
+        "@type",
+        "title",
+        "status",
+        "owner",
+        "customerProjectId",
+        "customerExternalId",
+        "dueDate",
+        "daysPastDue",
+    }
+)
+OVERDUE_TASK_REQUIRED = frozenset(
+    {"title", "status", "customerProjectId", "dueDate", "daysPastDue"}
 )
 
 #: The order states that are cancelled (excluded from the active roll-up —

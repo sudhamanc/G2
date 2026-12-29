@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T03:05:28.158Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2238",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Frontend build verified by test hardening: apps/project-portal Vitest 197 passed, ui-kit 122 passed, fallback poll 30000 ms asserted, no API key in portal source, Bearer transport (m-3562) verified by authorizer test and liveEvents tests. e2e spec written but gated/SKIP (no deployed dev env). DEF-PM-04 backend itemKey omission blocks live portal acceptance evidence rendering.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4454"
+}

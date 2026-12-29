@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T22:11:01.767Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-4662",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "DEPLOY-09-SMOKE fixed in scripts/smoke_pm_assignment_and_checklists.py only. FakeSmokeApi._claim_project guard order now mirrors the delivered rule (m-4680 option A): (1) queue-role check 403, (2) closed 409 ProjectClosed, (3) caller coverage (active customerProjectManager covering the project customer else 400 InvalidTarget), (4) owned 409 AlreadyClaimed, (5) claim 200. Self-check adds: unassigned covering PM claim 200; covering non-owner PM on owned project 409 AlreadyClaimed; non-covering PM, PGM not also active covering PM, and admin not also active covering PM on owned project 400 InvalidTarget (not 409/403); non-queue role claim 403. TDD red on old owner-before-coverage order (non-covering/PGM/admin got 409 not 400); green --self-check exit 0 smoke checks PASS; ruff check/format and py_compile clean.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4690"
+}

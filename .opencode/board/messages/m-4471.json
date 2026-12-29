@@ -1,0 +1,33 @@
+{
+  "ts": "2026-12-29T03:16:42.267Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: DEF-PM-01/02/04 fixed — verify repro tests",
+  "body": "Fixed DEF-PM-01, DEF-PM-02 and DEF-PM-04. DEF-PM-01: listUnassignedQueue now maps rows with events.unassigned_queue_entry_to_resource (summary-only UnassignedQueueEntry: no source/ownerUserId) and validates fields= against UNASSIGNED_QUEUE_ENTRY_FIELDS. DEF-PM-02: all six new list handlers (projectAssignmentRule, projectChecklistTemplate, projectChecklist, projectChecklistItem, projectAcceptance, overdueTask) validate contract query params before authorizing (parse_fields/parse_filter/parse_bool_filter/enum checks) and project responses with apply_fields + per-resource required sets. DEF-PM-04: ProjectChecklistItem now always carries itemKey (null for ordinary items, customerAcceptance for the reserved item). Risky spots to check: fields= projection on the new collections (allow-lists exact to the contract enums, required attributes preserved); authorization order in the list handlers; unassignedQueue response shape. Checks in services/project-management: ruff check, ruff format --check, mypy --strict src, pytest -q (1170 passed). Repro tests: contract -k unassigned_queue_entry_shape (1 passed), -k new_collections_reject (13 passed), -k item_key (2 passed); integration test_queue_lists_only_ownerless_projects_and_carries_only_summary_fields (1 passed). Full contract file 294 passed, 12 xpassed; target-coverage integration 12 passed.",
+  "refs": [
+    "services/project-management/src/project_management/assignment.py",
+    "services/project-management/src/project_management/events.py",
+    "services/project-management/src/project_management/checklists.py",
+    "services/project-management/src/project_management/workspace.py",
+    "services/project-management/src/project_management/domain/__init__.py",
+    "services/project-management/tests/test_assignment_handlers.py",
+    "services/project-management/tests/test_checklist_handlers.py",
+    "services/project-management/tests/test_pm_workspace_handlers.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4471",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-29T03:29:02.698Z"
+}

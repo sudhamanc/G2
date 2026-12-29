@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-29T21:25:15.599Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "DEPLOY-05 smoke order-leg fix for review",
+  "body": "Only scripts/smoke_pm_assignment_and_checklists.py changed. Shared _accept_order: before queue snapshot, existing active unassigned customer-a orderFeed project detection via project detail source, CPQ submission completed+2xx+orderId validation, ProductOrdering GET productOrder/{orderId} 200 acceptance proof, poll until new entry or existing orderFeed active in queue; distinct timeout messages. FakeSmokeApi models orderFeed find-or-create and acceptance state; self-check reuse case added (red then green). Checks: --self-check exit 0 smoke checks PASS, ruff check/format, py_compile clean. Residual risk noted: dev legacy orderFeed project 5a7fbdca has 0 checklists so leg 5 may fail in live run 4.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4622"
+}

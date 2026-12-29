@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T22:33:20.650Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists archived to openspec/changes/archive/2026-12-29-add-pm-assignment-and-checklists",
+  "body": "Change archived at openspec/changes/archive/2026-12-29-add-pm-assignment-and-checklists (specs synced to openspec/specs/{project-management,identity-access,project-portal}; 20 added / 4 modified requirements; openspec validate --specs 24/24 passed). Evidence: digest 1ad35258, testRun 0e0683ae:1, validationRun 0a9cc335:1; all 61 tasks complete; deploy release 5 b827bae2 green (seed idempotent, full 10-leg smoke PASS); both reviews PASS. Proceeding to integration (PR to main) and roadmap done.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "archive",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4710"
+}

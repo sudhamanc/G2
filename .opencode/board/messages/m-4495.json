@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T18:17:13.988Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: docs PASS from tech-writer",
+  "body": "Resolved both merge conflicts in services/project-management/README.md by combining origin/main and HEAD content: (1) the spec-delta/design paragraph keeps the four archived links (2026-12-10 core, 2026-12-11 reporting+appointments, 2026-12-29 hierarchy, 2026-12-28 four-date-model) plus the add-pm-assignment-and-checklists spec delta and design links; (2) the Links section keeps origin/main's archived four-date-model spec/design links, the PM-assignment spec/design links, API contract 1.5.0 (29 PM-workspace operations) and event contract 1.3.0 (three PM-workspace assignment/checklist events + recall/bypass ProjectTaskStateChangeEvent usage). Closed m-4487 wording in services/project-management/README.md (IAM bullet, append-only bullet) and docs/runbooks/deploy-dev.md (no-DSQL-table-grants callout, rollback bullet, troubleshooting row): task 11.3 is now stated as closed as not applicable (2026-12-29 project owner decision, m-4484 / decision m-3540; shared admin DSQL login kept, ICA-12; no per-component DSQL roles; no stack change; append-only/immutability on absent UPDATE/DELETE SQL + the 12.7 static source-scan test). Conflict markers removed from both files (0 remaining), every relative link resolves, strict openspec validation passes, stale 'pending the project owner's decision' wording gone. Only the two declared files were edited; sibling m-4489 infra files untouched; no merge commit created. Remaining risk: none known; docs-only change, no deploy or live run needed.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "a5dd067c-23cf-4f6a-8f41-376de1f965f5",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4495"
+}

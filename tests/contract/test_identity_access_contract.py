@@ -57,11 +57,16 @@ schemathesis = pytest.importorskip(
     reason="contract tests need schemathesis: uv run --with schemathesis pytest tests/contract",
 )
 
-from hypothesis import settings as _hypothesis_settings  # noqa: E402
-
-from identity_wsgi import app, reset_harness  # noqa: E402
-from schemathesis.pytest import parametrize  # noqa: E402
-from schemathesis.specs.openapi.checks import (  # noqa: E402
+from hypothesis import settings as _hypothesis_settings
+from identity_wsgi import (
+    app,
+    call,
+    reset_harness,
+    set_policy,
+    table_rows,
+)
+from schemathesis.pytest import parametrize
+from schemathesis.specs.openapi.checks import (
     ignored_auth,
     positive_data_acceptance,
     unsupported_method,
@@ -233,3 +238,229 @@ def test_identity_access_api_conforms_to_contract(case) -> None:
     }:
         excluded_checks.append(positive_data_acceptance)
     case.call_and_validate(excluded_checks=excluded_checks)
+
+
+# ===========================================================================
+# Explicit shape tests — programAssignment supervision resource (task 5.1 /
+# 12.2: identity-access 1.2.0).
+# ===========================================================================
+
+
+def _assert_tmf_error(result: object, status: int) -> None:
+    assert result.status == status, (
+        f"expected {status}, got {result.status}: {result.body}"
+    )
+    assert isinstance(result.body, dict)
+    assert result.body.get("code"), "TMF Error.code must be non-empty"
+    assert result.body.get("reason"), "TMF Error.reason must be non-empty"
+
+
+def _create_body(pgm: str = "pgm-contract-sub", pm: str = "pm-contract-sub") -> dict:
+    return {
+        "programManager": {"id": pgm},
+        "projectManager": {"id": pm},
+    }
+
+
+def test_program_assignment_create_replay_list_get_delete() -> None:
+    """Spec: 'Admin assigns a project manager to a program manager' +
+    'Duplicate supervision assignment is idempotent': a 201 TMF resource
+    body with Location; the same Idempotency-Key replays the original result
+    with exactly one row and one audit entry; list/get page with TMF630
+    headers; delete is 204 and the resource then 404."""
+    body = _create_body()
+    created = call(
+        "POST",
+        "/programAssignment",
+        headers={"Idempotency-Key": "key-pgm-1"},
+        json_body=body,
+    )
+    assert created.status == 201, created.body
+    assert created.body["@type"] == "ProgramAssignment"
+    assert created.body["programManager"]["id"] == "pgm-contract-sub"
+    assert created.body["projectManager"]["id"] == "pm-contract-sub"
+    assert created.body["href"].startswith(
+        "/tmf-api/identityAccessManagement/v1/programAssignment/"
+    )
+    assert created.headers["location"] == created.body["href"]
+    assert created.body.get("assignedAt")
+    assignment_id = created.body["id"]
+
+    # Duplicate submission with the same key → same status and body, one row.
+    replay = call(
+        "POST",
+        "/programAssignment",
+        headers={"Idempotency-Key": "key-pgm-1"},
+        json_body=body,
+    )
+    assert replay.status == 201
+    assert replay.body == created.body
+    assert len(table_rows("identity_program_assignment")) == 1
+    audits = [
+        row
+        for row in table_rows("identity_audit_entry")
+        if row.get("action") == "programAssignment.create"
+    ]
+    assert len(audits) == 1
+
+    listed = call("GET", "/programAssignment")
+    assert listed.status == 200
+    assert listed.headers["x-total-count"] == "1"
+    assert listed.headers["x-result-count"] == "1"
+    assert [item["id"] for item in listed.body] == [assignment_id]
+
+    filtered = call("GET", "/programAssignment?programManager=pgm-contract-sub")
+    assert filtered.status == 200
+    assert len(filtered.body) == 1
+    assert call("GET", "/programAssignment?projectManager=pm-contract-sub").body
+    assert call("GET", "/programAssignment?projectManager=someone-else").body == []
+
+    fetched = call("GET", f"/programAssignment/{assignment_id}")
+    assert fetched.status == 200
+    assert fetched.body["id"] == assignment_id
+
+    deleted = call(
+        "DELETE",
+        f"/programAssignment/{assignment_id}",
+        headers={"Idempotency-Key": "key-pgm-delete-1"},
+    )
+    assert deleted.status == 204
+    assert deleted.body is None
+    assert table_rows("identity_program_assignment") == []
+
+    gone = call("GET", f"/programAssignment/{assignment_id}")
+    _assert_tmf_error(gone, 404)
+
+
+def test_program_assignment_duplicate_pair_new_key_is_409() -> None:
+    """A second supervision of the same (programManager, projectManager) pair
+    with a different Idempotency-Key is refused with a TMF 409 Conflict and
+    creates no second row (the unique-pair invariant)."""
+    assert (
+        call(
+            "POST",
+            "/programAssignment",
+            headers={"Idempotency-Key": "key-pgm-dup-1"},
+            json_body=_create_body(),
+        ).status
+        == 201
+    )
+    duplicate = call(
+        "POST",
+        "/programAssignment",
+        headers={"Idempotency-Key": "key-pgm-dup-2"},
+        json_body=_create_body(),
+    )
+    _assert_tmf_error(duplicate, 409)
+    assert duplicate.body["reason"] == "Conflict"
+    assert len(table_rows("identity_program_assignment")) == 1
+
+
+def test_program_assignment_invalid_targets_are_400_no_assignment() -> None:
+    """Both sides are validated: an unknown program manager, an unknown
+    project manager, or a project manager not holding the
+    customerProjectManager role is a TMF 400 and no assignment is stored."""
+    unknown_pgm = call(
+        "POST",
+        "/programAssignment",
+        headers={"Idempotency-Key": "key-pgm-unknown-1"},
+        json_body=_create_body(pgm="no-such-user"),
+    )
+    _assert_tmf_error(unknown_pgm, 400)
+
+    no_role_pm = call(
+        "POST",
+        "/programAssignment",
+        headers={"Idempotency-Key": "key-pgm-unknown-2"},
+        json_body=_create_body(pm="admin-contract-sub"),
+    )
+    _assert_tmf_error(no_role_pm, 400)
+
+    unknown_pm = call(
+        "POST",
+        "/programAssignment",
+        headers={"Idempotency-Key": "key-pgm-unknown-3"},
+        json_body=_create_body(pm="no-such-pm"),
+    )
+    _assert_tmf_error(unknown_pm, 400)
+
+    assert table_rows("identity_program_assignment") == []
+    assert [
+        row
+        for row in table_rows("identity_audit_entry")
+        if row.get("action") == "programAssignment.create"
+    ] == []
+
+
+def test_program_assignment_commands_require_idempotency_key_and_auth() -> None:
+    """POST/DELETE require Idempotency-Key (400 MissingIdempotencyKey) and
+    every operation requires a bearer token (401 MissingToken) — no data is
+    disclosed and nothing is created."""
+    missing_key = call("POST", "/programAssignment", json_body=_create_body())
+    _assert_tmf_error(missing_key, 400)
+    assert missing_key.body["reason"] == "MissingIdempotencyKey"
+
+    missing_delete_key = call(
+        "DELETE", "/programAssignment/00000000-0000-4000-8000-000000000001"
+    )
+    _assert_tmf_error(missing_delete_key, 400)
+    assert missing_delete_key.body["reason"] == "MissingIdempotencyKey"
+
+    for method, path, body in (
+        ("GET", "/programAssignment", None),
+        ("POST", "/programAssignment", _create_body()),
+        ("GET", "/programAssignment/00000000-0000-4000-8000-000000000001", None),
+        (
+            "DELETE",
+            "/programAssignment/00000000-0000-4000-8000-000000000001",
+            None,
+        ),
+    ):
+        unauth = call(
+            method,
+            path,
+            headers={"Authorization": None, "Idempotency-Key": "key-unauth"},
+            json_body=body,
+        )
+        _assert_tmf_error(unauth, 401)
+        assert unauth.body["reason"] == "MissingToken"
+    assert table_rows("identity_program_assignment") == []
+
+
+def test_program_assignment_policy_deny_403_and_unavailable_503() -> None:
+    """The contract's 403 Forbidden and 503 PolicyServiceUnavailable shapes
+    through the real router (the fail-closed decision paths)."""
+    set_policy(decision="EXPLICIT_DENY")
+    denied = call(
+        "POST",
+        "/programAssignment",
+        headers={"Idempotency-Key": "key-pgm-deny-1"},
+        json_body=_create_body(),
+    )
+    _assert_tmf_error(denied, 403)
+    assert "req" not in str(denied.body).lower() or "assignedAt" not in denied.body
+    assert table_rows("identity_program_assignment") == []
+
+    reset_harness()
+    set_policy(raises=RuntimeError("VP timeout"))
+    failed = call("GET", "/programAssignment")
+    _assert_tmf_error(failed, 503)
+    assert failed.body["reason"] == "PolicyServiceUnavailable"
+    assert not isinstance(failed.body, list)
+
+
+def test_program_assignment_unknown_and_malformed_ids_404() -> None:
+    """A malformed or unknown assignment id answers a TMF 404 naming the
+    missing resource — no lookup is performed on a malformed id."""
+    malformed = call("GET", "/programAssignment/not-a-uuid")
+    _assert_tmf_error(malformed, 404)
+
+    unknown = call("GET", "/programAssignment/00000000-0000-4000-8000-000000000001")
+    _assert_tmf_error(unknown, 404)
+
+    delete_unknown = call(
+        "DELETE",
+        "/programAssignment/00000000-0000-4000-8000-000000000001",
+        headers={"Idempotency-Key": "key-pgm-del-unknown"},
+    )
+    _assert_tmf_error(delete_unknown, 404)

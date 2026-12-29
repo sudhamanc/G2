@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T20:17:02.133Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4579",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test verification of DEP-01 on HEAD bc5e9ba2 (run b99fa042-1c06-4334-acfb-9da187cdb41c): route parity verified from tests and source: contracts/openapi/identity-access.yaml has 17 paths = 25 path+method pairs; the IdentityAccess stack routes array and the synthesized template both have 25 route keys (missing 0, extra 0), with GET/POST /programAssignment and GET/DELETE /programAssignment/{id} present. infra/test/identity-access-stack.test.ts pins the 25 expected keys with expect(routeKeys.size).toBe(expected.length). npm run test -w @galaxy/infra 36 suites / 770 tests passed; infra lint/typecheck exit 0; npm run synth -w @galaxy/infra 30 stacks cdk-nag clean exit 0. Re-ran on this tree: contract pair 345 passed (0 xfailed/xpassed); test_pm_assignment_{policy,appsync_auth,gates}.py 53 passed; integration 26 passed; portal 198, ui-kit 122, api-clients 8; openspec strict valid. Report cycle 6 updated with digest 35da17e37b21fd69382b88d6f354d3e606b21644fb391e00cebdb821feb772de. No other product file changed since cycle 5; cycle-5 suites carried forward.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4582"
+}

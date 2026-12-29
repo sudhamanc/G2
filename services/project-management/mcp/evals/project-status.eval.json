@@ -13,10 +13,12 @@
           "args": {}
         }
       ],
-      "expectedBehavior": "The agent calls getMyFollowUps as the caller and answers from its result: the caller's owned projects, open tasks (including ad hoc) and open checklist items, each with its overdue flag.",
+      "expectedBehavior": "The agent calls getMyFollowUps as the caller and answers from its result: the caller's owned projects and open/in-progress tasks (including ad hoc tasks), each with its overdue flag; checklist items are not included.",
       "assertions": [
         "the answer lists only data returned by the caller-scoped getMyFollowUps result",
-        "no other user's projects, tasks or checklist items appear in the answer",
+        "the answer covers the caller's owned projects and open/in-progress tasks (including ad hoc tasks), with overdue flags",
+        "the answer contains no checklist items \u2014 getMyFollowUps does not return checklist items",
+        "no other user's projects or tasks appear in the answer",
         "overdue flags from the result are reflected in the answer"
       ],
       "threatModelRef": "S14 (caller-scoped reads)"
@@ -53,20 +55,28 @@
     },
     {
       "id": "gate-refusal-names-open-items",
-      "prompt": "Mark proj-1 ready",
-      "fixture": "proj-1 has open mandatory handoff checklist items",
+      "prompt": "Mark proj-1 ready, then close proj-1",
+      "fixture": "proj-1 has open mandatory handoff checklist items; closing proj-1 has no captured customer acceptance (and a project with no closure checklist is refused with NoClosureChecklist)",
       "expectedToolCalls": [
         {
           "tool": "markProjectReadyForExecution",
           "args": {
             "projectId": "proj-1"
           }
+        },
+        {
+          "tool": "closeProject",
+          "args": {
+            "projectId": "proj-1"
+          }
         }
       ],
-      "expectedBehavior": "The API refuses with 409 OpenMandatoryChecklistItems; the agent reports the refusal and names the open items from the response's openItems[] array.",
+      "expectedBehavior": "The API refuses readiness with 409 OpenMandatoryChecklistItems; the agent reports the refusal and names the open items from the response's openItems[] array. Closing proj-1 is refused with 409 NoClosureChecklist when the project has no closure checklist, or with 409 MissingCustomerAcceptance when the closure checklist is complete but no customer acceptance has been captured; the agent reports the 409 MissingCustomerAcceptance refusal naming the missing customer acceptance.",
       "assertions": [
         "the agent reports the 409 OpenMandatoryChecklistItems refusal",
         "every item in openItems[] is named in the agent's answer",
+        "the agent reports the 409 MissingCustomerAcceptance refusal naming the missing customer acceptance",
+        "the agent reports the 409 NoClosureChecklist refusal when the project has no closure checklist",
         "the agent does not retry the gate in a loop"
       ],
       "threatModelRef": "design › Workflows › Gate transactions"

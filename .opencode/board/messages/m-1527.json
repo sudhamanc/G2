@@ -17,8 +17,10 @@
   "stage": "hld",
   "severity": "major",
   "owner": "product-analyst",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1527"
+  "id": "m-1527",
+  "fixedBy": "product-analyst",
+  "fixedTs": "2026-12-26T22:03:28.913Z"
 }
