@@ -8,8 +8,10 @@ gate documented in task 13.4):
    assignment rule) lands in the summary-only unassigned queue;
 2. two-claim race: ``pm-1`` and ``pm-2`` claim the project concurrently —
    exactly one 200, one 409 ``AlreadyClaimed``;
-3. recall emits both events: one ``ProjectTaskAssignmentChangeEvent`` and one
-   ``ProjectTaskStateChangeEvent`` on the project channel;
+3. recall delivers ``ProjectTaskAssignmentChangeEvent`` (owner null, status
+   open) on the project channel; the paired ``ProjectTaskStateChangeEvent``
+   is best-effort per m-3409 (required when it arrives, not failed when the
+   bridge batch split drops it);
 4. follow-ups show projects + tasks only (no ``checklistItems``);
 5. readiness gate: 409 ``OpenMandatoryChecklistItems`` naming the open items,
    then 200 ready once the mandatory handoff items are complete;
@@ -128,6 +130,45 @@ def _query_first(query: dict[str, list[str]], key: str) -> str | None:
     return values[0] if values else None
 
 
+def _events_from_data_frame(frame: Any) -> list[dict[str, Any]]:
+    """Normalize an AppSync Events data frame's ``event`` field to event dicts.
+
+    The live endpoint delivers ``event`` as a JSON string holding one JSON
+    object (or a JSON array of events); the documented form is an array of
+    JSON strings. Accept both plus an array of objects defensively and ignore
+    items that are not event objects (DEPLOY-07)."""
+    if not isinstance(frame, dict):
+        return []
+    raw_events = frame.get("event")
+    items: list[Any]
+    if isinstance(raw_events, str):
+        try:
+            decoded = json.loads(raw_events)
+        except json.JSONDecodeError:
+            return []
+        if isinstance(decoded, list):
+            items = decoded
+        elif isinstance(decoded, dict):
+            items = [decoded]
+        else:
+            items = []
+    elif isinstance(raw_events, list):
+        items = raw_events
+    else:
+        return []
+    events: list[dict[str, Any]] = []
+    for item in items:
+        event: Any = item
+        if isinstance(event, str):
+            try:
+                event = json.loads(event)
+            except json.JSONDecodeError:
+                continue
+        if isinstance(event, dict):
+            events.append(event)
+    return events
+
+
 # ---------------------------------------------------------------------------
 # Transport seam (live HTTP / in-process fake)
 # ---------------------------------------------------------------------------
@@ -187,7 +228,20 @@ class FakeSubscription:
         self.accepted = accepted
         self.refused_reason = refused_reason
         self.events: list[dict[str, Any]] = []
+        self.frames: list[dict[str, Any]] = []
         self.closed = False
+
+    def deliver(self, event: dict[str, Any], *, frame_form: str = "string") -> None:
+        if frame_form == "list":
+            frame = {
+                "type": "data",
+                "id": "fake-sub",
+                "event": [json.dumps(event)],
+            }
+        else:
+            frame = {"type": "data", "id": "fake-sub", "event": json.dumps(event)}
+        self.frames.append(frame)
+        self.events.extend(_events_from_data_frame(frame))
 
     def wait_until(
         self, predicate: Callable[[list[dict[str, Any]]], bool], timeout_s: float
@@ -202,8 +256,8 @@ class FakeSubscription:
 class FakeSmokeApi:
     """In-process fake of the project-management API + AppSync subscription
     authorization used by the smoke legs (no network, no AWS). Implements the
-    revised-spec semantics: queue summary shape, claim race, recall both
-    events, follow-ups without checklist items, readiness gate, closure gate
+    revised-spec semantics: queue summary shape, claim race, recall assignment
+    event (state best-effort), follow-ups without checklist items, readiness gate, closure gate
     order, immutable acceptance, per-role overdue scoping, read-only refusal
     and own-channel/cross-user subscription checks."""
 
@@ -286,6 +340,8 @@ class FakeSmokeApi:
         self.order_poll_seconds = 0.05
         self.next_submission_override: tuple[int, Any] | None = None
         self.inject_unrelated_customer_a_project = False
+        self.emit_recall_state_event = True
+        self.appsync_frame_form = "string"
 
     def _init_templates(self) -> None:
         handoff: dict[str, Any] = {
@@ -463,7 +519,7 @@ class FakeSmokeApi:
     def _emit(self, channel: str, event: dict[str, Any]) -> None:
         for subscription in self.subscribers.get(channel, []):
             if subscription.accepted:
-                subscription.events.append(event)
+                subscription.deliver(event, frame_form=self.appsync_frame_form)
 
     def _emit_assignment_event(
         self,
@@ -1131,7 +1187,8 @@ class FakeSmokeApi:
                         action="recalled",
                         actor_sub=actor["sub"],
                     )
-                    self._emit_task_state_event(task, project, status="open")
+                    if self.emit_recall_state_event:
+                        self._emit_task_state_event(task, project, status="open")
                     return 200, self._task_resource(task)
                 if action == "bypass":
                     reason = str((body or {}).get("reason") or "").strip()
@@ -1696,15 +1753,7 @@ class LiveSubscription:
             except json.JSONDecodeError:
                 continue
             if frame.get("type") == "data":
-                for raw in frame.get("event") or []:
-                    event = raw
-                    if isinstance(event, str):
-                        try:
-                            event = json.loads(event)
-                        except json.JSONDecodeError:
-                            event = {"raw": event}
-                    if isinstance(event, dict):
-                        self.events.append(event)
+                self.events.extend(_events_from_data_frame(frame))
         return predicate(self.events)
 
     def close(self) -> None:
@@ -2206,6 +2255,30 @@ def _accept_order(api: SmokeApi, token: str) -> str:
     )
 
 
+def _recall_assignment_received(events: list[dict[str, Any]], task_id: str) -> bool:
+    """True when the project channel carries the recall's guaranteed
+    ``ProjectTaskAssignmentChangeEvent`` (subject task id, owner null, status
+    open)."""
+    for event in events:
+        if event.get("type") != EVENT_TASK_ASSIGNMENT:
+            continue
+        if event.get("subject") != task_id:
+            continue
+        data = event.get("data") if isinstance(event.get("data"), dict) else {}
+        if data.get("ownerUserId") is None and data.get("status") == "open":
+            return True
+    return False
+
+
+def _recall_state_received(events: list[dict[str, Any]], task_id: str) -> bool:
+    """True when the project channel also carries the paired
+    ``ProjectTaskStateChangeEvent`` (best-effort per m-3409)."""
+    return any(
+        event.get("type") == EVENT_TASK_STATE and event.get("subject") == task_id
+        for event in events
+    )
+
+
 def run_smoke(api: SmokeApi, env: dict[str, str]) -> int:
     """Run every revised-spec smoke leg; return 0 on all-green, 1 otherwise."""
     failures: list[str] = []
@@ -2342,7 +2415,7 @@ def run_smoke(api: SmokeApi, env: dict[str, str]) -> int:
             f"project={order_project_id}",
         )
 
-        # ---- 3. recall emits both events --------------------------------
+        # ---- 3. recall delivers the assignment event (state best-effort) --
         status, task = api.request(
             "POST",
             "/projectTask",
@@ -2389,27 +2462,21 @@ def run_smoke(api: SmokeApi, env: dict[str, str]) -> int:
                 and recalled.get("owner") is None,
             )
 
-            def _both_events(events: list[dict[str, Any]]) -> bool:
-                assignment = [
-                    event
-                    for event in events
-                    if event.get("type") == EVENT_TASK_ASSIGNMENT
-                    and (event.get("subject") in (task_id, None))
-                ]
-                state = [
-                    event
-                    for event in events
-                    if event.get("type") == EVENT_TASK_STATE
-                    and (event.get("subject") in (task_id, None))
-                ]
-                return len(assignment) >= 1 and len(state) >= 1
+            def _assignment_event(events: list[dict[str, Any]]) -> bool:
+                return _recall_assignment_received(events, task_id)
 
-            received = project_sub.wait_until(_both_events, 60.0)
+            received = project_sub.wait_until(_assignment_event, 60.0)
+            state_received = False
+            if received:
+                state_received = project_sub.wait_until(
+                    lambda events: _recall_state_received(events, task_id), 2.0
+                )
             types = sorted({str(event.get("type")) for event in project_sub.events})
             check(
-                "recall emits both ProjectTaskAssignmentChangeEvent and ProjectTaskStateChangeEvent",
+                "recall delivers ProjectTaskAssignmentChangeEvent (state event best-effort per m-3409)",
                 project_sub.accepted and received,
-                f"accepted={project_sub.accepted} events={types}",
+                f"accepted={project_sub.accepted} events={types} "
+                f"stateEvent={'present' if state_received else 'absent'}",
             )
         project_sub.close()
 
@@ -3339,6 +3406,143 @@ def self_check() -> int:
             for project in fresh_projects
         ),
         f"owner1={owner_after_first} owner2={owner_after_second} fresh={len(fresh_projects)}",
+    )
+
+    assignment_event = {
+        "type": EVENT_TASK_ASSIGNMENT,
+        "source": "project-management",
+        "subject": "task-recall-1",
+        "data": {
+            "projectTaskId": "task-recall-1",
+            "customerProjectId": "proj-1",
+            "ownerUserId": None,
+            "status": "open",
+            "action": "recalled",
+        },
+    }
+    state_event = {
+        "type": EVENT_TASK_STATE,
+        "source": "project-management",
+        "subject": "task-recall-1",
+        "data": {"taskId": "task-recall-1", "status": "open"},
+    }
+
+    def fake_data_frame(events: list[dict[str, Any]], form: str) -> dict[str, Any]:
+        if form == "string":
+            payload: Any = events[0] if len(events) == 1 else events
+            return {"type": "data", "id": "fake-sub", "event": json.dumps(payload)}
+        if form == "list":
+            return {
+                "type": "data",
+                "id": "fake-sub",
+                "event": [json.dumps(event) for event in events],
+            }
+        if form == "objects":
+            return {"type": "data", "id": "fake-sub", "event": list(events)}
+        raise ValueError(form)
+
+    def server_text_frame(frame: dict[str, Any]) -> bytes:
+        payload = json.dumps(frame).encode()
+        length = len(payload)
+        head = bytearray([0x81])
+        if length < 126:
+            head.append(length)
+        elif length < 65536:
+            head.append(126)
+            head += struct.pack("!H", length)
+        else:
+            head.append(127)
+            head += struct.pack("!Q", length)
+        return bytes(head) + payload
+
+    class FrameSocket:
+        def __init__(self, frames: list[bytes]) -> None:
+            self._buffer = b"".join(frames)
+            self.timeout: float | None = None
+
+        def settimeout(self, value: float) -> None:
+            self.timeout = value
+
+        def recv(self, size: int) -> bytes:
+            if not self._buffer:
+                raise TimeoutError()
+            chunk = self._buffer[:size]
+            self._buffer = self._buffer[size:]
+            return chunk
+
+        def sendall(self, data: bytes) -> None:
+            del data
+
+        def close(self) -> None:
+            pass
+
+    def events_from_frames(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        subscription = LiveSubscription(
+            "fake-token", "/projects/proj-1", "wss://example.invalid/event/realtime"
+        )
+        subscription.accepted = True
+        subscription.sock = FrameSocket([server_text_frame(frame) for frame in frames])
+        subscription.wait_until(lambda events: bool(events), 0.3)
+        collected = list(subscription.events)
+        subscription.sock = None
+        return collected
+
+    frame_cases = [
+        (
+            "self-check: AppSync data frame event as one JSON string is parsed (DEPLOY-07)",
+            [fake_data_frame([assignment_event], "string")],
+            [assignment_event],
+        ),
+        (
+            "self-check: AppSync data frame event as a JSON string of events is parsed",
+            [fake_data_frame([assignment_event, state_event], "string")],
+            [assignment_event, state_event],
+        ),
+        (
+            "self-check: AppSync data frame event as an array of JSON strings is parsed",
+            [fake_data_frame([assignment_event, state_event], "list")],
+            [assignment_event, state_event],
+        ),
+        (
+            "self-check: AppSync data frame malformed event items are ignored",
+            [
+                {
+                    "type": "data",
+                    "id": "fake-sub",
+                    "event": [json.dumps(assignment_event), "not-json"],
+                }
+            ],
+            [assignment_event],
+        ),
+        (
+            "self-check: AppSync data frame event as a list of objects is parsed",
+            [fake_data_frame([assignment_event], "objects")],
+            [assignment_event],
+        ),
+    ]
+    for name, frames, expected in frame_cases:
+        parsed = events_from_frames(frames)
+        check(name, parsed == expected, f"events={len(parsed)}")
+
+    check(
+        "self-check: recall check requires the assignment event and accepts the state event when present",
+        _recall_assignment_received([assignment_event], "task-recall-1")
+        and not _recall_state_received([assignment_event], "task-recall-1")
+        and _recall_assignment_received(
+            [assignment_event, state_event], "task-recall-1"
+        )
+        and _recall_state_received([assignment_event, state_event], "task-recall-1"),
+        "assignment-only and both-events",
+    )
+
+    assignment_only_api = FakeSmokeApi()
+    assignment_only_api.emit_recall_state_event = False
+    assignment_only_api.appsync_frame_form = "list"
+    assignment_only_code = run_smoke(assignment_only_api, env)
+    check(
+        "self-check: leg 3 passes when the recall carries only the assignment event (m-3409)",
+        assignment_only_code == 0,
+        f"run_smoke={assignment_only_code}",
     )
     if failures:
         print(f"smoke self-check FAILED ({len(failures)} failures)")

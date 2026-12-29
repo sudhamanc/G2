@@ -2806,9 +2806,15 @@ The ten legs and their observable outcomes:
 2. **two-claim race** — `pm-1` and `pm-2` claim the project concurrently:
    exactly one `200`, one `409 AlreadyClaimed`; the winner owns the project
    and it leaves the queue.
-3. **recall emits both events** — the recalled task returns `open` with
-   owner `null`; the project channel receives one
-   `ProjectTaskAssignmentChangeEvent` and one `ProjectTaskStateChangeEvent`.
+3. **recall emits the assignment event** — the recalled task returns `open`
+   with owner `null`; `/projects/{projectId}` receives the
+   `ProjectTaskAssignmentChangeEvent` (guaranteed by payload). The paired
+   `ProjectTaskStateChangeEvent` is a **best-effort same-batch hint**
+   (m-3409): the check accepts it when the bridge sees the pair in the same
+   SQS batch, and still passes when the state event lands in a separate
+   batch and is acknowledged without publishing. A standalone bypass state
+   event is likewise not published; its liveness rides the ≤30 s fallback
+   poll.
 4. **follow-ups without checklist items** — `GET /myFollowUps` has exactly
    the keys `projects` and `tasks`, no `checklistItems`, and is scoped to the
    caller.

@@ -14,8 +14,10 @@
  *   `subscribe_success` / `subscribe_error` (LLD-D8: a refused subscription is
  *   removed without closing the socket or leaving `connected`);
  * - `unsubscribe{type, id}`;
- * - `data{type, id, event:[jsonString, ...]}` mapping each CloudEvents
- *   envelope to the additive `LiveEvent`.
+ * - `data{type, id, event}` carrying CloudEvents envelopes either in the
+ *   documented `[jsonString, ...]` array or, as observed live (DEPLOY-10), as
+ *   a single JSON string; every form is normalized and mapped to the additive
+ *   `LiveEvent`.
  *
  * Security invariants: no socket opens without an access token, only `wss://`
  * endpoints are accepted, the caller's JWT is the only credential used (never
@@ -59,6 +61,39 @@ function authorizationSubprotocol(host: string, token: string): string {
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
+}
+
+/** Maximum nested JSON-string decode layers accepted for a data frame's `event` field. */
+const MAX_EVENT_STRING_DECODE_DEPTH = 4;
+
+/**
+ * Collect CloudEvents envelope candidates from a `data` frame's `event` field.
+ *
+ * The documented AppSync Events data message sends `event` as an array of JSON
+ * strings, while a live probe observed a single JSON string holding one
+ * envelope (DEPLOY-10). Both forms — and, defensively, already-decoded envelope
+ * objects or arrays of objects — are accepted. Non-JSON strings, primitives and
+ * the empty array yield no candidates.
+ */
+function collectEventEnvelopes(value: unknown, depth: number, out: unknown[]): void {
+  if (typeof value === 'string') {
+    if (depth >= MAX_EVENT_STRING_DECODE_DEPTH) return;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      return;
+    }
+    collectEventEnvelopes(parsed, depth + 1, out);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectEventEnvelopes(item, depth, out);
+    return;
+  }
+  if (typeof value === 'object' && value !== null) {
+    out.push(value);
+  }
 }
 
 /**
@@ -267,18 +302,12 @@ export function createWebSocketTransport(opts: WebSocketTransportOptions): Event
         case 'data': {
           const id = typeof frame.id === 'string' ? frame.id : null;
           const entry = id === null ? undefined : subscriptions.get(id);
-          const events = frame.event;
-          if (entry === undefined || !Array.isArray(events)) break;
+          if (entry === undefined) break;
+          const envelopes: unknown[] = [];
+          collectEventEnvelopes(frame.event, 0, envelopes);
           const handler = entry.handler;
-          for (const item of events) {
-            if (typeof item !== 'string') continue;
-            let parsedEvent: unknown;
-            try {
-              parsedEvent = JSON.parse(item);
-            } catch {
-              continue;
-            }
-            const liveEvent = mapEnvelope(parsedEvent);
+          for (const envelope of envelopes) {
+            const liveEvent = mapEnvelope(envelope);
             if (liveEvent === null) continue;
             try {
               handler(liveEvent);

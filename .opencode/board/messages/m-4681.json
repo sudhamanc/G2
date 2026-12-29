@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T22:07:08.152Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-2902",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Re-verified in the DEPLOY-09 LLD adjudication run on the delivered checkout: the earlier LLD answer m-3091 is superseded by the delivered code — domain/workspace.py recall_task now writes exactly one ProjectTaskAssignmentChangeEvent (owner null + status open + action recalled + actor) and exactly one delivered ProjectTaskStateChangeEvent (status open) into the same outbox transaction (workspace.py:297-315), bypass writes the state event only; design.md D4/per-command recall row/events table/AsyncAPI 1.3.0 all pin both events. No further design change is required for this thread; the raiser (spec-validator) verifies and closes. This run's change is design.md only (DEPLOY-09 claim-on-owned-row rule).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4681"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T22:01:32.779Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-4662",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Factory decision: DEPLOY-09 accepted. Spec concurrent-claim scenario requires the loser 409 AlreadyClaimed, while the delivered _authorize_assignment picks ProjectRecord when the loaded row already has an owner and returns 403 for a staggered loser. Routed to technical-designer for an LLD adjudication of the claim-on-owned-row rule (resource choice vs 409) and design.md update, then to backend-developer for code+tests; test-refresh and both reviews follow.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4666"
+}

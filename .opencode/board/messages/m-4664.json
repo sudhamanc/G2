@@ -18,8 +18,10 @@
   "stage": "deploy",
   "severity": "blocker",
   "owner": "devops-engineer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-4664"
+  "id": "m-4664",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-29T22:06:13.986Z"
 }

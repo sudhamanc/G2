@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T22:06:41.423Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from devops-engineer",
+  "body": "DEPLOY-07/08 fixed in scripts/smoke_pm_assignment_and_checklists.py: LiveSubscription parses AppSync frame.event as JSON string/list/objects; fake emits string and list frames; leg 3 requires the recall assignment event (owner null, status open) and accepts the state event best-effort per m-3409; self-check red then green; ruff/format/py_compile clean.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "0a040034-1254-4524-80c4-65b572b8a54d",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4679"
+}

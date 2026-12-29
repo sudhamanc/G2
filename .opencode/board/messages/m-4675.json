@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-29T22:04:16.761Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review request - DEPLOY-10 shared AppSync transport accepts string or array event (m-4663)",
+  "body": "Fixed DEPLOY-10 in packages/ui-kit/src/live/transport.ts (+ packages/ui-kit/src/__tests__/liveTransport.test.tsx). collectEventEnvelopes now normalizes a data frame's event field: single live JSON string (object or array result), documented array of JSON strings, and defensively already-decoded envelope objects/arrays (string-decode depth capped at 4); mapEnvelope filtering (type/subject/data, correlationId/orderId) and per-handler try/catch unchanged. Risky spots: recursive string decode (depth-capped), order preservation across event items, no-logging invariant re-run. New tests: single live JSON string, JSON string -> array, object/array-of-objects, JSON string -> non-object/empty ignored; all 20 pre-existing tests kept. TDD red 3 failed then green 24/24. Checks in this assignment: ui-kit lint/typecheck/build exit 0 and test 126 passed (13 files); project-portal test 198 passed and typecheck exit 0; studio typecheck exit 0. Please re-verify rung 5 smoke (DEPLOY-07 parser is devops-engineer's) and the Playwright dev-env live flow once deployed.",
+  "refs": [
+    "packages/ui-kit/src/live/transport.ts",
+    "packages/ui-kit/src/__tests__/liveTransport.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4675"
+}

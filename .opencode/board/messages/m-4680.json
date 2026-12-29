@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-29T22:07:05.398Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": "m-4662",
+  "subject": "@backend-developer: DEPLOY-09 LLD adjudication — claim always authorizes on UnassignedQueue; covering-PM claim of an owned row is 409 AlreadyClaimed",
+  "body": "Decision (option A): claim authorizes manageProjectAssignment on the role-only UnassignedQueue permit for EVERY claim — unassigned or owned loaded row — and never re-routes to ProjectRecord. assign/transfer keep the row-owner pick (UnassignedQueue when unassigned, ProjectRecord with targetOwner = current owner when owned), so the transfer/assign 403 scenarios are unchanged. Claim guard order fixed: (1) authenticate 401, (2) Idempotency-Key (replay returns original), (3) load row 404, (4) Cedar manageProjectAssignment on UnassignedQueue — no targetOwner context — deny 403 / no decision 503, (5) closed guard 409 ProjectClosed, (6) TM-2 caller coverage — active customerProjectManager covering the project's customer, else 400 InvalidTarget (directory unreachable 503), (7) conditional UPDATE ... WHERE owner_user_id IS NULL, 0 rows -> re-read -> 409 AlreadyClaimed (or 404), winner writes history + outbox event same txn, (8) 200. Outcomes: covering active PM -> 200 if unassigned (concurrent OCC loser or staggered loser loading the owned row: 409 AlreadyClaimed); non-covering/inactive PM -> 400 InvalidTarget (never 409, never 403, including on an owned row because step 6 precedes the claim txn); PGM/admin not also an active covering PM -> 400 InvalidTarget; other roles (internalReadOnly/orderOperations/integrationEngineer/role-less) -> 403; M2M Client -> 403; unauthenticated -> 401; closed project -> 409 ProjectClosed for every Cedar-authorized queue-role caller. Rejected: (B) 409 before ProjectRecord deny via a non-Cedar check after a fail-closed deny; (C) keep 403 and re-read the spec (contradicts spec concurrent-claim scenario and contract /claim 409). TM-4 holds: 409 AlreadyClaimed only behind the UnassignedQueue allow and the coverage guard. No contract, Cedar permit, identity schema or infra change. design.md updated: Decisions D1/D2, Flow 1, Security, per-command table, OCC hot spots, envelope steps 4/6, per-command txn table, new 'Workflows > Claim rule on an owned row (DEPLOY-09)', adjudication table row DEPLOY-09, m-3426 (a) reconciled, Cedar bullet, error model, test hooks, TM-4, Q3, revision note, deploy-stage adjudication. Implementation (backend-developer): services/project-management/src/project_management/assignment.py — make the authorize resource mode-aware: claim always resource UnassignedQueue with no targetOwner context; assign/transfer keep the loaded-row pick; update _authorize_assignment docstring; no domain change. Tests in services/project-management/tests/test_assignment_handlers.py: staggered loser pm-2 claims pm-1-owned project -> 409 AlreadyClaimed (assert authorize resource UnassignedQueue, no targetOwner), non-covering PM on owned project -> 400 InvalidTarget, non-PM queue role (PGM/admin) on owned project -> 400 InvalidTarget, non-owner transfer on owned row still 403 (ProjectRecord), internalReadOnly/orderOperations/no-role claim on owned project still 403, owner re-claim still 409, local OCC race test unchanged. test-engineer refresh: tests/contract second covering-PM claim on owned row -> 409 AlreadyClaimed; tests/security real Cedar claim on owned row authorizes UnassignedQueue for covering PM and denies non-queue roles 403; tests/integration local race; smoke fake _claim_project guard order (role -> closed -> coverage -> owned -> 200).",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/design.md",
+    "services/project-management/src/project_management/assignment.py",
+    "services/project-management/tests/test_assignment_handlers.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4680"
+}

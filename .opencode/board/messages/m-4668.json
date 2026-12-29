@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T22:01:33.194Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-4664",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Factory decision: DEPLOY-07 accepted (smoke LiveSubscription must parse frame.event as JSON string or list). DEPLOY-08: decided option (a) per accepted residual m-3409 and the design channel table - recall is delivered on /projects/{projectId} via the guaranteed ProjectTaskAssignmentChangeEvent; the paired ProjectTaskStateChangeEvent is a best-effort same-batch hint and is acknowledged without publishing when the pair splits across bridge batches; no bridge or contract change (additive asyncapi 1.4.0 is the documented future path, not this change). Routed: smoke leg 3 requires the assignment event and accepts the state event when present (devops-engineer, same file); runbook wording updated by tech-writer (docs/runbooks/deploy-dev.md §3u, docs/runbooks/pm-assignment-and-checklists.md §7).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4668"
+}

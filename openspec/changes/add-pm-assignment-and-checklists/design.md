@@ -99,6 +99,12 @@ shapes the approach:
   `40001`/`OC000`, retries with jittered backoff per §8.4, re-evaluates, finds
   the owner set and returns **409 TMF `Error`** — exactly one winner by
   construction, no lock table, no application-level check-then-write race.
+  A **staggered** loser (an HTTP claim that loads the row after the winner
+  committed, or a later claim by a covering PM with a new key) authorizes
+  against the same role-only `UnassignedQueue` permit, passes the closed and
+  coverage guards and hits the same conditional `UPDATE` → 0 rows → **409
+  `AlreadyClaimed`** — claim never re-routes to `ProjectRecord` on an owned
+  row (DEPLOY-09; Workflows › Claim rule on an owned row).
   `Idempotency-Key` (Powertools, DynamoDB) makes replays of the *same* command
   return the original result without a second history row. *Alternatives
   rejected:* a DynamoDB claim-lock row (an extra write path and a lease
@@ -108,7 +114,12 @@ shapes the approach:
 
 - **D2 — Assignment modes are one idempotent command family authorized by
   Cedar; rights follow the owner column at decision time.** Claim: any active
-  `customerProjectManager` covering the project's customer. Manual assign /
+  `customerProjectManager` covering the project's customer — the claim
+  decision always authorizes against the role-only `UnassignedQueue` permit,
+  whatever the loaded row's owner (DEPLOY-09), so a staggered loser reaches
+  the same 409 `AlreadyClaimed`; `ProjectRecord` (current-owner context) is
+  the decision resource for the owner-sensitive commands incl. assign and
+  transfer on an owned row. Manual assign /
   transfer-in: a `programManager` within its oversight scope or an `admin`.
   Transfer-out: the owning PM, the supervising PGM, or an admin. Target
   validation (active `customerProjectManager`, **assigned to the project's
@@ -625,8 +636,8 @@ sequenceDiagram
         B->>GW: POST /customerProject/proj-1/actions/claim<br/>Idempotency-Key k2
     end
     GW->>R: authenticated calls (401 without token)
-    R->>CX: authorize(claimProject, UnassignedQueue/ProjectRecord)
-    Note over CX: fail closed: no decision → 503<br/>non-PM role → 403 (no queue disclosure)
+    R->>CX: authorize(claimProject, UnassignedQueue)<br/>always — never ProjectRecord on an owned row (DEPLOY-09)
+    Note over CX: fail closed: no decision → 503<br/>non-queue role → 403 (no queue disclosure)
     CX-->>R: ALLOW for both active PMs
     par OCC transactions (one small txn each)
         R->>DB: UPDATE … SET owner_user_id=pm-1<br/>WHERE id=proj-1 AND owner_user_id IS NULL
@@ -638,8 +649,8 @@ sequenceDiagram
     R->>DB: winner txn: INSERT project_assignment_history<br/>+ INSERT project_outbox row (same transaction)
     R->>BUS: publish CustomerProjectAssignmentChangeEvent<br/>(subject proj-1, correlationid)
     R-->>A: 200 — proj-1 owned by pm-1,<br/>removed from unassigned queue
-    Note over B,DB: loser retries with jittered backoff (§8.4),<br/>re-evaluates: owner is set
-    B->>GW: (retry of k2)
+    Note over B,DB: OCC loser retries with jittered backoff (§8.4),<br/>re-evaluates: owner is set; a staggered loser<br/>loads the owned row, authorizes on UnassignedQueue,<br/>passes closed + coverage guards
+    B->>GW: (retry of k2, or a claim staggered after the commit)
     GW->>R: claim attempt
     R-->>B: 409 TMF Error — already claimed
     Note over R: duplicate k1 replay → original 200,<br/>exactly one history row (idempotency)
@@ -822,9 +833,12 @@ model):
 
 - **Boundary 1 — internet → API Gateway:** Cognito JWT required everywhere
   (delivered); new endpoints inherit it. 401/403/409/400 all TMF `Error`.
-- **Authorization (Verified Permissions, fail closed):** claim permitted for
-  any active `customerProjectManager` (queue resource type, ADR-0024 §5);
-  ownership-sensitive commands under `manageProjectAssignment`
+- **Authorization (Verified Permissions, fail closed):** claim always
+  authorizes `manageProjectAssignment` on the role-only `UnassignedQueue`
+  resource (PM/PGM/admin), **independent of the loaded row's owner**
+  (DEPLOY-09) — the caller-coverage guard and the conditional update then
+  yield 200 or 409 `AlreadyClaimed`; ownership-sensitive commands
+  (assign/transfer/readiness/task/checklist) authorize against `ProjectRecord`
   (owner-or-supervisor-or-admin, with `targetOwner`/`targetCustomer` resolved
   from the loaded row); PGM supervision resolved at decision time (ADR-0024
   §3–4) — unassignment denies on the next request; `internalReadOnly` reads
@@ -993,6 +1007,21 @@ source-scan test (m-3470; task 11.3 grant leg not-applicable). Code, infra and
 task consequences are listed under Workflows › Adjudication obligations from
 the build threads._
 
+_Revision 2026-12-29 (DEPLOY-09 / m-4662, factory decision m-4666): claim on
+an owned row is adjudicated **option (A)** — claim always authorizes
+`manageProjectAssignment` on the role-only `UnassignedQueue` permit,
+regardless of the loaded row's owner; the owner-based `ProjectRecord` pick
+stays for assign/transfer (and the other owner-sensitive commands). A
+covering PM's claim of an already-owned project — the OCC loser, a staggered
+loser that loads the row after the winner committed, or a later claim with a
+new key — gets 409 `AlreadyClaimed`; a non-covering PM/PGM/admin gets 400
+`InvalidTarget` (the coverage guard precedes the claim transaction); non-queue
+roles and M2M clients get 403. This reconciles the m-3426 (a) owner-null pick
+for claim only; no contract, Cedar permit, identity schema or infra change.
+Rule pinned in Workflows › Claim rule on an owned row; consequences in
+Security › Cedar, Error model, Test design hooks and the DEPLOY-09
+adjudication row._
+
 ### Migration range note (build-stage allocation)
 
 The factory allocated this change `services/project-management/migrations/`
@@ -1041,7 +1070,7 @@ TMF `Error` responses, examples; every command: required `Idempotency-Key`):
 | Operation | Path | Method | Notes |
 |---|---|---|---|
 | `listUnassignedQueue` | `/unassignedQueue` | GET | Page of owner-less **summary entries** (`UnassignedQueueEntry`: id, href, `@type`, name, description, customerExternalId, state, executionReadiness, createdDate, lastUpdated — **no sites, tasks or other detail**), FIFO by createdDate; `UnassignedQueueEntryFields` for `fields=`; the `UnassignedQueue` Cedar permit — one role-only permit for `customerProjectManager`, `programManager`, `admin` only, covering **both** `readProjectData` (this queue list) and `manageProjectAssignment` (claim and first assign — m-3426) — `internalReadOnly`/other roles 403, 401 without token; the cross-customer read is the explicit sole exception and a queue entry grants no project access |
-| `claimCustomerProject` | `/customerProject/{id}/claim` | POST | Claim by the caller; authorized as `manageProjectAssignment` on `UnassignedQueue` while the loaded row is unassigned (`ProjectRecord` once an owner exists — m-3426); caller must be an active `customerProjectManager` covering the project's customer (400 `InvalidTarget`); OCC-conditional (exactly one winner); loser 409 `AlreadyClaimed`; directory unreachable 503 |
+| `claimCustomerProject` | `/customerProject/{id}/claim` | POST | Claim by the caller; authorized as `manageProjectAssignment` on the role-only `UnassignedQueue` permit **for every claim, whether the loaded row is unassigned or owned** (never `ProjectRecord` — m-3426 as reconciled by DEPLOY-09); guard order after Cedar: closed 409 `ProjectClosed`, then caller coverage — active `customerProjectManager` covering the project's customer (400 `InvalidTarget`; directory unreachable 503); then the OCC-conditional claim `UPDATE … WHERE owner_user_id IS NULL` (exactly one winner) — **any** covering PM claim on an owned row (OCC loser, staggered loser loaded after the winner's commit, or a later claim with a new key) → 409 `AlreadyClaimed`; non-queue roles 403, M2M 403; no contract change |
 | `assignCustomerProject` | `/customerProject/{id}/assign` | POST | Body `{targetOwner}` (closed); manual assign by `programManager` in scope / `admin`; target must be an active `customerProjectManager` covering the project's customer (400 `InvalidTarget`); directory unreachable 503 |
 | `transferCustomerProject` | `/customerProject/{id}/transfer` | POST | Body `{targetOwner}` (closed); owner-initiated or `programManager` in scope / `admin`; same target-coverage validation |
 | `markProjectReadyForExecution` | `/customerProject/{id}/readyForExecution` | POST | Readiness gate; 409 `OpenMandatoryChecklistItems` + `openItems[]` (TMF `Error` extension, `GateConflictError`); `ProjectClosed` on a closed project |
@@ -1474,7 +1503,7 @@ correlation table exists (this change has no inbound callbacks).
 
 | Hot spot | Contention | Strategy |
 |---|---|---|
-| `project_customer_project` row (claim storm) | N PMs claim one project | Conditional `UPDATE … WHERE owner_user_id IS NULL` **is** the invariant; `40001`/`OC000` → whole-transaction retry, jittered backoff, max 5 attempts (§8.4 / `galaxy_common.db.transaction`); the loser re-evaluates and returns 409 `AlreadyClaimed`. Human-speed in the showcase; bounded by design (HLD Risk). |
+| `project_customer_project` row (claim storm) | N PMs claim one project | Conditional `UPDATE … WHERE owner_user_id IS NULL` **is** the invariant; `40001`/`OC000` → whole-transaction retry, jittered backoff, max 5 attempts (§8.4 / `galaxy_common.db.transaction`); the loser re-evaluates and returns 409 `AlreadyClaimed`. A staggered loser that loads the row **after** the winner committed never re-routes to `ProjectRecord`: claim authorizes on `UnassignedQueue` regardless of the row's owner (DEPLOY-09), so it passes closed + coverage guards and the same conditional update matches 0 rows → 409 `AlreadyClaimed`. Human-speed in the showcase; bounded by design (HLD Risk). |
 | Same row (concurrent claim + assign/transfer) | Mixed commands race | Assign/transfer conditions carry the `previousOwner` read in the same transaction (`owner IS NULL` or `owner = :previousOwner`) + `state = 'active'`; a conflict → retry → re-read → retry or 409 `StateConflict`. Exactly-one-winner holds for claims by construction; assign/transfer are last-writer-wins under serialization with re-evaluation. |
 | `project_checklist_item` row (two users complete one item) | Double completion | Same OCC retry; the retry sees `complete` → idempotent 200 no-op, **no second event** (events ride the actual transition). |
 | `project_checklist` insert (redelivered creation event) | Duplicate instantiation | Unique index (M17): 23505 → re-read the committed instance (delivered find-or-create pattern). |
@@ -1516,6 +1545,16 @@ outbox (D10).
    `PolicyServiceUnavailable`). Authorization precedes every domain guard
    below, so an unauthorized caller never reaches a guard's named state
    (the step-3 404 is the one accepted existence disclosure — TM-4).
+   Resource selection is mode-aware: **claim always decides
+   `manageProjectAssignment` on the role-only `UnassignedQueue` resource —
+   for an unassigned row and an owned row alike, with no `targetOwner`
+   context** (DEPLOY-09); assign/transfer decide on `UnassignedQueue` when
+   the loaded row is unassigned and on `ProjectRecord` (context
+   `targetOwner` = the row's current owner) when it is owned. The 409
+   `AlreadyClaimed` is therefore reachable only by a Cedar-authorized
+   queue-role caller that also passes the closed (step 5) and caller-coverage
+   (step 6) guards — an unauthorized role stops at this step with 403, a
+   non-covering PM stops at step 6 with 400; TM-4 holds.
 5. **Domain guard: closed-project precondition** — `state = 'closed'` → 409
    `ProjectClosed` (D6: uniform across assignment, task actions, checklist
    completion, readiness; applies to every mutation endpoint of a closed
@@ -1534,7 +1573,9 @@ outbox (D10).
    access key) is rejected here — it is a boundary change to ADR-0024
    requiring solution-architect sign-off; the coverage check needs no ADR
    change. Rule-evaluation targets get the same check at evaluation time
-   (fail-safe: skip, below).
+   (fail-safe: skip, below). On **claim** the guard runs for an owned row
+   too (before the claim transaction), so a non-covering PM receives 400
+   `InvalidTarget` — never 409 `AlreadyClaimed` (DEPLOY-09).
 7. One DSQL transaction (`galaxy_common.db.transaction`, OCC retry inside):
    the conditional mutation + its history/action row + the outbox row.
 8. Reply with the refreshed resource; publish-after-commit (delivered
@@ -1545,7 +1586,7 @@ outbox (D10).
 
 | Command | Conditional mutation (inside the txn) | Plus (same txn) | Outbox event |
 |---|---|---|---|
-| claim | `UPDATE project_customer_project SET owner_user_id = :actor, updated_at = now() WHERE id = :id AND owner_user_id IS NULL` → 0 rows: re-read → 409 `AlreadyClaimed` (or 404) | `project_assignment_history` (mode `claim`, previous null) | `CustomerProjectAssignmentChangeEvent` |
+| claim | `UPDATE project_customer_project SET owner_user_id = :actor, updated_at = now() WHERE id = :id AND owner_user_id IS NULL` → 0 rows: re-read → 409 `AlreadyClaimed` (or 404) — the OCC loser and the staggered loser alike (both authorized on `UnassignedQueue` in step 4; DEPLOY-09) | `project_assignment_history` (mode `claim`, previous null) | `CustomerProjectAssignmentChangeEvent` |
 | assign | `… SET owner_user_id = :target … WHERE id = :id AND state = 'active' AND (owner_user_id IS NULL OR owner_user_id = :previousOwner)`; 0 rows → retry → re-evaluate → 409 `StateConflict` | history (mode `assign`) | same |
 | transfer | same shape as assign (mode `transfer`); caller rights decided by Cedar (owner / supervising PGM / admin) | history (mode `transfer`) | same |
 | rule-based assign (post-commit, see below) | same conditional shape (mode `rule`) | history (mode `rule`) | same |
@@ -1555,6 +1596,50 @@ outbox (D10).
 | checklist item complete | `UPDATE project_checklist_item SET state = 'complete', completed_by_user_id = :actor, completed_at = now() … WHERE id = :id AND state = 'open'` → 0 rows: **non-acceptance** item already complete → idempotent 200 no-op (no second event); reserved `customerAcceptance` item already complete with an acceptance record → 409 `ImmutableRecord` (spec "Acceptance cannot be captured twice") | if `item_key = 'customerAcceptance'`: `INSERT project_customer_acceptance` (D7 — same txn as the completion; the acceptance record is the **only** capture path; unique index M21; a second insert → 409 `ImmutableRecord`) | exactly one `ProjectChecklistStateChangeEvent` (real completion only) |
 | readyForExecution | gate txn (below) | — | **none** (readiness has no event of its own — HLD Risk; the portal clears the gate from the checklist event + project refetch) |
 | close (delivered PATCH `state → closed`) | closure gate (below): no closure checklist → 409 `NoClosureChecklist`; open mandatory closure items → 409 `OpenMandatoryClosureItems` + `openItems[]`; no captured acceptance record → 409 `MissingCustomerAcceptance`; closed-project guard → 409 `ProjectClosed`; otherwise the delivered state transition | — | delivered `CustomerProjectStateChangeEvent` (on success only; refusals publish nothing) |
+
+**Claim rule on an owned row (DEPLOY-09 — adjudicated 2026-12-29; m-4662 /
+m-4666).** The spec scenario "Concurrent claims resolve to one winner"
+requires the losing concurrent claim to get 409 `AlreadyClaimed`; the live
+smoke's two HTTP claims 10 ms apart returned `[200, 403]` because the loser's
+load ran after the winner committed and the handler picked `ProjectRecord`
+from the now-owned row, so Cedar denied a non-owner PM before the conditional
+`UPDATE` could return 409. **Rule: claim authorizes `manageProjectAssignment`
+on `UnassignedQueue` for every claim — unassigned or owned row — and never
+re-routes to `ProjectRecord`.** The guard order is fixed: (1) authenticate
+(401), (2) `Idempotency-Key` (400 `MissingIdempotencyKey`; replay returns the
+original result), (3) load row (404 `NotFound`; TM-4 accepted oracle),
+(4) Cedar `manageProjectAssignment` on `UnassignedQueue` — role-only permit
+(`customerProjectManager` / `programManager` / `admin`), fail closed
+(deny → 403, no decision → 503 `PolicyServiceUnavailable`), **no
+`targetOwner` context** (the permit never reads it), (5) closed guard — 409
+`ProjectClosed`, (6) TM-2 caller-coverage guard — the **caller** must be an
+active `customerProjectManager` holding a customer assignment covering the
+project's `customer_external_id`, else 400 `InvalidTarget` (directory
+unreachable 503 `ServiceUnavailable`), (7) the claim transaction —
+conditional `UPDATE … WHERE id = :id AND owner_user_id IS NULL` with OCC
+retry; 0 rows → re-read → 409 `AlreadyClaimed` (or 404); winner writes
+history + outbox event in the same transaction, (8) 200. Statuses:
+
+| Caller (claim on project `P`) | `P` unassigned, active | `P` owned (by anyone), active | `P` closed |
+|---|---|---|---|
+| active `customerProjectManager` covering `P`'s customer | 200 (first claim; concurrent OCC loser / replay with a new key → 409 `AlreadyClaimed`) | **409 `AlreadyClaimed`** — staggered loser, concurrent OCC loser, or a later claim | 409 `ProjectClosed` (step 5 precedes step 6 and the txn) |
+| active PM **not** covering the customer, or inactive PM | 400 `InvalidTarget` | 400 `InvalidTarget` (step 6 runs before step 7 — never 409) | 409 `ProjectClosed` |
+| `programManager` / `admin` not also an active covering PM | 400 `InvalidTarget` (Cedar allow, coverage guard fails) | 400 `InvalidTarget` | 409 `ProjectClosed` |
+| PM/PGM/admin who also holds an active covering `customerProjectManager` assignment | as the covering-PM row | as the covering-PM row | 409 `ProjectClosed` |
+| `internalReadOnly`, `orderOperations`, `integrationEngineer`, role-less user | 403 `Forbidden` (step 4, fail closed) | 403 `Forbidden` | 403 `Forbidden` (Cedar precedes the closed guard) |
+| M2M `Client` | 403 `Forbidden` (User-only action/resource permit) | 403 | 403 |
+| unauthenticated | 401 | 401 | 401 |
+
+`AlreadyClaimed` semantics: the TMF 409 `Error` (reason `AlreadyClaimed`),
+owner unchanged, no history row, no event — returned to any Cedar-authorized
+queue-role caller that passed the closed and coverage guards when the
+conditional update matches 0 rows because the project now has an owner.
+Assign/transfer keep the owner-based `ProjectRecord` decision (non-owner PM
+transfer on an owned row → 403, unchanged); readiness/task/checklist
+mutations keep `ProjectRecord`/their own resource types. No contract, Cedar
+permit, identity schema or infra change (the `UnassignedQueue` permit already
+covers `manageProjectAssignment`; `/claim` already documents 409
+`AlreadyClaimed`).
 
 **Task owner defaults:** task creation (delivered path + the new workspace)
 reads the project's current `owner_user_id` **in the creation transaction**
@@ -1667,16 +1752,18 @@ services were not edited at this stage):**
 | portal UI | `/follow-ups` renders three panels incl. checklist items; closure refusal message mentions open items only | remove the checklist-items panel + its tests; render the refusals for missing acceptance and no closure checklist; regenerate `packages/api-clients` |
 | contracts / tasks / tests | contract 1.4.0 carried `checklistItems`, no template/gate reasons; tasks.md/6.4, 10.2, 12.7 predate the revised spec | contracts updated here (1.5.0 / 1.3.0; identity-access 1.2.0); delivery-planner updates tasks.md + traceability for the new/modified scenarios; test-engineer adds the hooks below; security-reviewer re-checks S19 (follow-ups scope) and the accepted unscoped `programManager` template maintenance |
 
-**Adjudication obligations from the build threads (m-3425, m-3426, m-3409 —
-2026-12-27; decisions posted on the three threads):**
+**Adjudication obligations from the build threads and the deploy gate
+(m-3425, m-3426, m-3409, m-3470 — 2026-12-27; DEPLOY-09 / m-4662 — 2026-12-29;
+decisions posted on the threads):**
 
 | Thread / area | Verified state in this checkout | Required change (owner) |
 |---|---|---|
 | **m-3425** owning-PM permit reads `principal.sub`; helper sends `roles` only | `packages/py-common/src/galaxy_common/policy.py:283-294` builds the inline `User` entity with the `roles` attribute only; `ProjectManagementManageAssignmentRecord` reads `context.targetOwner == principal.sub` (`project-management-stack.ts:317`); the reference schema already declares `User.sub: String` (`identity-stack.ts:1098-1105`). Real-Cedar probe: Allow with `sub`, Deny with roles-only | **Confirmed defect in the shared helper** (not in the permit). `backend-developer`: add `"sub": {"string": caller.subject}` to the inline `User` entity attributes alongside `roles` in `galaxy_common.policy.authorize` (user principals only; `Client` still sends no inline entity), update the module docstring, and extend `packages/py-common/tests/test_policy.py` (inline entity carries `roles` + `sub == caller.subject`; Client principal sends no `entities`; existing context assertions unchanged). No permit or schema edit (`devops-engineer`: none — `User.sub` and the permit text are already deployed by 11.2); no contract change. `test-engineer`: real-Cedar/smoke case — owning PM allowed on own project, non-owner PM denied (12.4 + 11.7 smoke leg). |
-| **m-3426 (a)** `UnassignedQueue` claim / first-assign authorizes `manageProjectAssignment`; schema declares `UnassignedQueue` in both actions | 11.2 implemented one `ProjectManagementUnassignedQueueAccess` permit (`action in [readProjectData, manageProjectAssignment]`, `resource is UnassignedQueue`, roles `customerProjectManager`/`programManager`/`admin` — `project-management-stack.ts:329-337`); schema adds `UnassignedQueue` to `readProjectData.appliesTo.resourceTypes` and `manageProjectAssignment.appliesTo.resourceTypes` (`identity-stack.ts:905-934`); `assignment.py` picks `UnassignedQueue` when `owner_user_id IS NULL` for claim/assign/transfer and uses it for the queue read | **Confirmed as designed** (Security and IAM › Cedar updated to state the dual-action pairing explicitly; the task 11.2 wording had listed only three `manageProjectAssignment` resource types). No code change. `delivery-planner`: update tasks.md 11.2 wording/traceability to list `UnassignedQueue` among `manageProjectAssignment` resource types and the dual-action permit. `test-engineer`: real-Cedar check that the queue read and the claim/first-assign both allow under the single permit, and that `internalReadOnly`/`orderOperations`/`integrationEngineer` deny (12.4). |
+| **m-3426 (a)** `UnassignedQueue` claim / first-assign authorizes `manageProjectAssignment`; schema declares `UnassignedQueue` in both actions | 11.2 implemented one `ProjectManagementUnassignedQueueAccess` permit (`action in [readProjectData, manageProjectAssignment]`, `resource is UnassignedQueue`, roles `customerProjectManager`/`programManager`/`admin` — `project-management-stack.ts:329-337`); schema adds `UnassignedQueue` to `readProjectData.appliesTo.resourceTypes` and `manageProjectAssignment.appliesTo.resourceTypes` (`identity-stack.ts:905-934`); `assignment.py` picks `UnassignedQueue` when `owner_user_id IS NULL` for claim/assign/transfer and uses it for the queue read | **Confirmed as designed; claim leg reconciled by DEPLOY-09** (Security and IAM › Cedar updated to state the dual-action pairing explicitly; the task 11.2 wording had listed only three `manageProjectAssignment` resource types). **Claim now authorizes against `UnassignedQueue` regardless of the loaded row's owner** (the owner-null pick is superseded for claim only; assign/transfer keep the row-owner pick). No permit/schema change. `delivery-planner`: update tasks.md 11.2 wording/traceability to list `UnassignedQueue` among `manageProjectAssignment` resource types and the dual-action permit. `test-engineer`: real-Cedar check that the queue read and the claim/first-assign both allow under the single permit (claim on an owned row included), and that `internalReadOnly`/`orderOperations`/`integrationEngineer` deny (12.4). |
 | **m-3426 (b)** `listMyFollowUps` has no permit for a signed-in user holding only `orderOperations` / `integrationEngineer` | `workspace.py list_my_follow_ups` authorizes `readProjectData` on `ProjectCollection`; that collection decision is held only by `customerProjectManager`/`programManager`, `internalReadOnly` (read-any) and `admin` (blanket). The portal spec 'My follow-ups view' requires **every signed-in user** to see their own follow-ups; the `/users/{userId}/followups` channel authorizer admits any signed-in user with `sub` == path userId | **New `MyFollowUps` resource type + role-free own-follow-ups read permit** (Security and IAM › Cedar). `devops-engineer`: add `MyFollowUps` to `entityTypes` and to `readProjectData.appliesTo.resourceTypes` (`infra/lib/identity-stack.ts`), and the `ProjectManagementOwnFollowUpsRead` permit (`permit(principal, action == readProjectData, resource) when { principal is User && resource is MyFollowUps }`) to `infra/lib/project-management-stack.ts`, with infra tests (schema pair + statement text; `internalReadOnly` still absent from every mutation permit). `backend-developer`: `list_my_follow_ups` authorizes `readProjectData` on `MyFollowUps` (resource change + docstring; handler tests assert the resource and that the response is still caller-scoped `{projects, tasks}`). `test-engineer`: real-Cedar/handler case — role-less, `orderOperations`, `integrationEngineer` and `internalReadOnly` signed-in users get 200 with only their own aggregate, an M2M `Client` is refused, and the same roles keep 403 on the delivered project collections and the queue (12.4/12.5). `delivery-planner`: add a devops task row (after 11.2/11.3) and the backend/test rows. `tech-writer`: note the decision in 13.1/13.2. No contract change (`listMyFollowUps` is already role-neutral). |
 | **m-3409** standalone bypass `ProjectTaskStateChangeEvent` cannot be routed to `/projects/{projectId}` | AsyncAPI 1.3.0 `ProjectTaskStateChangeEventBody` is the delivered `{projectTask: {id, status}}` (subject = task id) with no `customerProjectId`/`ownerUserId`; the 11.4 bridge routes the state event only via a payload project id or a recall same-batch hint (`handler.py:181-203`, `473-478`, `309-329`) and acks a standalone bypass without publishing | **Accepted residual (option a) — no code or contract change.** UI › Live updates and Integration now state the actual behaviour: recall routes via its `ProjectTaskAssignmentChangeEvent` (guaranteed by payload) and the paired state event is a best-effort redundant hint; a standalone bypass is acked and its liveness rides the ≤30 s fallback poll (O-1 family). `devops-engineer`: none required (optionally pin the residual with a bridge test — standalone bypass → acked, no publish; pair in one batch → both routed). `test-engineer`: assert the bridge behaviour and the 30000 ms fallback poll in 12.5. `delivery-planner`: record the residual in tasks.md 11.4/12.5 traceability. `tech-writer`: note in 13.1/13.2. Future path only if live bypass propagation is later required: additive `customerProjectId` (and `ownerUserId`) on the state-event body — asyncapi 1.4.0, `events.py`, bridge, tests (not this change). |
 | **m-3470** task 11.3 table-level DSQL grants cannot be implemented on the shared cluster | Verified: every project-management / identity-access Lambda on the shared Foundation cluster connects as the built-in DSQL `admin` role with `dsql:DbConnectAdmin` (`project-management-stack.ts` `GALAXY_DSQL_USER=admin` on migration/router/consumer; `identity-stack.ts` and `identity-access-stack.ts` the same — ICA-12); the migration CRs only apply bundled SQL with default user `admin`; the only role-grant bootstrap is the dedicated-cluster notifications `galaxy` role (`CREATE ROLE`/`AWS IAM GRANT`/`GRANT … ON ALL TABLES` — cluster-wide, own asset, not reusable here); no `UPDATE`/`DELETE` SQL targets `project_assignment_history`, `project_task_action` or `project_customer_acceptance` in the code | **Option (b) — reconcile design, no code/stack change.** Security and IAM › IAM corrected: table grants withdrawn, task 11.3 grant leg **not-applicable** (existing cluster connect grants already cover the new tables); append-only/immutability control is code-level (no `UPDATE`/`DELETE` SQL on the three tables; single `INSERT` on acceptance) plus a static source-scan test. `delivery-planner`: close/reword task 11.3 as not-applicable and record the substitute control in traceability. `security-reviewer`: update threat-model B3/S12/S18 and the review-security record to the code-level control (the shared-cluster `admin` posture is the accepted ICA-12 residual; per-component DSQL roles are out of scope for this change). `test-engineer`: add the static source-scan test (no `UPDATE`/`DELETE` targeting the three tables; acceptance write is the single INSERT). `devops-engineer`: no change (no grant exists to add; tasks 11.4/11.5/11.6 unaffected). |
+| **DEPLOY-09** (m-4662 / m-4666) claim on an owned row returns 403 to a staggered loser instead of the spec's 409 `AlreadyClaimed` | Spec 'Concurrent claims resolve to one winner' and contract `/claim` 409 require the loser 409 `AlreadyClaimed`; delivered `assignment.py _authorize_assignment` picks the resource from the loaded row's owner for all three modes, so a claim that loads the row after the winner committed was decided on `ProjectRecord` and a non-owner PM got 403 before the conditional `UPDATE`; live smoke run 4 leg 2 returned `[200, 403]` | **Option (A) — claim always authorizes against the role-only `UnassignedQueue` permit, regardless of the loaded row's owner; assign/transfer keep the owner-based `ProjectRecord` pick.** Guard order: Cedar → closed 409 → caller coverage 400/503 → conditional claim txn → 0 rows → 409 `AlreadyClaimed`. Non-queue roles 403, M2M 403, non-covering PM/PGM/admin 400 `InvalidTarget` (never 409), so TM-4 holds. Option (B) (409 before `ProjectRecord` deny, coverage check after a Cedar deny) rejected: it overrides a fail-closed deny with a non-Cedar check; Option (C) (keep 403, re-read the spec) rejected: contradicts the spec scenario and the contract. Rule pinned in Workflows › Claim rule on an owned row; Security › Cedar reconciled. `backend-developer`: mode-aware resource pick in `assignment.py` + handler tests. `test-engineer`: contract, real-Cedar, integration staggered-loser and non-covering-on-owned cases; assign/transfer 403 scenarios unchanged. No contract, permit, schema or infra change. `delivery-planner`: record in tasks.md traceability. `tech-writer`: note in 13.1/13.2. |
 
 ### Handlers
 
@@ -2028,22 +2115,30 @@ the security reviewer's STRIDE model).** Policy-store additions, all
   permit text stays unchanged and the reference schema declares `User.sub`).
 - **New resource type `UnassignedQueue`** — one role-only permit covering
   **both** `readProjectData` (the queue list `listUnassignedQueue`) and
-  `manageProjectAssignment` (claim and the first assign of an unassigned
-  project), for `customerProjectManager`, `programManager`, `admin` only
+  `manageProjectAssignment` (claim of any row — unassigned or owned, DEPLOY-09
+  — and the first assign of an unassigned project), for
+  `customerProjectManager`, `programManager`, `admin` only
   (deliberately not customer-scoped — it is the shared claim pool; ADR-0024
   decision 5; m-3426 confirmed). The reference schema declares
   `UnassignedQueue` in `readProjectData.appliesTo.resourceTypes` **and**
   `manageProjectAssignment.appliesTo.resourceTypes`; `internalReadOnly`,
-  `orderOperations` and every other role are refused 403 fail-closed. Claim
-  authorizes against this resource type (any queue holder may claim; the
-  conditional update enforces the unassigned precondition; the OCC loser
-  re-reads and gets 409 `AlreadyClaimed`). Design choice recorded: the spec
-  defines claim for project managers; the queue-holder set (PM/PGM/admin) is
-  the natural claimant set and the spec does not forbid the wider set.
-  Commands on an **owned** project authorize against `ProjectRecord`
-  (owner-or-supervisor-or-admin); commands on an **unassigned** project
-  (claim, first assign from the queue) authorize against `UnassignedQueue` —
-  the handler picks the resource from the loaded row's owner.
+  `orderOperations` and every other role (and every M2M `Client`) are refused
+  403 fail-closed. **Claim authorizes against `UnassignedQueue` for every
+  row — unassigned or owned, with no `targetOwner` context** (DEPLOY-09; the
+  permit is role-only, so a covering PM's claim of an already-owned row is
+  still a Cedar Allow). Any queue holder passes Cedar; the closed guard, the
+  caller-coverage guard and the conditional update then decide: the update
+  enforces the unassigned precondition and a 0-row result returns 409
+  `AlreadyClaimed` — to the OCC loser and to a staggered loser that loaded
+  the owned row alike; a non-PM queue holder (PGM/admin not also an active
+  covering PM) fails the coverage guard 400 `InvalidTarget`. Design choice
+  recorded: the spec defines claim for project managers; the queue-holder
+  set (PM/PGM/admin) is the natural claimant set and the spec does not forbid
+  the wider set. Assign/transfer keep the row-owner pick: `UnassignedQueue`
+  when the loaded row is unassigned (first assign from the queue),
+  `ProjectRecord` (owner-or-supervisor-or-admin, `targetOwner` = the row's
+  current owner) when it is owned; readiness, task actions and checklist
+  completion authorize against `ProjectRecord` as delivered.
 - **New resource type `ProjectAssignmentRule`** (+ its collection) with the
   rule-CRUD permit shape (**TM-3 / m-1655**): admins ride the delivered
   `adminFullAccess` blanket; a program manager gets an **additive permit** on
@@ -2259,11 +2354,11 @@ TMF `Error` (`code` + `reason` non-empty; delivered `TmfApiError` kinds map
 |---|---|---|---|
 | 400 | `InvalidInput` | malformed/unknown fields; bypass **without** reason (message names `reason`); missing `Idempotency-Key` (`MissingIdempotencyKey`, delivered) | nothing stored |
 | 400 | `ClosureAcceptanceItemRequired` | creating or updating a closure checklist template whose items lack a **mandatory** item with `item_key = customerAcceptance` (revised spec) | nothing created or changed; no audit row; no event |
-| 400 | `InvalidTarget` | assign/transfer target is deactivated, not an active `customerProjectManager`, **or does not hold a customer assignment covering the project's customer (TM-2)**; claim refused when the **caller** does not cover the project's customer; task-transfer target not an active user | owner unchanged; no event |
+| 400 | `InvalidTarget` | assign/transfer target is deactivated, not an active `customerProjectManager`, **or does not hold a customer assignment covering the project's customer (TM-2)**; claim refused when the **caller** is not an active covering `customerProjectManager` — incl. on an already-owned row, where the coverage guard runs before the claim transaction (a non-covering PM/PGM/admin gets 400, never 409 `AlreadyClaimed`) — task-transfer target not an active user | owner unchanged; no event |
 | 401 | `Unauthorized` | missing/expired/tampered token (delivered reasons) | no data disclosed |
 | 403 | `Forbidden` | policy denial: queue read without `customerProjectManager`/`programManager`/`admin` (e.g. `internalReadOnly`); out-of-scope assign/transfer/task action/checklist completion; `internalReadOnly` on **any** mutation; acceptance read by a caller not covering the project's customer; rule/programAssignment maintenance without the required role; template maintenance without `admin`/`programManager`; **PGM rule CRUD outside its supervised-coverage customers / supervised-PM targets (TM-3)** | no item data; audited |
 | 404 | `NotFound` | unknown project/task/checklist/item/rule/acceptance id; **unknown (or wrong-kind) template id named on manual project creation** (`handoffTemplateId` / `closureTemplateId`) — no project is created | delivered |
-| 409 | `AlreadyClaimed` | claim lost the OCC race (re-evaluated after retry: owner is set) | the exactly-one-winner loser path |
+| 409 | `AlreadyClaimed` | claim by a Cedar-authorized queue-role caller that passed the closed and coverage guards, refused because the project is already owned: the OCC loser after retry, a **staggered loser** that loaded the owned row, or a later claim by a covering PM with a new key (DEPLOY-09) | the exactly-one-winner loser path; owner unchanged, no history row, no event |
 | 409 | `StateConflict` | assign/transfer re-evaluation after retries finds a conflicting state; task recall/bypass on a final state (`TaskFinalState` carried as this reason's message detail — contract names `TaskFinalState` for the task endpoints) | resource unchanged |
 | 409 | `OpenMandatoryChecklistItems` | readiness gate — body extended with `openItems[]` (id, label, mandatory) via `GateConflictError` | names the open items (spec); readiness unchanged; no event |
 | 409 | `OpenMandatoryClosureItems` | closure gate (delivered PATCH `state → closed`) — same `openItems[]` extension | names the open items (spec); project active; no event |
@@ -2307,11 +2402,22 @@ the tests require:
   fail-safe scenario, one whose target does not cover the customer), demo
   supervision assignments, demo users in every role (`pm-1`, `pm-2`, `pgm-1`,
   `internal-ro-1` holding `internalReadOnly`, admin).
-- **Concurrency:** a two-claim race test (parallel claim calls → exactly one
-  200, one 409 `AlreadyClaimed`, exactly one history row) against the local
-  DSQL/postgres setup — the spec scenario "Concurrent claims resolve to one
-  winner" is a first-class test, plus an idempotent-replay test (same
-  `Idempotency-Key` → same 200, one history row).
+- **Concurrency (DEPLOY-09):** a two-claim race test (parallel claim calls →
+  exactly one 200, one 409 `AlreadyClaimed`, exactly one history row) against
+  the local DSQL/postgres setup — the spec scenario "Concurrent claims
+  resolve to one winner" is a first-class test, plus an idempotent-replay
+  test (same `Idempotency-Key` → same 200, one history row), plus a
+  **staggered-loser** case: covering `pm-2` claims a `pm-1`-owned project →
+  409 `AlreadyClaimed` (handler test asserting the Cedar decision is
+  `manageProjectAssignment` on `UnassignedQueue` with no `targetOwner`;
+  contract and real-Cedar cases in `tests/contract/test_project_management_contract.py`
+  and `tests/security/test_pm_assignment_policy.py`); a non-covering PM
+  claiming an owned project → 400 `InvalidTarget` (never 409/403); the
+  assign/transfer 403 scenarios are unchanged (non-owner PM transfer on an
+  owned row still authorizes on `ProjectRecord` and denies 403). The smoke
+  fake (`scripts/smoke_pm_assignment_and_checklists.py` `_claim_project`)
+  should mirror the handler guard order (role → closed → coverage → owned →
+  200).
 - **Gates:** open-mandatory → 409 naming items; complete-last-item → gate
   clears; optional item open → gate passes; closure with all closure items
   complete but **no acceptance record** → 409 `MissingCustomerAcceptance`
@@ -2437,7 +2543,7 @@ are fixed in this design; the factory re-runs the threat model (cycle 1 of 2):
 | **TM-1** per-user AppSync channel had no pinned subscription-side auth (cross-user leak, notification-service TM-6 class) | m-1653 | UI › Live updates › **Subscription-side authentication**: shared events API key is **publish-side (Lambda) only**, never in the frontend; every browser subscription passes the AppSync Events **Lambda authorizer** — valid Cognito JWT, `/users/{userId}/*` enforces **token `sub` == path userId**, `/projects/{projectId}` enforces the subscriber's assigned-customer coverage (PGM union; admins pass). Build-task note + test hooks added. |
 | **TM-2** ownership could outrun `assignedCustomers` scoping — a claim/assign/rule target need not cover the project's customer → dead-end owner + capture vector | m-1654 | **OPTION A pinned** (Workflows › envelope step 6; Security; Error model; Handlers › directory helper `covers_customer`): claim validates the **caller**, assign/transfer the **target**, rule evaluation the **target** — must hold a customer assignment covering the project's customer, else **400 `InvalidTarget`** (rule path: fail-safe skip, metric dimension `targetNotCovering`). OPTION B (ownership as an access key) rejected — an ADR-0024 boundary change needing solution-architect sign-off; recorded so a future product ask routes there. |
 | **TM-3** PGM rule maintenance unscoped (could steer ANY customer's future assignments, incl. to itself) | m-1655 | **Scoping pinned** (Workflows › Rule maintenance scoping; Security › Cedar; HLD D3 amendment; contract rule-CRUD descriptions): PGM may create/update/delete only rules for customers covered by its **supervised PMs' assignments** toward **supervised-PM** targets (new additive `ProjectAssignmentRule` Cedar permit with `assignedCustomers.contains(targetCustomer) && supervisedPMs.contains(targetUserId)`; admin unscoped via the blanket). Out-of-scope → **403** before any write. Test hook: real-Cedar scoping matrix. |
-| **TM-4** 404-before-403 existence oracle on command endpoints | m-1656 | **Accepted + recorded** (Workflows › envelope step 3; Error model › Existence-oracle note): the load necessarily precedes the decision (the context **is** the row); delivered per-item pattern; UUIDs unguessable; queue ids already disclosed to scoped holders. Aligning would force context-free collection decisions the owner-scoped permits cannot make. |
+| **TM-4** 404-before-403 existence oracle on command endpoints | m-1656 | **Accepted + recorded** (Workflows › envelope step 3; Error model › Existence-oracle note): the load necessarily precedes the decision (the context **is** the row); delivered per-item pattern; UUIDs unguessable; queue ids already disclosed to scoped holders. Aligning would force context-free collection decisions the owner-scoped permits cannot make. Claim on an owned row does not widen it (DEPLOY-09): the 409 `AlreadyClaimed` sits behind the Cedar `UnassignedQueue` allow (403 otherwise) and the caller-coverage guard (400 otherwise), so only an authorized covering PM ever reaches it. |
 | **TM-5** rule/template CRUD "audited" claim had no pinned mechanism | m-1657 | **Pinned** (Handlers › Audit helper; Security › Audit): every rule/template create/update/delete writes one `identity_audit_entry` row **in the same transaction** (`rule.*` / `template.*` actions, target = resource id; delivered assignments.py pattern; the platform table + the component's INSERT grant are delivered — policy helper writes there from every component; build lifts the helper into `galaxy_common`). Full entity audit trail stays #18. Test hook added. |
 
 **Revised-spec consequences for the threat model (2026-12-26, for the security
@@ -2456,7 +2562,7 @@ reads.
 |---|---|---|
 | 1 | Migration DDL + numbering | Data model (M01–M21, DSQL `ALTER` forms verified against the user guide; fallback noted) + Migration range note (allocation shortfall flagged to the factory) |
 | 2 | Contract shapes | Contracts (paths, payloads, summary-only queue, the 400/404/409 bodies incl. missing acceptance and no closure checklist, AsyncAPI channels + delivered state event on recall/bypass) — implemented in the three contract files |
-| 3 | OCC claim implementation | Workflows (per-mode conditional SQL; retry = the §8.4 jittered whole-transaction retry, max 5) + Data model › OCC hot spots; the loser path distinguishes `AlreadyClaimed` (owner set) from `StateConflict` (other state change) via the re-read |
+| 3 | OCC claim implementation | Workflows (per-mode conditional SQL; retry = the §8.4 jittered whole-transaction retry, max 5) + Data model › OCC hot spots; the loser path distinguishes `AlreadyClaimed` (owner set) from `StateConflict` (other state change) via the re-read. The staggered loser (load after the winner's commit) reaches the same 409 `AlreadyClaimed` because claim authorizes on `UnassignedQueue` regardless of row owner (DEPLOY-09; Workflows › Claim rule on an owned row) |
 | 4 | Recall event payloads | Workflows table + Contracts AsyncAPI table — **both** events in the same transaction: one `ProjectTaskAssignmentChangeEvent` (owner null + status open + `action: recalled`, actor) **and** one `ProjectTaskStateChangeEvent` (status `open`) (D-RECALL-EVENTS m-2969); bypass publishes one state event (`bypassed`) |
 | 5 | Gate transaction details | Workflows › Gate transactions (count and preconditions inside the txn; closure order: no closure checklist → open mandatory closure items → no captured acceptance record); closed-guard sits **after** authorization (unauthorized callers learn nothing; authorized callers on a closed project get 409 `ProjectClosed`); readiness has no history row of its own (no event, attribute only — the delivered close transition keeps its delivered event); `readyForExecution` and close both require `Idempotency-Key`, replays return the original result, re-running after ready/close is idempotent |
 | 6 | Rule evaluation service + target validation | Handlers (shared `assignment.apply_assignment_rules` for both creation paths; `assignment_rule_skipped` metric + dimensions; **mirror-table** directory helper chosen and justified) |
@@ -2505,8 +2611,9 @@ reads.
   permit text and the reference schema (`User.sub`) are unchanged
   (Handlers › Py-common; Workflows › Adjudication obligations).
 - **m-3426 — `UnassignedQueue` pairing confirmed.** One role-only permit
-  covers `readProjectData` (queue list) and `manageProjectAssignment` (claim /
-  first assign of an unassigned project) for `customerProjectManager`,
+  covers `readProjectData` (queue list) and `manageProjectAssignment`
+  (**claim of any row — unassigned or owned, DEPLOY-09** — and the first
+  assign of an unassigned project) for `customerProjectManager`,
   `programManager` and `admin`; the schema declares `UnassignedQueue` in both
   actions' `appliesTo` (Security and IAM › Cedar). **`listMyFollowUps` is
   open to every signed-in user** through the new role-free, caller-scoped
@@ -2525,4 +2632,28 @@ reads.
   records: no new grants; append-only and acceptance immutability rest on
   absent `UPDATE`/`DELETE` SQL in the component plus a static source-scan
   test; per-component DSQL roles are out of scope (a platform change).
+
+### Deploy-stage adjudication (DEPLOY-09 / m-4662 — 2026-12-29)
+
+- **DEPLOY-09 — claim on an owned row authorizes on `UnassignedQueue`, not
+  `ProjectRecord`; the covering-PM loser gets 409 `AlreadyClaimed`.**
+  Chosen: option (A) — claim's Cedar decision is the role-only
+  `UnassignedQueue` permit (`manageProjectAssignment`) for every row, owned
+  or unassigned, with no `targetOwner` context; after Cedar the closed guard
+  (409 `ProjectClosed`) and the TM-2 caller-coverage guard (400
+  `InvalidTarget`) run before the claim transaction, whose conditional
+  `UPDATE … WHERE owner_user_id IS NULL` returns 0 rows → 409
+  `AlreadyClaimed` to the concurrent OCC loser and the staggered loser alike.
+  Assign/transfer keep the row-owner pick (`UnassignedQueue` when unassigned,
+  `ProjectRecord` with the current owner as `targetOwner` when owned), so
+  the transfer/assign 403 scenarios are unchanged. Rejected: (B) returning
+  409 before the `ProjectRecord` deny by re-checking coverage after a Cedar
+  deny — overrides a fail-closed decision with a non-Cedar check and adds a
+  pre-authorization directory read; (C) keeping 403 for staggered losers and
+  re-reading the spec — contradicts the spec scenario "Concurrent claims
+  resolve to one winner", the contract `/claim` 409 and the smoke leg. TM-4
+  holds: only a Cedar-authorized queue-role caller that also passes the
+  coverage guard reaches the 409. No contract, permit, schema or infra
+  change (Workflows › Claim rule on an owned row; Security › Cedar; Error
+  model; Test design hooks).
   Threat-model B3/S12/S18 are re-recorded as the code-level control.

@@ -537,7 +537,8 @@ AWS_PROFILE=aws-toolkit .venv/bin/python scripts/smoke_pm_assignment_and_checkli
 
 **Expected:** every line `PASS`, ending `smoke checks PASS`, exit 0. Legs:
 order → queue; two-claim race (one `200`, one `409 AlreadyClaimed`);
-recall emits both events; follow-ups show projects + tasks only (no
+recall delivers the `ProjectTaskAssignmentChangeEvent` (the paired state
+event when present); follow-ups show projects + tasks only (no
 `checklistItems`); readiness gate `409 OpenMandatoryChecklistItems` naming the
 open items then `200` ready; closure refusal order (`NoClosureChecklist`,
 `MissingCustomerAcceptance`, `OpenMandatoryClosureItems`); acceptance
@@ -558,6 +559,16 @@ smoke script resolves `Galaxy-dev-ProductOrdering.ApiEndpoint` from
 order leg and restores the previous `targetUrl` afterwards, even on failure —
 so the gate is runnable as written after a release apply with no manual
 repointing.
+
+**Recall live-event guarantee (m-3409):** `/projects/{projectId}` receives
+recall's `ProjectTaskAssignmentChangeEvent` — it carries the customer project
+id, so routing is guaranteed. The paired `ProjectTaskStateChangeEvent` is a
+**best-effort same-batch hint**: the bridge publishes it to the project
+channel only when it lands in the same SQS batch as the assignment event and
+acknowledges it without publishing otherwise; the smoke check requires the
+assignment event and accepts the state event when present. A standalone
+bypass state event is not published; bypass liveness rides the ≤30 s fallback
+poll (section 4).
 
 ## 8. Common failures
 
