@@ -286,7 +286,9 @@ def ensure_admin2(cfg: dict[str, Any]) -> str:
     in. The generated password lives in memory only (TM-06)."""
     idp = _boto("cognito-idp", cfg["region"])
     pool = cfg["pool_id"]
-    password = "Gx" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(20)) + "!a1"
+    alphabet = string.ascii_letters + string.digits
+    random_part = "".join(secrets.choice(alphabet) for _ in range(20))
+    password = f"Gx{random_part}!a1"
     try:
         idp.admin_get_user(UserPoolId=pool, Username=ADMIN2_USERNAME)
     except Exception as exc:  # noqa: BLE001 — only the not-found code proceeds

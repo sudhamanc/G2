@@ -1038,6 +1038,11 @@ def test_g_no_events_iam_grant_in_the_stacks() -> None:
     stack_path = ROOT / "infra" / "lib" / "fulfillment-simulator-stack.ts"
     if not stack_path.exists():
         pytest.skip("the simulator stacks (group 7) are not yet built")
-    text = stack_path.read_text(encoding="utf-8")
-    assert "events:PutEvents" not in text
+    # Comments may state the guarantee; only code can grant the action.
+    text = re.sub(
+        r"/\*.*?\*/|^\s*//.*$",
+        "",
+        stack_path.read_text(encoding="utf-8"),
+        flags=re.DOTALL | re.MULTILINE,
+    )
     assert "PutEvents" not in text

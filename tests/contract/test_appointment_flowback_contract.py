@@ -338,7 +338,7 @@ def test_hub_mapping_direction_widened_and_inbound_declaration(
 def test_pm_contract_version_and_readonly_source_fields(
     pm_openapi: dict[str, Any],
 ) -> None:
-    assert pm_openapi["info"]["version"] == "1.4.0"
+    assert pm_openapi["info"]["version"] == "1.5.0"
     appointment = pm_openapi["components"]["schemas"]["Appointment"]
     for field in ("source", "sourceSystemId", "sourceExternalRef"):
         assert field in appointment["properties"], field

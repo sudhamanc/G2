@@ -45,7 +45,7 @@ __all__ = ["run_conformance"]
 
 TABLE = "fulfillment-conformance-state"
 CALLBACK_URL = "https://hub.example.com/callbacks/cosmos"
-API_KEY = "conformance-api-key"
+API_KEY = "test-conformance-api-key"
 API_KEY_SECRET = "galaxy/dev/conformance-simulator/api-key"
 
 

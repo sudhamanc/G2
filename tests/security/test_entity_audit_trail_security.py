@@ -558,12 +558,87 @@ def test_no_audit_write_site_takes_its_actor_from_a_request_header() -> None:
                 actor_kw = next((kw for kw in node.keywords if kw.arg == "actor"), None)
                 if actor_kw is None:
                     continue  # the writer's own write() takes an AuditEntry
-                if not flow.actor_ok_at(node, actor_kw):
-                    offenders.append(f"{path.relative_to(ROOT)}:{node.lineno}")
+                if flow.actor_ok_at(node, actor_kw):
+                    continue
+                if _optional_actor_ok(pkg, tree, node, actor_kw.value):
+                    continue
+                offenders.append(f"{path.relative_to(ROOT)}:{node.lineno}")
     assert offenders == [], (
         "audit.write call sites whose actor is not resolved from the "
         f"verified-principal helpers: {offenders}"
     )
+
+
+def _optional_actor_ok(
+    pkg: Path, tree: ast.AST, write: ast.Call, value: ast.expr
+) -> bool:
+    """Whether ``value`` is ``param if param is not None else <allowed call>``
+    and every caller of the enclosing function, in any module of the service,
+    either omits the parameter or passes an actor its own file resolves.
+
+    ``rollup.apply_rollup`` is written this way: it is called from other
+    modules, which the single-file flow cannot see.
+    """
+    if not isinstance(value, ast.Name):
+        return False
+    owner = next(
+        fn
+        for fn in ast.walk(tree)
+        if isinstance(fn, ast.FunctionDef)
+        and fn.lineno <= write.lineno <= (fn.end_lineno or fn.lineno)
+    )
+    source = next(
+        (
+            node.value
+            for node in ast.walk(owner)
+            if isinstance(node, ast.Assign)
+            and any(isinstance(t, ast.Name) and t.id == value.id for t in node.targets)
+        ),
+        None,
+    )
+    if not (
+        isinstance(source, ast.IfExp)
+        and isinstance(source.body, ast.Name)
+        and isinstance(source.orelse, ast.Call)
+        and _call_name(source.orelse.func) in _ALLOWED_ACTOR_CALLS
+    ):
+        return False
+    return _callers_pass_verified_actor(pkg, owner.name, source.body.id, set())
+
+
+def _callers_pass_verified_actor(
+    pkg: Path, function: str, param: str, seen: set[str]
+) -> bool:
+    if function in seen:
+        return True
+    seen.add(function)
+    for path in sorted(pkg.rglob("*.py")):
+        tree = ast.parse(path.read_text())
+        flow = _ActorFlow(tree)
+        for call in ast.walk(tree):
+            if not (isinstance(call, ast.Call) and _call_name(call.func) == function):
+                continue
+            passed = next((kw for kw in call.keywords if kw.arg == param), None)
+            if passed is None or flow.actor_ok_at(call, passed):
+                continue
+            # The caller may only forward its own optional parameter.
+            chain = flow.enclosing.get(call.lineno) or []
+            caller = flow.funcs[chain[-1]] if chain else None
+            if not (
+                caller is not None
+                and isinstance(passed.value, ast.Name)
+                and passed.value.id in {a.arg for a in caller.args.kwonlyargs}
+                and _is_none(flow._param_default(caller, passed.value.id))
+                and _callers_pass_verified_actor(
+                    pkg, caller.name, passed.value.id, seen
+                )
+            ):
+                return False
+    return True
+
+
+def _is_none(expr: ast.expr | None) -> bool:
+    return isinstance(expr, ast.Constant) and expr.value is None
 
 
 def _call_name(func: ast.expr) -> str | None:

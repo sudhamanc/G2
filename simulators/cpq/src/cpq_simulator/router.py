@@ -696,14 +696,14 @@ def _template_resource(item: dict[str, Any]) -> dict[str, Any]:
         "@type": "OrderTemplate",
         "name": item.get("name"),
         "description": item.get("description"),
-        "productOrder": item.get("productOrder"),
-        # The migration-adoption demo payload (add-installed-base-read-and-
-        # adopt task 6.4): the template record carries no ``productOrder`` —
-        # the demo reads this template and POSTs its ``adoptionBatch`` to
-        # inventory-sync's ``/adoptionBatch``.
-        "adoptionBatch": item.get("adoptionBatch"),
         "createdAt": item.get("createdAt"),
     }
+    # A template carries one document: an order to submit, or (the migration-
+    # adoption demo, add-installed-base-read-and-adopt task 6.4) an
+    # ``adoptionBatch`` the demo POSTs to inventory-sync's ``/adoptionBatch``.
+    for document in ("productOrder", "adoptionBatch"):
+        if item.get(document) is not None:
+            resource[document] = item[document]
     return resource
 
 
