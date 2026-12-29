@@ -17,8 +17,10 @@
   "stage": "review-code",
   "severity": "major",
   "owner": "devops-engineer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-4636"
+  "id": "m-4636",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-29T21:39:21.702Z"
 }

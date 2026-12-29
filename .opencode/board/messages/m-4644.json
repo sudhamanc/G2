@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T21:39:20.419Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-4636",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "CR-14 fixed in scripts/smoke_pm_assignment_and_checklists.py only. Leg 1 keeps order_project_id (orderFeed project, never claimed); leg 2 creates a fresh admin POST /customerProject customer-a project (FRESH_PROJECT_NAME) and races pm1/pm2 claims on it; legs 3-7 (recall, follow-ups, readiness, acceptance/closure) run on that fresh claimed project; added check that the orderFeed order project stays unassigned in the queue after the race. CR-15: new-entry branch of _accept_order now fetches project detail and requires customer-a, source=orderFeed, state=active, owner null via _is_orderfeed_queue_project. CR-16: self-check adds manual-new-entry rejection, negative acceptance proofs (HTTP 400, status rejected, non-2xx responseStatus, missing orderId) and a two-run repeatability/ownership case on a legacy 0-checklist reused orderFeed fake. CR-13: self-check adds a failing-order fake asserting targetUrl restored and run exits 1. TDD red on pre-fix variant: CR-14 run2=1; CR-15 returned source=manual; CR-16 owner1=sub-pm-1 fresh=1; green --self-check exit 0 smoke checks PASS; ruff check/format/py_compile clean.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4644"
+}

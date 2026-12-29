@@ -78,7 +78,7 @@ FOUNDATION_STACK = "Galaxy-dev-Foundation"
 PM_BASE_PATH = "/tmf-api/projectManagement/v5"
 CPQ_SIM_PATH = "/_sim/cpq"
 PRODUCT_ORDERING_BASE_PATH = "/tmf-api/productOrderingManagement/v5"
-CHECKLIST_PROJECT_NAME = "Smoke checklist readiness project"
+FRESH_PROJECT_NAME = "Smoke race and checklist project"
 
 ADMIN_SECRET = "galaxy/dev/identity/admin-user-password"
 FIXTURE_SECRET = "galaxy/dev/identity/fixture-{username}-password"
@@ -284,6 +284,8 @@ class FakeSmokeApi:
         self.order_projects: dict[str, str] = {}
         self.order_wait_seconds = 0.5
         self.order_poll_seconds = 0.05
+        self.next_submission_override: tuple[int, Any] | None = None
+        self.inject_unrelated_customer_a_project = False
 
     def _init_templates(self) -> None:
         handoff: dict[str, Any] = {
@@ -713,6 +715,14 @@ class FakeSmokeApi:
             raise SmokeError(
                 "CPQ simulator targetUrl is not pointing at ProductOrdering before "
                 "the order submission"
+            )
+        if self.next_submission_override is not None:
+            return self.next_submission_override
+        if self.inject_unrelated_customer_a_project:
+            self._create_project(
+                customer="customer-a",
+                name="Unrelated customer-a queue project",
+                source="manual",
             )
         self.cpq_submissions += 1
         order_id = f"fake-order-{self.cpq_submissions}"
@@ -2068,6 +2078,22 @@ def _race_claims(
     return [call(token) for token in tokens]
 
 
+def _is_orderfeed_queue_project(api: SmokeApi, token: str, entry_id: str) -> bool:
+    """True when the queue entry's project is the customer-a active unassigned
+    ``orderFeed`` project (the projection's find-or-create target)."""
+    detail_status, detail = api.request(
+        "GET", f"/customerProject/{entry_id}", token=token
+    )
+    return (
+        detail_status == 200
+        and isinstance(detail, dict)
+        and detail.get("customerExternalId") == "customer-a"
+        and detail.get("source") == "orderFeed"
+        and detail.get("state") == "active"
+        and detail.get("ownerUserId") is None
+    )
+
+
 def _existing_orderfeed_project_in_queue(
     api: SmokeApi, token: str, queue: list[Any]
 ) -> str | None:
@@ -2083,16 +2109,7 @@ def _existing_orderfeed_project_in_queue(
             or entry.get("state") != "active"
         ):
             continue
-        detail_status, detail = api.request(
-            "GET", f"/customerProject/{entry_id}", token=token
-        )
-        if (
-            detail_status == 200
-            and isinstance(detail, dict)
-            and detail.get("source") == "orderFeed"
-            and detail.get("state") == "active"
-            and detail.get("ownerUserId") is None
-        ):
+        if _is_orderfeed_queue_project(api, token, str(entry_id)):
             return str(entry_id)
     return None
 
@@ -2157,6 +2174,7 @@ def _accept_order(api: SmokeApi, token: str) -> str:
                     entry.get("customerExternalId") == "customer-a"
                     and entry.get("state") == "active"
                     and entry_id not in before_ids
+                    and _is_orderfeed_queue_project(api, token, entry_id)
                 ):
                     queue_entry_found = True
                     if accepted:
@@ -2215,7 +2233,7 @@ def run_smoke(api: SmokeApi, env: dict[str, str]) -> int:
         intake_open = True
 
         # ---- 1. order -> queue ------------------------------------------
-        project_id = api.accept_order(admin)
+        order_project_id = api.accept_order(admin)
         status, queue = api.request("GET", "/unassignedQueue?limit=100", token=admin)
         queue_ok = status == 200 and isinstance(queue, list)
         entry = (
@@ -2223,7 +2241,7 @@ def run_smoke(api: SmokeApi, env: dict[str, str]) -> int:
                 (
                     item
                     for item in queue
-                    if isinstance(item, dict) and item.get("id") == project_id
+                    if isinstance(item, dict) and item.get("id") == order_project_id
                 ),
                 None,
             )
@@ -2241,11 +2259,37 @@ def run_smoke(api: SmokeApi, env: dict[str, str]) -> int:
             summary_only
             and entry_dict.get("customerExternalId") == "customer-a"
             and entry_dict.get("state") == "active",
-            f"project={project_id}",
+            f"project={order_project_id}",
         )
 
         # ---- 2. two-claim race ------------------------------------------
-        results = _race_claims(api, project_id, [pm1, pm2], "race")
+        # Legs 2-7 run on a fresh customer-a project created through the manual
+        # API so its handoff and closure checklists are instantiated from the
+        # active seeded templates, while the reusable orderFeed order-leg
+        # project (order_project_id) is never claimed and stays unassigned for
+        # repeat runs (CR-14). Created before leg 6 deactivates the closure
+        # template so the closure checklist exists.
+        status, fresh_project = api.request(
+            "POST",
+            "/customerProject",
+            token=admin,
+            body={
+                "customerExternalId": "customer-a",
+                "name": FRESH_PROJECT_NAME,
+            },
+            idempotency_key=_new_idem("fresh-project"),
+        )
+        checklist_project_id = (
+            str(fresh_project["id"])
+            if status == 201 and isinstance(fresh_project, dict)
+            else ""
+        )
+        check(
+            "legs 2-7 setup: fresh customer-a project created (handoff and closure checklists)",
+            status == 201 and bool(checklist_project_id),
+            f"status={status} project={checklist_project_id}",
+        )
+        results = _race_claims(api, checklist_project_id, [pm1, pm2], "race")
         statuses = sorted(result[0] for result in results)
         winner_index = next(
             (i for i, result in enumerate(results) if result[0] == 200), None
@@ -2262,7 +2306,7 @@ def run_smoke(api: SmokeApi, env: dict[str, str]) -> int:
         owner = pm1 if owner_token == pm1 else pm2
         loser_token = pm2 if owner_token == pm1 else pm1
         status, project = api.request(
-            "GET", f"/customerProject/{project_id}", token=owner
+            "GET", f"/customerProject/{checklist_project_id}", token=owner
         )
         check(
             "claim winner owns the project and it left the queue",
@@ -2277,13 +2321,25 @@ def run_smoke(api: SmokeApi, env: dict[str, str]) -> int:
         still_queued = bool(
             isinstance(queue_after, list)
             and any(
-                isinstance(item, dict) and item.get("id") == project_id
+                isinstance(item, dict) and item.get("id") == checklist_project_id
                 for item in queue_after
             )
         )
         check(
             "claimed project removed from the unassigned queue",
             status == 200 and not still_queued,
+        )
+        order_still_queued = bool(
+            isinstance(queue_after, list)
+            and any(
+                isinstance(item, dict) and item.get("id") == order_project_id
+                for item in queue_after
+            )
+        )
+        check(
+            "order → queue: reusable orderFeed project stays unassigned after the race",
+            status == 200 and order_still_queued,
+            f"project={order_project_id}",
         )
 
         # ---- 3. recall emits both events --------------------------------
@@ -2292,7 +2348,7 @@ def run_smoke(api: SmokeApi, env: dict[str, str]) -> int:
             "/projectTask",
             token=owner,
             body={
-                "customerProjectId": project_id,
+                "customerProjectId": checklist_project_id,
                 "title": "Smoke recall task",
             },
             idempotency_key=_new_idem("recall-task"),
@@ -2317,7 +2373,7 @@ def run_smoke(api: SmokeApi, env: dict[str, str]) -> int:
                 and isinstance(patched, dict)
                 and patched.get("status") == "inProgress",
             )
-        project_sub = api.subscribe(owner, f"/projects/{project_id}")
+        project_sub = api.subscribe(owner, f"/projects/{checklist_project_id}")
         if task_created:
             status, recalled = api.request(
                 "POST",
@@ -2362,7 +2418,10 @@ def run_smoke(api: SmokeApi, env: dict[str, str]) -> int:
             "POST",
             "/projectTask",
             token=owner,
-            body={"customerProjectId": project_id, "title": "Smoke follow-up task"},
+            body={
+                "customerProjectId": checklist_project_id,
+                "title": "Smoke follow-up task",
+            },
             idempotency_key=_new_idem("followup-task"),
         )
         follow_task_id = (
@@ -2396,7 +2455,7 @@ def run_smoke(api: SmokeApi, env: dict[str, str]) -> int:
             status == 200
             and keys == {"projects", "tasks"}
             and "checklistItems" not in raw
-            and project_id in project_ids
+            and checklist_project_id in project_ids
             and follow_task_id in task_ids,
             f"keys={sorted(keys)}",
         )
@@ -2416,49 +2475,9 @@ def run_smoke(api: SmokeApi, env: dict[str, str]) -> int:
         )
 
         # ---- 5. readiness gate ------------------------------------------
-        # Legs 5-7 run on a fresh project created through the manual API so
-        # its handoff and closure checklists are instantiated from the active
-        # seeded templates. The order-leg project (project_id) may be a legacy
-        # reused orderFeed project with no checklists (DEPLOY-06), so it is not
-        # used for the checklist gates. Create before leg 6 deactivates the
-        # closure template so the closure checklist exists.
-        status, checklist_project = api.request(
-            "POST",
-            "/customerProject",
-            token=admin,
-            body={
-                "customerExternalId": "customer-a",
-                "name": CHECKLIST_PROJECT_NAME,
-            },
-            idempotency_key=_new_idem("checklist-project"),
-        )
-        checklist_project_id = (
-            str(checklist_project["id"])
-            if status == 201 and isinstance(checklist_project, dict)
-            else ""
-        )
-        check(
-            "legs 5-7 setup: fresh checklist project created (handoff and closure checklists)",
-            status == 201 and bool(checklist_project_id),
-            f"status={status} project={checklist_project_id}",
-        )
-        claim_status, claimed_checklist_project = (
-            api.request(
-                "POST",
-                f"/customerProject/{checklist_project_id}/claim",
-                token=owner,
-                idempotency_key=_new_idem("checklist-claim"),
-            )
-            if checklist_project_id
-            else (0, {})
-        )
-        check(
-            "legs 5-7 setup: race winner claims the fresh checklist project",
-            claim_status == 200
-            and isinstance(claimed_checklist_project, dict)
-            and claimed_checklist_project.get("ownerUserId") == owner_sub,
-            f"status={claim_status}",
-        )
+        # Runs on checklist_project_id (the fresh claimed project from leg 2,
+        # whose handoff and closure checklists were instantiated at creation);
+        # the reusable orderFeed order-leg project is never claimed (CR-14).
         status, handoff_checklists = api.request(
             "GET",
             f"/projectChecklist?customerProjectId={checklist_project_id}&kind=handoff",
@@ -3197,42 +3216,129 @@ def self_check() -> int:
         f"orderId={submission.get('orderId', '')}",
     )
 
+    source_api = FakeSmokeApi()
+    source_api.inject_unrelated_customer_a_project = True
+    source_api.begin_order_intake("tok-admin")
+    source_project = source_api.accept_order("tok-admin")
+    check(
+        "self-check: new queue entry is accepted only for an orderFeed project (not a manual project)",
+        source_project == source_api.order_projects.get("fake-order-1")
+        and source_api.projects[source_project].get("source") == "orderFeed",
+        f"returned={source_project} source={source_api.projects.get(source_project, {}).get('source')}",
+    )
+
+    def negative_submission(
+        override: tuple[int, Any], fragment: str
+    ) -> tuple[bool, str]:
+        bad_api = FakeSmokeApi()
+        bad_api.begin_order_intake("tok-admin")
+        bad_api.next_submission_override = override
+        try:
+            bad_api.accept_order("tok-admin")
+        except SmokeError as exc:
+            return fragment in str(exc), str(exc)
+        return False, "no SmokeError raised"
+
+    for case_name, override, fragment in (
+        (
+            "CPQ HTTP 400 response",
+            (400, {"code": "400", "reason": "InvalidInput"}),
+            "CPQ submission returned HTTP 400",
+        ),
+        (
+            "rejected submission status",
+            (
+                201,
+                {"status": "rejected", "responseStatus": 400, "orderId": None},
+            ),
+            "CPQ submission did not complete",
+        ),
+        (
+            "non-2xx responseStatus",
+            (
+                201,
+                {"status": "completed", "responseStatus": 503, "orderId": "bad-1"},
+            ),
+            "not accepted by ProductOrdering",
+        ),
+        (
+            "missing orderId",
+            (201, {"status": "completed", "responseStatus": 201}),
+            "without an orderId",
+        ),
+    ):
+        ok, detail = negative_submission(override, fragment)
+        check(
+            f"self-check: negative acceptance proof refused — {case_name}",
+            ok,
+            detail[:200],
+        )
+
+    class _FailingOrderSmokeApi(FakeSmokeApi):
+        def accept_order(self, token: str) -> str:
+            raise SmokeError("injected order-leg failure")
+
+    failure_api = _FailingOrderSmokeApi()
+    failure_code = run_smoke(failure_api, env)
+    failure_puts = failure_api.cpq_config_puts
+    check(
+        "self-check: CPQ simulator targetUrl is restored when the order leg fails",
+        failure_code == 1
+        and len(failure_puts) >= 2
+        and failure_puts[0] == {"targetUrl": failure_api.product_ordering_url}
+        and failure_puts[-1] == {"targetUrl": failure_api.initial_cpq_target_url}
+        and failure_api.cpq_config.get("targetUrl")
+        == failure_api.initial_cpq_target_url,
+        f"exit={failure_code} restored={failure_api.cpq_config.get('targetUrl')}",
+    )
+
     legacy_api = FakeSmokeApi()
     legacy_project_id = legacy_api.seed_orderfeed_project(
         "customer-a", instantiate=False
     )
-    legacy_code = run_smoke(legacy_api, env)
-    checklist_project = next(
-        (
-            project
-            for project in legacy_api.projects.values()
-            if project["name"] == CHECKLIST_PROJECT_NAME
-            and project.get("source") == "manual"
-        ),
-        None,
+    first_code = run_smoke(legacy_api, env)
+    owner_after_first = legacy_api.projects[legacy_project_id].get("ownerUserId")
+    second_code = run_smoke(legacy_api, env)
+    owner_after_second = legacy_api.projects[legacy_project_id].get("ownerUserId")
+    fresh_projects = [
+        project
+        for project in legacy_api.projects.values()
+        if project["name"] == FRESH_PROJECT_NAME and project.get("source") == "manual"
+    ]
+    fresh_kinds_ok = all(
+        {
+            checklist["kind"]
+            for checklist in legacy_api.checklists.values()
+            if checklist["customerProjectId"] == project["id"]
+        }
+        == {"handoff", "closure"}
+        for project in fresh_projects
     )
-    checklist_project_id = (
-        str(checklist_project["id"]) if isinstance(checklist_project, dict) else ""
-    )
-    checklist_kinds = {
-        checklist["kind"]
-        for checklist in legacy_api.checklists.values()
-        if checklist["customerProjectId"] == checklist_project_id
-    }
     legacy_checklists = [
         checklist
         for checklist in legacy_api.checklists.values()
         if checklist["customerProjectId"] == legacy_project_id
     ]
     check(
-        "self-check: reused legacy orderFeed project (0 checklists) passes legs 5-7 on a fresh claimed project",
-        legacy_code == 0
+        "self-check: two consecutive smoke runs both pass on the reused legacy orderFeed project",
+        first_code == 0
+        and second_code == 0
         and legacy_api.order_projects.get("fake-order-1") == legacy_project_id
+        and legacy_api.order_projects.get("fake-order-2") == legacy_project_id,
+        f"run1={first_code} run2={second_code} legacy={legacy_project_id}",
+    )
+    check(
+        "self-check: reusable orderFeed project stays unassigned across runs and fresh projects carry checklists",
+        owner_after_first is None
+        and owner_after_second is None
         and len(legacy_checklists) == 0
-        and bool(checklist_project_id)
-        and checklist_kinds == {"handoff", "closure"}
-        and (checklist_project or {}).get("ownerUserId") is not None,
-        f"run_smoke={legacy_code} legacy={legacy_project_id} fresh={checklist_project_id}",
+        and len(fresh_projects) == 2
+        and fresh_kinds_ok
+        and all(
+            project.get("ownerUserId") is not None and project["state"] == "closed"
+            for project in fresh_projects
+        ),
+        f"owner1={owner_after_first} owner2={owner_after_second} fresh={len(fresh_projects)}",
     )
     if failures:
         print(f"smoke self-check FAILED ({len(failures)} failures)")
