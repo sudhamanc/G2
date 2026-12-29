@@ -23,16 +23,22 @@ from galaxy_common.handler import TmfRequest, parse_request
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError
 
+from project_management.assignment import list_project_assignment_rule
 from project_management.checklists import (
     complete_project_checklist_item_handler,
     create_project_checklist_template,
     delete_project_acceptance_handler,
     get_project_acceptance,
+    get_project_checklist_item,
     list_project_acceptance,
+    list_project_checklist,
+    list_project_checklist_item,
+    list_project_checklist_template,
     patch_project_acceptance_handler,
     patch_project_checklist_template,
 )
 from project_management.config import BASE_PATH
+from project_management.workspace import list_overdue_task
 from project_management.writes import create_customer_project
 
 NOW = datetime(2026, 12, 14, 9, 0, 0, tzinfo=UTC)
@@ -663,3 +669,88 @@ def test_acceptance_patch_delete_always_409_immutable_record(
     assert json.loads(delete["body"])["reason"] == "ImmutableRecord"
     assert len(dsql.tables["project_customer_acceptance"]) == 1
     assert dsql.tables["project_customer_acceptance"][0]["evidence_reference"] == "ev-1"
+
+
+# --------------------------------------------------------------------------
+# DEF-PM-02 / DEF-PM-04 — contract query validation and the item key
+# --------------------------------------------------------------------------
+
+_NEW_COLLECTION_HANDLERS: dict[str, Any] = {
+    f"{BASE_PATH}/projectAssignmentRule": list_project_assignment_rule,
+    f"{BASE_PATH}/projectChecklistTemplate": list_project_checklist_template,
+    f"{BASE_PATH}/projectChecklist": list_project_checklist,
+    f"{BASE_PATH}/projectChecklistItem": list_project_checklist_item,
+    f"{BASE_PATH}/projectAcceptance": list_project_acceptance,
+    f"{BASE_PATH}/overdueTask": list_overdue_task,
+}
+
+
+@pytest.mark.parametrize(
+    "path,query",
+    [
+        (f"{BASE_PATH}/projectAssignmentRule", "fields=totallyUnknown"),
+        (f"{BASE_PATH}/projectAssignmentRule", "active=not-a-bool"),
+        (f"{BASE_PATH}/projectAssignmentRule", "customerExternalId="),
+        (f"{BASE_PATH}/projectChecklistTemplate", "fields=totallyUnknown"),
+        (f"{BASE_PATH}/projectChecklistTemplate", "kind=not-a-kind"),
+        (f"{BASE_PATH}/projectChecklistTemplate", "active=not-a-bool"),
+        (f"{BASE_PATH}/projectChecklist", "fields=totallyUnknown"),
+        (f"{BASE_PATH}/projectChecklist", "customerProjectId="),
+        (f"{BASE_PATH}/projectChecklist", "kind=not-a-kind"),
+        (f"{BASE_PATH}/projectChecklistItem", "fields=totallyUnknown"),
+        (f"{BASE_PATH}/projectChecklistItem", "projectChecklistId="),
+        (f"{BASE_PATH}/projectChecklistItem", "state=not-a-state"),
+        (f"{BASE_PATH}/projectAcceptance", "fields=totallyUnknown"),
+        (f"{BASE_PATH}/projectAcceptance", "customerProjectId="),
+        (f"{BASE_PATH}/overdueTask", "fields=totallyUnknown"),
+        (f"{BASE_PATH}/overdueTask", "customerProjectId="),
+    ],
+)
+def test_new_collections_validate_contract_query_parameters(
+    path: str, query: str, dsql: Any, vp: Any
+) -> None:
+    """DEF-PM-02 (ST201): every new collection validates its contract-declared
+    query parameters — an unknown ``fields=`` attribute, an empty minLength-1
+    filter or an out-of-enum value is a TMF 400 InvalidInput (never silently
+    treated as absent)."""
+    handler = _NEW_COLLECTION_HANDLERS[path]
+    with use_caller(ADMIN), pytest.raises(TmfApiError) as exc_info:
+        handler(_request("GET", path, query=query))
+    assert exc_info.value.kind.value == 400
+    assert exc_info.value.reason == "InvalidInput"
+
+
+def test_checklist_item_resource_exposes_item_key(dsql: Any, vp: Any) -> None:
+    """DEF-PM-04 (contract › ProjectChecklistItem.itemKey): the item resource
+    carries the reserved semantic key copied from the template item (the portal
+    identifies the customerAcceptance item by it); an ordinary item carries
+    itemKey null."""
+    ordinary_item_id = "c3d4e5f6-0000-4000-8000-000000000012"
+    dsql.seed("project_customer_project", [_project_row(PROJECT_ID)])
+    dsql.seed(
+        "project_checklist",
+        [_checklist_row(CLOSURE_CHECKLIST_ID, PROJECT_ID, "closure")],
+    )
+    dsql.seed(
+        "project_checklist_item",
+        [
+            _acceptance_item_row(ACCEPTANCE_ITEM_ID, CLOSURE_CHECKLIST_ID),
+            {
+                **_acceptance_item_row(
+                    ordinary_item_id, CLOSURE_CHECKLIST_ID, item_key=None
+                ),
+                "label": "Supplier invoice clearance",
+            },
+        ],
+    )
+    with use_caller(ADMIN):
+        reserved = get_project_checklist_item(
+            _request("GET", f"{BASE_PATH}/projectChecklistItem/{ACCEPTANCE_ITEM_ID}")
+        )
+        ordinary = get_project_checklist_item(
+            _request("GET", f"{BASE_PATH}/projectChecklistItem/{ordinary_item_id}")
+        )
+    assert reserved.status == 200
+    assert reserved.body.get("itemKey") == "customerAcceptance"
+    assert ordinary.status == 200
+    assert ordinary.body["itemKey"] is None

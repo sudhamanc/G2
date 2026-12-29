@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T03:05:27.015Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4426",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified task 11.8 with real Cedar: sec:test_pm_assignment_policy.py policy matrix covers MyFollowUps role-free read + Client denied, UnassignedQueue dual-action permit, internalReadOnly deny-by-absence on all mutations; drift guard asserts the ProjectManagementOwnFollowUpsRead statement and MyFollowUps schema in the stacks; full infra jest 745/745 passes.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4451"
+}

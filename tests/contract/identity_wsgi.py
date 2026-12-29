@@ -30,13 +30,15 @@ from __future__ import annotations
 
 import base64
 import http
+import io
 import os
 import sys
 import uuid
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -67,12 +69,11 @@ os.environ.setdefault("POWERTOOLS_METRICS_NAMESPACE", "galaxy-identity-contract"
 # The fail-closed toggle must never be set in a healthy configuration (TM-20).
 os.environ.pop("GALAXY_POLICY_FORCE_FAIL", None)
 
-from identity_access_fakedb import FakeDSQL, FakeDSQLProvider  # noqa: E402
-from galaxy_common import auth as auth_module  # noqa: E402
-from galaxy_common.auth import Caller  # noqa: E402
-from galaxy_common.policy import IsAuthorizedResult  # noqa: E402
-
-from identity_access import deps, router  # noqa: E402
+from galaxy_common import auth as auth_module
+from galaxy_common.auth import Caller
+from galaxy_common.policy import IsAuthorizedResult
+from identity_access import deps, router
+from identity_access_fakedb import FakeDSQL, FakeDSQLProvider
 
 WSGIEnvironment = dict[str, Any]
 StartResponse = Callable[[str, Iterable[tuple[str, str]]], None]
@@ -80,7 +81,10 @@ StartResponse = Callable[[str, Iterable[tuple[str, str]]], None]
 #: The verified admin caller every contract request runs as (JWT is injected,
 #: not verified — see module docstring).
 ADMIN_CALLER = Caller(
-    kind="user", subject="admin-contract-sub", roles=("admin",), email="admin@example.com"
+    kind="user",
+    subject="admin-contract-sub",
+    roles=("admin",),
+    email="admin@example.com",
 )
 
 # Fixed seed ids (stable across runs; the contract never asserts specific ids).
@@ -96,13 +100,20 @@ AUDIT_ID = uuid.UUID("d5a1b2c3-0000-4000-8000-000000000001")
 SEED_TS = datetime(2026, 12, 4, 10, 0, 0, tzinfo=UTC)
 
 
-class _AllowPolicyClient:
-    """Policy client that always returns an explicit ALLOW (healthy harness).
+class _ScriptedPolicyClient:
+    """Policy client with a scriptable decision (healthy harness: ALLOW).
 
-    The deny (403) and unavailable (503) decision paths are covered by
-    ``packages/py-common/tests/test_policy.py`` and the handler unit tests,
-    not here (see module docstring).
+    ``set_policy(decision="EXPLICIT_DENY")`` scripts a 403; ``set_policy(
+    raises=...)`` scripts an unavailable policy service (503 fail closed). The
+    default is an explicit ALLOW (the deny/unavailable paths otherwise live in
+    ``packages/py-common/tests/test_policy.py`` and the handler unit tests;
+    the explicit contract shape tests script this fake).
     """
+
+    def __init__(self) -> None:
+        self.decision = "ALLOW"
+        self.raises: Exception | None = None
+        self.calls: list[dict[str, Any]] = []
 
     def is_authorized(
         self,
@@ -114,7 +125,22 @@ class _AllowPolicyClient:
         context: dict[str, Any],
         entities: list[dict[str, Any]] | None,
     ) -> IsAuthorizedResult:
-        return IsAuthorizedResult(decision="ALLOW")
+        self.calls.append(
+            {
+                "principal": principal,
+                "action": action,
+                "resource": resource,
+                "context": context,
+                "entities": entities,
+            }
+        )
+        if self.raises is not None:
+            raise self.raises
+        return IsAuthorizedResult(decision=self.decision)
+
+
+#: Kept as an alias for the harness's historical name.
+_AllowPolicyClient = _ScriptedPolicyClient
 
 
 class _FakeCognito:
@@ -158,11 +184,12 @@ class ContractDSQL(FakeDSQL):
     contract-required timestamps.
     """
 
-    _DEFAULT_NOW: dict[str, tuple[str, ...]] = {
+    _DEFAULT_NOW: ClassVar[dict[str, tuple[str, ...]]] = {
         "identity_role": ("created_at", "updated_at"),
         "identity_user_role": ("assigned_at",),
         "identity_user": ("created_at", "updated_at"),
         "identity_customer_assignment": ("assigned_at",),
+        "identity_program_assignment": ("assigned_at",),
         "identity_demo_customer": (),
         "identity_demo_customer_record": ("created_at",),
         "identity_audit_entry": ("created_at",),
@@ -248,6 +275,16 @@ def _seed(conn: FakeDSQL) -> None:
                 "created_at": SEED_TS,
                 "updated_at": SEED_TS,
             },
+            # add-pm-assignment-and-checklists (task 5.1): a program manager
+            # user for the programAssignment contract scenarios.
+            {
+                "id": uuid.UUID("11111111-0000-4000-8000-000000000003"),
+                "user_id": "pgm-contract-sub",
+                "email": "pgm@example.com",
+                "status": "active",
+                "created_at": SEED_TS,
+                "updated_at": SEED_TS,
+            },
         ],
     )
     conn.seed(
@@ -289,16 +326,49 @@ def _seed(conn: FakeDSQL) -> None:
     )
 
 
+_policy: _ScriptedPolicyClient | None = None
+_conn: Any = None
+
+
 def _install_fakes() -> None:
     """Wire the in-memory DSQL, policy client and Cognito into the seams."""
+    global _policy, _conn
     conn = ContractDSQL()
     _seed(conn)
     deps.set_provider(FakeDSQLProvider(conn))
-    deps.set_vp_client(_AllowPolicyClient())
+    _policy = _ScriptedPolicyClient()
+    deps.set_vp_client(_policy)
     cognito = _FakeCognito()
     cognito.register_user("admin-contract-sub", "admin-contract")
     cognito.register_user("pm-contract-sub", "pm-contract")
+    cognito.register_user("pgm-contract-sub", "pgm-contract")
     deps.set_cognito(cognito)
+    _conn = conn
+
+
+def dsql() -> Any:
+    """The current in-memory DSQL connection (audit-row assertions)."""
+    assert _conn is not None
+    return _conn
+
+
+def table_rows(table: str) -> list[dict[str, Any]]:
+    """A snapshot of the rows in one fake table."""
+    assert _conn is not None
+    return [dict(row) for row in _conn.tables.get(table, [])]
+
+
+def set_policy(decision: str | None = None, raises: Exception | None = None) -> None:
+    """Script the policy fake's next decisions (contract shape tests).
+
+    ``decision="EXPLICIT_DENY"`` → TMF 403; ``raises=<exception>`` → TMF 503
+    (fail closed). ``reset_harness()`` restores the default ALLOW.
+    """
+    assert _policy is not None
+    if decision is not None:
+        _policy.decision = decision
+    if raises is not None:
+        _policy.raises = raises
 
 
 def reset_harness() -> None:
@@ -424,3 +494,73 @@ def app(environ: WSGIEnvironment, start_response: StartResponse) -> Iterable[byt
     start_response(status_line, headers)
     body = result.get("body") or ""
     return [body.encode("utf-8")]
+
+
+# --------------------------------------------------------------------------
+# Direct-call helper for the explicit (non-Schemathesis) shape tests
+# --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CallResult:
+    """The outcome of one harness call: status, headers and parsed body."""
+
+    status: int
+    headers: dict[str, str]
+    body: Any
+
+    @property
+    def json(self) -> Any:
+        return self.body
+
+
+def call(
+    method: str,
+    path: str,
+    *,
+    headers: dict[str, str | None] | None = None,
+    json_body: Any = None,
+    content_type: str = "application/json",
+) -> CallResult:
+    """Invoke the identity router directly and return the parsed result.
+
+    The default headers carry a bearer token (the harness injects the admin
+    caller); pass ``headers={"Authorization": None}`` to send no bearer and
+    exercise the 401 path.
+    """
+    import json as _json
+
+    query = ""
+    if "?" in path:
+        path, _, query = path.partition("?")
+
+    payload = _json.dumps(json_body).encode("utf-8") if json_body is not None else b""
+    environ: WSGIEnvironment = {
+        "REQUEST_METHOD": method.upper(),
+        "PATH_INFO": path,
+        "QUERY_STRING": query,
+        "wsgi.input": io.BytesIO(payload),
+    }
+    all_headers: dict[str, str | None] = {"Authorization": "Bearer contract-token"}
+    if headers:
+        all_headers.update(headers)
+    for key, value in all_headers.items():
+        if value is None:
+            continue
+        environ["HTTP_" + key.upper().replace("-", "_")] = value
+    if payload:
+        environ["CONTENT_LENGTH"] = str(len(payload))
+        environ["CONTENT_TYPE"] = content_type
+
+    result = router.handler(_proxy_event(environ), None)
+    status_code = int(result["statusCode"])
+    raw = result.get("body") or ""
+    try:
+        parsed: Any = _json.loads(raw) if raw else None
+    except _json.JSONDecodeError:
+        parsed = raw
+    response_headers = {
+        str(key).lower(): str(value)
+        for key, value in (result.get("headers") or {}).items()
+    }
+    return CallResult(status=status_code, headers=response_headers, body=parsed)

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T02:22:12.732Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from devops-engineer",
+  "body": "Task 11.8 done: MyFollowUps in Cedar schema entityTypes + readProjectData resourceTypes (identity-stack) and role-free ProjectManagementOwnFollowUpsRead permit (project-management-stack, 15th policy); TDD red-then-green; changed suites 133 passed; lint, typecheck, synth+nag exit 0. Full infra jest 744/745: 1 pre-existing unrelated failure (capability-routing stack count 29 vs 28 at HEAD). Only four declared files changed. Risk: real-Cedar 12.4/12.5 must prove role-less/Client leg.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "ae776ef7-ba38-4796-89f0-8c152e8d0366",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4432"
+}

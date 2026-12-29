@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T02:12:07.983Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: plan PASS from delivery-planner",
+  "body": "Replanned tasks.md only (61 tasks: 44 checked kept, 17 unchecked). Added build tasks 3.3 (backend, py-common authorize inline User sub), 6.7 (backend, list_my_follow_ups authorizes MyFollowUps), 11.8 (devops, MyFollowUps schema pair + role-free ProjectManagementOwnFollowUpsRead permit; verify folds in closing m-3425/m-3426/m-3409), placed before 11.3 so the scheduler selects 11.8 now and defers 11.3 by file overlap. Fixed m-3561 by adding infra/bin/galaxy.ts and infra/eslint.config.mjs to 11.5's files (8 targets). 11.3 text/files/unchecked state and 11.6 after-list untouched. Updated 11.2 wording (UnassignedQueue dual-action permit), tests 12.1-12.5/12.7 (adjudication matrix, real-Cedar owning-PM roles+sub and MyFollowUps legs, bridge recall-pair/standalone-bypass/30000ms cases, authorizer wiring, documented AppSync Events WebSocket protocol with m-3562 pointer and no duplicate task; added tests/integration/test_pm_assignment_bridge_routing.py to 12.5), docs 13.1/13.2 (follow-ups every signed-in user, m-3409 fallback-poll residual) and 13.4 (no claim of DSQL table grants; 11.3 pending owner), plus Global constraints/Review focus/carried notes for m-3425/m-3426/m-3409/m-3470. Task counts per owner: backend-developer 30 (28 done, new unchecked 3.3, 6.7), frontend-developer 11 (all done), devops-engineer 9 (5 done, unchecked 11.8, 11.3, 11.5, 11.6), test-engineer 7 (12.1-12.7), tech-writer 4 (13.1-13.4). Parallel ready set from dispatch --build: 3.3, 6.7, 11.8, 11.5 (four disjoint files lists; [after: -] on 3.3/6.7/11.8, [after: 11.4] complete on 11.5); deferred: 11.3 (file-overlap with 11.8 in document order, left pending the owner decision) and 11.6 (after 11.1-11.4). Longest dependent chain: 11.1 -> 11.2 -> 11.3 -> 11.6. Review focus (5 items) pinned to tasks: (1) template selection/404/ClosureAcceptanceItemRequired -> 4.8 + 12.2; (2) closure refusal order -> 4.10 + 10.9 + 12.1/12.7; (3) recall both events / follow-ups scope -> 4.6 + 4.7; (4) invalid target/queue + real-Cedar queue/PGM/read-only/owning-PM/MyFollowUps -> 12.6 + 12.4; (5) second capture ImmutableRecord / non-covering read 403 -> 4.9 + 12.7. Thread m-3561 answered in-thread (m-4411) and marked fixed (raiser devops-engineer verifies/closes). Remaining risk: 11.3 is unchecked with stale grant wording and is deferred behind 11.8 while the owner decision is pending; 12.5 real-environment e2e depends on the sibling m-3562 transport fix and the 13.4 operator gate.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "1639873f-cb71-45ca-84c0-91b2939f68a1",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4412"
+}

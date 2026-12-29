@@ -39,6 +39,7 @@ no captured customer-acceptance record → 409 ``MissingCustomerAcceptance``.
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -87,6 +88,8 @@ __all__ = [
 
 _MANAGE_ACTION = "manageProjectData"
 _PROJECT_RECORD = "ProjectRecord"
+
+_logger = logging.getLogger(__name__)
 
 
 # --------------------------------------------------------------------------
@@ -274,6 +277,28 @@ def _authorize_write(item_id: str, target_customer: str) -> None:
     )
 
 
+def _refresh_project_row(project_id: str) -> dict[str, Any] | None:
+    """Re-read the committed project row after the post-commit rule evaluation
+    (D3, DEF-PM-05).
+
+    The rule evaluation commits its conditional assignment in a **second**
+    transaction, so the creation transaction's row predates the rule-assigned
+    ``owner_user_id``. Fail-safe (D3): a failure of this refresh read returns
+    ``None`` — the caller falls back to the creation row — so an
+    already-committed creation is never failed by the response refresh."""
+    try:
+        return db.transaction(
+            lambda conn: repository.get_project_by_id(conn, project_id),
+            provider=deps.get_provider(),
+        )
+    except Exception as exc:  # noqa: BLE001 — refresh failure must not fail creation
+        _logger.warning(
+            "project refresh after rule evaluation failed; returning the creation row",
+            extra={"project_id": project_id, "error_type": type(exc).__name__},
+        )
+        return None
+
+
 def _item_project(project_id: str) -> dict[str, Any]:
     """The project row of an existing RAID/task item (one parameterized read)
     — the per-item decision target's customer and the closed-project guard
@@ -347,7 +372,12 @@ def create_customer_project(request: TmfRequest) -> TmfResponse:
         customer_external_id=body.customerExternalId,
         order_id=None,
     )
-    resource = events.project_to_resource(row, BASE_PATH)
+    # DEF-PM-05 (D3): the rule evaluation may have assigned the owner in its
+    # own (second) transaction after the creation committed — build the 201
+    # from the refreshed committed row so the response reflects the
+    # rule-assigned owner (fail-safe: a refresh failure falls back to `row`).
+    refreshed = _refresh_project_row(project_id)
+    resource = events.project_to_resource(refreshed or row, BASE_PATH)
     return TmfResponse(
         201, resource, headers={"Location": f"{BASE_PATH}/customerProject/{project_id}"}
     )

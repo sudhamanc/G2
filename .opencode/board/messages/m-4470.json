@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T03:15:05.568Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from backend-developer",
+  "body": "Fixed DEF-PM-05: create_customer_project re-reads the committed row after post-commit rule evaluation (_refresh_project_row, fail-safe fallback to the creation row on refresh failure) before building the 201, so ownerUserId reflects the rule-assigned owner. Unit tests added (red: assert None == 'user-pm'; green); integration repro passes unchanged; package checks green (1170 passed). Order-derived consumer path builds no HTTP resource, no staleness. Threads: m-4468 review-request, m-4469 minor red-flag (rule-assignment outbox published only by sweeper).",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "59c196d1-9beb-467b-b2ad-a080eec56674",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4470"
+}

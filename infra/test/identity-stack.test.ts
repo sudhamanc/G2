@@ -499,14 +499,22 @@ describe('IdentityStack — Cedar reference schema (add-service-catalog 6.3, TM-
     // applies to UnassignedQueue — the queue read authorizes readProjectData
     // on that resource type (the UnassignedQueue permit in the
     // project-management stack).
+    // add-pm-assignment-and-checklists (task 11.8; m-3426 (b) / decision
+    // m-3527): MyFollowUps joins readProjectData's resourceTypes — the
+    // role-free own-follow-ups permit authorizes readProjectData on it for
+    // every signed-in User.
     expect(action.appliesTo.resourceTypes).toEqual([
       'ProjectCollection',
       'ProjectRecord',
       'UnassignedQueue',
+      'MyFollowUps',
     ]);
     for (const r of action.appliesTo.resourceTypes) {
       expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
     }
+    // 11.8: MyFollowUps is a declared entity type (the reference schema is
+    // self-consistent; the handler passes resource="MyFollowUps").
+    expect(schema.GalaxyIdentity.entityTypes).toHaveProperty('MyFollowUps');
   });
 
   test('registers GalaxyIdentity::Action manageProjectData (add-project-management-core 7.1, design §5)', () => {
@@ -987,6 +995,28 @@ describe('IdentityStack — entity-audit-trail Cedar grant (add-entity-audit-tra
     const userAttributes = schema.GalaxyIdentity.entityTypes.User.shape?.attributes ?? {};
     expect(userAttributes).toHaveProperty('roles');
     expect(userAttributes).toHaveProperty('sub');
+  });
+
+  test('registers the MyFollowUps resource type for readProjectData (add-pm-assignment-and-checklists 11.8, m-3426 (b))', () => {
+    // design › Security and IAM › Cedar — Own follow-ups (MyFollowUps
+    // resource type); m-3426 (b) / decision m-3527: the role-free
+    // own-follow-ups permit authorizes readProjectData on MyFollowUps, so the
+    // reference schema declares MyFollowUps as an entity type and lists it in
+    // readProjectData.appliesTo.resourceTypes. Reference-only (validation OFF).
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as { Schema?: { CedarJson?: string } };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const action = schema.GalaxyIdentity.actions.readProjectData;
+    expect(action).toBeDefined();
+    expect(action.appliesTo.resourceTypes).toContain('MyFollowUps');
+    expect(schema.GalaxyIdentity.entityTypes).toHaveProperty('MyFollowUps');
+    // The existing principalTypes pair is unchanged.
+    expect(action.appliesTo.principalTypes).toEqual(['User', 'Client']);
   });
 });
 

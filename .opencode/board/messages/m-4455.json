@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-29T03:05:34.338Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Test hardening 12.1-12.7 complete: review test suites + test-report (verdict FAIL: 7 defects routed)",
+  "body": "Test-hardening artifacts for add-pm-assignment-and-checklists are in the working tree. FILES: tests/contract/project_management_wsgi.py, tests/contract/identity_wsgi.py, tests/contract/test_project_management_contract.py, tests/contract/test_identity_access_contract.py, tests/integration/test_pm_assignment_local.py, tests/integration/test_pm_assignment_target_coverage.py, tests/integration/test_pm_assignment_bridge_routing.py, tests/security/test_pm_assignment_policy.py, tests/security/test_pm_assignment_appsync_auth.py, tests/security/test_pm_assignment_gates.py, tests/e2e/project-portal-pm-workspace.spec.ts, openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md. RISKY SPOTS TO CHECK: (1) concurrency test uses local PostgreSQL REPEATABLE READ (DSQL OCC analogue) with a named Pause, and gates suite imports test_pm_assignment_local helpers; (2) real-Cedar policy test mirrors the 11 stack statements by hand with drift guards and passes schema=None to cedarpy so missing context attributes behave like has=false; (3) appsync auth test privately loads galaxy_common/auth.py to avoid other harnesses process-wide authenticate patch; (4) Defects: DEF-PM-01 UnassignedQueueEntry shape, DEF-PM-02 new list handlers ignore fields/filter validation, DEF-PM-03 acceptance PATCH/DELETE contract responses only 409, DEF-PM-04 ProjectChecklistItem omits itemKey (portal evidence field unreachable), DEF-PM-05 POST /customerProject returns stale ownerUserId after rule assign, DEF-PM-06 authorizer test API_KEY sentinel trips notifications secret scan, DEF-PM-07 pre-existing pillow pip-audit advisory. (5) Full tests/security has 16 pre-existing combined-run cross-harness failures; our 3 new security files pass in full collection after the private auth load. Check: assertions match specs/contracts, no production/contract files edited by test-engineer, defect attributions correct, test-report matrix complete. Run: uv run pytest services/project-management/tests services/identity-access/tests packages/py-common/tests; uv run --with schemathesis pytest tests/contract/test_project_management_contract.py tests/contract/test_identity_access_contract.py -q (15 fail pinned); uv run --with cedarpy pytest tests/security/test_pm_assignment_{policy,appsync_auth,gates}.py; uv run pytest tests/integration/test_pm_assignment_{local,target_coverage,bridge_routing}.py.",
+  "refs": [
+    "tests/contract/test_project_management_contract.py",
+    "tests/security/test_pm_assignment_policy.py",
+    "tests/security/test_pm_assignment_gates.py",
+    "openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4455",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-29T03:29:03.553Z"
+}

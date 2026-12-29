@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T03:29:01.864Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4463",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified DEF-PM-06 fix: uv run pytest tests/security/test_notifications_security.py -q -k v7_no_hardcoded -> 19 passed (whole file); PYTHONPATH=infra/lambda/portal-events-authorizer/src uv run pytest infra/lambda/portal-events-authorizer/tests -q -> 30 passed; sentinel remains a non-JWT string and refusal/log assertions pass. No residual.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4478"
+}

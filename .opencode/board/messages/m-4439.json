@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T03:05:22.114Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3242",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": "6.6",
+  "subject": null,
+  "body": "Verified task 6.6: services/project-management/tests/test_mcp_manifest.py (12 tools, revised getMyFollowUps/closeProject text and eval cases 1/4) passes in the 1147-test service suite; the manifest validator passes. ADK eval execution remains pending (no agents/*/evals directory or model profile in this checkout).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4439"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T03:07:20.594Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: dispatched build to devops-engineer",
+  "body": "Assigned: DEF-PM-06",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "1679332e-1b61-4ec3-807e-11d4c5203433",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4460"
+}

@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-29T02:21:33.458Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review: capability-routing stack test updated for 29 delivered stacks (m-4427)",
+  "body": "Changed only infra/test/capability-routing-stack.test.ts: added Galaxy-dev-PortalEvents to DELIVERED_STACK_NAMES, count/title/comments 28->29, no-capability-routing assertion preserved. Risky spots: DELIVERED_STACK_NAMES must match the 29 declarations in infra/bin/galaxy.ts; confirm no leftover 28-stack expectation. Checks: targeted test red then green 15/15; full npm run test -w @galaxy/infra 745/745; lint and typecheck clean.",
+  "refs": [
+    "infra/test/capability-routing-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": "m-4427",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4430",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-29T03:05:27.205Z"
+}

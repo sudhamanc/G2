@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T03:10:51.732Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: plan PASS from delivery-planner",
+  "body": "DEF-PM-08 fixed: task 12.2 [files:] now includes tests/contract/conftest.py, and its task text/verify direct the test-engineer to lift the _PM_CONTRACT_AHEAD_OF_ROUTER_XFAIL pins for the 12 new PM operations once DEF-PM-01/02/03 are fixed so the Schemathesis conformance cases run as real gates. Only tasks.md changed; task 11.3 is byte-identical to HEAD and 11.6/every other task line is untouched. openspec validate --strict is valid; dispatch --build exits 0 (ready 11.3, deferred 11.6); task-format scan shows 61 tasks, 0 violations. Remaining risk: pin removal is contingent on the sibling DEF-PM-01/02/03 fixes landing, and 11.3 stays pending the project owner's decision.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "b2a3b3ac-01c0-4671-8669-920b99e5f959",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4465"
+}

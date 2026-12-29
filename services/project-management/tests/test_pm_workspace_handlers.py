@@ -16,9 +16,11 @@ from typing import Any
 import pytest
 from galaxy_common.auth import Caller, use_caller
 from galaxy_common.handler import TmfRequest, parse_request
+from galaxy_common.policy import IsAuthorizedResult
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError
 
+from project_management import deps
 from project_management.checklists import (
     complete_project_checklist_item,
     delete_project_acceptance,
@@ -30,6 +32,7 @@ from project_management.config import BASE_PATH
 from project_management.workspace import (
     bypass_project_task,
     list_my_follow_ups,
+    list_overdue_task,
     recall_project_task,
 )
 
@@ -45,8 +48,12 @@ TEMPLATE_ID = "e5f6a7b8-0000-4000-8000-000000000001"
 ACCEPTANCE_ID = "b7c8d9e0-0000-4000-8000-000000000009"
 
 
-def _request(method: str, path: str, *, body: Any = None) -> TmfRequest:
-    return parse_request(make_api_event(method=method, path=path, body=body))
+def _request(
+    method: str, path: str, *, body: Any = None, query: str = ""
+) -> TmfRequest:
+    return parse_request(
+        make_api_event(method=method, path=path, body=body, query_string=query)
+    )
 
 
 def _project(owner: str | None = "user-pm", state: str = "active") -> dict[str, Any]:
@@ -295,6 +302,54 @@ def test_unauthorized_caller_403_state_unchanged(
 
 
 OTHER_PM = Caller(kind="user", subject="user-other", roles=("customerProjectManager",))
+ROLELESS = Caller(kind="user", subject="user-roleless", roles=())
+INTEGRATION = Caller(
+    kind="user", subject="user-integration", roles=("integrationEngineer",)
+)
+READ_ONLY = Caller(kind="user", subject="user-readonly", roles=("internalReadOnly",))
+
+
+class _FollowUpsReadPolicy:
+    """Unit stand-in for the role-free ``MyFollowUps`` read permit (m-3426):
+    records every decision, allows ``readProjectData`` on ``MyFollowUps`` for
+    any ``User`` principal (no role condition, no customer condition) and
+    denies anything else; the real-Cedar allow/deny leg is pinned by 12.4."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    def is_authorized(
+        self,
+        *,
+        policy_store_id: str,
+        principal: dict[str, Any],
+        action: dict[str, Any],
+        resource: dict[str, Any],
+        context: dict[str, Any],
+        entities: list[dict[str, Any]] | None,
+    ) -> IsAuthorizedResult:
+        self.calls.append(
+            {
+                "policy_store_id": policy_store_id,
+                "principal": principal,
+                "action": action,
+                "resource": resource,
+                "context": context,
+                "entities": entities,
+            }
+        )
+        allowed = (
+            principal.get("entityType") == "User"
+            and action.get("actionId") == "readProjectData"
+            and resource.get("entityType") == "MyFollowUps"
+        )
+        return IsAuthorizedResult(decision="ALLOW" if allowed else "IMPLICIT_DENY")
+
+
+def _install_follow_ups_policy() -> _FollowUpsReadPolicy:
+    policy = _FollowUpsReadPolicy()
+    deps.set_vp_client(policy)
+    return policy
 
 
 def _seed_follow_up_entries(dsql: Any) -> None:
@@ -352,9 +407,10 @@ def _seed_follow_up_entries(dsql: Any) -> None:
 
 
 def test_follow_ups_contain_only_the_caller_entries(
-    dsql: Any, vp: Any, pm_directory: Any
+    dsql: Any, pm_directory: Any
 ) -> None:
     _seed_follow_up_entries(dsql)
+    _install_follow_ups_policy()
     with use_caller(PM):
         resp = list_my_follow_ups(_request("GET", f"{BASE_PATH}/myFollowUps"))
     assert resp.status == 200
@@ -366,13 +422,77 @@ def test_follow_ups_contain_only_the_caller_entries(
     assert [t["id"] for t in resp.body["tasks"]] == [TASK_ID]
 
 
+def test_follow_ups_authorize_read_project_data_on_my_follow_ups(
+    dsql: Any, pm_directory: Any
+) -> None:
+    _seed_follow_up_entries(dsql)
+    policy = _install_follow_ups_policy()
+    with use_caller(PM):
+        resp = list_my_follow_ups(_request("GET", f"{BASE_PATH}/myFollowUps"))
+    assert resp.status == 200
+    assert len(policy.calls) == 1
+    call = policy.calls[0]
+    assert call["action"]["actionId"] == "readProjectData"
+    assert call["resource"]["entityType"] == "MyFollowUps"
+    assert set(resp.body) == {"projects", "tasks"}
+    assert "checklistItems" not in resp.body
+    assert [p["id"] for p in resp.body["projects"]] == [PROJECT_ID]
+    assert [t["id"] for t in resp.body["tasks"]] == [TASK_ID]
+
+
+@pytest.mark.parametrize(
+    "caller",
+    [ROLELESS, OPS, INTEGRATION, READ_ONLY],
+    ids=["roleless", "orderOperations", "integrationEngineer", "internalReadOnly"],
+)
+def test_follow_ups_every_signed_in_user_reads_only_their_own(
+    dsql: Any, pm_directory: Any, caller: Caller
+) -> None:
+    own_project_id = f"project-{caller.subject}"
+    own_task_id = f"task-{caller.subject}"
+    dsql.seed(
+        "project_customer_project",
+        [
+            {**_project(owner=caller.subject), "id": own_project_id},
+            {**_project(owner="user-other"), "id": "other-project"},
+        ],
+    )
+    dsql.seed(
+        "project_task",
+        [
+            _task(
+                owner=caller.subject,
+                task_id=own_task_id,
+                project_id=own_project_id,
+            ),
+            _task(
+                owner="user-other",
+                task_id="other-task",
+                project_id="other-project",
+            ),
+        ],
+    )
+    policy = _install_follow_ups_policy()
+    with use_caller(caller):
+        resp = list_my_follow_ups(_request("GET", f"{BASE_PATH}/myFollowUps"))
+    assert resp.status == 200
+    assert set(resp.body) == {"projects", "tasks"}
+    assert "checklistItems" not in resp.body
+    # Only the caller's own entries — nothing belonging to user-other.
+    assert [p["id"] for p in resp.body["projects"]] == [own_project_id]
+    assert [t["id"] for t in resp.body["tasks"]] == [own_task_id]
+    assert policy.calls[0]["action"]["actionId"] == "readProjectData"
+    assert policy.calls[0]["resource"]["entityType"] == "MyFollowUps"
+
+
 def test_follow_ups_drop_completed_bypassed_and_unassigned_tasks(
-    dsql: Any, vp: Any, pm_directory: Any
+    dsql: Any, pm_directory: Any
 ) -> None:
     dsql.seed("identity_user", [{"user_id": "user-other", "status": "active"}])
     dsql.seed("identity_role", [{"id": "role-pm", "name": "customerProjectManager"}])
     dsql.seed("identity_user_role", [{"user_id": "user-other", "role_id": "role-pm"}])
     _seed_follow_up_entries(dsql)
+    _install_follow_ups_policy()
     with use_caller(PM):
         resp = list_my_follow_ups(_request("GET", f"{BASE_PATH}/myFollowUps"))
     assert resp.status == 200
@@ -387,7 +507,7 @@ def test_follow_ups_drop_completed_bypassed_and_unassigned_tasks(
 
 
 def test_follow_ups_overdue_flag_is_set_from_the_due_date(
-    dsql: Any, vp: Any, pm_directory: Any
+    dsql: Any, pm_directory: Any
 ) -> None:
     past_due = datetime.now(UTC) - timedelta(days=2)
     future_due = datetime.now(UTC) + timedelta(days=30)
@@ -399,6 +519,7 @@ def test_follow_ups_overdue_flag_is_set_from_the_due_date(
             _task(task_id="future-task", due_date=future_due),
         ],
     )
+    _install_follow_ups_policy()
     with use_caller(PM):
         resp = list_my_follow_ups(_request("GET", f"{BASE_PATH}/myFollowUps"))
     assert resp.status == 200
@@ -406,3 +527,19 @@ def test_follow_ups_overdue_flag_is_set_from_the_due_date(
     assert by_id["past-task"]["overdue"] is True
     assert by_id["past-task"]["dueDate"] is not None
     assert by_id["future-task"]["overdue"] is False
+
+
+def test_overdue_task_validates_fields_and_customer_project_filter(
+    dsql: Any, vp: Any
+) -> None:
+    """DEF-PM-02 (ST201): GET /overdueTask validates its contract query
+    parameters — an unknown ``fields=`` attribute and an empty
+    ``customerProjectId`` filter are TMF 400 InvalidInput."""
+    with use_caller(ADMIN):
+        for query in ("fields=totallyUnknown", "customerProjectId="):
+            with pytest.raises(TmfApiError) as exc_info:
+                list_overdue_task(
+                    _request("GET", f"{BASE_PATH}/overdueTask", query=query)
+                )
+            assert exc_info.value.kind.value == 400
+            assert exc_info.value.reason == "InvalidInput"

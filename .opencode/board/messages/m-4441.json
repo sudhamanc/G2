@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T03:05:22.786Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3268",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified task 11.1: full infra jest suite 745/745 passes (identity-stack tests assert both camelCase groups seed and hyphenated aliases are absent); the API-seeded identity_role rows for pgm-1/internal-ro-1 are exercised by the 11.7 seed/smoke --self-check (both exit 0) and not by a live dev run (not deployed).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4441"
+}

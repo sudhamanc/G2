@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-29T02:18:19.975Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: Review request — task 6.7 listMyFollowUps authorizes readProjectData on MyFollowUps (m-3426/b)",
+  "body": "Task 6.7 (m-3426 (b) / m-3527). Files changed: services/project-management/src/project_management/workspace.py (list_my_follow_ups now authorizes action=readProjectData resource=MyFollowUps instead of ProjectCollection; handler + module docstrings updated; all other handlers untouched), services/project-management/tests/test_pm_workspace_handlers.py (new test asserting the recorded authorize call has actionId readProjectData and resource entityType MyFollowUps; parametrized role-less/orderOperations/integrationEngineer/internalReadOnly caller test asserting 200 + only own {projects, tasks} with no checklistItems; existing follow-ups tests updated). Risky spots to check: (1) the shared conftest FakePolicyClient does not model the role-free MyFollowUps permit and was not edited (outside task 6.7 file list), so the follow-ups unit tests install a local recording policy stand-in (_FollowUpsReadPolicy) via deps.set_vp_client; the real-Cedar allow/deny leg is task 12.4 — please include the MyFollowUps role-free matrix and Client denial there; (2) response shape stays {projects[], tasks[]} with no checklistItems and remains pinned to caller.subject via _actor()/get_my_follow_ups; (3) listOverdueTask (ProjectCollection), _authorize_task_action (ProjectRecord) and every other service change untouched. Checks in services/project-management: focused follow-ups red 8 failed -> green 15 passed; uv run ruff check . PASS; uv run ruff format --check . PASS; uv run mypy --strict src PASS; uv run pytest 1147 passed.",
+  "refs": [
+    "services/project-management/src/project_management/workspace.py",
+    "services/project-management/tests/test_pm_workspace_handlers.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4424",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-29T03:05:26.430Z"
+}

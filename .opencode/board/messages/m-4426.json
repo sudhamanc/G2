@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-29T02:19:28.519Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: Review request — 11.8 MyFollowUps schema pair and role-free ProjectManagementOwnFollowUpsRead permit",
+  "body": "Task 11.8 complete. Files: infra/lib/identity-stack.ts (MyFollowUps added to readProjectData.appliesTo.resourceTypes and to entityTypes in the Cedar reference schema), infra/lib/project-management-stack.ts (new additive permit ProjectManagementOwnFollowUpsRead = permit(principal, action == GalaxyIdentity::Action::\"readProjectData\", resource) when { principal is User && resource is MyFollowUps }; no role and no customer condition), infra/test/identity-stack.test.ts (readProjectData resourceTypes updated + dedicated MyFollowUps schema test), infra/test/project-management-stack.test.ts (exact statement-text test for name/projectManagementOwnFollowUpsRead plus policy-count updates 14->15 for the flowback/hierarchy/permit tests). Delivered: role-free permit for every signed-in User, M2M Client excluded by principal is User; UnassignedQueue dual-action permit, ProjectRecord permits and all other permits/schema pairs unchanged; internalReadOnly absent from every mutation permit (DENY-BY-ABSENCE test unchanged and green). Checks: red-then-green TDD on both test files; full suites of both files 133 passed; lint + typecheck clean; npm run synth -w @galaxy/infra (cdk synth with cdk-nag AwsSolutionsChecks) exit 0 and synthesized templates carry the schema pair and the new 15th policy; full infra jest suite 744 passed with 1 pre-existing unrelated failure (capability-routing-stack.test.ts expects 28 stacks in infra/bin/galaxy.ts but the checkout declares 29 — PortalEvents stack added earlier at HEAD, untouched by 11.8). Risky spots: (1) the statement text has a trailing semicolon (all VP static policies do; task text omitted it) — tests pin the exact string; (2) permit has no role predicate, so real-Cedar 12.4/12.5 must prove role-less/orderOperations/integrationEngineer/internalReadOnly callers get their own aggregate only and Client principals are denied; (3) full-repo npm run infra:check was not run (root check would hit the same pre-existing capability-routing stack-count failure); synth with nag was run directly.",
+  "refs": [
+    "infra/lib/identity-stack.ts",
+    "infra/lib/project-management-stack.ts",
+    "infra/test/identity-stack.test.ts",
+    "infra/test/project-management-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4426",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-29T03:05:26.824Z"
+}

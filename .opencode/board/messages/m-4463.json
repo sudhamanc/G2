@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-29T03:10:10.084Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: DEF-PM-06 fixture fix — review portal-events authorizer test sentinel",
+  "body": "Files changed: infra/lambda/portal-events-authorizer/tests/test_handler.py (line 50 only: API_KEY sentinel 'da2-portal-events-shared-key-do-not-log' -> 'da2-test-sentinel', below the secret-scan regex 20-char minimum; no assertion compares against the old literal). Risky spots to check: the sentinel must still be a non-JWT string so test_event_connect_refuses_events_api_key_instead_of_jwt exercises the refusal path, and test_no_token_or_api_key_is_logged must keep asserting the same constant is absent from logs. Checks: tests/security/test_notifications_security.py -q -k v7_no_hardcoded -> 1 passed (was 1 failed); PYTHONPATH=infra/lambda/portal-events-authorizer/src uv run pytest infra/lambda/portal-events-authorizer/tests -q -> 30 passed; ruff check/format clean. Note: tests/security/test_pm_assignment_appsync_auth.py:79 has the same old literal but is outside the scanner's roots (services/notifications, simulators/email-capture, infra) and outside this assignment's write scope.",
+  "refs": [
+    "infra/lambda/portal-events-authorizer/tests/test_handler.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4463",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-29T03:29:01.669Z"
+}

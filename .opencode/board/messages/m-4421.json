@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-29T02:14:01.185Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: Review request — inline User entity carries sub alongside roles (task 3.3, m-3425/m-3526)",
+  "body": "Task 3.3 helper fix: galaxy_common.policy.authorize now sends the inline User entity attributes roles (set) and sub ({\"string\": caller.subject}) for user principals only; Client principals still send no entities. Files changed: packages/py-common/src/galaxy_common/policy.py (attributes + module docstring), packages/py-common/tests/test_policy.py (inline entity assertion updated to include sub and new test_inline_user_entity_carries_sub_equal_to_caller_subject; existing client/no-extra-query context assertions unchanged). Risky spots: (1) principal.sub now resolves as Cedar String against reference schema User.sub; permit text and schema untouched; (2) Client principal still entities is None and zero extra queries; (3) context assembly byte-identical for non-PGM callers. Verify with real Cedar at 12.4 (owning PM allow vs non-owner deny). Checks: focused test_policy red 2 failed -> green 24 passed; py-common ruff check/format, mypy --strict src, pytest all green (616 passed).",
+  "refs": [
+    "packages/py-common/tests/test_policy.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4421",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-29T03:05:25.920Z"
+}

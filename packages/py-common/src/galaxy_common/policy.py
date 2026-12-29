@@ -12,7 +12,8 @@ Flow (design › ``galaxy_common.policy``):
    handler authenticated first); absent → contained 500 (defensive);
 2. the principal (``User``/``Client`` entity identifier) and, for users, the
    **inline principal entity** carrying the ``roles`` attribute from
-   ``cognito:groups`` — passed in the request, never entity-synced;
+   ``cognito:groups`` and the caller's subject as the ``sub`` attribute
+   (m-3425) — passed in the request, never entity-synced;
 3. the caller's customer assignments (user principals only) from
    ``identity_customer_assignment`` → ``assignedCustomers`` context;
 4. one Verified Permissions ``IsAuthorized`` call (lazy boto3, ~3 s timeout,
@@ -275,7 +276,9 @@ def authorize(
     if not store_id:
         raise RuntimeError("GALAXY_VP_POLICY_STORE_ID is required for authorization")
 
-    # 2. Principal + inline principal entity (roles attribute, user only).
+    # 2. Principal + inline principal entity (roles and sub attributes, user
+    #    only — m-3425: the owning-PM permit reads principal.sub). Client
+    #    principals send no inline entity.
     principal = {
         "entityType": "Client" if caller.kind == "client" else "User",
         "entityId": caller.subject,
@@ -288,7 +291,8 @@ def authorize(
                 "attributes": {
                     "roles": {
                         "set": [{"string": role} for role in caller.roles],
-                    }
+                    },
+                    "sub": {"string": caller.subject},
                 },
             }
         ]

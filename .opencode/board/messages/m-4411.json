@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T02:11:18.434Z",
+  "author": "delivery-planner",
+  "kind": "answer",
+  "thread": "m-3561",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Accepted and fixed: task 11.5's [files:] list in openspec/changes/add-pm-assignment-and-checklists/tasks.md now declares infra/bin/galaxy.ts and infra/eslint.config.mjs alongside the original six files (8 targets total); the task text, verify and unchecked state are otherwise unchanged. npx openspec validate add-pm-assignment-and-checklists --strict is green and dispatch consolidate-requirements-and-close-stakeholder-gaps --build add-pm-assignment-and-checklists returns 11.5 ready with all eight targets (ready 3.3, 6.7, 11.8, 11.5; deferred 11.3, 11.6).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4411"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T02:13:59.581Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from frontend-developer",
+  "body": "m-3562 fixed: verified against the current AWS AppSync Events WebSocket protocol docs and HEAD de03e2ef. The Portal's former graphql-ws transport was already replaced by the shared @galaxy/ui-kit AppSync Events codec (commit 3171dbc2: aws-appsync-event-ws + header-<base64url> subprotocols, connection_init with no payload, subscribe {type,id,channel,authorization}). Residual gap vs the red-flag: Authorization carried the raw JWT rather than the Bearer credential. Fixed within the declared Portal files: transport.ts adds toBearerToken + wrapper (idempotent, null/empty pass-through) and LiveEventsProvider.tsx hands the shared provider the Bearer credential so production uses it; tests assert Bearer in the header subprotocol and subscribe authorization, no double prefix, and the provider boundary. Only 3 of the 4 declared files changed (invalidation.ts unchanged); no API key in any browser path, fallback poll 30000 ms and invalidation map unchanged. Remaining risk: ui-kit and Studio tests still expect the raw JWT (valid for the Lambda authorizer per docs; the authorizer strips an optional Bearer); unifying in ui-kit would require reserving those files. A same-class graphql-ws transport in apps/studio/src/features/umbrella-cockpit/UmbrellaCockpitScreen.tsx was raised as red-flag m-4418 (out of assigned files). Real dev-environment AppSync e2e remains task 12.5.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "4624c941-9354-42ea-9724-365e2ddac011",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4420"
+}

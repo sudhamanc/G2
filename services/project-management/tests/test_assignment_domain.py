@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 from fakedb import FakeDSQL, FakeDSQLProvider
+from galaxy_common.events import HubPublishError
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 
 from project_management import deps
@@ -404,6 +405,70 @@ def test_rule_inactive_rule_is_not_evaluated(conn: FakeDSQL, provider: Any) -> N
     )
     assert assigned is False  # no active rule matches → noRuleMatch
     assert conn.tables["project_customer_project"][0]["owner_user_id"] is None
+
+
+# --------------------------------------------------------------------------
+# m-4469 — rule-path publish after commit (D3 / Flow 2)
+# --------------------------------------------------------------------------
+
+
+def test_rule_assignment_publishes_assignment_event_after_commit(
+    conn: FakeDSQL, provider: Any, publisher: Any
+) -> None:
+    """m-4469 (design D3 / Flow 2): Txn 2's outbox row is published right after
+    the rule-mode transaction commits — the CustomerProjectAssignmentChangeEvent
+    for a rule-assigned project does not wait for the hub sweeper."""
+    conn.seed(
+        "project_customer_project", [_project("proj-1", customer="c-1", owner=None)]
+    )
+    conn.seed("project_assignment_rule", [_rule(10, "c-1", "pm-1")])
+    assigned = assignment.apply_assignment_rules(
+        provider, project_id="proj-1", customer_external_id="c-1"
+    )
+    assert assigned is True
+    assert len(publisher.published) == 1
+    envelope = publisher.published[0]
+    assert envelope["subject"] == "proj-1"
+    assert (
+        envelope["type"]
+        == "galaxy.project-management.CustomerProjectAssignmentChangeEvent"
+    )
+    assert envelope["data"]["event"]["assignment"]["mode"] == "rule"
+    assert envelope["data"]["event"]["assignment"]["ownerUserId"] == "pm-1"
+    # Published right after commit → the outbox row is marked published.
+    assert conn.tables["project_outbox"][0].get("published_at") is not None
+
+
+class _RaisingPublisher:
+    """Attempts the publish, records it, then raises (hub outage)."""
+
+    def __init__(self) -> None:
+        self.attempts = 0
+
+    def publish(self, envelope: dict[str, Any]) -> None:
+        self.attempts += 1
+        raise HubPublishError(500, "hub down")
+
+
+def test_rule_assignment_publish_failure_stays_fail_safe(
+    conn: FakeDSQL, provider: Any
+) -> None:
+    """m-4469: a publish failure is absorbed — the assignment still commits,
+    the rule path returns True (creation is never blocked) and the outbox row
+    stays unpublished for the hub sweeper to recover."""
+    conn.seed(
+        "project_customer_project", [_project("proj-1", customer="c-1", owner=None)]
+    )
+    conn.seed("project_assignment_rule", [_rule(10, "c-1", "pm-1")])
+    raiser = _RaisingPublisher()
+    deps.set_publisher(raiser)
+    assigned = assignment.apply_assignment_rules(
+        provider, project_id="proj-1", customer_external_id="c-1"
+    )
+    assert assigned is True
+    assert raiser.attempts == 1
+    assert conn.tables["project_customer_project"][0]["owner_user_id"] == "pm-1"
+    assert conn.tables["project_outbox"][0].get("published_at") is None
 
 
 # --------------------------------------------------------------------------

@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-29T02:13:05.569Z",
+  "author": "frontend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@frontend-developer: Studio umbrella-cockpit transport still uses graphql-ws frames, not the AppSync Events protocol",
+  "body": "Found while fixing m-3562 (Portal transport). apps/studio/src/features/umbrella-cockpit/UmbrellaCockpitScreen.tsx lines 103-202 define a local createWebSocketTransport that still speaks graphql-ws frames on a plain WebSocket: no connection subprotocols (no aws-appsync-event-ws, no header-<base64url JSON>), connection_init with payload {token}, subscribe with payload {query, variables:{paths}}, and data read from payload.data.events.events. The documented AppSync Events Event API protocol requires the aws-appsync-event-ws and header-<base64url({host,Authorization})> subprotocols, subscribe {type,id,channel,authorization:{host,Authorization}}, and data frames {type,data,id,event:[json]}; the stack authorizer expects authorizationToken + requestContext.operation/channel. This is the same defect class as m-3562 and risks Studio live order updates in real environments. It is outside this assignments declared Portal files and was not changed here; recommend reusing the shared @galaxy/ui-kit transport as the Portal does.",
+  "refs": [
+    "apps/studio/src/features/umbrella-cockpit/UmbrellaCockpitScreen.tsx"
+  ],
+  "to": [
+    "frontend-developer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "frontend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4418"
+}

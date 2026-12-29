@@ -937,10 +937,16 @@ function buildCedarSchema(): Record<string, unknown> {
         // (listUnassignedQueue) authorizes readProjectData on UnassignedQueue
         // (the UnassignedQueue permit below), so the reference schema declares
         // the pair. Reference-only (validation is OFF).
+        // add-pm-assignment-and-checklists (task 11.8; design › Security and
+        // IAM › Cedar — Own follow-ups MyFollowUps resource type; m-3426 (b) /
+        // decision m-3527): MyFollowUps joins readProjectData's resourceTypes —
+        // the role-free own-follow-ups permit ProjectManagementOwnFollowUpsRead
+        // (ProjectManagement stack) authorizes readProjectData on MyFollowUps
+        // for every signed-in User. Reference-only (validation is OFF).
         readProjectData: {
           appliesTo: {
             principalTypes: ['User', 'Client'],
-            resourceTypes: ['ProjectCollection', 'ProjectRecord', 'UnassignedQueue'],
+            resourceTypes: ['ProjectCollection', 'ProjectRecord', 'UnassignedQueue', 'MyFollowUps'],
           },
         },
         // add-pm-assignment-and-checklists (task 11.2; design › Security and
@@ -1282,6 +1288,14 @@ function buildCedarSchema(): Record<string, unknown> {
         UnassignedQueue: entityType(),
         ProjectAssignmentRule: entityType(),
         ProjectChecklistTemplate: entityType(),
+        // add-pm-assignment-and-checklists (task 11.8; design › Security and
+        // IAM › Cedar — Own follow-ups MyFollowUps resource type; m-3426 (b) /
+        // decision m-3527): the MyFollowUps decision resource — the role-free
+        // readProjectData permit (ProjectManagementOwnFollowUpsRead in the
+        // ProjectManagement stack) authorizes every signed-in User's own
+        // follow-ups read against it; M2M Client principals are excluded by
+        // `principal is User`. Reference-only (validation is OFF).
+        MyFollowUps: entityType(),
         // add-nrm-simulator-and-billing-bridge (task 8.1; design › D10): the
         // billing-instruction decision resource (the delivered service passes
         // `resource="BillingInstruction"` for the submit/manage decisions).

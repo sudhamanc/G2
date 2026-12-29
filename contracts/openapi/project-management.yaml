@@ -5362,6 +5362,10 @@ paths:
         mutation path. Every PATCH is answered with a TMF `409` (reason
         `ImmutableRecord`) and the record is unchanged; the operation is
         declared so the immutability guarantee is contract-testable.
+        Authentication and the required `Idempotency-Key` are checked first
+        (TMF `401`; `400` `MissingIdempotencyKey`), then the refusal. The
+        refusal does not depend on the `{id}`: an unknown id is also answered
+        `409`, never `404`.
       tags: [projectChecklist]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -5375,6 +5379,12 @@ paths:
               description: Any merge-patch body — refused unconditionally.
               additionalProperties: true
       responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "409":
           description: >
             The record is immutable. TMF-shaped `409` with non-empty `code`
@@ -5391,18 +5401,32 @@ paths:
                     reason: ImmutableRecord
                     message: "The customer-acceptance record is immutable"
                     status: "409"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
     delete:
       operationId: deleteProjectAcceptance
       summary: Delete an acceptance record (always refused)
       description: >
         **Always refused.** The acceptance record is immutable and never
         deleted. Every DELETE is answered with a TMF `409` (reason
-        `ImmutableRecord`); the record is unchanged.
+        `ImmutableRecord`); the record is unchanged. Authentication and the
+        required `Idempotency-Key` are checked first (TMF `401`; `400`
+        `MissingIdempotencyKey`), then the refusal. The refusal does not
+        depend on the `{id}`: an unknown id is also answered `409`, never
+        `404`.
       tags: [projectChecklist]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
       responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "409":
           description: >
             The record is immutable. TMF-shaped `409` with non-empty `code`
@@ -5419,6 +5443,10 @@ paths:
                     reason: ImmutableRecord
                     message: "The customer-acceptance record is immutable"
                     status: "409"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /tmf-api/projectManagement/v5/overdueTask:
     get:
       operationId: listOverdueTask

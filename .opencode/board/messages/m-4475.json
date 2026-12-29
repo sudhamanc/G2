@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-29T03:20:30.661Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "m-4469 fix: rule-path CustomerProjectAssignmentChangeEvent published after commit",
+  "body": "Fixed m-4469. Files changed: services/project-management/src/project_management/domain/assignment.py (apply_assignment_rules now captures the Txn 2 outbox rows and calls events.publish_rows after commit, wrapped fail-safe) and services/project-management/tests/test_assignment_domain.py (two new unit tests: publish-after-commit + publish-failure fail-safe). Risky spots to check: the rule path's publish failure handling (fail-safe creation, sweeper recovery) and that no other rule-path caller duplicates the publish. Checks: ruff check/format + mypy --strict src + pytest -q (1172 passed) in services/project-management; tests/integration/test_pm_assignment_target_coverage.py + tests/integration/test_pm_assignment_local.py (18 passed).",
+  "refs": [
+    "services/project-management/src/project_management/domain/assignment.py"
+  ],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4475",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-29T03:29:03.124Z"
+}

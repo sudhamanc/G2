@@ -117,6 +117,7 @@ __all__ = [
     "site_to_resource",
     "status_report_to_resource",
     "task_to_resource",
+    "unassigned_queue_entry_to_resource",
     "write_appointment_create_event",
     "write_appointment_state_change_event",
     "write_checklist_state_change_event",
@@ -219,6 +220,34 @@ def project_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any]:
         }
     )
     resource["ownerUserId"] = row.get("owner_user_id")
+    resource["executionReadiness"] = row.get("execution_readiness") or "pending"
+    return resource
+
+
+def unassigned_queue_entry_to_resource(
+    row: dict[str, Any], base_path: str
+) -> dict[str, Any]:
+    """The ``UnassignedQueueEntry`` resource (contract › UnassignedQueueEntry) —
+    the summary-only entry the ``unassignedQueue`` collection lists: project id,
+    name, description, customer reference, state, readiness and timestamps, and
+    **no sites, tasks or other project detail** (no ``source``/``ownerUserId``).
+    ``executionReadiness`` is always present (default ``pending``), like the
+    project resource; ``href`` points at the project URI (a queue entry does not
+    grant access to it)."""
+    resource_id = str(row["id"])
+    resource = domain.without_none(
+        {
+            "id": resource_id,
+            "href": f"{base_path}/customerProject/{resource_id}",
+            "@type": "UnassignedQueueEntry",
+            "name": row["name"],
+            "description": row.get("description"),
+            "customerExternalId": row["customer_external_id"],
+            "state": row["state"],
+            "createdDate": domain.iso(row.get("created_at")),
+            "lastUpdated": domain.iso(row.get("updated_at")),
+        }
+    )
     resource["executionReadiness"] = row.get("execution_readiness") or "pending"
     return resource
 

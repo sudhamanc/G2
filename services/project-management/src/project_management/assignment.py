@@ -44,7 +44,9 @@ from project_management.domain import checklists as checklists_domain
 from project_management.reads import (
     apply_fields,
     page_headers,
+    parse_bool_filter,
     parse_fields,
+    parse_filter,
     parse_paging,
     path_id,
     uuid_or_404,
@@ -190,22 +192,24 @@ def _project_resource(row: dict[str, Any]) -> dict[str, Any]:
 def list_unassigned_queue(request: TmfRequest) -> TmfResponse:
     """``GET /unassignedQueue`` — the owner-less claim pool (FIFO). Readable by
     PM / PGM / admin (the ``UnassignedQueue`` Cedar permit); any other role is
-    refused 403 with no entries disclosed."""
+    refused 403 with no entries disclosed. Each entry is the summary-only
+    ``UnassignedQueueEntry`` resource (no sites, tasks or other project
+    detail); ``fields=`` validates against ``UnassignedQueueEntryFields``."""
+    offset, limit = parse_paging(request)
+    fields = parse_fields(request, domain.UNASSIGNED_QUEUE_ENTRY_FIELDS)
     authorize(
         action="readProjectData",
         resource=_UNASSIGNED_QUEUE,
         vp_client=deps.get_vp_client(),
         provider=deps.get_provider(),
     )
-    offset, limit = parse_paging(request)
-    fields = parse_fields(request, domain.CUSTOMER_PROJECT_FIELDS)
     total, rows = assignment_domain.list_unassigned_projects(
         deps.get_provider(), offset=offset, limit=limit
     )
-    items = [_project_resource(row) for row in rows]
+    items = [events.unassigned_queue_entry_to_resource(row, BASE_PATH) for row in rows]
     return TmfResponse(
         200,
-        apply_fields(items, fields, domain.CUSTOMER_PROJECT_REQUIRED),
+        apply_fields(items, fields, domain.UNASSIGNED_QUEUE_ENTRY_REQUIRED),
         headers=page_headers(total, len(items)),
     )
 
@@ -364,17 +368,19 @@ def _authorize_rule(
 
 def list_project_assignment_rule(request: TmfRequest) -> TmfResponse:
     """``GET /projectAssignmentRule`` — admin/PGM-readable (the accepted
-    residual: PGM rule reads are unscoped configuration metadata)."""
+    residual: PGM rule reads are unscoped configuration metadata). Validates
+    the contract query parameters (``fields=`` allow-list; boolean ``active``;
+    non-empty ``customerExternalId``)."""
+    offset, limit = parse_paging(request)
+    fields = parse_fields(request, domain.PROJECT_ASSIGNMENT_RULE_FIELDS)
+    active = parse_bool_filter(request, "active")
+    customer = parse_filter(request, "customerExternalId")
     authorize(
         action=_ASSIGNMENT_ACTION,
         resource=_RULE_RESOURCE,
         vp_client=deps.get_vp_client(),
         provider=deps.get_provider(),
     )
-    offset, limit = parse_paging(request)
-    active_raw = request.query.get("active")
-    active = None if active_raw is None else active_raw.strip().lower() == "true"
-    customer = request.query.get("customerExternalId")
     total, rows = assignment_domain.list_rules(
         deps.get_provider(),
         offset=offset,
@@ -382,7 +388,11 @@ def list_project_assignment_rule(request: TmfRequest) -> TmfResponse:
         active=active,
         customer_external_id=customer,
     )
-    items = [_rule_resource(row) for row in rows]
+    items = apply_fields(
+        [_rule_resource(row) for row in rows],
+        fields,
+        domain.PROJECT_ASSIGNMENT_RULE_REQUIRED,
+    )
     return TmfResponse(200, items, headers=page_headers(total, len(items)))
 
 

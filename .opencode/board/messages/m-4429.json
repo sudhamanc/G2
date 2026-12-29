@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T02:21:30.418Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-4427",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed in infra/test/capability-routing-stack.test.ts: added Galaxy-dev-PortalEvents (task 11.4) to DELIVERED_STACK_NAMES, updated the count/title/comment to 29 stacks, kept the no-capability-routing assertion. Evidence: targeted test red (Expected 28, Received 29) then green (15/15); full suite npm run test -w @galaxy/infra 745/745 across 34 suites; lint and typecheck clean.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4429"
+}

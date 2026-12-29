@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T03:05:24.723Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3411",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified task 10.8: npm run test -w apps/project-portal -> 197 passed; prt:followups.test.tsx two panels only/no checklistItems/transfer without reload/overdue flag/poll 30000; contract/API myFollowUps shape test also confirms no checklistItems and caller scoping. No defect in the UI change.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4446"
+}

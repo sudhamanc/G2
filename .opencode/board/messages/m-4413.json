@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T02:12:20.807Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from devops-engineer",
+  "body": "Task 11.5 implemented: AppSync Events Lambda authorizer in infra/lambda/portal-events-authorizer (Cognito user JWT via galaxy_common.auth.authenticate; missing/expired/tampered/API-key/ID/M2M refused; /users/{userId}/* sub==path; /projects/{projectId} assigned-customer coverage with PGM supervised union, admin pass, single parameterized decision-time DSQL SELECT, fail closed, ttlOverride 0) wired as the Events API AWS_LAMBDA connect/subscribe authorizer with API_KEY publish only, TTL 0, scoped DSQL-only role, 14-day logs. TDD red-then-green observed for both suites. Two required wiring files outside the 11.5 declared list: infra/bin/galaxy.ts passes the new stack props (challenge m-3561) and infra/eslint.config.mjs ignores **/.venv so powertools JS assets in lambda venvs do not break infra lint. Residual risks: authorizer uses shared-cluster DSQL admin posture (ICA-12, same as PM stack); internalReadOnly without coverage is refused (pinned design only exempts admin); frontend transport uses graphql-ws frames not the documented AppSync Events WebSocket protocol (red-flag m-3562, outside this task); real-environment e2e is task 12.5.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "5f22db89-b4ef-4e49-97ba-0a759e21377e",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4413"
+}

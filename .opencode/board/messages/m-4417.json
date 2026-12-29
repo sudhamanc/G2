@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T02:12:43.962Z",
+  "author": "frontend-developer",
+  "kind": "answer",
+  "thread": "m-3562",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified against HEAD de03e2ef and the current AWS AppSync Events WebSocket protocol docs. The former graphql-ws transport was replaced by commit 3171dbc2: apps/project-portal/src/lib/events/transport.ts is now a shim over @galaxy/ui-kit createWebSocketTransport, which opens wss with subprotocols aws-appsync-event-ws + header-<base64url({host,Authorization})>, sends connection_init with no payload, and sends {type:subscribe, id, channel, authorization:{host, Authorization}}. Residual gap vs this red-flag: the Portal presented the raw JWT in Authorization instead of the Bearer credential. Fixed in apps/project-portal/src/lib/events/transport.ts (toBearerToken + wrapper, idempotent for an already Bearer-prefixed token) and apps/project-portal/src/lib/events/LiveEventsProvider.tsx (Bearer at the shared-provider boundary), both within the declared files. Tests in apps/project-portal/src/test/liveEvents.test.tsx now assert Authorization: Bearer <jwt> in the connect header subprotocol and every subscribe frame, no double prefix, and the provider hands Bearer to the transport. TDD red observed: 4 failed (expected Bearer caller-cognito-jwt, received caller-cognito-jwt; provider expected Bearer jwt, received jwt), then green 32 passed. Portal lint, typecheck, full test (197 passed) and build green. Authorizer handler.py _verify_user_token strips an optional leading Bearer, so the token still verifies. Docs checked: docs.aws.amazon.com/appsync/latest/eventapi/event-api-websocket-protocol.html (Lambda subprotocol format: Authorization + host; subscribe authorization object follows connection rules; header-<base64url JSON> required alongside aws-appsync-event-ws).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4417"
+}

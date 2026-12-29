@@ -151,6 +151,17 @@ ORDER_OPERATIONS_CALLER = Caller(
 #: A user with NO project role (the write-deny leg — T1/T2).
 NO_ROLE_CALLER = Caller(kind="user", subject="plain-contract-sub", roles=())
 
+#: add-pm-assignment-and-checklists (12.2–12.6): a second active project
+#: manager covering both seeded customers (a valid assign/transfer target for
+#: either project), a program manager and an internal-read-only caller.
+PM_SECOND_SUB = "pm-second"
+PGM_SUB = "pgm-contract-sub"
+INTERNAL_READ_ONLY_SUB = "ro-contract-sub"
+PGM_CALLER = Caller(kind="user", subject=PGM_SUB, roles=("programManager",))
+INTERNAL_READ_ONLY_CALLER = Caller(
+    kind="user", subject=INTERNAL_READ_ONLY_SUB, roles=("internalReadOnly",)
+)
+
 #: The project-management M2M publisher client (the named-Client publish
 #: binding — T8).
 PM_M2M_CALLER = Caller(kind="client", subject="client-project-management-m2m", roles=())
@@ -424,10 +435,46 @@ def _seed(conn: Any) -> None:
     one of the 16 operations to answer a realistic 200.
     """
     conn.seed(
+        "identity_role",
+        [
+            {"id": "role-admin", "name": "admin"},
+            {"id": "role-pm", "name": "customerProjectManager"},
+            {"id": "role-pgm", "name": "programManager"},
+            {"id": "role-ro", "name": "internalReadOnly"},
+            {"id": "role-ops", "name": "orderOperations"},
+        ],
+    )
+    conn.seed(
+        "identity_user",
+        [
+            {"user_id": ADMIN_CALLER.subject, "status": "active"},
+            {"user_id": PM_CALLER.subject, "status": "active"},
+            {"user_id": ORDER_OPERATIONS_CALLER.subject, "status": "active"},
+            {"user_id": NO_ROLE_CALLER.subject, "status": "active"},
+            {"user_id": PM_SECOND_SUB, "status": "active"},
+            {"user_id": PGM_SUB, "status": "active"},
+            {"user_id": INTERNAL_READ_ONLY_SUB, "status": "active"},
+        ],
+    )
+    conn.seed(
+        "identity_user_role",
+        [
+            {"user_id": PM_CALLER.subject, "role_id": "role-pm"},
+            {"user_id": PM_SECOND_SUB, "role_id": "role-pm"},
+            {"user_id": PGM_SUB, "role_id": "role-pgm"},
+            {"user_id": INTERNAL_READ_ONLY_SUB, "role_id": "role-ro"},
+            {"user_id": ORDER_OPERATIONS_CALLER.subject, "role_id": "role-ops"},
+        ],
+    )
+    conn.seed(
         "identity_customer_assignment",
         [
             {"user_id": PM_CALLER.subject, "customer_key": CUSTOMER_A},
             {"user_id": ORDER_OPERATIONS_CALLER.subject, "customer_key": CUSTOMER_A},
+            # pm-second is an active PM covering both seeded customers (a valid
+            # manual assign/transfer target for either project).
+            {"user_id": PM_SECOND_SUB, "customer_key": CUSTOMER_A},
+            {"user_id": PM_SECOND_SUB, "customer_key": CUSTOMER_B},
         ],
     )
     conn.seed(
@@ -790,6 +837,30 @@ def dsql() -> Any:
     """The current in-memory DSQL connection (outbox-row assertions)."""
     assert _conn is not None
     return _conn
+
+
+def seed_rows(table: str, rows: list[dict[str, Any]]) -> None:
+    """Add rows to the in-memory DSQL fake (e.g. an owner-less project or a
+    seeded checklist instance a contract test needs before calling the API)."""
+    assert _conn is not None
+    _conn.seed(table, rows)
+
+
+def table_rows(table: str) -> list[dict[str, Any]]:
+    """A snapshot of the rows in one fake table (audit/outbox/acceptance
+    assertions)."""
+    assert _conn is not None
+    return [dict(row) for row in _conn.tables.get(table, [])]
+
+
+def outbox_rows() -> list[dict[str, Any]]:
+    """The rows the outbox writer persisted (the transactional-event rows)."""
+    return table_rows("project_outbox")
+
+
+def audit_rows() -> list[dict[str, Any]]:
+    """The identity audit-entry rows written by the handlers (TM-5)."""
+    return table_rows("identity_audit_entry")
 
 
 @contextlib.contextmanager

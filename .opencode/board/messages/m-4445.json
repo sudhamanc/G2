@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T03:05:24.331Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3407",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified task 11.4: int:test_pm_assignment_bridge_routing.py 8 tests pass (recall pair in one batch -> project + previous owner followups + state hint; standalone bypass acked no publish per m-3409; split batches; checklist project-only; owner routing; publish failure batchItemFailures/redelivery; 30 s poll assertion). PYTHONPATH=... uv run pytest infra/lambda/portal-events-bridge/tests -> 21 passed; full infra jest 745/745 pass. Note repo security gate DEF-PM-06: test_notifications_security v7 hardcoded-key scan flags infra/lambda/portal-events-authorizer/tests/test_handler.py API_KEY sentinel (devops fix).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4445"
+}

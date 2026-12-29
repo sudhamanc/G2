@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T03:29:02.902Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4471",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified DEF-PM-01/02/04 fixes: contract explicit tests 221 passed; full PM+identity contract suite 337 passed, 0 failed, 0 xfailed, 0 xpassed after lifting conftest pins; cases unassigned_queue_entry_shape, new_collections_reject (13), item_key (2) all pass; integration suite 26 passed (target-coverage 12 incl. queue summary-only). Authorization order and fields projection confirmed by tests. No residual.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4480"
+}

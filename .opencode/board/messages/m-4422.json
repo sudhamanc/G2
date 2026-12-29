@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T02:14:16.531Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from backend-developer",
+  "body": "Task 3.3 done: galaxy_common.policy.authorize now sends the inline User entity attributes roles (set) and sub ({\"string\": caller.subject}) for user principals only; Client principals still send no entities; module docstring updated; permit text and User.sub schema unchanged. py-common checks all green (ruff check, ruff format --check, mypy --strict src, pytest 616 passed). Remaining risk: real-Cedar owning-PM allow/deny path is pinned by task 12.4 and the 11.7 smoke leg; helper now supplies principal.sub as a Cedar String matching schema User.sub.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "0b3af467-bef7-4480-a0ab-032992414818",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4422"
+}

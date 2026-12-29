@@ -356,12 +356,13 @@ describe('ProjectManagementStack — Cedar policies (7.1/7.2, design §5, T8)', 
     expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain(PRODUCT_ORDERING_M2M_CLIENT_ID);
   });
 
-  test('all fourteen policy names carry the name/ prefix (the delivered ICA fix)', () => {
+  test('all fifteen policy names carry the name/ prefix (the delivered ICA fix)', () => {
     // The delivered five, the three hierarchy policies
-    // (add-project-hierarchy-model task 7.1) and the six pm-assignment policies
-    // (add-pm-assignment-and-checklists task 11.2).
+    // (add-project-hierarchy-model task 7.1), the six pm-assignment policies
+    // (add-pm-assignment-and-checklists task 11.2) and the role-free
+    // own-follow-ups permit (task 11.8).
     const names = cedarPolicies().map((p) => p.name);
-    expect(names).toHaveLength(14);
+    expect(names).toHaveLength(15);
     for (const name of names) {
       expect(name).toMatch(/^name\//);
     }
@@ -507,6 +508,35 @@ describe('ProjectManagementStack — pm-assignment Cedar policies (11.2, design 
     expect(statement).not.toContain('internalReadOnly');
     expect(statement).not.toContain('orderOperations');
     expect(statement).not.toContain('integrationEngineer');
+  });
+
+  test('ProjectManagementOwnFollowUpsRead is the role-free own-follow-ups read permit (11.8, m-3426 (b))', () => {
+    // design › Security and IAM › Cedar — Own follow-ups (MyFollowUps
+    // resource type); m-3426 (b) / decision m-3527: one additive permit —
+    // permit(principal, action == readProjectData, resource) when
+    // { principal is User && resource is MyFollowUps }. It carries NO role
+    // condition and NO customer condition: every signed-in Cognito user
+    // (including role-less callers and orderOperations / integrationEngineer /
+    // internalReadOnly) reads their own aggregate because the handler query is
+    // pinned to caller.subject; M2M Client principals are excluded by
+    // `principal is User`.
+    const statement = cedarStatement('projectManagementOwnFollowUpsRead');
+    expect(statement).toBe(
+      'permit(principal, action == GalaxyIdentity::Action::"readProjectData", resource) ' +
+        'when { principal is User && resource is MyFollowUps };',
+    );
+    // Role-free, customer-free, Client-free.
+    expect(statement).toContain('principal is User');
+    expect(statement).toContain('resource is MyFollowUps');
+    expect(statement).not.toContain('principal is Client');
+    expect(statement).not.toContain('principal.roles');
+    expect(statement).not.toContain('assignedCustomers');
+    expect(statement).not.toContain('targetCustomer');
+    expect(statement).not.toContain('supervisedPMs');
+    // Read-only: no mutation action and no mutation role vocabulary.
+    expect(statement).not.toContain('manageProjectData');
+    expect(statement).not.toContain('manageProjectAssignment');
+    expect(statement).not.toContain('internalReadOnly');
   });
 
   test('internalReadOnly read-any permit grants readProjectData across ProjectCollection/ProjectRecord with no customer condition', () => {
@@ -1421,10 +1451,11 @@ describe('ProjectManagementStack — flowback queue + consumer + second registra
     // grant already covers the registerHub action for this client — the second
     // registration needs NO new policy. The stack now carries the delivered
     // five PLUS the three additive hierarchy policies of
-    // add-project-hierarchy-model task 7.1 and the six pm-assignment
-    // policies of task 11.2 (14 total) — the flowback registration added none.
+    // add-project-hierarchy-model task 7.1, the six pm-assignment
+    // policies of task 11.2 and the role-free own-follow-ups permit of task
+    // 11.8 (15 total) — the flowback registration added none.
     const policies = cedarPolicies();
-    expect(policies).toHaveLength(14);
+    expect(policies).toHaveLength(15);
     expect(policies.filter((p) => p.statementJson.includes('registerHub'))).toHaveLength(1);
     const registerHub = policies.find((p) => p.name === 'name/projectManagementRegisterHub');
     expect(registerHub).toBeDefined();

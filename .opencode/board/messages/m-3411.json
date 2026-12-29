@@ -19,8 +19,10 @@
   "stage": "build",
   "severity": null,
   "owner": "test-engineer",
-  "status": "open",
+  "status": "acked",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-3411"
+  "id": "m-3411",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-29T03:05:24.527Z"
 }

@@ -19,8 +19,10 @@
   "stage": "build",
   "severity": "major",
   "owner": "delivery-planner",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-3561"
+  "id": "m-3561",
+  "fixedBy": "delivery-planner",
+  "fixedTs": "2026-12-29T02:11:18.634Z"
 }

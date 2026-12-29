@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T03:05:27.372Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4430",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": "m-4427",
+  "subject": null,
+  "body": "Verified capability-routing stack test fix: npm run test -w @galaxy/infra -> 34 suites, 745/745 passed (29-stack list matches infra/bin/galaxy.ts); no leftover 28-stack expectation.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4452"
+}

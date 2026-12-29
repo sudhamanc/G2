@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T03:05:25.146Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3420",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified task 10.9: portal Vitest 197 passed (projectDetail gate-missing-acceptance/gate-no-closure-checklist/gate-open-items, read-only hidden controls, acceptance evidence testid); contract lifecycle/gate tests + gates suite closure refusal order pass. Caveat/defect DEF-PM-04 (backend): the live ProjectChecklistItem resource omits itemKey, so the portal's isAcceptance check cannot render the evidence field against the real API; the frontend tests pass with fixtures carrying itemKey. Backend fix is required (owner backend-developer).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4447"
+}

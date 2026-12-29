@@ -126,6 +126,30 @@ def _close_project(project_id: str) -> None:
     db.transaction(work, provider=deps.get_provider())
 
 
+def _seed_rule_match(dsql: Any, *, target: str = PM.subject) -> None:
+    """An active rule mapping the assigned customer to ``target`` plus the
+    directory rows that validate the target (active project manager covering
+    ``ASSIGNED_CUSTOMER``; the customer assignment is seeded by the ``dsql``
+    fixture)."""
+    dsql.seed("identity_user", [{"user_id": target, "status": "active"}])
+    dsql.seed("identity_role", [{"id": "role-pm", "name": "customerProjectManager"}])
+    dsql.seed("identity_user_role", [{"user_id": target, "role_id": "role-pm"}])
+    dsql.seed(
+        "project_assignment_rule",
+        [
+            {
+                "id": "rule-1",
+                "priority": 1,
+                "customer_external_id": ASSIGNED_CUSTOMER,
+                "target_user_id": target,
+                "active": True,
+                "created_at": NOW,
+                "updated_at": NOW,
+            }
+        ],
+    )
+
+
 # --------------------------------------------------------------------------
 # customerProject create/patch
 # --------------------------------------------------------------------------
@@ -209,6 +233,54 @@ def test_create_for_unassigned_customer_is_refused_no_row(
 
     assert db.transaction(count, provider=deps.get_provider()) == 0
     assert publisher.published == []
+
+
+def test_rule_match_at_creation_returns_the_rule_assigned_owner(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any
+) -> None:
+    """DEF-PM-05 / Spec: 'Matching rule assigns the owner at creation' — the
+    rule evaluation runs after the creation transaction commits (D3), so the
+    201 resource must be built from the refreshed committed row and carry the
+    rule-assigned ``ownerUserId``."""
+    _seed_rule_match(dsql)
+    as_caller(ADMIN)
+    created = _post(
+        writes.create_customer_project_handler,
+        f"{BASE_PATH}/customerProject",
+        {"customerExternalId": ASSIGNED_CUSTOMER, "name": "Rule assigned"},
+    )
+    assert created["statusCode"] == 201, created["body"]
+    body = json.loads(created["body"])
+    assert body["ownerUserId"] == PM.subject
+    row = db.transaction(
+        lambda conn: repository.get_project_by_id(conn, body["id"]),
+        provider=deps.get_provider(),
+    )
+    assert row is not None
+    assert row["owner_user_id"] == PM.subject
+
+
+def test_rule_match_creation_succeeds_when_the_response_refresh_fails(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fail-safe (D3): a failure refreshing the post-rule row never fails an
+    already-committed creation — the 201 falls back to the creation row."""
+    _seed_rule_match(dsql)
+    as_caller(ADMIN)
+
+    def _boom(conn: Any, project_id: str) -> Any:
+        raise RuntimeError("refresh read failed")
+
+    monkeypatch.setattr(repository, "get_project_by_id", _boom)
+    created = _post(
+        writes.create_customer_project_handler,
+        f"{BASE_PATH}/customerProject",
+        {"customerExternalId": ASSIGNED_CUSTOMER, "name": "Rule assigned"},
+    )
+    assert created["statusCode"] == 201, created["body"]
+    projects = dsql.tables["project_customer_project"]
+    assert len(projects) == 1
+    assert projects[0]["owner_user_id"] == PM.subject
 
 
 def test_non_patchable_field_is_rejected(

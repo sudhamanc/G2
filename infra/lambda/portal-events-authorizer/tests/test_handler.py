@@ -47,7 +47,7 @@ ISSUER = "https://cognito-idp.us-east-2.amazonaws.com/us-east-2_test"
 JWKS_URL = f"{ISSUER}/.well-known/jwks.json"
 KID = "portal-events-key-1"
 WEB_CLIENT_ID = "web-client-id-1"
-API_KEY = "da2-portal-events-shared-key-do-not-log"
+API_KEY = "da2-test-sentinel"  # non-secret fixture sentinel, not a JWT
 PROJECT_ID = "11111111-1111-4111-8111-111111111111"
 MISSING_PROJECT_ID = "22222222-2222-4222-8222-222222222222"
 

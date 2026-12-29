@@ -22,6 +22,7 @@ from project_management.assignment import (
     assign_customer_project,
     claim_customer_project,
     create_project_assignment_rule,
+    list_project_assignment_rule,
     list_unassigned_queue,
     mark_project_ready_for_execution,
     transfer_customer_project,
@@ -38,8 +39,12 @@ OPS = Caller(kind="user", subject="user-ops", roles=("orderOperations",))
 CUSTOMER = "c-1"
 
 
-def _request(method: str, path: str, *, body: Any = None) -> TmfRequest:
-    return parse_request(make_api_event(method=method, path=path, body=body))
+def _request(
+    method: str, path: str, *, body: Any = None, query: str = ""
+) -> TmfRequest:
+    return parse_request(
+        make_api_event(method=method, path=path, body=body, query_string=query)
+    )
 
 
 def _project_row(
@@ -109,6 +114,90 @@ def test_queue_refused_for_unauthorized_role(dsql: Any, vp: Any) -> None:
     with use_caller(OPS), pytest.raises(TmfApiError) as exc_info:
         list_unassigned_queue(_request("GET", f"{BASE_PATH}/unassignedQueue"))
     assert exc_info.value.kind.value == 403
+
+
+def test_unassigned_queue_returns_summary_only_entries(dsql: Any, vp: Any) -> None:
+    """DEF-PM-01 (contract › UnassignedQueueEntry): GET /unassignedQueue lists
+    summary-only entries — ``@type`` ``UnassignedQueueEntry`` (id, name,
+    description, customer reference, state, readiness, timestamps) with no
+    CustomerProject detail (no source, ownerUserId, sites or tasks)."""
+    dsql.seed(
+        "project_customer_project",
+        [{**_project_row(PROJECT_ID, owner=None), "description": "Summary text"}],
+    )
+    with use_caller(PM):
+        resp = list_unassigned_queue(_request("GET", f"{BASE_PATH}/unassignedQueue"))
+    assert resp.status == 200
+    assert len(resp.body) == 1
+    entry = resp.body[0]
+    assert entry["@type"] == "UnassignedQueueEntry"
+    allowed_keys = {
+        "id",
+        "href",
+        "@type",
+        "@baseType",
+        "@schemaLocation",
+        "name",
+        "description",
+        "customerExternalId",
+        "state",
+        "executionReadiness",
+        "createdDate",
+        "lastUpdated",
+    }
+    assert set(entry) <= allowed_keys, sorted(set(entry) - allowed_keys)
+    assert "source" not in entry and "ownerUserId" not in entry
+    assert entry["id"] == PROJECT_ID
+    assert entry["href"] == f"{BASE_PATH}/customerProject/{PROJECT_ID}"
+    assert entry["name"] == "Acme"
+    assert entry["description"] == "Summary text"
+    assert entry["customerExternalId"] == CUSTOMER
+    assert entry["state"] == "active"
+    assert entry["executionReadiness"] == "pending"
+    assert entry["createdDate"] == NOW.isoformat()
+
+
+def test_unassigned_queue_fields_allow_list_is_the_summary_schema(
+    dsql: Any, vp: Any
+) -> None:
+    """DEF-PM-01 (contract › UnassignedQueueEntryFields): ``fields=`` over the
+    queue validates against the summary allow-list — an attribute outside it
+    (``source``) is a TMF 400 InvalidInput; a valid selection projects the
+    summary fields and keeps the required ones."""
+    dsql.seed("project_customer_project", [_project_row(PROJECT_ID, owner=None)])
+    with use_caller(PM), pytest.raises(TmfApiError) as exc_info:
+        list_unassigned_queue(
+            _request("GET", f"{BASE_PATH}/unassignedQueue", query="fields=source")
+        )
+    assert exc_info.value.kind.value == 400
+    assert exc_info.value.reason == "InvalidInput"
+    with use_caller(PM):
+        resp = list_unassigned_queue(
+            _request("GET", f"{BASE_PATH}/unassignedQueue", query="fields=name")
+        )
+    assert resp.status == 200
+    assert "name" in resp.body[0]
+    # Required attributes survive the projection; unselected optional ones drop.
+    assert "customerExternalId" in resp.body[0]
+    assert "executionReadiness" not in resp.body[0]
+
+
+def test_list_assignment_rule_validates_query_parameters(dsql: Any, vp: Any) -> None:
+    """DEF-PM-02 (ST201): the rule collection validates its contract query
+    parameters — unknown ``fields=``, a non-boolean ``active`` value and an
+    empty ``customerExternalId`` filter are TMF 400 InvalidInput."""
+    with use_caller(ADMIN):
+        for query in (
+            "fields=totallyUnknown",
+            "active=not-a-bool",
+            "customerExternalId=",
+        ):
+            with pytest.raises(TmfApiError) as exc_info:
+                list_project_assignment_rule(
+                    _request("GET", f"{BASE_PATH}/projectAssignmentRule", query=query)
+                )
+            assert exc_info.value.kind.value == 400
+            assert exc_info.value.reason == "InvalidInput"
 
 
 def test_claim_success_and_race_one_200_one_409(dsql: Any, vp: Any) -> None:

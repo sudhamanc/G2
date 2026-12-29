@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-29T03:13:34.633Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: rule-based assignment outbox row is not published immediately (apply_assignment_rules discards the OutboxRow)",
+  "body": "In services/project-management/src/project_management/domain/assignment.py::apply_assignment_rules the Txn 2 _run_mode(...) call returns (updated, [OutboxRow]) but the result is discarded and events.publish_rows is never called, so the CustomerProjectAssignmentChangeEvent row written by _write_assignment stays unpublished until the hub sweeper recovers it. Design D3/Workflows (Txn 2: 'Commit, publish') and the Flow 2 sequence step ('publish CustomerProjectAssignmentChangeEvent') require the rule path to publish after commit. No current test asserts immediate publication (tests only assert the outbox row exists), so this is not a test failure. Found while fixing DEF-PM-05; domain/assignment.py is outside DEF-PM-05's declared files, so reporting rather than editing.",
+  "refs": [
+    "services/project-management/src/project_management/domain/assignment.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4469",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-29T03:20:28.385Z"
+}

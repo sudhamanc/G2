@@ -20,10 +20,13 @@
   "stage": "build",
   "severity": "minor",
   "owner": "technical-designer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "devops-engineer",
   "id": "m-3409",
   "fixedBy": "technical-designer",
-  "fixedTs": "2026-12-27T23:56:56.692Z"
+  "fixedTs": "2026-12-27T23:56:56.692Z",
+  "verifiedBy": "devops-engineer",
+  "verifiedTs": "2026-12-29T02:07:28.740Z",
+  "closedTs": "2026-12-29T02:07:28.920Z"
 }

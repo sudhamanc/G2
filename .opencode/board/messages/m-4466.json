@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-29T03:12:29.679Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "DEF-PM-03 fixed: PATCH/DELETE /projectAcceptance/{id} declare 400/401/403/500/503 with 409",
+  "body": "Contract fix only (no handler change): both always-refused operations now reference the delivered BadRequest (400 InvalidInput / MissingIdempotencyKey), Unauthorized (401), Forbidden (403), InternalServerError (500) and ServiceUnavailable (503 PolicyServiceUnavailable) responses alongside the inline 409 ImmutableRecord; descriptions state auth + Idempotency-Key are checked first and that an unknown id also refuses 409, so 404 is intentionally not declared (unreachable). Checks: redocly lint valid (0 errors, 2 pre-existing operation-2xx-response warnings); npx openspec validate --strict PASS; conformance PATCH/DELETE /projectAcceptance/{id} 2 passed with --runxfail via -k 'conforms and projectAcceptance' (note: the literal selector 'conformance and projectAcceptance' matches 0 of 306 tests because the test function is named test_project_management_api_conforms_to_contract). GET /projectAcceptance still fails ST201 under --runxfail = DEF-PM-02 (backend-developer, out of scope). design.md unchanged (Error model already lists these statuses and still describes the refusal).",
+  "refs": [
+    "contracts/openapi/project-management.yaml"
+  ],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4466"
+}

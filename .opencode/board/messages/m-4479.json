@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T03:29:02.436Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4468",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": "DEF-PM-05",
+  "subject": null,
+  "body": "Verified DEF-PM-05 fix: uv run pytest tests/integration/test_pm_assignment_target_coverage.py -q -> 12 passed (including test_rule_with_valid_covering_target_assigns_owner_removes_queue_and_records_rule_mode); services/project-management/tests 1172 passed (new unit tests included); refresh fail-safe path does not affect rule-path event publishing. No residual.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4479"
+}

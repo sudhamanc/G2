@@ -328,9 +328,11 @@ export class ProjectManagementStack extends cdk.Stack {
     // `GalaxyIdentity::Action` namespace; `name/`-prefixed VP names per the
     // delivered ICA fix). The four named policies of design › §5 PLUS the
     // `projectManagementRegisterHub` grant the deploy-time hub registration
-    // needs (Migration Plan 4 — the serviceOrderingRegisterHub precedent), and
-    // the six additive pm-assignment permits of task 11.2 (design › Security
-    // and IAM › Cedar; ADR-0024) — eleven policies in total, all additive.
+    // needs (Migration Plan 4 — the serviceOrderingRegisterHub precedent), the
+    // three additive hierarchy permits, the six additive pm-assignment permits
+    // of task 11.2 (design › Security and IAM › Cedar; ADR-0024) and the
+    // role-free own-follow-ups permit of task 11.8 (m-3426 (b) / decision
+    // m-3527) — fifteen policies in total, all additive.
     // All interpolate the CONSUMED ComponentIdentities client-id token
     // (deploy-time tokens; CloudFormation resolves them at deploy — the
     // delivered serviceOrderingPublishBinding precedent).
@@ -470,6 +472,22 @@ export class ProjectManagementStack extends cdk.Stack {
       '&& (resource is ProjectCollection || resource is ProjectRecord) ' +
       '&& principal.roles.contains("internalReadOnly") };';
 
+    // Own follow-ups (add-pm-assignment-and-checklists task 11.8; design ›
+    // Security and IAM › Cedar — Own follow-ups MyFollowUps resource type;
+    // m-3426 (b) / decision m-3527): the role-free readProjectData permit on
+    // the new MyFollowUps resource. No role condition and no customer
+    // condition — every signed-in User (any role or none, including
+    // orderOperations / integrationEngineer / internalReadOnly) reads their
+    // own aggregate because the handler query is pinned to caller.subject.
+    // M2M Client principals are excluded by `principal is User`. The permit
+    // opens no other data: the ProjectCollection/ProjectRecord permits, the
+    // UnassignedQueue permit and every mutation permit are unchanged, and
+    // internalReadOnly stays absent from every mutation permit
+    // (deny-by-absence invariant).
+    const ownFollowUpsReadStatement =
+      'permit(principal, action == GalaxyIdentity::Action::"readProjectData", resource) ' +
+      'when { principal is User && resource is MyFollowUps };';
+
     // Migration Plan 4: the deploy-time hub registration runs with the
     // component's OWN M2M client, granted the already-registered
     // `registerHub` action (the serviceOrderingRegisterHub precedent).
@@ -533,6 +551,7 @@ export class ProjectManagementStack extends cdk.Stack {
       ProjectManagementAssignmentRuleRead: assignmentRuleReadStatement,
       ProjectManagementChecklistTemplateManage: checklistTemplateManageStatement,
       ProjectManagementInternalReadOnlyRead: internalReadOnlyReadStatement,
+      ProjectManagementOwnFollowUpsRead: ownFollowUpsReadStatement,
       ProjectManagementManageRolloutGroup: manageRolloutGroupStatement,
       ProjectManagementManageRelease: manageReleaseStatement,
       ProjectManagementReadProjectReleaseView: readProjectReleaseViewStatement,
