@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T20:04:06.394Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: build PASS from backend-developer",
+  "body": "Task 3.2 re-delivered on the SSM config seam (board m-4084; ADR-0035 revision): ProjectClient resolves the PM base URL at invocation from the SSM parameter named by PROJECT_MANAGEMENT_BASE_URL_PARAM (config seam, old PROJECT_MANAGEMENT_BASE_URL removed) via cached boto3 get_parameter; base URL cached per execution environment, response never cached; missing/unreadable/invalid parameter, token/transport faults -> 503 ProjectManagementUnavailable (failures not cached, retry re-reads); PM 404 -> 400 InvalidReference. 76 tests pass (project_client.py 98% coverage); full package 808 passed; ruff/format/mypy src clean. Risk: 3.3-3.5 must wire ProjectClient via deps.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "0f22b450-2210-4023-a1ce-9b1ccf865e82",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4142"
+}

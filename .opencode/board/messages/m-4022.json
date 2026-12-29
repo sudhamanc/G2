@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-28T18:54:33.316Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD: child-order intake validates hierarchy references with a synchronous fail-closed project-management read (ADR-0035)",
+  "body": "New ProjectClient in product-ordering: own M2M token, fixed stack-configured base URL, no cache, no retries in request path; 503 fail-closed on unavailability (nothing stored, idempotent retry creates exactly one order); 404 maps to permanent 400/409; one bounded lookup per intake; only umbrella-order revisions read site release state. Alternatives rejected: local projection (staleness), post-acceptance validation (spec forbids created-then-rejected orders). Refs: docs/adr/0035-intake-hierarchy-reference-lookup-sync-project-management.md",
+  "refs": [
+    "docs/adr/0035-intake-hierarchy-reference-lookup-sync-project-management.md",
+    "openspec/changes/add-project-hierarchy-model/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4022"
+}

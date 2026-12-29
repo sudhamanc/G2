@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-28T22:39:26.859Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: add-project-hierarchy-model test stage ready for review",
+  "body": "Test stage artifacts on disk: factory/test-report.md (138 scenario rows + 5 review-focus rows, PASS), tests/integration/test_project_hierarchy_dev.py (new local integration suite, 7 passed), tests/contract/test_product_ordering_contract.py + tests/contract/test_service_ordering_contract.py (new child-order and umbrella-exclusion contract tests), tests/contract/product_ordering_wsgi.py (added project-management release-view client fake). Suites: PO 885, PM 891, SO 399, contract 400 (9 xfailed pre-existing, 3 xpassed), integration 7, portal 90 (--no-file-parallelism), studio 36; e2e 2 skipped (no dev env; deployment disabled). Digests before/after equal: 06be5cd9cc2906f08ae16b3d62679a8c7c4b835f6583e57eccdb4f837c8eabf6; validation receipt gurgled f6828b61-48cc-4b66-bea8-465da2cdea13:1. Risky spots to check: the 6 new explicit contract tests depend on the harness project-management fake raising a mapped TmfApiError for 503; integration test imports both harnesses process-wide (caller_injection/idempotency_table_env contexts); report's e2e flows are SKIPPED without env. Advisory minor: portal suite flaked under default vitest file parallelism (pre-existing tests; passes with --no-file-parallelism).",
+  "refs": [
+    "openspec/changes/add-project-hierarchy-model/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4296",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2026-12-28T23:00:45.342Z"
+}

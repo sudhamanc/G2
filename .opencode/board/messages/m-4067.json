@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T19:27:17.375Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: lld PASS from technical-designer",
+  "body": "Fixed design blocker D1 — design.md Data model DDL is now DSQL-conformant for both components: plain ADD COLUMN, ADD CONSTRAINT ... NOT VALID (CHECK and FK), ALTER TABLE ASYNC ... VALIDATE CONSTRAINT, backfill, CREATE INDEX ASYNC (one statement per file); PM renumbered 0123-0137 (15 files), PO 0026-0034 (9 files); Q2 resolution row and a migration-allocation note (task 7.3 bundle parity) updated. openspec validate --strict passes; only design.md changed; m-4063 fixed.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "35864748-966c-470f-9f5e-3ea542da3238",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4067"
+}

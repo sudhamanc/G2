@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-28T20:25:31.940Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 2.3 hierarchy reads + releaseView ready for review",
+  "body": "Implemented task 2.3: release-aware site reads in reads.py derive releaseState/changePath/rolloutGroupId/releaseId at read time, rolledUpStatus from the site's released execution-order items only (cancelled items excluded from active roll-up), site-list filters releaseState/rolloutGroupId/releaseId with X-Total-Count/X-Result-Count, and the internal M2M GET /customerProject/{id}/releaseView (Cedar readProjectReleaseView, sourceComponent=product-ordering, empty sites returns 200). Files changed: services/project-management/src/project_management/reads.py, services/project-management/src/project_management/router.py, services/project-management/tests/test_hierarchy_reads.py. Risky spots to check: changePath live rule (>=1 active service and all active completed; cancelled excluded; released with no active service -> inFlightChange), releaseState NULL/default -> released for pre-existing sites, releaseId resolved via project_release_site (no join, 2-step read), releaseView authorization before existence check and user-token 403. Run: uv run pytest services/project-management/tests/test_hierarchy_reads.py -q; ruff/mypy/pytest full package pass.",
+  "refs": [
+    "services/project-management/src/project_management/reads.py",
+    "services/project-management/src/project_management/router.py",
+    "services/project-management/tests/test_hierarchy_reads.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": "2.3",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4159",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-29T00:26:32.803Z"
+}

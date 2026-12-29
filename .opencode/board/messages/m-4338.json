@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-28T23:15:59.696Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: F-01-clients — api-clients regenerated with getOrderProjectReleaseView",
+  "body": "Reran npm run codegen --workspace @galaxy/api-clients from the F-01 amended contracts (product-ordering 1.4.0, project-management 1.5.0). Changed: packages/api-clients/src/generated/project-management.ts (new getOrderProjectReleaseView operation and /tmf-api/projectManagement/v5/order/{orderId}/releaseView path, ProjectReleaseView response, OrderId path parameter) and packages/api-clients/src/generated/product-ordering.ts (F-01 contract updates kept; orderClassification/parentOrderReference/projectReference typed); clients.ts byte-identical (no diff). Risky spots: (1) codegen refreshes all 23 clients — it also regenerated simulator-cpq.ts from the uncommitted cpq.yaml (m-4073 ParentOrderReference/ProjectReference); that file is outside the F-01-clients allowed writes so it was restored to its pre-assignment state (still stale vs cpq.yaml — flagged advisory for a reserved api-clients touch); (2) the new operation is M2M-only with no Idempotency-Key; check the PM contract operation count 86->87 update. Fresh gates: codegen exit 0, typecheck/lint/test --workspace @galaxy/api-clients exit 0 (3/3 tests).",
+  "refs": [
+    "packages/api-clients/src/generated/project-management.ts",
+    "packages/api-clients/src/generated/product-ordering.ts",
+    "contracts/openapi/project-management.yaml"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4338",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-29T00:26:35.068Z"
+}

@@ -27,20 +27,23 @@ Rule groups:
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 
 __all__ = [
+    "ALLOWED_ROLLUP_TRANSITIONS",
     "ALLOWED_TRANSITIONS",
     "FINAL_STATES",
+    "OWN_FLOW_STATES",
     "PERMANENT_STATUSES",
     "SIGNAL_TRANSITIONS",
     "STATES",
     "CancellationPlan",
     "extract_external_id",
     "is_permanent",
+    "map_rollup",
     "map_signal",
     "past_ponr_transitions",
     "plan_cancellation",
@@ -49,6 +52,7 @@ __all__ = [
     "validate_characteristics",
     "validate_item_version",
     "validate_revision_target",
+    "validate_rollup_transition",
     "validate_transition",
 ]
 
@@ -118,12 +122,41 @@ ALLOWED_TRANSITIONS: dict[str, set[str]] = {
 }
 
 
+#: The **internal-only** roll-up transition set (ADR-0044 decision 2): the
+#: command/report set plus the umbrella roll-up's two declared exceptions
+#: (``acknowledged → failed`` and ``inProgress → cancelled``). Used only by the
+#: roll-up applier; ``validate_transition`` (the command/report guard) keeps
+#: rejecting both targets with a 409 ``StateConflict``.
+ALLOWED_ROLLUP_TRANSITIONS: dict[str, set[str]] = {
+    state: set(targets) for state, targets in ALLOWED_TRANSITIONS.items()
+}
+ALLOWED_ROLLUP_TRANSITIONS["acknowledged"].add("failed")
+ALLOWED_ROLLUP_TRANSITIONS["inProgress"].add("cancelled")
+
+#: The umbrella's own flow states that the roll-up MUST NOT overwrite (spec ›
+#: "Umbrella orders expose a rolled-up status derived from their child
+#: orders"): own-flow states plus the final states have no outgoing roll-up
+#: edge (the roll-up mapping applies only while ``acknowledged`` or
+#: ``inProgress``).
+OWN_FLOW_STATES: frozenset[str] = frozenset(
+    {
+        "pending",
+        "held",
+        "assessingCancellation",
+        "pendingCancellation",
+        "cancelled",
+        "rejected",
+    }
+)
+
+
 def validate_transition(current: str, target: str) -> None:
     """Raise a 409 ``StateConflict`` unless ``current → target`` is allowed.
 
     The message names ``current → target`` (the contract's 409 example). On
     the failure path the state is unchanged and **no event** is written (the
-    caller never reaches the apply step).
+    caller never reaches the apply step). This is the command/report guard —
+    the two internal-only roll-up exceptions are rejected here.
     """
     if target not in ALLOWED_TRANSITIONS.get(current, set()):
         raise TmfApiError(
@@ -131,6 +164,49 @@ def validate_transition(current: str, target: str) -> None:
             reason="StateConflict",
             message=f"Transition {current} -> {target} is not allowed",
         )
+
+
+def validate_rollup_transition(current: str, target: str) -> None:
+    """Raise a 409 ``StateConflict`` unless ``current → target`` is allowed in
+    the roll-up transition set (the command set plus the two umbrella
+    exceptions). Used only by :func:`product_ordering.rollup.apply_rollup`."""
+    if target not in ALLOWED_ROLLUP_TRANSITIONS.get(current, set()):
+        raise TmfApiError(
+            TmfErrorKind.STATE_CONFLICT,
+            reason="StateConflict",
+            message=f"Transition {current} -> {target} is not allowed",
+        )
+
+
+def map_rollup(children: Iterable[str]) -> str:
+    """Map the counting child-order states to the umbrella's roll-up state.
+
+    The fixed Galaxy mapping (spec › "Umbrella roll-up maps every final child
+    order state"; TMF622 has no native parent roll-up):
+
+    - zero children or every child ``acknowledged`` → ``acknowledged`` (the
+      applier's guards keep an umbrella already ``inProgress`` from moving
+      back and keep own-flow states untouched; zero children never map to a
+      completion outcome);
+    - any non-final child → ``inProgress``;
+    - all final → ``completed`` (all ``completed``), ``cancelled`` (all
+      ``cancelled``), ``failed`` (no ``completed``/``partial`` and at least one
+      ``failed``/``rejected``), else ``partial``.
+    """
+    child_states = tuple(str(state) for state in children)
+    if not child_states or all(state == "acknowledged" for state in child_states):
+        return "acknowledged"
+    if any(state not in FINAL_STATES for state in child_states):
+        return "inProgress"
+    if all(state == "completed" for state in child_states):
+        return "completed"
+    if all(state == "cancelled" for state in child_states):
+        return "cancelled"
+    if not any(state in ("completed", "partial") for state in child_states) and any(
+        state in ("failed", "rejected") for state in child_states
+    ):
+        return "failed"
+    return "partial"
 
 
 # --------------------------------------------------------------------------

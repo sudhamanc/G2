@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-28T19:57:35.059Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review rollout-group domain and REST handlers (task 2.1)",
+  "body": "Files: services/project-management/src/project_management/hierarchy.py (new), router.py, events.py, models.py; tests/test_hierarchy_groups.py. Risky spots to check: closed bodies RolloutGroupCreate/Patch/ManagerCommand/SiteCommand incl. whitespace-only name (boundary validator + domain re-check) and merge-patch null; own-PM validation via identity directory mirror (active PM + covers_customer); at-most-one group per site and released-site 409 SiteReleased; one RolloutGroupCreateEvent/StateChangeEvent per change in the same outbox transaction with correlationid and no orderid, nothing for rejected/duplicate; duplicate create under same Idempotency-Key replays original result; customer-scoped Cedar manageRolloutGroup (503 PolicyServiceUnavailable on outage) and readProjectData scoping for GET list/get. Note the minor advisory red-flag on the audit entity vocabulary for group commands. Verified: uv run pytest services/project-management/tests/test_hierarchy_groups.py -q (20 passed); ruff check/format, mypy --strict src clean; full PM pytest 819 passed; package coverage 87%.",
+  "refs": [
+    "services/project-management/src/project_management/hierarchy.py",
+    "services/project-management/src/project_management/router.py",
+    "services/project-management/src/project_management/events.py",
+    "services/project-management/src/project_management/models.py",
+    "services/project-management/tests/test_hierarchy_groups.py"
+  ],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4129",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2026-12-28T23:00:45.064Z"
+}

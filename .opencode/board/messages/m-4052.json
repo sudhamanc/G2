@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T19:17:17.224Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: dispatched build to backend-developer",
+  "body": "Assigned: 3.2",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "831fdf97-7207-44ee-ae56-32d32a07e94b",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4052"
+}

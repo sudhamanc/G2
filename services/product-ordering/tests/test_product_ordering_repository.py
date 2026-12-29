@@ -720,7 +720,8 @@ _ORDER_COLUMN_TEXT = (
     "requested_start_date, requested_completion_date, "
     "expected_completion_date, order_payload, "
     "agreement_reference_id, agreement_reference_href, intake_path, "
-    "contracted_value_validation, created_at, updated_at"
+    "contracted_value_validation, created_at, updated_at, "
+    "order_classification, parent_order_id, project_external_id"
 )
 _ROUTING_RULE_COLUMN_TEXT = (
     "id, name, description, condition, target_path, enabled, priority, "

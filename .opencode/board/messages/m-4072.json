@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-28T19:30:14.937Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 5.1 — CPQ simulator umbrella + child hierarchy templates seeded and tested",
+  "body": "Task 5.1 complete. FILES: simulators/cpq/src/cpq_simulator/seed.py — tpl-umbrella-order (agreementReference agr-1 only, no parentOrderReference/projectReference, 3 sites site-a/site-b/site-c, quantity 3) and tpl-child-order (agreementReference agr-1, parentOrderReference id {{relatedOrderId}}, projectReference id b1c2d3e4-0000-4000-8000-000000000001, place site-a); _hierarchy_order helper; both in SEED_TEMPLATES seeded via seed_all and listed/served by GET /templates and GET /templates/{id}. simulators/cpq/tests/test_seed_hierarchy.py — 6 tests (shape, seed idempotency + surface listing, umbrella submission, child submission with {{relatedOrderId}} substitution). RISKY SPOTS: the child projectReference is a fixed demo id because project-management generates the project id on umbrella acceptance — a demo/integration test repoints the template row (m-0281 precedent) to the created project id; the parent-order reference uses the delivered {{relatedOrderId}} placeholder (supply the umbrella order id as relatedOrderId on POST /submissions). CHECKS (simulators/cpq): ruff check + format --check clean; mypy --strict src clean (12 files incl. the new test); pytest 247 passed (test_seed_hierarchy 6, test_agreement_surface 27); seed.py 100% line coverage.",
+  "refs": [
+    "simulators/cpq/src/cpq_simulator/seed.py",
+    "simulators/cpq/tests/test_seed_hierarchy.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4072",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-29T00:26:28.275Z"
+}

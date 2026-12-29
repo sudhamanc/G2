@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T20:38:34.653Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: build CHANGES_REQUESTED from backend-developer",
+  "body": "Released-site gate implemented (validation.validate_child_sites called from accept.py on the single PM release-view read): no place / non-project place -> 400 InvalidReference naming site; unreleased site -> 409 SiteNotReleased naming site+state; sync and async both covered. test_site_gate 12 pass, test_child_intake 29 pass, ruff/format pass, mypy src clean. Full suite: 4 test_rollup child fixtures carry no place (file not in task 3.4 files; issue for delivery-planner, board m-4172).",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "4c59472a-2e38-42f8-9e74-a5ff756289a1",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4176"
+}

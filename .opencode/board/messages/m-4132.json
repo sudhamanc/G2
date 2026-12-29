@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T19:58:25.543Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: build PASS from backend-developer",
+  "body": "Implemented task 2.1: hierarchy.py rollout-group domain+REST handlers (list/get/create/rename/assignManager/assignSite/removeSite) with closed bodies, Idempotency-Key, customer-scoped manageRolloutGroup (fail-closed 503), own-PM validation via identity directory, at-most-one-group-per-site and 409 SiteReleased, transactional outbox RolloutGroupCreateEvent/StateChangeEvent (one per change, none on reject/duplicate), readProjectData-scoped reads, and projectSite membership audit; wired router; extended models.CommandName for the nine hierarchy commands (for task 2.5). Advisory red-flag m-4130: delivered audit vocabulary has no rolloutGroup entity type, so group-level commands rely on event correlationid+idempotency. Remaining risk: async command registration is task 2.5.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "c386f472-d841-43ca-9fae-ac9892cb2e16",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4132"
+}

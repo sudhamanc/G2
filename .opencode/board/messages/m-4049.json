@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T19:16:45.823Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: plan PASS from delivery-planner",
+  "body": "Wrote tasks.md: 29 tasks across 9 dependency-ordered groups. Owners: backend-developer 15, devops-engineer 4, test-engineer 4, frontend-developer 3, tech-writer 3. Groups: 1 Data (parallel), 2 PM domain, 3 PO domain, 4 SO domain, 5 CPQ simulator (parallel), 6 UI, 7 Infra, 8 Test hardening, 9 Docs. Immediately dispatchable: 1.1, 1.2, 3.2, 5.1, 6.1, 7.1, 7.2. All spec scenarios covered by developer verify conditions plus the test-engineer traceability matrix; every threat-model mitigation and code-review carry-forward mapped to a task verify. CHANGELOG.md not reserved; deployment disabled (operator gate in 9.3). Decisions m-4047 (migration numbering 0129-0133) and m-4048 (MCP/eval owner backend-developer) recorded.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "1ca558a7-9c6e-4d58-af62-4e18d7779753",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4049"
+}

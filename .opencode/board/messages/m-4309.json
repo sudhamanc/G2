@@ -1,0 +1,31 @@
+{
+  "ts": "2026-12-28T23:01:00.119Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: F-05 order-feed auto-release creates group/release and releases sites without the required events",
+  "body": "Code review finding F-05 (major). services/project-management/src/project_management/projection.py _auto_release_sites creates the default rollout group, inserts a released project_release and moves sites to released but emits only CustomerProjectCreateEvent/MilestoneStateChangeEvent (tests assert no new event types). The project-management spec requirement 'Rollout group, release and site release changes are announced as events' requires exactly one event for rollout group creation, release creation, release of a release and a site's release state change with no exemption for the order-feed path. Emit RolloutGroupCreateEvent, ReleaseCreateEvent/ReleaseStateChangeEvent and ProjectSiteStateChangeEvent per site in the same transaction (or amend the spec/design explicitly and update traceability); update the projection tests. See factory/review-code.md F-05.",
+  "refs": [
+    "services/project-management/src/project_management/projection.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-4309",
+  "ackedBy": "backend-developer",
+  "ackedTs": "2026-12-28T23:19:04.041Z",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-28T23:30:11.644Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-28T23:50:33.418Z",
+  "closedTs": "2026-12-28T23:50:33.554Z"
+}

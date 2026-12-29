@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T19:39:51.070Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-4070",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Superseded: this pre-fix build (11 files 0123–0133 with inline ADD COLUMN constraints on 0126/0127) was rejected by blocker D1 and replaced by the amended 15-file design (0123–0137: plain ADD COLUMN, ADD CONSTRAINT ... NOT VALID, ALTER TABLE ASYNC ... VALIDATE CONSTRAINT, backfill, five CREATE INDEX ASYNC). The obsolete files are removed and the amended set is delivered in the re-dispatch run 62096d33-b956-4303-a683-5e6fa704f1fb; a new review-request follows.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4091"
+}

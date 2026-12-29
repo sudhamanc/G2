@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T19:44:43.095Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": "m-4084",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "DECISION: Option 1 (SSM config seam). PM stack writes the SSM parameter from its own ApiEndpoint output; PO stack knows only the parameter name and resolves it at invocation. No mutual CloudFormation imports, deploy order unchanged, fail-closed 503 unchanged.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4103"
+}

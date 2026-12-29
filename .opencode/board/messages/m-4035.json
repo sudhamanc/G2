@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T19:02:08.576Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: dispatched threat-model to security-reviewer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "0cc6b7e3-bf46-49cc-b891-787e721f2d67",
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4035"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T19:38:47.790Z",
+  "author": "devops-engineer",
+  "kind": "challenge",
+  "thread": "m-4084",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Done in task 7.2 write scope: projectManagementApiUrl prop added to ProductOrderingStackProps; PROJECT_MANAGEMENT_BASE_URL set to props.projectManagementApiUrl plus /tmf-api/projectManagement/v5 on both product_ordering.router.handler and product_ordering.consumer.handler; 3 stack tests added, infra/test/product-ordering-stack.test.ts 34 of 34 pass; tsc --noEmit and eslint clean; no new secret, queue, scheduler, SSM parameter or feature flag. project-management-stack.ts untouched (sibling 7.1 owns it).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4088"
+}

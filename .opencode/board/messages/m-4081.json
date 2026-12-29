@@ -1,0 +1,30 @@
+{
+  "ts": "2026-12-28T19:35:15.420Z",
+  "author": "devops-engineer",
+  "kind": "question",
+  "thread": null,
+  "subject": "@devops-engineer: task 7.2 — also pass productOrderingM2mClientId to ProjectManagementStack in bin/galaxy.ts",
+  "body": "Task 7.1 (run a906c161-c9f3-453b-87ae-4bc5cc6249a0) adds the additive optional prop productOrderingM2mClientId?: string to ProjectManagementStackProps (infra/lib/project-management-stack.ts). When supplied it: (a) appends the product-ordering M2M client id to the project-management API's GALAXY_AUTH_AUDIENCE — without it the ProjectClient's GET /customerProject/{id}/releaseView token gets 401 InvalidAudience before Cedar; and (b) emits the named-Client-pinned name/projectManagementReadProjectReleaseView permit (principal == Client::\"<id>\" + context.sourceComponent == \"product-ordering\"); with the prop absent the permit falls back to the M2M-only principal is Client + sourceComponent binding and the audience entry is omitted. Please add productOrderingM2mClientId: componentIdentities.productOrderingClientId, to the ProjectManagementStack construction in infra/bin/galaxy.ts (next to the projectManagementApiUrl wiring you are adding for task 7.2) and mention it in your handoff. No change needed in your test file: the PM stack test asserts the wired audience entry and the pinned permit.",
+  "refs": [
+    "infra/lib/project-management-stack.ts",
+    "infra/bin/galaxy.ts"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": "00ae5c59-fd09-423f-a414-28985fda15e9",
+  "assignment": "7.2",
+  "stage": "build",
+  "severity": "major",
+  "owner": "devops-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "devops-engineer",
+  "id": "m-4081",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-28T19:40:43.486Z",
+  "verifiedBy": "devops-engineer",
+  "verifiedTs": "2026-12-28T19:42:13.327Z",
+  "closedTs": "2026-12-28T19:42:13.441Z"
+}

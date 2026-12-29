@@ -81,6 +81,10 @@ __all__ = [
     "JeopardySiteGroup",
     "JeopardySummary",
     "NoteCreate",
+    "RolloutGroupCreate",
+    "RolloutGroupManagerCommand",
+    "RolloutGroupPatch",
+    "RolloutGroupSiteCommand",
     "SnapshotMilestone",
     "SnapshotProject",
     "SnapshotRaItem",
@@ -346,8 +350,25 @@ class StatusReportExportResult(_ClosedModel):
     expiresAt: datetime
 
 
-#: The async command names (design › §4 — the three commands of this change).
-CommandName = Literal["createAppointment", "patchAppointment", "generateStatusReport"]
+#: The async command names (design › §4 — the three commands of this change;
+#: add-project-hierarchy-model adds the nine rolloutGroup/release commands,
+#: registered with the delivered generic command envelope in task 2.5).
+CommandName = Literal[
+    "createAppointment",
+    "patchAppointment",
+    "generateStatusReport",
+    # add-project-hierarchy-model — rolloutGroup (task 2.1 / 2.5)
+    "createRolloutGroup",
+    "updateRolloutGroup",
+    "assignRolloutGroupManager",
+    "assignRolloutGroupSite",
+    "removeRolloutGroupSite",
+    # add-project-hierarchy-model — release (task 2.2 / 2.5)
+    "createRelease",
+    "addReleaseSite",
+    "removeReleaseSite",
+    "releaseRelease",
+]
 
 
 class CommandPrincipal(_ClosedModel):
@@ -597,3 +618,73 @@ class ForecastOverrideSet(_ClosedModel):
                 f"must be at most {FORECAST_OVERRIDE_REASON_MAX_LEN} characters"
             )
         return stripped
+
+
+# --------------------------------------------------------------------------
+# add-project-hierarchy-model — rollout-group command bodies (task 2.1;
+# design › Contracts / Handlers and modules; threat-model T1/E1/I1).
+#
+# Every payload is **closed** (``extra="forbid"`` — mass assignment is a
+# 400). The empty/whitespace-only name rule is enforced here at the boundary
+# (the DDL CHECK ``length(btrim(name)) > 0`` is the second line of defence),
+# so both the REST body and the async command payload (task 2.5) reject a
+# blank name with a 400 and nothing is created (review-focus item 2).
+# --------------------------------------------------------------------------
+
+
+def _non_blank(value: str | None) -> str | None:
+    """Reject an empty or whitespace-only string (``None`` passes through —
+    the optional-field case is the caller's concern)."""
+    if value is not None and not value.strip():
+        raise ValueError("must not be blank")
+    return value
+
+
+class RolloutGroupCreate(_ClosedModel):
+    """The create payload (closed — contract › ``RolloutGroupCreate``,
+    ``additionalProperties: false`` against ``{customerProjectId, name}``)."""
+
+    customerProjectId: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+
+    @field_validator("name")
+    @classmethod
+    def _name_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must not be blank")
+        return value
+
+
+class RolloutGroupPatch(_ClosedModel):
+    """The merge-patch payload (closed — contract › ``RolloutGroupPatch``,
+    closed against ``{name}``). Any other key — notably the non-patchable
+    ``customerProjectId``, ``customerExternalId``, ``ownProjectManagerUserId``
+    and ``memberSites`` — is rejected with a 400. ``model_fields_set``
+    distinguishes an absent ``name`` from an explicit ``null`` (RC-1)."""
+
+    name: str | None = Field(default=None, min_length=1)
+
+    @field_validator("name")
+    @classmethod
+    def _name_not_blank(cls, value: str | None) -> str | None:
+        return _non_blank(value)
+
+
+class RolloutGroupManagerCommand(_ClosedModel):
+    """The assignManager payload (closed — contract ›
+    ``RolloutGroupManagerCommand`` against ``{userId}``). ``userId: null``
+    clears the own PM (the group is then governed by the project's PM)."""
+
+    userId: str | None
+
+    @field_validator("userId")
+    @classmethod
+    def _user_id_not_blank(cls, value: str | None) -> str | None:
+        return _non_blank(value)
+
+
+class RolloutGroupSiteCommand(_ClosedModel):
+    """The assignSite / removeSite payload (closed — contract ›
+    ``RolloutGroupSiteCommand`` against ``{siteId}``)."""
+
+    siteId: str = Field(min_length=1)

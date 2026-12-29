@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-28T20:10:11.735Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review release domain and REST handlers (task 2.2)",
+  "body": "Files: services/project-management/src/project_management/hierarchy.py (extended), router.py, events.py, audit.py; tests/test_hierarchy_releases.py. Risky spots: atomic release in one db.transaction (refusal ordering: release already released 409 ReleaseAlreadyReleased; any released site 409 SiteAlreadyReleased naming site+state before any write; else guarded update release->released released_at, guarded per-site unreleased->released, one audit stateChange per site, one ReleaseStateChangeEvent + one ProjectSiteStateChangeEvent per site from the updated rows); duplicate release key replays via IdempotencyGateway (sites transition once, no extra events/audit); pending-only membership with released release 409 StateConflict and non-empty release invariant; ReleaseCreate/ReleaseSiteCommand closed bodies live in hierarchy.py because models.py is outside task 2.2's file list (assignment.py precedent; task 2.5 can import them from hierarchy); manageRelease customer-scoped fail-closed 503; readProjectData scoping for list/get. Verified: focused release tests 19 passed; groups+releases 39 passed; full PM pytest 838 passed; ruff check/format + mypy --strict src clean; package coverage 88% (hierarchy 91%, events 97%, audit 100%).",
+  "refs": [
+    "services/project-management/src/project_management/hierarchy.py",
+    "services/project-management/src/project_management/router.py",
+    "services/project-management/src/project_management/events.py",
+    "services/project-management/src/project_management/audit.py",
+    "services/project-management/tests/test_hierarchy_releases.py"
+  ],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4147",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2026-12-28T23:00:45.203Z"
+}

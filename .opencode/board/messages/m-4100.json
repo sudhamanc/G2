@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-28T19:43:30.436Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 6.3 — Galaxy Studio umbrella cockpit (/operations/orders)",
+  "body": "Added the new /operations/orders route (apps/studio/src/router.tsx) and the umbrella cockpit screen (apps/studio/src/features/umbrella-cockpit/UmbrellaCockpitScreen.tsx), with Vitest coverage in apps/studio/src/test/umbrellaCockpit.test.tsx (14 tests). The screen reads the generated product-ordering client (GET /productOrder limit 200; GET /auditRecord entityId+action=stateChange for the roll-up trail), subscribes /orders/{selectedOrderId} via AppSync Events with the caller's in-memory JWT (no API key), patches the cached order state on ProductOrderStateChangeEvent, invalidates the trail, and gates on the delivered Studio roles (orderOperations/admin via hasAnyRole). Test hooks: umbrella-order-{id}, umbrella-child-{id}, umbrella-rollup-state, umbrella-select-{id}, umbrella-trail-{id}, umbrella-event-trail. Verified: npm run test/typecheck/lint/build --workspace @galaxy/studio all pass (36 tests, 14 new). Risky spots to check: (1) Studio has no AppSync Event provider/config, so the screen reads VITE_PRODUCT_ORDERING_API_BASE_URL and VITE_APPSYNC_EVENTS_URL directly (config.ts/RootLayout.tsx are outside this task's file list); the RootLayout nav has no orders link — route reachable at /operations/orders; (2) trail is sourced from GET /auditRecord filtered action=stateChange and also appends live ProductOrderStateChangeEvent entries; (3) for e2e, the umbrella roll-up state updates live when a ProductOrderStateChangeEvent with subject=umbrellaId arrives on /orders/{umbrellaId}.",
+  "refs": [
+    "apps/studio/src/router.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4100",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-29T00:26:29.895Z"
+}

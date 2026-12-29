@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T18:47:50.434Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: requirements PASS from product-analyst",
+  "body": "Applied the human-approved minimal amendment: added ADDED requirement 'Child orders cannot extend an umbrella whose roll-up is final' (409 naming parent and state on both entries, no order created, roll-up mapping scoped to acknowledged/inProgress) with completed, failed/partial and async scenarios; added ADDED requirement 'An umbrella with no child order never maps to a completion outcome' with resumed held and pending scenarios and scoped the final-state mapping to at least one child; clarified in the re-evaluation requirement that the obeyed transition set is the ProductOrder set as modified by this delta (with its two umbrella exceptions); updated proposal What Changes, Capabilities and the Roll-up mapping assumption. npx openspec validate add-project-hierarchy-model --strict passes.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "a3286d4d-df4a-48d4-9d28-dd40cc34a707",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4015"
+}

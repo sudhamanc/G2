@@ -81,12 +81,14 @@ from product_ordering_wsgi import (
     dsql,
     idempotency_table_env,
     installed_base_client,
+    project_management_client,
     published_envelopes,
     reset_harness,
     seed_default_rules,
     set_caller,
     set_catalog,
     set_policy,
+    set_project_management_client,
 )
 from schemathesis.pytest import parametrize
 from schemathesis.specs.openapi.checks import (
@@ -1432,6 +1434,68 @@ def test_product_ordering__create_closed_payload__state_key_400_naming() -> None
     assert _order_count() == 0, "nothing is stored"
 
 
+def test_product_ordering__create_closed_payload__order_classification_key_400_naming() -> (
+    None
+):
+    """Code-review carry-forward 2: ``orderClassification`` is server-assigned
+    at acceptance — the closed ``ProductOrderCreate`` payload rejects it with a
+    TMF 400 naming the offending key (never silently ignored, never stored)."""
+    body = _order_body("ext-create-classification")
+    body["orderClassification"] = "umbrella"
+    refused = call(
+        "POST",
+        COLLECTION,
+        headers={"Idempotency-Key": "key-create-classification"},
+        json_body=body,
+    )
+    _assert_tmf_error(refused, 400)
+    assert "orderClassification" in refused.body["message"], (
+        "the message names the offending key"
+    )
+    assert _order_count() == 0, "nothing is stored"
+
+
+def test_product_ordering__patch_closed_payload__order_classification_key_400_naming() -> (
+    None
+):
+    """Code-review carry-forward 2: ``orderClassification`` is never patchable —
+    a merge-patch setting it is rejected with a TMF 400 naming the key and the
+    order is unchanged."""
+    created = _create("ext-patch-classification", key="key-patch-classification")
+    order_id = created.body["id"]
+    refused = call(
+        "PATCH",
+        _item(order_id),
+        json_body={"orderClassification": "umbrella"},
+        content_type="application/merge-patch+json",
+    )
+    _assert_tmf_error(refused, 400)
+    assert "orderClassification" in refused.body["message"], (
+        "the message names the offending key"
+    )
+    assert _state_of(order_id) == "acknowledged", "the order is unchanged"
+
+
+def test_product_ordering__rollup_exception_acknowledged_to_failed_not_command_reachable() -> (
+    None
+):
+    """Code-review carry-forward 1: the umbrella roll-up exception
+    ``acknowledged → failed`` is internal-only — a command-driven status report
+    cannot move an ``acknowledged`` order to ``failed`` (TMF 409 StateConflict,
+    state unchanged, nothing published). The roll-up applier is the only path
+    that applies it (services/product-ordering/tests/test_rollup.py pins the
+    applier side and the command-driven rejection at the domain level)."""
+    created = _create("ext-exception-failed", key="key-exception-failed")
+    order_id = created.body["id"]
+    assert _state_of(order_id) == "acknowledged"
+    published_envelopes().clear()
+    refused = _report(order_id, "workFailed", key="key-exception-failed-1")
+    _assert_tmf_error(refused, 409)
+    assert refused.body["reason"] == "StateConflict"
+    assert _state_of(order_id) == "acknowledged", "the state is unchanged"
+    assert published_envelopes() == [], "a rejected transition publishes nothing"
+
+
 def test_product_ordering__cancel_closed_payload__state_key_400_naming() -> None:
     """T-6: ``state`` on a cancellation is rejected 400 naming the key."""
     created = _create("ext-cancel-closed", key="key-cancel-closed")
@@ -2629,3 +2693,851 @@ def test_product_ordering__supported_path_new_lifecycle_order__accepted_original
         row for row in dsql().tables["product_order"] if row["id"] == original_id
     )
     assert original_row["state"] == "completed"
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Child orders reference the agreement, parent order and project
+# (add-project-hierarchy-model, task 8.2 — the child-order intake contract
+# shapes: the accepted child, the 400 InvalidReference cases, the 409
+# ParentRollupFinal / SiteNotReleased cases and the 503
+# ProjectManagementUnavailable fail-closed leg).
+# ---------------------------------------------------------------------------
+
+CHILD_PROJECT_ID = "b1c2d3e4-0000-4000-8000-000000000001"
+CHILD_AGREEMENT_ID = "agr-child-contract-1"
+
+
+def _child_agreement_payload() -> dict:
+    return {
+        "id": CHILD_AGREEMENT_ID,
+        "status": "active",
+        "agreementPeriod": {
+            "startDateTime": "2026-01-01T00:00:00Z",
+            "endDateTime": "2027-06-30T00:00:00Z",
+        },
+        "engagedParty": [{"id": "cust-1"}],
+        "agreementItem": [
+            {
+                "id": "ai-1",
+                "productSpecification": {"id": ACTIVE_VERSION_ID},
+                "quantity": 5,
+            }
+        ],
+    }
+
+
+def _child_release_view(
+    *,
+    customer: str = "cust-1",
+    project_state: str = "active",
+    sites: list[dict] | None = None,
+) -> dict:
+    return {
+        "customerProjectId": CHILD_PROJECT_ID,
+        "customerExternalId": customer,
+        "state": project_state,
+        "sites": sites
+        if sites is not None
+        else [
+            {
+                "siteCode": "site-a",
+                "releaseState": "released",
+                "changePath": "inFlightChange",
+            }
+        ],
+    }
+
+
+def _child_order_body(
+    parent_id: str,
+    *,
+    customer: str = "cust-1",
+    project_id: str = CHILD_PROJECT_ID,
+    agreement_id: str = CHILD_AGREEMENT_ID,
+    place_code: str = "site-a",
+    external_id: str = "ext-child-contract-1",
+) -> dict:
+    return {
+        "@type": "ProductOrder",
+        "externalId": [
+            {
+                "@type": "ExternalIdentifier",
+                "owner": "cpq-simulator",
+                "externalIdentifierType": "ProductOrder",
+                "id": external_id,
+            }
+        ],
+        "relatedParty": [{"role": "customer", "partyOrPartyRole": {"id": customer}}],
+        "place": [{"code": place_code}],
+        "agreementReference": {
+            "id": agreement_id,
+            "href": f"/tmf-api/agreementManagement/v5/agreement/{agreement_id}",
+            "@type": "AgreementRef",
+        },
+        "parentOrderReference": {
+            "id": parent_id,
+            "href": f"{COLLECTION}/{parent_id}",
+            "@type": "ProductOrderRef",
+        },
+        "projectReference": {
+            "id": project_id,
+            "href": f"/tmf-api/projectManagement/v5/customerProject/{project_id}",
+            "@type": "CustomerProjectRef",
+        },
+        "productOrderItem": [
+            {
+                "id": "1",
+                "action": "add",
+                "product": {
+                    "@type": "Product",
+                    "productSpecification": {
+                        "id": ACTIVE_VERSION_ID,
+                        "version": "1",
+                        "@type": "ProductSpecificationRef",
+                    },
+                    "productCharacteristic": [
+                        {
+                            "name": "bandwidthMbps",
+                            "valueType": "integer",
+                            "value": 100,
+                        }
+                    ],
+                },
+            }
+        ],
+    }
+
+
+def _accepted_umbrella(
+    *,
+    key: str = "key-umbrella-contract",
+    external_id: str = "ext-umbrella-contract",
+) -> dict:
+    agreement_client().agreements[CHILD_AGREEMENT_ID] = _child_agreement_payload()
+    created = call(
+        "POST",
+        COLLECTION,
+        headers={"Idempotency-Key": key},
+        json_body=_agreement_order_body(
+            agreement_id=CHILD_AGREEMENT_ID,
+            customer="cust-1",
+            external_id=external_id,
+        ),
+    )
+    assert created.status == 201, created.body
+    return created.body
+
+
+def _post_child(body: dict, *, key: str = "key-child-contract-1") -> object:
+    return call(
+        "POST",
+        COLLECTION,
+        headers={"Idempotency-Key": key},
+        json_body=body,
+    )
+
+
+def test_product_ordering__child_order__accepted_returns_references_and_classification() -> (
+    None
+):
+    """Scenario: A child order with three valid references is accepted — the
+    accepted child is classified ``child`` with all three references
+    retrievable and on its create event; the umbrella stays acknowledged."""
+    project_management_client().views[CHILD_PROJECT_ID] = _child_release_view()
+    parent = _accepted_umbrella()
+    fetched_parent = call("GET", _item(parent["id"]))
+    assert fetched_parent.body["orderClassification"] == "umbrella"
+    published_envelopes().clear()
+    created = _post_child(
+        _child_order_body(parent["id"], external_id="ext-child-accepted")
+    )
+    assert created.status == 201, created.body
+    child = created.body
+    assert child["orderClassification"] == "child"
+    assert child["parentOrderReference"]["id"] == parent["id"]
+    assert child["projectReference"]["id"] == CHILD_PROJECT_ID
+    assert child["agreementReference"]["id"] == CHILD_AGREEMENT_ID
+    fetched = call("GET", _item(child["id"]))
+    assert fetched.status == 200
+    assert fetched.body["orderClassification"] == "child"
+    assert fetched.body["parentOrderReference"]["id"] == parent["id"]
+    assert fetched.body["projectReference"]["id"] == CHILD_PROJECT_ID
+    assert _state_of(parent["id"]) == "acknowledged"
+    assert len(published_envelopes()) == 1
+    order_event = published_envelopes()[0]["data"]["event"]["productOrder"]
+    assert order_event["orderClassification"] == "child"
+    assert order_event["parentOrderReference"]["id"] == parent["id"]
+    assert order_event["projectReference"]["id"] == CHILD_PROJECT_ID
+
+
+def test_product_ordering__child_order__missing_project_reference_400_naming_it() -> (
+    None
+):
+    """Scenario: A missing project reference is rejected — TMF 400
+    InvalidReference naming ``projectReference``; nothing stored."""
+    project_management_client().views[CHILD_PROJECT_ID] = _child_release_view()
+    parent = _accepted_umbrella(key="key-umbrella-missing-project")
+    before = _order_count()
+    body = _child_order_body(parent["id"], external_id="ext-child-no-project")
+    del body["projectReference"]
+    refused = _post_child(body, key="key-child-no-project")
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidReference"
+    assert "projectReference" in refused.body["message"]
+    assert _order_count() == before, "nothing is stored"
+    assert project_management_client().calls == [], "no PM read for a missing reference"
+
+
+def test_product_ordering__child_order__parent_rollup_final_409_naming_parent() -> None:
+    """Scenario: A child order naming a completed umbrella is rejected — TMF
+    409 ParentRollupFinal naming the parent and its state; nothing stored."""
+    project_management_client().views[CHILD_PROJECT_ID] = _child_release_view()
+    parent = _accepted_umbrella(
+        key="key-umbrella-final", external_id="ext-umbrella-final"
+    )
+    parent_id = parent["id"]
+    assert (
+        _report(parent_id, "firstActivity", key="key-umbrella-final-start").status
+        == 200
+    )
+    assert (
+        _report(parent_id, "workComplete", key="key-umbrella-final-done").status == 200
+    )
+    assert _state_of(parent_id) == "completed"
+    before = _order_count()
+    refused = _post_child(
+        _child_order_body(parent_id, external_id="ext-child-after-final"),
+        key="key-child-after-final",
+    )
+    _assert_tmf_error(refused, 409)
+    assert refused.body["reason"] == "ParentRollupFinal"
+    assert parent_id in refused.body["message"]
+    assert "completed" in refused.body["message"]
+    assert _order_count() == before, "nothing is stored"
+
+
+def test_product_ordering__child_order__unreleased_site_409_naming_site_and_state() -> (
+    None
+):
+    """Scenario: A child order for an unreleased site is rejected — TMF 409
+    SiteNotReleased naming the site and ``unreleased``; nothing stored."""
+    project_management_client().views[CHILD_PROJECT_ID] = _child_release_view(
+        sites=[
+            {
+                "siteCode": "site-a",
+                "releaseState": "unreleased",
+                "changePath": "inPlace",
+            }
+        ]
+    )
+    parent = _accepted_umbrella(key="key-umbrella-unreleased")
+    before = _order_count()
+    refused = _post_child(
+        _child_order_body(
+            parent["id"], place_code="site-a", external_id="ext-child-unreleased"
+        ),
+        key="key-child-unreleased",
+    )
+    _assert_tmf_error(refused, 409)
+    assert refused.body["reason"] == "SiteNotReleased"
+    assert "site-a" in refused.body["message"]
+    assert "unreleased" in refused.body["message"]
+    assert _order_count() == before, "nothing is stored"
+
+
+def test_product_ordering__child_order__place_not_a_project_site_400_naming_site() -> (
+    None
+):
+    """Scenario: A child order naming a place that is not a site of the
+    project is rejected — TMF 400 InvalidReference naming the site."""
+    project_management_client().views[CHILD_PROJECT_ID] = _child_release_view(
+        sites=[
+            {
+                "siteCode": "site-b",
+                "releaseState": "released",
+                "changePath": "inFlightChange",
+            }
+        ]
+    )
+    parent = _accepted_umbrella(key="key-umbrella-not-a-site")
+    before = _order_count()
+    refused = _post_child(
+        _child_order_body(
+            parent["id"], place_code="site-a", external_id="ext-child-not-a-site"
+        ),
+        key="key-child-not-a-site",
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidReference"
+    assert "site-a" in refused.body["message"]
+    assert _order_count() == before, "nothing is stored"
+
+
+def test_product_ordering__child_order__project_management_unavailable_503_then_retry() -> (
+    None
+):
+    """Scenario: Reference lookup unavailable fails intake cleanly — TMF 503
+    ProjectManagementUnavailable, nothing stored; the same-key retry after
+    recovery creates exactly one child order."""
+    from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
+    project_management_client().views[CHILD_PROJECT_ID] = _child_release_view()
+    parent = _accepted_umbrella(key="key-umbrella-outage")
+    before = _order_count()
+    set_project_management_client(
+        raises=TmfApiError(
+            TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+            reason="ProjectManagementUnavailable",
+            message="project-management is unavailable; retry with the same key",
+        )
+    )
+    failed = _post_child(
+        _child_order_body(parent["id"], external_id="ext-child-outage"),
+        key="key-child-outage",
+    )
+    _assert_tmf_error(failed, 503)
+    assert failed.body["reason"] == "ProjectManagementUnavailable"
+    assert _order_count() == before, "nothing is stored on the 503"
+    set_project_management_client(raises=None)
+    retry = _post_child(
+        _child_order_body(parent["id"], external_id="ext-child-outage"),
+        key="key-child-outage",
+    )
+    assert retry.status == 201, retry.body
+    assert retry.body["orderClassification"] == "child"
+    assert _order_count() == before + 1, "exactly one child order after the retry"
+
+
+# ---------------------------------------------------------------------------
+# add-project-hierarchy-model (F-01/F-02) — the umbrella-revision path check
+# resolves the supplemented umbrella's project from the order-scoped
+# project-management release view (GET …/order/{orderId}/releaseView); a
+# supplied projectReference is only a consistency check.
+# ---------------------------------------------------------------------------
+
+CHILD_PROJECT_OTHER_ID = "b1c2d3e4-0000-4000-8000-000000000099"
+
+
+def _umbrella_revision_body(
+    umbrella_id: str,
+    *,
+    external_id: str,
+    project_id: str | None = None,
+    place_code: str = "site-a",
+    bandwidth: int = 500,
+    customer: str = "cust-1",
+    omit_customer: bool = False,
+) -> dict:
+    body: dict = {
+        "@type": "ProductOrder",
+        "externalId": [
+            {
+                "@type": "ExternalIdentifier",
+                "owner": "cpq-simulator",
+                "externalIdentifierType": "ProductOrder",
+                "id": external_id,
+            }
+        ],
+        "agreementReference": {
+            "id": CHILD_AGREEMENT_ID,
+            "href": f"/tmf-api/agreementManagement/v5/agreement/{CHILD_AGREEMENT_ID}",
+            "@type": "AgreementRef",
+        },
+        "place": [{"code": place_code}],
+        "orderRelationship": [
+            {
+                "id": umbrella_id,
+                "relationshipType": "supplements",
+                "@type": "OrderRelationship",
+            }
+        ],
+        "productOrderItem": [
+            {
+                "id": "1",
+                "action": "add",
+                "quantity": 3,
+                "product": {
+                    "@type": "Product",
+                    "productSpecification": {
+                        "id": ACTIVE_VERSION_ID,
+                        "version": "1",
+                        "@type": "ProductSpecificationRef",
+                    },
+                    "productCharacteristic": [
+                        {
+                            "name": "bandwidthMbps",
+                            "valueType": "integer",
+                            "value": bandwidth,
+                        }
+                    ],
+                },
+            }
+        ],
+    }
+    if not omit_customer:
+        body["relatedParty"] = [
+            {"role": "customer", "partyOrPartyRole": {"id": customer}}
+        ]
+    if project_id is not None:
+        body["projectReference"] = {
+            "id": project_id,
+            "href": f"/tmf-api/projectManagement/v5/customerProject/{project_id}",
+            "@type": "CustomerProjectRef",
+        }
+    return body
+
+
+def _post_umbrella_revision(body: dict, *, key: str) -> object:
+    return call("POST", COLLECTION, headers={"Idempotency-Key": key}, json_body=body)
+
+
+def test_product_ordering__umbrella_revision__released_site_409_in_flight_from_order_view() -> (
+    None
+):
+    """Scenario: A revision of an umbrella order covering a freshly released
+    site names the in-flight path — the project resolves from the umbrella's
+    order-scoped release view (no child order, no projectReference on the
+    revision); a released site changing scope is 409 SiteChangePathRequired
+    naming ``inFlightChange`` and nothing is stored."""
+    project_management_client().order_views[CHILD_PROJECT_ID] = _child_release_view(
+        sites=[
+            {
+                "siteCode": "site-a",
+                "releaseState": "released",
+                "changePath": "inFlightChange",
+            }
+        ]
+    )
+    parent = _accepted_umbrella(
+        key="key-umbrella-rev-view", external_id="ext-umbrella-rev-view"
+    )
+    parent_id = parent["id"]
+    project_management_client().order_views[parent_id] = _child_release_view(
+        sites=[
+            {
+                "siteCode": "site-a",
+                "releaseState": "released",
+                "changePath": "inFlightChange",
+            }
+        ]
+    )
+    before = _order_count()
+    calls_before = len(project_management_client().calls)
+    refused = _post_umbrella_revision(
+        _umbrella_revision_body(parent_id, external_id="ext-umbrella-rev-view-1"),
+        key="key-umbrella-rev-view-1",
+    )
+    _assert_tmf_error(refused, 409)
+    assert refused.body["reason"] == "SiteChangePathRequired"
+    assert "site-a" in refused.body["message"]
+    assert "released" in refused.body["message"]
+    assert "inFlightChange" in refused.body["message"]
+    assert _order_count() == before, "nothing is stored"
+    assert _state_of(parent_id) == "acknowledged"
+    new_calls = project_management_client().calls[calls_before:]
+    assert [call["kind"] for call in new_calls] == ["order"], (
+        "the umbrella revision reads the order-scoped release view only"
+    )
+    assert new_calls[0]["order_id"] == parent_id
+    assert "project_id" not in new_calls[0]
+
+
+def test_product_ordering__umbrella_revision__unreleased_site_201_in_place_no_project_reference() -> (
+    None
+):
+    """Scenario: A revision of an umbrella order changing an unreleased site's
+    scope is applied in place — 201 umbrellaRevision with no projectReference
+    on the resource; the order-scoped view is the only PM read."""
+    parent = _accepted_umbrella(
+        key="key-umbrella-rev-inplace", external_id="ext-umbrella-rev-inplace"
+    )
+    parent_id = parent["id"]
+    project_management_client().order_views[parent_id] = _child_release_view(
+        sites=[
+            {
+                "siteCode": "site-a",
+                "releaseState": "unreleased",
+                "changePath": "inPlace",
+            }
+        ]
+    )
+    before = _order_count()
+    calls_before = len(project_management_client().calls)
+    accepted = _post_umbrella_revision(
+        _umbrella_revision_body(parent_id, external_id="ext-umbrella-rev-inplace-1"),
+        key="key-umbrella-rev-inplace-1",
+    )
+    assert accepted.status == 201, accepted.body
+    revision = accepted.body
+    assert revision["orderClassification"] == "umbrellaRevision"
+    assert "projectReference" not in revision
+    assert any(
+        rel["id"] == parent_id and rel["relationshipType"] == "supplements"
+        for rel in revision["orderRelationship"]
+    )
+    assert _order_count() == before + 1
+    assert _state_of(parent_id) == "acknowledged"
+    new_calls = project_management_client().calls[calls_before:]
+    assert [call["kind"] for call in new_calls] == ["order"]
+    assert new_calls[0]["order_id"] == parent_id
+
+
+def test_product_ordering__umbrella_revision__foreign_project_reference_400_invalid_reference() -> (
+    None
+):
+    """F-02: a caller-supplied projectReference is a consistency check only —
+    naming another project is 400 InvalidReference naming projectReference
+    (never a selector of another project's release state); nothing stored."""
+    parent = _accepted_umbrella(
+        key="key-umbrella-rev-foreign", external_id="ext-umbrella-rev-foreign"
+    )
+    parent_id = parent["id"]
+    project_management_client().order_views[parent_id] = _child_release_view(
+        sites=[
+            {
+                "siteCode": "site-a",
+                "releaseState": "unreleased",
+                "changePath": "inPlace",
+            }
+        ]
+    )
+    before = _order_count()
+    refused = _post_umbrella_revision(
+        _umbrella_revision_body(
+            parent_id,
+            external_id="ext-umbrella-rev-foreign-1",
+            project_id=CHILD_PROJECT_OTHER_ID,
+        ),
+        key="key-umbrella-rev-foreign-1",
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidReference"
+    assert "projectReference" in refused.body["message"]
+    assert CHILD_PROJECT_OTHER_ID in refused.body["message"]
+    assert parent_id in refused.body["message"]
+    assert _order_count() == before, "nothing is stored"
+    assert _state_of(parent_id) == "acknowledged"
+
+
+def test_product_ordering__umbrella_revision__unlinked_order_503_then_same_key_retry() -> (
+    None
+):
+    """Scenario: Release-state lookup unavailable fails intake cleanly — an
+    umbrella order not yet linked to a project (order-scoped 404) maps to 503
+    ProjectManagementUnavailable with nothing stored; the same-key retry after
+    the link exists creates exactly one revision."""
+    parent = _accepted_umbrella(
+        key="key-umbrella-rev-unlinked", external_id="ext-umbrella-rev-unlinked"
+    )
+    parent_id = parent["id"]
+    before = _order_count()
+    failed = _post_umbrella_revision(
+        _umbrella_revision_body(parent_id, external_id="ext-umbrella-rev-unlinked-1"),
+        key="key-umbrella-rev-unlinked-1",
+    )
+    _assert_tmf_error(failed, 503)
+    assert failed.body["reason"] == "ProjectManagementUnavailable"
+    assert _order_count() == before, "nothing is stored on the 503"
+    assert _state_of(parent_id) == "acknowledged"
+
+    project_management_client().order_views[parent_id] = _child_release_view(
+        sites=[
+            {
+                "siteCode": "site-a",
+                "releaseState": "unreleased",
+                "changePath": "inPlace",
+            }
+        ]
+    )
+    retry = _post_umbrella_revision(
+        _umbrella_revision_body(parent_id, external_id="ext-umbrella-rev-unlinked-1"),
+        key="key-umbrella-rev-unlinked-1",
+    )
+    assert retry.status == 201, retry.body
+    assert retry.body["orderClassification"] == "umbrellaRevision"
+    assert _order_count() == before + 1, "exactly one revision after the retry"
+
+
+# ---------------------------------------------------------------------------
+# add-project-hierarchy-model (SEC-5 / SEC-6) — revision customer guard:
+# every umbrella and child-order revision MUST carry its customer party ids
+# (relatedParty role: customer) and they MUST intersect the supplemented
+# order's customer party ids; absent/empty or non-intersecting ids are 400
+# InvalidReference naming the supplemented order (umbrella for an umbrella
+# revision, child for a child-order revision).
+# ---------------------------------------------------------------------------
+
+
+def _child_revision_body(
+    child_id: str,
+    *,
+    external_id: str,
+    customer: str = "cust-1",
+    omit_customer: bool = False,
+) -> dict:
+    body: dict = {
+        "@type": "ProductOrder",
+        "externalId": [
+            {
+                "@type": "ExternalIdentifier",
+                "owner": "cpq-simulator",
+                "externalIdentifierType": "ProductOrder",
+                "id": external_id,
+            }
+        ],
+        "orderRelationship": [
+            {
+                "id": child_id,
+                "relationshipType": "supplements",
+                "@type": "OrderRelationship",
+            }
+        ],
+        "productOrderItem": [
+            {
+                "id": "1",
+                "action": "add",
+                "quantity": 3,
+                "product": {
+                    "@type": "Product",
+                    "productSpecification": {
+                        "id": ACTIVE_VERSION_ID,
+                        "version": "1",
+                        "@type": "ProductSpecificationRef",
+                    },
+                    "productCharacteristic": [
+                        {
+                            "name": "bandwidthMbps",
+                            "valueType": "integer",
+                            "value": 120,
+                        }
+                    ],
+                },
+            }
+        ],
+    }
+    if not omit_customer:
+        body["relatedParty"] = [
+            {"role": "customer", "partyOrPartyRole": {"id": customer}}
+        ]
+    return body
+
+
+def _accepted_child_order(*, key_prefix: str) -> tuple[dict, dict]:
+    """An accepted umbrella and its child order (customer ``cust-1``)."""
+    project_management_client().views[CHILD_PROJECT_ID] = _child_release_view()
+    parent = _accepted_umbrella(
+        key=f"{key_prefix}-umbrella",
+        external_id=f"{key_prefix}-umbrella-ext",
+    )
+    child = _post_child(
+        _child_order_body(parent["id"], external_id=f"{key_prefix}-child-ext"),
+        key=f"{key_prefix}-child",
+    )
+    assert child.status == 201, child.body
+    return parent, child.body
+
+
+def test_product_ordering__child_order_revision__same_customer_201() -> None:
+    """SEC-5 positive: a child-order revision naming the supplemented child's
+    customer is accepted as a child-order revision, inherits the child's
+    references (parent, agreement, project) and is not an umbrella."""
+    parent, child = _accepted_child_order(key_prefix="key-child-rev-same")
+    child_id = child["id"]
+    before = _order_count()
+    published_envelopes().clear()
+    accepted = _post_child(
+        _child_revision_body(child_id, external_id="ext-child-rev-same-rev"),
+        key="key-child-rev-same-rev",
+    )
+    assert accepted.status == 201, accepted.body
+    revision = accepted.body
+    assert revision["orderClassification"] == "childRevision"
+    assert revision["parentOrderReference"]["id"] == parent["id"]
+    assert revision["agreementReference"]["id"] == CHILD_AGREEMENT_ID
+    assert revision["projectReference"]["id"] == CHILD_PROJECT_ID
+    assert any(
+        rel["id"] == child_id and rel["relationshipType"] == "supplements"
+        for rel in revision["orderRelationship"]
+    )
+    assert _order_count() == before + 1
+    assert _state_of(parent["id"]) == "acknowledged"
+    assert len(published_envelopes()) == 1
+
+
+def test_product_ordering__child_order_revision__cross_customer_400_invalid_reference() -> (
+    None
+):
+    """SEC-5/SEC-6: under a multi-customer agreement (where agreement
+    verification alone passes), a child-order revision naming another customer
+    is 400 InvalidReference naming the supplemented child order — nothing is
+    stored, no event is published and no release-view read is made."""
+    parent, child = _accepted_child_order(key_prefix="key-child-rev-cross")
+    agreement_client().agreements[CHILD_AGREEMENT_ID]["engagedParty"].append(
+        {"id": "cust-2"}
+    )
+    child_id = child["id"]
+    before = _order_count()
+    published_envelopes().clear()
+    calls_before = len(project_management_client().calls)
+    refused = _post_child(
+        _child_revision_body(
+            child_id, external_id="ext-child-rev-cross-rev", customer="cust-2"
+        ),
+        key="key-child-rev-cross-rev",
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidReference"
+    assert child_id in refused.body["message"]
+    assert "customer" in refused.body["message"]
+    assert "cust-2" in refused.body["message"]
+    assert "cust-1" in refused.body["message"]
+    assert _order_count() == before, "nothing is stored"
+    assert published_envelopes() == [], "no event on a rejected revision"
+    assert _state_of(parent["id"]) == "acknowledged"
+    assert _state_of(child_id) == "acknowledged"
+    assert len(project_management_client().calls) == calls_before
+
+
+def test_product_ordering__child_order_revision__absent_customer_400_invalid_reference() -> (
+    None
+):
+    """SEC-5/SEC-6: a child-order revision naming no customer party is 400
+    InvalidReference naming the supplemented child order (never accepted by
+    inheriting the original's references); nothing is stored and no event is
+    published; the same-key re-submission returns the original rejection."""
+    parent, child = _accepted_child_order(key_prefix="key-child-rev-nocust")
+    child_id = child["id"]
+    before = _order_count()
+    published_envelopes().clear()
+    calls_before = len(project_management_client().calls)
+    body = _child_revision_body(
+        child_id, external_id="ext-child-rev-nocust-rev", omit_customer=True
+    )
+    refused = _post_child(body, key="key-child-rev-nocust-rev")
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidReference"
+    assert child_id in refused.body["message"]
+    assert "customer" in refused.body["message"]
+    assert _order_count() == before, "nothing is stored"
+    assert published_envelopes() == []
+    assert _state_of(parent["id"]) == "acknowledged"
+    assert _state_of(child_id) == "acknowledged"
+    assert len(project_management_client().calls) == calls_before
+    replay = _post_child(body, key="key-child-rev-nocust-rev")
+    assert replay.status == 400
+    assert replay.body == refused.body
+
+
+def test_product_ordering__umbrella_revision__cross_customer_400_invalid_reference() -> (
+    None
+):
+    """SEC-6: an umbrella revision naming another customer than the supplemented
+    umbrella is 400 InvalidReference naming the supplemented umbrella order —
+    the revised order is never accepted in place and the response discloses no
+    site code or release state."""
+    parent = _accepted_umbrella(
+        key="key-umbrella-rev-cross", external_id="ext-umbrella-rev-cross"
+    )
+    parent_id = parent["id"]
+    project_management_client().order_views[parent_id] = _child_release_view(
+        sites=[
+            {
+                "siteCode": "site-a",
+                "releaseState": "unreleased",
+                "changePath": "inPlace",
+            }
+        ]
+    )
+    before = _order_count()
+    published_envelopes().clear()
+    refused = _post_umbrella_revision(
+        _umbrella_revision_body(
+            parent_id, external_id="ext-umbrella-rev-cross-1", customer="cust-2"
+        ),
+        key="key-umbrella-rev-cross-1",
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidReference"
+    assert parent_id in refused.body["message"]
+    assert "customer" in refused.body["message"]
+    assert "cust-2" in refused.body["message"]
+    assert "cust-1" in refused.body["message"]
+    assert "site-a" not in refused.body["message"]
+    assert "unreleased" not in refused.body["message"]
+    assert _order_count() == before, "nothing is stored"
+    assert published_envelopes() == []
+    assert _state_of(parent_id) == "acknowledged"
+
+
+def test_product_ordering__umbrella_revision__absent_customer_400_no_site_disclosure() -> (
+    None
+):
+    """SEC-6: an umbrella revision omitting ``relatedParty`` over a released
+    site is 400 InvalidReference naming the supplemented umbrella order rather
+    than 409 naming the site's release state; nothing is stored."""
+    parent = _accepted_umbrella(
+        key="key-umbrella-rev-nocust", external_id="ext-umbrella-rev-nocust"
+    )
+    parent_id = parent["id"]
+    project_management_client().order_views[parent_id] = _child_release_view(
+        sites=[
+            {
+                "siteCode": "site-a",
+                "releaseState": "released",
+                "changePath": "inFlightChange",
+            }
+        ]
+    )
+    before = _order_count()
+    published_envelopes().clear()
+    refused = _post_umbrella_revision(
+        _umbrella_revision_body(
+            parent_id, external_id="ext-umbrella-rev-nocust-1", omit_customer=True
+        ),
+        key="key-umbrella-rev-nocust-1",
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidReference"
+    assert parent_id in refused.body["message"]
+    assert "customer" in refused.body["message"]
+    assert "site-a" not in refused.body["message"], "no site code disclosure"
+    assert "released" not in refused.body["message"], "no release state disclosure"
+    assert _order_count() == before
+    assert published_envelopes() == []
+    assert _state_of(parent_id) == "acknowledged"
+
+
+def test_product_ordering__umbrella_revision__date_only_absent_customer_400_no_pm_read() -> (
+    None
+):
+    """SEC-6: the unconditional revision customer guard applies to the
+    date-only umbrella revision path (no scope change, no agreementReference),
+    which makes no project-management read: 400 InvalidReference naming the
+    supplemented umbrella order, nothing stored."""
+    parent = _accepted_umbrella(
+        key="key-umbrella-rev-date-nocust", external_id="ext-umbrella-rev-date-nocust"
+    )
+    parent_id = parent["id"]
+    body = _umbrella_revision_body(
+        parent_id,
+        external_id="ext-umbrella-rev-date-nocust-1",
+        bandwidth=1000,
+        omit_customer=True,
+    )
+    body.pop("place")
+    body.pop("agreementReference")
+    body["requestedCompletionDate"] = "2027-04-01T00:00:00Z"
+    before = _order_count()
+    published_envelopes().clear()
+    calls_before = len(project_management_client().calls)
+    refused = _post_umbrella_revision(body, key="key-umbrella-rev-date-nocust-1")
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidReference"
+    assert parent_id in refused.body["message"]
+    assert "customer" in refused.body["message"]
+    assert _order_count() == before
+    assert published_envelopes() == []
+    assert _state_of(parent_id) == "acknowledged"
+    assert len(project_management_client().calls) == calls_before, (
+        "the date-only customer guard runs before any project-management read"
+    )

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T23:41:48.692Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: dispatched review-security to security-reviewer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "c04f47a7-b10c-4861-8b55-d7f54bdf4a99",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4357"
+}

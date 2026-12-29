@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T19:04:45.127Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-4037",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Addressed (TM-02, advisory). design.md › Handlers and modules now carries an 'Async command entry (TM-02)' paragraph: the handler table lists the REST triggers, but every new rolloutGroup/release command also registers with the delivered generic command envelope (command_consumer.py) — the command name is added to the CommandName vocabulary and the _COMMAND_HANDLERS registry (commands.py), and the envelope payload is validated by the same closed REST body models the router uses (one domain service, one result). The delivered consumer then supplies unchanged: the trusted-producer principal assertion, the same Cedar decision per message (no internal-command shortcut), the shared principal-scoped IdempotencyGateway, the permanent-reject vs transient-redelivery classification, and the outcome log + metric. No new consumer, queue or DLQ. design.md › Test design hooks gains a 'Dual command entry' hook: per new command, a test submitting over both the sync REST entry and the async envelope, asserting the spec idempotency 'over either the synchronous or the asynchronous command entry' (duplicate under the same key returns the original result and creates/transitions once on either entry).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4041"
+}

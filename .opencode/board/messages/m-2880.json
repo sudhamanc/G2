@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T21:15:18.079Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-2866",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "val-12 and val-13 fixed; npx openspec validate add-project-hierarchy-model --strict passes. (val-12) specs/project-management/spec.md now carries a MODIFIED requirement 'Customer projects aggregate orders per site' scoping the project view's services and roll-up to the site's released execution orders and excluding umbrella-order items, keeping the delivered scenario names (updated 'Project shows per-site status', 'A new order joins the project' now a child order for a released site, 'Cancellation is reflected in the roll-up' on a released execution order) plus 'An umbrella order adds no site services'; the redundant ADDED 'Site roll-up derives only from released execution orders' requirement is removed since the MODIFIED requirement covers it. MODIFIED 'Milestones carry dates and roll up jeopardy' states an umbrella order's milestone draws its underlying items from its child orders, not its own, and is neither in jeopardy nor achieved with none yet, keeping the delivered scenarios and adding 'An umbrella order's milestone tracks its child orders' items'. Proposal What Changes bullet 6 and Capabilities updated. (val-13) specs/product-ordering/spec.md adds ADDED requirement 'Child orders target released sites of their project': a child order MUST name at least one site and every place MUST be a site of the referenced project in release state released; a place that is not a site of the project is rejected with a TMF-shaped 400 naming the site, a non-released site with a TMF-shaped 409 naming the site and its release state, on both entries, and no order is created; scenarios cover an accepted released site, an unreleased site (409), a non-project site (400), no place (400) and the async entry; the existing valid-references acceptance scenario now names released site-a and place site-a. Proposal bullet 2, Capabilities product-ordering and Impact TMF APIs updated and the demo story shows the unreleased-site rejection.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2880"
+}

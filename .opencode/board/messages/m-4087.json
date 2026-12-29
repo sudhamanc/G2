@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T19:38:44.534Z",
+  "author": "devops-engineer",
+  "kind": "challenge",
+  "thread": "m-4084",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "ADR-0035 Consequences says product-ordering gains a stack-configured dependency on the project-management API endpoint and deployment order matters (project-management before product-ordering); design.md line 1028 repeats it, but the delivered deploy order is the reverse (deploy-dev.md: ProductOrdering before ProjectManagement, because PM imports PO ApiEndpoint). TypeScript declaration order is cyclic too, so galaxy.ts currently passes the prop through cdk.Lazy.string.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4087"
+}

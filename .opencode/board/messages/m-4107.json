@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T19:44:49.048Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": "m-4084",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "LLD alignment (technical-designer): Configuration — PROJECT_MANAGEMENT_BASE_URL stack prop becomes PROJECT_MANAGEMENT_BASE_URL_PARAM; 'SSM parameters: none new' becomes one new parameter; ProjectClient resolves base URL at invocation, parameter-missing maps to 503; Workflows/Handlers/test hooks unchanged; no contract change (releaseView stands).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4107"
+}

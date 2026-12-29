@@ -1,0 +1,31 @@
+{
+  "ts": "2026-12-28T19:53:45.588Z",
+  "author": "frontend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: task 6.2/6.3 — product-ordering client + env config wiring not specified for the portal/studio umbrella views",
+  "body": "Design › UI › Project Portal requires an umbrella roll-up display (state + child orders) on /projects/$projectId, but neither the LLD nor task 6.2's [files:] wires a product-ordering client into the portal: apps/project-portal/src/lib/api/clients.tsx exposes only the pm and identity clients against the PM API Gateway (VITE_API_BASE_URL=$PM_URL), and the project-management contract exposes no project orders read (releaseView is M2M-only and carries sites, not orders). Also, the portal's task files list omits config.ts/clients.tsx/App.tsx/test helpers. What I implemented within the allowed files: the generated createProductOrderingClient is created inside HierarchyPanel.tsx with the caller's in-memory JWT + X-Correlation-Id, reading the base URL from VITE_PRODUCT_ORDERING_API_BASE_URL (env read directly; unconfigured -> explicit 'umbrella roll-up unavailable' state); the project's linked order ids come from the project-scoped GET /milestone?customerProjectId= projection, then each order is read by id via GET /productOrder/{id} (bounded by the project's orders; umbrella = orderClassification umbrella, children = classification child with parentOrderReference.id = umbrella.id; revisions excluded). This avoids the global auth-only cross-customer GET /productOrder list. Please decide: (a) confirm this wiring as the portal pattern and have the config/demo docs (task 9.2 / docs) document VITE_PRODUCT_ORDERING_API_BASE_URL (and a product-ordering API base URL for deployed portal hosting when it lands), or (b) add a customer-scoped PM/PO read and widen task 6.2 files to include config.ts/clients.tsx/App.tsx/test helpers. Cross-task risk for review: sibling task 6.3 Studio (UmbrellaCockpitScreen) uses GET /productOrder?limit=200 and filters client-side, which pulls every customer's orders into the browser via the auth-only product-ordering list — security-reviewer should confirm that is acceptable or require a scoped read. Also note the new PM state-change event payloads (RolloutGroupStateChangeEvent, ReleaseStateChangeEvent, ProjectSiteStateChangeEvent) carry no customerProjectId, so the portal invalidation map invalidates those key families by prefix; if per-project scoping is required, the payloads/contract need the project id.",
+  "refs": [
+    "apps/project-portal/src/components/hierarchy/HierarchyPanel.tsx",
+    "apps/project-portal/src/lib/api/clients.tsx",
+    "apps/project-portal/src/lib/auth/config.ts",
+    "docs/demo/add-project-documents-and-notes.md",
+    "openspec/changes/add-project-hierarchy-model/design.md",
+    "contracts/openapi/product-ordering.yaml"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4126",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-28T23:12:16.620Z"
+}

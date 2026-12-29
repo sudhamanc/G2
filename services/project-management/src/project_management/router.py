@@ -16,6 +16,7 @@ per-route handler then does its own full ``tmf_handler`` processing
 | ``GET /customerProject/{id}``                             | ``getCustomerProject`` |
 | ``PATCH /customerProject/{id}``                           | ``patchCustomerProject`` |
 | ``GET /customerProject/{id}/jeopardySummary``             | ``getJeopardySummary`` |
+| ``GET /customerProject/{id}/releaseView``                 | ``getProjectReleaseView`` |
 | ``GET /projectSite``                                      | ``listProjectSite`` |
 | ``GET /projectSite/{id}``                                 | ``getProjectSite`` |
 | ``GET /milestone``                                        | ``listMilestone`` |
@@ -78,6 +79,7 @@ from project_management import (
     assignment,
     checklists,
     documents,
+    hierarchy,
     notes,
     overrides,
     reads,
@@ -150,6 +152,10 @@ def _match_handler(path: str, method: str) -> _Handler | None:
             return writes.patch_customer_project_handler
         if len(tail) == 2 and tail[1] == "jeopardySummary" and method == "GET":
             return reads.get_jeopardy_summary_handler
+        if len(tail) == 2 and tail[1] == "releaseView" and method == "GET":
+            # add-project-hierarchy-model (task 2.3): the internal M2M
+            # releaseView read (Cedar `readProjectReleaseView`, M2M-only).
+            return reads.get_project_release_view_handler
         # add-pm-assignment-and-checklists (task 6.2): the ownership commands.
         if len(tail) == 2 and tail[1] == "claim" and method == "POST":
             return assignment.claim_customer_project_handler
@@ -180,6 +186,57 @@ def _match_handler(path: str, method: str) -> _Handler | None:
                 return assignment.patch_project_assignment_rule_handler
             if method == "DELETE":
                 return assignment.delete_project_assignment_rule_handler
+        return None
+    if resource == "rolloutGroup":
+        # add-project-hierarchy-model (task 2.1): the rollout-group reads and
+        # commands (the literal command segments are matched on the 2-segment
+        # tail; the parameterised ``{id}`` only on the 1-segment tail).
+        if not tail:
+            if method == "GET":
+                return hierarchy.list_rollout_group_handler
+            if method == "POST":
+                return hierarchy.create_rollout_group_handler
+            return None
+        if len(tail) == 1:
+            if method == "GET":
+                return hierarchy.get_rollout_group_handler
+            if method == "PATCH":
+                return hierarchy.update_rollout_group_handler
+            return None
+        if len(tail) == 2 and method == "POST":
+            if tail[1] == "assignManager":
+                return hierarchy.assign_rollout_group_manager_handler
+            if tail[1] == "assignSite":
+                return hierarchy.assign_rollout_group_site_handler
+            if tail[1] == "removeSite":
+                return hierarchy.remove_rollout_group_site_handler
+        return None
+    if resource == "release":
+        # add-project-hierarchy-model (task 2.2): the release reads and
+        # commands (``POST /release/{id}/release`` shares the resource name as
+        # a literal tail segment; it is matched on the 2-segment tail).
+        if not tail:
+            if method == "GET":
+                return hierarchy.list_release_handler
+            if method == "POST":
+                return hierarchy.create_release_handler
+            return None
+        if len(tail) == 1 and method == "GET":
+            return hierarchy.get_release_handler
+        if len(tail) == 2 and method == "POST":
+            if tail[1] == "addSite":
+                return hierarchy.add_release_site_handler
+            if tail[1] == "removeSite":
+                return hierarchy.remove_release_site_handler
+            if tail[1] == "release":
+                return hierarchy.release_release_handler
+        return None
+    if resource == "order":
+        # add-project-hierarchy-model (F-01/F-02): the internal order-scoped
+        # release view (``getOrderProjectReleaseView``) resolving the
+        # supplemented umbrella order's linked project through the order feed.
+        if len(tail) == 2 and tail[1] == "releaseView" and method == "GET":
+            return reads.get_order_project_release_view_handler
         return None
     if resource == "projectSite":
         if not tail and method == "GET":

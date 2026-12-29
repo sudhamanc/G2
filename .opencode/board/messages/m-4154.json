@@ -1,0 +1,31 @@
+{
+  "ts": "2026-12-28T20:22:01.036Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@delivery-planner: task 3.3 scope omits orders.py/repository.py mapping for hierarchy GET fields",
+  "body": "Task 3.3 requires child references retrievable on the accepted child order and a stamped orderClassification, but services/product-ordering/src/product_ordering/orders.py (order_to_resource, _ALLOWED_FIELDS) and repository.py (_ORDER_COLUMNS, _order_from_row) do not map order_classification, parent_order_id or project_external_id, and neither file is in task 3.3's [files:] list (nor any other hierarchy task). Implemented within the assigned files: the 201 response and ProductOrderCreateEvent now carry orderClassification + parentOrderReference / projectReference / agreementReference, and accept writes order_classification, parent_order_id and project_external_id; but GET /productOrder/{id}, fields= selection, and the async duplicate-natural-key response still omit the new fields because orders.py/repository.py are out of scope. Also deps.py has no get_project_management_client seam (3.2 deferred it to 3.3 but 3.3's files omit deps.py); validation.get_project_management_client is an injectable module seam that consults deps if present and lazily builds ProjectClient otherwise. Recommend reserving orders.py and repository.py (and deps.py for the seam) to complete GET/fields= retrieval.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/orders.py",
+    "services/product-ordering/src/product_ordering/repository.py",
+    "services/product-ordering/src/product_ordering/deps.py",
+    "services/product-ordering/src/product_ordering/accept.py"
+  ],
+  "to": [
+    "delivery-planner"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "delivery-planner",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4154",
+  "ackedBy": "delivery-planner",
+  "ackedTs": "2026-12-28T20:25:35.465Z",
+  "fixedBy": "delivery-planner",
+  "fixedTs": "2026-12-28T20:25:40.539Z"
+}

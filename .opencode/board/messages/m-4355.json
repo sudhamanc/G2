@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T23:41:45.820Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: test PASS from test-engineer",
+  "body": "Review-cycle-1 re-test passed: all 138 spec-delta scenarios and 5 review-focus items map to passing tests; evidence digest 3f0bebd43200b072bd346c61f924b9d4086320bb9275bac6009463bc165efc10 equal before/after; validation receipt f6828b61-1 echoed. Contract harness/tests cover getOrderProjectReleaseView (operation count 87); PO umbrella-revision linkage and roll-up audit coverage added; integration suite 8 tests. Suites: PO 915, PM 904, SO 399, contract 411, portal 90, studio 39. E2E/cloud/deploy smoke and ADK evals SKIP (deployment disabled).",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "ef41b75a-d99d-448e-8711-2cfe51d4be61",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4355"
+}

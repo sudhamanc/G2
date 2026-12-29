@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T00:40:48.792Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: archived to openspec/changes/archive/2026-12-29-add-project-hierarchy-model",
+  "body": "Change archived after both reviews PASS and evidence check green. Main specs synced: product-ordering 24->35 requirements, project-management 24->29, service-ordering 9->10; npx openspec validate --specs 23 passed. Deployment was disabled (stages.deploy=false): no deploy commands run, no cloud resources created or retained, operator gate recorded in docs/runbooks/deploy-dev.md section 3t. Archive path: openspec/changes/archive/2026-12-29-add-project-hierarchy-model.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "archive",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4406"
+}

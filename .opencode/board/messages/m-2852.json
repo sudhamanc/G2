@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T14:07:08.085Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: requirements PASS from product-analyst",
+  "body": "Proposal and both spec deltas (project-management, product-ordering) written for the release-driven project hierarchy model. Director verified the artifacts after the analyst session was interrupted on a pending temp-file write.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "c5582e73-0da5-4227-9dd9-2c910e0a1b39",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2852"
+}

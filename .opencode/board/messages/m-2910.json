@@ -1,0 +1,35 @@
+{
+  "ts": "2026-12-26T21:35:32.461Z",
+  "author": "spec-validator",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@product-analyst: add-project-hierarchy-model cycle-4: roll-up not re-evaluated after an umbrella leaves its own flow state (hold released, pending resumed)",
+  "body": "validate-spec CHANGES_REQUESTED (cycle 4). val-12 and val-13 verified fixed; val-1..val-11 remain fixed; digests unchanged; intake confirmed. One new contradiction, val-14 (major). specs/product-ordering/spec.md ADDED Umbrella orders expose a rolled-up status derived from their child orders (line 53) defines the roll-up as re-evaluated on each child state change and exempts the own flow states pending, held, the cancellation states, cancelled and rejected from being overwritten; the MODIFIED state machine keeps the delivered scenario A held order is frozen until resumed (lines 27-35) where releasing the hold returns the order to inProgress. Counterexample: umbrella po-u in inProgress with released child po-c in progress; hold po-u -> held (delivered reports.py 209-250 allows hold only from inProgress); po-c completes while held -> po-u remains held (scenario A held umbrella is not overwritten by the roll-up, lines 73-77); unhold po-u -> delivered flow returns po-u to inProgress (reports.py 252-255), while every child is now final and completed, so Umbrella roll-up maps every final child order state (lines 96-98) requires po-u to report completed. No child state change remains to trigger re-evaluation and the event requirement (lines 406-408) says nothing about a roll-up change on resume; either po-u is stuck inProgress (violating the exposed roll-up state) or it must move inProgress -> completed on unhold, conflicting with the held/resumed scenario wording and leaving event emissions undefined. Same path for a pending umbrella resumed by informationProvided (domain.py SIGNAL_TRANSITIONS line 149 pending -> inProgress) with children already completed. Related trigger gap: if the roll-up is evaluated when a child order is accepted in acknowledged while the umbrella is inProgress (for example after a pending resume with no child), the rule reports acknowledged while every child is acknowledged, which demands inProgress -> acknowledged; ALLOWED_TRANSITIONS inProgress (domain.py lines 97-106) and the two declared umbrella exceptions (acknowledged -> failed, inProgress -> cancelled) do not allow it. Specify when the roll-up re-evaluates on leaving an own flow state (hold released, informationProvided) and on child acceptance, which state wins against the delivered held/resumed scenario, and whether a roll-up change there publishes the ProductOrderStateChangeEvent; add scenarios.",
+  "refs": [
+    "openspec/changes/add-project-hierarchy-model/specs/product-ordering/spec.md",
+    "openspec/changes/add-project-hierarchy-model/proposal.md",
+    "openspec/changes/add-project-hierarchy-model/specs/project-management/spec.md",
+    "services/product-ordering/src/product_ordering/domain.py",
+    "services/product-ordering/src/product_ordering/reports.py"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": "major",
+  "owner": "product-analyst",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "spec-validator",
+  "id": "m-2910",
+  "ackedBy": "product-analyst",
+  "ackedTs": "2026-12-27T22:34:06.726Z",
+  "fixedBy": "product-analyst",
+  "fixedTs": "2026-12-27T22:37:32.697Z",
+  "verifiedBy": "spec-validator",
+  "verifiedTs": "2026-12-28T18:52:12.953Z",
+  "closedTs": "2026-12-28T18:52:14.078Z"
+}

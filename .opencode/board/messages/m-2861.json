@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T14:26:50.278Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: validate-spec CHANGES_REQUESTED from spec-validator",
+  "body": "Re-validation against the human-confirmed baseline (digests unchanged and equal to the assignment). All five prior findings verify fixed; m-2854 verified and closed. Two new contradictions block PASS: (val-6) the revised roll-up can require the umbrella to move acknowledged -> failed, which the delivered TMF622 transition set forbids (409 StateConflict; ALLOWED_TRANSITIONS['acknowledged'] has no failed edge); counterexample: single child rejected from acknowledged. (val-7) the change path is overlapping/undefined for a released site with zero active services (every active service completed is vacuously true while services not yet active also holds; a release creates no child orders), contradicting OM-LIF-09. Four minor findings (val-8..val-11). New board thread m-2860 to product-analyst.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "758caad9-67d5-48d7-88f6-f4dba8222569",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2861"
+}

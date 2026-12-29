@@ -271,7 +271,7 @@ def _process(record: dict[str, Any]) -> tuple[str, str | None, str]:
                 event_type, detail.get("source"), orderid, data.get("event")
             )
         elif event_type.startswith(_PRODUCT_ORDERING_PREFIX):
-            _process_product_ordering_event(event_type, orderid)
+            _process_product_ordering_event(event_type, orderid, data.get("event"))
             result_order_id = str(orderid) if orderid else None
         elif event_type.startswith(_ORCHESTRATION_PREFIX):
             # A galaxy.orchestration.* event on the product-ordering queue is
@@ -299,7 +299,21 @@ def _process(record: dict[str, Any]) -> tuple[str, str | None, str]:
         return "processed", result_order_id, correlation_id
 
 
-def _process_product_ordering_event(event_type: str, orderid: Any) -> None:
+def _event_order(event_payload: Any) -> dict[str, Any] | None:
+    """The ``productOrder`` resource carried on a product-ordering event (the
+    create event carries the full accepted resource — including the stamped
+    ``orderClassification`` and the project/parent references)."""
+    if not isinstance(event_payload, dict):
+        return None
+    candidate = event_payload.get("productOrder")
+    if isinstance(candidate, dict):
+        return candidate
+    return None
+
+
+def _process_product_ordering_event(
+    event_type: str, orderid: Any, event_payload: Any = None
+) -> None:
     """Branch on the product-ordering event family (design §3 table)."""
     if event_type not in (
         _PRODUCT_ORDER_CREATE,
@@ -320,13 +334,15 @@ def _process_product_ordering_event(event_type: str, orderid: Any) -> None:
         # from the CURRENT order read, then recompute (transitions only).
         projection.refresh_order_dates(orderid)
         return
+    event_order = _event_order(event_payload)
     if event_type == _PRODUCT_ORDER_CREATE:
-        # Acceptance → the idempotent find-or-create (Flow 1).
-        projection.ensure_project(orderid)
+        # Acceptance → the idempotent find-or-create intake path (Flow 1); the
+        # create event carries the order's classification and references.
+        projection.ensure_project(orderid, event_order=event_order)
         return
     if event_type == _PRODUCT_ORDER_STATE_CHANGE:
         # State change → ensure (the order may be new) + roll-up (Flow 2).
-        projection.ensure_project(orderid)
+        projection.ensure_project(orderid, event_order=event_order)
     # CancelProductOrderStateChangeEvent → refresh only (marks the order's
     # items cancelled); a state change also refreshes after the ensure.
     projection.refresh_rollup(orderid)

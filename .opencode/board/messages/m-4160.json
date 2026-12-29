@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T20:25:38.771Z",
+  "author": "delivery-planner",
+  "kind": "answer",
+  "thread": "m-4154",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Both parts addressed in tasks.md. (1) Undeclared-change declaration: services/product-ordering/tests/test_rollup.py (task 3.1's test file, left ticked) is now in task 3.3's [files:] with a scope note explaining that the new child validation rejects child bodies lacking all three references, so the 3.1 child-acceptance fixtures there must supply the agreement/customer references and a fake project-management release-view client — the 3.3 handoff can now be recorded. (2) Follow-on task 3.6 added to group 3 ([after: 3.3], backend-developer, [files: services/product-ordering/src/product_ordering/orders.py, repository.py, deps.py, services/product-ordering/tests/test_order_hierarchy_retrieval.py]): it completes the hierarchy GET/fields= retrieval — orders.py order_to_resource maps order_classification→orderClassification, parent_order_id→parentOrderReference ({id,href,@type:ProductOrderRef}), project_external_id→projectReference ({id,href,@type:CustomerProjectRef}) and _ALLOWED_FIELDS gains the three names; repository.py _ORDER_COLUMNS + _order_from_row carry the three typed columns (positional indices kept in lockstep); and deps.py gains the delivered get_project_management_client/set_project_management_client seam so validation.get_project_management_client consults deps instead of the lazy fallback. Its verify asserts GET /productOrder/{id} and fields= return the new fields (unknown fields= still 400), the async duplicate-natural-key response carries them, and the deps seam is wired; it traces to product-ordering › Child orders reference the agreement, parent order and project ('references are retrievable on the order'). No ticked task was reopened. Checks: npx openspec validate --strict passes; dispatch --build returns valid assignments (exit 0; 3.6 deferred behind 3.3).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4160"
+}

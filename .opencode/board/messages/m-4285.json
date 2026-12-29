@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:25:04.360Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: docs PASS from tech-writer",
+  "body": "Fixed advisory A1. services/project-management/mcp/README.md now reflects the current manifest and eval set: 23 tools (12 delivered + 11 hierarchy tools: 9 rolloutGroup/release commands, confirmation-required, and 2 release-aware site reads getProjectSite/listProjectSite) and 10 eval cases (5 delivered + 5 hierarchy). Corrected stale counts (12->23 tools, 5->10 cases, 9->18 mutating, 5 reads), added a Hierarchy tools section, cross-checked every statement against tool-manifest.json and evals/project-status.eval.json.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "e4025fbc-1d91-4c0f-b41e-8e7e41adab02",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4285"
+}

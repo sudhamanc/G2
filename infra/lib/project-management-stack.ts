@@ -6,6 +6,7 @@ import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
 import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import { LambdaInvoke } from 'aws-cdk-lib/aws-scheduler-targets';
+import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as cr from 'aws-cdk-lib/custom-resources';
 import * as verifiedpermissions from 'aws-cdk-lib/aws-verifiedpermissions';
 import { HttpMethod } from 'aws-cdk-lib/aws-apigatewayv2';
@@ -109,6 +110,23 @@ import type { Construct } from 'constructs';
  * + `SCHEDULING_DEFAULTS_PARAMETER` / `SCHEDULING_DEFAULTS_TTL_SECONDS` env
  * on the API function, consumer and evaluator (ADR-0039, ADR-0042). No new
  * stack, no new secret, no new Cedar policy, no hourly-charged resource.
+ *
+ * **add-project-hierarchy-model (task 7.1) — additive:** the three
+ * release-driven-hierarchy Cedar policies in the EXISTING policy store — the
+ * customer-scoped `manageRolloutGroup` / `manageRelease` permits (assigned
+ * `customerProjectManager`; `context.assignedCustomers.contains(
+ * context.targetCustomer)`; admin rides the delivered `adminFullAccess`
+ * blanket) and the M2M-only `readProjectReleaseView` permit bound to
+ * `context.sourceComponent == "product-ordering"` (the internal `releaseView`
+ * read — never part of the PM user REST surface; pinned to the
+ * product-ordering M2M client id when that id is wired). The product-ordering
+ * M2M client id also joins the API's `GALAXY_AUTH_AUDIENCE` so the
+ * `releaseView` read's bearer passes audience validation (the m-1252
+ * per-caller-prop pattern; `productOrderingM2mClientId` prop). Reads of the
+ * new resources reuse the delivered `readProjectData` / `manageProjectData`
+ * scoping; every new command fails closed (an unavailable policy service is a
+ * 503 `PolicyServiceUnavailable`, never access). No new stack, queue, table,
+ * secret or hourly-charged service.
  */
 export interface ProjectManagementStackProps extends cdk.StackProps {
   /** DSQL cluster endpoint (Foundation) — `GALAXY_DSQL_HOST`. */
@@ -167,6 +185,23 @@ export interface ProjectManagementStackProps extends cdk.StackProps {
    * in Identity). Additive.
    */
   readonly notificationsM2mClientId: string;
+  /**
+   * The product-ordering M2M client id (add-project-hierarchy-model task 7.1;
+   * ComponentIdentities PUBLISHER_REGISTRY, ADR-0004) — the product-ordering
+   * component reads `GET /customerProject/{id}/releaseView` (ADR-0045) with its
+   * OWN dedicated M2M token, so this id is needed on two additive surfaces:
+   *  - `GALAXY_AUTH_AUDIENCE` on the API function (the read's bearer must pass
+   *    audience validation — the m-1252 per-caller-prop pattern); and
+   *  - the `name/projectManagementReadProjectReleaseView` Cedar permit pins
+   *    `principal == Client::"<this id>"` to
+   *    `context.sourceComponent == "product-ordering"` (M2M-only, named-Client
+   *    — the delivered T8 pattern). When absent, the permit falls back to the
+   *    M2M-only `principal is Client` + `sourceComponent` binding (still fail
+   *    closed; a user token never matches) and the audience entry is omitted.
+   * Additive (optional so the stack synthesizes before `bin/galaxy.ts` wires
+   * it).
+   */
+  readonly productOrderingM2mClientId?: string;
 }
 
 /** The contract base path (contracts/openapi/project-management.yaml). */
@@ -347,10 +382,47 @@ export class ProjectManagementStack extends cdk.Stack {
       'action == GalaxyIdentity::Action::"publishEvent", resource) ' +
       'when { context.sourceComponent == "project-management" };';
 
+    // add-project-hierarchy-model task 7.1 (design › Security and IAM;
+    // threat-model S2/I1/E1/E2): the rollout-group command permit —
+    // `manageRolloutGroup` (group create, rename, assignManager, assignSite,
+    // removeSite) for an assigned customerProjectManager, customer-scoped via
+    // the delivered context.assignedCustomers.contains(context.targetCustomer)
+    // check (the projectManagementManageRecord shape). Admin rides the
+    // delivered adminFullAccess blanket; orderOperations is deliberately NOT
+    // granted the new command actions, and no Client is (implicit deny → 403;
+    // a VP outage → 503 PolicyServiceUnavailable, never access). Same ICA-08
+    // principal-type guard as the other role-keyed policies.
+    const manageRolloutGroupStatement =
+      'permit(principal, action == GalaxyIdentity::Action::"manageRolloutGroup", resource) ' +
+      'when { principal is User && principal.roles.contains("customerProjectManager") ' +
+      '&& context.assignedCustomers.contains(context.targetCustomer) };';
+
+    const manageReleaseStatement =
+      'permit(principal, action == GalaxyIdentity::Action::"manageRelease", resource) ' +
+      'when { principal is User && principal.roles.contains("customerProjectManager") ' +
+      '&& context.assignedCustomers.contains(context.targetCustomer) };';
+
+    // add-project-hierarchy-model task 7.1 (design › Security and IAM;
+    // threat-model S2/I3): the internal releaseView read — M2M-only and bound
+    // to product-ordering's sourceComponent (never a PM user read). With the
+    // product-ordering M2M client id wired it pins the named Client (the
+    // delivered T8 pattern — never a blanket `principal is Client`); without
+    // it the M2M-only sourceComponent binding still denies every user token
+    // (fail closed).
+    const readProjectReleaseViewStatement = props.productOrderingM2mClientId
+      ? `permit(principal == Client::"${props.productOrderingM2mClientId}", ` +
+        'action == GalaxyIdentity::Action::"readProjectReleaseView", resource) ' +
+        'when { context.sourceComponent == "product-ordering" };'
+      : 'permit(principal, action == GalaxyIdentity::Action::"readProjectReleaseView", resource) ' +
+        'when { principal is Client && context.sourceComponent == "product-ordering" };';
+
     const cedarPolicies: Record<string, string> = {
       ProjectManagementReadCollection: readCollectionStatement,
       ProjectManagementReadAssignedRecord: readAssignedRecordStatement,
       ProjectManagementManageRecord: manageRecordStatement,
+      ProjectManagementManageRolloutGroup: manageRolloutGroupStatement,
+      ProjectManagementManageRelease: manageReleaseStatement,
+      ProjectManagementReadProjectReleaseView: readProjectReleaseViewStatement,
       ProjectManagementRegisterHub: registerHubStatement,
       ProjectManagementPublishBinding: publishBindingStatement,
     };
@@ -652,8 +724,16 @@ export class ProjectManagementStack extends cdk.Stack {
         // Allowed aud/client_id: the PKCE web client id (human users) + the
         // project-management M2M client id (design › §8 — the two accepted
         // caller kinds; both are Identity/ComponentIdentities tokens resolved
-        // at deploy).
-        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${props.m2mClientId},${props.notificationsM2mClientId}`,
+        // at deploy) + the notifications M2M client id (add-notification-service
+        // task 8.2) + — when wired — the product-ordering M2M client id
+        // (add-project-hierarchy-model task 7.1: the internal releaseView read
+        // bearer).
+        GALAXY_AUTH_AUDIENCE: [
+          props.webClientClientId,
+          props.m2mClientId,
+          props.notificationsM2mClientId,
+          ...(props.productOrderingM2mClientId ? [props.productOrderingM2mClientId] : []),
+        ].join(','),
         IDEMPOTENCY_TABLE_NAME: props.idempotencyTableName,
         // The hub publish boundary (ADR-0001): the only write path to the bus.
         GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,
@@ -1431,6 +1511,27 @@ export class ProjectManagementStack extends cdk.Stack {
     new scheduler.Schedule(this, 'ProjectEvaluatorSchedule', {
       schedule: scheduler.ScheduleExpression.rate(Duration.minutes(5)),
       target: evaluatorTarget,
+    });
+
+    // -------------------------------------- ProjectClient SSM config seam (7.2)
+    // add-project-hierarchy-model task 7.2 (design › Configuration › SSM
+    // parameter; Security and IAM › SSM config seam; board m-4084; ADR-0045
+    // revision): the component-neutral SSM configuration seam for the
+    // product-ordering ProjectClient. THIS stack is the SOLE WRITER of the
+    // parameter, written from its OWN `ApiEndpoint` output — so
+    // product-ordering learns the base URL at invocation from the parameter
+    // NAME only, with NO stack-level PO → PM reference (breaks the CDK
+    // DependencyCycle while keeping the delivered deploy order
+    // ProductOrdering → ProjectManagement). Free-tier standard parameter;
+    // infrastructure-written configuration, never request- or event-derived
+    // (no SSRF surface).
+    const ssmEnv = this.node.tryGetContext('env') ?? 'dev';
+    new ssm.StringParameter(this, 'ProjectManagementApiEndpointParameter', {
+      parameterName: `/galaxy/${ssmEnv}/project-management/api-endpoint`,
+      stringValue: projectApi.api.apiEndpoint,
+      tier: ssm.ParameterTier.STANDARD,
+      description:
+        'Galaxy project-management HTTP API endpoint (the product-ordering ProjectClient base URL; SSM config seam, board m-4084)',
     });
 
     // ---------------------------------------------------------------- outputs

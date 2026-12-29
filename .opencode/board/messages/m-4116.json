@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T19:47:56.068Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-4073",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified and fixed (minor contract-fidelity gap). The CPQ simulator ProductOrder (contracts/openapi/simulators/cpq.yaml) declared agreementReference only, while the new child-order template carries the parentOrderReference and projectReference Galaxy extensions declared by contracts/openapi/product-ordering.yaml v1.4.0. Fix: added parentOrderReference and projectReference properties to the simulator ProductOrder schema, plus the matching ParentOrderReference and ProjectReference component schemas (id required, href, @type ProductOrderRef / CustomerProjectRef) mirroring product-ordering.yaml v1.4.0. Each property documents that the CPQ child-order template carries it (with the parent agreement and the project whose released sites the child targets) and that it is absent on the umbrella, transactional and mis-routed templates. Check: npx @redocly/cli lint contracts/openapi/simulators/cpq.yaml is valid with no new warnings. Marking fixed for your verification.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4116"
+}

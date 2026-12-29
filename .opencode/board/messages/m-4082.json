@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-28T19:35:43.758Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: add-project-hierarchy-model task 3.2 ProjectClient",
+  "body": "Task 3.2 complete. Files: services/product-ordering/src/product_ordering/project_client.py (new), services/product-ordering/src/product_ordering/config.py (adds project_management_base_url reading PROJECT_MANAGEMENT_BASE_URL), services/product-ordering/tests/test_project_client.py (new, 51 tests). Delivered: ProjectTransport protocol (get(*, url, headers) -> (status, bytes)) with an in-memory stub; ProjectClient.get_release_view(project_id, *, correlation_id='') returns the Pydantic ProjectReleaseView/ProjectReleaseViewSite models parsed from GET {base}/customerProject/{uuid}/releaseView (one bounded call, connect 2s/read 3s, no retries, no cache); M2M token from the delivered product_ordering.m2m provider (same secret, no new secret); base URL fixed stack config only (no request/event-derived URL, no os.environ in the client). Error mapping: connection error/timeout/5xx/3xx/401/403/other non-200 status/malformed body/mismatched customerProjectId/token-provider failure -> 503 ProjectManagementUnavailable; project-management 404 -> permanent 400 InvalidReference; malformed/non-UUID project id -> 400 InvalidReference with no request; unset base URL -> 503. Checks: focused 51 passed; package suite 682 passed; ruff check + format clean; mypy --strict src/product_ordering clean (24 files); project_client.py coverage 98%. Risky spots to probe: (1) the PM 404 mapping choice (400 InvalidReference for the named project — the releaseView endpoint is project-scoped; a site not in the project is found in the view by siteCode, not via 404); (2) token failures are folded into the 503 fail-closed path and logged as exception type only; (3) strict view parsing rejects unknown releaseState/changePath/state values and a mismatched customerProjectId as 503; (4) non-empty invalid base URL raises ValueError at construction while an unset one fails at call time with 503. Tasks 3.3-3.5 consume ProjectClient via deps.get_project_management_client (not wired yet — outside 3.2 files).",
+  "refs": [
+    "services/product-ordering/src/product_ordering/project_client.py",
+    "services/product-ordering/src/product_ordering/config.py",
+    "services/product-ordering/tests/test_project_client.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4082",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-29T00:26:28.924Z"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T19:32:21.135Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: build PASS from backend-developer",
+  "body": "Task 5.1 done: tpl-umbrella-order (agreementReference agr-1 only, no parent/project refs, 3 sites) and tpl-child-order (parent + agreement + project refs, site-a) seeded via SEED_TEMPLATES/seed_all and served by the template surface. Parent ref uses the {{relatedOrderId}} placeholder; project ref is a fixed demo id. CPQ gates green (247 tests, seed.py 100% cov). Residual: simulator CPQ contract lacks the two new reference fields (advisory m-4073); 8 pre-existing mypy errors in unrelated CPQ test files.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "145ea0f1-92af-491b-8052-3f85ac1e8d02",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4076"
+}

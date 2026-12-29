@@ -4,14 +4,15 @@ info:
   summary: >
     TMF630-conformant customerProject management — the customer-project core:
     customer projects grouping orders per site, event-fed sites and milestones
-    with jeopardy roll-up, RAID items, project tasks, appointments (TMF646),
-    the project jeopardy summary and on-demand exportable status reports,
-    scoped to the caller's assigned customers — plus the Program Manager
-    workspace: project ownership with an unassigned queue, claim/assign/
-    transfer and rule-based auto-assignment, task recall/bypass/transfer,
-    handoff and closure checklists gating execution readiness and closure,
-    the immutable customer-acceptance archive, overdue-task reporting and
-    the per-user "my follow-ups" aggregation.
+    with jeopardy roll-up, the release-driven hierarchy (rollout groups,
+    releases, site release state and derived change path), RAID items, project
+    tasks, appointments (TMF646), the project jeopardy summary and on-demand
+    exportable status reports, scoped to the caller's assigned customers — plus
+    the Program Manager workspace: project ownership with an unassigned queue,
+    claim/assign/transfer and rule-based auto-assignment, task
+    recall/bypass/transfer, handoff and closure checklists gating execution
+    readiness and closure, the immutable customer-acceptance archive,
+    overdue-task reporting and the per-user "my follow-ups" aggregation.
   version: 1.5.0
   license:
     name: Proprietary
@@ -55,7 +56,34 @@ info:
       underlying order item is in jeopardy or projected to miss the milestone
       date; jeopardy clears when the items recover or complete, and the
       milestone is `achieved` when all underlying order items reach a final
-      successful state.
+      successful state. An umbrella order's milestone draws its underlying
+      items from its **child orders**, not its own.
+    - **Release-driven hierarchy (add-project-hierarchy-model).** A customer
+      project contains **rollout groups** (sub-projects with an optional own
+      project manager and member sites) and **releases** (execution batches
+      within a group). Every `projectSite` carries a **release lifecycle
+      state** (`unreleased | released`) and exposes its **derived change path**
+      (`inPlace | inFlightChange | changeOrder`, computed at read time, never
+      stored — ADR-0046). Releasing a release moves all its sites
+      `unreleased → released` atomically; membership is final once released.
+      Project creation from accepted orders follows the intake path: a
+      transactional-path order **auto-releases** its sites (one release under a
+      default rollout group), an agreement-path **umbrella** order registers
+      its sites `unreleased` (held in no release), and a **child** order joins
+      its referenced project's existing released site. Per-site delivery and
+      roll-up come only from the site's **released execution orders** —
+      umbrella-order items never appear as site services. Sites registered
+      before the release lifecycle start `released` (a data migration — no
+      event, no audit entry). The five new events
+      (`RolloutGroupCreateEvent`, `RolloutGroupStateChangeEvent`,
+      `ReleaseCreateEvent`, `ReleaseStateChangeEvent`,
+      `ProjectSiteStateChangeEvent`) are contracted in
+      `contracts/asyncapi/project-management.yaml`. The bounded **release
+      view** is the internal M2M read product-ordering consumes (ADR-0045):
+      `customerProject/{id}/releaseView` at child-order intake (the project
+      reference is known) and `order/{orderId}/releaseView` at umbrella-revision
+      intake, which resolves the supplemented umbrella order's linked project
+      from the order-feed link (`project_order.order_id`).
     - **Assigned-customer scoping (fail closed).** A customer-project-manager
       caller sees and modifies only their assigned customers' projects and
       their sub-resources; a direct request for another customer's resource is
@@ -202,7 +230,18 @@ tags:
   - name: customerProject
     description: Customer projects — the PM's view of a customer's rollout.
   - name: projectSite
-    description: Sites of a project (read-only; event-fed from order places).
+    description: Sites of a project (read-only; event-fed from order places; release lifecycle state and derived change path).
+  - name: rolloutGroup
+    description: >
+      Rollout groups — sub-projects of a customer project with an optional own
+      project manager and member sites (add-project-hierarchy-model).
+  - name: release
+    description: >
+      Releases — execution batches within a rollout group holding one or more
+      of that group's sites; releasing moves the sites `unreleased → released`
+      atomically (add-project-hierarchy-model). Also the internal M2M release
+      views (`customerProject/{id}/releaseView` and
+      `order/{orderId}/releaseView`).
   - name: milestone
     description: Milestones of a project (read-only; event-fed, jeopardy roll-up).
   - name: raItem
@@ -532,11 +571,15 @@ paths:
         services (order items) being delivered at that site with their
         rolled-up fulfillment status, four dates, SLA basis and derived
         status, plus the site's four dates, SLA basis date/source, lead time
-        and derived status (add-four-date-model). Sites are **read-only** over
+        and derived status (add-four-date-model) and its release lifecycle
+        state and derived change path (add-project-hierarchy-model). Services
+        come from released execution orders only. Sites are **read-only** over
         REST — they are registered and kept current by the event consumer from
-        the orders' `place[]` references (the forecast override command is a
-        site-service write). Supports TMF630 paging, `fields=` selection and
-        filtering by `customerProjectId`. PM customer-scoping applies.
+        the orders' `place[]` references and by the release commands (the
+        forecast override command is a site-service write). Supports TMF630
+        paging, `fields=` selection and filtering by `customerProjectId`,
+        `releaseState`, `rolloutGroupId` and `releaseId`. PM customer-scoping
+        applies.
       tags: [projectSite]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -544,6 +587,9 @@ paths:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/ProjectSiteFields"
         - $ref: "#/components/parameters/CustomerProjectIdFilter"
+        - $ref: "#/components/parameters/SiteReleaseStateFilter"
+        - $ref: "#/components/parameters/RolloutGroupIdFilter"
+        - $ref: "#/components/parameters/ReleaseIdFilter"
       responses:
         "200":
           description: A page of project sites.
@@ -569,6 +615,10 @@ paths:
                       siteCode: "site-a"
                       siteName: "Site A"
                       rolledUpStatus: "inProgress"
+                      releaseState: "released"
+                      changePath: "inFlightChange"
+                      rolloutGroupId: "d4e5f6a7-0000-4000-8000-000000000001"
+                      releaseId: "e5f6a7b8-0000-4000-8000-000000000001"
                       services:
                         - id: "e4f5a6b7-0000-4000-8000-000000000001"
                           href: "/tmf-api/projectManagement/v5/siteService/e4f5a6b7-0000-4000-8000-000000000001"
@@ -640,6 +690,10 @@ paths:
                     siteCode: "site-a"
                     siteName: "Site A"
                     rolledUpStatus: "inProgress"
+                    releaseState: "released"
+                    changePath: "inFlightChange"
+                    rolloutGroupId: "d4e5f6a7-0000-4000-8000-000000000001"
+                    releaseId: "e5f6a7b8-0000-4000-8000-000000000001"
                     services:
                       - orderItemId: "oi-1"
                         orderId: "po-1"
@@ -648,6 +702,918 @@ paths:
                     lastUpdated: "2026-12-06T18:10:00Z"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/rolloutGroup:
+    get:
+      operationId: listRolloutGroup
+      summary: List the rollout groups of a project
+      description: >
+        Returns a page of the rollout groups (sub-projects) of a customer
+        project, each with its name, optional own project manager and member
+        sites. Supports TMF630 paging, `fields=` selection and filtering by
+        `customerProjectId`. PM customer-scoping applies (a caller sees only
+        groups of assigned customers' projects).
+      tags: [rolloutGroup]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/RolloutGroupFields"
+        - $ref: "#/components/parameters/CustomerProjectIdFilter"
+      responses:
+        "200":
+          description: A page of rollout groups.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RolloutGroupCollection"
+              examples:
+                page:
+                  summary: The project's groups
+                  value:
+                    - id: "d4e5f6a7-0000-4000-8000-000000000001"
+                      href: "/tmf-api/projectManagement/v5/rolloutGroup/d4e5f6a7-0000-4000-8000-000000000001"
+                      "@type": "RolloutGroup"
+                      customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                      customerExternalId: "ext-cust-9"
+                      name: "North sites"
+                      ownProjectManagerUserId: null
+                      memberSites: []
+                      createdDate: "2027-01-05T09:00:00Z"
+                      lastUpdated: "2027-01-05T09:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: createRolloutGroup
+      summary: Create a rollout group (idempotent)
+      description: >
+        Creates a rollout group (sub-project) in a customer project. Requires
+        an `Idempotency-Key`; a duplicate submission with the same key returns
+        the original result and creates exactly one group (over either the
+        synchronous or the asynchronous command entry). Authorized by the
+        `manageRolloutGroup` Cedar action (customer-scoped, fail closed — an
+        unavailable policy service is a TMF `503`); a caller not assigned to
+        the project's customer is a TMF `403`. An empty or missing name is a
+        TMF `400`. On success exactly one `RolloutGroupCreateEvent` is
+        published; a rejected or duplicate command publishes nothing.
+      tags: [rolloutGroup]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RolloutGroupCreate"
+            examples:
+              create:
+                summary: A new group in the project
+                value:
+                  customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                  name: "North sites"
+      responses:
+        "201":
+          description: The created rollout group. The `Location` header carries the new resource's URI.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RolloutGroup"
+              examples:
+                created:
+                  summary: The created group
+                  value:
+                    id: "d4e5f6a7-0000-4000-8000-000000000001"
+                    href: "/tmf-api/projectManagement/v5/rolloutGroup/d4e5f6a7-0000-4000-8000-000000000001"
+                    "@type": "RolloutGroup"
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    customerExternalId: "ext-cust-9"
+                    name: "North sites"
+                    ownProjectManagerUserId: null
+                    memberSites: []
+                    createdDate: "2027-01-05T09:00:00Z"
+                    lastUpdated: "2027-01-05T09:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/rolloutGroup/{id}:
+    parameters:
+      - $ref: "#/components/parameters/RolloutGroupId"
+    get:
+      operationId: getRolloutGroup
+      summary: Retrieve a rollout group by id
+      description: >
+        Returns the rollout group with its own project manager and member
+        sites. PM customer-scoping applies (via the group's project); a
+        caller not assigned to the customer is a TMF `403`, an unknown id a
+        TMF `404`.
+      tags: [rolloutGroup]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/RolloutGroupFields"
+      responses:
+        "200":
+          description: The rollout group.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RolloutGroup"
+              examples:
+                found:
+                  summary: The group
+                  value:
+                    id: "d4e5f6a7-0000-4000-8000-000000000001"
+                    href: "/tmf-api/projectManagement/v5/rolloutGroup/d4e5f6a7-0000-4000-8000-000000000001"
+                    "@type": "RolloutGroup"
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    customerExternalId: "ext-cust-9"
+                    name: "North sites"
+                    ownProjectManagerUserId: "pm-2"
+                    memberSites:
+                      - id: "c2d3e4f5-0000-4000-8000-000000000001"
+                        siteCode: "site-a"
+                        siteName: "Site A"
+                        releaseState: "unreleased"
+                    createdDate: "2027-01-05T09:00:00Z"
+                    lastUpdated: "2027-01-06T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    patch:
+      operationId: updateRolloutGroup
+      summary: Rename a rollout group (merge-patch)
+      description: >
+        Renames the rollout group with `application/merge-patch+json`. The
+        payload is **closed** against `{name}`; any other key is a TMF `400`.
+        Requires an `Idempotency-Key` and the `manageRolloutGroup` Cedar action
+        (customer-scoped, fail closed). On success exactly one
+        `RolloutGroupStateChangeEvent` is published; a rejected or duplicate
+        command publishes nothing.
+      tags: [rolloutGroup]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/RolloutGroupPatch"
+            examples:
+              rename:
+                summary: Rename the group
+                value:
+                  name: "Northern sites"
+      responses:
+        "200":
+          description: The renamed group.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RolloutGroup"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/rolloutGroup/{id}/assignManager:
+    parameters:
+      - $ref: "#/components/parameters/RolloutGroupId"
+    post:
+      operationId: assignRolloutGroupManager
+      summary: Assign or clear a rollout group's own project manager (idempotent)
+      description: >
+        Assigns the group's own project manager (`userId`) or clears it
+        (`userId: null` — the group is then governed by the project's PM). The
+        own PM must be an active project manager assigned to the project's
+        customer; a manager not assigned to the customer, or holding no
+        project-manager role, is a TMF `400` naming the reason and the group is
+        unchanged. Requires an `Idempotency-Key` and the `manageRolloutGroup`
+        Cedar action (customer-scoped, fail closed). On success exactly one
+        `RolloutGroupStateChangeEvent` is published; a rejected or duplicate
+        command publishes nothing.
+      tags: [rolloutGroup]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RolloutGroupManagerCommand"
+            examples:
+              assign:
+                summary: Assign pm-2 as the group's own PM
+                value:
+                  userId: "pm-2"
+              clear:
+                summary: Clear the own PM
+                value:
+                  userId: null
+      responses:
+        "200":
+          description: The group with its new own project manager.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RolloutGroup"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/rolloutGroup/{id}/assignSite:
+    parameters:
+      - $ref: "#/components/parameters/RolloutGroupId"
+    post:
+      operationId: assignRolloutGroupSite
+      summary: Assign a site to a rollout group (idempotent)
+      description: >
+        Assigns a site of the group's project to the group. A site is in at
+        most one group: a site already in another group is a TMF `400` naming
+        the site and the group is unchanged. Requires an `Idempotency-Key` and
+        the `manageRolloutGroup` Cedar action (customer-scoped, fail closed).
+        On success exactly one `RolloutGroupStateChangeEvent` is published
+        reporting the membership; a rejected or duplicate command publishes
+        nothing.
+      tags: [rolloutGroup]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RolloutGroupSiteCommand"
+            examples:
+              assign:
+                summary: Assign site-a to the group
+                value:
+                  siteId: "c2d3e4f5-0000-4000-8000-000000000001"
+      responses:
+        "200":
+          description: The group with the site assigned.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RolloutGroup"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/rolloutGroup/{id}/removeSite:
+    parameters:
+      - $ref: "#/components/parameters/RolloutGroupId"
+    post:
+      operationId: removeRolloutGroupSite
+      summary: Remove a site from a rollout group (idempotent)
+      description: >
+        Removes a site from the group while it is still `unreleased`. Removing
+        a `released` site from its group is refused with a TMF `409` naming the
+        site and its state; the group still lists the site. Requires an
+        `Idempotency-Key` and the `manageRolloutGroup` Cedar action
+        (customer-scoped, fail closed). On success exactly one
+        `RolloutGroupStateChangeEvent` is published reporting the membership;
+        a rejected or duplicate command publishes nothing.
+      tags: [rolloutGroup]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RolloutGroupSiteCommand"
+            examples:
+              remove:
+                summary: Remove site-a from the group
+                value:
+                  siteId: "c2d3e4f5-0000-4000-8000-000000000001"
+      responses:
+        "200":
+          description: The group with the site removed.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RolloutGroup"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: >
+            The site is `released` and cannot leave its group (reason
+            `SiteReleased`); the group still lists the site. TMF-shaped `409`;
+            no event is published.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                siteReleased:
+                  summary: A released site cannot be removed
+                  value:
+                    code: "409"
+                    reason: SiteReleased
+                    message: "Site 'site-a' is 'released' and cannot be removed from rollout group 'd4e5f6a7-0000-4000-8000-000000000001'"
+                    status: "409"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/release:
+    get:
+      operationId: listRelease
+      summary: List the releases of a rollout group or project
+      description: >
+        Returns a page of releases (execution batches), each with its state and
+        member sites. Supports TMF630 paging, `fields=` selection and
+        filtering by `rolloutGroupId`, `customerProjectId` and `state`. PM
+        customer-scoping applies.
+      tags: [release]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/ReleaseFields"
+        - $ref: "#/components/parameters/RolloutGroupIdFilter"
+        - $ref: "#/components/parameters/CustomerProjectIdFilter"
+        - $ref: "#/components/parameters/ReleaseStateListFilter"
+      responses:
+        "200":
+          description: A page of releases.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReleaseCollection"
+              examples:
+                page:
+                  summary: The group's releases
+                  value:
+                    - id: "e5f6a7b8-0000-4000-8000-000000000001"
+                      href: "/tmf-api/projectManagement/v5/release/e5f6a7b8-0000-4000-8000-000000000001"
+                      "@type": "Release"
+                      rolloutGroupId: "d4e5f6a7-0000-4000-8000-000000000001"
+                      customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                      state: "pending"
+                      sites:
+                        - id: "c2d3e4f5-0000-4000-8000-000000000001"
+                          siteCode: "site-a"
+                          siteName: "Site A"
+                          releaseState: "unreleased"
+                      createdDate: "2027-01-07T09:00:00Z"
+                      releasedDate: null
+                      lastUpdated: "2027-01-07T09:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: createRelease
+      summary: Create a release (idempotent)
+      description: >
+        Creates a release (execution batch) in a rollout group holding one or
+        more of that group's sites; the release is created `pending`. An empty
+        `siteIds` is a TMF `400` naming the reason; a site of another group or
+        a site already in a release is a TMF `400` and neither release nor site
+        changes. Requires an `Idempotency-Key` and the `manageRelease` Cedar
+        action (customer-scoped, fail closed). On success exactly one
+        `ReleaseCreateEvent` is published; a rejected or duplicate command
+        publishes nothing.
+      tags: [release]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReleaseCreate"
+            examples:
+              create:
+                summary: A release holding two sites
+                value:
+                  rolloutGroupId: "d4e5f6a7-0000-4000-8000-000000000001"
+                  siteIds:
+                    - "c2d3e4f5-0000-4000-8000-000000000001"
+                    - "c3d4e5f6-0000-4000-8000-000000000002"
+      responses:
+        "201":
+          description: The created release (state `pending`). The `Location` header carries the new resource's URI.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Release"
+              examples:
+                created:
+                  summary: The created release
+                  value:
+                    id: "e5f6a7b8-0000-4000-8000-000000000001"
+                    href: "/tmf-api/projectManagement/v5/release/e5f6a7b8-0000-4000-8000-000000000001"
+                    "@type": "Release"
+                    rolloutGroupId: "d4e5f6a7-0000-4000-8000-000000000001"
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    state: "pending"
+                    sites:
+                      - id: "c2d3e4f5-0000-4000-8000-000000000001"
+                        siteCode: "site-a"
+                        siteName: "Site A"
+                        releaseState: "unreleased"
+                      - id: "c3d4e5f6-0000-4000-8000-000000000002"
+                        siteCode: "site-b"
+                        siteName: "Site B"
+                        releaseState: "unreleased"
+                    createdDate: "2027-01-07T09:00:00Z"
+                    releasedDate: null
+                    lastUpdated: "2027-01-07T09:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/release/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseId"
+    get:
+      operationId: getRelease
+      summary: Retrieve a release by id
+      description: >
+        Returns the release with its state and member sites. PM
+        customer-scoping applies (via the release's project); a caller not
+        assigned to the customer is a TMF `403`, an unknown id a TMF `404`.
+      tags: [release]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/ReleaseFields"
+      responses:
+        "200":
+          description: The release.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Release"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/release/{id}/addSite:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseId"
+    post:
+      operationId: addReleaseSite
+      summary: Add a site to a pending release (idempotent)
+      description: >
+        Adds a site to the release's membership — allowed only while the
+        release is `pending`; a membership change on a `released` release is
+        refused with a TMF `409` and the membership is unchanged. A site of
+        another group or a site already in another release is a TMF `400` and
+        neither release nor site changes. Requires an `Idempotency-Key` and the
+        `manageRelease` Cedar action (customer-scoped, fail closed). On success
+        exactly one `ReleaseStateChangeEvent` is published reporting the new
+        membership; a rejected or duplicate command publishes nothing.
+      tags: [release]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReleaseSiteCommand"
+            examples:
+              add:
+                summary: Add site-b to the release
+                value:
+                  siteId: "c3d4e5f6-0000-4000-8000-000000000002"
+      responses:
+        "200":
+          description: The release with the site added.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Release"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/release/{id}/removeSite:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseId"
+    post:
+      operationId: removeReleaseSite
+      summary: Remove a site from a pending release (idempotent)
+      description: >
+        Removes a site from the release's membership — allowed only while the
+        release is `pending`; a membership change on a `released` release is
+        refused with a TMF `409` and the membership is unchanged. Requires an
+        `Idempotency-Key` and the `manageRelease` Cedar action (customer-scoped,
+        fail closed). On success exactly one `ReleaseStateChangeEvent` is
+        published reporting the membership without the site; a rejected or
+        duplicate command publishes nothing.
+      tags: [release]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReleaseSiteCommand"
+            examples:
+              remove:
+                summary: Remove site-a from the release
+                value:
+                  siteId: "c2d3e4f5-0000-4000-8000-000000000001"
+      responses:
+        "200":
+          description: The release with the site removed.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Release"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/release/{id}/release:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseId"
+    post:
+      operationId: releaseRelease
+      summary: Release a release — its sites move unreleased to released atomically (idempotent)
+      description: >
+        Releases the release: every site in it transitions `unreleased →
+        released` **atomically** in one DSQL transaction. A site already
+        `released` in the batch is refused with a TMF `409` naming the site and
+        its state (the release stays `pending`, no site changes, no event); an
+        already-`released` release under a **new** idempotency key is refused
+        with a TMF `409`; a duplicate under the **same** key returns the
+        original result and publishes nothing further. Requires an
+        `Idempotency-Key` and the `manageRelease` Cedar action (customer-scoped,
+        fail closed). On success exactly one `ReleaseStateChangeEvent` (subject
+        the release) and one `ProjectSiteStateChangeEvent` per site are
+        published; a rejected or duplicate command publishes nothing.
+      tags: [release]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The released release (state `released`).
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Release"
+              examples:
+                released:
+                  summary: The release is released
+                  value:
+                    id: "e5f6a7b8-0000-4000-8000-000000000001"
+                    href: "/tmf-api/projectManagement/v5/release/e5f6a7b8-0000-4000-8000-000000000001"
+                    "@type": "Release"
+                    rolloutGroupId: "d4e5f6a7-0000-4000-8000-000000000001"
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    state: "released"
+                    sites:
+                      - id: "c2d3e4f5-0000-4000-8000-000000000001"
+                        siteCode: "site-a"
+                        siteName: "Site A"
+                        releaseState: "released"
+                      - id: "c3d4e5f6-0000-4000-8000-000000000002"
+                        siteCode: "site-b"
+                        siteName: "Site B"
+                        releaseState: "released"
+                    createdDate: "2027-01-07T09:00:00Z"
+                    releasedDate: "2027-01-08T08:00:00Z"
+                    lastUpdated: "2027-01-08T08:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: >
+            The release is already `released` under a new idempotency key
+            (reason `ReleaseAlreadyReleased`), or a site in the batch is
+            already `released` (reason `SiteAlreadyReleased`, naming the site
+            and its state — the release stays `pending`). TMF-shaped `409`; no
+            state changes and no event.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                alreadyReleased:
+                  summary: Releasing an already-released release
+                  value:
+                    code: "409"
+                    reason: ReleaseAlreadyReleased
+                    message: "Release 'e5f6a7b8-0000-4000-8000-000000000001' is already 'released'"
+                    status: "409"
+                siteAlreadyReleased:
+                  summary: A site in the batch is already released
+                  value:
+                    code: "409"
+                    reason: SiteAlreadyReleased
+                    message: "Site 'site-b' is already 'released'; release 'e5f6a7b8-0000-4000-8000-000000000001' stays 'pending'"
+                    status: "409"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/customerProject/{id}/releaseView:
+    parameters:
+      - $ref: "#/components/parameters/CustomerProjectId"
+    get:
+      operationId: getProjectReleaseView
+      summary: (Internal M2M read) The project's release view for intake validation
+      description: >
+        The bounded read model **product-ordering** consumes at child-order
+        intake (ADR-0045), where the referenced project id is known: the
+        project's identity, customer and state plus every site's release state
+        and derived change path, in **one round trip**. Authorized for the
+        product-ordering component's M2M client via the
+        `readProjectReleaseView` Cedar action (fail closed — an unavailable
+        policy service is a TMF `503`); it is **not** a PM-scoped read and is
+        not part of the PM REST surface. An unknown project id is a TMF `404`.
+        The umbrella-revision path check uses the order-scoped sibling
+        `getOrderProjectReleaseView`, which resolves the supplemented umbrella
+        order's linked project first.
+      tags: [release]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The project release view.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectReleaseView"
+              examples:
+                view:
+                  summary: The project's sites with release state
+                  value:
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    customerExternalId: "ext-cust-9"
+                    state: "active"
+                    sites:
+                      - siteId: "c2d3e4f5-0000-4000-8000-000000000001"
+                        siteCode: "site-a"
+                        siteName: "Site A"
+                        releaseState: "released"
+                        changePath: "inFlightChange"
+                        rolloutGroupId: "d4e5f6a7-0000-4000-8000-000000000001"
+                        releaseId: "e5f6a7b8-0000-4000-8000-000000000001"
+                      - siteId: "c3d4e5f6-0000-4000-8000-000000000002"
+                        siteCode: "site-b"
+                        siteName: "Site B"
+                        releaseState: "unreleased"
+                        changePath: "inPlace"
+                        rolloutGroupId: "d4e5f6a7-0000-4000-8000-000000000001"
+                        releaseId: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/order/{orderId}/releaseView:
+    parameters:
+      - $ref: "#/components/parameters/OrderId"
+    get:
+      operationId: getOrderProjectReleaseView
+      summary: (Internal M2M read) The release view of the project linked to a product order
+      description: >
+        The **order-scoped** bounded release view **product-ordering** consumes
+        at umbrella-revision intake (ADR-0045): project-management resolves the
+        customer project the given TMF622 product order is linked to through
+        the order-feed link (`project_order.order_id`, unique — written by the
+        order-feed projection when the order's create event is processed) and
+        returns that project's `ProjectReleaseView` in **one round trip**. This
+        is the authoritative umbrella→project linkage: an umbrella order
+        carries no project reference, and the caller cannot select another
+        project. The same sites/release states/change paths are returned as by
+        `getProjectReleaseView`. Authorized for the product-ordering
+        component's M2M client via the `readProjectReleaseView` Cedar action
+        (fail closed — an unavailable policy service is a TMF `503`); M2M-only,
+        **not** a PM-scoped read and not part of the PM REST surface. An
+        unknown order id, or an order not yet linked to a project (the
+        order-feed projection has not linked it), is a TMF `404` —
+        product-ordering maps an order-scoped `404` to its fail-closed
+        `503 ProjectManagementUnavailable` so a projection lag is retried, never
+        accepted unchecked. Authorization runs **before** any existence lookup
+        (the same fail-closed ordering as `getProjectReleaseView`), so the
+        order-to-project link is never an existence oracle.
+      tags: [release]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The release view of the project linked to the order.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectReleaseView"
+              examples:
+                view:
+                  summary: The umbrella order's linked project with release state
+                  value:
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    customerExternalId: "ext-cust-9"
+                    state: "active"
+                    sites:
+                      - siteId: "c2d3e4f5-0000-4000-8000-000000000001"
+                        siteCode: "site-a"
+                        siteName: "Site A"
+                        releaseState: "released"
+                        changePath: "inFlightChange"
+                        rolloutGroupId: "d4e5f6a7-0000-4000-8000-000000000001"
+                        releaseId: "e5f6a7b8-0000-4000-8000-000000000001"
+                      - siteId: "c3d4e5f6-0000-4000-8000-000000000002"
+                        siteCode: "site-b"
+                        siteName: "Site B"
+                        releaseState: "unreleased"
+                        changePath: "inPlace"
+                        rolloutGroupId: null
+                        releaseId: null
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -5027,11 +5993,39 @@ components:
       schema:
         type: string
         minLength: 1
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      description: >
+        The TMF622 product order's platform id (the product-ordering order id
+        — the `id` of the order and the subject of its events). Used only by
+        the internal `order/{orderId}/releaseView` read to resolve the order's
+        linked customer project through `project_order.order_id`.
+      schema:
+        type: string
+        minLength: 1
     ProjectSiteId:
       name: id
       in: path
       required: true
       description: The project site's platform id.
+      schema:
+        type: string
+        minLength: 1
+    RolloutGroupId:
+      name: id
+      in: path
+      required: true
+      description: The rollout group's platform id.
+      schema:
+        type: string
+        minLength: 1
+    ReleaseId:
+      name: id
+      in: path
+      required: true
+      description: The release's platform id.
       schema:
         type: string
         minLength: 1
@@ -5128,6 +6122,10 @@ components:
           - siteCode
           - siteName
           - rolledUpStatus
+          - releaseState
+          - changePath
+          - rolloutGroupId
+          - releaseId
           - services
           - requestedDate
           - committedDate
@@ -5137,6 +6135,46 @@ components:
           - slaBasisSource
           - siteLeadTimeDays
           - derivedStatus
+          - lastUpdated
+    RolloutGroupFields:
+      name: fields
+      in: query
+      required: false
+      description: Comma-separated attribute selection (TMF630 `fields=`).
+      schema:
+        type: string
+        enum:
+          - id
+          - href
+          - "@type"
+          - "@baseType"
+          - "@schemaLocation"
+          - customerProjectId
+          - customerExternalId
+          - name
+          - ownProjectManagerUserId
+          - memberSites
+          - createdDate
+          - lastUpdated
+    ReleaseFields:
+      name: fields
+      in: query
+      required: false
+      description: Comma-separated attribute selection (TMF630 `fields=`).
+      schema:
+        type: string
+        enum:
+          - id
+          - href
+          - "@type"
+          - "@baseType"
+          - "@schemaLocation"
+          - rolloutGroupId
+          - customerProjectId
+          - state
+          - sites
+          - createdDate
+          - releasedDate
           - lastUpdated
     MilestoneFields:
       name: fields
@@ -5244,6 +6282,38 @@ components:
       schema:
         type: string
         minLength: 1
+    RolloutGroupIdFilter:
+      name: rolloutGroupId
+      in: query
+      required: false
+      description: Filter by the rollout group's id.
+      schema:
+        type: string
+        minLength: 1
+    ReleaseIdFilter:
+      name: releaseId
+      in: query
+      required: false
+      description: Filter by the release holding the site's id.
+      schema:
+        type: string
+        minLength: 1
+    SiteReleaseStateFilter:
+      name: releaseState
+      in: query
+      required: false
+      description: Filter project sites by their release lifecycle state.
+      schema:
+        type: string
+        enum: [unreleased, released]
+    ReleaseStateListFilter:
+      name: state
+      in: query
+      required: false
+      description: Filter releases by their state.
+      schema:
+        type: string
+        enum: [pending, released]
     MilestoneStateFilter:
       name: state
       in: query
@@ -6324,7 +7394,39 @@ components:
           description: >
             The site's rolled-up fulfillment status, derived from the states of
             the underlying order items. Items of cancelled orders are shown as
-            cancelled and stop contributing to the active roll-up.
+            cancelled and stop contributing to the active roll-up. Only the
+            site's **released execution orders** contribute — items of an
+            umbrella order never appear as site services and never change the
+            roll-up.
+        releaseState:
+          $ref: "#/components/schemas/SiteReleaseState"
+        changePath:
+          description: >
+            The change path that applies to this site — **derived at read
+            time, never stored** (ADR-0046). `inPlace` when `unreleased`;
+            `changeOrder` when live (released with at least one active service
+            and every active service of its released execution orders
+            `completed`); otherwise `inFlightChange` (including a released site
+            with no active service yet).
+          allOf:
+            - $ref: "#/components/schemas/SiteChangePath"
+        rolloutGroupId:
+          type: [string, "null"]
+          description: >
+            The rollout group (sub-project) this site belongs to, or **null**
+            when the site is in no group. A site is in at most one group and
+            leaves only while `unreleased`; a released site's membership is
+            final. **Read-only** — changed only through the group membership
+            commands.
+          readOnly: true
+        releaseId:
+          type: [string, "null"]
+          description: >
+            The release (execution batch) holding this site, or **null** when
+            the site is in no release. A site is in at most one release; a
+            released site's membership is final. **Read-only** — changed only
+            through the release membership commands or the release command.
+          readOnly: true
         services:
           type: array
           description: >
@@ -6481,6 +7583,372 @@ components:
           description: Whether an active PM forecast override applies.
         forecastOverride:
           $ref: "#/components/schemas/ForecastOverride"
+    SiteReleaseState:
+      type: string
+      description: >
+        A project site's release lifecycle state (add-project-hierarchy-model).
+        `unreleased` — registered from an agreement-path umbrella order, held
+        in no release (or in a `pending` release); `released` — its release was
+        released, or a transactional-path order auto-released it. Sites
+        registered before the release lifecycle start `released` (a data
+        migration, not a state change — no event, no audit entry). Released
+        state is final.
+      enum: [unreleased, released]
+    SiteChangePath:
+      type: string
+      description: >
+        The change path that applies to a site — **derived at read time, never
+        stored** (ADR-0046). `inPlace` when `unreleased`; `inFlightChange` when
+        `released` and not live (including a released site with no active
+        service yet); `changeOrder` when **live** — `released` with at least
+        one active service and every active service of its released execution
+        orders `completed`. `live` is a condition, not a stored release state.
+      enum: [inPlace, inFlightChange, changeOrder]
+    ReleaseState:
+      type: string
+      description: >
+        A release's state. `pending` — created, membership may still change;
+        `released` — the release command has transitioned every site in it
+        `unreleased → released` atomically; state and membership are final.
+      enum: [pending, released]
+    RolloutGroup:
+      type: object
+      description: >
+        A rollout group — a sub-project of a customer project with an optional
+        own project manager and member sites (add-project-hierarchy-model).
+        `rolloutGroup` is a Galaxy-custom resource (no published TMF schema);
+        it follows the TMF630 conventions. A group without an own PM is
+        governed by the project's PM.
+      required:
+        - id
+        - href
+        - "@type"
+        - customerProjectId
+        - name
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the rollout group (server-assigned).
+        href:
+          type: string
+          description: Unique URI used to access the rollout group resource.
+        "@type":
+          type: string
+          const: RolloutGroup
+          description: The resource type, `RolloutGroup`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        customerProjectId:
+          type: string
+          description: The owning customer project's id. **Not patchable.**
+          readOnly: true
+        customerExternalId:
+          type: string
+          description: >
+            The owning project's customer (the PM-scoping key), denormalized
+            for customer-scoped authorization. **Not patchable.**
+          readOnly: true
+        name:
+          type: string
+          minLength: 1
+          description: The group name (an empty or missing name is rejected).
+        ownProjectManagerUserId:
+          type: [string, "null"]
+          description: >
+            The group's own project manager (Cognito `sub`), or **null** when
+            the group is governed by the project's PM. Must be an active
+            project manager assigned to the project's customer (else 400).
+            Changed only through the assignManager command — never through
+            PATCH. **Not patchable.**
+          readOnly: true
+        memberSites:
+          type: array
+          description: The group's member sites (a site is in at most one group).
+          items:
+            $ref: "#/components/schemas/RolloutGroupMemberSite"
+        createdDate:
+          type: string
+          format: date-time
+          description: The date the group was created.
+        lastUpdated:
+          type: string
+          format: date-time
+          description: The date the group was last updated.
+    RolloutGroupMemberSite:
+      type: object
+      description: A member site of a rollout group.
+      required:
+        - id
+        - siteCode
+      properties:
+        id:
+          type: string
+          description: The project site's id.
+        siteCode:
+          type: string
+          description: The site code.
+        siteName:
+          type: string
+          description: The site name.
+        releaseState:
+          $ref: "#/components/schemas/SiteReleaseState"
+    RolloutGroupCollection:
+      type: array
+      description: A page of rollout groups.
+      items:
+        $ref: "#/components/schemas/RolloutGroup"
+    RolloutGroupCreate:
+      type: object
+      description: >
+        Payload to create a rollout group. The payload is **closed**
+        (`additionalProperties: false`) against `{customerProjectId, name}`.
+        An empty or missing name is rejected with a TMF `400`.
+      required:
+        - customerProjectId
+        - name
+      additionalProperties: false
+      properties:
+        customerProjectId:
+          type: string
+          minLength: 1
+          description: The owning customer project's id.
+        name:
+          type: string
+          minLength: 1
+          description: The group name.
+    RolloutGroupPatch:
+      type: object
+      description: >
+        A merge-patch update (rename). Only the **patchable** field `name` may
+        be set; the payload is **closed**
+        (`additionalProperties: false`) against `{name}`. Any other key —
+        notably the non-patchable `customerProjectId`, `customerExternalId`,
+        `ownProjectManagerUserId` and `memberSites` — is rejected with a TMF
+        `400`.
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: The new group name.
+    RolloutGroupManagerCommand:
+      type: object
+      description: >
+        Payload of the assignManager command — assign or clear the group's own
+        project manager. The payload is **closed**
+        (`additionalProperties: false`) against `{userId}`. `userId` is the
+        Cognito `sub` of an active project manager assigned to the project's
+        customer (else 400); **null** clears the own PM (the group is then
+        governed by the project's PM).
+      required:
+        - userId
+      additionalProperties: false
+      properties:
+        userId:
+          type: [string, "null"]
+          description: The new own project manager, or null to clear.
+    RolloutGroupSiteCommand:
+      type: object
+      description: >
+        Payload of the assignSite / removeSite commands. The payload is
+        **closed** (`additionalProperties: false`) against `{siteId}`. The
+        site must belong to the group's project; a site already in another
+        group is rejected with a TMF `400` (assign); removing a `released` site
+        from its group is refused with a TMF `409`.
+      required:
+        - siteId
+      additionalProperties: false
+      properties:
+        siteId:
+          type: string
+          minLength: 1
+          description: The project site's id.
+    Release:
+      type: object
+      description: >
+        A release — an execution batch within a rollout group holding one or
+        more of that group's sites (add-project-hierarchy-model). `release` is
+        a Galaxy-custom resource (no published TMF schema); it follows the
+        TMF630 conventions. One group may have many releases; a site is in at
+        most one release. Membership changes are allowed only while `pending`.
+      required:
+        - id
+        - href
+        - "@type"
+        - rolloutGroupId
+        - customerProjectId
+        - state
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the release (server-assigned).
+        href:
+          type: string
+          description: Unique URI used to access the release resource.
+        "@type":
+          type: string
+          const: Release
+          description: The resource type, `Release`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        rolloutGroupId:
+          type: string
+          description: The owning rollout group's id. **Not patchable.**
+          readOnly: true
+        customerProjectId:
+          type: string
+          description: The owning customer project's id (denormalized for customer-scoped authorization). **Not patchable.**
+          readOnly: true
+        state:
+          $ref: "#/components/schemas/ReleaseState"
+        sites:
+          type: array
+          description: The release's member sites (one or more; a site is in at most one release).
+          items:
+            $ref: "#/components/schemas/ReleaseMemberSite"
+        createdDate:
+          type: string
+          format: date-time
+          description: The date the release was created.
+        releasedDate:
+          type: [string, "null"]
+          description: When the release was released (null while `pending`).
+          readOnly: true
+        lastUpdated:
+          type: string
+          format: date-time
+          description: The date the release was last updated.
+    ReleaseMemberSite:
+      type: object
+      description: A member site of a release.
+      required:
+        - id
+        - siteCode
+      properties:
+        id:
+          type: string
+          description: The project site's id.
+        siteCode:
+          type: string
+          description: The site code.
+        siteName:
+          type: string
+          description: The site name.
+        releaseState:
+          $ref: "#/components/schemas/SiteReleaseState"
+    ReleaseCollection:
+      type: array
+      description: A page of releases.
+      items:
+        $ref: "#/components/schemas/Release"
+    ReleaseCreate:
+      type: object
+      description: >
+        Payload to create a release. The payload is **closed**
+        (`additionalProperties: false`) against `{rolloutGroupId, siteIds}`.
+        `siteIds` holds one or more of the group's sites (an empty release is
+        rejected with a TMF `400`); a site of another group or a site already
+        in a release is rejected with a TMF `400`. The release is created
+        `pending`.
+      required:
+        - rolloutGroupId
+        - siteIds
+      additionalProperties: false
+      properties:
+        rolloutGroupId:
+          type: string
+          minLength: 1
+          description: The owning rollout group's id.
+        siteIds:
+          type: array
+          minItems: 1
+          description: The ids of the group's sites the release holds.
+          items:
+            type: string
+            minLength: 1
+    ReleaseSiteCommand:
+      type: object
+      description: >
+        Payload of the addSite / removeSite commands (membership changes,
+        allowed only while the release is `pending`). The payload is **closed**
+        (`additionalProperties: false`) against `{siteId}`. A site of another
+        group or a site already in another release is rejected with a TMF
+        `400`; a membership change on a `released` release is refused with a
+        TMF `409`.
+      required:
+        - siteId
+      additionalProperties: false
+      properties:
+        siteId:
+          type: string
+          minLength: 1
+          description: The project site's id.
+    ProjectReleaseView:
+      type: object
+      description: >
+        The project's release view — the bounded read model product-ordering
+        consumes at child-order intake (`getProjectReleaseView`) and
+        umbrella-revision intake (`getOrderProjectReleaseView`, ADR-0045, one
+        round trip). It carries the project's identity, customer and state plus
+        every site's release state and derived change path. **Internal M2M
+        read** — authorized for the product-ordering component's M2M client
+        (Cedar `readProjectReleaseView`, fail closed), not a PM-scoped read.
+      required:
+        - customerProjectId
+        - customerExternalId
+        - state
+        - sites
+      properties:
+        customerProjectId:
+          type: string
+          description: The customer project's id.
+        customerExternalId:
+          type: string
+          description: The project's customer (the PM-scoping key).
+        state:
+          type: string
+          enum: [active, closed]
+          description: The project state.
+        sites:
+          type: array
+          description: Every site of the project with its release state and derived change path.
+          items:
+            $ref: "#/components/schemas/ProjectReleaseViewSite"
+    ProjectReleaseViewSite:
+      type: object
+      description: A site entry of the project release view.
+      required:
+        - siteCode
+        - releaseState
+        - changePath
+      properties:
+        siteId:
+          type: string
+          description: The project site's id.
+        siteCode:
+          type: string
+          description: The site code (the order's `place[].code` — the intake gate's join key).
+        siteName:
+          type: string
+          description: The site name.
+        releaseState:
+          $ref: "#/components/schemas/SiteReleaseState"
+        changePath:
+          $ref: "#/components/schemas/SiteChangePath"
+        rolloutGroupId:
+          type: [string, "null"]
+          description: The site's rollout group id, or null.
+        releaseId:
+          type: [string, "null"]
+          description: The release holding the site, or null.
     Milestone:
       type: object
       description: >

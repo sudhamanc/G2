@@ -44,6 +44,7 @@ __all__ = [
     "actor_for",
     "system_actor",
     "write",
+    "write_site_release_state_change",
 ]
 
 #: This component's audit table (the DDL replicates the shared shape —
@@ -109,3 +110,38 @@ def write(
         context=context or {},
     )
     _writer.write(conn, entry)
+
+
+def write_site_release_state_change(
+    conn: Executor,
+    *,
+    site_id: str,
+    previous_state: str,
+    new_state: str,
+    actor: tuple[str, ActorType],
+    correlation_id: str,
+) -> None:
+    """One ``projectSite`` ``stateChange`` entry for a site's release lifecycle
+    transition (add-project-hierarchy-model, task 2.2; threat-model R1): the
+    old and new release state plus the correlation id, written on ``conn`` —
+    the same DSQL transaction as the release commit, so a refused release
+    writes no entry and a duplicate command replays without re-auditing.
+
+    The entity type is the delivered ``projectSite`` (the released audit
+    vocabulary has no ``release`` entity type — board m-4130); the release id
+    is not carried in the entry."""
+    write(
+        conn,
+        entity_type="projectSite",
+        entity_id=site_id,
+        action="stateChange",
+        actor=actor,
+        correlation_id=correlation_id,
+        old_values={"releaseState": previous_state},
+        new_values={"releaseState": new_state},
+        context={
+            "field": "releaseState",
+            "oldValue": previous_state,
+            "newValue": new_state,
+        },
+    )

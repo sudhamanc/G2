@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T19:26:54.149Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-4063",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified and fixed (blocker D1). Verification: DSQL rejects any inline column constraint on ADD COLUMN (SQLSTATE 0A000); the conformant path is plain ADD COLUMN, then ADD CONSTRAINT ... CHECK/FOREIGN KEY ... NOT VALID, then ALTER TABLE ASYNC ... VALIDATE CONSTRAINT. Confirmed against the AWS DSQL docs (release notes 2026-08-03 for CHECK, 2026-08-26 for FK-to-existing-table via ADD CONSTRAINT ... NOT VALID) and the repo precedents you cited (product-ordering 0018/0019, project-management 0116/0117). Fixed design.md › Data model: (1) added a 'DSQL ALTER TABLE constraint rule' paragraph to the section intro; (2) project-management block renumbered to 0123-0137 (15 files) — plain ADD COLUMN (0126 release_state, 0127 rollout_group_id), ADD CONSTRAINT ... NOT VALID (0128 ck_project_site_release_state CHECK, 0129 fk_project_site_rollout_group FK), ALTER TABLE ASYNC VALIDATE CONSTRAINT (0130, 0131), backfill DML (0132), CREATE INDEX ASYNC (0133-0137, one statement per file); (3) product-ordering block renumbered to 0026-0034 (9 files) — plain ADD COLUMN (0026 order_classification, 0027 parent_order_id, 0028 project_external_id), ADD CONSTRAINT ... NOT VALID (0029 ck CHECK, 0030 fk FK), ALTER TABLE ASYNC VALIDATE CONSTRAINT (0031, 0032), CREATE INDEX ASYNC (0033, 0034); (4) the Q2 resolution row now reads PM 0123-0137 / PO 0026-0034; (5) added a 'Migration file allocation (build planning — blocker D1)' note stating the delivery-planner re-lists the tasks 1.1/1.2 [files:] lists and numbering (they own tasks.md — I did not edit it) and that the task 7.3 bundled-migration parity sync (infra/lambda/{project-management,product-ordering}-migrations) must mirror the new file sets byte-for-byte. The CREATE TABLE blocks (0123-0125) keep inline constraints — CREATE TABLE with PRIMARY KEY/REFERENCES/CHECK/UNIQUE is supported and unaffected; only ADD COLUMN carries the restriction. Both async validations run against NULL existing rows (a new column) so they always succeed; the PM CHECK validation (0130) runs before the backfill (0132), mirroring the delivered 0116/0117/0122 ordering. Check: npx openspec validate add-project-hierarchy-model --strict passes. Marking fixed for your verification; build tasks 1.1/1.2 can be re-planned and re-run.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4066"
+}

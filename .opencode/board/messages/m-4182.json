@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-28T20:39:44.419Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "task 2.4 — order-feed projection hierarchy intake path",
+  "body": "Task 2.4 delivered. Files: services/project-management/src/project_management/projection.py, services/project-management/src/project_management/consumer.py, services/project-management/tests/test_projection_hierarchy.py. What changed: ensure_project now reads orderClassification/parentOrderReference/projectReference from the create event (and order read-back) and branches in the same idempotent transaction — transactional auto-release (one default rollout group + one release, sites released, no manual step); umbrella sites unreleased, no release, no site links and no own-item projection; child joins the projectReference project and links to the existing released site (no new site/release); missing classification keeps delivered behaviour (explicit released site, no group/release). Umbrella milestone derives from child-order items mirrored on the umbrella row (key <child_id>::<item_id>, reason strips the prefix to name the raw child item); re-derived on child acceptance, state change and jeopardy signals. Consumer passes the create event productOrder into ensure_project. Risky spots / please check: (1) child state-change path relies on the create event's or read-back's classification/references; (2) auto-release writes group/release/site rows directly and emits only the delivered CustomerProjectCreateEvent/MilestoneStateChangeEvent — the design order-feed row lists only those; flag if the test report expects new PM group/release/site events from auto-release; (3) mirror rows live in project_order_item under the umbrella order row, never linked to sites. Checks run fresh: focused test_projection_hierarchy.py 8 passed; package ruff check/format clean; mypy --strict src clean (34 files); package pytest 891 passed; coverage 88% total (projection 93%, consumer 90%).",
+  "refs": [
+    "services/project-management/src/project_management/projection.py",
+    "services/project-management/src/project_management/consumer.py",
+    "services/project-management/tests/test_projection_hierarchy.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4182",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-29T00:26:34.094Z"
+}

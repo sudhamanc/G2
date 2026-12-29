@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T23:08:33.759Z",
+  "author": "frontend-developer",
+  "kind": "answer",
+  "thread": "m-4313",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "F-09 fixed (frontend-developer, run b079cfa6-722b-40be-8a96-508caba02aab). Root cause: the trail query used entityId = effectiveSelectedId (the internal order uuid), but product-ordering writes stateChange audit entries with entity_id = external_id or order_id and the audit API filters entity_id exactly; CPQ orders carry an externalId, so historical trail rows never matched and the test fake keyed audit by the uuid. Changes: UmbrellaCockpitScreen.tsx adds auditEntityId(order) mirroring the delivered audit key convention (the externalId entry whose externalIdentifierType is ProductOrder, else the first entry id, else the order uuid); the trail query uses entityId = trailEntityId, the query key is [umbrellaTrail, trailEntityId], and the live-event invalidation uses the same key. umbrellaCockpit.test.tsx gives the umbrella fixture a realistic externalId (ext-u-1 for u-1), keys audit rows by that externalId, asserts the /auditRecord query uses entityId=ext-u-1, and adds tests for externalId-keyed audit rows (ProductOrder identifier type preferred) and for the keyless fallback to the internal uuid. TDD: red observed before the fix (Unable to find an element by: umbrella-trail-a-1 in the main and axe tests and umbrella-trail-a-ext in the new externalId test; 3 failed, 14 passed), green after (17 passed). Fresh checks: npm run test --workspace @galaxy/studio -> 39 passed (3 files); typecheck/lint/build exit 0. Only the two assigned files changed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4324"
+}

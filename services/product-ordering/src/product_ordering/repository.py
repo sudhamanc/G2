@@ -97,6 +97,9 @@ _ORDER_COLUMNS: tuple[str, ...] = (
     "contracted_value_validation",
     "created_at",
     "updated_at",
+    "order_classification",
+    "parent_order_id",
+    "project_external_id",
 )
 
 _INSERT_ORDER = (
@@ -274,6 +277,11 @@ def _order_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
         "contracted_value_validation": validation,
         "created_at": _iso(row[14]),
         "updated_at": _iso(row[15]),
+        # The hierarchy columns (migrations 0028-0030; positional indices kept
+        # in lockstep with ``_ORDER_COLUMNS``).
+        "order_classification": row[16],
+        "parent_order_id": str(row[17]) if row[17] is not None else None,
+        "project_external_id": row[18],
     }
 
 

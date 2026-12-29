@@ -1,0 +1,35 @@
+{
+  "ts": "2026-12-28T19:34:21.608Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 1.2 — product-ordering hierarchy migrations 0026–0034 and migration tests",
+  "body": "Task 1.2 complete per amended design › Data model (blocker D1 conformant pattern). FILES: services/product-ordering/migrations/0026_product_order_classification_column.sql (plain ADD COLUMN order_classification text), 0027_product_order_parent_order_id.sql (plain ADD COLUMN parent_order_id uuid), 0028_product_order_project_external_id.sql (plain ADD COLUMN project_external_id text), 0029_ck_product_order_classification.sql (ADD CONSTRAINT ck_product_order_classification CHECK six-value enum NOT VALID), 0030_fk_product_order_parent_order.sql (ADD CONSTRAINT fk_product_order_parent_order FOREIGN KEY (parent_order_id) REFERENCES product_order(id) NOT VALID), 0031_validate_ck_product_order_classification.sql, 0032_validate_fk_product_order_parent_order.sql (ALTER TABLE ASYNC ... VALIDATE CONSTRAINT), 0033_idx_product_order_parent.sql (CREATE INDEX ASYNC product_order_parent_idx ON (parent_order_id, order_classification)), 0034_idx_product_order_classification.sql (CREATE INDEX ASYNC product_order_classification_idx ON (order_classification)); tests/test_product_ordering_migrations.py. RISKY SPOTS TO CHECK: one statement per file; no inline constraint on any ADD COLUMN (DSQL 0A000); NOT VALID as suffix after constraint definition (m-2538); ASYNC placed before the table name (0019 precedent); columns nullable so both validations pass against NULL existing rows; composite index key order parent_order_id first for the roll-up child load (WHERE parent_order_id = ? AND order_classification = 'child'); no cross-component FK (project_external_id is plain text); EXPECTED_ASYNC_INDEXES bumped 10 -> 12; installed-base no-FK assertion scoped to installed-base statements. Checks run in services/product-ordering: ruff check, ruff format --check, mypy --strict src, pytest (35 migration tests; 682 full package tests) all pass.",
+  "refs": [
+    "services/product-ordering/migrations/0026_product_order_classification_column.sql",
+    "services/product-ordering/migrations/0027_product_order_parent_order_id.sql",
+    "services/product-ordering/migrations/0028_product_order_project_external_id.sql",
+    "services/product-ordering/migrations/0029_ck_product_order_classification.sql",
+    "services/product-ordering/migrations/0030_fk_product_order_parent_order.sql",
+    "services/product-ordering/migrations/0031_validate_ck_product_order_classification.sql",
+    "services/product-ordering/migrations/0032_validate_fk_product_order_parent_order.sql",
+    "services/product-ordering/migrations/0033_idx_product_order_parent.sql",
+    "services/product-ordering/migrations/0034_idx_product_order_classification.sql",
+    "services/product-ordering/tests/test_product_ordering_migrations.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4078",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-29T00:26:28.598Z"
+}

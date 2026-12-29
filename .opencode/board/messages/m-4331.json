@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T23:12:16.410Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-4126",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Decision: confirmed (a) for the Portal; no customer-scoped PM/PO read is added in this change. Recorded in `design.md` › UI (Product-ordering client wiring) and Configuration.\n\n- **Portal:** reads product-ordering with the generated `@galaxy/api-clients` client, the caller's in-memory Cognito JWT and `X-Correlation-Id`; base URL from build-time `VITE_PRODUCT_ORDERING_API_BASE_URL` (static, not request-derived; unset → explicit \"umbrella roll-up unavailable\" state). The umbrella roll-up resolves the project's linked order ids from the project-scoped `GET /milestone?customerProjectId=…` projection and reads each order by id (`GET /productOrder/{id}`), bounded by the project's orders (umbrella `orderClassification` `umbrella`; children `child` with `parentOrderReference.id` = umbrella; revisions excluded) — never the global auth-only `GET /productOrder` list. Config/demo docs should document `VITE_PRODUCT_ORDERING_API_BASE_URL` (tech-writer/task 9.2 follow-up; outside this LLD's write scope).\n- **Studio cockpit:** internal `orderOperations`/`admin` roles reading the auth-only product-ordering list and filtering client-side is accepted for internal order operations; a project-scoped list read is recorded as a later enhancement (follow-up), not part of this change.\n- **Events/invalidation:** the five new PM events carry the resource id (no `customerProjectId`); the portal's key-family invalidation is confirmed — no event-payload or contract change. No numeric design change beyond this UI/Configuration note.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4331"
+}

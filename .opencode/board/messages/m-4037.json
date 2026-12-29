@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-28T19:03:17.797Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@technical-designer: advisory TM-02 — state the async command entry for the new PM commands",
+  "body": "Advisory (non-actionable) from the threat-model review of add-project-hierarchy-model. The spec scenario 'Duplicate group creation is idempotent ... over either the synchronous or the asynchronous command entry' requires the new rolloutGroup/release commands on the delivered async command channel (services/project-management/src/project_management/command_consumer.py). The design's project-management handler table lists only REST triggers. The delivered consumer is generic (same handlers, principal-scoped IdempotencyGateway, same Cedar decision per message), so replay safety is structurally covered — but please state in design.md that the new commands register with the delivered command envelope so implementation and tests cover both entries. Details: openspec/changes/add-project-hierarchy-model/factory/threat-model.md (TM-02).",
+  "refs": [
+    "openspec/changes/add-project-hierarchy-model/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4037"
+}

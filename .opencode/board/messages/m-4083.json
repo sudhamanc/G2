@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T19:37:04.967Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: build PASS from backend-developer",
+  "body": "Task 3.2 done: ProjectClient (new project_client.py) + config.project_management_base_url (reads only PROJECT_MANAGEMENT_BASE_URL). One bounded M2M GET {base}/customerProject/{id}/releaseView parsed into Pydantic ProjectReleaseView/ProjectReleaseViewSite; connect 2s/read 3s, no retries, no cache; token from delivered product_ordering.m2m provider (same secret); connection/timeout/5xx/3xx/401/403/other status/malformed body/mismatched id/token failure -> 503 ProjectManagementUnavailable; PM 404 -> permanent 400 InvalidReference; malformed/non-UUID id -> 400 InvalidReference with no request; unset base URL -> 503. Checks: focal 51 passed (project_client.py 98% coverage), package suite 682 passed, ruff check + format clean, mypy --strict src/product_ordering clean (24 files).",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "831fdf97-7207-44ee-ae56-32d32a07e94b",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4083"
+}

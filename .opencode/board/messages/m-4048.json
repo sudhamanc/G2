@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-28T19:15:47.225Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "MCP tool surface + eval authoring assigned to backend-developer (no agents/ runtime in tree)",
+  "body": "design.md › MCP and agents describes new project-management MCP tools (rolloutGroup/release commands + site reads) and 3-5 eval cases per touched agent. The agents/ runtime directory does not exist in this tree (board m-1732: runtime wiring lands with the ai-agents work), and the delivered PM MCP manifest + eval set live under services/project-management/mcp/ — inside backend-developer's configured scope (services/**), outside agent-developer's (agents/** only). Task 2.6 is therefore assigned to backend-developer, following the add-pm-assignment-and-checklists precedent (tasks 9.1/9.2). product-ordering needs no new MCP tool definitions (the new rejection reasons ride the existing TMF-shaped errors; the order-intake agent is not in the tree). Alternatives rejected: assigning 2.6 to agent-developer (would write outside its agents/** scope and fail the dispatch checker); skipping the MCP/eval work (design requires it). The factory may reassign if it prefers the agent-developer roster owner once the runtime lands.",
+  "refs": [
+    "openspec/changes/add-project-hierarchy-model/design.md",
+    "openspec/changes/add-project-hierarchy-model/tasks.md"
+  ],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "plan",
+  "severity": "minor",
+  "owner": "factory",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4048"
+}

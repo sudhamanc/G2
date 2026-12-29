@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T20:38:28.058Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: build PASS from backend-developer",
+  "body": "Task 3.6 done: order_to_resource maps orderClassification/parentOrderReference/projectReference, _ALLOWED_FIELDS admits them, repository reads the three typed columns, deps exposes get/set_project_management_client consulted by validation. Focused tests 4 passed; lint/types clean. Full package suite: 849 passed, 4 failed only in tests/test_rollup.py from the concurrent task 3.4 site gate (board m-4172) — to be resolved by task 3.4's fixture update and a full re-run at the build gate.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "72bcbe5e-3334-4d9f-8701-ea6941bf5414",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4174"
+}

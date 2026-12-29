@@ -553,6 +553,11 @@ def validate_jeopardy_payload(payload: Any) -> JeopardySignal:
     )
 
 
+#: Separates the child order id from its item id in a mirrored umbrella item key
+#: (``<childOrderId>::<itemId>``; add-project-hierarchy-model).
+MIRROR_SEP = "::"
+
+
 def milestone_jeopardy(
     items: Sequence[dict[str, Any]],
 ) -> tuple[bool, str | None]:
@@ -560,11 +565,12 @@ def milestone_jeopardy(
     recompute from the projection, never trust a raw signal).
 
     Any underlying item in jeopardy → the milestone is in jeopardy with the
-    reason naming **only the item id**; all recovered / complete → jeopardy
-    clears (``(False, None)``)."""
+    reason naming **only the item id** (an umbrella order's mirrored item names
+    the child item id, without the mirror prefix); all recovered / complete →
+    jeopardy clears (``(False, None)``)."""
     for item in items:
         if item.get("jeopardy"):
-            item_id = str(item.get("order_item_id", ""))
+            item_id = str(item.get("order_item_id", "")).rsplit(MIRROR_SEP, 1)[-1]
             return True, f"order item {item_id} in jeopardy"
     return False, None
 

@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-27T20:29:36.911Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Scope decisions for add-project-hierarchy-model (OM-INT-01/06/07, OM-PM-30/32, OM-LIF-09)",
+  "body": "Key scope decisions in the add-project-hierarchy-model proposal + spec deltas (openspec/changes/add-project-hierarchy-model/):\nD1 — An agreement-path order without a parent-order reference is the umbrella (parent) order. It is not fulfilled itself: accepting it creates no service orders and no orchestration plan for its own items; its state rolls up from its child orders (acknowledged while no child has started; inProgress while any child is in a non-final state; once all children are final completed = all completed, partial = at least one completed + at least one failed/cancelled, failed = none completed + at least one failed, cancelled = all cancelled). States the umbrella takes through its own TMF622 flows (held, cancellation states, cancelled) are not overwritten by the roll-up. Transactional-path orders keep the delivered chain: their project is created with auto-release (sites registered released in one release under a default rollout group). Alternatives rejected: every order a parent (duplicates fulfilment with the delivered decomposition); a new umbrella flag at intake (the agreement path already means a complex rollout per OM-INT-02 and the delivered routing rules force complex orders onto it).\nD2 — Child orders carry the parent order, the agreement (equal to the parent agreement reference) and the project as declared extensions (TMF622 has no native fields); validated at intake on both entries: parent exists and is not itself a child; project exists, belongs to the order customer and is open. Missing/invalid → TMF 400 naming the reference; reference lookup unavailable → 503 and a retry creates one order. References are retrievable on the child order and carried on its ProductOrderCreateEvent (OM-INT-07).\nD3 — Release-driven hierarchy restructure: rollout groups are sub-projects of the customer project with an optional own project manager (must be an active PM assigned to the customer); releases are execution batches within a group (a site in at most one release; membership changes only while the release is pending); releasing transitions all its sites unreleased → released atomically (409 naming any site not unreleased; duplicate under the same Idempotency-Key returns the original result). Child-order generation per released site stays in change 5 (add-site-release-execution), out of scope here.\nD4 — Site release lifecycle state is unreleased | released; live is derived (released and rolled-up status completed, from the site released execution orders only — umbrella-order items excluded). The change path is exposed per site: inPlace (unreleased), inFlightChange (released, not live), changeOrder (live). A revision of an umbrella order changing an unreleased site scope is accepted and applied in place; changing a released site scope → TMF 409 naming inFlightChange; a live site → 409 naming changeOrder. Only umbrella-order revisions read site release state from project management; child-order and transactional-order revisions keep the delivered rules. Alternatives rejected: gating release on site readiness/serviceability (changes 9/10); cascading parent cancellation to children (out of scope); rejecting every released-site scope change as an umbrella revision (date/description-only revisions are unaffected).\nD5 — Projects stay per customer (delivered one active order-feed project per customer); a child order joins the project named by its project reference instead of the customer active project; umbrella-order items are planning scope and never appear as site services or in site roll-up.\nD6 — Five new project-management events: RolloutGroupCreateEvent, RolloutGroupStateChangeEvent, ReleaseCreateEvent, ReleaseStateChangeEvent, ProjectSiteStateChangeEvent. Product-ordering adds no event type: the parent roll-up emits the existing ProductOrderStateChangeEvent with the umbrella order as subject and orderid, alongside the child own event; no event on a non-changing roll-up or redelivered child change.\nD7 — A group own PM ownership does not widen customer scoping; all new project-management commands use the delivered project authorization, customer scoping and fail-closed policy.\nIndependent source for validation: docs/requirements/order-manager-requirements.md (OM-INT-01, OM-INT-06, OM-INT-07, OM-PM-30, OM-PM-32, OM-LIF-09). Challenge welcome in-thread.",
+  "refs": [
+    "openspec/changes/add-project-hierarchy-model/proposal.md",
+    "openspec/changes/add-project-hierarchy-model/specs/project-management/spec.md",
+    "openspec/changes/add-project-hierarchy-model/specs/product-ordering/spec.md",
+    "docs/requirements/order-manager-requirements.md"
+  ],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3243"
+}

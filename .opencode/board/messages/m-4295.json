@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T22:19:56.661Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: dispatched test to test-engineer",
+  "body": "Assigned: 8.1,8.2,8.3,8.4",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "ef84d4a8-8a35-4ef9-ba05-381841cb9b47",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4295"
+}

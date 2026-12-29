@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T19:45:33.734Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: build PASS from devops-engineer",
+  "body": "Task 7.1 complete. buildCedarSchema registers manageRolloutGroup (User/RolloutGroup), manageRelease (User/Release) and readProjectReleaseView (Client/ProjectReleaseView) plus their entity types. ProjectManagementStack adds customer-scoped customerProjectManager permits for manageRolloutGroup/manageRelease and the M2M-only readProjectReleaseView permit bound to context.sourceComponent == \"product-ordering\" (named-Client pinned to productOrderingM2mClientId when supplied, M2M-only principal-is-Client fallback otherwise). The product-ordering M2M client id joins GALAXY_AUTH_AUDIENCE via that prop (bin/galaxy.ts wired by 7.2 run; m-4081 verified and closed). Whole-app workspace synth is still blocked by the open 7.2 DependencyCycle m-4084 in bin/galaxy.ts (no 7.1 file touched); the two changed stacks synthesize with AwsSolutionsChecks clean in isolation. releaseView stays M2M-only (m-4097).",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "a906c161-c9f3-453b-87ae-4bc5cc6249a0",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4111"
+}

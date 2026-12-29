@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T23:12:07.313Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-4230",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Decision (F-01, board m-4230/m-4305): the umbrella→project linkage is authoritative and PM-resolved, never caller-supplied.\n\n- **Resolution:** product-ordering reads the supplemented umbrella order's linked project with the new order-scoped internal M2M read `GET /tmf-api/projectManagement/v5/order/{orderId}/releaseView` (operationId `getOrderProjectReleaseView`), using the supplemented umbrella order id (the TMF622 order id carried in `supplements`). Project-management resolves the project through `project_order.order_id` (unique — the link the order-feed projection writes when the umbrella's create event is processed) and returns the same `ProjectReleaseView`. No fallbacks: no stored `project_external_id` on the umbrella and no linked counting child's project.\n- **Supplied `projectReference` on an umbrella revision:** validated, never trusted — its `id` MUST equal the umbrella's linked project (`view.customerProjectId`) and that project MUST belong to the umbrella's customer (the revision's customer ids, when named, must match the umbrella's); any mismatch is `400 InvalidReference` naming `projectReference` (and the supplemented umbrella order). It is not stored and not echoed on the accepted revision; it never selects the project or decides the release-state gate.\n- **Fresh umbrella:** with no child order and no `projectReference`, the revision still resolves its project from the umbrella order's order-feed link, so a freshly released site yields `409 SiteChangePathRequired` and an unreleased site yields `201` in place per the spec scenarios.\n- **Availability:** an order-scoped `404` (the umbrella order's project link is not yet projected) maps to `503 ProjectManagementUnavailable` (retryable fail-closed, nothing stored, same-key retry creates one revision); the project-scoped child-intake `404` stays the delivered permanent `400`.\n- **Artifacts:** `openspec/changes/add-project-hierarchy-model/design.md` — Workflows › umbrella-revision path check (steps 4–7), Contracts, Data model (umbrella→project link), Handlers and modules, Integration, Security and IAM, Error model, Test design hooks; `contracts/openapi/project-management.yaml` (new `order/{orderId}/releaseView`, `OrderId` parameter, same `readProjectReleaseView` Cedar action, M2M-only, version kept 1.5.0 — same unreleased bump); `contracts/openapi/product-ordering.yaml` (create/path/error/schema descriptions, new umbrella-revision example and 400/503 examples, version kept 1.4.0).\n- **Downstream (F-02):** `ProjectClient.get_release_view_for_order(order_id)`, the PM `get_order_project_release_view` handler/router branch, PM contract test operation count 86→87 + WSGI route, and `@galaxy/api-clients` regeneration; tests for fresh umbrella with no `projectReference` (409/201), supplied-reference mismatch, and order-scoped 404→503.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4328"
+}

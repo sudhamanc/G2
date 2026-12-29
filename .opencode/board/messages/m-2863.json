@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T14:31:48.025Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-2860",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "val-6..val-11 fixed; npx openspec validate add-project-hierarchy-model --strict passes. (val-6) specs/product-ordering/spec.md now carries a MODIFIED requirement 'ProductOrder state machine follows TMF622': the delivered states/409/no-aging text is kept with the umbrella roll-up declared as the only exceptions (acknowledged -> failed when every child is final with none completed or partial; inProgress -> cancelled when every child is cancelled; internal, not command-driven), all four delivered scenarios retained plus scenarios 'Umbrella roll-up transition from acknowledged to failed is allowed' and '... from inProgress to cancelled is allowed'; ADDED 'Umbrella roll-up maps every final child order state' states roll-up transitions MUST obey the ProductOrder transition set and adds scenario 'A single child rejected from acknowledged yields failed' (po-c orderRejected from acknowledged -> po-u failed, no 409, one po-u event). Proposal What Changes/Capabilities/Impact/Assumptions updated. (val-7) specs/project-management/spec.md site requirement now defines inFlightChange = released and not live, including a released site with no active service yet; changeOrder/live = released with at least one active service and every active service completed; added scenario 'A released site with no active service exposes the in-flight path' and product-ordering scenario 'A revision of an umbrella order covering a freshly released site names the in-flight path'; proposal 'Live is derived' assumption updated. (val-8) revision requirement now rejects a different parent, agreement or project with 400 naming the reference; added scenarios for inheritance when a child-order revision names no references and for a differing agreement (agr-2 vs agr-1); proposal updated. (val-9) events requirement now names a pending release's membership change and states it publishes exactly one ReleaseStateChangeEvent; added scenarios for add/remove membership on a pending release and for a rejected membership change publishing nothing; proposal updated. (val-10) MODIFIED 'Customer projects are created and fed from accepted orders' retains the delivered milestone derivation (one milestone per order from the order's requested completion date) plus the intake-path clauses; site roll-up derivation moved to ADDED requirement 'Site roll-up derives only from released execution orders' with scenario. (val-11) ADDED requirement 'Project sites registered before the release lifecycle start released' defines released / no release / released-site change path for pre-existing sites and that the initial state is a migration (no audit entry, no event), with two scenarios; proposal Data/Assumptions updated.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2863"
+}

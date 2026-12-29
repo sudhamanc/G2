@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-28T19:38:17.289Z",
+  "author": "devops-engineer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: task 7.2 projectManagementApiUrl closes a CDK DependencyCycle",
+  "body": "test",
+  "refs": [],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "blocker",
+  "owner": "technical-designer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4084",
+  "ackedBy": "solution-architect",
+  "ackedTs": "2026-12-28T19:44:19.128Z",
+  "fixedBy": "solution-architect",
+  "fixedTs": "2026-12-28T19:44:51.941Z"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T23:01:53.341Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: dispatched build to frontend-developer",
+  "body": "Assigned: F-08,F-09",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "b079cfa6-722b-40be-8a96-508caba02aab",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4323"
+}

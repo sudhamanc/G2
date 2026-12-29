@@ -14,6 +14,23 @@
  *   ['documentVersions', docId]   a document's version history
  *   ['docRequirementStatus', projectId, site]  required-document status
  *   ['notes', projectId, site, order]         notes for one target
+ *   ['hierarchyGroups', projectId]            rollout groups of a project
+ *   ['hierarchyReleases', projectId]          releases of a project
+ *   ['projectSites', projectId]               sites (release state, change path, services, roll-up)
+ *   ['umbrellaRollup', projectId]             umbrella order(s) + child orders
+ *
+ * The hierarchy events (change add-project-hierarchy-model, task 6.2) invalidate
+ * the hierarchy projections: the two rollout-group events → groups; the two
+ * release events → releases (a release state change also → sites, because the
+ * release command moves its sites unreleased → released); `ProjectSiteStateChangeEvent`
+ * → sites, releases and groups (their member-site badges show the release
+ * state); and the umbrella roll-up — emitted on the existing
+ * `galaxy.product-ordering.ProductOrderStateChangeEvent` type (no new type) —
+ * invalidates the umbrella roll-up, the sites and the project projection. The
+ * group/release/site *state-change* payloads carry no `customerProjectId`, so
+ * they invalidate by key-family prefix; the create events carry the full
+ * resource (`customerProjectId`) and scope the key to its project. The ≤30 s
+ * fallback poll stays the backstop for anything not covered.
  *
  * The four document/note events (change add-project-documents-and-notes,
  * task 6.6) PATCH the cache directly — `DocumentCreateEvent` appends to the
@@ -50,6 +67,15 @@ export const EVENT_TYPES = {
   documentVersionCreate: 'galaxy.project-management.DocumentVersionCreateEvent',
   noteCreate: 'galaxy.project-management.NoteCreateEvent',
   noteDelete: 'galaxy.project-management.NoteDeleteEvent',
+  // Release-driven hierarchy (add-project-hierarchy-model, task 6.2).
+  rolloutGroupCreate: 'galaxy.project-management.RolloutGroupCreateEvent',
+  rolloutGroupStateChange: 'galaxy.project-management.RolloutGroupStateChangeEvent',
+  releaseCreate: 'galaxy.project-management.ReleaseCreateEvent',
+  releaseStateChange: 'galaxy.project-management.ReleaseStateChangeEvent',
+  projectSiteStateChange: 'galaxy.project-management.ProjectSiteStateChangeEvent',
+  // The umbrella roll-up rides the existing product-ordering state-change type
+  // (no new event type — contracts/asyncapi/product-ordering.yaml 1.1.0).
+  productOrderStateChange: 'galaxy.product-ordering.ProductOrderStateChangeEvent',
 } as const;
 
 export interface InvalidationContext {
@@ -147,6 +173,61 @@ export function queryKeysForEvent(event: LiveEvent, ctx: InvalidationContext): s
     case EVENT_TYPES.noteDelete: {
       // Notes panels are PATCHED by target (patchEventCache); nothing else
       // depends on notes.
+      break;
+    }
+    case EVENT_TYPES.rolloutGroupCreate: {
+      // Carries the full rolloutGroup resource — scope the invalidation to its
+      // project; fall back to the family when the payload omits the id.
+      const group = data.rolloutGroup as Record<string, unknown> | undefined;
+      const projectId = str(group?.customerProjectId);
+      if (projectId) push(['hierarchyGroups', projectId]);
+      else push(['hierarchyGroups']);
+      break;
+    }
+    case EVENT_TYPES.rolloutGroupStateChange: {
+      // Carries only the group id + changed fields (no customerProjectId) →
+      // invalidate the rollout-group key family.
+      push(['hierarchyGroups']);
+      break;
+    }
+    case EVENT_TYPES.releaseCreate: {
+      // Carries the full release resource (customerProjectId) → scoped key.
+      const release = data.release as Record<string, unknown> | undefined;
+      const projectId = str(release?.customerProjectId);
+      if (projectId) push(['hierarchyReleases', projectId]);
+      else push(['hierarchyReleases']);
+      break;
+    }
+    case EVENT_TYPES.releaseStateChange: {
+      // Release released (or a pending release's membership change): the
+      // release row changes and a released site's state moves unreleased →
+      // released. No customerProjectId in the payload → family keys.
+      push(['hierarchyReleases']);
+      push(['projectSites']);
+      break;
+    }
+    case EVENT_TYPES.projectSiteStateChange: {
+      // One site's release state changed: the site table, the releases that
+      // hold it, and the rollout groups whose member-site badges show it.
+      push(['projectSites']);
+      push(['hierarchyReleases']);
+      push(['hierarchyGroups']);
+      break;
+    }
+    case EVENT_TYPES.productOrderStateChange: {
+      // The umbrella roll-up: the umbrella's state and its child orders'
+      // states changed (a child transition rolls up to the umbrella in the
+      // same transaction, publishing this event with the umbrella's id as
+      // subject). Invalidate the umbrella roll-up projection, the site
+      // services/roll-up (derived from released execution orders) and the
+      // project projection. The order id is carried, so an order-keyed read
+      // is refreshed too.
+      const order = data.productOrder as Record<string, unknown> | undefined;
+      const orderId = str(order?.id) ?? str(event.subject);
+      if (orderId) push(['productOrder', orderId]);
+      push(['umbrellaRollup']);
+      push(['projectSites']);
+      push(['project']);
       break;
     }
     default:

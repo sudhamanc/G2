@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-28T23:01:08.249Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: advisory F-10 createRolloutGroup / new UUID filters do not UUID-validate before uuid-column queries",
+  "body": "Advisory minor (F-10, factory/review-code.md). create_rollout_group passes body.customerProjectId directly to get_project_by_id without UUID validation; new site-list filters rolloutGroupId/releaseId are bound to uuid-column predicates unvalidated. In real DSQL a non-UUID value raises 22P02 -> 500 instead of TMF 400 InvalidInput; the fake accepts it. Validate UUIDs at the boundary and add cases.",
+  "refs": [
+    "services/project-management/src/project_management/hierarchy.py",
+    "services/project-management/src/project_management/reads.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4314"
+}

@@ -83,6 +83,7 @@ schemathesis = pytest.importorskip(
 from hypothesis import settings as _hypothesis_settings
 from project_management_wsgi import (
     ADMIN_CALLER,
+    CUSTOMER_A,
     IDEMPOTENCY_TABLE,
     MS_A_ID,
     PROJ_A_ID,
@@ -143,11 +144,17 @@ DOCUMENT_UPLOAD_POLICY = f"{BASE}/documentUploadPolicy"
 DOCUMENT_REQUIREMENTS = f"{BASE}/documentRequirement"
 DOCUMENT_REQUIREMENT_STATUS = f"{BASE}/documentRequirementStatus"
 NOTES = f"{BASE}/note"
+# add-project-hierarchy-model (F-01) — the order-scoped internal release view.
+ORDER_RELEASE_VIEWS = f"{BASE}/order"
 
 #: Fixed ids for the new resources (the harness seeds no document/note/
 #: requirement rows — the tests create them through the API; these stand-in ids
 #: are only used for the 401/404 legs, which answer before any lookup).
 APPT_ID = "a6000000-0000-4000-8000-0000000000a1"
+#: An order id linked to PROJECT A (seeded inside the 200 test) and an unknown
+#: one (the 404 leg).
+ORDER_LINKED_ID = "a1000000-0000-4000-8000-000000000111"
+ORDER_UNKNOWN_ID = "a1000000-0000-4000-8000-000000000199"
 REPORT_ID = "b7000000-0000-4000-8000-0000000000b1"
 DOC_ID = "c8000000-0000-4000-8000-0000000000c1"
 NOTE_ID = "d9000000-0000-4000-8000-0000000000d1"
@@ -338,7 +345,7 @@ def _assert_tmf_error(result: object, status: int) -> None:
     assert result.body.get("reason"), "TMF Error.reason must be non-empty"
 
 
-# --- T12 (extended): exactly the 72 contracted operations ---------------------
+# --- T12 (extended): exactly the 87 contracted operations ---------------------
 
 _SPEC_PATH = (
     __import__("pathlib").Path(__file__).resolve().parents[2]
@@ -390,18 +397,44 @@ _DOCUMENTS_OPERATIONS = {
     "deleteNote",
 }
 
+#: The fifteen add-project-hierarchy-model operations (tasks 2.1/2.2/2.3 and
+#: the F-01 order-scoped release view — the rollout-group, release and
+#: internal release-view surfaces; the release-aware ``projectSite`` reads
+#: extend the delivered operations and are not new operations).
+_HIERARCHY_OPERATIONS = {
+    "listRolloutGroup",
+    "createRolloutGroup",
+    "getRolloutGroup",
+    "updateRolloutGroup",
+    "assignRolloutGroupManager",
+    "assignRolloutGroupSite",
+    "removeRolloutGroupSite",
+    "listRelease",
+    "createRelease",
+    "getRelease",
+    "addReleaseSite",
+    "removeReleaseSite",
+    "releaseRelease",
+    "getProjectReleaseView",
+    "getOrderProjectReleaseView",
+}
 
-def test_exactly_seventy_six_operations_including_the_new_ones() -> None:
-    """T12 (#7 boundary, extended): the contract exposes exactly the 76
-    operations — the 72 delivered (the #6 sixteen, the nine
-    appointment/jeopardy/report operations of
-    add-project-reporting-and-appointments and the seventeen document/note
-    operations of add-project-documents-and-notes) plus the four
-    add-four-date-model forecast-override operations.
+
+def test_exactly_ninety_one_operations_including_the_new_ones() -> None:
+    """T12 (#7 boundary, extended): the contract exposes exactly the 91
+    operations — the #6 sixteen, the nine appointment/jeopardy/report
+    operations of add-project-reporting-and-appointments, the seventeen
+    document/note operations of add-project-documents-and-notes, the four
+    forecast-override operations of add-four-date-model and the
+    fifteen rollout-group/release/release-view operations of
+    add-project-hierarchy-model (including the F-01 order-scoped
+    ``getOrderProjectReleaseView``).
 
     The count pin was lifted from xfail (board m-2010 / m-2015) by the
-    add-project-documents-and-notes test stage: the PM router implements the
-    document/note paths (the remaining contract-ahead-of-router operations —
+    add-project-documents-and-notes test stage, re-pinned to 86 by the
+    add-project-hierarchy-model test stage and re-pinned to 87 for the
+    review-cycle-1 contract amendment (F-01): the PM router implements the
+    hierarchy paths (the remaining contract-ahead-of-router operations —
     unassignedQueue, projectAssignmentRule, checklist, acceptance, overdue
     and follow-ups — stay xfail-ed in ``tests/contract/conftest.py`` until
     their owning changes land)."""
@@ -413,10 +446,13 @@ def test_exactly_seventy_six_operations_including_the_new_ones() -> None:
         for method, op in item.items():
             if method in ("get", "post", "patch", "put", "delete"):
                 operations.append((path, method, op.get("operationId")))
-    assert len(operations) == 76, f"expected 76 operations, got {len(operations)}"
+    assert len(operations) == 91, f"expected 91 operations, got {len(operations)}"
     operation_ids = {operation_id for _, _, operation_id in operations}
     missing = (
-        _ROADMAP7_OPERATIONS | _DOCUMENTS_OPERATIONS | _FOUR_DATE_OPERATIONS
+        _ROADMAP7_OPERATIONS
+        | _DOCUMENTS_OPERATIONS
+        | _FOUR_DATE_OPERATIONS
+        | _HIERARCHY_OPERATIONS
     ) - operation_ids
     assert not missing, f"the contract is missing the new operations: {sorted(missing)}"
 
@@ -469,6 +505,8 @@ def test_exactly_seventy_six_operations_including_the_new_ones() -> None:
         ("POST", NOTES),
         ("GET", f"{NOTES}/{NOTE_ID}"),
         ("DELETE", f"{NOTES}/{NOTE_ID}"),
+        # add-project-hierarchy-model (F-01) — the order-scoped release view.
+        ("GET", f"{ORDER_RELEASE_VIEWS}/{ORDER_UNKNOWN_ID}/releaseView"),
     ],
 )
 def test_unauthenticated_request_is_rejected_with_tmf_401(
@@ -2486,3 +2524,101 @@ def test_document_type_and_upload_policy_are_authenticated_reads() -> None:
     assert policy.status == 200
     assert policy.body["maxFileSizeBytes"] == 26214400
     assert "application/pdf" in policy.body["allowedMimeTypes"]
+
+
+# ===========================================================================
+# add-project-hierarchy-model (F-01) — the order-scoped internal release
+# view (``GET /order/{orderId}/releaseView``, operationId
+# ``getOrderProjectReleaseView``). The umbrella-revision intake read: the
+# project is resolved from the order-feed link and the caller cannot select
+# another project. Authorization runs before any existence lookup.
+# ===========================================================================
+
+
+def _seed_order_link(order_id: str) -> None:
+    """Seed an order-feed link from a TMF622 order to PROJ_A (a distinct row
+    id so the seeded ``po-1``/``po-2`` links stay untouched)."""
+    import uuid
+
+    from project_management_wsgi import DUE_TS, SEED_TS
+
+    dsql().seed(
+        "project_order",
+        [
+            {
+                "id": uuid.UUID("a1000000-0000-4000-8000-000000000121"),
+                "customer_project_id": PROJ_A_ID,
+                "order_id": order_id,
+                "order_state": "acknowledged",
+                "requested_completion_date": DUE_TS,
+                "created_at": SEED_TS,
+                "updated_at": SEED_TS,
+            }
+        ],
+    )
+
+
+def test_order_release_view__linked_order_returns_project_release_view() -> None:
+    """The linked order resolves its project's release view in one round
+    trip: identity, customer, state and every site's release state and
+    derived change path (same shape as ``getProjectReleaseView``)."""
+    _seed_order_link(ORDER_LINKED_ID)
+    result = call("GET", f"{ORDER_RELEASE_VIEWS}/{ORDER_LINKED_ID}/releaseView")
+    assert result.status == 200, result.body
+    assert result.body["customerProjectId"] == str(PROJ_A_ID)
+    assert result.body["customerExternalId"] == CUSTOMER_A
+    assert result.body["state"] == "active"
+    sites = {site["siteCode"]: site for site in result.body["sites"]}
+    assert {"site-a", "site-b"} <= set(sites)
+    for site in sites.values():
+        assert site["releaseState"] in {"unreleased", "released"}
+        assert site["changePath"] in {"inPlace", "inFlightChange", "changeOrder"}
+
+
+def test_order_release_view__unknown_order_404_naming_it() -> None:
+    """An unknown order id answers a TMF 404 naming it — no project is
+    invented, no project release state is disclosed."""
+    result = call("GET", f"{ORDER_RELEASE_VIEWS}/{ORDER_UNKNOWN_ID}/releaseView")
+    _assert_tmf_error(result, 404)
+    assert ORDER_UNKNOWN_ID in result.body["message"]
+    assert "site-a" not in json.dumps(result.body)
+
+
+def test_order_release_view__malformed_order_id_404() -> None:
+    """A malformed order id addresses nothing — TMF 404 before any lookup
+    (T4: path ids are validated at the boundary)."""
+    result = call("GET", f"{ORDER_RELEASE_VIEWS}/not-a-uuid/releaseView")
+    _assert_tmf_error(result, 404)
+
+
+def test_order_release_view__denied_403_no_site_data() -> None:
+    """The order-scoped read is the M2M-only internal surface: a policy
+    deny answers 403 Forbidden with no site, release state or project data,
+    and authorization runs before the order link is looked up (no existence
+    oracle)."""
+    _seed_order_link(ORDER_LINKED_ID)
+    set_policy(decision="EXPLICIT_DENY")
+    denied = call("GET", f"{ORDER_RELEASE_VIEWS}/{ORDER_LINKED_ID}/releaseView")
+    _assert_tmf_error(denied, 403)
+    assert denied.body["reason"] == "Forbidden"
+    body = json.dumps(denied.body)
+    assert "site-a" not in body
+    assert "site-b" not in body
+    assert CUSTOMER_A not in body
+
+    # Even an unknown order id is denied (the decision precedes existence).
+    set_policy(decision="EXPLICIT_DENY")
+    unknown = call("GET", f"{ORDER_RELEASE_VIEWS}/{ORDER_UNKNOWN_ID}/releaseView")
+    _assert_tmf_error(unknown, 403)
+    assert unknown.body["reason"] == "Forbidden"
+
+
+def test_order_release_view__policy_unavailable_503_fails_closed() -> None:
+    """An unavailable policy service refuses the read with a TMF 503
+    PolicyServiceUnavailable — fail closed, never an unchecked 200."""
+    _seed_order_link(ORDER_LINKED_ID)
+    set_policy(raises=RuntimeError("VP timeout"))
+    failed = call("GET", f"{ORDER_RELEASE_VIEWS}/{ORDER_LINKED_ID}/releaseView")
+    _assert_tmf_error(failed, 503)
+    assert failed.body["reason"] == "PolicyServiceUnavailable"
+    assert "site-a" not in json.dumps(failed.body)

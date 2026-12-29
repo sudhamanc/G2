@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T14:16:10.967Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: validate-spec CHANGES_REQUESTED from spec-validator",
+  "body": "validate-spec against the human-confirmed baseline docs/requirements/order-manager-requirements.md (intake confirmed:true, stale:false; sourceDigest 9c1750dbd85f7c85b63fe9030b0c159ee837dfa2c64d9653ab8edaff7782a676; specDigest e62a6b54a6b737cf45fc846df74314e8aa47dfcd2f6b489251666bb8247737e9, unchanged before and after review). All baseline requirements cited by the proposal (OM-INT-01/06/07, OM-PM-30/32, OM-LIF-09) are addressed and the scope exclusions match the roadmap split (change 5 release execution, change 9 readiness, change 10 serviceability, change 12 lifecycle set). Three contradictions/gaps block PASS. Attempted counterexample (succeeded): umbrella po-u in inProgress with one child po-c; po-c receives a delivered workPartial or orderRejected report and reaches partial or rejected, both delivered final states (services/product-ordering/src/product_ordering/domain.py:80-82 FINAL_STATES; SIGNAL_TRANSITIONS lines 147/150). The proposed roll-up rules cover only completed/failed/cancelled children, so the umbrella state is undefined while the proposed scenarios pass. Second contradiction: the delivered service-ordering spec requires decomposition on acceptance of a product order and services/service-ordering/src/service_ordering/consumer.py:233-237 decomposes every ProductOrderCreateEvent (revision creates included, services/product-ordering/src/product_ordering/accept.py:27-28), yet no service-ordering spec delta is proposed, so the promised 'no service orders for an umbrella' is contradicted by the delivered capability spec. Third contradiction: the umbrella/child classifier conflicts with the missing-parent scenario and does not cover revision creates. Minor: 'open' project vs delivered project state active|closed; missing scenarios for ReleaseCreateEvent and group rename/membership events. Board thread m-2854 posted to product-analyst.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "3a5db874-d2e2-47ea-9c72-61d415f45334",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2855"
+}

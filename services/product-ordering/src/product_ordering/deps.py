@@ -22,6 +22,7 @@ __all__ = [
     "get_agreement_client",
     "get_catalog_client",
     "get_installed_base_client",
+    "get_project_management_client",
     "get_provider",
     "get_publisher",
     "get_secrets",
@@ -30,6 +31,7 @@ __all__ = [
     "set_agreement_client",
     "set_catalog_client",
     "set_installed_base_client",
+    "set_project_management_client",
     "set_provider",
     "set_publisher",
     "set_secrets",
@@ -43,6 +45,7 @@ _publisher: Publisher | None = None
 _catalog_client: Any | None = None
 _agreement_client: Any | None = None
 _installed_base_client: Any | None = None
+_project_management_client: Any | None = None
 
 
 def get_provider() -> ConnectionProvider | None:
@@ -167,10 +170,27 @@ def set_installed_base_client(client: Any | None) -> None:
     _installed_base_client = client
 
 
+def get_project_management_client() -> Any:
+    """The project-management release-view read client (lazy in production:
+    the bounded release-view read with the M2M bearer; tests inject a fake —
+    design › Integration, ADR-0045)."""
+    global _project_management_client
+    if _project_management_client is None:
+        from product_ordering import project_client
+
+        _project_management_client = project_client.ProjectClient()
+    return _project_management_client
+
+
+def set_project_management_client(client: Any | None) -> None:
+    global _project_management_client
+    _project_management_client = client
+
+
 def reset() -> None:
     """Restore the production seams (test teardown)."""
     global _provider, _vp_client, _secrets_client, _publisher, _catalog_client
-    global _agreement_client, _installed_base_client
+    global _agreement_client, _installed_base_client, _project_management_client
     _provider = None
     _vp_client = None
     _secrets_client = None
@@ -178,3 +198,4 @@ def reset() -> None:
     _catalog_client = None
     _agreement_client = None
     _installed_base_client = None
+    _project_management_client = None

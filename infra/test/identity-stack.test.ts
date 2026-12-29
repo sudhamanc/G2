@@ -1157,3 +1157,48 @@ describe('IdentityStack — committed-date Cedar grant (add-four-date-model 5.1,
     }
   });
 });
+
+describe('IdentityStack — hierarchy Cedar schema (add-project-hierarchy-model 7.1)', () => {
+  test('registers GalaxyIdentity::Action manageRolloutGroup, manageRelease and readProjectReleaseView', () => {
+    // design › Security and IAM; threat-model S2/I1/I3/E2: the three
+    // release-driven-hierarchy actions. manageRolloutGroup (group
+    // create/rename/assignManager/assignSite/removeSite) and manageRelease
+    // (release create/addSite/removeSite/release) are customer-scoped command
+    // actions — User principals ONLY (a customerProjectManager assigned to the
+    // project's customer, via the ProjectManagement stack's role-keyed permits;
+    // admin rides the delivered adminFullAccess blanket; a Client is denied).
+    // readProjectReleaseView is the internal M2M releaseView read — Client
+    // principals ONLY, bound to sourceComponent == "product-ordering" by the
+    // additive ProjectManagement-stack permit (never part of the PM user REST
+    // surface). The resource types match the hierarchy decision resources.
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as { Schema?: { CedarJson?: string } };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const expected: Array<[string, string[], string[]]> = [
+      ['manageRolloutGroup', ['User'], ['RolloutGroup']],
+      ['manageRelease', ['User'], ['Release']],
+      ['readProjectReleaseView', ['Client'], ['ProjectReleaseView']],
+    ];
+    for (const [name, principalTypes, resourceTypes] of expected) {
+      const action = schema.GalaxyIdentity.actions[name];
+      expect(action).toBeDefined();
+      expect(action.appliesTo.principalTypes).toEqual(principalTypes);
+      expect(action.appliesTo.resourceTypes).toEqual(resourceTypes);
+      for (const r of resourceTypes) {
+        expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
+      }
+    }
+    // The schema action list carries the three new actions alongside the
+    // delivered ones (48 delivered + 3 = 51).
+    const actionNames = Object.keys(schema.GalaxyIdentity.actions);
+    expect(actionNames).toHaveLength(51);
+    for (const [name] of expected) {
+      expect(actionNames).toContain(name);
+    }
+  });
+});

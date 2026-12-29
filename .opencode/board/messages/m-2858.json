@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T14:21:37.383Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: requirements PASS from product-analyst",
+  "body": "Fixed val-1..val-5 in proposal.md and spec deltas: added the service-ordering capability delta (umbrella orders and revisions excluded from decomposition, no service order means no orchestration plan), defined the umbrella roll-up over every delivered final child state (partial, completed, failed, rejected, cancelled) and the umbrella's own pending/rejected states as not overwritten, reconciled child-vs-umbrella classification with a dedicated requirement for revision classification (a revision is classified by the order it supplements and is excluded from the roll-up), replaced 'open' project with state active, and added the traceable event scenarios for group rename, group membership change and release creation. npx openspec validate add-project-hierarchy-model --strict passes.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "ab6fd15d-9b35-4767-b939-09e51e944cdb",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2858"
+}

@@ -14,6 +14,10 @@ demoable and testable. Change `allow-retired-versions-for-lifecycle-orders`
 adds the five `retired-*` templates and scenario scripts (lifecycle-demo legs
 of the action-aware retired-version rule — see
 [The `retired-*` lifecycle-demo legs](#the-retired--lifecycle-demo-legs-allow-retired-versions-for-lifecycle-orders)).
+Change `add-project-hierarchy-model` adds the two **project-hierarchy order
+templates** — an agreement-path **umbrella** order and a **child** order with
+the parent/agreement/project references (see
+[The project-hierarchy templates](#the-project-hierarchy-templates-add-project-hierarchy-model)).
 
 Position in the roadmap: change 3 of 9 in `order-walking-skeleton`. The
 simulator is an **external system** — it deploys with its own API endpoint so a
@@ -47,7 +51,7 @@ Stack `Galaxy-dev-CpqSimulator` (design §6b):
 | `CpqSimulatorApiFunction` | Python 3.13 Lambda, handler `cpq_simulator.router.handler`, **timeout 300 s** |
 | `cpq-simulator-state` | DynamoDB on-demand, PK `pk` / SK `sk`, GSI `gsi1`, TTL on `ttl` |
 | `galaxy/dev/cpq-simulator/api-key` | Secrets Manager — the agreement read surface's `X-Api-Key` value (the registration script mirrors it into the hub-managed registry namespace; least-privilege `GetSecretValue` scoped to this ARN only) |
-| `SeedFunction` + `Custom::GalaxyCpqSimulatorSeed` | get-or-create of config + 12 scenarios + 11 templates + 3 demo agreements at deploy time (never overwrites an existing item, so a redeploy cannot wipe operator config) |
+| `SeedFunction` + `Custom::GalaxyCpqSimulatorSeed` | get-or-create of config + 12 scenarios + 17 templates + 3 demo agreements at deploy time (never overwrites an existing item, so a redeploy cannot wipe operator config) |
 
 Deploy order: `Foundation → Identity → ComponentIdentities → CpqSimulator →
 OrderIntakeStub` (`docs/runbooks/deploy-dev.md` §3h).
@@ -149,10 +153,14 @@ never wall-clock).
 - **Injected latency:** the attempt sleeps the planned latency, then makes the
   real call.
 
-## Order templates — eleven seeded rows
+## Order templates — seeded rows
 
 Seeded at deploy time (CFN Provider onEvent, get-or-create); **data, not
-code** — new order shapes are new template rows (design §4).
+code** — new order shapes are new template rows (design §4). The table lists
+the templates this README's change history delivered; the installed-base
+change additionally seeds `tpl-lifecycle-change-active|unknown|terminated` and
+`tpl-adoption-migration-50` (documented in
+[`docs/demo/add-installed-base-read-and-adopt.md`](../../docs/demo/add-installed-base-read-and-adopt.md)).
 
 | id | Shape |
 |---|---|
@@ -167,6 +175,8 @@ code** — new order shapes are new template rows (design §4).
 | `tpl-retired-new-sales` | same shape, `action: add` → recorded `rejected` with the target's TMF 400 naming item/version/state/reason, never retried |
 | `tpl-retired-revision-modify` | same shape, `action: modify` + an `orderRelationship` carrying `{{relatedOrderId}}` (`supplements`) → accepted revision leg |
 | `tpl-retired-revision-add` | same shape, `action: add` + the same supplements relationship → rejected revision leg (the original order untouched) |
+| `tpl-umbrella-order` | **project hierarchy** (`add-project-hierarchy-model`): **agreement-path umbrella order** — carries the TMF651 `agreementReference` (`agr-1`) **only** (no `parentOrderReference`, no `projectReference`), **three sites** (`site-a`/`site-b`/`site-c`), quantity 3 within `agr-1`'s contracted 5 → accepted as the project's **umbrella order**; its sites register **unreleased** |
+| `tpl-child-order` | **project hierarchy** (`add-project-hierarchy-model`): **child order** naming the released site `site-a` — carries the **parent-order reference** (the umbrella order supplied as `{{relatedOrderId}}`), the **parent's agreement** `agr-1` and the **project reference** (the fixed demo project id, re-pointed at the created project — board m-0281 precedent) → validated against the parent, the project and the site's release state at intake |
 
 The agreement-path templates carry the `agreementReference` extension on the
 simulator's TMF622 `ProductOrder` subset, name the demo customer `cust-1` (a
@@ -207,6 +217,35 @@ items (`add`/`noChange`).
   ([`docs/demo/allow-retired-versions-for-lifecycle-orders.md`](../../docs/demo/allow-retired-versions-for-lifecycle-orders.md)).
 - The dedicated spec keeps the demo's retirement from breaking the
   `happy`/agreement scenarios, which reference the existing seed specs.
+
+### The project-hierarchy templates (add-project-hierarchy-model)
+
+The two `tpl-*` hierarchy templates (task 5.1) are the **demonstration
+mechanism** for the release-driven project hierarchy (baseline §0 — the
+requirement is the platform's behaviour, not the simulator's):
+
+- **`tpl-umbrella-order`** — an agreement-path **umbrella order**: the TMF651
+  `agreementReference` (`agr-1`) only, **no** `parentOrderReference` and **no**
+  `projectReference`, three sites (`site-a`/`site-b`/`site-c`), quantity 3
+  within `agr-1`'s contracted 5, the demo customer `cust-1` and the seeded
+  agreement-demo product spec. Accepted as the project's umbrella order; its
+  sites register **unreleased** (product-ordering › Umbrella orders expose a
+  rolled-up status).
+- **`tpl-child-order`** — a **child order** naming the released site `site-a`:
+  the **parent-order reference** (the builder's `{{relatedOrderId}}`
+  placeholder — the umbrella order the trigger names), the **parent's
+  agreement** `agr-1` and the **project reference**. The project id is the
+  fixed demo value `HIERARCHY_DEMO_PROJECT_ID`; the project is created when
+  the umbrella order is accepted (project-management generates its id), so a
+  demo or test **re-points the template row at the project it created** (the
+  template-row-update precedent, board m-0281 — data, not code). Validated at
+  intake against the parent, the project and the site's release state
+  (product-ordering › Child orders reference the agreement, parent order and
+  project).
+
+Both templates seed idempotently through the delivered `SEED_TEMPLATES` /
+`seed_all` mechanism and are listed by the template surface; a submission can
+select one with an explicit `templateId` on `POST /submissions`.
 
 ## TMF651 agreement read surface (the agreement-system stand-in)
 
@@ -415,12 +454,16 @@ workspaces.
   `openspec/changes/add-intake-routing-and-agreement/` (agreement surface,
   seeding/state control, agreement-aware templates),
   `openspec/changes/allow-retired-versions-for-lifecycle-orders/` (the
-  `retired-*` templates/scenarios)
+  `retired-*` templates/scenarios),
+  `openspec/changes/add-project-hierarchy-model/` (the umbrella/child order
+  templates — a demonstration mechanism only, baseline §0; the requirement is
+  the platform's behaviour, so the change carries no `simulators` spec delta)
 - ADR: [`docs/adr/0008-simulator-deployment-and-run-state.md`](../../docs/adr/0008-simulator-deployment-and-run-state.md)
 - Order-intake stub (the target until change 4): [`tests/stubs/order-intake/README.md`](../../tests/stubs/order-intake/README.md)
 - Agreement-system registration script: [`scripts/register-agreement-simulator.py`](../../scripts/register-agreement-simulator.py)
 - Runbook (rule configuration, registry repoint-to-live): [`docs/runbooks/intake-routing-and-agreement.md`](../../docs/runbooks/intake-routing-and-agreement.md)
 - Demo scripts: [`docs/demo/add-cpq-simulator.md`](../../docs/demo/add-cpq-simulator.md),
   [`docs/demo/add-intake-routing-and-agreement.md`](../../docs/demo/add-intake-routing-and-agreement.md),
-  [`docs/demo/allow-retired-versions-for-lifecycle-orders.md`](../../docs/demo/allow-retired-versions-for-lifecycle-orders.md)
-- Deploy/teardown runbook: [`docs/runbooks/deploy-dev.md`](../../docs/runbooks/deploy-dev.md) (§3h, §5)
+  [`docs/demo/allow-retired-versions-for-lifecycle-orders.md`](../../docs/demo/allow-retired-versions-for-lifecycle-orders.md),
+  [`docs/demo/add-project-hierarchy-model.md`](../../docs/demo/add-project-hierarchy-model.md)
+- Deploy/teardown runbook: [`docs/runbooks/deploy-dev.md`](../../docs/runbooks/deploy-dev.md) (§3h, §3t, §5)

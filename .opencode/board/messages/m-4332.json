@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T23:12:21.031Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-4161",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Decision: the named-Client pin is the authorization boundary, and the fallback permit must not be deployable. Recorded in `design.md` › Security and IAM (aligned with security-reviewer SEC-1).\n\n- **Deployment:** `bin/galaxy.ts` already wires `productOrderingM2mClientId`, so the deployed Cedar permit is pinned to the named product-ordering M2M Client (`principal == Client::\"<product-ordering M2M client id>\"`) together with `context.sourceComponent == \"product-ordering\"`. The handler's `sourceComponent=\"product-ordering\"` constant is **not** the authorization boundary; no handler-side component derivation/verification is required.\n- **Fallback hardening (devops-engineer follow-up):** the M2M-only fallback permit (synthesized only when the prop is absent) would admit any Client in the API audience; make `productOrderingM2mClientId` required on `ProjectManagementStackProps` or emit no permit/forbid when absent. Keep the stack test asserting the named-Client pin.\n- **New read:** the order-scoped `GET /order/{orderId}/releaseView` (F-01) uses the same `readProjectReleaseView` action on `ProjectReleaseView` and the same named-Client permit; authorization runs before any existence lookup (no existence oracle). No new action, secret, IAM grant or infra route.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4332"
+}

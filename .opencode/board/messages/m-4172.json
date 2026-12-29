@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-28T20:36:55.687Z",
+  "author": "backend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@delivery-planner: task 3.4 files list omits tests/test_rollup.py child-acceptance fixtures",
+  "body": "Task 3.4's released-site gate rejects child orders with no place (400 InvalidReference) per product-ordering › Child orders target released sites of their project. Task 3.1's child-acceptance fixtures in services/product-ordering/tests/test_rollup.py (test_accepting_child_order_keeps_acknowledged_umbrella_acknowledged, test_accepting_child_while_umbrella_is_own_flow_or_in_progress_moves_nothing[held/pending/inProgress]) submit child orders with no place and a _FakeProjectClient view of sites: [], so they now return 400 instead of the expected 201 (4 failures in the full suite; everything else passes). The fixtures need a released place (site-a) and a matching released site in the fake release view. Task 3.4 files: only accept.py, validation.py and test_site_gate.py, so I did not touch test_rollup.py. Please add services/product-ordering/tests/test_rollup.py to task 3.4's [files:] as was done for task 3.3.",
+  "refs": [
+    "services/product-ordering/tests/test_rollup.py",
+    "openspec/changes/add-project-hierarchy-model/tasks.md"
+  ],
+  "to": [
+    "delivery-planner"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "delivery-planner",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "backend-developer",
+  "id": "m-4172",
+  "ackedBy": "delivery-planner",
+  "ackedTs": "2026-12-28T20:39:10.557Z",
+  "fixedBy": "delivery-planner",
+  "fixedTs": "2026-12-28T20:39:14.446Z",
+  "verifiedBy": "backend-developer",
+  "verifiedTs": "2026-12-28T20:41:32.100Z",
+  "closedTs": "2026-12-28T20:41:32.238Z"
+}

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Galaxy Product Ordering Management API
-  summary: TMF622 v5 productOrder management — order intake (sync + async, one idempotent handler), intake routing rules, agreement-path intake (TMF651 read + contracted-value validation), catalog validation, TMF622 state machine, cancellation flow, revisions and item relationships, read-only entity audit trail
+  summary: TMF622 v5 productOrder management — order intake (sync + async, one idempotent handler), intake routing rules, agreement-path intake (TMF651 read + contracted-value validation), project hierarchy (umbrella roll-up, child-order references, released-site gate, revision path check), catalog validation, TMF622 state machine, cancellation flow, revisions and item relationships, read-only entity audit trail
   version: 1.4.0
   license:
     name: Proprietary
@@ -27,7 +27,18 @@ info:
       a TMF `409` (`StateConflict`) and leaves the state unchanged. Orders are
       **never** force-closed or aged out: an order open for more than 12
       months stays valid and trackable (structural — no TTL, no sweeper, no
-      expiry anywhere).
+      expiry anywhere). **Umbrella roll-up exceptions (add-project-hierarchy-
+      model):** an umbrella order's state additionally rolls up from its child
+      orders, which permits exactly two transitions beyond the command set —
+      `acknowledged → failed` (every child final, none `completed`/`partial`,
+      at least one `failed`/`rejected`) and `inProgress → cancelled` (every
+      child `cancelled`). Both are **internal-only** roll-up transitions: they
+      are never command- or report-driven (a command-driven transition to
+      either target still rejects with a TMF `409`) and never reject with a
+      `409` when the roll-up applies them. The roll-up never overwrites an
+      umbrella's own-flow states (`pending`, `held`, the cancellation states,
+      `cancelled`, `rejected`), never moves `inProgress` back to
+      `acknowledged`, and zero children never map to a completion outcome.
     - **Catalog validation at acceptance:** every order item's referenced
       product specification version must exist in the product catalog (TMF620),
       and item characteristics must satisfy the version's typed constraints.
@@ -69,6 +80,46 @@ info:
       resources); a violation rejects the order with a TMF `400` enumerating
       each violation, and a passing order is accepted with the validation
       results recorded on it (`contractedValueValidation`).
+    - **Project hierarchy (add-project-hierarchy-model):** orders are
+      classified at acceptance into **umbrella**, **child** or **transactional**
+      (and the matching revision variants) — a declared Galaxy extension
+      (`orderClassification`; TMF622 v5 has no native parent/child field). An
+      agreement-path order carrying neither a `parentOrderReference` nor a
+      `projectReference` and not a revision is the project's **umbrella**
+      (parent) order: it is not fulfilled itself (no service orders, no
+      orchestration plan) and its state **rolls up** from its child orders
+      (orders referencing it as parent, not revisions). A non-revision
+      submission carrying a parent-order or project reference is a **child
+      order** and MUST carry all three references — `parentOrderReference`
+      (the parent exists, is an umbrella, is not a child or revision, and its
+      roll-up state is not final), `agreementReference` (the parent's
+      agreement) and `projectReference` (exists, belongs to the order's
+      customer, state `active`) — each validated at intake on both entries;
+      every `place` MUST be a site of that project in release state `released`
+      (read synchronously from project-management, ADR-0045). A revision is
+      classified by the order it supplements and is never a new umbrella; a
+      child-order revision inherits the original child's references, and a
+      revision naming a different parent, agreement or project is rejected.
+      **Revision customer rule (umbrella and child-order revisions):** a
+      revision MUST carry its customer party ids (`relatedParty` with
+      `role: customer`) and they MUST intersect the supplemented order's
+      customer party ids; absent/empty or non-intersecting ids are rejected
+      with a TMF `400 InvalidReference` naming the supplemented order,
+      evaluated at revision intake before any project-management release-view
+      read or scope-change gate.
+      A revision of an umbrella order that changes the ordered scope of a
+      `released` or live site is rejected with a TMF `409` naming the required
+      change path (`inFlightChange` / `changeOrder`). **Umbrella-revision
+      project linkage:** an umbrella (and its revisions) carries no stored
+      `projectReference`; the project is resolved authoritatively by
+      project-management from the supplemented umbrella order's order-feed link
+      (`GET /tmf-api/projectManagement/v5/order/{orderId}/releaseView`, the
+      order-scoped sibling of the child-intake release view; ADR-0045). A
+      `projectReference` supplied on an umbrella revision is validated as a
+      consistency check against that linked project and the umbrella's
+      customer (a mismatch is `400 InvalidReference` naming the reference) and
+      never selects the project. The references are retrievable from the
+      accepted order and carried on its events.
     - **Cancellation (TMF622 v5 `cancelProductOrder`):** a cancellation
       request on a cancellable order creates a `CancelProductOrder` resource
       and moves the order through `pendingCancellation` (or
@@ -344,6 +395,100 @@ paths:
         order** (a reference to a non-existent item is a TMF `400`, nothing
         stored).
 
+        **Project hierarchy (add-project-hierarchy-model).** After the stages
+        above, the submission is **classified** and the hierarchy references
+        validated (both entries — sync REST and the async SQS channel):
+
+        - **Classification.** A submission carrying a `supplements`
+          `orderRelationship` is a **revision**, classified by the order it
+          supplements (umbrella revision, child-order revision or
+          transactional revision — never a new umbrella). A non-revision
+          carrying a `parentOrderReference` or a `projectReference` is a
+          **child** order; an agreement-path submission carrying neither is
+          the project's **umbrella** order; a transactional-path submission
+          is **transactional**. The classification is stamped on the order
+          (`orderClassification`) and carried on its events.
+        - **Child-order reference validation.** A child order MUST carry all
+          three references. Each is validated: the **parent** exists, is an
+          umbrella (not a child or revision), **belongs to the order's
+          customer** (the parent's customer party ids are compared with the
+          child's — a local read; a parent belonging to another customer is a
+          TMF `400` naming the parent and the reason, so a child order can
+          never attach to another customer's umbrella and mutate its roll-up)
+          and its roll-up state is not final — a child naming a final-roll-up
+          umbrella (`completed`, `failed`, `partial`) is rejected with a TMF
+          `409` naming the parent and its state (local read); the
+          **agreement** is the parent's (a mismatch is a TMF `400`); the
+          **project** exists, belongs to the order's customer and is `active`
+          (a project of another customer or a closed project is a TMF `400`).
+          A missing or invalid reference rejects the order with a TMF `400`
+          naming the reference and the reason — a project reference without a
+          parent-order reference is an incomplete child, not an umbrella. A
+          child-order revision inherits the original child's references;
+          naming a different parent, agreement or project is a TMF `400`.
+          **Revision customer rule (umbrella and child-order revisions, the
+          same rule for both):** a revision MUST carry its customer party ids
+          (`relatedParty` with `role: customer`) and they MUST intersect the
+          supplemented order's customer party ids (a local comparison at
+          revision intake — an umbrella revision against the supplemented
+          umbrella, a child-order revision against the supplemented child
+          order); absent/empty or non-intersecting ids are a TMF `400
+          InvalidReference` naming the supplemented order, checked before any
+          project-management release-view read or changed-scope site gate (so
+          a mis-scoped revision never receives the linked project's site codes
+          or release states).
+        - **Released-site gate.** Every `place` of a child order must be a
+          site of the referenced project in release state `released`, read
+          synchronously from project-management (ADR-0045, one bounded
+          lookup). A place that is not a site of the project is a TMF `400`
+          naming the site; a site that is not `released` is a TMF `409`
+          naming the site and its release state; a child order with no place
+          is a TMF `400`. An unavailable reference lookup fails intake with a
+          TMF `503` (reason `ProjectManagementUnavailable`) and stores
+          nothing — a retry with the same key creates exactly one order.
+        - **Umbrella-revision path check.** A revision of an **umbrella**
+          order that changes the ordered scope (products, quantities,
+          characteristics or places) of a `released` site is rejected with a
+          TMF `409` naming the site, its release state and the required path
+          (`inFlightChange`, or `changeOrder` for a live site); a change
+          confined to `unreleased` sites is accepted and applied in place; a
+          date-only revision is unaffected. Child-order and transactional
+          revisions make no project-management call; a child-order revision
+          still carries the revision customer rule above (local check against
+          the supplemented child order), and transactional revisions keep the
+          delivered revision rules. **Project linkage:** the umbrella revision
+          carries no stored `projectReference` (an umbrella has none); the
+          project is resolved authoritatively from project-management's
+          order-feed link for the supplemented umbrella order — `GET
+          /tmf-api/projectManagement/v5/order/{orderId}/releaseView` (the
+          order-scoped sibling of the child-intake project-scoped
+          `releaseView`; ADR-0045, one bounded read). No stored link on the
+          umbrella and no linked child's project are used as fallbacks, so a
+          **fresh** umbrella with no child order and no `projectReference`
+          still yields the `409 SiteChangePathRequired` for a freshly released
+          site and `201` in place for an unreleased site. A `projectReference`
+          **supplied** on an umbrella revision is validated, never trusted: its
+          `id` MUST equal the supplemented umbrella order's linked project and
+          that project MUST belong to the umbrella order's customer; the
+          revision MUST carry customer party ids that intersect the umbrella
+          order's (absent/empty or non-intersecting ids are rejected under the
+          revision customer rule above, naming the supplemented umbrella
+          order). Any mismatch — another project, a project of another
+          customer, or a revision of another customer's umbrella — is a TMF
+          `400 InvalidReference` naming `projectReference` (and the
+          supplemented umbrella order). The reference is not stored and not
+          echoed on the
+          accepted revision. A revision that neither changes a site's scope
+          nor supplies `projectReference` makes no project-management call;
+          a supplied `projectReference` is validated even on a scope-unchanged
+          revision (which still requires the order-scoped read). If the
+          order-scoped read fails, is unavailable, or reports the umbrella
+          order not yet linked to a project (`404`, an order-feed projection
+          lag), intake fails closed with a TMF `503 ProjectManagementUnavailable`;
+          nothing is stored and a re-submission with the same
+          `Idempotency-Key` creates exactly one revision once the link is
+          present.
+
         Requires the `manageProductOrder` authorization (Cedar, fail closed).
       tags: [productOrder]
       parameters:
@@ -466,6 +611,133 @@ paths:
                         id: "party-acme"
                         name: "Acme Corp"
                   requestedCompletionDate: "2027-05-01T00:00:00Z"
+              umbrella:
+                summary: >
+                  An agreement-path order with neither a parent-order nor a
+                  project reference — the project's umbrella (parent) order
+                value:
+                  "@type": "ProductOrder"
+                  externalId:
+                    - "@type": "ExternalIdentifier"
+                      owner: "cpq-simulator"
+                      externalIdentifierType: "ProductOrder"
+                      id: "ext-umbrella-1"
+                  category: "enterprise"
+                  agreementReference:
+                    "@type": "AgreementRef"
+                    id: "agr-1"
+                    href: "https://cpq-simulator.example.com/tmf-api/agreementManagement/v5/agreement/agr-1"
+                  productOrderItem:
+                    - id: "1"
+                      action: "add"
+                      quantity: 2
+                      product:
+                        "@type": "Product"
+                        productSpecification:
+                          id: "ps-1"
+                          version: "1"
+                          "@type": "ProductSpecificationRef"
+                  place:
+                    - "@type": "GeographicSite"
+                      name: "Site A"
+                      code: "site-a"
+                    - "@type": "GeographicSite"
+                      name: "Site B"
+                      code: "site-b"
+                  relatedParty:
+                    - role: "customer"
+                      partyOrPartyRole:
+                        "@type": "PartyRef"
+                        id: "party-acme"
+                        name: "Acme Corp"
+                  requestedCompletionDate: "2027-06-01T00:00:00Z"
+              childOrder:
+                summary: >
+                  A child order carrying the parent-order, agreement and
+                  project references, targeting a released site
+                value:
+                  "@type": "ProductOrder"
+                  externalId:
+                    - "@type": "ExternalIdentifier"
+                      owner: "cpq-simulator"
+                      externalIdentifierType: "ProductOrder"
+                      id: "ext-child-1"
+                  category: "enterprise"
+                  agreementReference:
+                    "@type": "AgreementRef"
+                    id: "agr-1"
+                    href: "https://cpq-simulator.example.com/tmf-api/agreementManagement/v5/agreement/agr-1"
+                  parentOrderReference:
+                    "@type": "ProductOrderRef"
+                    id: "a1b2c3d4-0000-4000-8000-000000000009"
+                  projectReference:
+                    "@type": "CustomerProjectRef"
+                    id: "b1c2d3e4-0000-4000-8000-000000000001"
+                  productOrderItem:
+                    - id: "1"
+                      action: "add"
+                      quantity: 1
+                      product:
+                        "@type": "Product"
+                        productSpecification:
+                          id: "ps-1"
+                          version: "1"
+                          "@type": "ProductSpecificationRef"
+                  place:
+                    - "@type": "GeographicSite"
+                      name: "Site A"
+                      code: "site-a"
+                  relatedParty:
+                    - role: "customer"
+                      partyOrPartyRole:
+                        "@type": "PartyRef"
+                        id: "party-acme"
+                        name: "Acme Corp"
+                  requestedCompletionDate: "2027-04-01T00:00:00Z"
+              umbrellaRevision:
+                summary: >
+                  A revision supplementing an umbrella order — no
+                  projectReference; its project is the umbrella order's linked
+                  project (resolved from project-management)
+                value:
+                  "@type": "ProductOrder"
+                  externalId:
+                    - "@type": "ExternalIdentifier"
+                      owner: "cpq-simulator"
+                      externalIdentifierType: "ProductOrder"
+                      id: "ext-umbrella-rev-1"
+                  agreementReference:
+                    "@type": "AgreementRef"
+                    id: "agr-1"
+                    href: "https://cpq-simulator.example.com/tmf-api/agreementManagement/v5/agreement/agr-1"
+                  productOrderItem:
+                    - id: "1"
+                      action: "add"
+                      quantity: 5
+                      product:
+                        "@type": "Product"
+                        productSpecification:
+                          id: "ps-1"
+                          version: "1"
+                          "@type": "ProductSpecificationRef"
+                        productCharacteristic:
+                          - name: "bandwidthMbps"
+                            valueType: "integer"
+                            value: 500
+                  place:
+                    - "@type": "GeographicSite"
+                      name: "Site A"
+                      code: "site-a"
+                  relatedParty:
+                    - role: "customer"
+                      partyOrPartyRole:
+                        "@type": "PartyRef"
+                        id: "party-acme"
+                        name: "Acme Corp"
+                  orderRelationship:
+                    - id: "a1b2c3d4-0000-4000-8000-000000000009"
+                      relationshipType: "supplements"
+                      "@type": "OrderRelationship"
       responses:
         "201":
           description: >
@@ -714,6 +986,13 @@ paths:
         date) → apply. Authorization runs before the load, so an unauthorized
         caller learns nothing about order existence.
 
+        **Roll-up state is not settable (add-project-hierarchy-model).** An
+        umbrella order's rolled-up `state` is computed by the roll-up only —
+        it is never settable through an update: `state` is outside the
+        patchable allowlist, so a merge-patch attempting to set it (on an
+        umbrella or any order) is rejected with a TMF `400` naming the field
+        and the roll-up state is unchanged.
+
         The `Idempotency-Key` header is optional on this operation (the patch
         is state-idempotent by domain design); when present, a duplicate
         submission returns the original result.
@@ -820,6 +1099,19 @@ paths:
         silent `cancelled`. A `cancellationConfirmed` signal carrying
         `pastPONR: true` does **not** move the order to `cancelled`; the
         follow-on decision belongs to orchestration (change 6).
+
+        **Umbrella roll-up (add-project-hierarchy-model).** When the reported
+        order is a **child** order, its state change rolls up to the umbrella
+        (parent) order in the same transaction: the delivered transition is
+        applied first, then — if the mapped roll-up state differs — the
+        umbrella moves to it (obeying the two internal-only exceptions) and
+        exactly one parent `ProductOrderStateChangeEvent` is published next to
+        the child's own event. A non-changing roll-up, a redelivered report and
+        a rejected report publish nothing. When the reported order is an
+        **umbrella** leaving an own-flow state to `inProgress`
+        (`informationProvided` from `pending`), the delivered transition applies
+        first and the roll-up is then re-evaluated against its (now final)
+        child orders.
 
         **Idempotency.** Requires an `Idempotency-Key`; a redelivered report
         returns the original result — no second state change, no second
@@ -956,6 +1248,16 @@ paths:
         the order unchanged. The `Idempotency-Key` header is optional; when
         present, a duplicate submission returns the original result. Requires
         the `manageProductOrder` authorization (Cedar, fail closed).
+
+        **Umbrella roll-up (add-project-hierarchy-model).** When the unheld
+        order is an **umbrella**, leaving `held` for `inProgress` re-evaluates
+        the roll-up against its child orders in the same transaction: the
+        delivered hold-release transition applies first (publishing its event),
+        then — if the mapped roll-up state differs — the umbrella moves to it
+        with one further `ProductOrderStateChangeEvent` (e.g. an umbrella whose
+        children are already all `completed` resumes to `completed`). The
+        roll-up never returns the umbrella to `acknowledged` and never
+        overwrites an own-flow state.
       tags: [galaxyExtensions]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -2331,6 +2633,54 @@ components:
           the same idempotency key returns this original rejection;
         - **Revision:** an `orderRelationship` entry whose `relationshipType`
           is not `supplements`;
+        - **Child-order references (create, any entry):** a missing or invalid
+          hierarchy reference — reason `InvalidReference`, the message names
+          the reference and the reason. Cases: a child order missing its
+          `parentOrderReference`, `agreementReference` or `projectReference`
+          (a `projectReference` without a `parentOrderReference` is an
+          incomplete child, named for the missing parent-order reference); a
+          `parentOrderReference` to an order that does not exist, is a child
+          order or is a revision (only an umbrella may be a parent); a
+          `parentOrderReference` to an umbrella order **belonging to another
+          customer** (the parent's customer party ids are compared with the
+          child's — a child order can never attach to another customer's
+          umbrella); an `agreementReference` that is not the parent's
+          agreement; a `projectReference` to a project of another customer or
+          a `closed` project; a child-order revision naming a different
+          parent, agreement or project than the original child. **No order is
+          created** and a re-submission with the same idempotency key returns
+          this original rejection;
+        - **Revision customer linkage (create, both entries; umbrella and
+          child-order revisions):** a revision whose customer party ids
+          (`relatedParty` `role: customer`) are absent/empty or do not
+          intersect the supplemented order's customer party ids — reason
+          `InvalidReference`, the message names the supplemented order (the
+          umbrella for an umbrella revision, the child for a child-order
+          revision) and the reason. Evaluated at revision intake before any
+          project-management release-view read or changed-scope site gate, so
+          a mis-scoped revision receives no site code or release state. **No
+          revision is created** and a re-submission with the same idempotency
+          key returns this original rejection;
+        - **Umbrella-revision project reference (create, both entries):** a
+          revision supplementing an umbrella order that carries a
+          `projectReference` which is not the supplemented umbrella order's
+          linked project (resolved by project-management from the umbrella
+          order's order-feed link `GET /order/{orderId}/releaseView`), or a
+          linked project that does not belong to the umbrella order's customer
+          — reason `InvalidReference`, the message names `projectReference`
+          (the supplied id), the supplemented umbrella order and the reason;
+          **no revision is created**. The revision's customer party ids MUST
+          also be present and intersect the umbrella order's under the
+          revision customer linkage case above. The reference is a
+          consistency check only: it is never used to select the project, is
+          not stored and is not echoed on the accepted revision. **No order is
+          created** and a re-submission with the same idempotency key returns
+          this original rejection;
+        - **Child-order places (create, any entry):** a `place` that is not a
+          site of the referenced project — reason `InvalidReference`, the
+          message names the site and that it is not a site of the project; a
+          child order carrying no `place` — reason `InvalidReference`, naming
+          the missing site. **No order is created**;
         - **Item relationships:** a relationship referencing an item that
           does not exist in the order (the message names the item);
         - **Status report:** a `pastPONR` fact without an active cancellation
@@ -2449,6 +2799,48 @@ components:
                 reason: ContractedValueViolation
                 message: "productOrderItem[1] (product specification 'ps-1') ordered quantity 8 exceeds the contracted quantity 5 of agreement 'agr-1'"
                 status: "400"
+            missingProjectReference:
+              summary: Child order missing its project reference
+              value:
+                code: "400"
+                reason: InvalidReference
+                message: "Child order is missing the project reference (projectReference); a child order must carry the parent order, the parent's agreement and the project"
+                status: "400"
+            parentNotUmbrella:
+              summary: Parent reference names a child order
+              value:
+                code: "400"
+                reason: InvalidReference
+                message: "parentOrderReference 'a1b2c3d4-0000-4000-8000-000000000009' references a child order; only an umbrella order may be a parent"
+                status: "400"
+            parentOtherCustomer:
+              summary: Parent umbrella belongs to another customer (TM-01)
+              value:
+                code: "400"
+                reason: InvalidReference
+                message: "parentOrderReference 'a1b2c3d4-0000-4000-8000-000000000009' belongs to customer 'party-acme-a'; the child order's customer is 'party-acme-b'; a child order may only reference an umbrella of its own customer"
+                status: "400"
+            placeNotProjectSite:
+              summary: Place is not a site of the referenced project
+              value:
+                code: "400"
+                reason: InvalidReference
+                message: "Place 'site-x' is not a site of project 'b1c2d3e4-0000-4000-8000-000000000001'"
+                status: "400"
+            umbrellaRevisionProjectReferenceMismatch:
+              summary: Umbrella revision names a project other than the umbrella's linked project
+              value:
+                code: "400"
+                reason: InvalidReference
+                message: "projectReference 'b1c2d3e4-0000-4000-8000-000000000002' is not the project of umbrella order 'a1b2c3d4-0000-4000-8000-000000000009' (its linked project is 'b1c2d3e4-0000-4000-8000-000000000001'); an umbrella revision's project is resolved from the umbrella order's order-feed link and is not selected by projectReference"
+                status: "400"
+            revisionCustomerMismatch:
+              summary: Revision customer party ids absent or not the supplemented order's customer
+              value:
+                code: "400"
+                reason: InvalidReference
+                message: "the umbrella revision's customer 'party-acme-b' does not match the supplemented umbrella order 'a1b2c3d4-0000-4000-8000-000000000009' (customer 'party-acme-a'); a revision cannot change another customer's umbrella order"
+                status: "400"
             invalidRuleField:
               summary: Routing rule condition references an unknown field
               value:
@@ -2529,6 +2921,25 @@ components:
         - **Revision on a final state** — reason `StateConflict`: the
           referenced original order is in a final state; no revision is
           created.
+        - **Child order naming a final-roll-up umbrella** — reason
+          `ParentRollupFinal`: the referenced parent (umbrella) order's roll-up
+          state is final (`completed`, `failed` or `partial`); the TMF `409`
+          names the parent order and its state; no child order is created
+          (local read, both entries).
+        - **Child order targeting an unreleased site** — reason
+          `SiteNotReleased`: a `place` of the child order is a site of the
+          referenced project whose release state is `unreleased`; the TMF
+          `409` names the site and its release state; no order is created.
+        - **Umbrella revision changing a released or live site's scope** —
+          reason `SiteChangePathRequired`: the revision changes the ordered
+          scope (products, quantities, characteristics or places) of a site
+          that is `released` (not live) or live; the TMF `409` names the site,
+          its release state and the required change path (`inFlightChange` or
+          `changeOrder`); the umbrella order is unchanged. The release state is
+          read from project-management's release view for the supplemented
+          umbrella order's linked project (`GET /order/{orderId}/releaseView` —
+          resolved from the order-feed link, so no child order and no
+          `projectReference` are required).
         - **Duplicate relationship** — reason `AlreadyProcessed`: the same
           item pair and relationship type already exists.
       content:
@@ -2564,6 +2975,27 @@ components:
                 reason: StateConflict
                 message: "Order 'a1b2c3d4-0000-4000-8000-000000000001' is in state 'completed'; a revision can only reference an in-flight order"
                 status: "409"
+            parentRollupFinal:
+              summary: Child order naming an umbrella whose roll-up is final
+              value:
+                code: "409"
+                reason: ParentRollupFinal
+                message: "Parent order 'a1b2c3d4-0000-4000-8000-000000000009' has a final roll-up state 'completed'; no child order can reference it"
+                status: "409"
+            siteNotReleased:
+              summary: Child order targeting an unreleased site
+              value:
+                code: "409"
+                reason: SiteNotReleased
+                message: "Site 'site-a' of project 'b1c2d3e4-0000-4000-8000-000000000001' is in release state 'unreleased'; a child order can only target released sites"
+                status: "409"
+            siteChangePathRequired:
+              summary: Umbrella revision changing a released site's scope
+              value:
+                code: "409"
+                reason: SiteChangePathRequired
+                message: "Site 'site-a' is 'released'; changing its ordered scope requires the 'inFlightChange' path"
+                status: "409"
     InternalServerError:
       description: >
         An unexpected failure, contained as a TMF-shaped `500` with a generic
@@ -2592,7 +3024,13 @@ components:
         lifecycle-intake read fails cleanly — no order is stored, so the
         sender can retry with the same key and get exactly one order; a stale
         or empty installed base is never accepted as validation input; reason
-        `InstalledBaseUnavailable`), the policy service (decisions
+        `InstalledBaseUnavailable`), **project-management** (the child-order
+        hierarchy reference lookup, the umbrella-revision order-scoped
+        site-release read, or the umbrella order's project link not yet
+        projected — an order-scoped `404` — fails cleanly; no order or revision
+        is stored, so the sender can retry with the same key and get exactly
+        one order/revision; reason `ProjectManagementUnavailable`; ADR-0045),
+        the policy service (decisions
         **fail closed** — access is never granted without an explicit allow, so
         the request is denied; reason `PolicyServiceUnavailable`), the database
         (OCC retries exhausted; reason `ServiceUnavailable`), or a concurrent
@@ -2623,6 +3061,20 @@ components:
                 code: "503"
                 reason: InstalledBaseUnavailable
                 message: "Installed base is unavailable (source system 'inventory-simulator' could not be read); order not accepted, retry with the same idempotency key"
+                status: "503"
+            projectManagementUnavailable:
+              summary: Project-management reference lookup unreadable — child-order intake fails cleanly
+              value:
+                code: "503"
+                reason: ProjectManagementUnavailable
+                message: "Project-management is unavailable; hierarchy references could not be validated, order not accepted, retry with the same idempotency key"
+                status: "503"
+            projectManagementOrderLinkNotProjected:
+              summary: The umbrella order's project link is not projected yet — revision fails closed
+              value:
+                code: "503"
+                reason: ProjectManagementUnavailable
+                message: "Project-management reports no project linked to umbrella order 'a1b2c3d4-0000-4000-8000-000000000009' yet; the site release state could not be validated, revision not accepted, retry with the same idempotency key"
                 status: "503"
             policyUnavailable:
               summary: Policy service unavailable (fail closed)
@@ -2907,6 +3359,48 @@ components:
             transactional-path orders.
           allOf:
             - $ref: "#/components/schemas/ContractedValueValidationResults"
+        orderClassification:
+          description: >
+            **Galaxy extension** (server-assigned at acceptance; never
+            patchable and never accepted on a create payload): the order's
+            place in the project hierarchy. `umbrella` — an agreement-path
+            order with neither a parent-order nor a project reference and not
+            a revision; its state rolls up from its child orders and it is
+            never fulfilled itself. `child` — a non-revision submission
+            carrying a parent-order and project reference; it references the
+            agreement, parent order and project. `transactional` — a
+            transactional-path order (no agreement reference), fulfilled
+            directly. The `*Revision` variants classify a revision (a
+            submission carrying a `supplements` relationship) by the order it
+            supplements — never a new umbrella.
+          allOf:
+            - $ref: "#/components/schemas/OrderClassification"
+        parentOrderReference:
+          description: >
+            **Galaxy extension**: the umbrella (parent) order a **child**
+            order (or child-order revision) references. Present on child
+            orders and child-order revisions (a child-order revision inherits
+            the original child's reference); absent on umbrellas, umbrella
+            revisions and transactional orders/revisions. Validated at intake
+            (the parent exists, is an umbrella, is not a child or revision,
+            and its roll-up state is not final).
+          allOf:
+            - $ref: "#/components/schemas/ParentOrderReference"
+        projectReference:
+          description: >
+            **Galaxy extension**: the customer project a **child** order (or
+            child-order revision) references. Present on child orders and
+            child-order revisions (a child-order revision inherits the
+            original child's reference); absent on umbrellas, umbrella
+            revisions and transactional orders/revisions. Validated at intake
+            (the project exists, belongs to the order's customer, and is in
+            state `active`); every `place` of the order must be a site of this
+            project in release state `released`. An umbrella's project is not
+            carried on the order — it is the project-management project linked
+            to the umbrella order through the order-feed link
+            (`project_order.order_id`).
+          allOf:
+            - $ref: "#/components/schemas/ProjectReference"
     ProductOrderCollection:
       type: array
       description: A page of product orders.
@@ -2938,18 +3432,39 @@ components:
         (`additionalProperties: false`) against
         `{externalId, description, category, priority, requestedStartDate,
         requestedCompletionDate, productOrderItem, place, relatedParty,
-        billingAccount, orderRelationship, agreementReference}` plus the
-        identity field `@type` (optional; when present it must be
-        `ProductOrder`): any other key — including `state`, `id`, `href`,
-        `creationDate`, `intakePath` and `contractedValueValidation` — is
-        rejected with a TMF `400` naming the offending key; keys are never
-        silently ignored. An accepted order always starts in state
-        `acknowledged`. `orderRelationship` entries are accepted only with
-        `relationshipType: "supplements"` (the revision mechanism); any other
-        relationship type is rejected with a TMF `400`. `agreementReference`
-        (the Galaxy extension — the TMF651 Agreement reference) is accepted
-        and, when the fired routing rule requires the agreement path, drives
-        the agreement read and contracted-value validation.
+        billingAccount, orderRelationship, agreementReference,
+        parentOrderReference, projectReference}` plus the identity field
+        `@type` (optional; when present it must be `ProductOrder`): any other
+        key — including `state`, `id`, `href`, `creationDate`, `intakePath`,
+        `contractedValueValidation` and `orderClassification` (server-assigned
+        at acceptance) — is rejected with a TMF `400` naming the offending
+        key; keys are never silently ignored. An accepted order always starts
+        in state `acknowledged`. `orderRelationship` entries are accepted only
+        with `relationshipType: "supplements"` (the revision mechanism); any
+        other relationship type is rejected with a TMF `400`.
+        `agreementReference` (the Galaxy extension — the TMF651 Agreement
+        reference) is accepted and, when the fired routing rule requires the
+        agreement path, drives the agreement read and contracted-value
+        validation. `parentOrderReference` and `projectReference` (the Galaxy
+        extensions — the umbrella-order and customer-project references) are
+        accepted and make the submission a **child order**: all three
+        references (parent, agreement, project) are then validated at intake
+        and every `place` must be a released site of the referenced project.
+        On a revision supplementing an **umbrella** order a supplied
+        `projectReference` is not a classification input and never selects the
+        project: it is validated only against the supplemented umbrella order's
+        linked project and customer (a mismatch is a `400 InvalidReference`
+        naming the reference), is not stored, and is not echoed on the accepted
+        revision — the project for the release-state path check is resolved by
+        project-management from the umbrella order's order-feed link
+        (`order/{orderId}/releaseView`). **Revision customer rule (umbrella
+        and child-order revisions, the same rule for both):** the revision
+        MUST carry its customer party ids (`relatedParty` with
+        `role: customer`) and they MUST intersect the supplemented order's
+        customer party ids; absent/empty or non-intersecting ids are a `400
+        InvalidReference` naming the supplemented order (umbrella or child),
+        checked at revision intake before any project-management read or
+        scope-change gate.
       required:
         - productOrderItem
       additionalProperties: false
@@ -2996,7 +3511,12 @@ components:
             $ref: "#/components/schemas/Place"
         relatedParty:
           type: array
-          description: The parties related to the order.
+          description: >
+            The parties related to the order. A revision of an umbrella order
+            or of a child order MUST name its customer party ids (`role:
+            customer`) and they MUST intersect the supplemented order's
+            customer party ids; absent/empty or non-intersecting ids are a
+            `400 InvalidReference` naming the supplemented order.
           items:
             $ref: "#/components/schemas/RelatedParty"
         billingAccount:
@@ -3015,9 +3535,37 @@ components:
             **Galaxy extension**: the TMF651 Agreement reference (id + href)
             carried by an agreement-path order. Accepted on the create payload;
             when the fired routing rule requires the agreement path, the
-            platform reads and verifies this agreement at intake.
+            platform reads and verifies this agreement at intake. A child order
+            carries the **parent's** agreement (a mismatch is rejected).
           allOf:
             - $ref: "#/components/schemas/AgreementReference"
+        parentOrderReference:
+          description: >
+            **Galaxy extension**: the umbrella (parent) order reference
+            (id + href). Accepted on the create payload; carrying it (or a
+            `projectReference`) makes the submission a **child order**, whose
+            three references are validated at intake. A child-order revision
+            that names none inherits the original child's reference; naming a
+            different parent is rejected.
+          allOf:
+            - $ref: "#/components/schemas/ParentOrderReference"
+        projectReference:
+          description: >
+            **Galaxy extension**: the customer project reference (id + href).
+            Accepted on the create payload; carrying it (or a
+            `parentOrderReference`) on a non-revision submission makes it a
+            **child order**. A child-order revision that names none inherits
+            the original child's reference; naming a different project is
+            rejected. A project reference without a parent-order reference is
+            an incomplete child and is rejected for the missing parent-order
+            reference. On a revision supplementing an **umbrella** order a
+            supplied reference is validated only as a consistency check
+            against the supplemented umbrella order's linked project and
+            customer (a mismatch is a `400 InvalidReference` naming the
+            reference); it is not stored and not echoed on the accepted
+            revision.
+          allOf:
+            - $ref: "#/components/schemas/ProjectReference"
     ProductOrderUpdate:
       type: object
       description: >
@@ -3795,6 +4343,86 @@ components:
         order carries a TMF651 agreement reference that the platform read and
         validated at intake).
       enum: [transactional, agreement]
+    OrderClassification:
+      type: string
+      description: >
+        The order's place in the project hierarchy — **Galaxy extension**,
+        server-assigned at acceptance (never accepted on a create payload,
+        never patchable). An **umbrella** order is an agreement-path order
+        with neither a parent-order nor a project reference and not a revision;
+        it is not fulfilled itself and its state rolls up from its child
+        orders. A **child** order references the agreement, parent order and
+        project. A **transactional** order is fulfilled directly. A revision is
+        classified by the order it supplements (the `*Revision` variants) and
+        is never a new umbrella; a child-order revision inherits the original
+        child's references and does not count in any roll-up; an umbrella
+        revision carries no stored project reference — its project is the
+        supplemented umbrella order's linked project. An umbrella revision and
+        a child-order revision must each carry customer party ids
+        (`relatedParty` `role: customer`) intersecting the supplemented
+        order's, else `400 InvalidReference` naming the supplemented order.
+      enum:
+        - umbrella
+        - umbrellaRevision
+        - child
+        - childRevision
+        - transactional
+        - transactionalRevision
+    ParentOrderReference:
+      type: object
+      description: >
+        **Galaxy extension** — a reference to the umbrella (parent) product
+        order a child order references (TMF622 v5 has no native parent field).
+        Declared via the TMF extensibility framework (`@schemaLocation` on the
+        resource). Validated at intake: the parent exists, is an umbrella
+        order (not a child order or revision), and its roll-up state is not
+        final (`completed`, `failed`, `partial`).
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: The umbrella (parent) order's id.
+        href:
+          type: string
+          description: The parent order's href.
+        "@type":
+          type: string
+          description: The referenced resource's type, `ProductOrderRef`.
+    ProjectReference:
+      type: object
+      description: >
+        **Galaxy extension** — a reference to the customer project a child
+        order references (project-management's `customerProject` resource;
+        TMF622 v5 has no native project field). Declared via the TMF
+        extensibility framework (`@schemaLocation` on the resource). Validated
+        at intake against project-management (ADR-0045): the project exists,
+        belongs to the order's customer, and is in state `active`; every
+        `place` of the order must be a site of this project in release state
+        `released`. An umbrella order carries no project reference; the project
+        of an umbrella (and of its revisions) is the project-management project
+        linked to the umbrella order through the order-feed link
+        (`project_order.order_id`), resolved by the order-scoped release-view
+        read (`GET /order/{orderId}/releaseView`). On an umbrella revision a
+        supplied reference must equal that linked project and belong to the
+        umbrella order's customer, and the revision's customer party ids must
+        be present and intersect the umbrella order's — else `400
+        InvalidReference` naming the supplemented umbrella order (and the
+        reference when supplied).
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: The customer project's id (project-management `customerProject.id`).
+        href:
+          type: string
+          description: The customer project's href.
+        "@type":
+          type: string
+          description: The referenced resource's type, `CustomerProjectRef`.
     ContractedValueValidationResults:
       type: object
       description: >

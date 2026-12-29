@@ -1128,6 +1128,31 @@ function buildCedarSchema(): Record<string, unknown> {
         resolveCapability: {
           appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['Capability'] },
         },
+        // add-project-hierarchy-model (task 7.1; design › Security and IAM;
+        // threat-model S2/I1/I3/E2): the three release-driven-hierarchy
+        // actions. `manageRolloutGroup` (group create/rename/assignManager/
+        // assignSite/removeSite) and `manageRelease` (release create/addSite/
+        // removeSite/release) are customer-scoped command actions — User
+        // principals only (an assigned customerProjectManager, granted by the
+        // ProjectManagement stack's role-keyed permits; admin rides the
+        // delivered adminFullAccess blanket; a Client is denied). Fail closed:
+        // an unavailable policy service is 503 PolicyServiceUnavailable, never
+        // access. `readProjectReleaseView` is the internal M2M releaseView
+        // read — Client principals only, bound to
+        // `context.sourceComponent == "product-ordering"` by the additive
+        // ProjectManagement-stack permit (never part of the PM user REST
+        // surface). The resource types match the hierarchy decision resources
+        // (RolloutGroup / Release / ProjectReleaseView). Reference-only
+        // (validation is OFF).
+        manageRolloutGroup: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['RolloutGroup'] },
+        },
+        manageRelease: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['Release'] },
+        },
+        readProjectReleaseView: {
+          appliesTo: { principalTypes: ['Client'], resourceTypes: ['ProjectReleaseView'] },
+        },
       },
       entityTypes: {
         User: entityType({ roles: { type: 'Set', element: { type: 'String' } } }),
@@ -1240,6 +1265,16 @@ function buildCedarSchema(): Record<string, unknown> {
         CapabilityAdapter: entityType(),
         CapabilityRoute: entityType(),
         ManualTask: entityType(),
+        // add-project-hierarchy-model (task 7.1; design › Security and IAM):
+        // the release-driven-hierarchy decision resources referenced by the
+        // three new actions' appliesTo above (the delivered project-management
+        // service passes resource="RolloutGroup" / "Release" for the new
+        // commands and "ProjectReleaseView" for the internal M2M releaseView
+        // read; the reference schema matches the code). Reference-only
+        // (validation is OFF).
+        RolloutGroup: entityType(),
+        Release: entityType(),
+        ProjectReleaseView: entityType(),
       },
     },
   };

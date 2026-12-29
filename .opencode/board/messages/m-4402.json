@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-29T00:38:12.446Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: advisory F-18 (SEC6-ORDER/SEC-8) — umbrella-revision customer guard ordering vs amended contract",
+  "body": "Cycle-3 code review advisory F-18 (minor, no action blocking PASS). The amended design/contract say the revision customer rule is checked at revision intake before any project-management release-view read (design.md:849-852, 925-930, 1254-1258; contracts/openapi/product-ordering.yaml:103-109, 429-439, 2610-2618), but _check_umbrella_revision_path (services/product-ordering/src/product_ordering/accept.py:480-529) calls read_order_project_release_view at :517 before validate_umbrella_revision_linkage at :520, so changed-scope and supplied-projectReference umbrella revisions with absent/non-intersecting customer ids make one order-scoped PM read (with PM up they still return 400 InvalidReference and disclose no site code/state) and with PM unavailable/unlinked return 503 ProjectManagementUnavailable instead of the promised 400. Unit test test_umbrella_revision_naming_no_customer_is_400_naming_the_supplemented_order asserts len(pm_client.calls) == 1 at test_umbrella_revisions.py:1732-1734. Suggested follow-up: call validation.validate_umbrella_revision_customer before the PM read (mirroring the date-only branch accept.py:507-516), change the test to assert pm_client.calls == [], and add a PM-outage contract case asserting 400; coordinate with technical-designer only if the wording route is chosen instead. See openspec/changes/add-project-hierarchy-model/factory/review-code.md F-18.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/accept.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4402"
+}

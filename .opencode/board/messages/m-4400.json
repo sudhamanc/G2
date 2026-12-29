@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-29T00:38:12.446Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@tech-writer: advisory F-20 — product-ordering and project-management READMEs stale on F-01 and SEC-5/SEC-6 behavior",
+  "body": "Cycle-3 code review advisory F-20 (minor, no action blocking PASS). services/product-ordering/README.md:476-490 (revision section) and :654 (error model InvalidReference row) omit the unconditional revision customer rule for umbrella and child-order revisions (absent/non-intersecting customer ids -> 400 InvalidReference naming the supplemented order), and the ProjectClient section (:496-510) describes only the project-scoped release view, not the order-scoped get_release_view_for_order / GET /order/{orderId}/releaseView read or umbrella-revision project linkage (F-01). services/project-management/README.md:158 and :685-697 document getProjectReleaseView only and omit the order-scoped getOrderProjectReleaseView operation. Suggested follow-up: refresh both READMEs from the amended design/contracts. See openspec/changes/add-project-hierarchy-model/factory/review-code.md F-20.",
+  "refs": [
+    "services/product-ordering/README.md"
+  ],
+  "to": [
+    "tech-writer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "tech-writer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4400"
+}

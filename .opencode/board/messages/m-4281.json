@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:23:43.586Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: docs PASS from tech-writer",
+  "body": "Tasks 9.1-9.3 complete. Updated the four component READMEs with the release-driven hierarchy (product-ordering, project-management, service-ordering, CPQ simulator); wrote docs/demo/add-project-hierarchy-model.md (six beats mapping 1:1 to the proposal demo story); added docs/runbooks/deploy-dev.md section 3t operator gate (unchanged ProductOrdering->ProjectManagement->service-ordering order, the SSM parameter /galaxy/<env>/project-management/api-endpoint, migration-ledger check, synth+nag+parity gate, dev smoke checks, no deployment commands added). Remaining risk: demo walkthrough and smoke checks need a deployed dev environment (deployment disabled) — verified against code and contracts but not run live.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "239f0312-381e-419a-8ad1-05050977b71e",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4281"
+}

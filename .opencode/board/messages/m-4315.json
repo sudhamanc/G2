@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-28T23:01:08.320Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: advisory F-11 group site assign/remove checks outside the write transaction",
+  "body": "Advisory minor (F-11, factory/review-code.md). assign_rollout_group_site/remove_rollout_group_site check membership/release state outside the transaction and issue unconditional UPDATE project_site SET rollout_group_id = ... WHERE id = %s; a concurrent write/OCC retry can overwrite membership or remove a released site from its group (violating 'released membership is final'). Move checks inside the transaction and guard updates with rowcount checks.",
+  "refs": [
+    "services/project-management/src/project_management/hierarchy.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4315"
+}

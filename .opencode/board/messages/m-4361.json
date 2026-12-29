@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T23:51:37.631Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: review-code PASS from code-reviewer",
+  "body": "Cycle-2 review of the whole change vs base a56c4409: all nine cycle-1 majors F-01..F-09 verified fixed; no new major/blocker. Fresh checks: PO 915, PM 904, SO 399, contract 411, integration 8, portal 90, studio 39, infra Jest 657, migration bundles 12+16, openspec strict valid, redocly valid, ruff/mypy/tsc clean, generated clients match openapi-typescript output. Advisories F-10..F-16 carried, new advisory F-17 (per-site write statements on release path vs <=2s NFR, unmeasured). E2E/cloud SKIP (deployment disabled).",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "cab44110-2fa0-4a54-98c7-0efa6b82c000",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4361"
+}

@@ -12,7 +12,12 @@ info:
       `ProductOrder` resource;
     - `ProductOrderStateChangeEvent` — exactly one per order state change
       (progression, hold, cancellation states, terminal states); zero for
-      rejected transitions;
+      rejected transitions. **Additionally emitted for an umbrella (parent)
+      order on each roll-up change** (add-project-hierarchy-model): when a
+      child order's state change rolls up to its umbrella and the mapped state
+      differs, one event with the umbrella id as subject is published next to
+      the child's own event, committed in the same transaction — **no new
+      event type**;
     - `CancelProductOrderCreateEvent` — exactly one per accepted cancellation
       request;
     - `CancelProductOrderStateChangeEvent` — one per cancellation state change
@@ -91,6 +96,16 @@ channels:
       One message per order state change. Consumers read the EventBridge
       event JSON whose `detail` is exactly the CloudEvents envelope below and
       deduplicate on `detail.data.eventId`.
+
+      **Umbrella roll-up (add-project-hierarchy-model):** this channel also
+      carries the **parent roll-up** emission — when a child order's state
+      change rolls up to its umbrella (parent) order and the mapped state
+      differs, product-ordering publishes one additional
+      `ProductOrderStateChangeEvent` with the **umbrella's** id as `subject`
+      (and `orderid`), alongside the child's own event, committed in the same
+      transaction. There is **no new event type**: the roll-up rides this
+      existing event. A non-changing roll-up, a redelivered child change and a
+      rejected command publish nothing.
     messages:
       ProductOrderStateChangeEvent:
         $ref: "#/components/messages/ProductOrderStateChangeEvent"
@@ -155,7 +170,12 @@ operations:
     summary: product-ordering publishes one envelope per order state change
     description: |
       Called after the state-change transaction commits (outbox row in the
-      same transaction). A rejected transition publishes nothing.
+      same transaction). A rejected transition publishes nothing. When a child
+      order's state change rolls up to its umbrella and the mapped state
+      differs, the same transaction commits **two** outbox rows: the child's
+      event and the umbrella's roll-up event (one `ProductOrderStateChangeEvent`
+      each, the umbrella's with the umbrella id as subject) — add-project-
+      hierarchy-model.
     messages:
       - $ref: "#/channels/productOrderStateChange/messages/ProductOrderStateChangeEvent"
     security:
@@ -340,6 +360,16 @@ components:
         (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries the
         identifying fields plus the new state (a subset of the `ProductOrder`
         resource in `contracts/openapi/product-ordering.yaml`).
+
+        **Umbrella roll-up (add-project-hierarchy-model):** an umbrella
+        (parent) order's state rolls up from its child orders. Each roll-up
+        change publishes exactly one event of this type with the **umbrella's**
+        id as `subject`/`orderid`, next to the child's own event, committed
+        with the change (transactional outbox). The roll-up obeys the two
+        internal-only transitions (`acknowledged → failed`, `inProgress →
+        cancelled`); it never overwrites an own-flow state, never returns
+        `inProgress` to `acknowledged`, and publishes nothing for a
+        non-changing roll-up, a redelivered child change or a rejected command.
       payload:
         type: object
         required:
@@ -687,7 +717,12 @@ components:
         `agreementReference`, `intakePath` and `contractedValueValidation`
         extension fields** (add-intake-routing-and-agreement — no new event
         type; the payload schema is the OpenAPI `ProductOrder` schema, which
-        gains those fields). Rejected orders emit no event.
+        gains those fields). **For hierarchy orders the payload carries the
+        `orderClassification`, `parentOrderReference` and `projectReference`
+        extension fields** (add-project-hierarchy-model — a child order's
+        create event carries its parent-order, agreement and project
+        references; an umbrella order's carries `orderClassification:
+        umbrella`). Rejected orders emit no event.
       required:
         - productOrder
       properties:

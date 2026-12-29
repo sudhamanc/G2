@@ -1,0 +1,30 @@
+{
+  "ts": "2026-12-28T19:53:32.455Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 6.2 — Project Portal hierarchy views (groups, releases, sites, umbrella roll-up)",
+  "body": "Task 6.2 implemented on /projects/$projectId: HierarchyPanel (rollout groups with hierarchy-group-{id}, own PM or 'Governed by project PM', member sites; releases table with state badge + sites), ProjectSitesPanel (site-release-state-{id} unreleased/released badge, site-change-path-{id} inPlace/inFlightChange/changeOrder badge, per-site services + roll-up from the API's released-execution-orders-only projection), UmbrellaRollupPanel (umbrella state badge + non-revision child orders with states/sites), loading skeleton / 'No rollout groups yet' / TMF Error banner with retry + correlation id states, live invalidation map for the 5 new PM events + the umbrella roll-up ProductOrderStateChangeEvent. 22 new Vitest tests (90 portal total): escaping of CPQ strings, no raw HTML injection/no browser storage source scan, keyboard (focus/no trap/Enter on retry) and axe WCAG 2.2 AA checks. RISKY SPOTS: (1) umbrella read path — project-scoped milestones (GET /milestone?customerProjectId) then product-ordering GET /productOrder/{id} per order (bounded by project orders; revisions excluded), using generated client + VITE_PRODUCT_ORDERING_API_BASE_URL + in-memory JWT (see challenge to technical-designer); (2) PM hierarchy state-change payloads carry no customerProjectId, so invalidation uses key-family prefixes (['hierarchyGroups'], ['hierarchyReleases'], ['projectSites'], ['umbrellaRollup'], ['project'], ['productOrder', orderId]); (3) typecheck in this worktree needed a local apps/project-portal/node_modules/@galaxy/api-clients link to the worktree's packages/api-clients because the shared node_modules symlink resolves to main's stale generated client. CHECKS (all fresh in this checkout): npm run lint/typecheck/test/build --workspace @galaxy/project-portal — lint, typecheck, build exit 0; test 12 files / 90 tests passed. Please verify hierarchy testids, invalidation map coverage per event type, and escaping.",
+  "refs": [
+    "apps/project-portal/src/routes/ProjectDetailView.tsx",
+    "apps/project-portal/src/components/hierarchy/HierarchyPanel.tsx",
+    "apps/project-portal/src/components/hierarchy/SiteReleaseColumns.tsx",
+    "apps/project-portal/src/lib/events/invalidation.ts",
+    "apps/project-portal/src/test/hierarchy.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4125",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-29T00:26:30.534Z"
+}

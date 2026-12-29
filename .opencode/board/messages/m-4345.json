@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T23:30:04.152Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-4307",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed F-03 in services/product-ordering/src/product_ordering/accept.py. Revisions are now routed on the effective payload after the revision guard, classification and reference inheritance (_routing_rejection moved to step 4c; new orders keep routing first). The agreement step no longer skips child-order revisions: an inherited agreement is agreement-path, so the delivered agreement read/verification and contracted-value validation run on it. Routing scope-change on a revision is tested and expected behavior kept (test_accept.py revision threshold test). Tests added in test_umbrella_revisions.py: test_child_order_revision_naming_no_references_inherits_them_under_a_routing_rule (201 + agreement read/validation ran) and test_child_order_revision_with_inherited_agreement_validates_contracted_values (quantity/date violations -> 400 ContractedValueViolation, no revision). test_child_intake.py revision-classification test now supplies the agreement stub/customer party for the inherited agreement path. product-ordering 915 passed; ruff/format/mypy clean.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4345"
+}

@@ -2300,6 +2300,27 @@ components:
             TMF622 schema with this declared extension.
           allOf:
             - $ref: "#/components/schemas/AgreementReference"
+        parentOrderReference:
+          description: >
+            **Galaxy extension** (declared via `@schemaLocation`): the umbrella
+            (parent) order reference (id + href) carried by a **child** order —
+            the CPQ child-order template carries it (with the parent's
+            `agreementReference` and a `projectReference`). Absent on umbrella,
+            transactional and mis-routed templates. Mirrors the declared
+            extension in `contracts/openapi/product-ordering.yaml` (v1.4.0).
+          allOf:
+            - $ref: "#/components/schemas/ParentOrderReference"
+        projectReference:
+          description: >
+            **Galaxy extension** (declared via `@schemaLocation`): the customer
+            project reference (id + href) carried by a **child** order — the CPQ
+            child-order template carries it (the project-management
+            `customerProject.id` whose released sites the child targets). Absent
+            on umbrella, transactional and mis-routed templates. Mirrors the
+            declared extension in `contracts/openapi/product-ordering.yaml`
+            (v1.4.0).
+          allOf:
+            - $ref: "#/components/schemas/ProjectReference"
     ProductOrderState:
       type: string
       description: The TMF622 v5 `ProductOrder` state.
@@ -2632,6 +2653,47 @@ components:
         "@type":
           type: string
           description: The referenced resource's type, `AgreementRef`.
+    ParentOrderReference:
+      type: object
+      description: >
+        **Galaxy extension** — a reference to the umbrella (parent) product
+        order a child order references (TMF622 v5 has no native parent field).
+        Mirrors the declared extension in `contracts/openapi/product-ordering.yaml`
+        (v1.4.0). Carried by the CPQ child-order template.
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: The umbrella (parent) order's id.
+        href:
+          type: string
+          description: The parent order's href.
+        "@type":
+          type: string
+          description: The referenced resource's type, `ProductOrderRef`.
+    ProjectReference:
+      type: object
+      description: >
+        **Galaxy extension** — a reference to the customer project a child order
+        references (project-management's `customerProject` resource; TMF622 v5
+        has no native project field). Mirrors the declared extension in
+        `contracts/openapi/product-ordering.yaml` (v1.4.0). Carried by the CPQ
+        child-order template.
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: The customer project's id (project-management `customerProject.id`).
+        href:
+          type: string
+          description: The customer project's href.
+        "@type":
+          type: string
+          description: The referenced resource's type, `CustomerProjectRef`.
     Agreement:
       type: object
       description: >

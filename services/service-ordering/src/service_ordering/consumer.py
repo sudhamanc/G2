@@ -18,7 +18,11 @@ raising, so a post-fix redrive reprocesses) and **branches on
 
 - ``galaxy.product-ordering.ProductOrderCreateEvent`` → resolve the product
   order id (``detail.orderid``, **validated as a UUID at this boundary** —
-  TM-SO-02: a non-UUID value is permanent, log + ack), run the **same**
+  TM-SO-02: a non-UUID value is permanent, log + ack), read the order's
+  ``orderClassification`` from the event (``data.event.productOrder``) and
+  **skip** ``umbrella`` and ``umbrellaRevision`` (no service order, no run, no
+  failure report, no event — spec › Umbrella orders and their revisions are
+  excluded from decomposition); otherwise run the **same**
   :mod:`service_ordering.decomposition` module as the sync entry (the event is
   a trigger, not a data source — D3);
 - ``galaxy.product-ordering.CancelProductOrderCreateEvent`` → cancellation
@@ -134,6 +138,20 @@ def deps_dedupe() -> Any:
     return deps.get_dedupe_client()
 
 
+def _event_order_classification(data: dict[str, Any]) -> str | None:
+    """The ``orderClassification`` carried on the ProductOrderCreateEvent's
+    accepted ``ProductOrder`` resource (``data.event.productOrder``), or None
+    when absent (the delivered pre-hierarchy payload)."""
+    event = data.get("event")
+    if not isinstance(event, dict):
+        return None
+    product_order = event.get("productOrder")
+    if not isinstance(product_order, dict):
+        return None
+    classification = product_order.get("orderClassification")
+    return classification if isinstance(classification, str) else None
+
+
 def _attempt_count(message: dict[str, Any]) -> int:
     attributes = message.get("attributes") or {}
     try:
@@ -231,6 +249,26 @@ def _process(record: dict[str, Any]) -> tuple[str, str | None, str]:
             )
 
         if event_type == _PRODUCT_ORDER_CREATE:
+            # Umbrella exclusion (spec › Umbrella orders and their revisions
+            # are excluded from decomposition; design › Handlers and modules ›
+            # service-ordering): the orderClassification rides the
+            # ProductOrderCreateEvent. An umbrella order or a revision of one
+            # is skipped — no service order, no run, no failure report, no
+            # event. A missing classification is a delivered order (decompose).
+            order_classification = _event_order_classification(data)
+            if decomposition.is_decomposition_excluded(order_classification):
+                _logger.info(
+                    "decomposition skipped: umbrella orders and their revisions "
+                    "are excluded from decomposition",
+                    extra={
+                        "outcome": "excluded",
+                        "eventId": str(event_id),
+                        "type": event_type,
+                        "orderid": orderid,
+                        "order_classification": order_classification,
+                    },
+                )
+                return "excluded", product_order_id, correlation_id
             result = decomposition.decompose_async(
                 product_order_id, correlation_id=correlation_id
             )

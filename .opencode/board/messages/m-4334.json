@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-28T23:12:25.802Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "F-01: umbrella-revision project linkage is the order-scoped PM release view; projectReference is validated, never trusted",
+  "body": "Decision for F-01/F-02 (m-4230/m-4305), recorded in design.md and the contracts.\n\n- **Umbrella→project linkage:** the supplemented umbrella order's linked project is resolved authoritatively by project-management through the order-feed link (`project_order.order_id`, unique) with the new internal M2M read `GET /tmf-api/projectManagement/v5/order/{orderId}/releaseView` (operationId `getOrderProjectReleaseView`). It returns the same `ProjectReleaseView` as the child-intake read, uses the same `readProjectReleaseView` Cedar action (M2M-only, named product-ordering Client + `sourceComponent`, fail closed), and adds no new parameter, secret, IAM grant, Cedar action or infra route (PM proxy route covers it). Product-ordering calls it with the supplemented umbrella order id; no stored umbrella project link and no child order's project are used as fallbacks.\n- **Supplied `projectReference` on an umbrella revision:** validated, never trusted — it must equal the umbrella's linked project and belong to the umbrella's customer (and the revision's customer must match the umbrella's); any mismatch is `400 InvalidReference` naming `projectReference` and the supplemented umbrella order. It is not stored and not echoed on the accepted revision; it never selects the project or decides the release-state gate. A scope-unchanged revision with no supplied reference makes no PM call.\n- **Spec outcomes preserved:** a fresh umbrella with no child order and no `projectReference` still resolves its project from the order-feed link → `409 SiteChangePathRequired` for a released site and `201` in place for an unreleased site. An order-scoped `404` (link not yet projected) → `503 ProjectManagementUnavailable` (retryable fail-closed, nothing stored).\n- **Artifacts:** openspec/changes/add-project-hierarchy-model/design.md (Contracts, Data model, Workflows › umbrella-revision path check, Handlers and modules, Integration, UI client wiring, Security and IAM, Configuration, Error model, Test design hooks); contracts/openapi/project-management.yaml; contracts/openapi/product-ordering.yaml. Contracts keep the change's unreleased version bumps (PO 1.4.0, PM 1.5.0).\n- **Downstream:** backend-developer F-02 implements `ProjectClient.get_release_view_for_order(order_id)` and the PM `get_order_project_release_view` handler/router branch; test-engineer updates the PM contract operation count 86→87 and the WSGI harness route; regenerate `@galaxy/api-clients`; devops-engineer SEC-1 named-Client permit hardening.\n- **Checks:** `npx openspec validate add-project-hierarchy-model --strict` valid; `npx --yes @redocly/cli lint` both amended contracts valid, only the 2 pre-existing `operation-2xx-response` warnings on `projectAcceptance`; PO create examples validate against `ProductOrderCreate`.",
+  "refs": [
+    "openspec/changes/add-project-hierarchy-model/design.md",
+    "contracts/openapi/product-ordering.yaml",
+    "contracts/openapi/project-management.yaml"
+  ],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4334"
+}

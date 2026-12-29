@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T00:26:12.790Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4367",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in the independent re-test (run 53a26307-4a45-4121-95fb-f2f662bf4284, attempt 1, validationRun f6828b61-48cc-4b66-bea8-465da2cdea13:1, digest 3af2042783c90939791586ee33f88a17b6aadf6269b4ee1382d4db4f99d76764, equal before/after suites). SEC-5/SEC-6: added contract tests test_product_ordering__child_order_revision__{same_customer_201,cross_customer_400_invalid_reference,absent_customer_400_invalid_reference} and umbrella cross/absent/date-only absent customer, plus integration test_project_hierarchy__revision_customer_guard__child_and_umbrella_rejected (sync REST + async SQS); all pass, rejections store nothing and publish no event, absent/cross-customer 400 names the supplemented order, same-key replay returns the original 400. SEC-7: integration test_project_hierarchy__projection__transactional_auto_release_audits_each_site asserts one projectSite stateChange audit entry per auto-released site (system actor, correlation id, old/new releaseState) and none on redelivery; pm unit test also passes. Suites: PO 919, PM 905, SO 399, contract 417 passed (9 xfailed/3 xpassed), integration 10, portal 90, studio 39, api-clients 3, cpq sim 247, infra jest 657; openspec strict valid, redocly lint valid, typechecks exit 0; e2e/cloud SKIPPED (deployment disabled). One advisory minor in factory/test-report.md (SEC6-ORDER, owner backend-developer): the changed-scope umbrella revision performs the order-scoped release-view read before the customer guard, so with PM unavailable/unlinked it returns 503 instead of the 400 the amended design/contract wording promises (no site data disclosed; site gate never reached). See openspec/changes/add-project-hierarchy-model/factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4370"
+}

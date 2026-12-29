@@ -21,10 +21,20 @@ and ``equals`` returns ``False`` for such a pair.
 
 from __future__ import annotations
 
+import hashlib
+import json
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 from typing import Any
 
-__all__ = ["as_datetime", "compare", "equals", "is_number"]
+__all__ = [
+    "as_datetime",
+    "compare",
+    "equals",
+    "is_number",
+    "order_item_digest",
+    "place_code_set",
+]
 
 
 def is_number(value: object) -> bool:
@@ -85,3 +95,94 @@ def compare(left: Any, right: Any) -> int | None:
                 return None  # incomparable — fail closed (RC-IA-3)
             return -1 if left_dt < right_dt else (1 if left_dt > right_dt else 0)
     return None
+
+
+# --------------------------------------------------------------------------
+# Umbrella-revision ordered-scope comparison (design › Workflows ›
+# umbrella-revision path check — task 3.5; pure, dependency-free)
+# --------------------------------------------------------------------------
+
+
+def _canonical_json(value: Any) -> str:
+    """A stable, key-sorted JSON rendering of any JSON value."""
+    try:
+        return json.dumps(
+            value, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+        )
+    except (TypeError, ValueError):
+        return json.dumps(str(value), ensure_ascii=True)
+
+
+def _canonical_characteristics(raw: Any) -> list[str]:
+    """The sorted characteristic name/value pairs of an item product.
+
+    Only the name/value pairs are part of the digest (``valueType`` and any
+    other detail are excluded); duplicate names are preserved and ordered by
+    their canonical value.
+    """
+    pairs: list[str] = []
+    if isinstance(raw, list):
+        for characteristic in raw:
+            if isinstance(characteristic, Mapping) and isinstance(
+                characteristic.get("name"), str
+            ):
+                pairs.append(
+                    _canonical_json(
+                        [characteristic["name"], characteristic.get("value")]
+                    )
+                )
+    pairs.sort()
+    return pairs
+
+
+def _canonical_item(item: Mapping[str, Any]) -> str:
+    product = item.get("product")
+    product_map = product if isinstance(product, Mapping) else {}
+    specification = product_map.get("productSpecification")
+    specification_map = specification if isinstance(specification, Mapping) else {}
+    return _canonical_json(
+        {
+            "id": item.get("id"),
+            "action": item.get("action"),
+            "productSpecification": {
+                "id": specification_map.get("id"),
+                "version": specification_map.get("version"),
+            },
+            "quantity": item.get("quantity"),
+            "productCharacteristic": _canonical_characteristics(
+                product_map.get("productCharacteristic")
+            ),
+        }
+    )
+
+
+def order_item_digest(items: Iterable[Mapping[str, Any]]) -> str:
+    """The order-level item digest of an umbrella-revision scope comparison.
+
+    A canonical, sorted, stable digest of each item's ``id``, ``action``,
+    product-specification reference (id + version), ``quantity`` and sorted
+    ``productCharacteristic`` name/value pairs. Order-level dates, description,
+    category and priority are excluded by construction (only the items are
+    hashed), so a date-only revision is unaffected.
+    """
+    canonical_items = sorted(
+        _canonical_item(item) for item in items if isinstance(item, Mapping)
+    )
+    payload = "[" + ",".join(canonical_items) + "]"
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def place_code_set(places: Any) -> frozenset[str]:
+    """The ``place[].code`` set of an order (design › Workflows ›
+    umbrella-revision path check). Non-mapping places and missing/empty codes
+    carry no site membership and are ignored."""
+    codes: set[str] = set()
+    if not isinstance(places, list):
+        return frozenset()
+    for place in places:
+        if not isinstance(place, Mapping):
+            continue
+        code = place.get("code")
+        if isinstance(code, str) and code:
+            codes.add(code)
+    return frozenset(codes)

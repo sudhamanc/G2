@@ -29,7 +29,7 @@ from galaxy_common.events import OutboxRow
 from galaxy_common.observability import get_correlation
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from product_ordering import audit, deps, domain, events, orders, repository
+from product_ordering import audit, deps, domain, events, orders, repository, rollup
 from product_ordering.config import API_BASE_PATH, auth_config
 
 __all__ = ["cancel_handler", "cancel_item_handler"]
@@ -121,7 +121,9 @@ def create_cancellation(request: TmfRequest) -> TmfResponse:
     # D8), resolved before the transaction.
     actor = audit.actor_for(current_caller())
 
-    def work(conn: Any) -> tuple[OutboxRow, OutboxRow, OutboxRow, str, dict[str, Any]]:
+    def work(
+        conn: Any,
+    ) -> tuple[OutboxRow, OutboxRow, OutboxRow, OutboxRow | None, str, dict[str, Any]]:
         order = repository.load_order(conn, order_uuid)
         if order is None:
             raise TmfApiError(TmfErrorKind.NOT_FOUND)
@@ -212,19 +214,35 @@ def create_cancellation(request: TmfRequest) -> TmfResponse:
             state=plan.order_target,
             correlation_id=correlation_id,
         )
+        # Umbrella roll-up hook (ADR-0044): cancelling (or moving into a
+        # cancellation state) a child order re-evaluates its parent umbrella in
+        # this same transaction; a standalone umbrella/transactional order has
+        # no parent and publishes no parent event.
+        rollup_row = rollup.apply_child_rollup(
+            conn, order_uuid, correlation_id=correlation_id
+        )
         return (
             create_row,
             cancel_state_row,
             order_state_row,
+            rollup_row,
             plan.order_target,
             cancellation,
         )
 
-    create_row, cancel_state_row, order_state_row, order_target, cancellation = (
-        db.transaction(work, provider=deps.get_provider())
-    )
+    (
+        create_row,
+        cancel_state_row,
+        order_state_row,
+        rollup_row,
+        order_target,
+        cancellation,
+    ) = db.transaction(work, provider=deps.get_provider())
+    published_rows = [create_row, cancel_state_row, order_state_row]
+    if rollup_row is not None:
+        published_rows.append(rollup_row)
     events.publish_rows(
-        [create_row, cancel_state_row, order_state_row],
+        published_rows,
         provider=deps.get_provider(),
     )
     # The 201 body is the cancellation resource **as accepted** (contract ›

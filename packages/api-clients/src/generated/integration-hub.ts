@@ -683,7 +683,8 @@ export interface paths {
          *        signature / invalid bearer → `401`, logged, nothing mapped,
          *        nothing published;
          *     3. the raw body is size-bounded at the route (256 KB — the publish
-         *        boundary's bound); an oversized body → `400 InvalidInput`;
+         *        boundary's bound); an oversized body → `400` with `reason:
+         *        PayloadTooLarge` (nothing mapped, nothing published);
          *     4. the registry entry and the **active** version of the declared
          *        `notification` mapping are point-read at delivery time (**no
          *        cache** — a mapping activation or registry edit takes effect
@@ -779,10 +780,10 @@ export interface components {
              */
             tokenUrl?: string;
         };
-        /** @description The optional inbound-notification declaration (add-appointment-flowback, ADR-0030). A registry entry that carries it accepts unsolicited appointment scheduling notifications at `POST /notifications/{systemId}`, authenticated with the entry's existing callback verification configuration. One notification channel per system in v1. The delivered operation vocabulary describes calls the hub *makes* and cannot express an unsolicited inbound channel, so this declaration is additive and strictly optional — entries without it behave exactly as before. Save-time validation (`400 InvalidInput` otherwise): `notification.mapping` is required and must reference a mapping of this system whose `direction` is `notification` (a bare mapping id or `<systemId>/<mappingId>` of this entry, the delivered mapping-ref rule). */
+        /** @description The optional inbound-notification declaration (add-appointment-flowback, ADR-0030). A registry entry that carries it accepts unsolicited appointment scheduling notifications at `POST /notifications/{systemId}`, authenticated with the entry's existing callback verification configuration. One notification channel per system in v1. The delivered operation vocabulary describes calls the hub *makes* and cannot express an unsolicited inbound channel, so this declaration is additive and strictly optional — entries without it behave exactly as before. Save-time validation (`400 InvalidInput` otherwise): `notification.mapping` is required and MUST use the prefixed `<systemId>/<mappingId>` form of this entry — a bare mapping id is rejected `400 InvalidInput` — and must reference a mapping of this system whose `direction` is `notification`. The ownership/direction check applies when the referenced mapping already exists (a mapping of another system, or one with another direction, is `400 InvalidInput`); a not-yet-existing mapping with the valid prefix is accepted as a forward-looking declaration (a mapping can only be created after its system exists, and delivery-time resolution is the enforcement point — a missing or non-active mapping answers `400 InvalidNotificationPayload` and is audited). */
         InboundNotificationConfig: {
             notification: {
-                /** @description Mapping id or `<systemId>/<mappingId>` of this system, with `direction: notification` (resolved to the **active** version at delivery time — no cache; a mapping activation takes effect without redeploy). */
+                /** @description Prefixed mapping ref `<systemId>/<mappingId>` of this system, with `direction: notification` — a bare mapping id is rejected `400 InvalidInput` at save time. Resolved to the **active** version at delivery time — no cache; a mapping activation takes effect without redeploy. A not-yet-existing mapping with the valid prefix is accepted as a forward-looking declaration and enforced at delivery time. */
                 mapping: string;
             };
         };

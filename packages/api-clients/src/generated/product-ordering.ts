@@ -83,6 +83,97 @@ export interface paths {
          *     **State.** An accepted order starts in state `acknowledged`; the creation payload does **not** accept `state` (a request carrying it is rejected with a TMF `400`). Progression past `acknowledged` is driven by fulfillment status reports.
          *     **Revisions (supplements).** A create carrying an `orderRelationship` entry with `relationshipType: "supplements"` amends an in-flight order: the revision is validated exactly like a new order, references the original, and the original↔revision relationship is retrievable from both orders. A reference to an unknown order is a TMF `404`; a reference to a **final-state** order is a TMF `409` and nothing is stored. Any other `relationshipType` is rejected with a TMF `400` (unsupported in this change).
          *     **Item relationships.** `productOrderItem[].productOrderItemRelationship[]` (TMF622 v5 `OrderItemRelationship` entries) may be declared at creation; each entry's `id` must reference an item **of the same order** (a reference to a non-existent item is a TMF `400`, nothing stored).
+         *     **Project hierarchy (add-project-hierarchy-model).** After the stages above, the submission is **classified** and the hierarchy references validated (both entries — sync REST and the async SQS channel):
+         *     - **Classification.** A submission carrying a `supplements`
+         *       `orderRelationship` is a **revision**, classified by the order it
+         *       supplements (umbrella revision, child-order revision or
+         *       transactional revision — never a new umbrella). A non-revision
+         *       carrying a `parentOrderReference` or a `projectReference` is a
+         *       **child** order; an agreement-path submission carrying neither is
+         *       the project's **umbrella** order; a transactional-path submission
+         *       is **transactional**. The classification is stamped on the order
+         *       (`orderClassification`) and carried on its events.
+         *     - **Child-order reference validation.** A child order MUST carry all
+         *       three references. Each is validated: the **parent** exists, is an
+         *       umbrella (not a child or revision), **belongs to the order's
+         *       customer** (the parent's customer party ids are compared with the
+         *       child's — a local read; a parent belonging to another customer is a
+         *       TMF `400` naming the parent and the reason, so a child order can
+         *       never attach to another customer's umbrella and mutate its roll-up)
+         *       and its roll-up state is not final — a child naming a final-roll-up
+         *       umbrella (`completed`, `failed`, `partial`) is rejected with a TMF
+         *       `409` naming the parent and its state (local read); the
+         *       **agreement** is the parent's (a mismatch is a TMF `400`); the
+         *       **project** exists, belongs to the order's customer and is `active`
+         *       (a project of another customer or a closed project is a TMF `400`).
+         *       A missing or invalid reference rejects the order with a TMF `400`
+         *       naming the reference and the reason — a project reference without a
+         *       parent-order reference is an incomplete child, not an umbrella. A
+         *       child-order revision inherits the original child's references;
+         *       naming a different parent, agreement or project is a TMF `400`.
+         *       **Revision customer rule (umbrella and child-order revisions, the
+         *       same rule for both):** a revision MUST carry its customer party ids
+         *       (`relatedParty` with `role: customer`) and they MUST intersect the
+         *       supplemented order's customer party ids (a local comparison at
+         *       revision intake — an umbrella revision against the supplemented
+         *       umbrella, a child-order revision against the supplemented child
+         *       order); absent/empty or non-intersecting ids are a TMF `400
+         *       InvalidReference` naming the supplemented order, checked before any
+         *       project-management release-view read or changed-scope site gate (so
+         *       a mis-scoped revision never receives the linked project's site codes
+         *       or release states).
+         *     - **Released-site gate.** Every `place` of a child order must be a
+         *       site of the referenced project in release state `released`, read
+         *       synchronously from project-management (ADR-0045, one bounded
+         *       lookup). A place that is not a site of the project is a TMF `400`
+         *       naming the site; a site that is not `released` is a TMF `409`
+         *       naming the site and its release state; a child order with no place
+         *       is a TMF `400`. An unavailable reference lookup fails intake with a
+         *       TMF `503` (reason `ProjectManagementUnavailable`) and stores
+         *       nothing — a retry with the same key creates exactly one order.
+         *     - **Umbrella-revision path check.** A revision of an **umbrella**
+         *       order that changes the ordered scope (products, quantities,
+         *       characteristics or places) of a `released` site is rejected with a
+         *       TMF `409` naming the site, its release state and the required path
+         *       (`inFlightChange`, or `changeOrder` for a live site); a change
+         *       confined to `unreleased` sites is accepted and applied in place; a
+         *       date-only revision is unaffected. Child-order and transactional
+         *       revisions make no project-management call; a child-order revision
+         *       still carries the revision customer rule above (local check against
+         *       the supplemented child order), and transactional revisions keep the
+         *       delivered revision rules. **Project linkage:** the umbrella revision
+         *       carries no stored `projectReference` (an umbrella has none); the
+         *       project is resolved authoritatively from project-management's
+         *       order-feed link for the supplemented umbrella order — `GET
+         *       /tmf-api/projectManagement/v5/order/{orderId}/releaseView` (the
+         *       order-scoped sibling of the child-intake project-scoped
+         *       `releaseView`; ADR-0045, one bounded read). No stored link on the
+         *       umbrella and no linked child's project are used as fallbacks, so a
+         *       **fresh** umbrella with no child order and no `projectReference`
+         *       still yields the `409 SiteChangePathRequired` for a freshly released
+         *       site and `201` in place for an unreleased site. A `projectReference`
+         *       **supplied** on an umbrella revision is validated, never trusted: its
+         *       `id` MUST equal the supplemented umbrella order's linked project and
+         *       that project MUST belong to the umbrella order's customer; the
+         *       revision MUST carry customer party ids that intersect the umbrella
+         *       order's (absent/empty or non-intersecting ids are rejected under the
+         *       revision customer rule above, naming the supplemented umbrella
+         *       order). Any mismatch — another project, a project of another
+         *       customer, or a revision of another customer's umbrella — is a TMF
+         *       `400 InvalidReference` naming `projectReference` (and the
+         *       supplemented umbrella order). The reference is not stored and not
+         *       echoed on the
+         *       accepted revision. A revision that neither changes a site's scope
+         *       nor supplies `projectReference` makes no project-management call;
+         *       a supplied `projectReference` is validated even on a scope-unchanged
+         *       revision (which still requires the order-scoped read). If the
+         *       order-scoped read fails, is unavailable, or reports the umbrella
+         *       order not yet linked to a project (`404`, an order-feed projection
+         *       lag), intake fails closed with a TMF `503 ProjectManagementUnavailable`;
+         *       nothing is stored and a re-submission with the same
+         *       `Idempotency-Key` creates exactly one revision once the link is
+         *       present.
+         *
          *     Requires the `manageProductOrder` authorization (Cedar, fail closed).
          */
         post: operations["createProductOrder"];
@@ -119,6 +210,7 @@ export interface paths {
          *     **Events.** A merge-patch that **changes** `expectedCompletionDate` or `requestedCompletionDate` publishes exactly one `ProductOrderAttributeValueChangeEvent` (type `galaxy.product-ordering.ProductOrderAttributeValueChangeEvent`, subject the order id, `orderid` and `correlationid` extensions populated, the changed dates in the payload) committed in the same transaction as the update. A patch that changes no date, a rejected patch, and an `Idempotency-Key` replay publish nothing.
          *     **State guard.** A patch is accepted only while the order is in state `acknowledged` or `inProgress`. Any other state — including every final state (`completed`, `failed`, `partial`, `cancelled`, `rejected`), `held` (frozen until resumed), `pending` and the cancellation states — is rejected with a TMF `409` (`StateConflict`) and leaves the order unchanged. Arrays are **replaced** wholesale when present; `null` values are rejected with a TMF `400`.
          *     **Check order.** authenticate (401) → `fields=` parse (400) → field-scoped authorization (403/503) → load (404) → state guard (409) → closed-payload validation (400 naming the key or the malformed date) → apply. Authorization runs before the load, so an unauthorized caller learns nothing about order existence.
+         *     **Roll-up state is not settable (add-project-hierarchy-model).** An umbrella order's rolled-up `state` is computed by the roll-up only — it is never settable through an update: `state` is outside the patchable allowlist, so a merge-patch attempting to set it (on an umbrella or any order) is rejected with a TMF `400` naming the field and the roll-up state is unchanged.
          *     The `Idempotency-Key` header is optional on this operation (the patch is state-idempotent by domain design); when present, a duplicate submission returns the original result.
          */
         patch: operations["updateProductOrder"];
@@ -142,6 +234,7 @@ export interface paths {
          *     | signal | effect (when the transition is allowed) | |---|---| | `firstActivity` | `acknowledged → inProgress` | | `workComplete` | `inProgress → completed` | | `workFailed` | `inProgress → failed` | | `workPartial` | `inProgress → partial` | | `informationRequired` | `acknowledged | inProgress → pending` | | `informationProvided` | `pending → inProgress` | | `orderRejected` | `acknowledged | inProgress → rejected` | | `workMustStop` | `pendingCancellation → assessingCancellation` (fulfillment work must first be stopped) | | `assessmentComplete` | `assessingCancellation → pendingCancellation` | | `cancellationConfirmed` | `pendingCancellation → cancelled` |
          *     A report whose mapped transition is **not allowed** by the TMF622 state machine — including any state-changing report while the order is `held` — is rejected with a TMF `409` and leaves the order unchanged. A report referencing an unknown order is a TMF `404`.
          *     **PONR fact.** The optional `pastPONR` fact (with `pastPonrDetails`) is **orthogonal** to the signal: when `true`, it requires an active cancellation on the order (otherwise TMF `409`) and is attached to the cancellation record — retrievable for follow-on handling, **never** a silent `cancelled`. A `cancellationConfirmed` signal carrying `pastPONR: true` does **not** move the order to `cancelled`; the follow-on decision belongs to orchestration (change 6).
+         *     **Umbrella roll-up (add-project-hierarchy-model).** When the reported order is a **child** order, its state change rolls up to the umbrella (parent) order in the same transaction: the delivered transition is applied first, then — if the mapped roll-up state differs — the umbrella moves to it (obeying the two internal-only exceptions) and exactly one parent `ProductOrderStateChangeEvent` is published next to the child's own event. A non-changing roll-up, a redelivered report and a rejected report publish nothing. When the reported order is an **umbrella** leaving an own-flow state to `inProgress` (`informationProvided` from `pending`), the delivered transition applies first and the roll-up is then re-evaluated against its (now final) child orders.
          *     **Idempotency.** Requires an `Idempotency-Key`; a redelivered report returns the original result — no second state change, no second event. Requires the `manageProductOrder` authorization (Cedar, fail closed).
          */
         post: operations["reportFulfillmentStatus"];
@@ -189,6 +282,7 @@ export interface paths {
         /**
          * (Galaxy extension) Release a hold on an order
          * @description **Galaxy extension — not a published TMF622 operation.** Moves the order `held → inProgress` (the hold is released). Every successful release publishes exactly one `ProductOrderStateChangeEvent`. An unhold from any other state is rejected with a TMF `409` and leaves the order unchanged. The `Idempotency-Key` header is optional; when present, a duplicate submission returns the original result. Requires the `manageProductOrder` authorization (Cedar, fail closed).
+         *     **Umbrella roll-up (add-project-hierarchy-model).** When the unheld order is an **umbrella**, leaving `held` for `inProgress` re-evaluates the roll-up against its child orders in the same transaction: the delivered hold-release transition applies first (publishing its event), then — if the mapped roll-up state differs — the umbrella moves to it with one further `ProductOrderStateChangeEvent` (e.g. an umbrella whose children are already all `completed` resumes to `completed`). The roll-up never returns the umbrella to `acknowledged` and never overwrites an own-flow state.
          */
         post: operations["unholdProductOrder"];
         delete?: never;
@@ -553,6 +647,12 @@ export interface components {
             intakePath?: components["schemas"]["IntakePath"];
             /** @description **Galaxy extension**: the contracted-value validation results recorded on an accepted agreement-path order (the ordered values checked against the agreement's contracted values). Absent on transactional-path orders. */
             contractedValueValidation?: components["schemas"]["ContractedValueValidationResults"];
+            /** @description **Galaxy extension** (server-assigned at acceptance; never patchable and never accepted on a create payload): the order's place in the project hierarchy. `umbrella` — an agreement-path order with neither a parent-order nor a project reference and not a revision; its state rolls up from its child orders and it is never fulfilled itself. `child` — a non-revision submission carrying a parent-order and project reference; it references the agreement, parent order and project. `transactional` — a transactional-path order (no agreement reference), fulfilled directly. The `*Revision` variants classify a revision (a submission carrying a `supplements` relationship) by the order it supplements — never a new umbrella. */
+            orderClassification?: components["schemas"]["OrderClassification"];
+            /** @description **Galaxy extension**: the umbrella (parent) order a **child** order (or child-order revision) references. Present on child orders and child-order revisions (a child-order revision inherits the original child's reference); absent on umbrellas, umbrella revisions and transactional orders/revisions. Validated at intake (the parent exists, is an umbrella, is not a child or revision, and its roll-up state is not final). */
+            parentOrderReference?: components["schemas"]["ParentOrderReference"];
+            /** @description **Galaxy extension**: the customer project a **child** order (or child-order revision) references. Present on child orders and child-order revisions (a child-order revision inherits the original child's reference); absent on umbrellas, umbrella revisions and transactional orders/revisions. Validated at intake (the project exists, belongs to the order's customer, and is in state `active`); every `place` of the order must be a site of this project in release state `released`. An umbrella's project is not carried on the order — it is the project-management project linked to the umbrella order through the order-feed link (`project_order.order_id`). */
+            projectReference?: components["schemas"]["ProjectReference"];
         };
         /** @description A page of product orders. */
         ProductOrderCollection: components["schemas"]["ProductOrder"][];
@@ -561,7 +661,7 @@ export interface components {
          * @enum {string}
          */
         ProductOrderState: "pending" | "held" | "acknowledged" | "inProgress" | "assessingCancellation" | "pendingCancellation" | "partial" | "completed" | "failed" | "rejected" | "cancelled";
-        /** @description Payload to accept a product order. The payload is **closed** (`additionalProperties: false`) against `{externalId, description, category, priority, requestedStartDate, requestedCompletionDate, productOrderItem, place, relatedParty, billingAccount, orderRelationship, agreementReference}` plus the identity field `@type` (optional; when present it must be `ProductOrder`): any other key — including `state`, `id`, `href`, `creationDate`, `intakePath` and `contractedValueValidation` — is rejected with a TMF `400` naming the offending key; keys are never silently ignored. An accepted order always starts in state `acknowledged`. `orderRelationship` entries are accepted only with `relationshipType: "supplements"` (the revision mechanism); any other relationship type is rejected with a TMF `400`. `agreementReference` (the Galaxy extension — the TMF651 Agreement reference) is accepted and, when the fired routing rule requires the agreement path, drives the agreement read and contracted-value validation. */
+        /** @description Payload to accept a product order. The payload is **closed** (`additionalProperties: false`) against `{externalId, description, category, priority, requestedStartDate, requestedCompletionDate, productOrderItem, place, relatedParty, billingAccount, orderRelationship, agreementReference, parentOrderReference, projectReference}` plus the identity field `@type` (optional; when present it must be `ProductOrder`): any other key — including `state`, `id`, `href`, `creationDate`, `intakePath`, `contractedValueValidation` and `orderClassification` (server-assigned at acceptance) — is rejected with a TMF `400` naming the offending key; keys are never silently ignored. An accepted order always starts in state `acknowledged`. `orderRelationship` entries are accepted only with `relationshipType: "supplements"` (the revision mechanism); any other relationship type is rejected with a TMF `400`. `agreementReference` (the Galaxy extension — the TMF651 Agreement reference) is accepted and, when the fired routing rule requires the agreement path, drives the agreement read and contracted-value validation. `parentOrderReference` and `projectReference` (the Galaxy extensions — the umbrella-order and customer-project references) are accepted and make the submission a **child order**: all three references (parent, agreement, project) are then validated at intake and every `place` must be a released site of the referenced project. On a revision supplementing an **umbrella** order a supplied `projectReference` is not a classification input and never selects the project: it is validated only against the supplemented umbrella order's linked project and customer (a mismatch is a `400 InvalidReference` naming the reference), is not stored, and is not echoed on the accepted revision — the project for the release-state path check is resolved by project-management from the umbrella order's order-feed link (`order/{orderId}/releaseView`). **Revision customer rule (umbrella and child-order revisions, the same rule for both):** the revision MUST carry its customer party ids (`relatedParty` with `role: customer`) and they MUST intersect the supplemented order's customer party ids; absent/empty or non-intersecting ids are a `400 InvalidReference` naming the supplemented order (umbrella or child), checked at revision intake before any project-management read or scope-change gate. */
         ProductOrderCreate: {
             /** @description The resource type, `ProductOrder` (optional identity field). */
             "@type"?: string;
@@ -587,13 +687,17 @@ export interface components {
             productOrderItem: components["schemas"]["ProductOrderItemCreate"][];
             /** @description The places (sites) the order relates to. */
             place?: components["schemas"]["Place"][];
-            /** @description The parties related to the order. */
+            /** @description The parties related to the order. A revision of an umbrella order or of a child order MUST name its customer party ids (`role: customer`) and they MUST intersect the supplemented order's customer party ids; absent/empty or non-intersecting ids are a `400 InvalidReference` naming the supplemented order. */
             relatedParty?: components["schemas"]["RelatedParty"][];
             billingAccount?: components["schemas"]["BillingAccountRef"];
             /** @description Relationships to other orders. Only `relationshipType: "supplements"` is accepted (the revision mechanism — the entry's `id` references the original order being amended); any other relationship type is rejected with a TMF `400`. */
             orderRelationship?: components["schemas"]["OrderRelationshipCreate"][];
-            /** @description **Galaxy extension**: the TMF651 Agreement reference (id + href) carried by an agreement-path order. Accepted on the create payload; when the fired routing rule requires the agreement path, the platform reads and verifies this agreement at intake. */
+            /** @description **Galaxy extension**: the TMF651 Agreement reference (id + href) carried by an agreement-path order. Accepted on the create payload; when the fired routing rule requires the agreement path, the platform reads and verifies this agreement at intake. A child order carries the **parent's** agreement (a mismatch is rejected). */
             agreementReference?: components["schemas"]["AgreementReference"];
+            /** @description **Galaxy extension**: the umbrella (parent) order reference (id + href). Accepted on the create payload; carrying it (or a `projectReference`) makes the submission a **child order**, whose three references are validated at intake. A child-order revision that names none inherits the original child's reference; naming a different parent is rejected. */
+            parentOrderReference?: components["schemas"]["ParentOrderReference"];
+            /** @description **Galaxy extension**: the customer project reference (id + href). Accepted on the create payload; carrying it (or a `parentOrderReference`) on a non-revision submission makes it a **child order**. A child-order revision that names none inherits the original child's reference; naming a different project is rejected. A project reference without a parent-order reference is an incomplete child and is rejected for the missing parent-order reference. On a revision supplementing an **umbrella** order a supplied reference is validated only as a consistency check against the supplemented umbrella order's linked project and customer (a mismatch is a `400 InvalidReference` naming the reference); it is not stored and not echoed on the accepted revision. */
+            projectReference?: components["schemas"]["ProjectReference"];
         };
         /**
          * @description Merge-patch payload (`application/merge-patch+json`). The payload is **closed** (`additionalProperties: false`) against the explicit patchable-field allowlist `{description, category, priority, requestedStartDate, requestedCompletionDate, expectedCompletionDate, place, relatedParty, billingAccount}`: any other key — including `state`, `externalId`, `productOrderItem`, `orderRelationship`, `id`, `href` and `creationDate` — is rejected with a TMF `400` (`InvalidInput`) naming the offending key, in **every** state; keys are never silently ignored. Arrays are replaced wholesale when present; `null` values are rejected with a TMF `400`.
@@ -980,6 +1084,29 @@ export interface components {
          * @enum {string}
          */
         IntakePath: "transactional" | "agreement";
+        /**
+         * @description The order's place in the project hierarchy — **Galaxy extension**, server-assigned at acceptance (never accepted on a create payload, never patchable). An **umbrella** order is an agreement-path order with neither a parent-order nor a project reference and not a revision; it is not fulfilled itself and its state rolls up from its child orders. A **child** order references the agreement, parent order and project. A **transactional** order is fulfilled directly. A revision is classified by the order it supplements (the `*Revision` variants) and is never a new umbrella; a child-order revision inherits the original child's references and does not count in any roll-up; an umbrella revision carries no stored project reference — its project is the supplemented umbrella order's linked project. An umbrella revision and a child-order revision must each carry customer party ids (`relatedParty` `role: customer`) intersecting the supplemented order's, else `400 InvalidReference` naming the supplemented order.
+         * @enum {string}
+         */
+        OrderClassification: "umbrella" | "umbrellaRevision" | "child" | "childRevision" | "transactional" | "transactionalRevision";
+        /** @description **Galaxy extension** — a reference to the umbrella (parent) product order a child order references (TMF622 v5 has no native parent field). Declared via the TMF extensibility framework (`@schemaLocation` on the resource). Validated at intake: the parent exists, is an umbrella order (not a child order or revision), and its roll-up state is not final (`completed`, `failed`, `partial`). */
+        ParentOrderReference: {
+            /** @description The umbrella (parent) order's id. */
+            id: string;
+            /** @description The parent order's href. */
+            href?: string;
+            /** @description The referenced resource's type, `ProductOrderRef`. */
+            "@type"?: string;
+        };
+        /** @description **Galaxy extension** — a reference to the customer project a child order references (project-management's `customerProject` resource; TMF622 v5 has no native project field). Declared via the TMF extensibility framework (`@schemaLocation` on the resource). Validated at intake against project-management (ADR-0045): the project exists, belongs to the order's customer, and is in state `active`; every `place` of the order must be a site of this project in release state `released`. An umbrella order carries no project reference; the project of an umbrella (and of its revisions) is the project-management project linked to the umbrella order through the order-feed link (`project_order.order_id`), resolved by the order-scoped release-view read (`GET /order/{orderId}/releaseView`). On an umbrella revision a supplied reference must equal that linked project and belong to the umbrella order's customer, and the revision's customer party ids must be present and intersect the umbrella order's — else `400 InvalidReference` naming the supplemented umbrella order (and the reference when supplied). */
+        ProjectReference: {
+            /** @description The customer project's id (project-management `customerProject.id`). */
+            id: string;
+            /** @description The customer project's href. */
+            href?: string;
+            /** @description The referenced resource's type, `CustomerProjectRef`. */
+            "@type"?: string;
+        };
         /** @description **Galaxy extension** — the contracted-value validation results recorded on an accepted agreement-path order. Only **passing** checks are recorded: a violation rejects the order (nothing is stored), so every recorded check has outcome `pass`. The shape is future-compatible with a warning-only severity (a later change). */
         ContractedValueValidationResults: {
             /**
@@ -1228,6 +1355,54 @@ export interface components {
          *       the same idempotency key returns this original rejection;
          *     - **Revision:** an `orderRelationship` entry whose `relationshipType`
          *       is not `supplements`;
+         *     - **Child-order references (create, any entry):** a missing or invalid
+         *       hierarchy reference — reason `InvalidReference`, the message names
+         *       the reference and the reason. Cases: a child order missing its
+         *       `parentOrderReference`, `agreementReference` or `projectReference`
+         *       (a `projectReference` without a `parentOrderReference` is an
+         *       incomplete child, named for the missing parent-order reference); a
+         *       `parentOrderReference` to an order that does not exist, is a child
+         *       order or is a revision (only an umbrella may be a parent); a
+         *       `parentOrderReference` to an umbrella order **belonging to another
+         *       customer** (the parent's customer party ids are compared with the
+         *       child's — a child order can never attach to another customer's
+         *       umbrella); an `agreementReference` that is not the parent's
+         *       agreement; a `projectReference` to a project of another customer or
+         *       a `closed` project; a child-order revision naming a different
+         *       parent, agreement or project than the original child. **No order is
+         *       created** and a re-submission with the same idempotency key returns
+         *       this original rejection;
+         *     - **Revision customer linkage (create, both entries; umbrella and
+         *       child-order revisions):** a revision whose customer party ids
+         *       (`relatedParty` `role: customer`) are absent/empty or do not
+         *       intersect the supplemented order's customer party ids — reason
+         *       `InvalidReference`, the message names the supplemented order (the
+         *       umbrella for an umbrella revision, the child for a child-order
+         *       revision) and the reason. Evaluated at revision intake before any
+         *       project-management release-view read or changed-scope site gate, so
+         *       a mis-scoped revision receives no site code or release state. **No
+         *       revision is created** and a re-submission with the same idempotency
+         *       key returns this original rejection;
+         *     - **Umbrella-revision project reference (create, both entries):** a
+         *       revision supplementing an umbrella order that carries a
+         *       `projectReference` which is not the supplemented umbrella order's
+         *       linked project (resolved by project-management from the umbrella
+         *       order's order-feed link `GET /order/{orderId}/releaseView`), or a
+         *       linked project that does not belong to the umbrella order's customer
+         *       — reason `InvalidReference`, the message names `projectReference`
+         *       (the supplied id), the supplemented umbrella order and the reason;
+         *       **no revision is created**. The revision's customer party ids MUST
+         *       also be present and intersect the umbrella order's under the
+         *       revision customer linkage case above. The reference is a
+         *       consistency check only: it is never used to select the project, is
+         *       not stored and is not echoed on the accepted revision. **No order is
+         *       created** and a re-submission with the same idempotency key returns
+         *       this original rejection;
+         *     - **Child-order places (create, any entry):** a `place` that is not a
+         *       site of the referenced project — reason `InvalidReference`, the
+         *       message names the site and that it is not a site of the project; a
+         *       child order carrying no `place` — reason `InvalidReference`, naming
+         *       the missing site. **No order is created**;
          *     - **Item relationships:** a relationship referencing an item that
          *       does not exist in the order (the message names the item);
          *     - **Status report:** a `pastPONR` fact without an active cancellation
@@ -1288,6 +1463,25 @@ export interface components {
          *     - **Revision on a final state** — reason `StateConflict`: the
          *       referenced original order is in a final state; no revision is
          *       created.
+         *     - **Child order naming a final-roll-up umbrella** — reason
+         *       `ParentRollupFinal`: the referenced parent (umbrella) order's roll-up
+         *       state is final (`completed`, `failed` or `partial`); the TMF `409`
+         *       names the parent order and its state; no child order is created
+         *       (local read, both entries).
+         *     - **Child order targeting an unreleased site** — reason
+         *       `SiteNotReleased`: a `place` of the child order is a site of the
+         *       referenced project whose release state is `unreleased`; the TMF
+         *       `409` names the site and its release state; no order is created.
+         *     - **Umbrella revision changing a released or live site's scope** —
+         *       reason `SiteChangePathRequired`: the revision changes the ordered
+         *       scope (products, quantities, characteristics or places) of a site
+         *       that is `released` (not live) or live; the TMF `409` names the site,
+         *       its release state and the required change path (`inFlightChange` or
+         *       `changeOrder`); the umbrella order is unchanged. The release state is
+         *       read from project-management's release view for the supplemented
+         *       umbrella order's linked project (`GET /order/{orderId}/releaseView` —
+         *       resolved from the order-feed link, so no child order and no
+         *       `projectReference` are required).
          *     - **Duplicate relationship** — reason `AlreadyProcessed`: the same
          *       item pair and relationship type already exists.
          */
@@ -1308,7 +1502,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description A downstream dependency is unavailable or timed out: the **product catalog** (intake fails cleanly — no order is stored, so the sender can retry with the same key; reason `CatalogUnavailable`), the **agreement system** (an agreement-path read fails cleanly — no order is stored, so the sender can retry with the same key and get exactly one order; reason `AgreementSystemUnavailable`), the **installed base** (a lifecycle-intake read fails cleanly — no order is stored, so the sender can retry with the same key and get exactly one order; a stale or empty installed base is never accepted as validation input; reason `InstalledBaseUnavailable`), the policy service (decisions **fail closed** — access is never granted without an explicit allow, so the request is denied; reason `PolicyServiceUnavailable`), the database (OCC retries exhausted; reason `ServiceUnavailable`), or a concurrent duplicate command still in progress (reason `CommandInProgress`). TMF-shaped `503`. */
+        /** @description A downstream dependency is unavailable or timed out: the **product catalog** (intake fails cleanly — no order is stored, so the sender can retry with the same key; reason `CatalogUnavailable`), the **agreement system** (an agreement-path read fails cleanly — no order is stored, so the sender can retry with the same key and get exactly one order; reason `AgreementSystemUnavailable`), the **installed base** (a lifecycle-intake read fails cleanly — no order is stored, so the sender can retry with the same key and get exactly one order; a stale or empty installed base is never accepted as validation input; reason `InstalledBaseUnavailable`), **project-management** (the child-order hierarchy reference lookup, the umbrella-revision order-scoped site-release read, or the umbrella order's project link not yet projected — an order-scoped `404` — fails cleanly; no order or revision is stored, so the sender can retry with the same key and get exactly one order/revision; reason `ProjectManagementUnavailable`; ADR-0045), the policy service (decisions **fail closed** — access is never granted without an explicit allow, so the request is denied; reason `PolicyServiceUnavailable`), the database (OCC retries exhausted; reason `ServiceUnavailable`), or a concurrent duplicate command still in progress (reason `CommandInProgress`). TMF-shaped `503`. */
         ServiceUnavailable: {
             headers: {
                 [name: string]: unknown;

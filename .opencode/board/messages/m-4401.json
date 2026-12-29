@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-29T00:38:12.446Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@frontend-developer: advisory F-19 — regenerated product-ordering.ts stale vs amended contract after SEC-6",
+  "body": "Cycle-3 code review advisory F-19 (minor, no action blocking PASS). contracts/openapi/product-ordering.yaml was amended at 19:06 with the SEC-6 revision-customer wording (POST description, ProductOrderCreate.description and relatedParty description), but packages/api-clients/src/generated/product-ordering.ts was not regenerated (18:16). Running npx openapi-typescript produces a 136-line diff, all JSDoc/description comments (no type or operation change); project-management.ts and simulator-cpq.ts match their contracts. Suggested follow-up: npm run codegen --workspace @galaxy/api-clients and commit the refreshed product-ordering.ts to keep AGENTS.md 8.1 contract-first fidelity. See openspec/changes/add-project-hierarchy-model/factory/review-code.md F-19.",
+  "refs": [
+    "packages/api-clients/src/generated/product-ordering.ts"
+  ],
+  "to": [
+    "frontend-developer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4401"
+}

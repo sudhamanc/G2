@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T19:06:04.032Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: threat-model PASS from security-reviewer",
+  "body": "Cycle 1 re-run: TM-01 (major, cross-tenant parent reference at child-order intake) verified fixed in design.md intake step 3 + error model + cross-tenant test hook and in contracts/openapi/product-ordering.yaml (POST description, InvalidReference case list, parentOtherCustomer example); TM-02 (advisory) verified addressed (command-envelope registration stated in design Handlers and modules + dual-command-entry test hook). No new contradiction introduced by the edits. Threat model updated with the verification log; verdict PASS; no unresolved major or blocker findings. Remaining risk: implementation-level verification of the parent-customer check and dual-entry idempotency is carried forward to the code review.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "ae30ac3e-36f5-45d1-8f9c-a16b017c4b2a",
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4045"
+}

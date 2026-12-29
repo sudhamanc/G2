@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-28T20:34:54.089Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 4.1 — umbrella decomposition exclusion",
+  "body": "Task 4.1 implemented: umbrella orders and umbrella revisions are excluded from decomposition.\n\nFiles changed:\n- services/service-ordering/src/service_ordering/decomposition.py — is_decomposition_excluded (umbrella/umbrellaRevision; missing classification decomposes), sync POST /decomposition raises TMF 409 reason DecompositionExcluded naming the classification, async entry returns outcome excluded with no run/service order/event.\n- services/service-ordering/src/service_ordering/consumer.py — reads orderClassification from ProductOrderCreateEvent (data.event.productOrder) and skips umbrella/umbrellaRevision before decompose_async (no order read, no run, no event); falls back to the current-order check when the event omits classification.\n- services/service-ordering/tests/test_decomposition_exclusion.py — new tests.\n\nRisky spots / what to check:\n- Sync 409 relies on GET /productOrder/{id} carrying orderClassification (sibling task 3.6 adds the read mapping); unit tests script the order read.\n- Consumer skip happens after dedupe claim + orderid UUID validation; missing classification must still decompose (backward compat).\n- Verify no run row/failure report/event for umbrella event; 409 has code/reason/message/status; child and transactional chains unchanged.\n\nChecks run (service-ordering): uv run pytest . -q -> 399 passed; test_decomposition_exclusion.py -> 8 passed; ruff check/format --check clean; mypy --strict src/service_ordering clean; coverage 93% total (consumer.py 90%, decomposition.py 90%).",
+  "refs": [
+    "services/service-ordering/src/service_ordering/decomposition.py",
+    "services/service-ordering/src/service_ordering/consumer.py",
+    "services/service-ordering/tests/test_decomposition_exclusion.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4170",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-29T00:26:33.124Z"
+}
