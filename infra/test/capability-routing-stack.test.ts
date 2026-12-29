@@ -55,7 +55,7 @@ const ORCHESTRATION_M2M_CLIENT_ID = 'orchestration-m2m-id-5678';
 const INVENTORY_SYNC_M2M_CLIENT_ID = 'inventory-sync-m2m-id-1234';
 const INTEGRATION_HUB_PUBLISHER_CLIENT_ID = 'integration-hub-m2m-id-3456';
 
-/** The delivered stack names declared in `infra/bin/galaxy.ts` (28 stacks). */
+/** The delivered stack names declared in `infra/bin/galaxy.ts` (29 stacks). */
 const DELIVERED_STACK_NAMES = [
   'Galaxy-dev-Baseline',
   'Galaxy-dev-BillingBridge',
@@ -85,6 +85,7 @@ const DELIVERED_STACK_NAMES = [
   'Galaxy-dev-ProjectManagement',
   'Galaxy-dev-ServiceCatalog',
   'Galaxy-dev-ServiceOrdering',
+  'Galaxy-dev-WebHosting',
 ];
 
 function synthIdentity(): Template {
@@ -358,13 +359,13 @@ function stageAccessLogFormats(template: Template): string[] {
 }
 
 describe('Capability-routing stacks — no new stack (V-11)', () => {
-  test('infra/bin/galaxy.ts declares exactly the 28 delivered stacks and no capability-routing stack', () => {
+  test('infra/bin/galaxy.ts declares exactly the 29 delivered stacks and no capability-routing stack', () => {
     const entry = fs.readFileSync(path.join(__dirname, '..', 'bin', 'galaxy.ts'), 'utf8');
     const names = [...entry.matchAll(/new\s+[A-Za-z0-9]+Stack\(app,\s*'([^']+)'/g)].map(
       (match) => match[1],
     );
     // Every stack is pinned to us-east-2 (AGENTS.md §7); this change adds none.
-    expect(names).toHaveLength(28);
+    expect(names).toHaveLength(29);
     expect([...names].sort()).toEqual([...DELIVERED_STACK_NAMES].sort());
     for (const name of names) {
       expect(name).not.toMatch(/capab|routing/i);

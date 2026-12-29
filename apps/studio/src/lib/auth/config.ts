@@ -18,6 +18,18 @@
  */
 import type { CognitoConfig } from './cognito';
 
+declare global {
+  interface Window {
+    /** Set by `/runtime-config.js`, which the hosting stack writes. Public identifiers only. */
+    __GALAXY_CONFIG__?: Record<string, string>;
+  }
+}
+
+/** The build environment, overridden by what the hosting stack set for this deployment. */
+export function appEnv(): Record<string, string | undefined> {
+  return { ...import.meta.env, ...window.__GALAXY_CONFIG__ };
+}
+
 export interface StudioEnv {
   cognito: CognitoConfig | null;
   productCatalogApiBaseUrl: string;
@@ -28,7 +40,7 @@ export interface StudioEnv {
   appsyncEventsUrl: string | null;
 }
 
-export function readStudioEnv(env: Record<string, string | undefined> = import.meta.env): StudioEnv {
+export function readStudioEnv(env: Record<string, string | undefined> = appEnv()): StudioEnv {
   const domain = env.VITE_COGNITO_DOMAIN;
   const clientId = env.VITE_COGNITO_CLIENT_ID;
   const redirectUri = env.VITE_COGNITO_REDIRECT_URI ?? `${window.location.origin}/`;

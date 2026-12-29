@@ -178,6 +178,8 @@ async function checkSource() {
 }
 
 async function plan(out) {
+  console.log('Building the web apps...');
+  await run('npm', ['run', 'build', '-w', '@galaxy/studio', '-w', '@galaxy/project-portal']);
   console.log('Synthesizing the stacks...');
   await run(CDK, ['synth', '--quiet', '--profile', PROFILE, '--output', out], INFRA);
   const manifest = JSON.parse(readFileSync(path.join(out, 'manifest.json'), 'utf8'));
