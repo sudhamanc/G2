@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:07:24.579Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: dispatched review-code to code-reviewer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "72d8480b-ea5c-4145-b3be-9142ce8d26cf",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4227"
+}

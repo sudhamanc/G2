@@ -2,7 +2,8 @@
 
 - **Stage:** review-security · **Reviewer:** security-reviewer · **Date:** 2026-12-28
 - **Mode:** code — reviewed the delivered implementation in this checkout
-  (`change/add-archetype-registry`, base `a56c4409`, working tree) against
+  (`change/add-archetype-registry`, base `03f81517` = merge of `main` into the
+  feature branch; feature commit `9ef50409`, working tree) against
   `openspec/changes/add-archetype-registry/factory/threat-model.md` (PASS, re-run
   cycle 1 — F-1…F-4 closed, residuals R-1…R-10 accepted), `design.md`
   (Security and IAM, Configuration, Error model, Integration, Concurrency),
@@ -11,105 +12,110 @@
   `contracts/asyncapi/service-catalog.yaml`, ADR-0034/0035, and AGENTS.md
   §7/§8.4/§8.6.
 - **Implementation digest (verified before and after review, equals assigned):**
-  `aee2fc8c90a0efc4e624d9e7e4a7528c5fb1d96c03ecbc36a782c2b1ded9d0fa`
-- **Test receipt (`testRun`):** `c40495a4-8915-4629-9928-0345c7303941:1`
+  `239ed07ec64f545f6d3736d3e5e801d9467929389ee3cda84ad72cfd6fc5cc4d`
+- **Test receipt (`testRun`):** `14530967-7c64-4019-bd97-c0abc9bb6e2b:1`
   (validation receipt `d77ae105-c8c5-4f1f-adc3-ec3e51de9de1:1`)
-- **Prior security review:** the same change passed at digest `e20aabd9…`
-  (review-security, 2026-12-27). This review re-verifies the whole change on
-  the new digest after tasks 10.1 and 10.2 landed.
+- **Prior security reviews:** the same change passed at digest `e20aabd9…`
+  (2026-12-27) and at digest `aee2fc8c…` (2026-12-28, after tasks 10.1/10.2).
+  This review re-verifies the whole change on the **merged** digest
+  `239ed07e…` after the coordinator merged `main` into the branch.
 - **Verdict: PASS** — no blocker, no major, no open security finding. Three minor
   advisory items (all non-exploitable; owner `backend-developer` /
-  `devops-engineer`, advisory only) and several observations are recorded below.
-  Every required mitigation of the threat model is verified **in the delivered
-  code**, not only in tests. The four earlier threat-model findings (F-1 major,
+  `devops-engineer`, advisory only) and observations are recorded below. Every
+  required mitigation of the threat model is verified **in the delivered code**,
+  not only in tests. The four earlier threat-model findings (F-1 major,
   F-2/F-3/F-4 minor) are closed and their fixes are present in the code;
   residuals R-1…R-10 remain accepted.
 
-## 0. Delta since the prior security review (tasks 10.1 and 10.2)
+## 0. Delta since the prior security review (merge of `main`)
 
-The only implementation delta on this digest is **two new, non-deployed
-files** — no source, contract, spec, stack, test or lockfile changed:
+Since the prior review at digest `aee2fc8c…`, the coordinator merged `main` into
+the feature branch (`03f81517`, taking in feature commit `9ef50409` and the
+`main` commits — `perf: speed up build, deploy and runtime`, roadmap `Writes`
+for rows 1/3/6, factory tooling). The implementation digest moved from
+`aee2fc8c…` to `239ed07e…`.
 
-| File | Task | Nature |
+**What the merge changed (98 files between `9ef50409` and `03f81517`):**
+
+| Area | Change | Security effect |
 |---|---|---|
-| `docs/runbooks/archetype-registry-release.md` (393 lines) | 10.1 | Documentation-only human-gated release runbook (no executable code) |
-| `scripts/smoke_archetype_registry.py` (949 lines) | 10.2 | Operator-run post-deploy smoke script (not deployed, not imported by tests) |
+| `services/service-catalog`, `services/product-catalog` **production source** | **None** — the merge touched only their `tests/conftest.py` (session-scoped moto backend for test speed) and `services/service-catalog/tests/test_concurrency.py` (moto fixture) | None; test-only |
+| `services/*/src` (other components), `simulators/cpq/src` | `main`'s perf changes (thread-pooled independent catalog/health reads; M2M token lock; capture-transport API-key TTL cache) | Outside this change's components and threat-model boundary; no new network surface or credential handling change observed |
+| `infra/lib/constructs/galaxy-python-function.ts` | Bundling perf: persistent requirements export cache, source-copy excludes (`__pycache__`, `.venv`, etc.) | No IAM role, policy, environment, secret, log-retention or runtime change; the change's stacks (`service-catalog-stack.ts`, `product-catalog-stack.ts`, `identity-stack.ts`) are **unchanged** by the merge (verified by file list) |
+| `infra/{cdk.json,jest.config.js,eslint.config.mjs,tsconfig.json}`, `.factory/*` | Tooling/config (tsx import mode, jest ignore cdk.out, lint ignores, `isolatedModules`, `autoApprove` per AGENTS §8.8) | Build/test/factory-tooling only; `autoApprove` is the director's Git-write gate change, not an application permission or access-control change |
+| `scripts/{merge-cdk-outputs,smoke-test,smoke_notifications_deploy,workspace-tasks}.*`, `docs/**`, `.opencode/**`, `AGENTS.md` | `main` tooling/docs/roadmap and factory prompts | No secrets or host literals added in these diffs (grep for secret/URL patterns on the `main` script diffs is clean) |
+| `tests/security/test_orchestration_security.py` | `main`'s test adjustment (unrelated component) | None |
 
-Confirmed: `git diff --stat a56c4409` still lists the same 68 tracked files as
-the prior review; the two files above are the only new untracked files beyond
-the prior set (`docs/runbooks/archetype-registry-operations.md` was already
-present). Suite results on this digest are identical to the prior review.
+**What did not change in the merge:** all `contracts/**`; all
+`services/service-catalog/src/**`, `services/product-catalog/src/**`,
+`packages/py-common/src/**`, `packages/fulfillment-dsl/**`; all new migrations
+and the migration-lambda mirrors; the change's Cedar policies and IAM grants.
+The two task-10.1/10.2 files are byte-identical to the prior review (sha256
+`6f4f5d76…` for `scripts/smoke_archetype_registry.py`; `git diff 03f81517`
+shows no change to either file). The refreshed `factory/test-report.md` records
+the new digest/run and the same results; working-tree delta vs `03f81517` is
+only factory/agent prompt files plus `factory/log.md` and
+`factory/test-report.md`.
 
-### 0.1 `scripts/smoke_archetype_registry.py` — verified
+**Fresh verification on the merged digest `239ed07e…`** (all identical to the
+prior review): service-catalog 1228 passed, product-catalog 572 passed,
+py-common 439 passed, security 51 passed, local integration 71 passed,
+service-catalog registry/concurrency 265 and seed/migration/events/router/
+patterns/guards 293 passed, product-catalog client/domain 238 and
+migrations/seed/specs/promotions 173 passed, infra full suite 32 suites / 653
+tests passed, migration lambda suites 16 + 16 passed, `npx cdk synth` exit 0
+with cdk-nag active, `uvx pip-audit` clean, `npm audit --omit=dev` 0
+vulnerabilities, secret grep clean, smoke script `py_compile` OK and
+`--list-checks` exit 0 (12 checks), `npx openspec validate
+add-archetype-registry --strict` valid, no open board threads for this run.
 
-- **No embedded secrets or host literals.** Static scan (grep for `AKIA`,
-  `arn:aws`, `https?://`, `BEGIN … PRIVATE KEY`, `api_key=`, `token=`,
-  `password=` values) is clean. The only secret-adjacent constant is the
-  **secret name** `galaxy/dev/identity/admin-user-password` (a Secrets Manager
-  reference, not a value), read at run time via `get_secret_value`
-  (`secret_value`, lines 270-275). Endpoints, Cognito client/pool ids and the
-  policy-store id are read from `infra/cdk-outputs.dev.json` (lines 349-364);
-  the only host-like literals are the AWS region constant `us-east-2` and the
-  Cognito email attribute domain `galaxy-dev.example` (not a request target).
-  The runbook carries `<account>` placeholders only; its one `arn:aws:ssm:…`
-  string is the documented exact-ARN grant with `<account>` unexpanded (no real
-  account/credential).
-- **Secrets handling.** The admin password comes from Secrets Manager and is
-  passed only into `cognito_auth.sign_in`; it is never printed. Throwaway
-  `serviceDesigner` / `catalogManager` Cognito users are created with
-  `secrets.choice`-generated 20-character passwords (`_strong_password`, lines
-  286-297, CSPRNG) and deleted best-effort in the `finally` block (lines
-  924-938). Access tokens are held in local variables and never printed;
-  `http()` prints only API responses (`_short(text)`), which are catalog
-  definitions/TMF errors — no tokens or secret values. `cognito_auth.sign_in`
-  surfaces Cognito `InitiateAuth` errors without echoing the password.
-- **TLS / transport.** `urllib.request.urlopen` with default certificate
-  verification; fixed 60 s timeout; no custom SSL context or redirect-to-host
-  behaviour controlled by input. The script is an operator tool, not a deployed
-  component: it takes no user-supplied URL and reads endpoints from the
-  operator's own outputs file — no SSRF surface.
-- **Not invoked by any automated test.** Grep over `tests/`, `services/`,
-  `packages/`, `infra/test`, `infra/lib`, `infra/package.json`, `package.json`
-  finds no reference to `smoke_archetype_registry`; the script has no
-  `test_` name and only runs under `if __name__ == "__main__"`. Mentions exist
-  only in the runbook, `tasks.md`, board messages and the test report.
-- **Offline checks pass.** `python3 -m py_compile
-  scripts/smoke_archetype_registry.py` → OK; `python3
-  scripts/smoke_archetype_registry.py --list-checks` → exit 0, 12 checks C01–C12
-  covering the design deploy smoke sequence (seeded archetypes/modifiers,
-  declaration create, freshly published pattern, archetype create 201+Location,
-  resolution PONR name+stepId, retire 200, catalogManager 403 / serviceDesigner
-  201, DELETE 404, unauthenticated 401, `manageArchetypeRegistry` policy,
-  SSM parameter resolve). No AWS or deploy call was made in this review.
-- **Operator-only, human-gated.** The runbook states plainly that automated
-  deployment is disabled (`stages.deploy = false`, AGENTS.md §4.4), that no
-  agent runs `cdk deploy`/`cdk destroy`/mutating AWS commands, that every
-  deploy command is an approval point, and that the human decides cleanup. The
-  script's cleanup deletes only the draft product specification it created
-  (product-catalog guarded DELETE on a non-active, unreferenced row) and the
-  two throwaway users.
+### 0.1 Task-10.2 operator smoke script — re-verified on the merged digest
 
-### 0.2 `docs/runbooks/archetype-registry-release.md` — verified
+- **No embedded secrets or host literals.** Grep for `AKIA`, `arn:aws`,
+  `https?://`, `BEGIN … PRIVATE KEY`, `api_key=`, `token=`/`password=` values
+  is clean. The only secret-adjacent constant is the **secret name**
+  `galaxy/dev/identity/admin-user-password` (Secrets Manager reference, read at
+  run time via `get_secret_value`); endpoints/ids come from
+  `infra/cdk-outputs.dev.json`; the only host-like literals are `us-east-2`
+  and the Cognito email attribute domain `galaxy-dev.example` (not a request
+  target).
+- **Secrets handling.** Admin password from Secrets Manager is passed only to
+  `cognito_auth.sign_in` and never printed; throwaway `serviceDesigner` /
+  `catalogManager` users get `secrets.choice`-generated 20-character passwords
+  and are deleted best-effort in `finally`; access tokens are local variables
+  never printed; `http()` prints only catalog/TMF API responses;
+  `cognito_auth.SignInError` carries the Cognito error message only (no
+  password). `urllib.request` default TLS verification, 60 s timeout, no
+  user-supplied URL.
+- **Not invoked by any automated test.** `git grep` over `tests/`, `services/`,
+  `packages/`, `infra/`, `scripts/`, `package.json` finds no reference outside
+  the script's own docstring; no `test_` name; runs only under
+  `if __name__ == "__main__"`. Board/runbook/tasks mentions only.
+- **Offline checks pass on the merged tree.** `python3 -m py_compile
+  scripts/smoke_archetype_registry.py` → OK; `--list-checks` → exit 0, 12
+  checks C01–C12 covering the design deploy smoke sequence.
+- **Code-reviewer advisories on this file (non-blocking, referenced):** RC-7
+  (m-3981): the script does not apply the `https` + `*.execute-api.us-east-2.amazonaws.com`
+  allowlist that `scripts/smoke-catalog-promotion.py` applies before sending
+  bearer tokens. Low risk (endpoints read from the operator's locally trusted
+  outputs file; the script is operator-run, not deployed, and takes no
+  user-supplied URL); advisory, consistent with SEC-A3. RC-8 (m-3978,
+  `MessageAction='SUPPRESS'`), RC-10 (m-3977, ruff formatting) are style nits.
 
-- Human-gated release procedure only; documents unchanged deploy order
-  `ProductCatalog → ServiceCatalog` ending in `dev`, the local verification
-  gate (typecheck/lint/build/test/synth — synth clean, zero new
-  acknowledgments), the synth assertions (one exact-ARN `ssm:GetParameter`, no
-  runtime `ssm:PutParameter`, one SSM `String` parameter in
-  `Galaxy-dev-ServiceCatalog`, exact Cedar policy, Identity schema entry, no
-  new stack/Lambda/HTTP API/SQS/secret/DynamoDB), the authorization matrix,
-  V-5/V-6 rows, additive rollback notes, and the human cleanup decision
-  (AGENTS.md §4.4).
-- No secrets, real account ids or live endpoints embedded (`<account>`
-  placeholder; parameter names and ARNs are non-secret references).
-- Correctly records the pre-existing `Galaxy-dev-ProjectManagement`
-  `DocumentPolicySeedFunction` `ssm:PutParameter` as the only app-wide
-  `ssm:PutParameter`, unchanged and outside this change; the catalog stacks
-  granted on this change hold none.
-- No destructive or mutating command is executed by any agent; teardown is
-  documented as approval-gated (referencing `docs/runbooks/deploy-dev.md`) and
-  warns that the registry DDL survives stack destroy (dev-only) and that
-  tables/rows are a manual human-only action.
+### 0.2 Task-10.1 release runbook — re-verified (unchanged)
+
+`docs/runbooks/archetype-registry-release.md` is documentation-only and
+human-gated: automated deployment disabled (`stages.deploy = false`, AGENTS
+§4.4), no agent runs `cdk deploy`/`cdk destroy`/mutating AWS commands, every
+deploy is an approval point, unchanged deploy order `ProductCatalog →
+ServiceCatalog` ending in `dev`, local verification gate, synth assertions (one
+exact-ARN `ssm:GetParameter`, no runtime `ssm:PutParameter`, one SSM `String`
+parameter, exact Cedar policy, Identity schema entry, no new
+stack/Lambda/HTTP API/SQS/secret/DynamoDB), authorization matrix, V-5/V-6 rows,
+additive rollback notes and the human cleanup decision. No secrets, real
+account ids or live endpoints embedded; it correctly records the pre-existing
+`Galaxy-dev-ProjectManagement` `DocumentPolicySeedFunction` `ssm:PutParameter`
+as the only app-wide one (unchanged, outside this change).
 
 ## 1. Verdict rationale
 
@@ -118,9 +124,10 @@ vocabulary (archetype/modifier definitions, product-specification declarations,
 pattern reservation/retirement guards), the new reverse cross-catalog edge
 (`product-catalog` → `service-catalog` via an SSM-resolved URL forwarding the
 caller's own token), and fail-closed authorization/availability. No customer,
-order, payment, PII, agent or UI surface exists. The new task-10.x files add no
-attack surface: a documentation runbook and an operator-invoked, non-deployed
-smoke script with no embedded secrets/hosts and no automated invocation.
+order, payment, PII, agent or UI surface exists. The task-10.x files add no
+attack surface (documentation + operator-invoked, non-deployed smoke script),
+and the `main` merge does not touch this change's production source, contracts,
+migrations, Cedar policies or IAM.
 
 Verified in the delivered code: authentication required-by-default on every new
 and changed route (`tmf_handler(..., auth=auth_config())`), fail-closed Cedar
@@ -135,19 +142,6 @@ allowlist (F-4), collection-exhaustion fail-closed guard reads (F-2), the
 modifier domain-edit local guard (F-3), no new secret/identity/stack/queue, and
 `assert_no_secrets` before every audit and outbox write.
 
-Checked fresh in this checkout on digest `aee2fc8c…`: security suite 51 passed;
-local integration suites 71 passed; service-catalog registry/concurrency/
-archetype/modifier/repository suite 265 passed; service-catalog seed/migration/
-events/router/patterns/guards suite 293 passed; product-catalog client+domain
-suite 238 passed; product-catalog migration/seed/specifications/promotions
-suite 173 passed; infra full suite 32 suites / 653 tests passed;
-`npx cdk synth` exit 0 with cdk-nag `AwsSolutionsChecks` active (no nag errors);
-`uvx pip-audit` → no known vulnerabilities; `npm audit --omit=dev` → 0
-vulnerabilities; secret grep over changed source trees and the new files →
-clean; smoke script `py_compile` OK and `--list-checks` exit 0 (12 checks);
-`npx openspec validate add-archetype-registry --strict` valid; open board
-threads addressed to `security-reviewer` for this run: none.
-
 ## 2. Threat-model finding fixes verified in code (F-1…F-4)
 
 | Finding | Fix claimed | Verified in delivered code? | Where |
@@ -157,20 +151,20 @@ threads addressed to `security-reviewer` for this run: none.
 | **F-3 (minor advisory, closed)** — modifier domain edit leaves active archetype variant condition referencing a disallowed value | On enumerated `allowedValues` edit, evaluate every active archetype's variant conditions against the candidate; any removed value in use → 409 naming the archetype | **yes** | `registry_repository.py:641-645,731-756` (`active_archetype_conditions_for_modifier`, jsonb decoded in memory, never in SQL); `registry_validation.py:762-789` (`validate_modifier_allowed_values_edit`); `modifiers.py:766-771` runs it inside `_patch_work`; `test_f3_modifier_domain_edit_guard_rejects_removal_naming_archetype` and the integration F-3 test pass (409 naming archetype, state unchanged, no audit/outbox/event) |
 | **F-4 (minor advisory, closed)** — SSM-resolved URL is the destination for the forwarded caller token; pin host allowlist and parameter write least privilege | URL validated against the deployment-fixed allowlist before use/cache (rejected URL never cached); only CloudFormation writes the parameter; no runtime role holds `ssm:PutParameter` | **yes** | `product_catalog/service_catalog_client.py:143-173` (`https` only; rejects whitespace/control/`?#@\`; no userinfo; port absent or 443; host `_ALLOWED_HOST = [a-z0-9]+\.execute-api\.us-east-2\.amazonaws\.com` fullmatch; path exact `BASE_PATH`), `_resolve_endpoint:190-219` validates before caching (`_VALIDATED_ENDPOINT`) and raises 503 before any outbound call; `infra/lib/product-catalog-stack.ts` adds one `ssm:GetParameter` on the exact parameter ARN, no wildcard, no `ssm:*`; `infra/lib/service-catalog-stack.ts:453-459` creates the `StringParameter` (no SSM grant on any runtime role); `infra/test/{product,service}-catalog-stack.test.ts` assert no stack role policy contains `ssm:PutParameter` (653/653 full infra suite pass); out-of-allowlist/SSM-failure tests pass |
 
-## 3. Build verification checklist V-1…V-8 (checked against code and fresh runs)
+## 3. Build verification checklist V-1…V-8 (checked against code and fresh runs on the merged digest)
 
 | Item | Evidence verified | Result |
 |---|---|---|
 | **V-1 (F-1 guard serialization)** | Guard upsert is the first statement of every archetype/modifier write transaction and the pattern-retirement transaction (`archetypes.py:606,736`; `modifiers.py:672,749`; `patterns.py:303-306`); validation runs after the upsert inside `db.transaction(work, ...)`; `test_registry_concurrency.py` 13 tests pass (two creates → one 201/one 400; pattern retire vs create; modifier retirement/domain edit vs archetype create/edit; mutation check; invariant reads; OCC exhaustion → 503 no outbox) | PASS |
 | **V-2 (negative routes, no definition DELETE)** | `router.py:121-134` registers `/archetype[/{id}]` and `/modifier[/{id}]` GET/POST/PATCH only, `archetypeResolution` GET only; any other method/shape → `_match` None → TMF 404; no DELETE SQL for definition rows (`registry_repository.py` only `DELETE FROM service_catalog_archetype_variant` same-transaction replace; AST test `test_registry_repository_sql_is_parameterized_and_has_no_fstring_sql`); security + integration negative-route tests pass | PASS |
 | **V-3 (fail-closed matrix)** | `tests/integration/test_archetype_registry_fail_closed_local.py` (50 tests) passes: guard routes × timeout/transport/5xx/401/403/302/malformed/oversize/inconsistent headers/empty page/page cap/deadline; resolution failures; product-catalog declaration create against SSM failure, missing/empty, 8 out-of-allowlist URLs, redirect, header injection, malformed/oversize, second-call failures; patch/transition/rollback failures; OCC exhausted; legacy rows — each asserting 503 naming the peer, state unchanged, no audit, no outbox, no event | PASS |
-| **V-4 (backfill parity, seed declarations, legacy guard)** | `test_product_catalog_migrations.py`/`test_product_catalog_seed.py` pass (173 with specs+promotions): 0030–0033 in order, idempotent backfill of exactly the seed rows, parity with `seed_ids()`/`seed_declarations`, async index on `archetype_code` only; legacy rows read without a declaration and guards ignore a declaration-less active row (`validate_active_declarations`: `if not archetype_code and not declarations: continue`); `if archetype is not None` in `spec_to_resource` | PASS |
+| **V-4 (backfill parity, seed declarations, legacy guard)** | `test_product_catalog_migrations.py`/`test_product_catalog_seed.py` pass: 0030–0033 in order, idempotent backfill of exactly the seed rows, parity with `seed_ids()`/`seed_declarations`, async index on `archetype_code` only; legacy rows read without a declaration and guards ignore a declaration-less active row (`validate_active_declarations`: `if not archetype_code and not declarations: continue`); `if archetype is not None` in `spec_to_resource` | PASS |
 | **V-5 (Cedar rows)** | `infra/lib/service-catalog-stack.ts:209-218` exact `manageArchetypeRegistry` permit (User-only, admin or serviceDesigner); `infra/lib/identity-stack.ts` adds the action/reference resource type (`AppliesTo principalTypes: ['User']`, no permit); infra tests assert the exact statements, no forbid on this action, catalogManager absent from the action (653/653 pass). Python: fail-closed deny 403; `GALAXY_POLICY_FORCE_FAIL=true` → 503 on every mutation with reads 200 (`test_f_registry_policy_force_fail_503_on_every_mutation_and_reads_up` passes); missing token → 401; the runbook records the deploy-smoke role matrix and the operator smoke C08/C11 rows | PASS (local); live deploy smoke row remains human-gated |
-| **V-6 (devops infra)** | `npx cdk synth Galaxy-dev-ServiceCatalog Galaxy-dev-ProductCatalog Galaxy-dev-Identity -c env=dev` **exit 0** with cdk-nag `AwsSolutionsChecks` registered (no nag errors); full infra suite 32 suites / 653 tests pass; one new exact-ARN `ssm:GetParameter` on product-catalog; no `ssm:PutParameter` in either catalog stack (grep + stack tests; the only app-wide `ssm:PutParameter` is the pre-existing `ProjectManagement` `DocumentPolicySeedFunction`, unchanged, outside this change); SSM parameter created by ServiceCatalogStack; no new secret/audience/stack/function/queue. Task 10.1 runbook reviewed: human-gated deploy sequence ending in `dev`, local gate, synth assertions, authorization matrix, V-5/V-6 rows, rollback notes, cleanup decision. Task 10.2 smoke script verified offline (`py_compile` OK, `--list-checks` C01–C12 exit 0, no embedded endpoints/secrets, not invoked by any automated test). No deployment or AWS mutation run (human gate) | PASS (synth/local/offline) |
+| **V-6 (devops infra)** | `npx cdk synth Galaxy-dev-ServiceCatalog Galaxy-dev-ProductCatalog Galaxy-dev-Identity -c env=dev` **exit 0** on the merged tree with cdk-nag `AwsSolutionsChecks` registered (no nag errors); full infra suite 32 suites / 653 tests pass; migration lambda suites 16 + 16 pass; one new exact-ARN `ssm:GetParameter` on product-catalog; no `ssm:PutParameter` in either catalog stack (grep + stack tests; the only app-wide `ssm:PutParameter` is the pre-existing `ProjectManagement` `DocumentPolicySeedFunction`, unchanged, outside this change); SSM parameter created by ServiceCatalogStack; no new secret/audience/stack/function/queue. Task 10.1 runbook and task 10.2 smoke script verified offline (`py_compile` OK, `--list-checks` C01–C12 exit 0, no embedded endpoints/secrets, not invoked by any automated test). The merged `galaxy-python-function.ts` bundling change adds no IAM/env/secret change and does not alter the change's stacks. No deployment or AWS mutation run (human gate) | PASS (synth/local/offline) |
 | **V-7 (outbox/event assertions)** | `events.py:280-402`: `ArchetypeStateChangeEvent`/`ModifierStateChangeEvent` payload only `id`/`code`/`name?`/`status`, `order_id=None`, outbox written via `OutboxWriter.write` (`assert_no_secrets` at `events.py:315`); write only on create/retirement; content edits/rejections/resolutions/negative routes publish nothing (`test_service_catalog_events.py`, contract event tests, `test_f_registry_secret_shaped_value_fails_closed_before_audit_or_outbox`); correlation forwarded to peer reads | PASS |
 | **V-8 (cross-client security)** | `tests/security/test_archetype_registry_security.py` (28) + `tests/security/test_service_catalog_security.py` (4 new) pass: 1 s/3 s/1 MiB constants and connect-timeout propagation; 302 not followed (one connection, Location never requested/echoed, `__cause__`/`__context__` None); oversize fails closed before parse; CR/LF/NUL header refusal before any outbound call (both clients); token absent from logs/errors/exception args; error mapping to 503 `UpstreamUnavailable` naming the peer with status class only, no upstream body/headers; archetype code pattern validated before endpoint resolution/URL construction and URL-encoded; `fields=` absent from the repository module; AST + binding-spy proof that SQL is fixed literals with `%s` params and no definition DELETE; F-3 guard through the real handler | PASS |
-| **V-9 (review-security inputs)** | `uvx pip-audit` → *No known vulnerabilities found*; `npm audit --omit=dev` → *found 0 vulnerabilities*; secret grep over `services/*/src`, `infra/lib`, `packages/py-common/src` and the two new files → only pre-existing ARN/secret-name references and comments, no credential values; no new third-party dependency (stdlib `http.client`); no open thread addressed to `security-reviewer`; prior advisory threads m-3895/m-3896/m-3897 remain advisory | PASS |
-| **V-10 (frontend)** | No `apps/**` or `agents/**` files in the diff | N/A |
+| **V-9 (review-security inputs)** | `uvx pip-audit` → *No known vulnerabilities found*; `npm audit --omit=dev` → *found 0 vulnerabilities*; secret grep over `services/*/src`, `infra/lib`, `packages/py-common/src`, `scripts/smoke_archetype_registry.py` → only pre-existing ARN/secret-name references and comments, no credential values; no new third-party dependency (stdlib `http.client`); no open thread addressed to `security-reviewer`; prior advisory threads m-3895/m-3896/m-3897/m-3969 remain advisory | PASS |
+| **V-10 (frontend)** | No `apps/**` or `agents/**` files in the change's diff (`main`'s `apps/project-portal/src/test/helpers.tsx` test-helper change is unrelated output-capture plumbing) | N/A |
 
 ## 4. Focus-area verification (delivered code)
 
@@ -202,7 +196,7 @@ threads addressed to `security-reviewer` for this run: none.
 
 ### 4.5 Frontend / AI features / dependencies
 
-- **Frontend:** N/A — no UI, AppSync channel or browser-storage code in the diff.
+- **Frontend:** N/A — no UI, AppSync channel or browser-storage code in this change's diff.
 - **Agents/MCP:** N/A — no agent, MCP tool, model profile or eval changes; obligations recorded in threat-model R-6.
 - **Dependencies:** no new third-party dependency; `uvx pip-audit` no known vulnerabilities; `npm audit --omit=dev` 0 vulnerabilities; no lockfile change for a new package. The operator smoke script uses only the Python stdlib plus the already-present `boto3` (and the test-only `tests/integration/cognito_auth.py`), so it adds no package.
 
@@ -227,6 +221,7 @@ threads addressed to `security-reviewer` for this run: none.
 | Pattern-retirement guard spans all archetypes (base+variant, any status) | **yes** | `registry_repository.py:619-673`; `patterns.py:352-362`; tests |
 | No new secret / identity / stack / queue / always-on resource | **yes** | stack diffs; cdk synth; secret grep |
 | Operator smoke script: no embedded secrets/hosts; no automated invocation; human-gated | **yes** | `scripts/smoke_archetype_registry.py` (values from `infra/cdk-outputs.dev.json` + Secrets Manager at run time); grep across tests/infra/services/packages; runbook §5; `--list-checks` exit 0 |
+| `main` merge did not alter this change's source/contracts/stacks/Cedar/IAM | **yes** | `git diff --name-only 9ef50409 03f81517` — only `galaxy-python-function.ts` bundling perf under `infra/lib`, plus tests/tooling/docs outside this change |
 
 ## 6. Findings
 
@@ -235,16 +230,41 @@ verified in code (§2). The following are advisory only and do not block PASS.
 
 | id | Severity | Owner | File:line | Explanation | Fix guidance | Disposition |
 |---|---|---|---|---|---|---|
-| SEC-A1 | minor | `backend-developer` | `services/product-catalog/src/product_catalog/specifications.py:422-466` | Carried from the prior review: `_registry_validate_declaration` performs the registry peer GET(s) before Pydantic shape validation of the `modifiers` payload (`domain.validate_declaration` runs `ArchetypeDeclaration` after the client calls). An authenticated, Cedar-authorized catalog manager sending a malformed `modifiers` array triggers up to two bounded peer GETs and, if the registry is unavailable, gets a 503 instead of a 400. Not an authorization bypass or injection; bounded, role-gated, rate-limited. | Optionally validate the declaration shape before the peer read so malformed payloads answer 400 with no outbound call and no peer dependency. | advisory |
-| SEC-A2 | nit | `backend-developer` | `services/product-catalog/src/product_catalog/service_catalog_client.py:269-285`; `services/product-catalog/src/product_catalog/promotions.py:1250-1293` | Carried from the prior review: (a) `ServiceCatalogClient.list_active_modifiers` reads `limit=1000` without paging — if the active-modifier collection ever exceeded 1000 rows the client would see a subset and declaration validation would fail closed (400 naming an unknown modifier), not fail open (seed volume is 8). (b) `_revalidate_restored_declaration` calls `list_active_modifiers` even when `get_archetype` returns `None` (rule 1 would already refuse), adding one bounded GET on the fail path. | No action required at showcase volume; optionally page the modifier list and skip the second GET when the archetype view is `None`. | advisory |
-| SEC-A3 | nit | `devops-engineer` | `scripts/smoke_archetype_registry.py:373-378,910-911` | The operator smoke script prints `_short(exc)` on sign-in/policy/SSM failures. AWS/Cognito error text does not echo the password or secret value (verified in `tests/integration/cognito_auth.py`: `SignInError` carries the Cognito error message only), so no credential leaks; the output may still include request ids/error detail in operator logs. Also the throwaway Cognito users are removed best-effort in `finally` (lines 924-938) and the freshly created CFS spec/pattern/retired archetype are intentionally left in dev. | Optional: print only the exception class for failure summaries; no change required for release. | advisory |
+| SEC-A1 | minor | `backend-developer` | `services/product-catalog/src/product_catalog/specifications.py:422-466` | Carried: `_registry_validate_declaration` performs the registry peer GET(s) before Pydantic shape validation of the `modifiers` payload; a malformed `modifiers` array from an authenticated, Cedar-authorized catalog manager triggers up to two bounded peer GETs and returns 503 instead of 400 if the registry is unavailable. Not an authorization bypass or injection; bounded, role-gated, rate-limited. | Optionally validate the declaration shape before the peer read. | advisory |
+| SEC-A2 | nit | `backend-developer` | `services/product-catalog/src/product_catalog/service_catalog_client.py:269-285`; `services/product-catalog/src/product_catalog/promotions.py:1250-1293` | Carried: (a) `list_active_modifiers` reads `limit=1000` without paging (would fail closed, not open, above 1000 active modifiers; seed volume 8). (b) `_revalidate_restored_declaration` calls `list_active_modifiers` even when `get_archetype` returns `None` (one extra bounded GET on the fail path). | No action required at showcase volume. | advisory |
+| SEC-A3 | nit | `devops-engineer` | `scripts/smoke_archetype_registry.py:373-378,910-911` | Carried: prints `_short(exc)` on sign-in/policy/SSM failures; AWS/Cognito error text does not echo the password or secret value (cognito_auth `SignInError` carries the Cognito error message only), so no credential leak; operator logs may include request ids/error detail. Throwaway Cognito users are removed best-effort in `finally`; CFS spec/pattern/retired archetype are intentionally left in dev. | Optional: print only the exception class for failure summaries. | advisory |
 
 ### Observations (non-findings)
 
-- **Smoke-run leftovers in dev:** by design the operator smoke run (task 10.2) leaves the created CFS service specification, the freshly published pattern and the retired archetype in dev (the draft product specification and throwaway Cognito users are cleaned up). Because the pattern is referenced by the retired archetype it cannot be retired (R-9); each run creates uniquely suffixed objects. Dev-only demo data, not a security issue; noted for the operator.
-- **Pre-existing `ssm:PutParameter`:** `infra/lib/project-management-stack.ts:531` holds `ssm:PutParameter`/`DeleteParameter` for its own parameter. This is pre-existing and outside this change's stacks; the new `/galaxy/<env>/service-catalog/api-endpoint` parameter has no runtime writer (verified by grep, stack tests and synth; the runbook records this accurately).
-- **Cross-database write skew (R-1):** the guard-vs-activation race across the two DSQL clusters remains the accepted residual (both handlers re-read the peer immediately before the OCC-retried write and re-validate; resolution reports stale declarations as 409). No new evidence changes this disposition.
-- **Auth-only reads (R-2):** any valid token reads archetype/modifier definitions and resolution output; catalog definitions contain no PII or customer data. Accepted by spec and consistent with the delivered catalog read model.
+- **Code-reviewer advisories cross-referenced (non-blocking):** RC-7 (m-3981)
+  notes the operator smoke script does not apply the `https` + `*.execute-api.us-east-2.amazonaws.com`
+  allowlist that `scripts/smoke-catalog-promotion.py` applies before sending
+  bearer tokens. Low risk: endpoints come from the operator's locally trusted
+  `infra/cdk-outputs.dev.json`; the script is operator-run, non-deployed and
+  accepts no user-supplied URL. Advisory, consistent with SEC-A3. RC-8
+  (`MessageAction='SUPPRESS'`), RC-9 and RC-10 (ruff formatting) are style nits.
+- **Smoke-run leftovers in dev:** by design the operator smoke run leaves the
+  created CFS service specification, freshly published pattern and retired
+  archetype in dev (the draft product specification and throwaway Cognito users
+  are cleaned up). Because the pattern is referenced by the retired archetype
+  it cannot be retired (R-9); each run creates uniquely suffixed objects.
+  Dev-only demo data, not a security issue.
+- **Merge observation:** `main`'s `perf` commit adds a persistent local
+  requirements-export cache for CDK Lambda bundling under
+  `GALAXY_BUNDLE_CACHE_DIR` or `os.tmpdir()` and excludes cache dirs from
+  assets. This is build-machine tooling; it stores only `uv export`
+  requirements (names/versions, no secrets), uses a temp-file + rename write,
+  and changes no IAM role, env var or deployed resource. `.factory/config.json`
+  `autoApprove: true` reflects AGENTS.md §8.8 (director Git writes
+  pre-approved once gates pass) — factory tooling, not an application access
+  control; specialists still never run Git writes.
+- **Pre-existing `ssm:PutParameter`:** `infra/lib/project-management-stack.ts:531`
+  holds `ssm:PutParameter`/`DeleteParameter` for its own parameter — pre-existing,
+  outside this change's stacks; the new
+  `/galaxy/<env>/service-catalog/api-endpoint` parameter has no runtime writer
+  (verified by grep, stack tests, synth and the runbook).
+- **Cross-database write skew (R-1)** and **auth-only reads (R-2)** remain the
+  accepted residuals; no new evidence changes their disposition.
 
 ## 7. Residual risks (accepted — threat-model §7 R-1…R-10)
 
@@ -259,23 +279,24 @@ definitions (accepted, documented); R-8 retired definitions remain
 content-editable (accepted precedent, audited); R-9 patterns referenced by any
 archetype cannot be retired (accepted by spec); R-10 single guard-row hot-row
 serialization with bounded OCC retries → 503 (accepted trade-off). No new
-residual was introduced by the implementation or the task-10.x files.
+residual was introduced by the implementation, the task-10.x files or the `main`
+merge.
 
 ## 8. Board record
 
 - Open threads addressed to `security-reviewer` for this run: **none**
   (`board threads --open --to security-reviewer --change add-archetype-registry
-  --run ade21268-5d42-4362-a1a4-f055e8bb11da` → no threads).
+  --run 37c9e28f-645a-4d26-97f4-93bd1028e259` → no threads).
 - Prior-review advisories remain non-blocking: SEC-A1 / SEC-A2 on m-3895
-  (corrected body in reply m-3897) and m-3896, owner `backend-developer`.
-- SEC-A3 is a nit advisory: posted as a non-actionable board message m-3969
-  with owner `devops-engineer`; it allows PASS.
+  (corrected body in reply m-3897) and m-3896, owner `backend-developer`;
+  SEC-A3 on m-3969, owner `devops-engineer`.
 - Threat-model cycle-1 threads m-3136 (F-1, major), m-3138 (F-2), m-3137 (F-3)
   and m-3135 (F-4) are present on the board and closed/resolved by the raiser.
 
-## 9. Checks run in this review (on digest `aee2fc8c…`)
+## 9. Checks run in this review (on merged digest `239ed07e…`)
 
-- `node .factory/node_modules/software-factory/bin/software-factory.mjs evidence digest add-archetype-registry` before and after review → `aee2fc8c90a0efc4e624d9e7e4a7528c5fb1d96c03ecbc36a782c2b1ded9d0fa` (matches assigned).
+- `node .factory/node_modules/software-factory/bin/software-factory.mjs evidence digest add-archetype-registry` before and after review → `239ed07ec64f545f6d3736d3e5e801d9467929389ee3cda84ad72cfd6fc5cc4d` (matches assigned).
+- `uv run pytest services/service-catalog -q` → 1228 passed; `services/product-catalog -q` → 572 passed; `packages/py-common -q` → 439 passed.
 - `uv run pytest tests/security/test_archetype_registry_security.py tests/security/test_service_catalog_security.py -q` → 51 passed.
 - `uv run pytest tests/integration/test_archetype_registry_local.py tests/integration/test_archetype_registry_fail_closed_local.py -q` → 71 passed.
 - `uv run pytest services/service-catalog/tests/test_registry_concurrency.py .../test_archetypes.py .../test_modifiers.py .../test_registry_repository.py -q` → 265 passed.
@@ -283,11 +304,13 @@ residual was introduced by the implementation or the task-10.x files.
 - `uv run pytest services/product-catalog/tests/test_service_catalog_client.py .../test_product_catalog_domain.py -q` → 238 passed.
 - `uv run pytest services/product-catalog/tests/test_product_catalog_migrations.py .../test_product_catalog_seed.py .../test_specifications.py .../test_promotions.py -q` → 173 passed.
 - `npm run test -w @galaxy/infra` → 32 suites / 653 tests passed.
+- `uv run pytest -q` in `infra/lambda/service-catalog-migrations` (16 passed) and `infra/lambda/product-catalog-migrations` (16 passed).
 - `AWS_PROFILE=aws-toolkit npx cdk synth Galaxy-dev-ServiceCatalog Galaxy-dev-ProductCatalog Galaxy-dev-Identity -c env=dev` → exit 0, cdk-nag `AwsSolutionsChecks` active, no nag errors.
 - `uvx pip-audit` → no known vulnerabilities; `npm audit --omit=dev` → 0 vulnerabilities.
-- Secret grep over changed source trees and the two new files → no credential values (only pre-existing ARN/secret-name references, comments and the smoke script's Secret Manager name reference).
+- Secret grep over changed source trees and the two new files → no credential values (only pre-existing ARN/secret-name references, comments and the smoke script's Secrets Manager name reference).
 - `python3 -m py_compile scripts/smoke_archetype_registry.py` → OK; `python3 scripts/smoke_archetype_registry.py --list-checks` → exit 0, 12 checks (C01–C12).
-- Grep for `smoke_archetype_registry` across `tests/`, `services/`, `packages/`, `infra/` → no automated invocation.
-- `git diff --stat a56c4409` → 68 tracked files unchanged from the prior review; the two new untracked files are the task-10.x delta.
+- `git grep -n smoke_archetype_registry -- tests services packages infra scripts package.json` → no automated invocation (only the script's own docstring).
+- `git diff --name-only 9ef50409 03f81517` → 98 files; none in `services/service-catalog/src`, `services/product-catalog/src`, `packages/py-common/src`, `contracts/`, or the change's stacks; only `infra/lib/constructs/galaxy-python-function.ts` under `infra/lib` (bundling perf, no IAM/env/secret change).
+- `git diff --stat 03f81517` → working-tree delta vs merged base is only agent prompt files, `factory/log.md` and `factory/test-report.md`; smoke script and runbook sha256 unchanged vs `9ef50409`.
 - `npx openspec validate add-archetype-registry --strict` → valid.
-- `node .factory/node_modules/software-factory/bin/software-factory.mjs board threads --open --to security-reviewer --change add-archetype-registry --run ade21268-5d42-4362-a1a4-f055e8bb11da` → no open threads.
+- `node .factory/node_modules/software-factory/bin/software-factory.mjs board threads --open --to security-reviewer --change add-archetype-registry --run 37c9e28f-645a-4d26-97f4-93bd1028e259` → no open threads.

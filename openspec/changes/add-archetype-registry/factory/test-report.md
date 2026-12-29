@@ -2,10 +2,10 @@
 
 Verdict: **PASS**
 Validation receipt: `d77ae105-c8c5-4f1f-adc3-ec3e51de9de1:1`
-Implementation digest: `aee2fc8c90a0efc4e624d9e7e4a7528c5fb1d96c03ecbc36a782c2b1ded9d0fa`
-Run: 2026-12-28T03:42Z · git sha `a56c4409` (base revision; test additions and the two build-10.x files in the working tree, not committed)
+Implementation digest: `239ed07ec64f545f6d3736d3e5e801d9467929389ee3cda84ad72cfd6fc5cc4d`
+Run: 2026-12-28T21:05Z · git sha `03f81517` (merged feature branch: feature commit `9ef50409` + merge of `main` `03f81517`)
 
-Scope: task group 8 (8.1 contract tests, 8.2 local integration and fail-closed matrix, 8.3 security and deployed-suite updates, 8.4 traceability), **re-tested on the current implementation** after tasks 10.1 and 10.2 added `docs/runbooks/archetype-registry-release.md` (393 lines) and `scripts/smoke_archetype_registry.py` (12 checks). No source, contract, spec or test file changed between the prior PASS (digest `e20aabd9…`) and this re-test (digest `aee2fc8c…`); the full suite was re-run and the implementation digest verified equal before and after the runs. Oracle: the three spec deltas (`specs/{product-catalog,service-catalog,fulfillment-patterns}/spec.md`, 32 requirements / **119 scenarios**: product-catalog 8/35, service-catalog 14/49, fulfillment-patterns 10/35), `design.md` (Contracts, Data model, Workflows, Error model, Test design hooks), `factory/threat-model.md` (V-1…V-8, residuals R-1…R-10) and `tasks.md` › Review focus. No production code or contract was modified by this stage.
+Scope: task group 8 (8.1 contract tests, 8.2 local integration and fail-closed matrix, 8.3 security and deployed-suite updates, 8.4 traceability), **re-tested on the merged implementation** after the coordinator merged `main` into the feature branch (main changes: perf improvements to build/deploy/runtime and roadmap `Writes` for rows 1/3/6). The implementation digest moved from `aee2fc8c…` to `239ed07e…`; the full suite was re-run on the merged tree and the implementation digest verified equal before and after the runs. The prior re-test on `aee2fc8c…` followed tasks 10.1/10.2 (`docs/runbooks/archetype-registry-release.md`, `scripts/smoke_archetype_registry.py`), whose offline checks were re-verified here. Oracle: the three spec deltas (`specs/{product-catalog,service-catalog,fulfillment-patterns}/spec.md`, 32 requirements / **119 scenarios**: product-catalog 8/35, service-catalog 14/49, fulfillment-patterns 10/35), `design.md` (Contracts, Data model, Workflows, Error model, Test design hooks), `factory/threat-model.md` (V-1…V-8, residuals R-1…R-10) and `tasks.md` › Review focus. No production code or contract was modified by this stage.
 
 **Test-location shorthand used in the matrix**
 
@@ -196,16 +196,16 @@ Every `#### Scenario:` of the three spec deltas has at least one named **passing
 
 | Suite | Command (run from repo root unless noted) | Passed | Failed | Skipped | Duration |
 |---|---|---|---|---|---|
-| service-catalog unit suite (`services/service-catalog`) | `uv run pytest services/service-catalog -q --cov=service_catalog --cov-report=term` | 1228 | 0 | 0 | 32.5 s |
-| product-catalog unit suite (`services/product-catalog`) | `uv run pytest services/product-catalog -q --cov=product_catalog --cov-report=term` | 572 | 0 | 0 | 5.7 s |
-| py-common unit suite (`packages/py-common`) | `uv run pytest packages/py-common -q --cov=galaxy_common --cov-report=term` | 439 | 0 | 0 | 8.5 s |
-| contract suite, bare invocation | `uv run pytest tests/contract -q` | 17 | 0 | 27 | 0.6 s |
-| contract suite with Schemathesis (product-catalog, service-catalog, DSL/AsyncAPI) | `uv run --with schemathesis pytest tests/contract/test_product_catalog_contract.py tests/contract/test_service_catalog_contract.py tests/contract/test_service_catalog_dsl_contract.py -q` | 358 | 0 | 0 | 67.0 s |
-| local integration suite | `uv run pytest tests/integration/test_archetype_registry_local.py tests/integration/test_archetype_registry_fail_closed_local.py -q` | 71 | 0 | 0 | 1.5 s |
-| security suite | `uv run pytest tests/security/test_archetype_registry_security.py tests/security/test_service_catalog_security.py -q` | 51 | 0 | 0 | 0.9 s |
-| deployed-dev integration suites (collect-only; cloud-marked, skipped without AWS) | `uv run pytest tests/integration/test_service_catalog_dev.py tests/integration/test_product_catalog_dev.py --collect-only -q` | 15 collected | 0 | 0 | 0.06 s |
-| infra suite (`@galaxy/infra`, full) | `npm run test -w @galaxy/infra` | 653 | 0 | 0 | 11.8 s |
-| migration lambda bundles | `uv run pytest` in `infra/lambda/service-catalog-migrations` and `infra/lambda/product-catalog-migrations` | 16 + 16 | 0 | 0 | 0.4 s |
+| service-catalog unit suite (`services/service-catalog`) | `uv run pytest services/service-catalog -q --cov=service_catalog --cov-report=term` | 1228 | 0 | 0 | 9.3 s |
+| product-catalog unit suite (`services/product-catalog`) | `uv run pytest services/product-catalog -q --cov=product_catalog --cov-report=term` | 572 | 0 | 0 | 2.1 s |
+| py-common unit suite (`packages/py-common`) | `uv run pytest packages/py-common -q --cov=galaxy_common --cov-report=term` | 439 | 0 | 0 | 17.9 s |
+| contract suite, bare invocation | `uv run pytest tests/contract -q` | 17 | 0 | 27 | 0.9 s |
+| contract suite with Schemathesis (product-catalog, service-catalog, DSL/AsyncAPI) | `uv run --with schemathesis pytest tests/contract/test_product_catalog_contract.py tests/contract/test_service_catalog_contract.py tests/contract/test_service_catalog_dsl_contract.py -q` | 358 | 0 | 0 | 96.9 s |
+| local integration suite | `uv run pytest tests/integration/test_archetype_registry_local.py tests/integration/test_archetype_registry_fail_closed_local.py -q` | 71 | 0 | 0 | 1.8 s |
+| security suite | `uv run pytest tests/security/test_archetype_registry_security.py tests/security/test_service_catalog_security.py -q` | 51 | 0 | 0 | 1.1 s |
+| deployed-dev integration suites (collect-only; cloud-marked, skipped without AWS) | `uv run pytest tests/integration/test_service_catalog_dev.py tests/integration/test_product_catalog_dev.py --collect-only -q` | 15 collected | 0 | 0 | 0.08 s |
+| infra suite (`@galaxy/infra`, full) | `npm run test -w @galaxy/infra` | 653 | 0 | 0 | 11.7 s |
+| migration lambda bundles | `uv run pytest` in `infra/lambda/service-catalog-migrations` and `infra/lambda/product-catalog-migrations` | 16 + 16 | 0 | 0 | 0.15 s |
 | smoke script offline checks (task 10.2) | `python3 -m py_compile scripts/smoke_archetype_registry.py`; `python3 scripts/smoke_archetype_registry.py --list-checks` | compile OK; 12 checks listed (C01–C12) | 0 | 0 | — |
 | OpenSpec validation | `npx openspec validate add-archetype-registry --strict` | valid | 0 | 0 | — |
 | contract lint | `npx --yes @redocly/cli lint contracts/openapi/service-catalog.yaml contracts/openapi/product-catalog.yaml` | 0 errors | 0 | 0 | — |
@@ -314,6 +314,6 @@ No performance/load budget is defined for this change (design › NFRs: human-dr
 - `tests/security/test_archetype_registry_security.py` — 28 V-8 tests (bounds, redirects, cap, headers, token hygiene, error mapping, code/URL encoding, `fields=`/SQL parameterization review, F-3).
 - `tests/security/test_service_catalog_security.py` — 4 new registry-route security tests (force-fail 503, negative routes, bearer redaction on guarded peer failure/resolution, secret-shaped write fail-closed).
 - `tests/integration/test_service_catalog_dev.py` / `tests/integration/test_product_catalog_dev.py` — required declaration on product-spec create payloads + cloud-marked new registry/declaration tests (collect cleanly; skip without AWS).
-- `openspec/changes/add-archetype-registry/factory/test-report.md` — this report (refreshed for the current implementation digest `aee2fc8c…`; no test file changed during the re-test).
+- `openspec/changes/add-archetype-registry/factory/test-report.md` — this report (refreshed for the current implementation digest `239ed07e…`; no test file changed during the re-test).
 
-**Re-test note (this attempt):** the only implementation delta since the prior PASS is the two task-10.x files (`docs/runbooks/archetype-registry-release.md`, `scripts/smoke_archetype_registry.py`). All group-8 suites were re-run on digest `aee2fc8c90a0efc4e624d9e7e4a7528c5fb1d96c03ecbc36a782c2b1ded9d0fa` (verified equal before and after the runs) with identical results; no defect found.
+**Re-test note (this attempt):** after the coordinator merged `main` into the feature branch (perf changes and roadmap `Writes`), the implementation digest moved from `aee2fc8c…` to `239ed07ec64f545f6d3736d3e5e801d9467929389ee3cda84ad72cfd6fc5cc4d`. All group-8 suites, the infra suite, migration lambda bundles and the offline smoke-script checks were re-run on the merged tree (`03f81517`); the implementation digest was verified equal before and after the runs; results are identical (1228/572/439/358/71/51/653, coverage 96%/93%/94%), no defect found. No test file changed in this re-test.

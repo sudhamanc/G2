@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:20:41.610Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: review-code PASS from code-reviewer",
+  "body": "Merged-tree re-review on digest 239ed07e (feature commit 9ef50409 + merge of main 03f81517). Merge delta has no feature-file overlap: git diff 9ef50409..03f81517 over all feature-owned paths is empty; main's perf commit and roadmap/factory commits were reviewed and do not regress the change. Fresh verification on merged tree matches the refreshed test report: unit 1228/572/439 with coverage 96/93/94, contract 358 + bare 17/27 skipped, integration 71, security 51, dev collect 15, migration lambdas 16+16, infra 32 suites/653 tests, typecheck/lint pass, tsc --outDir temp exit 0, synth exit 0 (28 stacks, no cdk-nag findings; templates match runbook assertions), openspec --strict valid, Redocly 0 errors, AsyncAPI 0 errors, api-clients 3, generated clients byte-identical to fresh codegen, traceability 119 scenarios + 5 RF rows PASS. RC-6 confirmed on merged tree: 0 untracked tsc artifacts; tsconfig still lacks outDir/noEmit. Prior advisories RC-1..RC-10 remain non-blocking; no blocker/major. Deploy/smoke remain human-gated and not run.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "72d8480b-ea5c-4145-b3be-9142ce8d26cf",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4272"
+}
