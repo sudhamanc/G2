@@ -7,11 +7,12 @@ spec folders (AGENTS.md §2.1).
 
 ### Changed
 
-- **Dashboard cost:** `node scripts/factory-dashboard.mjs` starts the Factory
-  dashboard with every agent session priced at OpenRouter's current list price
-  for its model. The local models report $0, and sub-agent sessions record no
-  model, so it reads the model from the session's messages.
-- **Factory:** pinned to the shared Factory revision `9edbfc8` and regenerated.
+- **Dashboard:** the redesigned Factory dashboard, with Home, Features, Agents,
+  Threads and Costs views, and stale items folded away. Start it with
+  `node scripts/factory-dashboard.mjs`. Factory now estimates cost at OpenRouter
+  prices. The script fills in what it needs for Galaxy: the model of sub-agent
+  sessions, the local `cmaclab` provider and missing cache prices.
+- **Factory:** pinned to the shared Factory revision `3233c44` and regenerated.
   Every finished feature branch is merged to `main`. Only
   `add-pm-assignment-and-checklists` is still being built.
 - **ADR numbers:** parallel branches had taken the same numbers. The capability
