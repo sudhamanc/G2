@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T19:24:55.139Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4559",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Cycle-5 refresh verified and cycle-2 code review PASS on digest bba5963ad6f6268c5a8736e22f4b5de115873d6bbf363cf922969439b31e04e3, testRun 385f9a4c-b1a2-4bae-9f1f-05af553214c9:1. TS-CLIENT-01: ran npm run codegen -w @galaxy/api-clients on this tree — no diff (generated output byte-identical); the a00b6dba delta in packages/api-clients/src/generated/project-management.ts is limited to the DEF-PM-03 acceptance response declarations (400/401/403/500/503) and refreshed descriptions; api-clients lint/typecheck exit 0 and 8/8 tests pass; project-portal 198/198. Carried-forward cycle-4 evidence re-checked where relied on: project-management 1188, py-common 620, identity-access 138, contract pair 345 passed 0 xfailed/xpassed, target security 53 (policy 20 + appsync 9 + gates 24), integration 26, infra 36 suites/770, ui-kit 122, vertical-slice security 9/9, openspec --strict valid, ruff/mypy clean. CR-1..CR-4, CR-7, CR-8, SEC-01..03 and CR-9 fixes verified at the API level; m-4515..m-4518 verified and closed as raiser. Only advisory items remain (CR-5/CR-6/CR-10/CR-11 plus new advisory CR-12: malformed-UUID query filter returns 500 on PostgreSQL because the filter is bound to a uuid column without validation). Report: openspec/changes/add-pm-assignment-and-checklists/factory/review-code.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4567"
+}

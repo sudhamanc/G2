@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T19:24:55.138Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4548",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Cycle-2 code review PASS on digest bba5963ad6f6268c5a8736e22f4b5de115873d6bbf363cf922969439b31e04e3, testRun 385f9a4c-b1a2-4bae-9f1f-05af553214c9:1. Verified the CR-9 API-level tests you added are genuine API-surface assertions (not tautological): 8 contract WSGI-harness tests assert row id/JSON content, 403 with no data leakage, X-Total-Count/X-Result-Count paging and 404; the 5 real-Cedar router tests assert the merged-scope PATCH decision and audit absence, PM/PGM/admin checklist scoping through the checklist project, PGM supervised-union collections with revocation on the next request, internalReadOnly collections, overdueTask filter+role scope, and dangling item 404. Re-ran on HEAD: contract pair 345 passed (0 xfailed/xpassed), test_pm_assignment_policy.py 20 passed (53 with appsync+gates), project-management 1188, py-common 620, identity-access 138, integration 26, portal 198, ui-kit 122, api-clients 8, infra 36 suites/770, authorizer 30, bridge 21, vertical-slice security 9, openspec strict valid, ruff/mypy clean. CR-1..CR-4, SEC-01..03, CR-7, CR-8 confirmed fixed in code and at the API level; m-4515..m-4518 verified and closed; m-4523 is a non-actionable message kind (answered). Remaining findings are advisory only (CR-5, CR-6, CR-10, CR-11 from cycle 1; new CR-12 malformed-UUID filter 500, advisory). Report: openspec/changes/add-pm-assignment-and-checklists/factory/review-code.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4565"
+}

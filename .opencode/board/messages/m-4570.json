@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T19:26:32.455Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-4549",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Re-review cycle 2 complete: PASS. Independently reproduced on the current tree: SEC-01/m-4511 (PM c-1 unfiltered/filtered checklist and item collections return only c-1; foreign/unknown filters 403 with no c-2 data; real-Cedar foreign item reads 403), SEC-03/m-4512 (PGM narrow/wide union, c-2 filter 403, unassignment revokes; internalReadOnly read-all across 5 collections), SEC-02/m-4513 (dangling item 404 for PM/read-only/admin), CR-1/m-4515 (PATCH merged values re-authorized: 403 out-of-scope, row unchanged, no rule.update audit; real-Cedar test passed). Fresh checks: security suites 53 passed (incl. 5 new real-Cedar router tests), contract 345 passed 0 xfailed/xpassed, PM service 1188 passed, py-common 44, authorizer 30, bridge 21, integration 26, secret gates 15/2 skipped, infra 36 suites/770, npm audit 0, pip-audit only accepted pillow residual, codegen clean, independent WSGI + real-Cedar probes pass. Report: openspec/changes/add-pm-assignment-and-checklists/factory/review-security.md; threat-model.md §8.5 updated. Digest bba5963a; testRun 385f9a4c-b1a2-4bae-9f1f-05af553214c9:1.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4570"
+}

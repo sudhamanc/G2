@@ -1,100 +1,115 @@
 # Security review — add-pm-assignment-and-checklists
 
-- Stage: review-security · Agent: security-reviewer · Date: 2026-12-29
-- Checkout: `/Users/sudhamanc/Desktop/Github/Galaxy2.0-worktrees/add-pm-assignment-and-checklists`, branch `change/add-pm-assignment-and-checklists`, HEAD `ed46ff8f` (origin/main merged at `7c593275`)
-- Implementation digest reviewed: `ee9ee423208d8b7649bbe1f105a4460d5f738dc06f1fc08e5863a0e68205372a` (recomputed before and after review — unchanged)
-- testRun echoed from the assignment: `ae96cbd0-014d-4abc-a89a-a2dee7ff4e67:1`
-- Scope: the feature diff `git diff origin/main..HEAD` (non-board files) — security-relevant files in `services/project-management/`, `packages/py-common/`, `infra/`, `apps/project-portal/`, `contracts/`, `tests/security/`, `tests/integration/`; plus the earlier threat-model findings TM-1/TM-2/TM-3/TM-5, the LLD adjudications m-3425/m-3426/m-3409/m-3470 and the main-merge/config-discipline additions (m-3562/m-4489, task 11.6).
-- Threat model of record: `openspec/changes/add-pm-assignment-and-checklists/factory/threat-model.md` (§8 records the final state).
+- Stage: review-security (implementation review, cycle 2 of 2) · Agent: security-reviewer · Date: 2026-12-29
+- Checkout: `/Users/sudhamanc/Desktop/Github/Galaxy2.0-worktrees/add-pm-assignment-and-checklists`, branch `change/add-pm-assignment-and-checklists`, HEAD `eac1f710` (test-report refresh; product fixes at `c599b870`, generated-client fix at `a00b6dba`)
+- Implementation digest reviewed: `bba5963ad6f6268c5a8736e22f4b5de115873d6bbf363cf922969439b31e04e3` (recomputed before and after review — unchanged; matches the assignment)
+- testRun echoed from the assignment: `385f9a4c-b1a2-4bae-9f1f-05af553214c9:1`
+- Scope: the cycles-1→2 delta `git diff ed46ff8f..HEAD -- packages services contracts tests infra apps` (8 product files: `directory.py`, `policy.py`, `assignment.py`, `checklists.py`, `domain/checklists.py`, `domain/workspace.py`, `reads.py`, `workspace.py`; plus tests and the additive regenerated client) reviewed against the cycle-1 report and the threat model of record `factory/threat-model.md` (final state §8/§9). No contract, infra, UI or route change since cycle 1.
 
-## Verdict: CHANGES_REQUESTED
+## Verdict: PASS
 
-Two major security defects owned by `backend-developer` (SEC-01, SEC-03) and one advisory minor (SEC-02). The earlier threat-model majors (TM-1 AppSync subscription auth, TM-2 target-coverage guard, TM-3 PGM rule scope) and the minor TM-5 are verified fixed and sound in the delivered code; the remaining controls (internalReadOnly deny-by-absence, queue-only exception, acceptance immutability, O-1 fallback poll) are verified. No secret/API-key exposure, no unsafe rendering, dependency audit clean except the pre-existing accepted pillow advisory.
+All cycle-1 findings are genuinely fixed in the delivered code and proven by real-Cedar and contract tests that this review re-ran and independently reproduced:
 
-## Findings
+| Cycle-1 finding | Severity | Owner | Board | Status this cycle |
+|---|---|---|---|---|
+| SEC-01 — cross-customer read on `GET /projectChecklist` / `GET /projectChecklistItem` | major | backend-developer | m-4511 | **FIXED — verified** |
+| SEC-03 — PGM collection row-filter misses the supervised union (and `internalReadOnly` collections empty) | major | backend-developer | m-4512 | **FIXED — verified** |
+| SEC-02 — `getProjectChecklistItem` skipped authorization when the parent checklist was missing | minor (advisory) | backend-developer | m-4513 | **FIXED — verified** |
+| CR-1 — `PATCH /projectAssignmentRule` re-authorized only the pre-patch row (TM-3 bypass) | blocker (security-relevant) | backend-developer | m-4515 | **FIXED — verified** |
 
-### SEC-01 — major — cross-customer read on the checklist collections
-- **Owner:** `backend-developer` · **Board:** m-4511
-- **Location:** `services/project-management/src/project_management/checklists.py:414` (`list_project_checklist`), `:453` (`list_project_checklist_item`); `services/project-management/src/project_management/domain/checklists.py:587` (`list_checklists`), `:634` (`list_checklist_items`)
-- **Explanation:** both collection handlers call `authorize(action="readProjectData", resource="ProjectCollection")` — a role-only decision (any `customerProjectManager` is allowed with no customer condition) — and then list every row in `project_checklist` / `project_checklist_item` for the optional `customerProjectId` / `projectChecklistId` filter without checking that the filter names a project of a customer the caller covers and without a row-filter. A PM assigned to customer `c-1` therefore reads customer `c-2`'s checklists and checklist items — ids, `customerProjectId`, `templateId`, item `label` (free text), `mandatory`, `state`, `assignedToUserId`, `completedByUserId` and `completedAt`.
-- **Evidence (reproduced on the contract WSGI harness with `PM_CALLER` assigned to `c-1` only, checklists seeded on a `c-1` project and a `c-2` project):**
-  - `GET /tmf-api/projectManagement/v5/projectChecklist` → **200** with both `ck-a` (c-1) and `ck-b` (c-2, `customerProjectId` = the c-2 project)
-  - `GET .../projectChecklist?customerProjectId=<c-2 project>` → **200** `ck-b`
-  - `GET .../projectChecklistItem` → **200** with `ci-b` (label "Globex secret label", `completedByUserId`, `completedAt`)
-  - `GET .../projectChecklistItem?projectChecklistId=<c-2 checklist>` → **200** `ci-b`
-  - Contrast: `GET .../projectAcceptance` (unfiltered) returns only `c-1` rows and `?customerProjectId=<c-2 project>` → **403** (the acceptance collection is correctly scoped by `_acceptance_project_scope`).
-- **Why it matters:** it breaks the change's own MODIFIED requirement "Project data is scoped to assigned customers" and the spec scenario "Unassigned queue entry does not grant project access … its … checklists", and diverges from the delivered sub-resource collection pattern (`reads._subresource_project_ids`, used by sites/milestones/RAI/tasks) and from the acceptance collection fix in the same file (`checklists.py:275` `_acceptance_project_scope`).
-- **Fix guidance:** scope `list_project_checklist` and `list_project_checklist_item` the way `list_project_acceptance` is scoped: for a non-admin user (a PM) reject a `customerProjectId` / checklist filter whose project belongs to an unassigned customer or is unknown with 403 (no data), and narrow the query to the caller's assigned project ids (`reads._subresource_project_ids` / `_assigned_project_ids`, resolving the item collection through its checklist's `customer_project_id`); admins/M2M unchanged. Add contract + real-Cedar tests for PM scoping on both collections (filtered and unfiltered) and for a PGM.
+No blocker or major security defect remains. No new security defect was introduced by the fixes; the new shared helpers, row-filter logic and SQL changes are sound (details below). Dependency audit is clean except the pre-existing accepted `pillow` advisory; no secret, token, unsafe-rendering or fail-open issue found.
 
-### SEC-03 — major (functional; fail-closed, no disclosure) — PGM collection reads do not use the supervised union
-- **Owner:** `backend-developer` · **Board:** m-4512
-- **Location:** `services/project-management/src/project_management/reads.py:307` (`assigned_customers`), `:324` (`_collection_row_filter`); consumed by `list_customer_projects` (`reads.py:1109`), `_subresource_project_ids` (`reads.py:386`) and `_acceptance_project_scope` (`checklists.py:275`); portal consumer `apps/project-portal/src/hooks/queries.ts:140` (`useOversightProjects`)
-- **Explanation:** this change adds `programManager` to the `ProjectCollection` / `ProjectRecord` read permits (task 11.2) and the portal oversight view is backed by `GET /customerProject` with the stated expectation "the API row-scopes a program manager to its decision-time customer union". The Cedar decision for a PGM does union the customers of its supervised PMs (`packages/py-common/src/galaxy_common/policy.py`), but the collection row-filter does not: `reads.assigned_customers(user_sub)` queries `identity_customer_assignment` for the caller only. A PGM with no own customer rows is therefore narrowed to `customer_external_id = ANY('{}')`.
-- **Evidence (contract WSGI harness, `PGM_CALLER` supervising `pm-second-sub` who covers `c-1` and `c-2`; PGM has no own `identity_customer_assignment` rows):**
-  - `GET .../customerProject` → **200 `[]`** (oversight view empty; spec scenario "Oversight view lists supervised projects" not met in the real API)
-  - `GET .../projectSite?customerProjectId=<c-2 project>` → **403**
-  - `GET .../projectAcceptance?customerProjectId=<c-1 project>` → **403**; unfiltered → **200 `[]`**
-  - per-item `GET .../customerProject/{id}` for an overseen project is allowed (real-Cedar router test `test_router__pgm_oversight_in_scope_vs_out_of_scope_and_revocation` passes — it only exercises the per-item read).
-- **Why it matters:** it is an authorization-scoping defect (over-restrictive, fail-closed — no cross-customer disclosure) introduced by granting `programManager` collection-read permits without aligning the non-Cedar row-filter with the decision-time union. The PGM oversight view cannot list the projects it is allowed to oversee and transfer; the portal unit tests mock the data and the dev-environment e2e is skipped.
-- **Fix guidance:** resolve the PGM supervised union in the collection row-filter exactly as `policy.authorize` does (reuse a shared directory helper for `identity_program_assignment` + the supervised PMs' `identity_customer_assignment` rows; admin unchanged). Add real-Cedar/contract tests: PGM collection read shows in-scope projects and hides out-of-scope ones, filtered unassigned customer → 403, unassignment revokes on the next decision.
+## 1. Re-verification of the cycle-1 findings
 
-### SEC-02 — minor (advisory) — `getProjectChecklistItem` skips authorization when the parent checklist is missing
-- **Owner:** `backend-developer` · **Board:** m-4513
-- **Location:** `services/project-management/src/project_management/checklists.py:482` (`get_project_checklist_item`)
-- **Explanation:** the handler loads the item, then loads its checklist and calls `_authorize_read(customer)` only `if checklist is not None`; if the parent checklist row were absent (dangling reference — no delete path exists today, so not reproducible with normal data), the item is returned 200 to any caller holding the `ProjectCollection` read permit. Fail-open on inconsistent data.
-- **Fix guidance:** refuse (404 or 403) when the parent checklist is not found before returning the item. Advisory; no action blocks this review.
+### SEC-01 (major, m-4511) — checklist collections are now customer-scoped — FIXED
+- **Location:** `services/project-management/src/project_management/checklists.py:386` (`list_project_checklist`, scope at `:403`), `:432` (`_checklist_item_scope`), `:462` (`list_project_checklist_item`, scope at `:479`); `services/project-management/src/project_management/domain/checklists.py:593` (`checklist_ids_for_projects`), `:612` (`list_checklists` `customer_project_ids` predicate), `:663` (`list_checklist_items` `project_checklist_ids` predicate).
+- **What changed:** both collection handlers now route through the delivered PM sub-resource row-filter (`reads._subresource_project_ids`): a filter naming an unassigned customer's project or an unknown project/checklist is 403 with no data; an unfiltered read is narrowed to the caller's scoped project ids (items resolved through each checklist's `customer_project_id`); admins and M2M stay unfiltered. The item filter resolves the checklist → project → caller scope before returning any row.
+- **Independent reproduction (contract WSGI harness, `PM_CALLER` assigned to c-1 only, checklists/items seeded on a c-1 and a c-2 project):** `GET /projectChecklist` → 200 only the c-1 checklist (no c-2 id/label); `?customerProjectId=<c-1 project>` → 200 only c-1; `?customerProjectId=<c-2 project>` → **403**; `?customerProjectId=<unknown>` → **403**; `GET /projectChecklistItem` → 200 only the c-1 item ("Globex secret label" absent); `?projectChecklistId=<c-1 checklist>` → 200 only c-1; `?projectChecklistId=<c-2 checklist>` → **403**; `?projectChecklistId=<unknown>` → **403**. The earlier exploit now fails closed. The same probe checked `/customerProject`, `/projectSite`, `/milestone`, `/raItem`, `/projectTask`, `/appointment`, `/statusReport`, `/projectAcceptance` filtered/unfiltered: only the caller's rows, every foreign filter 403, no foreign data in any body.
+- **Real-Cedar evidence:** `test_router__checklist_collections_are_pm_and_pgm_scoped_with_real_cedar` (PM filtered/unfiltered, foreign filter 403, PGM union, admin unfiltered) and `test_checklist_collections_are_pm_customer_scoped_filtered_and_unfiltered` / `test_pgm_checklist_collections_read_the_supervised_union` (contract) pass. Independent real-Cedar probe of the per-item reads (`GET /projectChecklistItem/{id}`, `GET /projectChecklist/{id}`): PM c-1 own 200, foreign **403**; PGM supervised 200, unsupervised 403; widened union 200; `internalReadOnly` foreign read 200.
 
-## Threat-model mitigations verified
+### SEC-03 (major, m-4512) — collection row-filter resolves the PGM supervised union — FIXED
+- **Location:** `packages/py-common/src/galaxy_common/directory.py:147-170` (`customer_scope` = own assignments + supervised PMs' customers, deduplicated, zero extra queries for non-PGM); `packages/py-common/src/galaxy_common/policy.py:298-300` (Cedar context now uses the same helper); `services/project-management/src/project_management/reads.py:309-323` (`assigned_customers` via `customer_scope`), `:326-333` (`_collection_row_filter`), `:297-306` (`row_filter_applies` now excludes `internalReadOnly` — read-any permit).
+- **What changed:** one shared resolution for the Cedar decision-time union and the project-management row-filter; no second implementation. `internalReadOnly` collections return all customers (matching its read-any `internalReadOnlyReadStatement`), admins/M2M unfiltered, PM unchanged.
+- **Independent reproduction (contract WSGI harness):** PGM supervising pm-second (c-1, c-2) with no own assignments gets `GET /customerProject` → both projects, `/projectSite`, `/projectTask`, `/projectChecklist`, `/projectChecklistItem`, `/projectAcceptance` → the supervised union, filtered c-2 reads 200. Narrow supervision (c-1 only PM): only c-1 rows, c-2 filters **403** (customerProject customer filter, checklist project filter). Removing supervision: `GET /customerProject` → `[]`, filtered acceptance **403**, checklist → `[]` (revokes on the next decision). `internalReadOnly` → all customers on `/customerProject`, `/projectChecklist`, `/projectChecklistItem`, `/projectAcceptance`, filtered site read 200.
+- **Real-Cedar evidence:** `test_router__pgm_and_read_only_collections_resolve_the_supervised_union_with_real_cedar` (in-scope visible, out-of-scope 403, wider union, unassignment revokes, read-only read-all across the five collections) and `test_pgm_collection_reads_use_the_supervised_union` / `test_internal_read_only_collection_reads_return_all_customers` (contract) pass; `packages/py-common/tests/test_directory.py` and `test_policy.py` (44 passed together) cover `customer_scope` and the unchanged Cedar context (own-PM allow, PGM union, zero-extra-query guard).
 
-| Mitigation | Verified? | Evidence |
+### SEC-02 (minor advisory, m-4513) — dangling checklist item fails closed — FIXED
+- **Location:** `services/project-management/src/project_management/checklists.py:505-508` — `get_project_checklist_item` raises `404 NotFound` when the parent checklist row is absent instead of skipping `_authorize_read`.
+- **Evidence:** contract WSGI probe (PM, `internalReadOnly`, admin) all return **404** for an item whose parent checklist id does not exist; real-Cedar `test_router__dangling_checklist_item_is_404_with_real_cedar` (read-only + PM) passes; unit test `test_checklist_item_read_with_missing_parent_checklist_is_404` passes in the project-management suite.
+
+### CR-1 (blocker, m-4515 — security-relevant TM-3 bypass) — merged rule values are re-authorized — FIXED
+- **Location:** `services/project-management/src/project_management/assignment.py:344-359` (`_authorize_rule_values`), `:362-380` (`_authorize_rule`), `:471-529` (`patch_project_assignment_rule`: empty merged customer/target → 400 `InvalidInput` at `:507-510`; re-authorize the **merged** `customerExternalId`/`targetUserId` at `:511` before `update_rule`, so a 403 precedes any write and any `rule.update` audit row).
+- **Evidence:** `test_router__assignment_rule_patch_reauthorizes_merged_scope_with_real_cedar` passes (PGM retarget c-1→c-2 and supervised→unsupervised PM → 403, row unchanged, no `rule.update` audit; empty merged → 400; in-scope patch → 200 with one audit row; PM denied 403) and `test_assignment_rule_patch_rejects_empty_merged_values_400_unchanged` (contract) passes. Code trace: create (`:428-462`) builds the decision from the validated body, delete (`:532-540`) from the existing row; claim/assign/transfer (`:222-276`) authorize the loaded row, then the TM-2 coverage guard validates the caller (claim) or `targetOwner` (assign/transfer) against the project's customer, failing closed 503 when the directory is unreachable. No other write path bypasses the oversight scope.
+
+## 2. New-risk review of the fixes
+
+| Risk checked | Finding |
+|---|---|
+| Shared `directory.customer_scope` helper | Sound: parameterized reads only; PGM branch unions supervised PMs' assignments; non-PGM returns own assignments with no extra query. `policy.authorize` context is byte-compatible (own-PM `sub` entity, PGM `supervisedPMs` key still set for every PGM, `assignedCustomers` unchanged for other roles). No fail-open path. |
+| `reads.row_filter_applies` / role branches | Sound: `internalReadOnly` excluded from row-filtering matches the read-any Cedar permit; every collection handler calls `_authorize_collection()` before the row-filter; unfiltered empty-scope callers get `ANY('{}')` (no rows), never all rows; filter on an unassigned/unknown target is 403; per-item reads still use the Cedar `ProjectRecord` decision. |
+| SQL in checklist collections and overdue filter/pagination | Parameterized only (`= ANY(%s)`, `LIMIT %s OFFSET %s` via `select_from`/`count_from`); bound parameters in the correct order (where params then limit, offset); identifiers constant/validated; empty-scope guards return `[]`/`0, []`. No SQL injection or unbounded scan. |
+| New fail-open paths | None observed: dangling parent → 404; unknown checklist/project filter → 403; empty merged rule values → 400 before write; directory outage → 503; PGM/PM collections narrow to `[]` when unscoped; Cedar deny-by-absence unchanged (`internalReadOnly` still absent from every mutation permit — static/infra DENY-BY-ABSENCE test passes). |
+| Logs / events / step results | No change since cycle 1; payloads carry ids/actors/correlation ids only; no tokens, secrets or credentials in logs or events. |
+| Generated client (TS-CLIENT-01, m-4547) | Regenerated file `packages/api-clients/src/generated/project-management.ts` contains only acceptance PATCH/DELETE response-type declarations and descriptions — no secret, no runtime change; `npm run codegen -w @galaxy/api-clients` leaves no diff (freshness clean). |
+| m-4418 Studio transport | Out of scope (pre-existing on main, closed); no Studio transport change in this change. |
+| Unchanged surfaces | No contract, infra, IAM, UI or route change since cycle 1; TM-1 authorizer/bridge, TM-2 target guard, TM-3 create/delete, TM-5 audit, queue-only exception, acceptance immutability and O-1 fallback poll remain as verified in cycle 1. |
+
+## 3. Threat-model mitigations verified (final state)
+
+| Mitigation | Verified? | Evidence (this cycle unless noted) |
 |---|---|---|
-| TM-1 AppSync subscription-side auth (valid Cognito user JWT only; `sub` == path userId; project coverage with PGM union + admin pass; M2M/API key refused; wildcards/publish denied; TTL 0; fail closed) | **Yes** | `infra/lambda/portal-events-authorizer/.../handler.py`; `tests/security/test_pm_assignment_appsync_auth.py` 9 passed; authorizer tests 30 passed |
-| TM-1 publish key Secrets Manager only (bridge role exact-ARN `grantRead`; never in browser bundle) | **Yes** | `portal-events-stack.ts` (`eventsApiKeySecret.grantRead(bridgeFunction)` only); `transport.ts` sends only the user Bearer JWT; grep for API key material in `apps/`, `packages/ui-kit` clean; bridge tests 21 passed; infra 770 passed |
-| TM-2 target-coverage guard (claim caller / assign+transfer `targetOwner`; 400 `InvalidTarget`; manual 503 fail-closed; rule fail-safe skip) | **Yes** | `domain/assignment.py` `covers_customer` + envelope; `tests/integration/test_pm_assignment_target_coverage.py` 12 passed (26 with local+bridge) |
-| TM-3 PGM rule-maintenance oversight scope (supervised customer AND supervised PM target; read permit has-guarded) | **Yes** | `project-management-stack.ts` permits; `_authorize_rule`; real-Cedar matrix in `test_pm_assignment_policy.py` (48 passed) |
-| TM-5 config-CRUD audit in the same transaction | **Yes** | `identity_audit_entry` rows asserted in `test_pm_assignment_gates.py`; audit-row test passes |
-| `internalReadOnly` deny-by-absence (no mutation permit lists the role; queue refused) | **Yes** | real-Cedar matrix + router 403-on-every-mutation test (48 passed) |
-| Unassigned queue cross-customer summary-only sole exception | **Yes** | `events.unassigned_queue_entry_to_resource` (no sites/tasks/source/owner); `UnassignedQueue` permit PM/PGM/admin only; queue-only test |
-| Acceptance immutability (single INSERT, no UPDATE/DELETE SQL, PATCH/DELETE 409 `ImmutableRecord`, unique per project, 403 non-covering read) | **Yes** | `domain/checklists.py`; static source scan test passes; gates suite passes |
-| Task 11.3 DSQL table grants | **No (closed as not applicable — accepted residual)** | Owner decision 2026-12-29 (m-4484 / m-3540): shared-cluster `admin` DSQL login kept (ICA-12); code-level append-only/immutability control + 12.7 static source scan; no DB-level grant enforcement — recorded residual in threat-model B3/S12/S18 |
-| m-3425 inline `User` entity carries `roles` AND `sub = caller.subject` | **Yes** | `policy.py:288-296`; `packages/py-common/tests/test_policy.py` 24 passed; real-Cedar owning-PM allow/non-owner deny |
-| m-3426b role-free `MyFollowUps` read permit; handler pinned to `caller.subject`; M2M `Client` excluded; residual: any signed-in user reads only own aggregate | **Yes** | `project-management-stack.ts` `ProjectManagementOwnFollowUpsRead`; `workspace.py:305`; real-Cedar MyFollowUps test passes |
-| m-3409 recall routed via `ProjectTaskAssignmentChangeEvent`; paired state event best-effort hint; standalone bypass acked without publish; ≤30 s fallback poll | **Yes (residual accepted)** | `portal-events-bridge/handler.py` `_build_task_project_hints`; bridge tests 21 passed; `packages/ui-kit/src/live/cache.ts:12` `FALLBACK_POLL_MS = 30_000` |
-| Template maintenance scope residual (admin + PGM unscoped; PGM rule reads unscoped) | **Accepted residual** | Design §; `checklistTemplateManageStatement` / `assignmentRuleReadStatement`; recorded in threat-model §8.2 (e) |
-| m-3562 Portal Bearer credential on the AppSync WebSocket (subprotocol + subscribe `authorization`) | **Yes** | `apps/project-portal/src/lib/events/transport.ts`, `LiveEventsProvider.tsx`; appsync auth tests pass `test_bearer_prefixed_portal_credential_is_accepted` |
-| m-4489/main merge + task 11.6 config discipline (30 stacks incl. `WebHosting`; exact env/handler/queue/secret surface pinned) | **Yes** | `infra/test/pm-assignment-config.test.ts` (17 tests) + `capability-routing-stack.test.ts`; infra 36 suites / 770 passed |
-| Secrets in logs/events/step results (no new secrets; payloads carry ids/actors/correlation ids; no token/API key logged) | **Yes** | authorizer/bridge log outcome/type/subject only; secret scan gates 15 passed / 2 cloud-skipped; grep sweep clean |
-| Frontend token handling (in-memory only; no token in localStorage; no `dangerouslySetInnerHTML`; CSP-compatible) | **Yes** | source review + grep of `apps/project-portal/src`, `packages/ui-kit/src` |
-| SSRF (evidence reference inert, never fetched; bridge endpoint from stack env only) | **N/A (checked)** | no fetch of user-supplied URL in the diff |
-| Callback spoofing / replay | **N/A (checked)** | no inbound callback endpoints in this change |
-| DLQ replay safety / idempotency | **Yes** | integration suites 26 passed (race, replay, redelivery, double completion, acceptance 409) |
-| Dependency audits | **Yes (advisory residual)** | `npm audit --omit=dev` 0; `pip-audit` 1 pre-existing pillow 13.0.0 CVE-2026-137940 (DEF-PM-07, no fix version) |
-| **Checklist collection scoping (new finding)** | **No — SEC-01** | cross-customer read reproduced |
-| **PGM collection row-filter union (new finding)** | **No — SEC-03** | oversight collection empty reproduced |
+| TM-1 AppSync subscription-side auth + publish key Secrets Manager only | **Yes** | Unchanged since cycle 1; authorizer suite 30 passed, bridge suite 21 passed, `tests/security/test_pm_assignment_appsync_auth.py` passes in the 53-test security run |
+| TM-2 target-coverage guard (claim caller / assign+transfer target; 400 `InvalidTarget`; manual 503 fail-closed; rule fail-safe skip) | **Yes** | `assignment.py:222-276`, `domain/assignment.py:427-456`; integration suites 26 passed |
+| TM-3 PGM rule-maintenance scope (create + delete + **PATCH merged values**; read permit has-guarded) | **Yes** | `assignment.py:344-380,471-529`; real-Cedar rule PATCH test passes (53-test run) |
+| TM-5 config-CRUD audit in the same transaction | **Yes** | Gates suite in the 53-test run; no audit on 403/400 verified by rule PATCH test |
+| `internalReadOnly` deny-by-absence | **Yes** | Real-Cedar matrix + router test in the 53-test run; infra DENY-BY-ABSENCE test (36 suites / 770 passed) |
+| Unassigned queue summary-only sole exception | **Yes** | Unchanged; policy/router tests pass |
+| Acceptance immutability (single INSERT, 409 `ImmutableRecord`, unique per project) | **Yes** | Unchanged; gates suite static source scan passes |
+| Checklist collections customer-scoped (SEC-01) | **Yes** | Independent probe + real-Cedar tests above |
+| PGM collection union + `internalReadOnly` read-all (SEC-03) | **Yes** | Independent probe + real-Cedar/contract tests above |
+| Dangling checklist item fails closed (SEC-02) | **Yes** | Independent probe + real-Cedar/unit tests above |
+| PATCH rule merged-value re-authorization (CR-1) | **Yes** | Code trace + real-Cedar test above |
+| Task 11.3 DSQL table grants | **No — accepted residual (ICA-12)** | Shared-cluster admin login kept (owner decision m-4484/m-3540); code-level append-only + 12.7 static source scan passes; no DB-level grant enforcement |
+| m-3409 recall routing + ≤30 s fallback poll (O-1) | **Yes (residual accepted)** | Unchanged; `FALLBACK_POLL_MS = 30_000`; bridge 21 passed |
+| m-3425 / m-3426b / m-3562 / m-4489 config discipline | **Yes** | Unchanged; py-common 44 passed; portal/UI suites green (test report cycle 4/5); infra 36 suites / 770 passed |
+| Secrets in logs/events/step results | **Yes** | Secret scan gates 15 passed / 2 skipped (cloud); pattern grep over `apps/ services/ packages/ infra/ scripts/` shows only name/ARN references and pre-existing harness fake tokens (seed script `admin-token`, smoke `not-a-valid-jwt`); no literal credential |
+| Frontend token handling / unsafe HTML | **Yes** | grep of `apps/project-portal/src`, `packages/ui-kit/src`: no token in browser storage (sessionStorage holds PKCE verifier/state only), no `dangerouslySetInnerHTML` in product code, no AppSync API key in bundles |
+| SSRF / callbacks / replay | **N/A (checked)** | No outbound user-controlled fetch and no inbound callback endpoint introduced |
+| Dependency audits | **Yes (advisory residual)** | `npm audit --omit=dev`: 0 vulnerabilities; `pip-audit`: 1 pre-existing `pillow 13.0.0` CVE-2026-137940 (DEF-PM-07, no fix version) |
 
-## Checks performed in this review
+## 4. Checks performed in this review (fresh at the reviewed tree)
 
 | Check | Command / method | Result |
 |---|---|---|
-| Evidence digest before and after review | `node .factory/node_modules/software-factory/bin/software-factory.mjs evidence digest add-pm-assignment-and-checklists` | `ee9ee423208d8b7649bbe1f105a4460d5f738dc06f1fc08e5863a0e68205372a` both times — matches assignment |
-| Assignment security suites | `uv run --with cedarpy pytest tests/security/test_pm_assignment_policy.py tests/security/test_pm_assignment_appsync_auth.py tests/security/test_pm_assignment_gates.py -q` | 48 passed |
-| Authorizer (Lambda) suite | `PYTHONPATH=infra/lambda/portal-events-authorizer/src uv run pytest infra/lambda/portal-events-authorizer/tests -q` | 30 passed |
-| Bridge (Lambda) suite | `PYTHONPATH=infra/lambda/portal-events-bridge/src uv run pytest infra/lambda/portal-events-bridge/tests -q` | 21 passed |
-| py-common policy suite | `uv run pytest packages/py-common/tests/test_policy.py -q` | 24 passed |
-| Integration (target coverage / local / bridge routing) | `uv run pytest tests/integration/test_pm_assignment_target_coverage.py tests/integration/test_pm_assignment_local.py tests/integration/test_pm_assignment_bridge_routing.py -q` | 26 passed |
-| Secret scan / inspection gates | `uv run --with cedarpy pytest tests/security/test_secret_scan_gate.py tests/security/test_secret_inspection.py -q` | 15 passed, 2 skipped (cloud) |
-| Infra stacks (incl. cdk-nag synth, 30 stacks, config discipline) | `npm run test -w @galaxy/infra` | 36 suites / 770 tests passed |
-| Dependencies (npm) | `npm audit --omit=dev` | 0 vulnerabilities |
-| Dependencies (Python) | `uv run --with pip-audit pip-audit` | 1 known vulnerability: `pillow 13.0.0` CVE-2026-137940 (pre-existing, no fix version — DEF-PM-07 accepted residual) |
-| Secret pattern scan | `git grep -nE` for api_key / secret / password / token assignments over `apps/ services/ packages/ infra/ scripts/` (excluding tests/docs) | name/ARN/env references only; no literal credential |
-| Frontend unsafe patterns | grep for `localStorage`, `dangerouslySetInnerHTML`, `eval(`, events API key in `apps/project-portal/src`, `packages/ui-kit/src` | none (sessionStorage holds PKCE verifier/state only; poll 30 000 ms) |
-| Checklist collection PM scoping (probe) | contract WSGI harness, `PM_CALLER` (c-1 only), seeded checklists/items on c-1 and c-2 projects, `GET /projectChecklist`, `/projectChecklistItem` filtered and unfiltered | **FAIL** — returns c-2 rows (SEC-01) |
-| PGM collection row-filter (probe) | contract WSGI harness, `PGM_CALLER` supervising `pm-second-sub` (c-1, c-2), no own assignments, `GET /customerProject`, `/projectSite?...`, `/projectAcceptance` | **FAIL** — returns `[]` / 403 for overseen customers (SEC-03) |
+| Evidence digest before review | `node .factory/node_modules/software-factory/bin/software-factory.mjs evidence digest add-pm-assignment-and-checklists` | `bba5963ad6f6268c5a8736e22f4b5de115873d6bbf363cf922969439b31e04e3` — matches assignment (re-run after report write: unchanged) |
+| Assignment security suites | `uv run --with cedarpy pytest tests/security/test_pm_assignment_policy.py tests/security/test_pm_assignment_appsync_auth.py tests/security/test_pm_assignment_gates.py -q` | **53 passed** (incl. 5 new real-Cedar router tests for SEC-01/SEC-02/SEC-03/CR-1/CR-4) |
+| Contract suites | `uv run --with schemathesis pytest tests/contract/test_project_management_contract.py tests/contract/test_identity_access_contract.py -q` | **345 passed**, 0 xfailed/xpassed |
+| Project-management service suite | `cd services/project-management && uv run pytest tests -q` | **1188 passed** |
+| py-common policy + directory suites | `uv run pytest packages/py-common/tests/test_policy.py packages/py-common/tests/test_directory.py -q` | **44 passed** |
+| Authorizer Lambda suite | `PYTHONPATH=infra/lambda/portal-events-authorizer/src:packs/py-common/src uv run pytest infra/lambda/portal-events-authorizer/tests -q` | **30 passed** |
+| Bridge Lambda suite | `PYTHONPATH=infra/lambda/portal-events-bridge/src:packs/py-common/src uv run pytest infra/lambda/portal-events-bridge/tests -q` | **21 passed** |
+| Integration suites | `uv run pytest tests/integration/test_pm_assignment_target_coverage.py tests/integration/test_pm_assignment_local.py tests/integration/test_pm_assignment_bridge_routing.py -q` | **26 passed** |
+| Secret scan / inspection gates | `uv run --with cedarpy pytest tests/security/test_secret_scan_gate.py tests/security/test_secret_inspection.py -q` | **15 passed, 2 skipped (cloud)** |
+| Infra stacks (cdk-nag synth, 30 stacks, config discipline) | `npm run test -w @galaxy/infra` | **36 suites / 770 tests passed** |
+| Dependencies (npm) | `npm audit --omit=dev` | **0 vulnerabilities** |
+| Dependencies (Python) | `uv run --with pip-audit pip-audit` | **1 known**: `pillow 13.0.0` CVE-2026-137940 (pre-existing, DEF-PM-07 accepted residual) |
+| Generated client freshness | `npm run codegen -w @galaxy/api-clients` then `git status --porcelain packages/api-clients` | exit 0, **no diff** (TS-CLIENT-01 closed) |
+| Secret pattern scan | git grep for api-key / secret / token assignments over `apps/ services/ packages/ infra/ scripts/` (excluding tests/docs) | only references and pre-existing seed/smoke fake tokens; no credential |
+| Frontend unsafe patterns | grep for browser storage, unsafe HTML injection and dynamic code evaluation, plus AppSync API key, in `apps/project-portal/src`, `packages/ui-kit/src` | none in product code (comments/tests only) |
+| Independent WSGI probe (contract harness) | Temp-dir script: PM c-1 only vs seeded c-1/c-2 checklists, items and acceptances; all collection endpoints filtered/unfiltered; PGM narrow/wide/revoked; `internalReadOnly`; admin; dangling item | **all collection scoping and 404 legs PASS**; per-item checklist/item reads return 200 only because the contract harness policy fake is scripted ALLOW — foreign 403 proven with real Cedar (next row) |
+| Independent real-Cedar probe | Temp-dir script with the real Cedar policy set: per-item checklist/item reads (PM/PGM/read-only), PGM narrow/widen union | **15/15 PASS** (foreign item reads 403) |
+| Diff review `ed46ff8f..HEAD` | `git diff` of the 8 product files + generated client | fixes are scoped to the reported defects; no contract/infra/UI/route change |
 
-Probe scripts were written outside the repository (temporary directory) and no product code, tests, specs, contracts or design were edited.
+Probe scripts were written outside the repository (temporary directory) and no product code, tests, specs, contracts, design or tasks were edited.
 
-## Residuals and notes
-- DEF-PM-07 (pre-existing `pillow` pip-audit advisory) and MAIN-SEC-01 (two pre-existing merged-main archetype timeout assertions, commit 701a7484, raised m-4503) are recorded as accepted / out-of-scope respectively.
-- PGM rule reads and checklist-template maintenance remain unscoped config metadata (accepted residuals, threat-model §8.2 e).
-- Task 11.3 table-level DSQL grants are closed as not applicable (owner decision 2026-12-29); no DB-level grant enforcement on the shared cluster is recorded as a residual with the 12.7 static source scan as the compensating control.
-- Re-review requirements: fix SEC-01 and SEC-03 (backend-developer), re-run the security suites, integration suites, infra suite and the two probes, and confirm digest `ee9ee423…` with a fresh testRun.
+## 5. Residuals and notes (unchanged, accepted, non-blocking)
+- **DEF-PM-07** — pre-existing `pillow 13.0.0` CVE-2026-137940 pip-audit advisory (no fix version; `uv.lock` unchanged by this change).
+- **ICA-12** — shared DSQL `admin` login retained (task 11.3 closed as not applicable by owner decision); append-only/immutability rest on the code-level control and the 12.7 static source scan.
+- **MAIN-SEC-01** — two pre-existing merged-main archetype timeout assertions (m-4503), out of scope.
+- **m-3409 / O-1** — standalone state-event ack-without-publish and queue-viewer third-party liveness ride the ≤ 30 s fallback poll.
+- **Template maintenance** — admin + `programManager` unscoped (accepted residual); PGM rule reads unscoped configuration metadata (accepted residual).
+- **Advisory nit CR-10** (constant name `PROGRAM_MANAGER_ROLE` holds the PM role) remains a code-review advisory owned by `backend-developer`; no security effect.
+- **Playwright dev-env e2e** remains gated (8 skipped; no deployed dev env) per the test report.
+
+## Re-review requirement for the next cycle (none needed for PASS)
+No blocker or major finding remains. Cycle 2 of 2 closes this stage; any future change to the checklist collections, the collection row-filter, `directory.customer_scope`, the rule PATCH path or the overdue SQL must re-run the four real-Cedar router tests named above plus the independent probes.

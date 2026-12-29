@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T19:27:07.162Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: review-security PASS from security-reviewer",
+  "body": "Security re-review cycle 2/2 PASS at HEAD eac1f710 (digest bba5963a, unchanged before/after). Verified fixed in delivered code and proven by independent probes + real-Cedar/contract tests: SEC-01/m-4511 (checklist collections customer-scoped via reads._subresource_project_ids; PM c-1 sees only c-1 unfiltered/filtered, c-2 and unknown filters 403 with no data; foreign per-item reads 403 with real Cedar), SEC-03/m-4512 (shared galaxy_common.directory.customer_scope used by policy.authorize and the collection row-filter; PGM narrow/wide supervised union, c-2 filters 403, unassignment revokes; internalReadOnly read-all across customerProject/projectSite/projectTask/projectChecklist/projectChecklistItem/projectAcceptance), SEC-02/m-4513 (dangling checklist item 404 for PM, read-only and admin), CR-1/m-4515 (PATCH /projectAssignmentRule re-authorizes merged customerExternalId/targetUserId before update: out-of-scope retarget 403 with row unchanged and no rule.update audit; empty merged 400; create/delete/claim/assign/transfer code trace shows no other oversight-scope bypass). New-risk review of the fixes found no fail-open path, no SQL injection (parameterized ANY/LIMIT/OFFSET with correct bound order), no secret/PII in logs or events, generated client clean with no secrets, no contract/infra/UI/route change since cycle 1. Fresh checks: security suites 53 passed (incl. 5 new real-Cedar router tests), contract pair 345 passed 0 xfailed/xpassed, PM service 1188 passed, py-common policy+directory 44, authorizer 30, bridge 21, integration 26, secret gates 15 passed/2 skipped (cloud), infra 36 suites/770 passed, npm audit 0, pip-audit only pre-existing pillow 13.0.0 CVE-2026-137940 (DEF-PM-07 accepted), codegen freshness clean. Remaining accepted residuals: ICA-12 (no DB-level DSQL grants; code-level append-only + static scan), DEF-PM-07 pillow, m-3409/O-1 fallback poll, unscoped PGM rule reads/template maintenance, MAIN-SEC-01 out of scope. No blocker or major defect remains.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "58548a83-ed02-4a69-ad1f-98de77302104",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4571"
+}

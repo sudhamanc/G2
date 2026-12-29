@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T19:24:55.138Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4523",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "CR-9 verified fixed (m-4523): 13 API-level tests exist and exercise the fixes at the API surface — tests/contract/test_project_management_contract.py: test_assignment_rule_patch_rejects_empty_merged_values_400_unchanged, test_checklist_collections_are_pm_customer_scoped_filtered_and_unfiltered, test_pgm_checklist_collections_read_the_supervised_union, test_pgm_collection_reads_use_the_supervised_union, test_internal_read_only_collection_reads_return_all_customers, test_overdue_task_customer_project_filter_and_sql_paging_headers, test_dangling_checklist_item_without_parent_checklist_returns_404, test_my_follow_ups_overdue_flag_is_true_within_the_first_day_past_due (8); tests/security/test_pm_assignment_policy.py: test_router__assignment_rule_patch_reauthorizes_merged_scope_with_real_cedar, test_router__checklist_collections_are_pm_and_pgm_scoped_with_real_cedar, test_router__pgm_and_read_only_collections_resolve_the_supervised_union_with_real_cedar, test_router__overdue_task_filter_and_role_scope_with_real_cedar, test_router__dangling_checklist_item_is_404_with_real_cedar (5). All pass here (contract pair 345 passed; policy 53 with appsync+gates). Traceability rows updated in factory/test-report.md. This thread is a non-actionable message kind so the CLI does not allow verify/close; recorded here.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4566"
+}

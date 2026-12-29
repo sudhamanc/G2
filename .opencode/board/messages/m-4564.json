@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-29T19:24:54.748Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: advisory CR-12 — malformed UUID query filter (customerProjectId/projectChecklistId) is bound to a uuid column and returns 500",
+  "body": "Advisory (non-blocking) from review-code cycle 2: query filters declared as plain strings (contract CustomerProjectIdFilter / ProjectChecklistIdFilter: type string, minLength 1) are passed straight into SQL against uuid columns (project_customer_project.id, project_checklist.id, project_task.customer_project_id). Confirmed on PostgreSQL 16: psycopg raises errors.InvalidTextRepresentation (SQLSTATE 22P02) and galaxy_common.tmf.map_exception returns None, so the handler factory returns a TMF 500 InternalServerError instead of a 4xx. New exposure from the CR-4 fix: GET /overdueTask?customerProjectId=garbage previously discarded the value (200) and now binds it (500); GET /projectChecklist, /projectChecklistItem, /overdueTask and the pre-existing /projectSite, /projectTask filters share the path through reads._subresource_project_ids/get_checklist. Suggest validating the UUID in the filter/scope helpers (uuid.UUID parse -> 400 InvalidInput or the collection 403/404 convention) and adding a handler/contract test per filter. No security or data-disclosure impact (fail closed). Full report: openspec/changes/add-pm-assignment-and-checklists/factory/review-code.md CR-12.",
+  "refs": [
+    "services/project-management/src/project_management/reads.py",
+    "services/project-management/src/project_management/checklists.py",
+    "services/project-management/src/project_management/domain/workspace.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4564"
+}

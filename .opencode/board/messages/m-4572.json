@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T19:28:56.700Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: review-code PASS from code-reviewer",
+  "body": "Cycle-2 code review PASS on digest bba5963ad6f6268c5a8736e22f4b5de115873d6bbf363cf922969439b31e04e3 (unchanged before/after), testRun 385f9a4c-b1a2-4bae-9f1f-05af553214c9:1. CR-1..CR-4, CR-7, CR-8 and SEC-01..03 are fixed in code and exercised by API-level contract/real-Cedar tests; CR-9 tests are genuine; TS-CLIENT-01 is fixed (codegen fresh). m-4515..m-4518 verified and closed; m-4523 closed; m-4548/m-4559 acked and answered; CR-12 advisory posted (m-4564). Only advisory minor/nit remain (CR-5, CR-6, CR-10, CR-11 carried; CR-12 new: malformed UUID query filter returns 500, fail-closed). Residual risks unchanged: live dev-env Playwright e2e gated; full combined tests/security has 16 pre-existing out-of-scope failures (m-0200 cross-harness, MAIN-SEC-01/m-4503).",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "0ba41da2-c515-4f05-b689-f4e7e9ee962e",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4572"
+}

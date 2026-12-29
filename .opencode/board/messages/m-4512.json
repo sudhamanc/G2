@@ -17,10 +17,13 @@
   "stage": "review-security",
   "severity": "major",
   "owner": "backend-developer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "security-reviewer",
   "id": "m-4512",
   "fixedBy": "backend-developer",
-  "fixedTs": "2026-12-29T18:59:04.796Z"
+  "fixedTs": "2026-12-29T18:59:04.796Z",
+  "verifiedBy": "security-reviewer",
+  "verifiedTs": "2026-12-29T19:26:26.057Z",
+  "closedTs": "2026-12-29T19:26:26.248Z"
 }
