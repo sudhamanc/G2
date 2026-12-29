@@ -483,7 +483,7 @@ uv sync        # Python workspace venv + dev tools
 | `npm run check` | the one-command repository gate (lint + typecheck + test) |
 | `npm run infra:check` | `check` + `cdk synth` — region-confinement, required-tags and cdk-nag must report zero findings |
 | `npm run smoke` | post-deploy smoke test against the health endpoint |
-| `node .factory/node_modules/software-factory/bin/software-factory.mjs dashboard` | [Factory command center](docs/runbooks/factory-command-center.md) → http://localhost:4711 |
+| `node scripts/factory-dashboard.mjs` | [Factory command center](docs/runbooks/factory-command-center.md) → http://localhost:4711 |
 
 The factory releases to dev with `node scripts/release.mjs apply --target=dev`, which stops
 before deleting or replacing anything live. Teardown needs a person. See
@@ -498,7 +498,7 @@ Galaxy uses the [shared Factory](https://github.com/sudhamanc/factory/tree/9edbf
 ```bash
 npm ci --prefix .factory --ignore-scripts
 node .factory/verify.mjs
-node .factory/node_modules/software-factory/bin/software-factory.mjs dashboard
+node scripts/factory-dashboard.mjs
 ```
 
 Open the dashboard at http://localhost:4711 and launch OpenCode from the same checkout. For existing sessions follow the [cutover steps](docs/factory.md#switch-an-existing-checkout) before dispatch. Preserve the existing tracing plugin and its separate dependency setup. Project overrides live in `.factory/roles/` and `.factory/config.json`. Regenerate with `node .factory/node_modules/software-factory/bin/software-factory.mjs sync` after edits.
