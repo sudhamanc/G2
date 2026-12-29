@@ -13,10 +13,11 @@
   "stage": "build",
   "severity": "blocker",
   "owner": null,
-  "status": "acked",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
   "id": "m-2535",
   "ackedBy": "devops-engineer",
-  "ackedTs": "2026-12-21T02:24:41.209Z"
+  "ackedTs": "2026-12-21T02:24:41.209Z",
+  "closedTs": "2026-12-29T02:04:50.051Z"
 }

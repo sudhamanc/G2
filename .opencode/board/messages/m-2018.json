@@ -13,10 +13,11 @@
   "stage": "docs",
   "severity": "minor",
   "owner": null,
-  "status": "acked",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
   "id": "m-2018",
   "ackedBy": "devops-engineer",
-  "ackedTs": "2026-12-21T02:07:53.596Z"
+  "ackedTs": "2026-12-21T02:07:53.596Z",
+  "closedTs": "2026-12-29T02:04:45.419Z"
 }

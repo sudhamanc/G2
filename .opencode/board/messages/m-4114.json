@@ -18,10 +18,11 @@
   "stage": "build",
   "severity": null,
   "owner": null,
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
   "id": "m-4114",
   "fixedBy": "test-engineer",
-  "fixedTs": "2026-12-29T00:26:30.214Z"
+  "fixedTs": "2026-12-29T00:26:30.214Z",
+  "closedTs": "2026-12-29T02:04:42.527Z"
 }

@@ -9,6 +9,8 @@
   "refs": [
     "docs/architecture/architecture-brief.md"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "factory",
+  "status": "closed",
+  "closedTs": "2026-12-29T02:04:56.776Z"
 }

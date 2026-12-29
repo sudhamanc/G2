@@ -16,10 +16,11 @@
   "stage": "test",
   "severity": null,
   "owner": null,
-  "status": "acked",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
   "id": "m-1405",
   "ackedBy": "test-engineer",
-  "ackedTs": "2026-12-13T02:39:32.206Z"
+  "ackedTs": "2026-12-13T02:39:32.206Z",
+  "closedTs": "2026-12-29T02:04:39.787Z"
 }

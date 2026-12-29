@@ -17,9 +17,10 @@
   "to": [
     "backend-developer"
   ],
-  "resolved": false,
-  "resolvedBy": null,
-  "status": "acked",
+  "resolved": true,
+  "resolvedBy": "factory",
+  "status": "closed",
   "ackedBy": "backend-developer",
-  "ackedTs": "2026-12-16T07:45:54.934Z"
+  "ackedTs": "2026-12-16T07:45:54.934Z",
+  "closedTs": "2026-12-29T02:04:45.418Z"
 }

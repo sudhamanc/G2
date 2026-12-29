@@ -17,10 +17,11 @@
   "stage": "test",
   "severity": "minor",
   "owner": "code-reviewer",
-  "status": "acked",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
   "id": "m-3826",
   "ackedBy": "code-reviewer",
-  "ackedTs": "2026-12-28T02:48:43.048Z"
+  "ackedTs": "2026-12-28T02:48:43.048Z",
+  "closedTs": "2026-12-29T02:04:49.480Z"
 }

@@ -20,10 +20,11 @@
   "stage": "lld",
   "severity": "major",
   "owner": "delivery-planner",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
   "id": "m-3234",
   "fixedBy": "delivery-planner",
-  "fixedTs": "2026-12-27T21:04:18.932Z"
+  "fixedTs": "2026-12-27T21:04:18.932Z",
+  "closedTs": "2026-12-29T02:04:44.833Z"
 }

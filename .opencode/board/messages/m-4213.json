@@ -17,8 +17,9 @@
   "stage": "test",
   "severity": "minor",
   "owner": "code-reviewer",
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-4213"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
+  "id": "m-4213",
+  "closedTs": "2026-12-29T02:04:47.469Z"
 }

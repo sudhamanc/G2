@@ -16,10 +16,11 @@
   "stage": "build",
   "severity": "major",
   "owner": "devops-engineer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
   "id": "m-1088",
   "fixedBy": "devops-engineer",
-  "fixedTs": "2026-12-11T14:28:58.921Z"
+  "fixedTs": "2026-12-11T14:28:58.921Z",
+  "closedTs": "2026-12-29T02:04:50.051Z"
 }

@@ -17,10 +17,11 @@
   "stage": "deploy",
   "severity": "major",
   "owner": "devops-engineer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
   "id": "m-1429",
   "fixedBy": "devops-engineer",
-  "fixedTs": "2026-12-13T04:27:00.782Z"
+  "fixedTs": "2026-12-13T04:27:00.782Z",
+  "closedTs": "2026-12-29T02:04:38.664Z"
 }

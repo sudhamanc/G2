@@ -15,10 +15,11 @@
   "stage": null,
   "severity": "minor",
   "owner": "backend-developer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
   "id": "m-2335",
   "fixedBy": "devops-engineer",
-  "fixedTs": "2026-12-21T01:40:26.639Z"
+  "fixedTs": "2026-12-21T01:40:26.639Z",
+  "closedTs": "2026-12-29T02:04:52.971Z"
 }

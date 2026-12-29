@@ -15,9 +15,10 @@
   "to": [
     "backend-developer"
   ],
-  "resolved": false,
-  "resolvedBy": null,
-  "status": "fixed",
+  "resolved": true,
+  "resolvedBy": "factory",
+  "status": "closed",
   "fixedBy": "backend-developer",
-  "fixedTs": "2026-12-11T11:51:17.154Z"
+  "fixedTs": "2026-12-11T11:51:17.154Z",
+  "closedTs": "2026-12-29T02:04:53.846Z"
 }

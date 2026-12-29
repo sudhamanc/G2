@@ -18,10 +18,11 @@
   "stage": "deploy",
   "severity": "major",
   "owner": "technical-designer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
   "id": "m-1251",
   "fixedBy": "technical-designer",
-  "fixedTs": "2026-12-14T10:30:02.682Z"
+  "fixedTs": "2026-12-14T10:30:02.682Z",
+  "closedTs": "2026-12-29T02:04:47.186Z"
 }
