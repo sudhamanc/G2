@@ -546,6 +546,19 @@ unchanged after closure); overdue scoping per role; read-only refusal (`403`,
 read-all overdue retained); AppSync own-channel works and cross-user
 subscription refused. The script never deploys or destroys anything.
 
+**CPQ simulator target dependency:** leg 1 (order → queue) requires the CPQ
+simulator's `targetUrl` to point at ProductOrdering so the accepted order
+reaches ProductOrdering and its `ProductOrder` event reaches
+ProjectManagement. The shared release smoke (`scripts/smoke-test.mjs`) leaves
+`targetUrl` on `OrderIntakeStub` after `node scripts/release.mjs apply
+--target=dev`, where the accepted order is recorded and never forwarded. The
+smoke script resolves `Galaxy-dev-ProductOrdering.ApiEndpoint` from
+`infra/cdk-outputs.dev.json`, sets
+`PUT /_sim/cpq/config {"targetUrl": <ProductOrdering endpoint>}` before the
+order leg and restores the previous `targetUrl` afterwards, even on failure —
+so the gate is runnable as written after a release apply with no manual
+repointing.
+
 ## 8. Common failures
 
 | Symptom | Likely cause | Fix |

@@ -2780,6 +2780,19 @@ be passed explicitly with `--admin-token`/`--pm1-token`/`--pm2-token`/
 for the `MissingCustomerAcceptance` fixture. It never deploys or destroys
 anything.
 
+**CPQ simulator target requirement:** leg 1 (order → queue) only succeeds
+when the CPQ simulator's `targetUrl` points at ProductOrdering; an order
+accepted by `Galaxy-dev-OrderIntakeStub` is recorded there and never reaches
+ProductOrdering, so no `ProductOrder` event reaches ProjectManagement. The
+shared release smoke (`scripts/smoke-test.mjs`) repoints the simulator for
+its own agreement/intake checks and restores it to `OrderIntakeStub` at the
+end of every `release.mjs apply`. The PM smoke script handles this itself: it
+resolves `Galaxy-dev-ProductOrdering.ApiEndpoint` from
+`infra/cdk-outputs.dev.json`, sets
+`PUT /_sim/cpq/config {"targetUrl": <ProductOrdering endpoint>}` for the run
+and restores the previous `targetUrl` afterwards, even when a leg fails. No
+manual repointing is needed before or after the run.
+
 ```bash
 AWS_PROFILE=aws-toolkit .venv/bin/python scripts/smoke_pm_assignment_and_checklists.py
 ```

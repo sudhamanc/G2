@@ -72,6 +72,7 @@ PM_STACK = "Galaxy-dev-ProjectManagement"
 IDENTITY_STACK = "Galaxy-dev-Identity"
 IDENTITY_ACCESS_STACK = "Galaxy-dev-IdentityAccess"
 CPQ_SIMULATOR_STACK = "Galaxy-dev-CpqSimulator"
+PRODUCT_ORDERING_STACK = "Galaxy-dev-ProductOrdering"
 FOUNDATION_STACK = "Galaxy-dev-Foundation"
 
 PM_BASE_PATH = "/tmf-api/projectManagement/v5"
@@ -156,6 +157,12 @@ class SmokeApi(Protocol):
     ) -> tuple[int, Any]: ...
 
     def actor_sub(self, token: str) -> str: ...
+
+    def begin_order_intake(self, token: str) -> str | None: ...
+
+    def restore_order_intake(
+        self, token: str, prior_target_url: str | None
+    ) -> None: ...
 
     def accept_order(self, token: str) -> str: ...
 
@@ -261,6 +268,11 @@ class FakeSmokeApi:
         self.tasks: dict[str, dict[str, Any]] = {}
         self.subscribers: dict[str, list[FakeSubscription]] = {}
         self.sequence = 0
+        self.initial_cpq_target_url = "https://order-intake-stub.example.test"
+        self.product_ordering_url = "https://product-ordering.example.test"
+        self.cpq_config: dict[str, Any] = {"targetUrl": self.initial_cpq_target_url}
+        self.cpq_config_puts: list[dict[str, Any]] = []
+        self.cpq_submissions = 0
 
     def _init_templates(self) -> None:
         handoff: dict[str, Any] = {
@@ -636,10 +648,37 @@ class FakeSmokeApi:
 
     # -- control methods (fake-only) -------------------------------------
 
+    def begin_order_intake(self, token: str) -> str | None:
+        actor = self._actor(token)
+        if actor is None or not self._is_admin(actor):
+            raise SmokeError("begin_order_intake requires the admin token")
+        prior = self.cpq_config.get("targetUrl")
+        prior_target = str(prior) if isinstance(prior, str) and prior else None
+        self.cpq_config_puts.append({"targetUrl": self.product_ordering_url})
+        self.cpq_config["targetUrl"] = self.product_ordering_url
+        return prior_target
+
+    def restore_order_intake(self, token: str, prior_target_url: str | None) -> None:
+        actor = self._actor(token)
+        if actor is None or not self._is_admin(actor):
+            raise SmokeError("restore_order_intake requires the admin token")
+        if self.cpq_config.get("targetUrl") != self.product_ordering_url:
+            raise SmokeError(
+                "fake CPQ config was not pointed at ProductOrdering before restore"
+            )
+        self.cpq_config_puts.append({"targetUrl": prior_target_url})
+        self.cpq_config["targetUrl"] = prior_target_url
+
     def accept_order(self, token: str) -> str:
         actor = self._actor(token)
         if actor is None or not self._is_admin(actor):
             raise SmokeError("accept_order requires the admin token")
+        if self.cpq_config.get("targetUrl") != self.product_ordering_url:
+            raise SmokeError(
+                "CPQ simulator targetUrl is not pointing at ProductOrdering before "
+                "the order submission"
+            )
+        self.cpq_submissions += 1
         project = self._create_project(
             customer="customer-a", name="Smoke order project"
         )
@@ -1629,6 +1668,7 @@ class LiveSmokeApi:
         parsed = urllib.parse.urlsplit(api_url)
         self._host_guard = parsed.hostname or ""
         self.cpq_base = self._resolve_cpq_base()
+        self.product_ordering_url = self._resolve_product_ordering_url()
         self.events_url = events_url or self._resolve_events_url()
         self.timeout_s = 30
         self.dsql_endpoint = str(
@@ -1644,6 +1684,24 @@ class LiveSmokeApi:
                 "after the CPQ simulator stack is deployed"
             )
         return str(endpoint).rstrip("/") + CPQ_SIM_PATH
+
+    def _resolve_product_ordering_url(self) -> str:
+        """The ProductOrdering ApiEndpoint the CPQ simulator is pointed at for
+        the order leg (from the stack outputs; config-only, no deploy)."""
+        po = self.outputs.get(PRODUCT_ORDERING_STACK) or {}
+        endpoint = po.get("ApiEndpoint")
+        if not endpoint:
+            raise ConfigError(
+                f"{PRODUCT_ORDERING_STACK}.ApiEndpoint not found — cannot point the "
+                "CPQ simulator at ProductOrdering for the order leg"
+            )
+        url = str(endpoint).rstrip("/")
+        parsed = urllib.parse.urlsplit(url)
+        if parsed.scheme != "https" or not parsed.hostname:
+            raise ConfigError(
+                f"{PRODUCT_ORDERING_STACK}.ApiEndpoint is not an https URL: {url}"
+            )
+        return url
 
     def _resolve_events_url(self) -> str:
         env_url = os.environ.get("GALAXY_APPSYNC_EVENTS_URL")
@@ -1754,6 +1812,44 @@ class LiveSmokeApi:
 
     def actor_sub(self, token: str) -> str:
         return self._jwt_sub(token)
+
+    def begin_order_intake(self, token: str) -> str | None:
+        """Point the CPQ simulator's ``targetUrl`` at ProductOrdering for the
+        run and return the prior value so it can be restored afterwards.
+
+        The release smoke restores the simulator to the OrderIntakeStub, so
+        without this repoint the accepted order never reaches ProductOrdering
+        and the order leg's queue entry never appears (DEPLOY-02)."""
+        status, body = self._cpq_request("GET", "/config", token=token)
+        if status != 200 or not isinstance(body, dict):
+            raise SmokeError(f"CPQ simulator config GET returned HTTP {status}: {body}")
+        prior = body.get("targetUrl")
+        prior_target = str(prior) if isinstance(prior, str) and prior else None
+        status, body = self._cpq_request(
+            "PUT",
+            "/config",
+            token=token,
+            body={"targetUrl": self.product_ordering_url},
+        )
+        if status != 200:
+            raise SmokeError(
+                f"CPQ simulator config PUT targetUrl=ProductOrdering returned "
+                f"HTTP {status}: {body}"
+            )
+        return prior_target
+
+    def restore_order_intake(self, token: str, prior_target_url: str | None) -> None:
+        status, body = self._cpq_request(
+            "PUT",
+            "/config",
+            token=token,
+            body={"targetUrl": prior_target_url},
+        )
+        if status != 200:
+            raise SmokeError(
+                f"CPQ simulator config PUT restore targetUrl returned HTTP {status}: "
+                f"{body}"
+            )
 
     def accept_order(self, token: str) -> str:
         status, body = self._cpq_request(
@@ -1931,11 +2027,15 @@ def run_smoke(api: SmokeApi, env: dict[str, str]) -> int:
     pm2 = env["pm2"]
     pgm = env["pgm"]
     readonly = env["readonly"]
+    prior_target_url: str | None = None
+    intake_open = False
 
     try:
         api.actor_sub(admin)
         pm1_sub = api.actor_sub(pm1)
         pm2_sub = api.actor_sub(pm2)
+        prior_target_url = api.begin_order_intake(admin)
+        intake_open = True
 
         # ---- 1. order -> queue ------------------------------------------
         project_id = api.accept_order(admin)
@@ -2785,11 +2885,26 @@ def run_smoke(api: SmokeApi, env: dict[str, str]) -> int:
     except (SmokeError, KeyError, TypeError, ValueError) as exc:
         check("smoke run completed without error", False, str(exc))
         return 1
+    finally:
+        if intake_open:
+            try:
+                api.restore_order_intake(admin, prior_target_url)
+            except SmokeError as exc:
+                check(
+                    "CPQ simulator targetUrl restored to its prior value",
+                    False,
+                    str(exc),
+                )
+            else:
+                check(
+                    "CPQ simulator targetUrl restored to its prior value",
+                    True,
+                    f"targetUrl={prior_target_url or 'unset'}",
+                )
 
     if failures:
         print(f"smoke self-check FAILED ({len(failures)} failures)")
         return 1
-    print("smoke checks PASS")
     return 0
 
 
@@ -2807,7 +2922,39 @@ def self_check() -> int:
         "pgm": "tok-pgm",
         "readonly": "tok-ro",
     }
-    return run_smoke(api, env)
+    code = run_smoke(api, env)
+    if code != 0:
+        return code
+    failures: list[str] = []
+
+    def check(name: str, ok: bool, detail: str = "") -> None:
+        print(
+            f"{'PASS' if ok else 'FAIL'}  {name}" + (f" — {detail}" if detail else "")
+        )
+        if not ok:
+            failures.append(name)
+
+    first_put = api.cpq_config_puts[0] if api.cpq_config_puts else {}
+    check(
+        "self-check: CPQ simulator targetUrl set to ProductOrdering before the submission",
+        len(api.cpq_config_puts) >= 2
+        and first_put == {"targetUrl": api.product_ordering_url}
+        and api.cpq_submissions == 1,
+        f"first PUT targetUrl={first_put.get('targetUrl', '')}",
+    )
+    restored = api.cpq_config.get("targetUrl")
+    last_put = api.cpq_config_puts[-1] if api.cpq_config_puts else {}
+    check(
+        "self-check: CPQ simulator targetUrl restored to the prior value afterwards",
+        restored == api.initial_cpq_target_url
+        and last_put == {"targetUrl": api.initial_cpq_target_url},
+        f"restored targetUrl={restored}",
+    )
+    if failures:
+        print(f"smoke self-check FAILED ({len(failures)} failures)")
+        return 1
+    print("smoke checks PASS")
+    return 0
 
 
 def _load_outputs() -> dict[str, Any]:
@@ -2902,7 +3049,10 @@ def run_live(args: Any) -> int:
         region=REGION,
         events_url=args.events_url,
     )
-    return run_smoke(api, tokens)
+    code = run_smoke(api, tokens)
+    if code == 0:
+        print("smoke checks PASS")
+    return code
 
 
 def _resolve_pm_api_url(outputs: dict[str, Any]) -> str:

@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-29T21:04:03.311Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "DEPLOY-02 smoke targetUrl repoint fix for review",
+  "body": "Only scripts/smoke_pm_assignment_and_checklists.py changed. New SmokeApi methods begin_order_intake / restore_order_intake: LiveSmokeApi resolves Galaxy-dev-ProductOrdering.ApiEndpoint from outputs (https check), GETs /_sim/cpq/config, PUTs targetUrl=ProductOrdering before accept_order submits, restores prior targetUrl in run_smoke finally even on failure, with a PASS/FAIL restore check. FakeSmokeApi mirrors GET/PUT config; accept_order fails unless targetUrl is ProductOrdering; --self-check asserts repoint before submission and restore after. Checks: --self-check exit 0 smoke checks PASS, ruff check, ruff format --check, py_compile all clean; red observed before fix.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4601"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T21:04:20.219Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from devops-engineer",
+  "body": "DEPLOY-02 fixed: run_smoke points CPQ targetUrl at Galaxy-dev-ProductOrdering from outputs before the order leg and restores the prior targetUrl in finally even on failure; fake mirrors GET/PUT config; self-check red then green; ruff/format/py_compile clean; only one file changed.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "a66271d6-b9f5-41ed-b678-8b75b7f99269",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4602"
+}
