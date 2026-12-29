@@ -1,0 +1,31 @@
+{
+  "ts": "2026-12-28T23:00:59.917Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: F-02 umbrella revision returns 400 for fresh umbrellas and trusts arbitrary projectReference",
+  "body": "Code review finding F-02 (major). services/product-ordering/src/product_ordering/accept.py _resolve_umbrella_revision_project_id returns 400 InvalidReference when an umbrella has no child order and no stored project link and the revision carries no projectReference - failing the spec scenarios 'freshly released site names the in-flight path' and 'unreleased site applied in place' for the payload the scenario describes (tests only pass by supplying projectReference). When projectReference is supplied it is trusted without checking it is the umbrella's/customer's project: _validate_umbrella_revision_sites treats missing site codes as brand-new unreleased places and reads the other project's release state, bypassing the released-site change-path gate and leaking another project's site state in the 409. Fix after F-01: resolve the project from the authoritative umbrella link and reject/ignore mismatched projectReference (400 InvalidReference); add tests for a fresh umbrella revision without projectReference and a foreign project reference. See factory/review-code.md F-02.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/accept.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-4306",
+  "ackedBy": "backend-developer",
+  "ackedTs": "2026-12-28T23:19:03.626Z",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-28T23:30:04.361Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-28T23:50:32.592Z",
+  "closedTs": "2026-12-28T23:50:32.730Z"
+}

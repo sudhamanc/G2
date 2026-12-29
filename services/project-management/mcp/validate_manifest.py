@@ -1,14 +1,18 @@
-"""Validate the project-management MCP tool manifest (task 9.1).
+"""Validate the project-management MCP tool manifest (tasks 9.1 and 2.6).
 
 Checks the manifest against the design table (design › MCP and agents) 1:1:
+the 12 delivered tools followed by the 11 hierarchy tools added by
+add-project-hierarchy-model (rolloutGroup/release commands plus the
+release-aware site reads):
 
-1. exactly the 12 tools, in the design's order, with the design's names;
+1. exactly the 23 tools, in the design's order, with the design's names;
 2. each tool's backing operation matches the design table;
-3. each tool's inputs match the design table (names + required flags);
+3. each tool's inputs match the design table (names + required flags) and its
+   input schema is closed (``additionalProperties: false``);
 4. every tool carries the CALLING user's token (authMode ``callerToken``,
-   no service-account bypass — HLD Security / threat-model S14);
-5. the side-effecting set is exactly the 9 mutating tools and each requires
-   an explicit user confirmation turn;
+   no service-account bypass — HLD Security / threat-model S14/E2);
+5. the side-effecting set (the 9 delivered mutating tools and the 9 hierarchy
+   command tools) requires an explicit user confirmation turn;
 6. every backing operationId exists in
    ``contracts/openapi/project-management.yaml``;
 7. every tool declares its output as untrusted render-only content
@@ -66,10 +70,63 @@ DESIGN_TABLE: list[tuple[str, str, tuple[str, ...], bool]] = [
     ("closeProject", "patchCustomerProject", ("projectId",), True),
     ("getOverdueTasks", "listOverdueTask", ("offset", "limit"), False),
     ("getMyFollowUps", "listMyFollowUps", (), False),
+    # add-project-hierarchy-model (task 2.6): rolloutGroup/release commands
+    # and the release-aware site reads. Tool names mirror the contract
+    # operationIds; inputs are the command/query schemas.
+    (
+        "createRolloutGroup",
+        "createRolloutGroup",
+        ("customerProjectId", "name"),
+        True,
+    ),
+    ("updateRolloutGroup", "updateRolloutGroup", ("id", "name"), True),
+    (
+        "assignRolloutGroupManager",
+        "assignRolloutGroupManager",
+        ("id", "userId"),
+        True,
+    ),
+    (
+        "assignRolloutGroupSite",
+        "assignRolloutGroupSite",
+        ("id", "siteId"),
+        True,
+    ),
+    (
+        "removeRolloutGroupSite",
+        "removeRolloutGroupSite",
+        ("id", "siteId"),
+        True,
+    ),
+    ("createRelease", "createRelease", ("rolloutGroupId", "siteIds"), True),
+    ("addReleaseSite", "addReleaseSite", ("id", "siteId"), True),
+    ("removeReleaseSite", "removeReleaseSite", ("id", "siteId"), True),
+    ("releaseRelease", "releaseRelease", ("id",), True),
+    ("getProjectSite", "getProjectSite", ("id",), False),
+    (
+        "listProjectSite",
+        "listProjectSite",
+        (
+            "offset",
+            "limit",
+            "customerProjectId",
+            "releaseState",
+            "rolloutGroupId",
+            "releaseId",
+        ),
+        False,
+    ),
 ]
 
-# Inputs the design marks optional (everything else is required).
+# Inputs the design marks optional (everything else is required). Optional
+# query filters that are required in another command's body are declared per
+# tool so a required field is never weakened by a same-named filter.
 OPTIONAL_INPUTS = {"offset", "limit", "evidenceReference"}
+OPTIONAL_INPUTS_BY_TOOL: dict[str, frozenset[str]] = {
+    "listProjectSite": frozenset(
+        {"customerProjectId", "releaseState", "rolloutGroupId", "releaseId"}
+    ),
+}
 
 
 def _load_manifest() -> dict[str, Any]:
@@ -144,6 +201,11 @@ def validate() -> list[str]:
         if not isinstance(schema, dict):
             problems.append(f"tool '{name}': inputSchema missing")
             continue
+        if schema.get("additionalProperties") is not False:
+            problems.append(
+                f"tool '{name}': inputSchema must be closed "
+                "(additionalProperties: false — closed command schemas)"
+            )
         properties = schema.get("properties")
         if not isinstance(properties, dict):
             problems.append(f"tool '{name}': inputSchema.properties missing")
@@ -152,7 +214,8 @@ def validate() -> list[str]:
         if declared != inputs:
             problems.append(f"tool '{name}': inputs {declared} != design {inputs}")
         required = tuple(schema.get("required", ()))
-        expected_required = tuple(i for i in inputs if i not in OPTIONAL_INPUTS)
+        optional = set(OPTIONAL_INPUTS) | set(OPTIONAL_INPUTS_BY_TOOL.get(name, ()))
+        expected_required = tuple(i for i in inputs if i not in optional)
         if required != expected_required:
             problems.append(
                 f"tool '{name}': required {required} != design {expected_required}"

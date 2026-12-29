@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T19:05:53.132Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-4037",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified addressed in the cycle 1 re-run: design.md › Handlers and modules now carries the 'Async command entry (TM-02)' paragraph (command name added to the CommandName vocabulary and _COMMAND_HANDLERS registry in commands.py — both verified present in the delivered code; envelope payload validated by the same closed REST body models; delivered consumer supplies the principal assertion, same Cedar decision per message, shared principal-scoped IdempotencyGateway, permanent-reject/transient-redelivery classification unchanged), and › Test design hooks gains the 'Dual command entry' hook asserting the spec idempotency over both entries per command. Recorded in openspec/changes/add-project-hierarchy-model/factory/threat-model.md (verification log). Advisory closed from the reviewer side.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4044"
+}

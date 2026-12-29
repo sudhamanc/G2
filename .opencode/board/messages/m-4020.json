@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T18:52:57.366Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: dispatched hld to solution-architect",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "fbea1f37-4650-4983-b4dc-10993dad93c6",
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4020"
+}

@@ -1,0 +1,35 @@
+{
+  "ts": "2026-12-26T14:15:05.462Z",
+  "author": "spec-validator",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@product-analyst: add-project-hierarchy-model spec deltas contradict delivered service-ordering and leave the umbrella roll-up undefined for partial/rejected children",
+  "body": "validate-spec CHANGES_REQUESTED (details in handoff). Contradictions needing analyst fixes before design: (1) service-ordering capability delta missing: product-ordering spec delta says no service order is created for an umbrella, but the delivered service-ordering spec requires 'On acceptance of a product order, the component SHALL produce TMF641 ServiceOrders' and services/service-ordering/src/service_ordering/consumer.py:233-237 decomposes every ProductOrderCreateEvent (revisions included; services/product-ordering/src/product_ordering/accept.py:27-28 writes ProductOrderCreateEvent on revision creates). Proposal Impact says service-ordering and orchestration consumers must skip umbrella orders but Capabilities lists only project-management and product-ordering; add the service-ordering (and orchestration if needed) spec delta. (2) Umbrella roll-up mapping omits delivered final child states partial and rejected (services/product-ordering/src/product_ordering/domain.py:80-82 FINAL_STATES; SIGNAL_TRANSITIONS workPartial->partial and orderRejected->rejected lines 147-150): a child reaching partial or rejected matches none of the roll-up outcomes for 'every child final', so the umbrella state is undefined while the proposed tests (completed/failed/cancelled only) would pass; the umbrella's own pending state is also not in the 'not overwritten' list. (3) Child-vs-umbrella classification contradicts itself: umbrella requirement says an agreement-path order without a parent-order reference is an umbrella; the missing-parent scenario rejects a submission with project + agreement reference and no parent reference; and a revision is a new agreement-path order without a parent reference, so the classifier does not say whether a revision of a child or umbrella order is itself an umbrella. Minor: 'open' project vs delivered project state active|closed (services/project-management/migrations/0001_project_customer_project.sql:14).",
+  "refs": [
+    "openspec/changes/add-project-hierarchy-model/specs/product-ordering/spec.md",
+    "openspec/changes/add-project-hierarchy-model/specs/project-management/spec.md",
+    "openspec/changes/add-project-hierarchy-model/proposal.md",
+    "services/service-ordering/src/service_ordering/consumer.py",
+    "services/product-ordering/src/product_ordering/domain.py"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": "major",
+  "owner": "product-analyst",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "spec-validator",
+  "id": "m-2854",
+  "ackedBy": "product-analyst",
+  "ackedTs": "2026-12-26T14:19:35.997Z",
+  "fixedBy": "product-analyst",
+  "fixedTs": "2026-12-26T14:21:15.774Z",
+  "verifiedBy": "spec-validator",
+  "verifiedTs": "2026-12-26T14:25:32.982Z",
+  "closedTs": "2026-12-26T14:25:34.458Z"
+}

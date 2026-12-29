@@ -12,9 +12,13 @@ task 4.3).
   ``decomposition_run UNIQUE(product_order_id)`` guard is the cross-entry,
   cross-principal redelivery guard.
 
-The algorithm (design §3.4): boundary validation (TM-SO-02) → read the current
-order (D3) → **state gate** (TM-SO-01 — a cancellation/final-state order is a
-permanent no-op) → branch (supplements → revision) → evaluate every item via
+The algorithm (design §3.4, as modified by add-project-hierarchy-model):
+boundary validation (TM-SO-02) → read the current order (D3) → **umbrella
+exclusion** (``orderClassification`` ``umbrella`` / ``umbrellaRevision`` →
+permanent no-op on the async entry, TMF 409 ``DecompositionExcluded`` on the
+sync entry; a missing classification decomposes) → **state gate** (TM-SO-01 —
+a cancellation/final-state order is a permanent no-op) → branch (supplements →
+revision) → evaluate every item via
 the catalog's ``decompositionEvaluation`` seam + the fulfillability check
 (**all before any write** — all-or-nothing, D6) → one ``db.transaction``
 (success: service order + items + run ``succeeded`` + create-event outbox;
@@ -49,15 +53,27 @@ from service_ordering import deps, domain, events, orders, repository
 from service_ordering.config import API_BASE_PATH, auth_config
 
 __all__ = [
+    "DECOMPOSITION_EXCLUDED_CLASSIFICATIONS",
     "DecomposeResult",
     "decompose_async",
     "decompose_handler",
     "decompose_sync",
+    "decomposition_excluded_message",
     "decomposition_run_handler",
     "get_decomposition_run",
+    "is_decomposition_excluded",
 ]
 
 _logger = logging.getLogger(__name__)
+
+#: The order classifications excluded from decomposition (spec › Umbrella
+#: orders and their revisions are excluded from decomposition; design ›
+#: Handlers and modules › service-ordering): an umbrella order and a revision
+#: of an umbrella order are never decomposed. A missing classification is a
+#: delivered (pre-hierarchy) order and decomposes normally.
+DECOMPOSITION_EXCLUDED_CLASSIFICATIONS: frozenset[str] = frozenset(
+    {"umbrella", "umbrellaRevision"}
+)
 
 #: The evaluation request bounds (the catalog's own contract limits — design ›
 #: Security; service-ordering enforces the same bounds before calling).
@@ -95,14 +111,40 @@ class DecomposeResult:
     """What one decomposition run produced.
 
     ``response`` is the 201/200-shaped sync response (None for the async
-    state-gate no-op); ``outcome`` is what the consumer logs (``created`` |
-    ``revised`` | ``duplicate`` | ``no-op``).
+    no-op/exclusion); ``outcome`` is what the consumer logs (``created`` |
+    ``revised`` | ``duplicate`` | ``no-op`` | ``excluded``).
     """
 
     response: TmfResponse | None
     outcome: str
     service_order_id: str | None
     product_order_id: str
+
+
+def is_decomposition_excluded(order_classification: Any) -> bool:
+    """True when the product order's ``orderClassification`` excludes it from
+    decomposition (spec › Umbrella orders and their revisions are excluded
+    from decomposition): ``umbrella`` and ``umbrellaRevision``.
+
+    A missing classification (the delivered ``ProductOrderCreateEvent``) is a
+    delivered order and decomposes — backward compatible.
+    """
+    return (
+        isinstance(order_classification, str)
+        and order_classification in DECOMPOSITION_EXCLUDED_CLASSIFICATIONS
+    )
+
+
+def decomposition_excluded_message(
+    product_order_id: str, order_classification: str
+) -> str:
+    """The sync entry's 409 message: names the order, its classification and
+    the reason (umbrella orders and their revisions are excluded)."""
+    return (
+        f"Product order '{product_order_id}' has classification "
+        f"'{order_classification}'; umbrella orders and their revisions are "
+        "excluded from decomposition"
+    )
 
 
 # --------------------------------------------------------------------------
@@ -401,6 +443,37 @@ def _decompose(
     # 2. Read the current order (D3/ADR-0015). The client maps unreachable/
     #    5xx/timeout/own-token-error → 503 (nothing stored) and 404 → 404.
     order = deps.get_product_order_client().get_order(canonical)
+
+    # 2b. Umbrella exclusion (spec › Umbrella orders and their revisions are
+    #     excluded from decomposition; design › Handlers and modules ›
+    #     service-ordering): an umbrella order or a revision of one is never
+    #     decomposed — no service order, no run, no failure report, no event
+    #     (and therefore no orchestration plan). A missing classification is a
+    #     delivered order and decomposes (backward compatible).
+    order_classification = order.get("orderClassification")
+    if is_decomposition_excluded(order_classification):
+        classification_label = str(order_classification)
+        if entry == "sync":
+            raise TmfApiError(
+                TmfErrorKind.STATE_CONFLICT,
+                reason="DecompositionExcluded",
+                message=decomposition_excluded_message(canonical, classification_label),
+            )
+        _logger.info(
+            "decomposition skipped: umbrella orders and their revisions are "
+            "excluded from decomposition",
+            extra={
+                "outcome": "excluded",
+                "product_order_id": canonical,
+                "order_classification": classification_label,
+            },
+        )
+        return DecomposeResult(
+            response=None,
+            outcome="excluded",
+            service_order_id=None,
+            product_order_id=canonical,
+        )
 
     # 3. State gate (TM-SO-01): a cancellation/final-state order is a
     #    permanent no-op — no run row, no service orders, no events.

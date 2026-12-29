@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T18:45:20.903Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: human accepts spec for design; validation PASS receipt still required by CLI",
+  "body": "Human decision after cycle 5 (m-2910 open, val-15): accept the spec with val-15/val-16/val-18 as recorded design-time decisions and proceed to design. The factory CLI refuses HLD dispatch and validation check ('Missing or stale spec validation') because the latest validation receipt is CHANGES_REQUESTED; no waiver exists, and archive evidence also requires a PASS receipt. Proposed minimal path: product-analyst amends the spec to encode the acceptance (child-order intake rejects a child naming an umbrella whose roll-up state is final, naming the parent and its state; val-16 obeyed-set wording; val-18 zero-child mapping), then one fresh validation run PASSes and HLD dispatches. Awaiting human confirmation.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": "product-analyst",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4008"
+}

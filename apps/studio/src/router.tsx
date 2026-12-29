@@ -1,13 +1,15 @@
 /**
  * Route tree (TanStack Router, code-based). The minimal Studio shell
- * (design › UI app-shell decision tree, branch A) contains ONLY: the
- * reference-data route, the index redirect and the 404 route — nothing
- * pre-built for other Studio areas.
+ * (design › UI app-shell decision tree, branch A) contains ONLY the routes
+ * that have landed: the reference-data route, the order-operations umbrella
+ * cockpit, the index redirect and the 404 route — nothing pre-built for other
+ * Studio areas.
  */
 import { createRootRoute, createRoute, createRouter, Navigate } from '@tanstack/react-router';
 import { RootLayout } from './routes/RootLayout';
 import { NotFoundRoute } from './routes/NotFoundRoute';
 import { ReferenceDataScreen } from '@/features/reference-data/ReferenceDataScreen';
+import { UmbrellaCockpitScreen } from '@/features/umbrella-cockpit/UmbrellaCockpitScreen';
 
 const rootRoute = createRootRoute({
   component: RootLayout,
@@ -25,6 +27,12 @@ const referenceDataRoute = createRoute({
   component: ReferenceDataScreen,
 });
 
+const ordersRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/operations/orders',
+  component: () => <UmbrellaCockpitScreen />,
+});
+
 // Catch-all 404 route. NOTE: TanStack Router 1.171 parses the splat segment
 // as `$` (a literal `*` would only ever match the path "/*") — verified
 // against the installed version per AGENTS.md §8.9.
@@ -34,7 +42,7 @@ const notFoundRoute = createRoute({
   component: NotFoundRoute,
 });
 
-const routeTree = rootRoute.addChildren([indexRoute, referenceDataRoute, notFoundRoute]);
+const routeTree = rootRoute.addChildren([indexRoute, referenceDataRoute, ordersRoute, notFoundRoute]);
 
 export { routeTree };
 

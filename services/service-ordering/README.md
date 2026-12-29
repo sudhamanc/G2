@@ -21,12 +21,23 @@ nothing or a non-fulfillable target fails the **whole order** with a
 TMF-shaped error naming the item, stores no partial service orders, records a
 durable failure report and publishes exactly one `DecompositionFailedEvent`.
 
+Change `add-project-hierarchy-model` **excludes umbrella orders and their
+revisions from decomposition** — an umbrella order is planning scope fulfilled
+only through its child orders, so no service order, decomposition run, failure
+report or event is produced for one (see
+[Umbrella exclusion](#umbrella-exclusion-add-project-hierarchy-model)).
+
 Contracts: [`contracts/openapi/service-ordering.yaml`](../../contracts/openapi/service-ordering.yaml)
 (the API) and [`contracts/asyncapi/service-ordering.yaml`](../../contracts/asyncapi/service-ordering.yaml)
 (the five event types). Spec delta:
-[`openspec/changes/add-service-ordering/specs/service-ordering/spec.md`](../../openspec/changes/add-service-ordering/specs/service-ordering/spec.md).
-Design: [`openspec/changes/add-service-ordering/design.md`](../../openspec/changes/add-service-ordering/design.md).
-Demo: [`docs/demo/add-service-ordering.md`](../../docs/demo/add-service-ordering.md).
+[`openspec/changes/archive/2026-12-08-add-service-ordering/specs/service-ordering/spec.md`](../../openspec/changes/archive/2026-12-08-add-service-ordering/specs/service-ordering/spec.md)
+and
+[`openspec/changes/add-project-hierarchy-model/specs/service-ordering/spec.md`](../../openspec/changes/add-project-hierarchy-model/specs/service-ordering/spec.md).
+Design: [`openspec/changes/archive/2026-12-08-add-service-ordering/design.md`](../../openspec/changes/archive/2026-12-08-add-service-ordering/design.md)
+and [`openspec/changes/add-project-hierarchy-model/design.md`](../../openspec/changes/add-project-hierarchy-model/design.md).
+Demo: [`docs/demo/add-service-ordering.md`](../../docs/demo/add-service-ordering.md)
+and [`docs/demo/add-project-hierarchy-model.md`](../../docs/demo/add-project-hierarchy-model.md)
+(the umbrella-exclusion leg).
 
 ## API surface — 10 operations (base path `/tmf-api/serviceOrderingManagement/v5`)
 
@@ -43,7 +54,7 @@ audit, policy service unavailable → 503); reads are auth-only.
 | `reportFulfillmentStatus` | `POST /serviceOrder/{id}/fulfillmentStatusReport` | **required** | **Galaxy extension** — the status-report seam (below) |
 | `holdServiceOrder` | `POST /serviceOrder/{id}/hold` | optional | **Galaxy extension** — hold only from `inProgress` |
 | `unholdServiceOrder` | `POST /serviceOrder/{id}/unhold` | optional | **Galaxy extension** |
-| `runDecomposition` | `POST /decomposition` | **required** | **Galaxy extension** — the sync entry; closed payload `{productOrderId}`; `201` + `Location` (create) / `200` (revision); 409 when the order is in a cancellation/final state |
+| `runDecomposition` | `POST /decomposition` | **required** | **Galaxy extension** — the sync entry; closed payload `{productOrderId}`; `201` + `Location` (create) / `200` (revision); 409 when the order is in a cancellation/final state **or is an umbrella order / umbrella revision** (`add-project-hierarchy-model` — no run recorded) |
 | `getDecomposition` | `GET /decomposition/{productOrderId}` | — | **Galaxy extension** — the durable run record / failure report |
 | `createCancelServiceOrder` | `POST /cancelServiceOrder` | **required** | TMF641 v4.2 published resource shape; required field `serviceOrder`; `201` + `Location` + `X-ServiceOrderState` |
 | `getCancelServiceOrder` | `GET /cancelServiceOrder/{id}` | — | includes the `pastPonrReport` (PONR-blocked cancellations) |
@@ -77,7 +88,32 @@ Consumed (via the hub delivery queue, listener query `component=product-ordering
 trigger, not a data source; the handler reads current state from
 product-ordering REST), `CancelProductOrderCreateEvent` (cancellation
 propagation). The two product-order state-change events are deduped and
-logged, no behavior.
+logged, no behavior. The create event now carries the order's
+`orderClassification` (`add-project-hierarchy-model`) — the consumer reads it
+to apply the umbrella exclusion below.
+
+## Umbrella exclusion (add-project-hierarchy-model)
+
+**Umbrella orders and their revisions are not decomposed** — an umbrella order
+is planning scope; its items are fulfilled only through its child orders
+(product-ordering › Umbrella orders are fulfilled only through their child
+orders). The exclusion is event-as-trigger (ADR-0015):
+
+- **Async path:** the decomposition consumer reads the order's
+  `orderClassification` from the `ProductOrderCreateEvent` and **skips**
+  `umbrella` and `umbrellaRevision` — no service order, no decomposition run,
+  no failure report, no decomposition or failure event.
+- **Sync path:** `POST /decomposition` refuses an umbrella with a TMF-shaped
+  **409** naming the reason and records no run.
+- **Child orders and transactional orders keep the delivered decomposition
+  chain** — service orders + `ServiceOrderCreateEvent` per order, unchanged.
+
+Because orchestration builds plans from service orders only, an umbrella order
+produces no orchestration plan — no orchestration change was needed.
+
+Spec delta:
+[`openspec/changes/add-project-hierarchy-model/specs/service-ordering/spec.md`](../../openspec/changes/add-project-hierarchy-model/specs/service-ordering/spec.md);
+unit tests: `tests/test_decomposition_exclusion.py`.
 
 ## Dual-entry idempotency model
 

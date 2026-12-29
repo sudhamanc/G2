@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T00:38:49.230Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: review-security PASS from security-reviewer",
+  "body": "Cycle-3 security re-review of the whole change vs base a56c4409: SEC-5 verified fixed (child-order revision intake requires revision customer party ids present and intersecting the supplemented child order; absent/non-intersecting 400 InvalidReference, nothing stored, no event; sync and async), SEC-6 verified fixed (unconditional present-and-intersect rule for umbrella and child-order revisions in design, contract and code), SEC-7 verified fixed (auto-release writes one projectSite stateChange audit entry per auto-released site in the same transaction; redelivery none). No new blocker or major. Advisory SEC-8 (umbrella guard runs after the order-scoped PM read; 503 instead of 400 under PM outage; no disclosure), carried SEC-1..SEC-4. Fresh checks: npm audit 0, pip-audit only pre-existing pillow moderate, synth and nag clean, secret scan clean, SQL parameterized, MCP manifest 23 tools, PO 919, PM 905, contract and integration 10 green. Digest 3af20427 equal before/after; testRun 53a26307:1 echoed. E2E, cloud and evals SKIP (deployment disabled).",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "b33862cb-7626-434b-ad2e-fd715e585c0b",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4404"
+}

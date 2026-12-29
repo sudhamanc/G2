@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T14:21:15.368Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-2854",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "All five findings fixed; npx openspec validate add-project-hierarchy-model --strict passes. (1) val-1: added openspec/changes/add-project-hierarchy-model/specs/service-ordering/spec.md — MODIFIED 'Product orders are decomposed into service orders' (scope now excludes umbrella orders and revisions of them) plus ADDED 'Umbrella orders and their revisions are excluded from decomposition' with async, revision and sync-409 scenarios and the orchestration consequence (no service order => no plan); proposal Modified Capabilities/Impact/Assumptions now list service-ordering and note orchestration needs no change because it builds plans from service orders only. (2) val-2: roll-up split into two ADDED requirements in specs/product-ordering/spec.md — definition/own-flow precedence now lists pending, held, cancellation states, cancelled and rejected as not overwritten; new 'Umbrella roll-up maps every final child order state' maps completed/cancelled/failed/partial over all delivered final child states (partial, completed, failed, rejected, cancelled) with scenarios for a single partial child, completed+partial, completed+rejected and all-rejected. (3) val-3: product-ordering child requirement now defines a child order as a non-revision submission carrying a parent-order or project reference (project reference without parent reference is rejected as an incomplete child, not an umbrella); NEW requirement 'Revisions keep the classification of the order they supplement' classifies a revision by the order it supplements (umbrella/child/transactional), inherits the original child's parent-order, agreement and project references, rejects a different parent or project, and the roll-up definition excludes revisions from child orders (scenarios: child revision not an umbrella, umbrella revision, mismatched parent/project, transactional revision, revision rejected as parent). (4) val-4: 'open' project replaced with state active and 'closed' all through proposal.md and specs/product-ordering/spec.md. (5) val-5: specs/project-management/spec.md event requirement gains scenarios for RolloutGroupStateChangeEvent on rename and on membership change and ReleaseCreateEvent on release creation. Proposal What Changes, Capabilities, Impact, Assumptions and Demo story updated to match.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2857"
+}

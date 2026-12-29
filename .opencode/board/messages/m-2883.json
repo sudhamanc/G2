@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:16:00.536Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: requirements PASS from product-analyst",
+  "body": "Fixed val-12 and val-13 without reopening val-1..val-11: added MODIFIED deltas for the delivered 'Customer projects aggregate orders per site' and 'Milestones carry dates and roll up jeopardy' requirements (released execution orders only, umbrella-order items excluded from site services/roll-up, umbrella milestone tracks child-order items, delivered scenario names retained), removed the now-redundant ADDED roll-up requirement, and added the child-order site gate 'Child orders target released sites of their project' (place not a site of the project -> 400 naming the site; unreleased site -> 409 naming the site and its state; no place -> 400; both entries; no order created) with scenarios; proposal updated. npx openspec validate add-project-hierarchy-model --strict passes.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "75bb5b1b-e241-401e-b66c-ed1a81213ab7",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2883"
+}

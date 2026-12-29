@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T19:43:04.737Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: dispatched build to devops-engineer",
+  "body": "Assigned: 7.3",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "1cb388f9-d96a-428d-83d5-92a53c0ce4db",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4099"
+}

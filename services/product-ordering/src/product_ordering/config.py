@@ -16,6 +16,14 @@ env vars: ``GALAXY_HUB_URL`` (the IntegrationHub API base — the ``/invoke``
 seam; the billing-bridge precedent) and ``GALAXY_AGREEMENT_SYSTEM_ID`` (the
 agreement-system registry entry id). Both are fixed stack config — **no
 caller-supplied URL is ever fetched** (threat-model T-4).
+
+The project-hierarchy model adds ``PROJECT_MANAGEMENT_BASE_URL_PARAM`` — the
+**name** of the project-management API-endpoint SSM parameter
+(``/galaxy/<env>/project-management/api-endpoint``; design › Configuration;
+ADR-0035 revision, board m-4084). It is stack config on both the API and the
+async consumer function — never request- or event-derived (no SSRF surface);
+the ``ProjectClient`` resolves the parameter value at invocation through the
+platform's Parameters mechanism.
 """
 
 from __future__ import annotations
@@ -31,6 +39,7 @@ __all__ = [
     "hub_url",
     "inventory_read_timeout_s",
     "inventory_sync_api_url",
+    "project_management_base_url_param",
 ]
 
 #: Base path of the deployed product-ordering HTTP API (contract › servers).
@@ -72,6 +81,18 @@ def inventory_sync_api_url() -> str:
     unset, which fails the validation cleanly with a 503 — the
     ``GALAXY_HUB_URL`` precedent)."""
     return os.environ.get("GALAXY_INVENTORY_SYNC_API_URL", "")
+
+
+def project_management_base_url_param() -> str:
+    """The **name** of the project-management API-endpoint SSM parameter
+    (``PROJECT_MANAGEMENT_BASE_URL_PARAM`` — the parameter
+    ``/galaxy/<env>/project-management/api-endpoint``; design › Configuration;
+    ADR-0035 revision). The ``ProjectClient`` resolves its value at invocation
+    through the platform's Parameters mechanism; the project-management stack
+    is the sole writer, from its own endpoint output — never request- or
+    event-derived (no SSRF surface). Empty when unset, which fails intake
+    cleanly with a 503 ``ProjectManagementUnavailable``."""
+    return os.environ.get("PROJECT_MANAGEMENT_BASE_URL_PARAM", "")
 
 
 def inventory_read_timeout_s() -> float:

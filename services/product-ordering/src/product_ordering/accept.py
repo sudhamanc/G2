@@ -19,8 +19,11 @@ The acceptance algorithm (design §3.4 + the intake precedence
 extraction → **routing evaluation** (pure, ADR-0019 — a mis-routed order is
 rejected with no catalog/agreement read; D11: the sync entry **returns** the
 400 so ``@idempotent`` persists it, a re-submission with the same key replays
-the original rejection) → revision guard → catalog validation (**all items,
-before any write** — all-or-nothing) → **on the agreement path** the
+the original rejection) → revision guard → child hierarchy classification and
+reference validation plus the **released-site gate** (one bounded
+project-management release-view read — tasks 3.3/3.4) → catalog validation
+(**all items, before any write** — all-or-nothing) → **on the agreement path**
+the
 agreement read + verification + contracted-value validation (failures
 **raise** — the key is not consumed, a 503-retry creates exactly one order) →
 one ``db.transaction`` (order ``acknowledged`` + items + nested item
@@ -36,6 +39,7 @@ second order, no second event.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -60,16 +64,19 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from product_ordering import (
     agreement,
     audit,
+    comparison,
     deps,
     domain,
     events,
     installed_base,
     orders,
     repository,
+    rollup,
     routing,
     validation,
 )
 from product_ordering.config import API_BASE_PATH, auth_config
+from product_ordering.project_client import ProjectReleaseView
 
 __all__ = [
     "AcceptResult",
@@ -93,6 +100,432 @@ _ITEM_RELATIONSHIP_TYPES = frozenset(
         "brings",
     }
 )
+
+#: The child-order link (fixed literal, bound parameters): records the roll-up
+#: key (``parent_order_id``), the server-assigned ``order_classification`` and
+#: the referenced project's external id (``project_external_id`` — typed text,
+#: never an FK) on the accepted child order, in the acceptance transaction. A
+#: child-order revision is excluded from the roll-up by its classification.
+_LINK_CHILD_ORDER = (
+    "UPDATE product_order SET parent_order_id = %s, "
+    "order_classification = %s, project_external_id = %s WHERE id = %s"
+)
+#: The server-assigned classification on an accepted order that is not a
+#: child (``umbrella`` / ``transactional`` / a ``*Revision``), fixed literal
+#: with the value as a bound parameter.
+_SET_ORDER_CLASSIFICATION = (
+    "UPDATE product_order SET order_classification = %s WHERE id = %s"
+)
+#: The referenced parent order's local snapshot (one parameterized row read) —
+#: state, classification, hierarchy fields and payload for the child reference
+#: validation (design › Workflows › child-order intake step 3).
+_SELECT_PARENT_ORDER = (
+    "SELECT state, order_classification, parent_order_id, intake_path, "
+    "agreement_reference_id, order_payload FROM product_order WHERE id = %s"
+)
+#: The supplemented order's hierarchy fields (revision classification —
+#: contract › OrderClassification; one parameterized row read in the revision
+#: guard's transaction).
+_SELECT_ORDER_HIERARCHY = (
+    "SELECT order_classification, parent_order_id, intake_path, "
+    "agreement_reference_id FROM product_order WHERE id = %s"
+)
+
+
+def _rows_of(result: Any) -> list[tuple[Any, ...]]:
+    fetchall = getattr(result, "fetchall", None)
+    if callable(fetchall):
+        return [tuple(row) for row in fetchall()]
+    if result is None:
+        return []
+    if isinstance(result, (list, tuple)):
+        return [tuple(row) for row in result]
+    return []
+
+
+def _optional_str(value: Any) -> str | None:
+    return str(value) if value is not None else None
+
+
+def _canonical_parent_order_id(raw_id: str) -> str:
+    """The parent id as a UUID query value, or `400 InvalidReference` (a
+    malformed id can never address an order — never a 500)."""
+    try:
+        return str(uuid.UUID(raw_id))
+    except (ValueError, AttributeError, TypeError):
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidReference",
+            message=f"parentOrderReference '{raw_id}' does not exist",
+        ) from None
+
+
+def _load_parent_order(conn: Any, parent_id: str) -> validation.ParentOrder | None:
+    """Load the referenced parent's local snapshot, or None when unknown."""
+    rows = _rows_of(conn.execute(_SELECT_PARENT_ORDER, (parent_id,)))
+    if not rows:
+        return None
+    row = rows[0]
+    payload = row[5] if isinstance(row[5], Mapping) else {}
+    return validation.ParentOrder(
+        id=parent_id,
+        state=str(row[0]),
+        order_classification=_optional_str(row[1]),
+        parent_order_id=_optional_str(row[2]),
+        intake_path=_optional_str(row[3]),
+        agreement_reference_id=_optional_str(row[4]),
+        order_payload=payload,
+    )
+
+
+# --------------------------------------------------------------------------
+# Revision classification, child-revision inheritance and the umbrella-
+# revision ordered-scope comparison (design › Workflows › umbrella-revision
+# path check — task 3.5; threat-model E3)
+# --------------------------------------------------------------------------
+
+
+def _same_reference_id(left: str, right: str) -> bool:
+    """Whether two reference ids address the same resource (UUIDs compare by
+    canonical form; opaque ids like agreements compare literally)."""
+    if left == right:
+        return True
+    try:
+        return str(uuid.UUID(left)) == str(uuid.UUID(right))
+    except (ValueError, AttributeError, TypeError):
+        return False
+
+
+def _payload_reference(
+    payload: Mapping[str, Any], key: str
+) -> Mapping[str, Any] | None:
+    value = payload.get(key)
+    return value if isinstance(value, Mapping) else None
+
+
+def _reference_id(payload: Mapping[str, Any], key: str) -> str | None:
+    reference = _payload_reference(payload, key)
+    if reference is not None:
+        identifier = reference.get("id")
+        if isinstance(identifier, str) and identifier:
+            return identifier
+    return None
+
+
+def _inherited_reference(
+    payload: Mapping[str, Any],
+    key: str,
+    *,
+    id_value: str,
+    default_href: str | None = None,
+    default_type: str | None = None,
+) -> dict[str, Any]:
+    """The reference dict inherited from the supplemented order's payload
+    (its href / @type when carried, else the standard default)."""
+    reference = _payload_reference(payload, key) or {}
+    inherited: dict[str, Any] = {"id": id_value}
+    href = reference.get("href")
+    if not isinstance(href, str) and default_href is not None:
+        href = default_href
+    if isinstance(href, str):
+        inherited["href"] = href
+    ref_type = reference.get("@type")
+    if not isinstance(ref_type, str) and default_type is not None:
+        ref_type = default_type
+    if isinstance(ref_type, str):
+        inherited["@type"] = ref_type
+    return inherited
+
+
+def _reference_mismatch(field: str, given: str, original: str | None) -> TmfApiError:
+    """The 400 InvalidReference of a child-order revision naming a different
+    parent, agreement or project reference (spec › Revisions keep the
+    classification of the order they supplement)."""
+    return TmfApiError(
+        TmfErrorKind.VALIDATION,
+        reason="InvalidReference",
+        message=(
+            f"{field} '{given}' differs from the original child order's "
+            f"reference '{original or 'none'}'; a child-order revision "
+            "inherits the original child's parent-order, agreement and project "
+            "references"
+        ),
+    )
+
+
+def _apply_child_revision_inheritance(
+    *,
+    body: ProductOrderCreate,
+    original_order: Mapping[str, Any],
+    original_parent_order_id: str | None,
+    original_agreement_reference_id: str | None,
+    original_payload: Mapping[str, Any],
+) -> None:
+    """Resolve a child-order revision's references: inherit the original
+    child's parent-order, agreement and project references when the revision
+    names none, and reject a different parent, agreement or project with a
+    ``400 InvalidReference`` naming the reference (task 3.5).
+
+    The resolved references are placed on the parsed body so the accepted
+    revision's resource, its create event and the stored typed columns carry
+    them — no project-management call is made for a child revision.
+    """
+    parent_target = (
+        original_parent_order_id
+        or _optional_str(original_order.get("parent_order_id"))
+        or _reference_id(original_payload, "parentOrderReference")
+    )
+    project_target = _optional_str(original_order.get("project_external_id")) or (
+        _reference_id(original_payload, "projectReference")
+    )
+    agreement_target = (
+        original_agreement_reference_id
+        or _optional_str(original_order.get("agreement_reference_id"))
+        or _reference_id(original_payload, "agreementReference")
+    )
+
+    if body.parentOrderReference is not None:
+        if parent_target is None or not _same_reference_id(
+            body.parentOrderReference.id, parent_target
+        ):
+            raise _reference_mismatch(
+                "parentOrderReference", body.parentOrderReference.id, parent_target
+            )
+    elif parent_target is not None:
+        body.parentOrderReference = ParentOrderReferenceCreate.model_validate(
+            _inherited_reference(
+                original_payload,
+                "parentOrderReference",
+                id_value=parent_target,
+                default_href=f"{API_BASE_PATH}/productOrder/{parent_target}",
+                default_type="ProductOrderRef",
+            )
+        )
+
+    if body.projectReference is not None:
+        if project_target is None or not _same_reference_id(
+            body.projectReference.id, project_target
+        ):
+            raise _reference_mismatch(
+                "projectReference", body.projectReference.id, project_target
+            )
+    elif project_target is not None:
+        body.projectReference = ProjectReferenceCreate.model_validate(
+            _inherited_reference(
+                original_payload,
+                "projectReference",
+                id_value=project_target,
+                default_href=(
+                    f"/tmf-api/projectManagement/v5/customerProject/{project_target}"
+                ),
+                default_type="CustomerProjectRef",
+            )
+        )
+
+    stored_agreement_href = _optional_str(
+        original_order.get("agreement_reference_href")
+    )
+    if body.agreementReference is not None:
+        if agreement_target is None or not _same_reference_id(
+            body.agreementReference.id, agreement_target
+        ):
+            raise _reference_mismatch(
+                "agreementReference", body.agreementReference.id, agreement_target
+            )
+    elif agreement_target is not None:
+        body.agreementReference = AgreementReferenceCreate.model_validate(
+            _inherited_reference(
+                original_payload,
+                "agreementReference",
+                id_value=agreement_target,
+                default_href=stored_agreement_href,
+                default_type="AgreementRef",
+            )
+        )
+
+
+def _original_items_for_digest(
+    items: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """Normalize stored ``product_order_item`` rows to the API item shape the
+    shared ``comparison.order_item_digest`` consumes."""
+    normalized: list[dict[str, Any]] = []
+    for row in items:
+        if not isinstance(row, Mapping):
+            continue
+        payload = row.get("item_payload")
+        payload_map = payload if isinstance(payload, Mapping) else {}
+        product = payload_map.get("product")
+        product_map = product if isinstance(product, Mapping) else {}
+        specification = product_map.get("productSpecification")
+        specification_map = specification if isinstance(specification, Mapping) else {}
+        spec_id = row.get("product_specification_id") or specification_map.get("id")
+        spec_version = row.get("product_specification_version")
+        if spec_version is None:
+            spec_version = specification_map.get("version")
+        characteristics = product_map.get("productCharacteristic")
+        normalized.append(
+            {
+                "id": row.get("item_key"),
+                "action": row.get("action"),
+                "quantity": row.get("quantity"),
+                "product": {
+                    "productSpecification": {
+                        "id": spec_id,
+                        "version": spec_version,
+                    },
+                    "productCharacteristic": (
+                        characteristics if isinstance(characteristics, list) else []
+                    ),
+                },
+            }
+        )
+    return normalized
+
+
+def _revision_items_for_digest(items: Sequence[ItemCreate]) -> list[dict[str, Any]]:
+    """Normalize the revision's closed ``ItemCreate`` payload items to the API
+    item shape the shared ``comparison.order_item_digest`` consumes."""
+    return [
+        {
+            "id": item.id,
+            "action": item.action,
+            "quantity": item.quantity,
+            "product": {
+                "productSpecification": {
+                    "id": item.product.productSpecification.id,
+                    "version": item.product.productSpecification.version,
+                },
+                "productCharacteristic": [
+                    {"name": characteristic.name, "value": characteristic.value}
+                    for characteristic in (item.product.productCharacteristic or [])
+                ],
+            },
+        }
+        for item in items
+    ]
+
+
+def _umbrella_revision_changed_sites(
+    original_order: Mapping[str, Any],
+    body: ProductOrderCreate,
+    body_dict: Mapping[str, Any],
+) -> list[str]:
+    """The sites whose ordered scope the umbrella revision changes (design ›
+    Workflows › umbrella-revision path check).
+
+    The order-level item digest applies to every site the order covers (items
+    are not site-bound in TMF622), and a site's place membership change adds
+    or removes that site. Returns the changed-scope site codes sorted (the
+    first offending site is named).
+    """
+    original_payload = original_order.get("order_payload")
+    payload_map = original_payload if isinstance(original_payload, Mapping) else {}
+    original_places = comparison.place_code_set(payload_map.get("place"))
+    # An omitted place inherits the original's sites (a revision that does not
+    # touch places — e.g. a date-only revision — changes no site membership);
+    # an explicit list (including empty) is compared as submitted.
+    revision_places_raw = body_dict.get("place")
+    revision_places = (
+        original_places
+        if revision_places_raw is None
+        else comparison.place_code_set(revision_places_raw)
+    )
+    original_items = _original_items_for_digest(original_order.get("items") or [])
+    revision_items = _revision_items_for_digest(body.productOrderItem)
+    digest_changed = comparison.order_item_digest(
+        original_items
+    ) != comparison.order_item_digest(revision_items)
+    if digest_changed:
+        return sorted(original_places | revision_places)
+    if original_places != revision_places:
+        return sorted(original_places ^ revision_places)
+    return []
+
+
+def _validate_umbrella_revision_sites(
+    *, changed_sites: Sequence[str], view: ProjectReleaseView
+) -> None:
+    """The umbrella-revision path check over the changed-scope sites (design ›
+    Workflows › umbrella-revision path check; spec › Revisions follow the site
+    release lifecycle path).
+
+    ``unreleased`` ⇒ accepted in place; a brand-new place that is not yet a
+    project site has no release state and is treated as unreleased (review-focus
+    item 4); ``released`` (not live) ⇒ ``409 SiteChangePathRequired`` naming
+    the site, its state and ``inFlightChange``; live (``changeOrder``) ⇒ ``409``
+    naming ``changeOrder``. The sites are checked in sorted site-code order, so
+    the first offending site is named.
+    """
+    sites = {site.siteCode: site for site in view.sites}
+    for code in sorted(changed_sites):
+        site = sites.get(code)
+        if site is None:
+            # A brand-new place not yet a project site: no release state yet —
+            # treated as unreleased scope, accepted in place.
+            continue
+        if site.releaseState != "released":
+            continue  # unreleased ⇒ accepted in place
+        path = "changeOrder" if site.changePath == "changeOrder" else "inFlightChange"
+        raise TmfApiError(
+            TmfErrorKind.STATE_CONFLICT,
+            reason="SiteChangePathRequired",
+            message=(
+                f"Site '{code}' is '{site.releaseState}'; changing its ordered "
+                f"scope requires the '{path}' path"
+            ),
+        )
+
+
+def _check_umbrella_revision_path(
+    *,
+    original_order_id: str,
+    original_order: Mapping[str, Any],
+    body: ProductOrderCreate,
+    body_dict: Mapping[str, Any],
+    correlation_id: str,
+) -> None:
+    """The umbrella-revision path check (only umbrella-order revisions read
+    site release state — child and transactional revisions make no
+    project-management call; F-01/F-02).
+
+    The supplemented umbrella order's project is resolved authoritatively by
+    project-management from the order-feed link through the order-scoped
+    release view (``GET /order/{orderId}/releaseView`` with the supplemented
+    umbrella order id). There is no fallback to a stored umbrella project link
+    or a linked child's project. A supplied ``projectReference`` is validated
+    against the linked project and the umbrella's customer (a consistency
+    check only, never a selector); a revision that neither changes a site's
+    scope nor supplies ``projectReference`` makes no project-management call.
+    """
+    changed_sites = _umbrella_revision_changed_sites(original_order, body, body_dict)
+    supplied_project = (
+        body.projectReference.id if body.projectReference is not None else None
+    )
+    original_payload = original_order.get("order_payload")
+    umbrella_order = original_payload if isinstance(original_payload, Mapping) else {}
+    if not changed_sites and supplied_project is None:
+        # No ordered-scope change and no supplied reference (e.g. date-only):
+        # no project-management read, but the cross-tenant customer guard still
+        # applies (SEC-6).
+        validation.validate_umbrella_revision_customer(
+            umbrella_order_id=original_order_id,
+            umbrella_order=umbrella_order,
+            revision_order=body_dict,
+        )
+        return
+    view = validation.read_order_project_release_view(
+        original_order_id, correlation_id=correlation_id
+    )
+    validation.validate_umbrella_revision_linkage(
+        umbrella_order_id=original_order_id,
+        umbrella_order=umbrella_order,
+        revision_order=body_dict,
+        revision_project_reference=supplied_project,
+        view=view,
+    )
+    if changed_sites:
+        _validate_umbrella_revision_sites(changed_sites=changed_sites, view=view)
 
 
 # --------------------------------------------------------------------------
@@ -168,6 +601,29 @@ class AgreementReferenceCreate(BaseModel):
     type: str | None = Field(default=None, alias="@type")
 
 
+class ParentOrderReferenceCreate(BaseModel):
+    """The umbrella (parent) order reference on a child-order payload
+    (contract › ParentOrderReference — the Galaxy extension). Closed:
+    ``{id, href, @type}``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1)
+    href: str | None = None
+    type: str | None = Field(default=None, alias="@type")
+
+
+class ProjectReferenceCreate(BaseModel):
+    """The customer project reference on a child-order payload (contract ›
+    ProjectReference — the Galaxy extension). Closed: ``{id, href, @type}``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1)
+    href: str | None = None
+    type: str | None = Field(default=None, alias="@type")
+
+
 class InstalledBaseReferenceCreate(BaseModel):
     """The installed-base reference a caller declares on a lifecycle order
     item (contract › InstalledBaseReferenceCreate — the Galaxy extension).
@@ -205,6 +661,8 @@ class ProductOrderCreate(BaseModel):
     billingAccount: dict[str, Any] | None = None
     orderRelationship: list[OrderRelationshipCreate] | None = None
     agreementReference: AgreementReferenceCreate | None = None
+    parentOrderReference: ParentOrderReferenceCreate | None = None
+    projectReference: ProjectReferenceCreate | None = None
 
 
 # --------------------------------------------------------------------------
@@ -365,6 +823,74 @@ def _record_intake_rejection(
     db.transaction(work, provider=deps.get_provider())
 
 
+def _routing_rejection(
+    *,
+    body: ProductOrderCreate,
+    body_dict: Mapping[str, Any],
+    external_id: str | None,
+    actor: tuple[str, ActorType],
+    correlation_id: str,
+) -> AcceptResult | None:
+    """Evaluate intake routing over the submission and return the routing
+    rejection when it requires the agreement path without an
+    ``agreementReference`` (ADR-0019; the delivered routing precedence).
+
+    The submission is routed on its **effective** payload: for a revision this
+    runs after the revision guard and reference inheritance, so an inherited
+    agreement reference places the revision on the agreement path (F-03). A
+    mis-routed SYNC submission RETURNS the 400 so Powertools ``@idempotent``
+    persists it (D11); the async entry logs + acks (permanent).
+    """
+    rule_rows = db.transaction(
+        lambda conn: repository.list_active_routing_rules(conn),
+        provider=deps.get_provider(),
+    )
+    decision = routing.evaluate(
+        [
+            routing.RoutingRule(
+                id=row["id"],
+                name=row["name"],
+                condition=tuple(row["condition"]),
+                target_path=row["target_path"],
+            )
+            for row in rule_rows
+        ],
+        body_dict,
+    )
+    if decision.required_path == "agreement" and body.agreementReference is None:
+        fired = decision.fired_rule
+        assert fired is not None  # an agreement-path decision always fired a rule
+        message = (
+            "Order requires the agreement path: routing rule "
+            f"'{fired.name}' fired ({routing.describe_match(fired, body_dict)}) "
+            "but the order carries no agreementReference"
+        )
+        error_body = TmfError(
+            code="400",
+            reason="IntakeRoutingRejected",
+            message=message,
+            status="400",
+        ).to_tmf_dict()
+        # add-entity-audit-trail: the routing rejection is a 400 intake
+        # rejection — ONE ``reject`` entry (entity = the order's externalId,
+        # context {reasonCode}) in its own short transaction (the order is
+        # never stored). This path RETURNS the 400, so the idempotency store
+        # answers a same-key replay without re-entering; the shared fold
+        # (RC-AUD-1) is a no-op here.
+        _record_intake_rejection(
+            external_id,
+            "IntakeRoutingRejected",
+            actor=actor,
+            correlation_id=correlation_id,
+        )
+        return AcceptResult(
+            response=TmfResponse(400, error_body),
+            outcome="routing-rejected",
+            order_id="",
+        )
+    return None
+
+
 def _accept(
     body_dict: dict[str, Any],
     *,
@@ -444,75 +970,178 @@ def _accept_core(
             external_id_attribute, external_id
         )
 
-    # 3. Routing evaluation (pure, ADR-0019 — routing runs FIRST: a
-    #    mis-routed order is rejected with no catalog/agreement read).
-    #    D11: a mis-routed SYNC submission RETURNS the 400 so Powertools
-    #    @idempotent persists it (a re-submission with the same key replays
-    #    the original rejection); the async entry logs + acks (permanent).
-    rule_rows = db.transaction(
-        lambda conn: repository.list_active_routing_rules(conn),
-        provider=deps.get_provider(),
-    )
-    decision = routing.evaluate(
-        [
-            routing.RoutingRule(
-                id=row["id"],
-                name=row["name"],
-                condition=tuple(row["condition"]),
-                target_path=row["target_path"],
-            )
-            for row in rule_rows
-        ],
-        body_dict,
-    )
-    if decision.required_path == "agreement" and body.agreementReference is None:
-        fired = decision.fired_rule
-        assert fired is not None  # an agreement-path decision always fired a rule
-        message = (
-            "Order requires the agreement path: routing rule "
-            f"'{fired.name}' fired ({routing.describe_match(fired, body_dict)}) "
-            "but the order carries no agreementReference"
-        )
-        error_body = TmfError(
-            code="400",
-            reason="IntakeRoutingRejected",
-            message=message,
-            status="400",
-        ).to_tmf_dict()
-        # add-entity-audit-trail: the routing rejection is a 400 intake
-        # rejection — ONE ``reject`` entry (entity = the order's externalId,
-        # context {reasonCode}) in its own short transaction (the order is
-        # never stored). This path RETURNS the 400, so the idempotency store
-        # answers a same-key replay without re-entering; the shared fold
-        # (RC-AUD-1) is a no-op here.
-        _record_intake_rejection(
-            external_id,
-            "IntakeRoutingRejected",
+    # 3. Routing evaluation (pure, ADR-0019 — routing runs FIRST for a new
+    #    order: a mis-routed order is rejected with no catalog/agreement read).
+    #    A revision is routed on its effective payload **after** the revision
+    #    guard and reference inheritance (step 4b), so an inherited agreement
+    #    reference places it on the agreement path (F-03).
+    is_revision = bool(body.orderRelationship)
+    if not is_revision:
+        routing_rejection = _routing_rejection(
+            body=body,
+            body_dict=body_dict,
+            external_id=external_id,
             actor=actor,
             correlation_id=correlation_id,
         )
-        return AcceptResult(
-            response=TmfResponse(400, error_body),
-            outcome="routing-rejected",
-            order_id="",
-        )
+        if routing_rejection is not None:
+            return routing_rejection
 
-    # 4. Revision guard (supplements only; unknown → 404, final → 409).
+    # 4. Revision guard (supplements only; unknown → 404, final → 409) and the
+    #    supplemented order's hierarchy fields (revision classification —
+    #    contract › OrderClassification: a revision keeps the family of the
+    #    order it supplements).
     original_order_id: str | None = None
+    original_order: dict[str, Any] | None = None
+    original_classification: str | None = None
+    original_parent_order_id: str | None = None
+    original_intake_path: str | None = None
+    original_agreement_reference_id: str | None = None
+    original_payload: Mapping[str, Any] = {}
     for relationship in body.orderRelationship or []:
         try:
             resolved_original = str(uuid.UUID(relationship.id))
         except ValueError as exc:
             raise TmfApiError(TmfErrorKind.NOT_FOUND) from exc
 
-        def load_original(conn: Any, oid: str = resolved_original) -> Any:
-            return repository.load_order(conn, oid)
+        def load_original(
+            conn: Any, oid: str = resolved_original
+        ) -> tuple[dict[str, Any] | None, tuple[Any, ...] | None]:
+            original = repository.load_order(conn, oid)
+            if original is None:
+                return None, None
+            rows = _rows_of(conn.execute(_SELECT_ORDER_HIERARCHY, (oid,)))
+            return original, rows[0] if rows else None
 
-        original = db.transaction(load_original, provider=deps.get_provider())
+        original, hierarchy = db.transaction(
+            load_original, provider=deps.get_provider()
+        )
         if original is None:
             raise TmfApiError(TmfErrorKind.NOT_FOUND)
         domain.validate_revision_target(str(original["state"]))
         original_order_id = resolved_original
+        original_order = original
+        if hierarchy is not None:
+            original_classification = _optional_str(hierarchy[0])
+            original_parent_order_id = _optional_str(hierarchy[1])
+            original_intake_path = _optional_str(hierarchy[2])
+            original_agreement_reference_id = _optional_str(hierarchy[3])
+        else:
+            original_intake_path = _optional_str(original.get("intake_path"))
+            original_agreement_reference_id = _optional_str(
+                original.get("agreement_reference_id")
+            )
+        payload = original.get("order_payload")
+        original_payload = payload if isinstance(payload, Mapping) else {}
+
+    # 4b. Classify (pure, no I/O — design › Workflows › child-order intake
+    #     step 2) and validate the hierarchy references of a child order (step
+    #     3 — local reads + one bounded project-management read, ADR-0035),
+    #     the child-order revision reference inheritance and the
+    #     umbrella-revision path check (task 3.5). The intake path is agreement
+    #     iff the order carries an agreement reference (delivered D14). A
+    #     missing/invalid reference rejects with the TMF
+    #     InvalidReference/ParentRollupFinal/SiteChangePathRequired shape before
+    #     any catalog, agreement or PM side effect.
+    intake_path = (
+        "agreement" if body.agreementReference is not None else "transactional"
+    )
+    order_classification = routing.classify_order(
+        is_revision=original_order_id is not None,
+        intake_path=intake_path,
+        has_parent_reference=body.parentOrderReference is not None,
+        has_project_reference=body.projectReference is not None,
+        original_classification=original_classification,
+        original_parent_order_id=original_parent_order_id,
+        original_intake_path=original_intake_path,
+        original_agreement_reference_id=original_agreement_reference_id,
+        original_payload=original_payload,
+    )
+    parent_id: str | None = None
+    if order_classification == "child":
+        validation.require_child_reference_presence(
+            has_parent=body.parentOrderReference is not None,
+            has_project=body.projectReference is not None,
+            has_agreement=body.agreementReference is not None,
+        )
+        assert body.parentOrderReference is not None
+        assert body.projectReference is not None
+        assert body.agreementReference is not None
+        parent_id = _canonical_parent_order_id(body.parentOrderReference.id)
+        parent = db.transaction(
+            lambda conn: _load_parent_order(conn, parent_id),
+            provider=deps.get_provider(),
+        )
+        validation.validate_parent_reference(
+            parent_id=body.parentOrderReference.id,
+            parent=parent,
+            child_order=body_dict,
+            child_agreement_id=body.agreementReference.id,
+        )
+        project_view = validation.read_project_release_view(
+            body.projectReference.id, correlation_id=correlation_id
+        )
+        validation.validate_child_project(
+            project_id=body.projectReference.id,
+            view=project_view,
+            child_order=body_dict,
+        )
+        # Step 4 — released-site gate on the same bounded PM read (task 3.4):
+        # every place is a site of the project in release state `released`.
+        validation.validate_child_sites(
+            project_id=body.projectReference.id,
+            view=project_view,
+            child_order=body_dict,
+        )
+    elif order_classification == "childRevision":
+        # A child-order revision inherits the original child's parent-order,
+        # agreement and project references (a different reference is a 400
+        # naming it) and makes no project-management call (task 3.5). Its
+        # customer party ids MUST be present and intersect the supplemented
+        # child order's (cross-tenant guard, SEC-5 / threat-model TM-01).
+        assert original_order is not None
+        assert original_order_id is not None
+        validation.validate_child_revision_customer(
+            child_order_id=original_order_id,
+            child_order=original_payload,
+            revision_order=body_dict,
+        )
+        _apply_child_revision_inheritance(
+            body=body,
+            original_order=original_order,
+            original_parent_order_id=original_parent_order_id,
+            original_agreement_reference_id=original_agreement_reference_id,
+            original_payload=original_payload,
+        )
+        intake_path = (
+            "agreement" if body.agreementReference is not None else "transactional"
+        )
+    elif order_classification == "umbrellaRevision":
+        # Only umbrella-order revisions read site release state (task 3.5).
+        assert original_order_id is not None
+        assert original_order is not None
+        _check_umbrella_revision_path(
+            original_order_id=original_order_id,
+            original_order=original_order,
+            body=body,
+            body_dict=body_dict,
+            correlation_id=correlation_id,
+        )
+
+    # 4c. Routing evaluation for a revision on the effective payload (after the
+    #     revision guard, classification and reference inheritance): a routing
+    #     rule firing on the revision's items must not reject an inherited
+    #     agreement reference (F-03).
+    if is_revision:
+        routing_rejection = _routing_rejection(
+            body=body,
+            body_dict=body_dict,
+            external_id=external_id,
+            actor=actor,
+            correlation_id=correlation_id,
+        )
+        if routing_rejection is not None:
+            return routing_rejection
 
     # 5. Catalog validation — all items, BEFORE any write (all-or-nothing).
     catalog = deps.get_catalog_client()
@@ -654,10 +1283,11 @@ def _accept_core(
     #    agreement read for an order that carries a reference. Failures
     #    **raise** — the idempotency key is not consumed, so a 503-retry
     #    creates exactly one order (D11).
-    intake_path = (
-        "agreement" if body.agreementReference is not None else "transactional"
-    )
     validation_results: dict[str, Any] | None = None
+    # An agreement-path revision — including a child-order revision whose
+    # agreement reference was inherited from the original child — undergoes
+    # the delivered agreement read/verification and contracted-value validation
+    # (F-03: the inherited reference places it on the agreement path).
     if body.agreementReference is not None:
         agreement_ref = body.agreementReference
         # The derived, deterministic hub key (design › Agreement client): a
@@ -684,7 +1314,7 @@ def _accept_core(
     # 7. The acceptance transaction.
     created_at = datetime.now(UTC)
 
-    def work(conn: Any) -> tuple[str, OutboxRow, dict[str, Any]]:
+    def work(conn: Any) -> tuple[str, list[OutboxRow], dict[str, Any]]:
         order_id = repository.insert_order(
             conn,
             external_id=external_id,
@@ -703,6 +1333,32 @@ def _accept_core(
             intake_path=intake_path,
             contracted_value_validation=validation_results,
         )
+        # The hierarchy classification and roll-up key (server-assigned;
+        # contract › ProductOrder.orderClassification): stamp the computed
+        # classification in this same transaction; a child order (and a
+        # child-order revision, inheriting the original child's references) is
+        # linked to its parent (the roll-up key) and its referenced project's
+        # external id (typed text, never an FK). Only a counting child order
+        # triggers the parent roll-up — a revision is excluded from every
+        # roll-up (task 3.5, threat-model E3).
+        linked_parent_id: str | None = None
+        if order_classification in ("child", "childRevision") and (
+            body.parentOrderReference is not None and body.projectReference is not None
+        ):
+            stored_parent_id = _canonical_parent_order_id(body.parentOrderReference.id)
+            conn.execute(
+                _LINK_CHILD_ORDER,
+                (
+                    stored_parent_id,
+                    order_classification,
+                    body.projectReference.id,
+                    order_id,
+                ),
+            )
+            if order_classification == "child":
+                linked_parent_id = stored_parent_id
+        else:
+            conn.execute(_SET_ORDER_CLASSIFICATION, (order_classification, order_id))
         # add-entity-audit-trail (design › Workflows 6): the order's ``create``
         # entry — entity = the externalId natural key (the business handle; the
         # internal uuid only for a keyless order), order_id = the internal uuid,
@@ -889,16 +1545,35 @@ def _accept_core(
             body_dict=body_dict,
             created_at=created_at,
             intake_path=intake_path,
+            order_classification=order_classification,
             validation_results=validation_results,
             validated_references=validated_references,
         )
-        row = events.write_create_event(
-            conn, order_id=order_id, resource=resource, correlation_id=correlation_id
-        )
-        return order_id, row, resource
+        rows = [
+            events.write_create_event(
+                conn,
+                order_id=order_id,
+                resource=resource,
+                correlation_id=correlation_id,
+            )
+        ]
+        # Umbrella roll-up hook (ADR-0034): a child acceptance re-evaluates the
+        # umbrella in this same transaction. The accepted child starts
+        # `acknowledged`, so this normally changes nothing and publishes no
+        # parent event; an umbrella in an own-flow state is never moved.
+        if linked_parent_id is not None:
+            parent_row = rollup.apply_rollup(
+                conn,
+                linked_parent_id,
+                correlation_id=correlation_id,
+                actor=actor,
+            )
+            if parent_row is not None:
+                rows.append(parent_row)
+        return order_id, rows, resource
 
     try:
-        order_id, outbox_row, resource = db.transaction(
+        order_id, outbox_rows, resource = db.transaction(
             work, provider=deps.get_provider()
         )
     except psycopg.errors.UniqueViolation:
@@ -923,7 +1598,7 @@ def _accept_core(
         )
 
     # 8. After commit: publish (failure absorbed — the sweeper recovers).
-    events.publish_rows([outbox_row], provider=deps.get_provider())
+    events.publish_rows(outbox_rows, provider=deps.get_provider())
 
     # 9. 201 + Location + the order resource.
     return AcceptResult(
@@ -956,6 +1631,7 @@ def _build_resource(
     body_dict: dict[str, Any],
     created_at: datetime,
     intake_path: str,
+    order_classification: str,
     validation_results: dict[str, Any] | None,
     validated_references: dict[str, tuple[str, str, str | None, str | None]]
     | None = None,
@@ -964,7 +1640,10 @@ def _build_resource(
     ``ProductOrderCreateEvent`` — the full resource, AR-6). The intake
     additions (D12): ``intakePath`` (server-assigned at acceptance), the
     ``agreementReference`` extension (when carried) and the
-    ``contractedValueValidation`` results (agreement path only)."""
+    ``contractedValueValidation`` results (agreement path only). The hierarchy
+    additions (this change): the server-assigned ``orderClassification`` and
+    the ``parentOrderReference`` / ``projectReference`` extensions when
+    carried (a child order) — all carried on the create event."""
     href = f"{API_BASE_PATH}/productOrder/{order_id}"
     resource: dict[str, Any] = {
         "id": order_id,
@@ -996,6 +1675,26 @@ def _build_resource(
         if body.agreementReference.type is not None:
             reference["@type"] = body.agreementReference.type
         resource["agreementReference"] = reference
+    # The parent-order and project references are present on child orders and
+    # child-order revisions only (contract › ProductOrder.parentOrderReference /
+    # projectReference); an umbrella revision may name a project reference as
+    # the release-view lookup context but does not carry it on the resource.
+    if order_classification in ("child", "childRevision"):
+        if body.parentOrderReference is not None:
+            parent_reference: dict[str, Any] = {"id": body.parentOrderReference.id}
+            if body.parentOrderReference.href is not None:
+                parent_reference["href"] = body.parentOrderReference.href
+            if body.parentOrderReference.type is not None:
+                parent_reference["@type"] = body.parentOrderReference.type
+            resource["parentOrderReference"] = parent_reference
+        if body.projectReference is not None:
+            project_reference: dict[str, Any] = {"id": body.projectReference.id}
+            if body.projectReference.href is not None:
+                project_reference["href"] = body.projectReference.href
+            if body.projectReference.type is not None:
+                project_reference["@type"] = body.projectReference.type
+            resource["projectReference"] = project_reference
+    resource["orderClassification"] = order_classification
     resource["intakePath"] = intake_path
     if validation_results is not None:
         resource["contractedValueValidation"] = validation_results

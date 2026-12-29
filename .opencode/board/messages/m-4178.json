@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T20:39:01.853Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: build PASS from backend-developer",
+  "body": "Task 2.6 complete: MCP manifest 12->23 tools (9 rolloutGroup/release commands with confirmation + 2 release-aware site reads getProjectSite/listProjectSite), names mirror contract operationIds (contract 1.5.0); validate_manifest table 1:1 + closed-schema check; 5 hierarchy eval cases added (reads + 409 SiteReleased, 409 SiteAlreadyReleased, 400 InvalidInput). Eval execution deferred to ai-agents runtime. Advisory: mcp/README.md still says 12 tools/5 cases.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "aeb88b66-051e-4939-91f4-7b174bdc59f2",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4178"
+}

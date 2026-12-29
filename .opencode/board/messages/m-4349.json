@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T23:30:11.351Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-4310",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed F-06 in project-management. hierarchy.py: _release_site_rows batches membership ids + sites ANY(%s) ORDER BY site_code; new _release_site_rows_for_releases (list_release) and _member_site_rows_for_groups (list_rollout_group) read a page in two batched queries; create_release validates sites and release membership in two batched queries. reads.py: new _site_services_batch computes all sites' services in three fixed queries (order-site links, orders, order items); list_project_sites, get_project_site, get_project_release_view and get_order_project_release_view use it (releaseView now ~5 queries regardless of site count). projection.py: _auto_release_sites reads sites and release membership with ANY(%s) (two queries) and the umbrella registration batch-initialises release_state in one read. Query-count guard tests added: test_hierarchy_reads.py (list sites <= 8 queries, releaseView project/order-scoped <= 8/10 for 12 sites), test_hierarchy_releases.py (list_release <= 8 for 5x3 sites, release command <= 3 project_site SELECTs for 6 sites), test_hierarchy_groups.py (list_rollout_group <= 8 for 12 groups). Also removed unused per-site helpers. project-management 904 passed; ruff/format/mypy clean.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4349"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T14:32:15.290Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: requirements PASS from product-analyst",
+  "body": "Fixed val-6..val-11 without reopening val-1..val-5: declared the two umbrella roll-up exceptions to the delivered TMF622 state machine in a MODIFIED requirement with scenarios, defined live/changeOrder to require at least one active service and inFlightChange for a freshly released site with no active service, added agreement-mismatch rejection and inheritance scenarios for child-order revisions, made pending-release membership changes publish ReleaseStateChangeEvent with scenarios, restored the milestone-from-requested-completion-date wording, and defined pre-existing sites as released in no release without audit/event. npx openspec validate add-project-hierarchy-model --strict passes.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "44bda4b4-8ae7-485c-a276-b5b3e0f48559",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2864"
+}

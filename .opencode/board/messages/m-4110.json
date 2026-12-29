@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T19:45:14.560Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: build PASS from frontend-developer",
+  "body": "Task 6.3 delivered: /operations/orders route + UmbrellaCockpitScreen (umbrella, children, umbrella-rollup-state, orderClassification and agreement/parent/project refs, audit+live roll-up trail, AppSync live updates on /orders/{orderId}, Studio role gate, ui-kit states) with 14 Vitest tests. All @galaxy/studio checks pass. Notes: RootLayout nav and Studio env config are outside assigned files (m-4100); local untracked node_modules symlinks for the branch regenerated api-clients.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "20e3ef14-e724-40c7-897d-cd19262e226c",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4110"
+}

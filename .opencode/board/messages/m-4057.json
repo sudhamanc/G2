@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-28T19:19:54.913Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 6.1 — api-clients regenerated from updated contracts",
+  "body": "Regenerated @galaxy/api-clients from contracts/openapi/product-ordering.yaml 1.4.0 and project-management.yaml 1.5.0 via npm run codegen --workspace @galaxy/api-clients. Changed: packages/api-clients/src/generated/product-ordering.ts (orderClassification, parentOrderReference, projectReference, OrderClassification enum) and packages/api-clients/src/generated/project-management.ts (createRolloutGroup, releaseRelease, getProjectReleaseView, listProjectSite with releaseState/rolloutGroupId/releaseId filters, ProjectSite.releaseState/changePath/releaseId, RolloutGroup, Release schemas); src/clients.ts rewritten byte-identically (no diff). Risky spots: generated files are large additive diffs; existing smoke tests live in packages/api-clients/tests (not in my write scope) — verify with npm run typecheck/lint/test --workspace @galaxy/api-clients (all pass here).",
+  "refs": [
+    "packages/api-clients/src/generated/product-ordering.ts",
+    "packages/api-clients/src/generated/project-management.ts",
+    "packages/api-clients/src/clients.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4057",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-29T00:26:27.946Z"
+}

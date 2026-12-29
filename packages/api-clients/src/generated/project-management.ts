@@ -64,7 +64,7 @@ export interface paths {
         };
         /**
          * List the sites of a project
-         * @description Returns a page of the sites of a customer project, each carrying the services (order items) being delivered at that site and their rolled-up fulfillment status. Sites are **read-only** over REST — they are registered and kept current by the event consumer from the orders' `place[]` references. Supports TMF630 paging, `fields=` selection and filtering by `customerProjectId`. PM customer-scoping applies.
+         * @description Returns a page of the sites of a customer project, each carrying the services (order items) being delivered at that site and their rolled-up fulfillment status, plus the site's release lifecycle state and derived change path. Sites are **read-only** over REST — they are registered and kept current by the event consumer from the orders' `place[]` references and by the release commands. Supports TMF630 paging, `fields=` selection and filtering by `customerProjectId`, `releaseState`, `rolloutGroupId` and `releaseId`. PM customer-scoping applies.
          */
         get: operations["listProjectSite"];
         put?: never;
@@ -90,6 +90,288 @@ export interface paths {
          * @description Returns the project site with its per-site roll-up. PM customer-scoping applies (via the site's project); an unassigned customer's site is a TMF `403`, an unknown id a TMF `404`.
          */
         get: operations["getProjectSite"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/rolloutGroup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the rollout groups of a project
+         * @description Returns a page of the rollout groups (sub-projects) of a customer project, each with its name, optional own project manager and member sites. Supports TMF630 paging, `fields=` selection and filtering by `customerProjectId`. PM customer-scoping applies (a caller sees only groups of assigned customers' projects).
+         */
+        get: operations["listRolloutGroup"];
+        put?: never;
+        /**
+         * Create a rollout group (idempotent)
+         * @description Creates a rollout group (sub-project) in a customer project. Requires an `Idempotency-Key`; a duplicate submission with the same key returns the original result and creates exactly one group (over either the synchronous or the asynchronous command entry). Authorized by the `manageRolloutGroup` Cedar action (customer-scoped, fail closed — an unavailable policy service is a TMF `503`); a caller not assigned to the project's customer is a TMF `403`. An empty or missing name is a TMF `400`. On success exactly one `RolloutGroupCreateEvent` is published; a rejected or duplicate command publishes nothing.
+         */
+        post: operations["createRolloutGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/rolloutGroup/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The rollout group's platform id. */
+                id: components["parameters"]["RolloutGroupId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Retrieve a rollout group by id
+         * @description Returns the rollout group with its own project manager and member sites. PM customer-scoping applies (via the group's project); a caller not assigned to the customer is a TMF `403`, an unknown id a TMF `404`.
+         */
+        get: operations["getRolloutGroup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Rename a rollout group (merge-patch)
+         * @description Renames the rollout group with `application/merge-patch+json`. The payload is **closed** against `{name}`; any other key is a TMF `400`. Requires an `Idempotency-Key` and the `manageRolloutGroup` Cedar action (customer-scoped, fail closed). On success exactly one `RolloutGroupStateChangeEvent` is published; a rejected or duplicate command publishes nothing.
+         */
+        patch: operations["updateRolloutGroup"];
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/rolloutGroup/{id}/assignManager": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The rollout group's platform id. */
+                id: components["parameters"]["RolloutGroupId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Assign or clear a rollout group's own project manager (idempotent)
+         * @description Assigns the group's own project manager (`userId`) or clears it (`userId: null` — the group is then governed by the project's PM). The own PM must be an active project manager assigned to the project's customer; a manager not assigned to the customer, or holding no project-manager role, is a TMF `400` naming the reason and the group is unchanged. Requires an `Idempotency-Key` and the `manageRolloutGroup` Cedar action (customer-scoped, fail closed). On success exactly one `RolloutGroupStateChangeEvent` is published; a rejected or duplicate command publishes nothing.
+         */
+        post: operations["assignRolloutGroupManager"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/rolloutGroup/{id}/assignSite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The rollout group's platform id. */
+                id: components["parameters"]["RolloutGroupId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Assign a site to a rollout group (idempotent)
+         * @description Assigns a site of the group's project to the group. A site is in at most one group: a site already in another group is a TMF `400` naming the site and the group is unchanged. Requires an `Idempotency-Key` and the `manageRolloutGroup` Cedar action (customer-scoped, fail closed). On success exactly one `RolloutGroupStateChangeEvent` is published reporting the membership; a rejected or duplicate command publishes nothing.
+         */
+        post: operations["assignRolloutGroupSite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/rolloutGroup/{id}/removeSite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The rollout group's platform id. */
+                id: components["parameters"]["RolloutGroupId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove a site from a rollout group (idempotent)
+         * @description Removes a site from the group while it is still `unreleased`. Removing a `released` site from its group is refused with a TMF `409` naming the site and its state; the group still lists the site. Requires an `Idempotency-Key` and the `manageRolloutGroup` Cedar action (customer-scoped, fail closed). On success exactly one `RolloutGroupStateChangeEvent` is published reporting the membership; a rejected or duplicate command publishes nothing.
+         */
+        post: operations["removeRolloutGroupSite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the releases of a rollout group or project
+         * @description Returns a page of releases (execution batches), each with its state and member sites. Supports TMF630 paging, `fields=` selection and filtering by `rolloutGroupId`, `customerProjectId` and `state`. PM customer-scoping applies.
+         */
+        get: operations["listRelease"];
+        put?: never;
+        /**
+         * Create a release (idempotent)
+         * @description Creates a release (execution batch) in a rollout group holding one or more of that group's sites; the release is created `pending`. An empty `siteIds` is a TMF `400` naming the reason; a site of another group or a site already in a release is a TMF `400` and neither release nor site changes. Requires an `Idempotency-Key` and the `manageRelease` Cedar action (customer-scoped, fail closed). On success exactly one `ReleaseCreateEvent` is published; a rejected or duplicate command publishes nothing.
+         */
+        post: operations["createRelease"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/release/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The release's platform id. */
+                id: components["parameters"]["ReleaseId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Retrieve a release by id
+         * @description Returns the release with its state and member sites. PM customer-scoping applies (via the release's project); a caller not assigned to the customer is a TMF `403`, an unknown id a TMF `404`.
+         */
+        get: operations["getRelease"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/release/{id}/addSite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The release's platform id. */
+                id: components["parameters"]["ReleaseId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a site to a pending release (idempotent)
+         * @description Adds a site to the release's membership — allowed only while the release is `pending`; a membership change on a `released` release is refused with a TMF `409` and the membership is unchanged. A site of another group or a site already in another release is a TMF `400` and neither release nor site changes. Requires an `Idempotency-Key` and the `manageRelease` Cedar action (customer-scoped, fail closed). On success exactly one `ReleaseStateChangeEvent` is published reporting the new membership; a rejected or duplicate command publishes nothing.
+         */
+        post: operations["addReleaseSite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/release/{id}/removeSite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The release's platform id. */
+                id: components["parameters"]["ReleaseId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove a site from a pending release (idempotent)
+         * @description Removes a site from the release's membership — allowed only while the release is `pending`; a membership change on a `released` release is refused with a TMF `409` and the membership is unchanged. Requires an `Idempotency-Key` and the `manageRelease` Cedar action (customer-scoped, fail closed). On success exactly one `ReleaseStateChangeEvent` is published reporting the membership without the site; a rejected or duplicate command publishes nothing.
+         */
+        post: operations["removeReleaseSite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/release/{id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The release's platform id. */
+                id: components["parameters"]["ReleaseId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Release a release — its sites move unreleased to released atomically (idempotent)
+         * @description Releases the release: every site in it transitions `unreleased → released` **atomically** in one DSQL transaction. A site already `released` in the batch is refused with a TMF `409` naming the site and its state (the release stays `pending`, no site changes, no event); an already-`released` release under a **new** idempotency key is refused with a TMF `409`; a duplicate under the **same** key returns the original result and publishes nothing further. Requires an `Idempotency-Key` and the `manageRelease` Cedar action (customer-scoped, fail closed). On success exactly one `ReleaseStateChangeEvent` (subject the release) and one `ProjectSiteStateChangeEvent` per site are published; a rejected or duplicate command publishes nothing.
+         */
+        post: operations["releaseRelease"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/customerProject/{id}/releaseView": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The customer project's platform id. */
+                id: components["parameters"]["CustomerProjectId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * (Internal M2M read) The project's release view for intake validation
+         * @description The bounded read model **product-ordering** consumes at child-order intake (ADR-0035), where the referenced project id is known: the project's identity, customer and state plus every site's release state and derived change path, in **one round trip**. Authorized for the product-ordering component's M2M client via the `readProjectReleaseView` Cedar action (fail closed — an unavailable policy service is a TMF `503`); it is **not** a PM-scoped read and is not part of the PM REST surface. An unknown project id is a TMF `404`. The umbrella-revision path check uses the order-scoped sibling `getOrderProjectReleaseView`, which resolves the supplemented umbrella order's linked project first.
+         */
+        get: operations["getProjectReleaseView"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/order/{orderId}/releaseView": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The TMF622 product order's platform id (the product-ordering order id — the `id` of the order and the subject of its events). Used only by the internal `order/{orderId}/releaseView` read to resolve the order's linked customer project through `project_order.order_id`. */
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * (Internal M2M read) The release view of the project linked to a product order
+         * @description The **order-scoped** bounded release view **product-ordering** consumes at umbrella-revision intake (ADR-0035): project-management resolves the customer project the given TMF622 product order is linked to through the order-feed link (`project_order.order_id`, unique — written by the order-feed projection when the order's create event is processed) and returns that project's `ProjectReleaseView` in **one round trip**. This is the authoritative umbrella→project linkage: an umbrella order carries no project reference, and the caller cannot select another project. The same sites/release states/change paths are returned as by `getProjectReleaseView`. Authorized for the product-ordering component's M2M client via the `readProjectReleaseView` Cedar action (fail closed — an unavailable policy service is a TMF `503`); M2M-only, **not** a PM-scoped read and not part of the PM REST surface. An unknown order id, or an order not yet linked to a project (the order-feed projection has not linked it), is a TMF `404` — product-ordering maps an order-scoped `404` to its fail-closed `503 ProjectManagementUnavailable` so a projection lag is retried, never accepted unchecked. Authorization runs **before** any existence lookup (the same fail-closed ordering as `getProjectReleaseView`), so the order-to-project link is never an existence oracle.
+         */
+        get: operations["getOrderProjectReleaseView"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1385,8 +1667,15 @@ export interface components {
             siteCode: string;
             /** @description The site name. */
             siteName: string;
-            /** @description The site's rolled-up fulfillment status, derived from the states of the underlying order items. Items of cancelled orders are shown as cancelled and stop contributing to the active roll-up. */
+            /** @description The site's rolled-up fulfillment status, derived from the states of the underlying order items. Items of cancelled orders are shown as cancelled and stop contributing to the active roll-up. Only the site's **released execution orders** contribute — items of an umbrella order never appear as site services and never change the roll-up. */
             rolledUpStatus: string;
+            releaseState?: components["schemas"]["SiteReleaseState"];
+            /** @description The change path that applies to this site — **derived at read time, never stored** (ADR-0036). `inPlace` when `unreleased`; `changeOrder` when live (released with at least one active service and every active service of its released execution orders `completed`); otherwise `inFlightChange` (including a released site with no active service yet). */
+            changePath?: components["schemas"]["SiteChangePath"];
+            /** @description The rollout group (sub-project) this site belongs to, or **null** when the site is in no group. A site is in at most one group and leaves only while `unreleased`; a released site's membership is final. **Read-only** — changed only through the group membership commands. */
+            readonly rolloutGroupId?: string | null;
+            /** @description The release (execution batch) holding this site, or **null** when the site is in no release. A site is in at most one release; a released site's membership is final. **Read-only** — changed only through the release membership commands or the release command. */
+            readonly releaseId?: string | null;
             /** @description The services (order items) being delivered at this site, each with its rolled-up fulfillment status. */
             services?: components["schemas"]["SiteService"][];
             /**
@@ -1407,6 +1696,179 @@ export interface components {
             name?: string;
             /** @description The item's rolled-up fulfillment status (derived from the order's state — items inherit their order's state until orchestration delivers item-level signals). */
             fulfillmentStatus: string;
+        };
+        /**
+         * @description A project site's release lifecycle state (add-project-hierarchy-model). `unreleased` — registered from an agreement-path umbrella order, held in no release (or in a `pending` release); `released` — its release was released, or a transactional-path order auto-released it. Sites registered before the release lifecycle start `released` (a data migration, not a state change — no event, no audit entry). Released state is final.
+         * @enum {string}
+         */
+        SiteReleaseState: "unreleased" | "released";
+        /**
+         * @description The change path that applies to a site — **derived at read time, never stored** (ADR-0036). `inPlace` when `unreleased`; `inFlightChange` when `released` and not live (including a released site with no active service yet); `changeOrder` when **live** — `released` with at least one active service and every active service of its released execution orders `completed`. `live` is a condition, not a stored release state.
+         * @enum {string}
+         */
+        SiteChangePath: "inPlace" | "inFlightChange" | "changeOrder";
+        /**
+         * @description A release's state. `pending` — created, membership may still change; `released` — the release command has transitioned every site in it `unreleased → released` atomically; state and membership are final.
+         * @enum {string}
+         */
+        ReleaseState: "pending" | "released";
+        /** @description A rollout group — a sub-project of a customer project with an optional own project manager and member sites (add-project-hierarchy-model). `rolloutGroup` is a Galaxy-custom resource (no published TMF schema); it follows the TMF630 conventions. A group without an own PM is governed by the project's PM. */
+        RolloutGroup: {
+            /** @description Unique identifier of the rollout group (server-assigned). */
+            id: string;
+            /** @description Unique URI used to access the rollout group resource. */
+            href: string;
+            /**
+             * @description The resource type, `RolloutGroup`.
+             * @constant
+             */
+            "@type": "RolloutGroup";
+            /** @description When sub-classing, the super-class. */
+            "@baseType"?: string;
+            /** @description A URI to a JSON-Schema file defining additional attributes. */
+            "@schemaLocation"?: string;
+            /** @description The owning customer project's id. **Not patchable.** */
+            readonly customerProjectId: string;
+            /** @description The owning project's customer (the PM-scoping key), denormalized for customer-scoped authorization. **Not patchable.** */
+            readonly customerExternalId?: string;
+            /** @description The group name (an empty or missing name is rejected). */
+            name: string;
+            /** @description The group's own project manager (Cognito `sub`), or **null** when the group is governed by the project's PM. Must be an active project manager assigned to the project's customer (else 400). Changed only through the assignManager command — never through PATCH. **Not patchable.** */
+            readonly ownProjectManagerUserId?: string | null;
+            /** @description The group's member sites (a site is in at most one group). */
+            memberSites?: components["schemas"]["RolloutGroupMemberSite"][];
+            /**
+             * Format: date-time
+             * @description The date the group was created.
+             */
+            createdDate?: string;
+            /**
+             * Format: date-time
+             * @description The date the group was last updated.
+             */
+            lastUpdated?: string;
+        };
+        /** @description A member site of a rollout group. */
+        RolloutGroupMemberSite: {
+            /** @description The project site's id. */
+            id: string;
+            /** @description The site code. */
+            siteCode: string;
+            /** @description The site name. */
+            siteName?: string;
+            releaseState?: components["schemas"]["SiteReleaseState"];
+        };
+        /** @description A page of rollout groups. */
+        RolloutGroupCollection: components["schemas"]["RolloutGroup"][];
+        /** @description Payload to create a rollout group. The payload is **closed** (`additionalProperties: false`) against `{customerProjectId, name}`. An empty or missing name is rejected with a TMF `400`. */
+        RolloutGroupCreate: {
+            /** @description The owning customer project's id. */
+            customerProjectId: string;
+            /** @description The group name. */
+            name: string;
+        };
+        /** @description A merge-patch update (rename). Only the **patchable** field `name` may be set; the payload is **closed** (`additionalProperties: false`) against `{name}`. Any other key — notably the non-patchable `customerProjectId`, `customerExternalId`, `ownProjectManagerUserId` and `memberSites` — is rejected with a TMF `400`. */
+        RolloutGroupPatch: {
+            /** @description The new group name. */
+            name?: string;
+        };
+        /** @description Payload of the assignManager command — assign or clear the group's own project manager. The payload is **closed** (`additionalProperties: false`) against `{userId}`. `userId` is the Cognito `sub` of an active project manager assigned to the project's customer (else 400); **null** clears the own PM (the group is then governed by the project's PM). */
+        RolloutGroupManagerCommand: {
+            /** @description The new own project manager, or null to clear. */
+            userId: string | null;
+        };
+        /** @description Payload of the assignSite / removeSite commands. The payload is **closed** (`additionalProperties: false`) against `{siteId}`. The site must belong to the group's project; a site already in another group is rejected with a TMF `400` (assign); removing a `released` site from its group is refused with a TMF `409`. */
+        RolloutGroupSiteCommand: {
+            /** @description The project site's id. */
+            siteId: string;
+        };
+        /** @description A release — an execution batch within a rollout group holding one or more of that group's sites (add-project-hierarchy-model). `release` is a Galaxy-custom resource (no published TMF schema); it follows the TMF630 conventions. One group may have many releases; a site is in at most one release. Membership changes are allowed only while `pending`. */
+        Release: {
+            /** @description Unique identifier of the release (server-assigned). */
+            id: string;
+            /** @description Unique URI used to access the release resource. */
+            href: string;
+            /**
+             * @description The resource type, `Release`.
+             * @constant
+             */
+            "@type": "Release";
+            /** @description When sub-classing, the super-class. */
+            "@baseType"?: string;
+            /** @description A URI to a JSON-Schema file defining additional attributes. */
+            "@schemaLocation"?: string;
+            /** @description The owning rollout group's id. **Not patchable.** */
+            readonly rolloutGroupId: string;
+            /** @description The owning customer project's id (denormalized for customer-scoped authorization). **Not patchable.** */
+            readonly customerProjectId: string;
+            state: components["schemas"]["ReleaseState"];
+            /** @description The release's member sites (one or more; a site is in at most one release). */
+            sites?: components["schemas"]["ReleaseMemberSite"][];
+            /**
+             * Format: date-time
+             * @description The date the release was created.
+             */
+            createdDate?: string;
+            /** @description When the release was released (null while `pending`). */
+            readonly releasedDate?: string | null;
+            /**
+             * Format: date-time
+             * @description The date the release was last updated.
+             */
+            lastUpdated?: string;
+        };
+        /** @description A member site of a release. */
+        ReleaseMemberSite: {
+            /** @description The project site's id. */
+            id: string;
+            /** @description The site code. */
+            siteCode: string;
+            /** @description The site name. */
+            siteName?: string;
+            releaseState?: components["schemas"]["SiteReleaseState"];
+        };
+        /** @description A page of releases. */
+        ReleaseCollection: components["schemas"]["Release"][];
+        /** @description Payload to create a release. The payload is **closed** (`additionalProperties: false`) against `{rolloutGroupId, siteIds}`. `siteIds` holds one or more of the group's sites (an empty release is rejected with a TMF `400`); a site of another group or a site already in a release is rejected with a TMF `400`. The release is created `pending`. */
+        ReleaseCreate: {
+            /** @description The owning rollout group's id. */
+            rolloutGroupId: string;
+            /** @description The ids of the group's sites the release holds. */
+            siteIds: string[];
+        };
+        /** @description Payload of the addSite / removeSite commands (membership changes, allowed only while the release is `pending`). The payload is **closed** (`additionalProperties: false`) against `{siteId}`. A site of another group or a site already in another release is rejected with a TMF `400`; a membership change on a `released` release is refused with a TMF `409`. */
+        ReleaseSiteCommand: {
+            /** @description The project site's id. */
+            siteId: string;
+        };
+        /** @description The project's release view — the bounded read model product-ordering consumes at child-order intake (`getProjectReleaseView`) and umbrella-revision intake (`getOrderProjectReleaseView`, ADR-0035, one round trip). It carries the project's identity, customer and state plus every site's release state and derived change path. **Internal M2M read** — authorized for the product-ordering component's M2M client (Cedar `readProjectReleaseView`, fail closed), not a PM-scoped read. */
+        ProjectReleaseView: {
+            /** @description The customer project's id. */
+            customerProjectId: string;
+            /** @description The project's customer (the PM-scoping key). */
+            customerExternalId: string;
+            /**
+             * @description The project state.
+             * @enum {string}
+             */
+            state: "active" | "closed";
+            /** @description Every site of the project with its release state and derived change path. */
+            sites: components["schemas"]["ProjectReleaseViewSite"][];
+        };
+        /** @description A site entry of the project release view. */
+        ProjectReleaseViewSite: {
+            /** @description The project site's id. */
+            siteId?: string;
+            /** @description The site code (the order's `place[].code` — the intake gate's join key). */
+            siteCode: string;
+            /** @description The site name. */
+            siteName?: string;
+            releaseState: components["schemas"]["SiteReleaseState"];
+            changePath: components["schemas"]["SiteChangePath"];
+            /** @description The site's rollout group id, or null. */
+            rolloutGroupId?: string | null;
+            /** @description The release holding the site, or null. */
+            releaseId?: string | null;
         };
         /** @description A milestone of a customer project, derived from an order's requested completion date, with its jeopardy roll-up. Milestones are **read-only** over REST. */
         Milestone: {
@@ -2696,8 +3158,14 @@ export interface components {
         IdempotencyKey: string;
         /** @description The customer project's platform id. */
         CustomerProjectId: string;
+        /** @description The TMF622 product order's platform id (the product-ordering order id — the `id` of the order and the subject of its events). Used only by the internal `order/{orderId}/releaseView` read to resolve the order's linked customer project through `project_order.order_id`. */
+        OrderId: string;
         /** @description The project site's platform id. */
         ProjectSiteId: string;
+        /** @description The rollout group's platform id. */
+        RolloutGroupId: string;
+        /** @description The release's platform id. */
+        ReleaseId: string;
         /** @description The milestone's platform id. */
         MilestoneId: string;
         /** @description The RAID item's platform id. */
@@ -2711,7 +3179,11 @@ export interface components {
         /** @description Comma-separated attribute selection (TMF630 `fields=`). An unknown attribute is a TMF `400`. */
         CustomerProjectFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "externalId" | "name" | "description" | "customerExternalId" | "state" | "source" | "ownerUserId" | "executionReadiness" | "createdDate" | "lastUpdated";
         /** @description Comma-separated attribute selection (TMF630 `fields=`). */
-        ProjectSiteFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "customerProjectId" | "siteCode" | "siteName" | "rolledUpStatus" | "services" | "lastUpdated";
+        ProjectSiteFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "customerProjectId" | "siteCode" | "siteName" | "rolledUpStatus" | "releaseState" | "changePath" | "rolloutGroupId" | "releaseId" | "services" | "lastUpdated";
+        /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+        RolloutGroupFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "customerProjectId" | "customerExternalId" | "name" | "ownProjectManagerUserId" | "memberSites" | "createdDate" | "lastUpdated";
+        /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+        ReleaseFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "rolloutGroupId" | "customerProjectId" | "state" | "sites" | "createdDate" | "releasedDate" | "lastUpdated";
         /** @description Comma-separated attribute selection (TMF630 `fields=`). */
         MilestoneFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "customerProjectId" | "orderId" | "name" | "dueDate" | "state" | "jeopardy" | "jeopardyReason" | "achievedDate" | "createdDate" | "lastUpdated";
         /** @description Comma-separated attribute selection (TMF630 `fields=`). */
@@ -2724,6 +3196,14 @@ export interface components {
         CustomerProjectStateFilter: "active" | "closed";
         /** @description Filter by the owning customer project's id. */
         CustomerProjectIdFilter: string;
+        /** @description Filter by the rollout group's id. */
+        RolloutGroupIdFilter: string;
+        /** @description Filter by the release holding the site's id. */
+        ReleaseIdFilter: string;
+        /** @description Filter project sites by their release lifecycle state. */
+        SiteReleaseStateFilter: "unreleased" | "released";
+        /** @description Filter releases by their state. */
+        ReleaseStateListFilter: "pending" | "released";
         /** @description Filter by milestone state. */
         MilestoneStateFilter: "pending" | "achieved";
         /** @description Filter by the milestone jeopardy flag. */
@@ -3009,6 +3489,12 @@ export interface operations {
                 fields?: components["parameters"]["ProjectSiteFields"];
                 /** @description Filter by the owning customer project's id. */
                 customerProjectId?: components["parameters"]["CustomerProjectIdFilter"];
+                /** @description Filter project sites by their release lifecycle state. */
+                releaseState?: components["parameters"]["SiteReleaseStateFilter"];
+                /** @description Filter by the rollout group's id. */
+                rolloutGroupId?: components["parameters"]["RolloutGroupIdFilter"];
+                /** @description Filter by the release holding the site's id. */
+                releaseId?: components["parameters"]["ReleaseIdFilter"];
             };
             header?: {
                 /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
@@ -3067,6 +3553,592 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listRolloutGroup: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+                fields?: components["parameters"]["RolloutGroupFields"];
+                /** @description Filter by the owning customer project's id. */
+                customerProjectId?: components["parameters"]["CustomerProjectIdFilter"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of rollout groups. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RolloutGroupCollection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    createRolloutGroup: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RolloutGroupCreate"];
+            };
+        };
+        responses: {
+            /** @description The created rollout group. The `Location` header carries the new resource's URI. */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RolloutGroup"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getRolloutGroup: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+                fields?: components["parameters"]["RolloutGroupFields"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The rollout group's platform id. */
+                id: components["parameters"]["RolloutGroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rollout group. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RolloutGroup"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    updateRolloutGroup: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The rollout group's platform id. */
+                id: components["parameters"]["RolloutGroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/merge-patch+json": components["schemas"]["RolloutGroupPatch"];
+            };
+        };
+        responses: {
+            /** @description The renamed group. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RolloutGroup"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    assignRolloutGroupManager: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The rollout group's platform id. */
+                id: components["parameters"]["RolloutGroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RolloutGroupManagerCommand"];
+            };
+        };
+        responses: {
+            /** @description The group with its new own project manager. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RolloutGroup"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    assignRolloutGroupSite: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The rollout group's platform id. */
+                id: components["parameters"]["RolloutGroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RolloutGroupSiteCommand"];
+            };
+        };
+        responses: {
+            /** @description The group with the site assigned. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RolloutGroup"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    removeRolloutGroupSite: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The rollout group's platform id. */
+                id: components["parameters"]["RolloutGroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RolloutGroupSiteCommand"];
+            };
+        };
+        responses: {
+            /** @description The group with the site removed. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RolloutGroup"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The site is `released` and cannot leave its group (reason `SiteReleased`); the group still lists the site. TMF-shaped `409`; no event is published. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listRelease: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+                fields?: components["parameters"]["ReleaseFields"];
+                /** @description Filter by the rollout group's id. */
+                rolloutGroupId?: components["parameters"]["RolloutGroupIdFilter"];
+                /** @description Filter by the owning customer project's id. */
+                customerProjectId?: components["parameters"]["CustomerProjectIdFilter"];
+                /** @description Filter releases by their state. */
+                state?: components["parameters"]["ReleaseStateListFilter"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of releases. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReleaseCollection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    createRelease: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReleaseCreate"];
+            };
+        };
+        responses: {
+            /** @description The created release (state `pending`). The `Location` header carries the new resource's URI. */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Release"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getRelease: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+                fields?: components["parameters"]["ReleaseFields"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The release's platform id. */
+                id: components["parameters"]["ReleaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The release. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Release"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    addReleaseSite: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The release's platform id. */
+                id: components["parameters"]["ReleaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReleaseSiteCommand"];
+            };
+        };
+        responses: {
+            /** @description The release with the site added. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Release"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    removeReleaseSite: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The release's platform id. */
+                id: components["parameters"]["ReleaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReleaseSiteCommand"];
+            };
+        };
+        responses: {
+            /** @description The release with the site removed. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Release"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    releaseRelease: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The release's platform id. */
+                id: components["parameters"]["ReleaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The released release (state `released`). */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Release"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The release is already `released` under a new idempotency key (reason `ReleaseAlreadyReleased`), or a site in the batch is already `released` (reason `SiteAlreadyReleased`, naming the site and its state — the release stays `pending`). TMF-shaped `409`; no state changes and no event. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getProjectReleaseView: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The customer project's platform id. */
+                id: components["parameters"]["CustomerProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The project release view. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectReleaseView"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getOrderProjectReleaseView: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The TMF622 product order's platform id (the product-ordering order id — the `id` of the order and the subject of its events). Used only by the internal `order/{orderId}/releaseView` read to resolve the order's linked customer project through `project_order.order_id`. */
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The release view of the project linked to the order. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectReleaseView"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

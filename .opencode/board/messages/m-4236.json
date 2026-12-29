@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:10:51.431Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: build PASS from backend-developer",
+  "body": "Task 3.5 implemented: revision classification by supplemented order, child-revision reference inheritance/mismatch 400s with no PM call, umbrella-revision item-digest + place-set scope check (409 SiteChangePathRequired inFlightChange/changeOrder, first offending site sorted, brand-new places treated as unreleased, date-only no PM read), 503 retry semantics, async path and 403 covered. Residual risk: project id for the umbrella-revision release-view read is not specified by design/contract; resolved via revision projectReference -> stored umbrella project_external_id -> linked child's project, fail-closed 400 if none (challenge m-4230).",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "bccdc38f-915e-4595-ab39-0d43d620f3e0",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4236"
+}

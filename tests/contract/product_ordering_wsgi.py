@@ -380,6 +380,72 @@ class _FakeInstalledBaseClient:
         return entry, entry_state(payload, inventory_type)
 
 
+class _FakeProjectManagementClient:
+    """Scripted project-management release-view reads (child-order intake,
+    task 3.3/3.4; task 8.2 contract harness; umbrella-revision intake,
+    F-01/F-02).
+
+    ``views`` maps project id → the ``ProjectReleaseView`` payload for the
+    **project-scoped** read; a missing project raises the permanent validation
+    error (the 400/409 mapping). ``order_views`` maps supplemented umbrella
+    order id → the payload for the **order-scoped** read
+    (``get_release_view_for_order``); a missing order raises the client's
+    order-scoped-404 mapping, the retryable 503
+    ``ProjectManagementUnavailable``. ``raises`` scripts the outage shapes
+    (mapped to 503 with nothing stored)."""
+
+    def __init__(self) -> None:
+        self.views: dict[str, dict[str, Any]] = {}
+        self.order_views: dict[str, dict[str, Any]] = {}
+        self.raises: Exception | None = None
+        self.calls: list[dict[str, Any]] = []
+
+    def get_release_view(self, project_id: str, *, correlation_id: str = "") -> Any:
+        from product_ordering.project_client import ProjectReleaseView
+
+        self.calls.append(
+            {
+                "kind": "project",
+                "project_id": project_id,
+                "correlation_id": correlation_id,
+            }
+        )
+        if self.raises is not None:
+            raise self.raises
+        payload = self.views.get(project_id)
+        if payload is None:
+            raise TmfApiError(
+                TmfErrorKind.VALIDATION,
+                reason="InvalidReference",
+                message=f"project reference '{project_id}' does not exist",
+            )
+        return ProjectReleaseView.model_validate(payload)
+
+    def get_release_view_for_order(
+        self, order_id: str, *, correlation_id: str = ""
+    ) -> Any:
+        from product_ordering.project_client import ProjectReleaseView
+
+        self.calls.append(
+            {"kind": "order", "order_id": order_id, "correlation_id": correlation_id}
+        )
+        if self.raises is not None:
+            raise self.raises
+        payload = self.order_views.get(order_id)
+        if payload is None:
+            # Order-scoped 404 (the order is not yet linked to a project) maps
+            # to the retryable 503 ProjectManagementUnavailable.
+            raise TmfApiError(
+                TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+                reason="ProjectManagementUnavailable",
+                message=(
+                    f"product order '{order_id}' is not linked to a project yet; "
+                    "retry with the same idempotency key"
+                ),
+            )
+        return ProjectReleaseView.model_validate(payload)
+
+
 class _FakeSecrets:
     """Sentinel Secrets Manager client (never reached — the publisher and
     catalog are faked, so the M2M token path is not exercised here)."""
@@ -392,19 +458,23 @@ _publisher: _FakePublisher | None = None
 _catalog: _FakeCatalog | None = None
 _agreement: _FakeAgreementClient | None = None
 _installed_base: _FakeInstalledBaseClient | None = None
+_project_client: _FakeProjectManagementClient | None = None
 _caller: Caller = ORDER_OPERATIONS_CALLER
 
 
 def _install_fakes() -> None:
     """Wire the in-memory DSQL, policy client, publisher, catalog, agreement
-    client, installed-base client and secrets into the seams."""
+    client, installed-base client, project-management client and secrets into
+    the seams."""
     global _conn, _policy, _publisher, _catalog, _agreement, _installed_base, _caller
+    global _project_client
     _conn = _fakedb.FakeDSQL()
     _policy = _ScriptedPolicyClient()
     _publisher = _FakePublisher()
     _catalog = _FakeCatalog()
     _agreement = _FakeAgreementClient()
     _installed_base = _FakeInstalledBaseClient()
+    _project_client = _FakeProjectManagementClient()
     _caller = ORDER_OPERATIONS_CALLER
     deps.set_provider(_fakedb.FakeDSQLProvider(_conn))
     deps.set_vp_client(_policy)
@@ -412,6 +482,7 @@ def _install_fakes() -> None:
     deps.set_catalog_client(_catalog)
     deps.set_agreement_client(_agreement)
     deps.set_installed_base_client(_installed_base)
+    deps.set_project_management_client(_project_client)
     deps.set_secrets(_FakeSecrets())
 
 
@@ -481,6 +552,20 @@ def installed_base_client() -> _FakeInstalledBaseClient:
     legs — add-installed-base-read-and-adopt)."""
     assert _installed_base is not None
     return _installed_base
+
+
+def project_management_client() -> _FakeProjectManagementClient:
+    """The scripted project-management release-view client (child-order
+    intake — task 3.3/3.4)."""
+    assert _project_client is not None
+    return _project_client
+
+
+def set_project_management_client(raises: Exception | None = None) -> None:
+    """Script the project-management client's outage shapes (the 503
+    ``ProjectManagementUnavailable`` leg)."""
+    assert _project_client is not None
+    _project_client.raises = raises
 
 
 def published_envelopes() -> list[dict[str, Any]]:

@@ -19,6 +19,8 @@ Layers, per the tasks' verify criteria:
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -65,6 +67,12 @@ EXPECTED_TABLES = {
     "project_document_version",
     "project_document_requirement",
     "project_note",
+    # add-project-hierarchy-model (amended design › Data model, blocker D1;
+    # migration range 0123–0137): the rollout group, release and release-site
+    # tables.
+    "project_rollout_group",
+    "project_release",
+    "project_release_site",
 }
 
 #: The async index statements in ``migrations/`` (design §2: the partial
@@ -80,8 +88,11 @@ EXPECTED_TABLES = {
 #: unique acceptance-per-project index, plus add-project-documents-and-notes'
 #: ten (0061–0073): the document identity unique index + the project/site/
 #: order/type indexes, the version browse index, the requirement spec-ref index
-#: and the note project-created/site/order indexes.
-EXPECTED_ASYNC_INDEXES = 42
+#: and the note project-created/site/order indexes, plus
+#: add-project-hierarchy-model's five (0133–0137): the rollout-group project
+#: index, the two release indexes (group, project), the site release-state
+#: index and the site rollout-group index.
+EXPECTED_ASYNC_INDEXES = 47
 
 
 def _migration_files() -> list[Path]:
@@ -478,7 +489,9 @@ def test_flowback_migrations_apply_in_order() -> None:
     """Task 3.1 verify: the eight files apply through the delivered runner in
     version order (the allocated range 0115–0122; 0122 is the m-2589 DSQL-
     compatible backfill — any drift renumbers the block, a board item)."""
-    files = sorted(p.name for p in MIGRATIONS_DIR.glob("01*.sql"))
+    files = sorted(
+        p.name for p in MIGRATIONS_DIR.glob("*.sql") if 115 <= int(p.name[:4]) <= 122
+    )
     assert files == [
         "0115_project_appointment_source_columns.sql",
         "0116_add_project_appointment_source_check.sql",
@@ -671,6 +684,30 @@ def test_no_add_column_carries_not_null_or_default() -> None:
             assert "default" not in clause, (
                 f"ADD COLUMN with DEFAULT is rejected by DSQL: {clause.strip()!r}"
             )
+
+
+def test_no_add_column_carries_an_inline_constraint() -> None:
+    """Amended design › Data model (blocker D1): DSQL rejects ANY inline column
+    constraint on ADD COLUMN (SQLSTATE 0A000 — ``ALTER TABLE ADD COLUMN with
+    constraint not supported``). A new constrained column uses plain
+    ``ADD COLUMN``, then ``ADD CONSTRAINT … NOT VALID``, then
+    ``ALTER TABLE ASYNC … VALIDATE CONSTRAINT`` (the 0116/0117 precedent)."""
+    for stmt in _statements():
+        lowered = stmt.lower()
+        if not lowered.startswith("alter table"):
+            continue
+        for clause in re.findall(r"add\s+column\b[^,;]*", lowered):
+            for keyword in (
+                "constraint",
+                "check",
+                "references",
+                "unique",
+                "primary key",
+            ):
+                assert keyword not in clause, (
+                    f"ADD COLUMN with inline {keyword!r} is rejected by DSQL "
+                    f"(0A000): {clause.strip()!r}"
+                )
 
 
 def test_pm_workspace_new_table_schema_guarantees_exist() -> None:
@@ -968,3 +1005,368 @@ def test_documents_identity_indexes_are_unique_and_scope_key_is_checked() -> Non
         "create unique index async project_document_identity_idx on project_document "
         "(name_key, document_type, customer_project_id, scope_key)" in indexed
     )
+
+
+# ---------------------------------------------------------------------------
+# add-project-hierarchy-model (task 1.1): the rollout group, release and
+# release-site tables, the site release lifecycle columns, the NOT VALID
+# constraint + async validation pair, the re-runnable backfill and the five
+# async indexes (amended design › Data model, blocker D1; allocation
+# 0123–0137, one DDL statement per file).
+# ---------------------------------------------------------------------------
+
+HIERARCHY_MIGRATION_FILES = [
+    "0123_project_rollout_group.sql",
+    "0124_project_release.sql",
+    "0125_project_release_site.sql",
+    "0126_project_site_release_state.sql",
+    "0127_project_site_rollout_group_id.sql",
+    "0128_ck_project_site_release_state.sql",
+    "0129_fk_project_site_rollout_group.sql",
+    "0130_validate_ck_project_site_release_state.sql",
+    "0131_validate_fk_project_site_rollout_group.sql",
+    "0132_backfill_project_site_release_state.sql",
+    "0133_idx_project_rollout_group_project.sql",
+    "0134_idx_project_release_group.sql",
+    "0135_idx_project_release_project.sql",
+    "0136_idx_project_site_release_state.sql",
+    "0137_idx_project_site_rollout_group.sql",
+]
+
+
+def test_hierarchy_migrations_apply_in_order_within_the_allocated_range() -> None:
+    """Task 1.1 verify / amended design › Data model (blocker D1): the fifteen
+    files apply through the delivered runner in version order, numbered
+    contiguously inside the allocated 0123–0137 block (one DDL statement per
+    file)."""
+    files = sorted(
+        p.name for p in MIGRATIONS_DIR.glob("*.sql") if 123 <= int(p.name[:4]) <= 137
+    )
+    assert files == HIERARCHY_MIGRATION_FILES
+    assert [int(name[:4]) for name in files] == list(range(123, 138))
+    for name in files:
+        assert 123 <= int(name[:4]) <= 137, f"{name} outside the 0123–0137 allocation"
+
+
+def test_rollout_group_schema_guarantees_exist() -> None:
+    """Design › Data model: project_rollout_group — a sub-project of a customer
+    project with an optional own project manager and the non-empty-name CHECK
+    (whitespace-only names rejected; review-focus item 2)."""
+    group = " ".join(_table_statement("project_rollout_group").lower().split())
+    assert "id uuid primary key default gen_random_uuid()" in group
+    assert (
+        "customer_project_id uuid not null references project_customer_project(id)"
+        in group
+    )
+    assert "customer_external_id text not null" in group
+    assert "name text not null" in group
+    assert "own_pm_user_id text" in group
+    assert "own_pm_user_id text not null" not in group, "own PM must be nullable"
+    assert "created_at timestamptz not null default now()" in group
+    assert "updated_at timestamptz not null default now()" in group
+    assert (
+        "constraint ck_project_rollout_group_name "
+        "check (length(btrim(name)) > 0)" in group
+    )
+
+
+def test_release_schema_guarantees_exist() -> None:
+    """Design › Data model: project_release — an execution batch owned by one
+    rollout group; state is text + CHECK (no CREATE TYPE), released_at becomes
+    the release timestamp."""
+    release = " ".join(_table_statement("project_release").lower().split())
+    assert "id uuid primary key default gen_random_uuid()" in release
+    assert (
+        "rollout_group_id uuid not null references project_rollout_group(id)" in release
+    )
+    assert (
+        "customer_project_id uuid not null references project_customer_project(id)"
+        in release
+    )
+    assert "state text not null default 'pending'" in release
+    assert "released_at timestamptz" in release
+    assert "released_at timestamptz not null" not in release
+    assert "created_at timestamptz not null default now()" in release
+    assert "updated_at timestamptz not null default now()" in release
+    assert (
+        "constraint ck_project_release_state "
+        "check (state in ('pending', 'released'))" in release
+    )
+
+
+def test_release_site_schema_guarantees_exist() -> None:
+    """Design › Data model: project_release_site — composite PK plus
+    UNIQUE (site_id), so a site is in at most one release."""
+    membership = " ".join(_table_statement("project_release_site").lower().split())
+    assert "release_id uuid not null references project_release(id)" in membership
+    assert "site_id uuid not null references project_site(id)" in membership
+    assert "created_at timestamptz not null default now()" in membership
+    assert "primary key (release_id, site_id)" in membership
+    assert "constraint uq_project_release_site_site unique (site_id)" in membership
+
+
+def test_site_release_lifecycle_add_columns_are_plain_and_nullable() -> None:
+    """Amended design › Data model + ADR-0036 (blocker D1): DSQL rejects ANY
+    inline column constraint on ADD COLUMN (SQLSTATE 0A000), so release_state
+    and rollout_group_id are added by plain nullable ADD COLUMN statements —
+    no CHECK, no REFERENCES, no NOT NULL/DEFAULT inline."""
+    site_alters = _alter_statements("project_site")
+    add_columns = [s for s in site_alters if "add column" in s.lower()]
+    assert len(add_columns) == 2, "0126/0127 add the two columns once each"
+
+    release_state = [s for s in add_columns if "add column release_state" in s.lower()]
+    assert len(release_state) == 1, "0126 must add release_state once"
+    assert " ".join(release_state[0].lower().split()) == (
+        "alter table project_site add column release_state text;"
+    )
+
+    rollout_group = [
+        s for s in add_columns if "add column rollout_group_id" in s.lower()
+    ]
+    assert len(rollout_group) == 1, "0127 must add rollout_group_id once"
+    assert " ".join(rollout_group[0].lower().split()) == (
+        "alter table project_site add column rollout_group_id uuid;"
+    )
+
+    for stmt in add_columns:
+        flat = " ".join(stmt.lower().split())
+        assert "not null" not in flat, "ADD COLUMN must not carry NOT NULL (DSQL)"
+        assert "default" not in flat, "ADD COLUMN must not carry DEFAULT (DSQL)"
+        assert "constraint" not in flat, (
+            "ADD COLUMN must not carry an inline constraint (DSQL 0A000)"
+        )
+        assert "check" not in flat, "ADD COLUMN must not carry an inline CHECK (0A000)"
+        assert "references" not in flat, (
+            "ADD COLUMN must not carry an inline FK (0A000)"
+        )
+        assert "unique" not in flat, "ADD COLUMN must not carry UNIQUE (0A000)"
+
+
+def test_site_release_state_check_is_added_not_valid_and_validated_async() -> None:
+    """Amended design › Data model (blocker D1) + the 0116/0117 precedent: the
+    release_state CHECK is added NOT VALID (0128; applies to new writes), then
+    validated as an async DSQL job (0130)."""
+    statements = [" ".join(s.lower().split()) for s in _statements()]
+    add_check = [
+        s
+        for s in statements
+        if s.startswith("alter table project_site add constraint")
+        and "ck_project_site_release_state" in s
+    ]
+    assert len(add_check) == 1, "0128 must add the release_state CHECK once"
+    assert "not valid" in add_check[0]
+    assert (
+        "alter table project_site add constraint ck_project_site_release_state "
+        "check (release_state in ('unreleased', 'released')) not valid" in add_check[0]
+    )
+
+    validate = [
+        s
+        for s in statements
+        if s.startswith("alter table async project_site validate constraint")
+        and "ck_project_site_release_state" in s
+    ]
+    assert validate == [
+        (
+            "alter table async project_site validate constraint "
+            "ck_project_site_release_state;"
+        )
+    ]
+
+
+def test_site_rollout_group_fk_is_added_not_valid_and_validated_async() -> None:
+    """Amended design › Data model (blocker D1): the rollout_group FK is added
+    NOT VALID (0129; applies to new writes), then validated asynchronously by
+    0131."""
+    statements = [" ".join(s.lower().split()) for s in _statements()]
+    add_fk = [
+        s
+        for s in statements
+        if s.startswith("alter table project_site add constraint")
+        and "fk_project_site_rollout_group" in s
+    ]
+    assert len(add_fk) == 1, "0129 must add the rollout_group FK once"
+    assert "not valid" in add_fk[0]
+    assert (
+        "alter table project_site add constraint fk_project_site_rollout_group "
+        "foreign key (rollout_group_id) references project_rollout_group(id) "
+        "not valid" in add_fk[0]
+    )
+
+    validate = [
+        s
+        for s in statements
+        if s.startswith("alter table async project_site validate constraint")
+        and "fk_project_site_rollout_group" in s
+    ]
+    assert validate == [
+        (
+            "alter table async project_site validate constraint "
+            "fk_project_site_rollout_group;"
+        )
+    ]
+
+
+def test_hierarchy_validations_run_before_the_backfill() -> None:
+    """Task 1.1 verify / amended design › Data model: the async validations
+    (0130 CHECK, 0131 FK) run before the backfill (0132) — existing rows are
+    NULL and NULL passes the CHECK (NULL IN (…) is UNKNOWN), so validation
+    always succeeds; the backfill then sets a CHECK-allowed value."""
+    numbers = {name: int(name[:4]) for name in HIERARCHY_MIGRATION_FILES}
+    assert (
+        numbers["0126_project_site_release_state.sql"]
+        < numbers["0128_ck_project_site_release_state.sql"]
+    )
+    assert (
+        numbers["0128_ck_project_site_release_state.sql"]
+        < numbers["0130_validate_ck_project_site_release_state.sql"]
+    )
+    assert (
+        numbers["0130_validate_ck_project_site_release_state.sql"]
+        < numbers["0132_backfill_project_site_release_state.sql"]
+    )
+    assert (
+        numbers["0131_validate_fk_project_site_rollout_group.sql"]
+        < numbers["0132_backfill_project_site_release_state.sql"]
+    )
+
+    statements = [" ".join(s.lower().split()) for s in _statements()]
+    check = next(
+        s for s in statements if "ck_project_site_release_state" in s and "check" in s
+    )
+    backfill = next(s for s in statements if s.startswith("update project_site"))
+    assert "check (release_state in ('unreleased', 'released'))" in check
+    assert "set release_state = 'released'" in backfill
+    assert "'released'" in check, "the backfilled value is CHECK-allowed"
+
+
+def test_hierarchy_async_indexes_exist() -> None:
+    """Task 1.1 verify / amended design › Data model: the five plain CREATE
+    INDEX ASYNC statements (0133–0137) over the typed filter columns."""
+    statements = " ".join(" ".join(_statements()).lower().split())
+    for expected in (
+        (
+            "create index async project_rollout_group_project_idx "
+            "on project_rollout_group (customer_project_id)"
+        ),
+        (
+            "create index async project_release_group_idx "
+            "on project_release (rollout_group_id)"
+        ),
+        (
+            "create index async project_release_project_idx "
+            "on project_release (customer_project_id)"
+        ),
+        (
+            "create index async project_site_release_state_idx "
+            "on project_site (release_state)"
+        ),
+        (
+            "create index async project_site_rollout_group_idx "
+            "on project_site (rollout_group_id)"
+        ),
+    ):
+        assert statements.count(expected) == 1, (
+            f"expected exactly one async index: {expected!r}"
+        )
+
+
+def test_backfill_sets_pre_existing_sites_released_without_events_or_audit() -> None:
+    """Task 1.1 verify (threat-model T4/R2, code-review carry-forward 5):
+    0132 is the re-runnable DML backfill — pre-existing sites (release_state
+    NULL) become 'released', the migration writes only project_site (no outbox
+    row, no audit entry) and a second run is a no-op."""
+    from fakedb import FakeDSQL
+
+    body = _strip_comments(
+        (MIGRATIONS_DIR / "0132_backfill_project_site_release_state.sql").read_text(
+            encoding="utf-8"
+        )
+    )
+    flat = " ".join(body.lower().split())
+    assert flat == (
+        "update project_site set release_state = 'released' "
+        "where release_state is null;"
+    )
+
+    conn = FakeDSQL()
+    conn.seed(
+        "project_site",
+        [
+            {"id": "site-a", "site_code": "A", "release_state": None},
+            {"id": "site-b", "site_code": "B", "release_state": None},
+            {"id": "site-c", "site_code": "C", "release_state": "released"},
+        ],
+    )
+
+    with conn.transaction():
+        first = conn.execute(body)
+    assert first.rowcount == 2
+    states = {row["id"]: row["release_state"] for row in conn.tables["project_site"]}
+    assert states == {
+        "site-a": "released",
+        "site-b": "released",
+        "site-c": "released",
+    }
+    # No event and no audit entry: the backfill writes only project_site.
+    assert conn.tables.get("project_outbox", []) == []
+    assert conn.tables.get("project_audit_record", []) == []
+    assert [sql for sql, _ in conn.executed if "insert" in sql.lower()] == []
+
+    # A second backfill run is a no-op.
+    with conn.transaction():
+        second = conn.execute(body)
+    assert second.rowcount == 0
+    states_after = {
+        row["id"]: row["release_state"] for row in conn.tables["project_site"]
+    }
+    assert states_after == states
+
+
+class _TransactionRecorder:
+    """Wraps ``FakeExecutor`` and records the SQL executed inside each
+    transaction (proving one migration statement per committed transaction)."""
+
+    def __init__(self, inner: FakeExecutor) -> None:
+        self._inner = inner
+        self.transactions: list[list[str]] = []
+        self._current: list[str] | None = None
+
+    def execute(self, sql: str, params: Any = None) -> Any:
+        if self._current is not None:
+            self._current.append(sql)
+        return self._inner.execute(sql, params)
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        self._current = []
+        try:
+            with self._inner.transaction():
+                yield
+        finally:
+            tx = self._current or []
+            self._current = None
+            self.transactions.append(list(tx))
+
+
+def test_hierarchy_migrations_commit_each_file_in_its_own_transaction() -> None:
+    """Task 1.1 verify: ``galaxy_common.db.migrate`` runs each migration file's
+    single statement in its own transaction (DSQL rule 9) and a re-run applies
+    nothing (the schema_migrations ledger skips every version)."""
+    files = _migration_files()
+    index_jobs = [f"job-{i}" for i in range(EXPECTED_ASYNC_INDEXES)]
+    inner = FakeExecutor(index_job_ids=index_jobs)
+    conn = _TransactionRecorder(inner)
+
+    applied = migrate(conn, MIGRATIONS_DIR)
+    assert applied == [path.stem for path in files]
+
+    for name in HIERARCHY_MIGRATION_FILES:
+        content = (MIGRATIONS_DIR / name).read_text(encoding="utf-8")
+        assert any(len(tx) == 1 and tx[0] == content for tx in conn.transactions), (
+            f"{name} was not executed as one statement in its own transaction"
+        )
+    assert inner.rolled_back == []
+
+    # A re-run applies nothing.
+    assert migrate(conn, MIGRATIONS_DIR) == []

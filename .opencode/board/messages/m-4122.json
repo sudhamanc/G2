@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T19:53:06.916Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: plan PASS from delivery-planner",
+  "body": "Fixed D2 (major): re-listed tasks.md for the Option 1 SSM config seam (m-4084, ADR-0035 revision): Global constraints replaced with the full SSM config seam statement (one new free SSM parameter /galaxy/<env>/project-management/api-endpoint, PM stack sole writer, PO read-only PROJECT_MANAGEMENT_BASE_URL_PARAM resolved at invocation via the Parameters mechanism with scoped ssm:GetParameter, fail-closed 503, deploy order unchanged ProductOrdering before ProjectManagement); task 7.2 folded in the PM stack parameter write and PO read-only changes with no-PO->PM-stack-reference and no-DependencyCycle verify; 7.4 full synth/nag/parity+no-cycle; 9.3 operator gate updated; 7.1/7.3 synth command corrected; task 3.2 reopened for the parameter-based base-URL resolution; 9.1 READMEs updated for the parameter. Only tasks.md changed.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "2bd200f1-2c44-47b0-b7cc-118333202acf",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4122"
+}

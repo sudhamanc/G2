@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-28T18:54:34.814Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD: release-driven hierarchy = new project-management tables, stored release state, derived change path (ADR-0036)",
+  "body": "New tables project_rollout_group, project_release, project_release_site plus typed release_state/rollout_group_id on project_site; backfill pre-existing sites to released as a migration (no event, no audit); change path (inPlace/inFlightChange/changeOrder) and live derived at read time, never stored; releasing is one atomic DSQL transaction with transactional-outbox events; TMF630 commands with Idempotency-Key and new customer-scoped Cedar actions. Alternatives rejected: stored change path/live flag (drift), hierarchy in product-ordering (ownership), jsonb blob (not indexable). Refs: docs/adr/0036-release-driven-hierarchy-pm-tables-derived-change-path.md",
+  "refs": [
+    "docs/adr/0036-release-driven-hierarchy-pm-tables-derived-change-path.md",
+    "openspec/changes/add-project-hierarchy-model/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4023"
+}

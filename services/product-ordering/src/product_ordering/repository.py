@@ -80,7 +80,8 @@ _ORDER_COLUMNS = (
     "id, external_id, state, category, description, priority, "
     "requested_start_date, requested_completion_date, order_payload, "
     "agreement_reference_id, agreement_reference_href, intake_path, "
-    "contracted_value_validation, created_at, updated_at"
+    "contracted_value_validation, created_at, updated_at, "
+    "order_classification, parent_order_id, project_external_id"
 )
 
 _INSERT_ORDER = (
@@ -266,6 +267,11 @@ def _order_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
         "contracted_value_validation": validation,
         "created_at": _iso(row[13]),
         "updated_at": _iso(row[14]),
+        # The hierarchy columns (migrations 0026-0028; task 3.6 read mapping —
+        # positional indices kept in lockstep with ``_ORDER_COLUMNS``).
+        "order_classification": row[15],
+        "parent_order_id": str(row[16]) if row[16] is not None else None,
+        "project_external_id": row[17],
     }
 
 

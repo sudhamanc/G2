@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T18:45:42.437Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: human approved minimal val-15/16/18 amendment then fresh validation (final)",
+  "body": "Human decision: approve the minimal amendment path. Product-analyst to encode the acceptance in the spec (child-order intake rejects a child naming an umbrella whose roll-up state is final: TMF 409 naming the parent and its state; val-16 obeyed-set wording; val-18 zero-child roll-up mapping), then one fresh spec-validator run; HLD dispatches on PASS. val-17 (roadmap row 4 capabilities + row 5 title) is outside this checkout's write scope and stays for the coordinator.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": "product-analyst",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4012"
+}

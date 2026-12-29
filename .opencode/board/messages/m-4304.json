@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T23:00:45.842Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4296",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Reviewed test stage: fresh checks PO 885, PM 891, SO 399, contract 400 (+9 pre-existing xfailed, 3 xpassed), integration 7, portal 90 (--no-file-parallelism), studio 36; openspec strict valid, contracts lint clean, typecheck/synth clean; traceability covers all 138 spec scenarios. Verdict CHANGES_REQUESTED on code findings (F-01..F-09 in factory/review-code.md). Two test-quality issues noted there: the Studio live-event fixture encodes the wrong AppSync payload shape (F-08) and umbrella-revision tests supply a projectReference the spec scenario/contract do not describe (F-02). Playwright/e2e and cloud integration remain SKIPPED (deployment disabled), not passing. Re-verify after owners fix.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4304"
+}

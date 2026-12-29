@@ -231,6 +231,19 @@ export class ProductOrderingStack extends cdk.Stack {
     const region = this.region;
     const account = this.account;
 
+    // add-project-hierarchy-model task 7.2 (design › Configuration › SSM
+    // parameter / Environment variable / No stack-level PO → PM reference;
+    // Security and IAM › SSM config seam; board m-4084; ADR-0035 revision):
+    // the component-neutral SSM config seam for the `ProjectClient`. This
+    // stack knows only the parameter NAME (static stack configuration); the
+    // project-management stack is the SOLE writer of its value. The ARN is
+    // constructed from account/region context (never taken from the
+    // project-management stack — no PO → PM stack reference, so the delivered
+    // deploy order stands and the CDK DependencyCycle is broken).
+    const ssmEnv = this.node.tryGetContext('env') ?? 'dev';
+    const projectManagementBaseUrlParamName = `/galaxy/${ssmEnv}/project-management/api-endpoint`;
+    const projectManagementBaseUrlParamArn = `arn:aws:ssm:${region}:${account}:parameter${projectManagementBaseUrlParamName}`;
+
     // -------------------------------------------------------- Cedar policies
     // Additive policies in the EXISTING policy store (design › §5; the
     // `GalaxyIdentity::Action` namespace; `name/`-prefixed VP names per the
@@ -506,6 +519,17 @@ export class ProductOrderingStack extends cdk.Stack {
         // accept core runs the lifecycle validation on both paths).
         GALAXY_INVENTORY_SYNC_API_URL: props.inventorySyncApiUrl,
         GALAXY_INVENTORY_READ_TIMEOUT_S: '10',
+        // add-project-hierarchy-model task 7.2 (design › Configuration;
+        // ADR-0035 revision, board m-4084): the `ProjectClient` resolves the
+        // project-management API base URL at invocation from this SSM
+        // parameter NAME (static configuration; never request- or
+        // event-derived — no SSRF surface). Read-only consumer; the
+        // project-management stack writes the value from its own ApiEndpoint
+        // output. The shared accept core runs the hierarchy-reference
+        // validation on the queue path too, so the consumer carries the SAME
+        // var. A missing or unreadable parameter maps to 503
+        // ProjectManagementUnavailable.
+        PROJECT_MANAGEMENT_BASE_URL_PARAM: projectManagementBaseUrlParamName,
         // GALAXY_POLICY_FORCE_FAIL is NEVER set here (test-only toggle).
       },
       policyStatements: [
@@ -522,6 +546,15 @@ export class ProductOrderingStack extends cdk.Stack {
         new iam.PolicyStatement({
           actions: ['verifiedpermissions:IsAuthorized'],
           resources: [props.policyStoreArn],
+        }),
+        // The SSM config seam read (add-project-hierarchy-model task 7.2): the
+        // `ProjectClient` resolves the project-management base URL from this
+        // parameter at invocation — READ-ONLY, scoped to the exact parameter
+        // ARN (deterministic; no wildcard; constructed from account/region
+        // context, never taken from the project-management stack).
+        new iam.PolicyStatement({
+          actions: ['ssm:GetParameter'],
+          resources: [projectManagementBaseUrlParamArn],
         }),
         // Powertools idempotency: ALL FIVE verbs (the m-0015 lesson — a
         // missing verb 500s with AccessDenied at deploy smoke, add-identity-
@@ -647,6 +680,12 @@ export class ProductOrderingStack extends cdk.Stack {
         // two vars as the API function.
         GALAXY_INVENTORY_SYNC_API_URL: props.inventorySyncApiUrl,
         GALAXY_INVENTORY_READ_TIMEOUT_S: '10',
+        // add-project-hierarchy-model task 7.2 (design › Configuration;
+        // ADR-0035 revision, board m-4084): the SSM config seam parameter
+        // NAME — the shared accept core runs the hierarchy-reference
+        // validation on the queue path too (one idempotent handler), so the
+        // consumer carries the SAME var as the API function.
+        PROJECT_MANAGEMENT_BASE_URL_PARAM: projectManagementBaseUrlParamName,
         // DROPPED (the queue path has no JWT/Cedar/idempotency step):
         // GALAXY_AUTH_ISSUER, GALAXY_AUTH_JWKS_URL, GALAXY_AUTH_AUDIENCE,
         // GALAXY_VP_POLICY_STORE_ID, IDEMPOTENCY_TABLE_NAME.
@@ -669,6 +708,14 @@ export class ProductOrderingStack extends cdk.Stack {
           resources: [
             `arn:aws:secretsmanager:${region}:${account}:secret:${M2M_SECRET_NAME}*`,
           ],
+        }),
+        // The SSM config seam read — the SAME read-only exact-ARN grant as
+        // the API function (add-project-hierarchy-model task 7.2): the shared
+        // accept core resolves the project-management base URL on the queue
+        // path too.
+        new iam.PolicyStatement({
+          actions: ['ssm:GetParameter'],
+          resources: [projectManagementBaseUrlParamArn],
         }),
         // NO VP, NO DynamoDB (no gateway on the queue path), NO JWT
         // verification (design › §8). SQS consume is granted below via

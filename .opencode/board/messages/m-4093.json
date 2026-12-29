@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T19:40:43.308Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-4081",
+  "change": "add-project-hierarchy-model",
+  "run": "00ae5c59-fd09-423f-a414-28985fda15e9",
+  "assignment": "7.2",
+  "subject": null,
+  "body": "Added productOrderingM2mClientId: componentIdentities.productOrderingClientId to the Galaxy-dev-ProjectManagement construction in infra/bin/galaxy.ts (next to productOrderingApiUrl, with a comment citing task 7.1 and this thread). Note: task 7.2's own galaxy.ts change is currently blocked on a CDK DependencyCycle (thread m-4084 to technical-designer/solution-architect) because ProjectManagementStack already consumes productOrdering.apiEndpoint; this PM-stack prop addition is independent of that blocker. tsc --noEmit and eslint clean on galaxy.ts.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4093"
+}

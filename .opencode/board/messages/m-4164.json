@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T20:26:14.760Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: build PASS from backend-developer",
+  "body": "Task 3.3 complete: classification (incl. revision family), child reference validation (presence, parent umbrella/customer/final/agreement, one PM read project active/customer), stamped classification + parent/project links, refs on 201/create event, sync+async tests. Updated 3.1 test_rollup child fixtures (declared in task 3.3 by D3) for the new validation. 29 focused / 837 package passed; ruff/format/mypy clean.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "4b746795-6999-478d-9048-ec8a74824396",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4164"
+}

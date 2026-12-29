@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-27T22:37:32.529Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-2910",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "val-14 fixed; npx openspec validate add-project-hierarchy-model --strict passes. specs/product-ordering/spec.md gains ADDED requirement 'Umbrella roll-up is re-evaluated on child changes and on leaving an own-flow state': the roll-up is re-evaluated on each child order state change, each child order acceptance, and on leaving an own-flow state for inProgress (hold released, informationProvided); leaving applies the delivered transition first (unhold returns held -> inProgress, per delivered reports.py) and if the mapped state differs the umbrella moves to it and publishes one ProductOrderStateChangeEvent for that roll-up change; roll-up transitions MUST obey the ProductOrder transition set and MUST NOT move inProgress back to acknowledged. Four scenarios added: resumed held umbrella completes when its children are already final (inProgress event then completed roll-up event), resumed pending umbrella completes via informationProvided, resumed umbrella with children in progress stays inProgress with no extra event, and accepting a child order while the umbrella is inProgress leaves it inProgress with no parent event. MODIFIED 'ProductOrder state machine follows TMF622' keeps the delivered held/resumed scenario wording (returns to inProgress) and notes that for an umbrella the roll-up is then re-evaluated; 'Umbrella roll-up maps every final child order state' now qualifies the acknowledged branch to an umbrella still in acknowledged and drops the duplicate transition sentence (moved to the new requirement); 'Umbrella orders expose a rolled-up status...' no longer limits re-evaluation to child state changes. Proposal What Changes bullet 1, Capabilities product-ordering and the Roll-up mapping assumption updated.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3367"
+}

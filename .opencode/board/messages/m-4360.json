@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-28T23:50:40.453Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: advisory F-17 release/write path still issues per-site DSQL statements",
+  "body": "Advisory minor (does not block PASS). F-06 batched the reads and added query-count guards, but release_release (services/project-management/src/project_management/hierarchy.py:1472-1535) and _auto_release_sites (projection.py:441-516) still issue one guarded UPDATE, one audit INSERT and one outbox INSERT per site in the same transaction - up to ~600 statements for a 200-site release against the design NFR release command p95 <= 2 s for <= 200 sites. Suggest batching the site UPDATE with id = ANY(%s) plus rowcount check and multi-row audit/outbox INSERTs when convenient; unmeasured because deployment is disabled. See factory/review-code.md F-17.",
+  "refs": [
+    "services/project-management/src/project_management/hierarchy.py",
+    "services/project-management/src/project_management/projection.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4360"
+}

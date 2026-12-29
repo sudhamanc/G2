@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T00:07:21.723Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: lld PASS from technical-designer",
+  "body": "SEC-6 fixed in design.md and contracts/openapi/product-ordering.yaml: the revision customer rule is unconditional and identical for umbrella and child-order revisions - a revision must carry its customer party ids and they must intersect the supplemented order customer ids; absent/empty or non-intersecting is 400 InvalidReference naming the supplemented order; the check runs before any PM release-view read or changed-scope gate. Contract, error example, design Workflows/Security/Error model/Test hooks updated; openspec strict and redocly lint pass.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "6e419158-0978-4bbb-8f1a-e32fa614dccc",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4366"
+}

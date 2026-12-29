@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T21:44:08.786Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: human approved one more fix+validation round (cycle 5) for val-14",
+  "body": "Human decision relayed by the coordinator: one more fix + validation round (cycle 5) for val-14. Product-analyst to define umbrella roll-up re-evaluation on own-flow exit (hold released, pending resumed) and on child acceptance, state precedence against the delivered hold/resume scenario, and event emission; align the MODIFIED TMF622 state machine wording and the ADDED umbrella roll-up requirement with delivered reports.py (unhold returns held -> inProgress). If cycle 5 raises another new contradiction, the director stops and escalates to the coordinator. This is the last round the human approved.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": "product-analyst",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3344"
+}

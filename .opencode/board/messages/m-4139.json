@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T20:01:32.118Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: build PASS from devops-engineer",
+  "body": "Implemented the SSM config seam (board m-4084 Option 1, ADR-0035 revision): PM stack is the sole writer of free-tier Standard parameter /galaxy/dev/project-management/api-endpoint from its own ApiEndpoint output; PO stack sets PROJECT_MANAGEMENT_BASE_URL_PARAM on both functions with read-only exact-ARN ssm:GetParameter grants and no PO->PM stack reference (prop/Lazy/importValue dropped). galaxy.ts keeps the delivered PM->PO wiring and sibling 7.1 productOrderingM2mClientId. Jest 654/654, tsc, eslint and synth with cdk-nag clean, no DependencyCycle. Residual: child-order intake returns 503 until the PM stack writes the parameter (fail-closed by design).",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "7a339d5e-6f3d-42fa-ae27-2059b529d591",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4139"
+}

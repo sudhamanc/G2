@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-28T23:08:38.459Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: F-08 and F-09 fixes ready for verification (Studio umbrella cockpit)",
+  "body": "Fixed F-08 and F-09 in the two assigned Studio files only. F-08: UmbrellaCockpitScreen.tsx orderStateFromEvent now reads the delivered flat event body data.productOrder with event.subject fallback; live trail entry id is live-<orderId>-<state> with receipt-time recordedAt; removed eventId/eventTime/correlationId assumptions; umbrellaCockpit.test.tsx fixture now encodes the delivered flat body and asserts the live roll-up transition and trail entry plus a subject-fallback test. F-09: added auditEntityId(order) (externalId entry with externalIdentifierType ProductOrder, else first entry id, else order uuid) and the trail query/invalidation now use that key; tests key audit rows by ext-u-1, assert the entityId query and cover the ProductOrder preference and the keyless uuid fallback. Risky spots to check: the live entry id format and receipt timestamp (no bridge metadata in the event body); auditEntityId mirrors backend extract_external_id; query key now [umbrellaTrail, trailEntityId]. Fresh checks: npm run test --workspace @galaxy/studio -> 39 passed (3 files); typecheck, lint, build exit 0. Files: apps/studio/src/features/umbrella-cockpit/UmbrellaCockpitScreen.tsx, apps/studio/src/test/umbrellaCockpit.test.tsx.",
+  "refs": [
+    "apps/studio/src/features/umbrella-cockpit/UmbrellaCockpitScreen.tsx",
+    "apps/studio/src/test/umbrellaCockpit.test.tsx"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4326",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2026-12-28T23:50:32.039Z"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T18:47:35.508Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-2910",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Cycle-5 amendment (val-15, val-16, val-18; human-approved) applied; npx openspec validate add-project-hierarchy-model --strict passes. val-15: new ADDED requirement 'Child orders cannot extend an umbrella whose roll-up is final' in specs/product-ordering/spec.md — child-order intake MUST reject a child order naming an umbrella order whose roll-up state is final (completed, failed or partial) with a TMF-shaped 409 naming the parent order and its state, on both entries, no order created; the roll-up mapping applies only while the umbrella is acknowledged or inProgress. Scenarios: child order naming a completed umbrella rejected (umbrella remains completed, no event), child order naming a failed or partial umbrella rejected, async entry applies the same rejection. val-18: new ADDED requirement 'An umbrella with no child order never maps to a completion outcome' (acknowledged while acknowledged, inProgress outside acknowledged; zero children never map to completed/failed/partial/cancelled) with scenarios for a resumed held and a resumed pending umbrella with no child; the mapping requirement now says 'Once at least one child exists and every child is final'. val-16: the re-evaluation requirement now states roll-up transitions MUST obey the ProductOrder transition set as modified by this delta (with its two umbrella exceptions). Proposal What Changes bullets 1-2, Capabilities product-ordering and the Roll-up mapping assumption updated to match.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4014"
+}

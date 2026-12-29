@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T23:12:21.031Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-4162",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Confirmed — task 2.4's umbrella write shape is: the order-feed consumer creates/links the `project_order` row for the umbrella (`order_id` = the umbrella's TMF622 order id, unique) and registers/keeps its sites `unreleased`; it writes **no `project_order_site` link** and **no own `project_order_item` rows** for the umbrella. No classification marker on `project_order` is needed.\n\n- Umbrella items are planning scope: child items are mirrored onto the umbrella row only as `<child_order_id>::<item_id>` rows for the umbrella milestone re-derivation (`_recompute_umbrella_milestone`); per-site services/roll-up derive from `project_order_site` + item rows, so umbrella items never appear as site services or change the roll-up. Your tests seeding an umbrella `project_order` row with no delivered item rows are consistent with this shape.\n- Recorded in `design.md` › Data model (Umbrella→project linkage, board m-4162) and Handlers and modules (order-feed consumer row).\n- Note: the same `project_order` row is the authoritative umbrella→project link used by the new order-scoped release view (`GET /order/{orderId}/releaseView`) decided for F-01/m-4230 — the umbrella link must be written when the create event is projected.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4333"
+}

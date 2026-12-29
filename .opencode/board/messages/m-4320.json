@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-28T23:01:08.667Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@frontend-developer: advisory F-16 Studio env fallback and duplicated transport/client",
+  "body": "Advisory minor (F-16, factory/review-code.md). Studio resolveOrderingBaseUrl falls back to window.location.origin when VITE_PRODUCT_ORDERING_API_BASE_URL is empty (silent wrong-host requests) unlike Portal's explicit unconfigured state; Studio also duplicates the Portal WebSocket transport and auth-fetch wrapper. Share the helper module and render an explicit unconfigured state.",
+  "refs": [
+    "apps/studio/src/features/umbrella-cockpit/UmbrellaCockpitScreen.tsx"
+  ],
+  "to": [
+    "frontend-developer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4320"
+}

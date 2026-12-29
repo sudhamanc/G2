@@ -10,7 +10,7 @@
  *
  * Stored-XSS check (threat-model S15): checklist labels, evidence refs, task
  * titles and bypass reasons render as React text nodes — escaped by
- * construction; no `dangerouslySetInnerHTML` in this view.
+ * construction; no raw HTML injection in this view.
  */
 import { useEffect, useState } from 'react';
 import { ConfirmAction, DataTable, EmptyState, ErrorState, Skeleton, StatusBadge, type ColumnDef } from '@galaxy/ui-kit';
@@ -34,6 +34,8 @@ import { ApiError, errorMessage } from '@/lib/api/errors';
 import { readOnlyHidden } from '@/lib/readOnlyHidden';
 import { AgentChatPanel } from '@galaxy/ui-kit';
 import { NotesPanel } from '@/components/notes/NotesPanel';
+import { HierarchyPanel, UmbrellaRollupPanel } from '@/components/hierarchy/HierarchyPanel';
+import { ProjectSitesPanel } from '@/components/hierarchy/SiteReleaseColumns';
 
 function formatTimestamp(value?: string | null): string {
   if (!value) return '—';
@@ -439,6 +441,12 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
           {gateBusy ? <p className="text-xs text-muted-foreground" role="status">Working…</p> : null}
         </div>
       ) : null}
+
+      {/* Project hierarchy: rollout groups and releases, site release state
+          and change path, umbrella roll-up (task 6.2). */}
+      <HierarchyPanel projectId={projectId} />
+      <ProjectSitesPanel projectId={projectId} />
+      <UmbrellaRollupPanel projectId={projectId} />
 
       {/* Checklist panels. */}
       <div className="grid gap-6 md:grid-cols-2">

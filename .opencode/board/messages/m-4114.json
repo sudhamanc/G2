@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-28T19:46:06.895Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 7.3 migration bundle sync ready for verification",
+  "body": "Dispatched task 7.3. Changed: 15 PM sql files 0123-0137 under infra/lambda/project-management-migrations/src/galaxy_project_management_migrations/sql/ and 9 PO sql files 0026-0034 under infra/lambda/product-ordering-migrations/src/galaxy_product_ordering_migrations/sql/ (byte-identical copies of services/*/migrations), plus infra/lambda/product-ordering-migrations/tests/test_migrations.py updated for the new counts (36 files, 22 CREATE statements, 16 async waits, handler applied=36); PM test_migrations.py needed no change. Checks: PM pytest 16 passed, PO pytest 12 passed including both byte-identity parity tests, cmp of all 24 files OK. cdk synth skipped for the known m-4084 DependencyCycle (ProductOrdering <-> ProjectManagement). Check: parity tests and updated PO count assertions; confirm no stray writes and that PM test stays derived rather than hard-coded.",
+  "refs": [
+    "infra/lambda/project-management-migrations/tests/test_migrations.py",
+    "infra/lambda/product-ordering-migrations/tests/test_migrations.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4114",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-29T00:26:30.214Z"
+}

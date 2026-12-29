@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T23:32:00.531Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: build PASS from backend-developer",
+  "body": "Fixed F-02..F-07 per the amended design: F-02 umbrella revisions resolve the project via the order-scoped PM releaseView (new PM handler and ProjectClient.get_release_view_for_order, order-scoped 404 -> 503), projectReference is a consistency check only, no fallbacks; F-03 revisions routed after inheritance and inherited agreement validated; F-04 roll-up audit entry; F-05 auto-release hierarchy events; F-06 batched reads; F-07 umbrella resolved from parentOrderReference.id. PO 915 passed, PM 904 passed, ruff/format/mypy clean.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "e40038ee-a5f1-467d-88c2-5333dfae2c38",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4352"
+}

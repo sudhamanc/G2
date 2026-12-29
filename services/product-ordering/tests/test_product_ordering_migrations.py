@@ -46,8 +46,20 @@ EXPECTED_TABLES = {
 
 #: The async index statements in ``migrations/`` (design §2 — seven delivered
 #: indexes + the two rule-table ``(enabled, priority)`` indexes, task 1.1 +
-#: the add-entity-audit-trail entity+time index).
-EXPECTED_ASYNC_INDEXES = 10
+#: the add-entity-audit-trail entity+time index + the two
+#: add-project-hierarchy-model hierarchy indexes, 0033/0034).
+EXPECTED_ASYNC_INDEXES = 12
+
+#: The six-value order classification enum (design › Data model ›
+#: product-ordering; contracts/openapi/product-ordering.yaml).
+EXPECTED_CLASSIFICATIONS = (
+    "umbrella",
+    "umbrellaRevision",
+    "child",
+    "childRevision",
+    "transactional",
+    "transactionalRevision",
+)
 
 #: The order states the CHECK enum must cover (design §3.1 — the full 11-state
 #: set; no aging/TTL/expiry exists anywhere, D5).
@@ -460,8 +472,13 @@ def test_installed_base_columns_are_nullable_text_on_product_order_item() -> Non
         "alter table product_order_item add column installed_base_read_at "
         "timestamptz;" in lowered
     )
-    # No FK and no index on the new columns.
-    assert "foreign key" not in lowered
+    # No FK and no index on the new columns (scoped to the installed-base
+    # statements — the hierarchy parent_order_id FK is a separate column).
+    installed_base_sql = " ".join(
+        stmt for stmt in _statements() if "installed_base" in stmt.lower()
+    ).lower()
+    assert "foreign key" not in installed_base_sql
+    assert "references" not in installed_base_sql
     index_statements = [
         stmt
         for stmt in _statements()
@@ -515,3 +532,153 @@ def test_audit_record_entity_index_is_async_on_the_entity_time_key() -> None:
     assert lowered.startswith("create index async")
     assert "on audit_record (entity_type, entity_id, recorded_at)" in lowered
     assert " desc" not in lowered
+
+
+# --------------------------------------------------------------------------
+# 5. Hierarchy migrations (add-project-hierarchy-model, task 1.2; blocker D1)
+# --------------------------------------------------------------------------
+
+#: The nine hierarchy migration versions, in application order.
+HIERARCHY_VERSIONS = (
+    "0026_product_order_classification_column",
+    "0027_product_order_parent_order_id",
+    "0028_product_order_project_external_id",
+    "0029_ck_product_order_classification",
+    "0030_fk_product_order_parent_order",
+    "0031_validate_ck_product_order_classification",
+    "0032_validate_fk_product_order_parent_order",
+    "0033_idx_product_order_parent",
+    "0034_idx_product_order_classification",
+)
+
+
+def _statement_for_version(version: str) -> str:
+    for path in _migration_files():
+        if path.stem == version:
+            return _strip_comments(path.read_text(encoding="utf-8"))
+    raise AssertionError(f"no migration file for version {version!r}")
+
+
+def _normalized(statement: str) -> str:
+    return " ".join(statement.lower().split())
+
+
+def test_hierarchy_columns_are_added_plainly_without_inline_constraints() -> None:
+    """DSQL rule (blocker D1; ALTER TABLE supported syntax): ``ADD COLUMN``
+    carries no inline column constraint — a CHECK/FK/NOT NULL/DEFAULT on
+    ``ADD COLUMN`` is rejected with SQLSTATE 0A000. The three hierarchy columns
+    are added plain and nullable; their constraints follow in 0029/0030."""
+    expected = {
+        "0026_product_order_classification_column": "order_classification text",
+        "0027_product_order_parent_order_id": "parent_order_id uuid",
+        "0028_product_order_project_external_id": "project_external_id text",
+    }
+    for version, column in expected.items():
+        lowered = _normalized(_statement_for_version(version))
+        assert lowered == f"alter table product_order add column {column};", lowered
+    # No ADD COLUMN anywhere in the component carries an inline constraint.
+    for path in _migration_files():
+        lowered = _normalized(_strip_comments(path.read_text(encoding="utf-8")))
+        if lowered.startswith("alter table product_order add column"):
+            for forbidden in (
+                "constraint",
+                " check",
+                " references",
+                " not null",
+                " default",
+            ):
+                assert forbidden not in lowered, (
+                    f"{path.name}: inline {forbidden.strip()!r} on ADD COLUMN — "
+                    "DSQL rejects it with 0A000"
+                )
+
+
+def test_classification_check_is_not_valid_then_validated_async() -> None:
+    """0029 adds the six-value enum CHECK with ``NOT VALID`` as a suffix after
+    the constraint definition (m-2538); 0031 validates it with the
+    DSQL-supported ``ALTER TABLE ASYNC ... VALIDATE CONSTRAINT`` (0018/0019
+    precedent)."""
+    check = _normalized(_statement_for_version("0029_ck_product_order_classification"))
+    assert check.startswith(
+        "alter table product_order add constraint "
+        "ck_product_order_classification check (order_classification in ("
+    )
+    assert check.endswith(")) not valid;")
+    assert "not valid check" not in check
+    raw = " ".join(
+        _statement_for_version("0029_ck_product_order_classification").split()
+    )
+    assert re.findall(r"'([^']+)'", raw) == list(EXPECTED_CLASSIFICATIONS)
+    validation = _normalized(
+        _statement_for_version("0031_validate_ck_product_order_classification")
+    )
+    assert validation == (
+        "alter table async product_order validate constraint "
+        "ck_product_order_classification;"
+    )
+    assert "alter table product_order async" not in validation
+
+
+def test_parent_order_fk_is_same_component_not_valid_then_validated_async() -> None:
+    """0030 adds the same-component parent FK with ``NOT VALID``; 0032
+    validates it asynchronously. Existing rows are NULL, so validation always
+    succeeds (the columns are nullable — see test 1)."""
+    fk = _normalized(_statement_for_version("0030_fk_product_order_parent_order"))
+    assert fk == (
+        "alter table product_order add constraint fk_product_order_parent_order "
+        "foreign key (parent_order_id) references product_order(id) not valid;"
+    )
+    validation = _normalized(
+        _statement_for_version("0032_validate_fk_product_order_parent_order")
+    )
+    assert validation == (
+        "alter table async product_order validate constraint "
+        "fk_product_order_parent_order;"
+    )
+
+
+def test_no_cross_component_foreign_key_exists() -> None:
+    """design › Data model: each component owns its tables — product-ordering
+    stores ``project_external_id`` as typed text, never an FK into
+    project-management. Every REFERENCES target is a product-ordering table."""
+    targets: set[str] = set()
+    for stmt in _statements():
+        targets.update(
+            match.lower()
+            for match in re.findall(r"\breferences\s+([a-z_][a-z0-9_]*)", stmt.lower())
+        )
+    assert targets == {"product_order", "product_order_item"}
+    all_sql = _normalized(" ".join(_statements()))
+    assert "references project_external_id" not in all_sql
+    assert "references project_customer_project" not in all_sql
+
+
+def test_hierarchy_async_indexes_serve_the_rollup_and_classification_reads() -> None:
+    """0033 is the composite ``(parent_order_id, order_classification)`` index
+    that serves the roll-up child load
+    ``WHERE parent_order_id = ? AND order_classification = 'child'``; 0034 is
+    the classification-only index. Both are ``CREATE INDEX ASYNC``."""
+    parent = _normalized(_statement_for_version("0033_idx_product_order_parent"))
+    assert parent == (
+        "create index async product_order_parent_idx on product_order "
+        "(parent_order_id, order_classification);"
+    )
+    classification = _normalized(
+        _statement_for_version("0034_idx_product_order_classification")
+    )
+    assert classification == (
+        "create index async product_order_classification_idx on product_order "
+        "(order_classification);"
+    )
+    # The roll-up key leads so the equality predicate on parent_order_id
+    # selects the child rows through the composite index.
+    assert parent.index("parent_order_id") < parent.index("order_classification")
+
+
+def test_hierarchy_migrations_apply_in_dependency_order() -> None:
+    """Columns before their constraints, constraints before their async
+    validations, validations before the indexes that touch the columns."""
+    stems = [path.stem for path in _migration_files()]
+    positions = [stems.index(version) for version in HIERARCHY_VERSIONS]
+    assert positions == sorted(positions)
+    assert len(HIERARCHY_VERSIONS) == 9

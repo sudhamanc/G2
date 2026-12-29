@@ -1,5 +1,5 @@
 {
-  "$comment": "MCP tool surface for the project-status agent (design \u203a MCP and agents). Registered on the project-management AgentCore Gateway target; runtime wiring lands with the ai-agents work (no agents/ runtime in the tree yet \u2014 board m-1732). Every call carries the CALLING user's Cognito token (no service-account bypass); the same Cedar decisions scope every tool. Side-effecting tools require an explicit user confirmation turn + a per-user Verified Permissions check. Tool output is untrusted content \u2014 the agent renders, never executes (threat-model S14/B7).",
+  "$comment": "MCP tool surface for the project-status agent (design \u203a MCP and agents). Registered on the project-management AgentCore Gateway target; runtime wiring lands with the ai-agents work (no agents/ runtime in the tree yet \u2014 board m-1732). Every call carries the CALLING user's Cognito token (no service-account bypass); the same Cedar decisions scope every tool. Side-effecting tools require an explicit user confirmation turn + a per-user Verified Permissions check. Tool output is untrusted content \u2014 the agent renders, never executes (threat-model S14/B7). Extended by add-project-hierarchy-model (task 2.6) with the rolloutGroup/release commands and the release-aware site reads; those tool names mirror the contract operationIds.",
   "gatewayTarget": "project-management",
   "authMode": "callerToken",
   "tools": [
@@ -291,6 +291,339 @@
       "inputSchema": {
         "type": "object",
         "properties": {},
+        "additionalProperties": false
+      },
+      "outputHandling": "untrusted-render-only"
+    },
+    {
+      "name": "createRolloutGroup",
+      "backingOperation": "createRolloutGroup",
+      "sideEffecting": true,
+      "requiresUserConfirmation": true,
+      "summary": "Create a rollout group (sub-project) in a customer project.",
+      "description": "Creates a rollout group (sub-project) in a customer project, initially with no own project manager and no member sites (POST /rolloutGroup with the RolloutGroupCreate body). The payload is closed against {customerProjectId, name}; an empty, missing or whitespace-only name is refused with 400 InvalidInput and no group is created. Authorized by the Cedar action manageRolloutGroup, customer-scoped and fail-closed (an unassigned customer is 403; a policy-service outage is 503 PolicyServiceUnavailable). Requires an Idempotency-Key (supplied by the tool runtime); a duplicate returns the original 201 and creates exactly one group.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "customerProjectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The owning customer project's id (RolloutGroupCreate.customerProjectId)."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The group name; must not be blank (RolloutGroupCreate.name)."
+          }
+        },
+        "required": [
+          "customerProjectId",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "outputHandling": "untrusted-render-only"
+    },
+    {
+      "name": "updateRolloutGroup",
+      "backingOperation": "updateRolloutGroup",
+      "sideEffecting": true,
+      "requiresUserConfirmation": true,
+      "summary": "Rename a rollout group (merge-patch).",
+      "description": "Renames a rollout group (PATCH /rolloutGroup/{id} with application/merge-patch+json). The RolloutGroupPatch body is closed against {name}; a blank or null name, or any other key (customerProjectId, ownProjectManagerUserId, memberSites), is refused with 400 InvalidInput and the group is unchanged. Requires manageRolloutGroup and an Idempotency-Key; on success the updated group is returned and one RolloutGroupStateChangeEvent is published (a duplicate publishes nothing further).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The rollout group's platform id (path parameter id)."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The new group name; must not be blank (RolloutGroupPatch.name)."
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "outputHandling": "untrusted-render-only"
+    },
+    {
+      "name": "assignRolloutGroupManager",
+      "backingOperation": "assignRolloutGroupManager",
+      "sideEffecting": true,
+      "requiresUserConfirmation": true,
+      "summary": "Assign or clear a rollout group's own project manager.",
+      "description": "Assigns the group's own project manager (userId) or clears it (userId: null \u2014 the group is then governed by the project's manager) via POST /rolloutGroup/{id}/assignManager (RolloutGroupManagerCommand, closed against {userId}). The target must be an active project manager assigned to the project's customer; a manager not assigned to the customer or a user holding no project-manager role is refused with 400 InvalidInput naming the reason and the group is unchanged. Requires manageRolloutGroup and an Idempotency-Key.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The rollout group's platform id (path parameter id)."
+          },
+          "userId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The new own project manager's user id, or null to clear it (RolloutGroupManagerCommand.userId)."
+          }
+        },
+        "required": [
+          "id",
+          "userId"
+        ],
+        "additionalProperties": false
+      },
+      "outputHandling": "untrusted-render-only"
+    },
+    {
+      "name": "assignRolloutGroupSite",
+      "backingOperation": "assignRolloutGroupSite",
+      "sideEffecting": true,
+      "requiresUserConfirmation": true,
+      "summary": "Assign a site of the group's project to a rollout group.",
+      "description": "Adds a site to a rollout group via POST /rolloutGroup/{id}/assignSite (RolloutGroupSiteCommand, closed against {siteId}). A site is in at most one group: a site already in another group is refused with 400 InvalidInput naming the site and the group is unchanged. Requires manageRolloutGroup and an Idempotency-Key; on success the group is returned with its member sites.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The rollout group's platform id (path parameter id)."
+          },
+          "siteId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The project site's id (RolloutGroupSiteCommand.siteId)."
+          }
+        },
+        "required": [
+          "id",
+          "siteId"
+        ],
+        "additionalProperties": false
+      },
+      "outputHandling": "untrusted-render-only"
+    },
+    {
+      "name": "removeRolloutGroupSite",
+      "backingOperation": "removeRolloutGroupSite",
+      "sideEffecting": true,
+      "requiresUserConfirmation": true,
+      "summary": "Remove an unreleased site from a rollout group.",
+      "description": "Removes a site from a rollout group via POST /rolloutGroup/{id}/removeSite (RolloutGroupSiteCommand, closed against {siteId}). Removal is allowed only while the site is unreleased: a released site is refused with 409 SiteReleased naming the site and its state and the group still lists the site. Requires manageRolloutGroup and an Idempotency-Key; on success the group is returned with the site removed.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The rollout group's platform id (path parameter id)."
+          },
+          "siteId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The project site's id (RolloutGroupSiteCommand.siteId)."
+          }
+        },
+        "required": [
+          "id",
+          "siteId"
+        ],
+        "additionalProperties": false
+      },
+      "outputHandling": "untrusted-render-only"
+    },
+    {
+      "name": "createRelease",
+      "backingOperation": "createRelease",
+      "sideEffecting": true,
+      "requiresUserConfirmation": true,
+      "summary": "Create a pending release (execution batch) in a rollout group.",
+      "description": "Creates a release (execution batch) in a rollout group holding one or more of that group's sites via POST /release (ReleaseCreate, closed against {rolloutGroupId, siteIds}); the release starts pending. An empty siteIds is refused with 400 InvalidInput naming the reason; a site of another group or a site already in a release is refused with 400 InvalidInput and nothing changes. Requires manageRelease (customer-scoped, fail-closed) and an Idempotency-Key; on success one ReleaseCreateEvent is published and the 201 release is returned.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "rolloutGroupId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The owning rollout group's id (ReleaseCreate.rolloutGroupId)."
+          },
+          "siteIds": {
+            "type": "array",
+            "minItems": 1,
+            "description": "The ids of the group's sites the release holds (ReleaseCreate.siteIds).",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "rolloutGroupId",
+          "siteIds"
+        ],
+        "additionalProperties": false
+      },
+      "outputHandling": "untrusted-render-only"
+    },
+    {
+      "name": "addReleaseSite",
+      "backingOperation": "addReleaseSite",
+      "sideEffecting": true,
+      "requiresUserConfirmation": true,
+      "summary": "Add a site to a pending release's membership.",
+      "description": "Adds a site to a release via POST /release/{id}/addSite (ReleaseSiteCommand, closed against {siteId}) \u2014 allowed only while the release is pending. A membership change on a released release is refused with 409 StateConflict; a site of another group or a site already in another release is refused with 400 InvalidInput. Requires manageRelease and an Idempotency-Key; the updated release is returned.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The release's platform id (path parameter id)."
+          },
+          "siteId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The project site's id (ReleaseSiteCommand.siteId)."
+          }
+        },
+        "required": [
+          "id",
+          "siteId"
+        ],
+        "additionalProperties": false
+      },
+      "outputHandling": "untrusted-render-only"
+    },
+    {
+      "name": "removeReleaseSite",
+      "backingOperation": "removeReleaseSite",
+      "sideEffecting": true,
+      "requiresUserConfirmation": true,
+      "summary": "Remove a site from a pending release's membership.",
+      "description": "Removes a site from a release via POST /release/{id}/removeSite (ReleaseSiteCommand, closed against {siteId}) \u2014 allowed only while the release is pending, and a release must keep at least one site. A membership change on a released release is refused with 409 StateConflict; a site not in the release is refused with 400 InvalidInput. Requires manageRelease and an Idempotency-Key; the updated release is returned.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The release's platform id (path parameter id)."
+          },
+          "siteId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The project site's id (ReleaseSiteCommand.siteId)."
+          }
+        },
+        "required": [
+          "id",
+          "siteId"
+        ],
+        "additionalProperties": false
+      },
+      "outputHandling": "untrusted-render-only"
+    },
+    {
+      "name": "releaseRelease",
+      "backingOperation": "releaseRelease",
+      "sideEffecting": true,
+      "requiresUserConfirmation": true,
+      "summary": "Release a release \u2014 move every site in it from unreleased to released atomically.",
+      "description": "Releases the release via POST /release/{id}/release: every site in the batch transitions unreleased to released atomically in one transaction and the release state becomes released. A site already released in the batch is refused with 409 SiteAlreadyReleased naming the site and its state (the release stays pending and nothing changes); an already-released release under a new idempotency key is refused with 409 ReleaseAlreadyReleased. Requires manageRelease and an Idempotency-Key; a duplicate under the same key returns the original 200 and publishes nothing further. On success one ReleaseStateChangeEvent and one ProjectSiteStateChangeEvent per site are published.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The release's platform id (path parameter id)."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "outputHandling": "untrusted-render-only"
+    },
+    {
+      "name": "getProjectSite",
+      "backingOperation": "getProjectSite",
+      "sideEffecting": false,
+      "requiresUserConfirmation": false,
+      "summary": "Read a project site: release state, derived change path and per-site roll-up.",
+      "description": "Returns one project site via GET /projectSite/{id} with its releaseState (unreleased or released), derived changePath (inPlace when unreleased; inFlightChange when released and not live, including a released site with no active service yet; changeOrder when live), rolloutGroupId, derived releaseId, services and rolled-up fulfillment status from the site's released execution orders only (umbrella-order items never appear). Derived values are computed at read time. PM customer scoping applies: an unassigned customer's site is 403, an unknown id is 404.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The project site's platform id (path parameter id)."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "outputHandling": "untrusted-render-only"
+    },
+    {
+      "name": "listProjectSite",
+      "backingOperation": "listProjectSite",
+      "sideEffecting": false,
+      "requiresUserConfirmation": false,
+      "summary": "List project sites filtered by release state, rollout group or release.",
+      "description": "Returns a page of project sites via GET /projectSite, each carrying releaseState, derived changePath, rolloutGroupId, releaseId and per-site roll-up from released execution orders only (umbrella-order items never appear). Filters compose: customerProjectId, releaseState (unreleased or released), rolloutGroupId and releaseId; TMF630 paging via offset and limit with X-Total-Count and X-Result-Count headers. PM customer scoping applies.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "TMF630 paging offset (default 0)."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "TMF630 page size (default 50)."
+          },
+          "customerProjectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Filter to one customer project's sites."
+          },
+          "releaseState": {
+            "type": "string",
+            "enum": [
+              "unreleased",
+              "released"
+            ],
+            "description": "Filter by site release lifecycle state."
+          },
+          "rolloutGroupId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Filter to the sites of one rollout group."
+          },
+          "releaseId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Filter to the sites of one release."
+          }
+        },
         "additionalProperties": false
       },
       "outputHandling": "untrusted-render-only"

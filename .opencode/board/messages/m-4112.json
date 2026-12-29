@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T19:45:48.628Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: hld PASS from solution-architect",
+  "body": "Task 7.2 CDK DependencyCycle blocker resolved by decision: Option 1 (component-neutral SSM config seam). ADR-0035 revised (base-URL mechanism, corrected deploy-order claim, rejected options 2-4) and the design.md HLD amended (Decision 2, component-view note, Migration Plan, Integration, Platform fit). Cycle-breaking mechanics stated: PM stack owns/writes the parameter from its own ApiEndpoint output; PO stack knows only the parameter name with a scoped ssm:GetParameter grant; runtime resolution via the Parameters mechanism; no mutual CFN imports; deploy order unchanged; fail-closed 503 unchanged. LLD alignment items (technical-designer) and tasks.md impact (delivery-planner) listed in-thread.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "dbf195e3-8f41-4ba6-a2c1-970267586d4a",
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4112"
+}

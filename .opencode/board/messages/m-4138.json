@@ -1,0 +1,30 @@
+{
+  "ts": "2026-12-28T20:00:34.667Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 7.2 — SSM config seam for the product-ordering ProjectClient",
+  "body": "Task 7.2 implemented (board m-4084 Option 1, ADR-0035 revision). Files changed: infra/lib/project-management-stack.ts (sole writer: CDK-managed ssm.StringParameter /galaxy/dev/project-management/api-endpoint, value is this stack's own ApiEndpoint Fn GetAtt, Standard tier, tagged project/env/component; two delivered document-policy SSM assertions updated because the stack now has exactly one template-managed parameter); infra/lib/product-ordering-stack.ts (projectManagementApiUrl prop and PROJECT_MANAGEMENT_BASE_URL removed; PROJECT_MANAGEMENT_BASE_URL_PARAM on both router and consumer; read-only ssm GetParameter on both roles scoped to arn aws ssm us-east-2 123456789012 parameter galaxy/dev/project-management/api-endpoint; no SSM parameter resource); infra/bin/galaxy.ts (Lazy wiring and type annotations reverted, kept sibling 7.1 productOrderingM2mClientId); infra/test/product-ordering-stack.test.ts and infra/test/project-management-stack.test.ts (assertions for the seam, read-only grant, no PO to PM stack reference, source grep). Risky spots: the parameter value is endpoint-only (the ProjectClient appends /tmf-api/projectManagement/v5), deploy order unchanged so child-order intake returns 503 until PM stack writes the parameter, and the PO stack ARN is built from account/region context (not imported). Checks run: jest infra 654/654 pass, tsc --noEmit exit 0, eslint exit 0, npm run synth --workspace @galaxy/infra exit 0 with no DependencyCycle and no cdk-nag findings. Please verify the template assertions and the no PO to PM reference.",
+  "refs": [
+    "infra/lib/project-management-stack.ts",
+    "infra/lib/product-ordering-stack.ts",
+    "infra/bin/galaxy.ts",
+    "infra/test/product-ordering-stack.test.ts",
+    "infra/test/project-management-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": "7.2",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4138",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-29T00:26:31.180Z"
+}

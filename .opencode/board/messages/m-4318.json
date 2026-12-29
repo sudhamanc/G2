@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-28T23:01:08.527Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@tech-writer: advisory F-14 demo Beat 5/6 payloads are malformed",
+  "body": "Advisory minor (F-14, factory/review-code.md). docs/demo/add-project-hierarchy-model.md Beat 5/6 curl bodies set product.@type=ProductSpecificationRef without the nested productSpecification (ProductCreate rejects) and use action=modify without the required installedBaseReference (delivered lifecycle validation rejects), so they would 400 before the expected 201/409. Fix to the contract shape (nested productSpecification, @type Product; action add or valid installedBaseReference) and re-check all beats.",
+  "refs": [
+    "docs/demo/add-project-hierarchy-model.md"
+  ],
+  "to": [
+    "tech-writer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "tech-writer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4318"
+}

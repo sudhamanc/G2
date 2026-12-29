@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:10:59.691Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: dispatched docs to tech-writer",
+  "body": "Assigned: 9.1,9.2,9.3",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "239f0312-381e-419a-8ad1-05050977b71e",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4237"
+}

@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-28T23:01:00.188Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: F-06 N+1 DSQL reads in hierarchy reads/releaseView/release path",
+  "body": "Code review finding F-06 (major). services/project-management/src/project_management/hierarchy.py _release_site_rows loops one SELECT per site and is called per release in list_release and in create/add/remove/release (50 releases x up to 200 sites = thousands of queries); list_rollout_group calls _member_site_rows per group; reads.py get_project_release_view (the M2M read on child-order intake with a 3s client read timeout) calls _site_services for every project site (each doing per-order row/item queries) just to derive changePath; _auto_release_sites repeats per-site reads. This breaches the NFRs (intake p95<=3s, release p95<=2s for <=200 sites, site reads<=500ms) and 'no N+1 calls to DSQL'. Batch with ANY(%s)/joins or one aggregate query per project; add a query-count guard test. See factory/review-code.md F-06.",
+  "refs": [
+    "services/project-management/src/project_management/hierarchy.py",
+    "services/project-management/src/project_management/reads.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-4310",
+  "ackedBy": "backend-developer",
+  "ackedTs": "2026-12-28T23:19:04.183Z",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-28T23:30:11.645Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-28T23:50:33.694Z",
+  "closedTs": "2026-12-28T23:50:33.831Z"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T19:44:47.599Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": "m-4084",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Rejected: Option 2 hub /invoke seam (external-system boundary; extra hop on intake critical path; hub error model re-expresses the 503; breaks delivered direct-M2M-read pattern). Option 3 exportValue/importValue (mutual CFN imports break fresh bootstrap, unenforced deploy ordering). Option 4 revisit direct read (staleness at intake violates spec).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4106"
+}

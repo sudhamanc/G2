@@ -48,6 +48,10 @@ const HUB_PUBLISH_URL = 'https://hub-api.example.com/tmf-api/event/v4/publish';
 const HUB_API_URL = 'https://hub-api.example.com';
 const PRODUCT_ORDERING_API_URL = 'https://product-ordering-api.example.com';
 const PARTY_ACCOUNT_API_URL = 'https://party-account-api.example.com';
+// add-project-hierarchy-model task 7.1: the product-ordering M2M client id
+// (ComponentIdentities registry — a deploy-time token in production; a literal
+// stand-in here) — the releaseView read bearer + the named-Client permit pin.
+const PRODUCT_ORDERING_M2M_CLIENT_ID = 'product-ordering-m2m-id-5678';
 const AUTH_TOKEN_ENDPOINT =
   'https://galaxy-dev-users.auth.us-east-2.amazoncognito.com/oauth2/token';
 
@@ -84,6 +88,9 @@ function synthProjectManagement(): Template {
     // add-notification-service task 8.2: the notifications M2M client id
     // (audience — the project-task read is audience + Cedar readProjectData).
     notificationsM2mClientId: 'notifications-m2m-id-4321',
+    // add-project-hierarchy-model task 7.1: the product-ordering M2M client id
+    // — the releaseView read bearer (audience) + the named-Client permit pin.
+    productOrderingM2mClientId: PRODUCT_ORDERING_M2M_CLIENT_ID,
   });
   cachedTemplate = Template.fromStack(stack);
   return cachedTemplate;
@@ -251,9 +258,104 @@ describe('ProjectManagementStack — Cedar policies (7.1/7.2, design §5, T8)', 
     expect(policy!.statementJson).not.toContain('principal is Client');
   });
 
-  test('all five policy names carry the name/ prefix (the delivered ICA fix)', () => {
+  test('projectManagementManageRolloutGroup permits an assigned PM to manage rollout groups (customer-scoped)', () => {
+    // add-project-hierarchy-model task 7.1 (design › Security and IAM;
+    // threat-model I1/E1/E2): the manageRolloutGroup command permit — an
+    // assigned customerProjectManager scoped to the project's customer; admin
+    // rides the delivered adminFullAccess blanket. No other role and no Client
+    // is granted it (fail closed — implicit deny → 403; a VP outage → 503).
+    const policy = cedarPolicies().find(
+      (p) => p.name === 'name/projectManagementManageRolloutGroup',
+    );
+    expect(policy).toBeDefined();
+    expect(policy!.statementJson).toContain('GalaxyIdentity::Action::\\"manageRolloutGroup\\"');
+    expect(policy!.statementJson).toContain('principal is User');
+    expect(policy!.statementJson).toContain('principal.roles.contains(\\"customerProjectManager\\")');
+    expect(policy!.statementJson).toContain(
+      'context.assignedCustomers.contains(context.targetCustomer)',
+    );
+    // Deliberately NOT orderOperations (the task grants assigned PM + admin
+    // blanket only) and never a Client principal.
+    expect(policy!.statementJson).not.toContain('orderOperations');
+    expect(policy!.statementJson).not.toContain('principal is Client');
+  });
+
+  test('projectManagementManageRelease permits an assigned PM to manage releases (customer-scoped)', () => {
+    // add-project-hierarchy-model task 7.1 (design › Security and IAM;
+    // threat-model I1/E2): the manageRelease command permit — the same
+    // customer-scoped customerProjectManager shape as manageRolloutGroup.
+    const policy = cedarPolicies().find(
+      (p) => p.name === 'name/projectManagementManageRelease',
+    );
+    expect(policy).toBeDefined();
+    expect(policy!.statementJson).toContain('GalaxyIdentity::Action::\\"manageRelease\\"');
+    expect(policy!.statementJson).toContain('principal is User');
+    expect(policy!.statementJson).toContain('principal.roles.contains(\\"customerProjectManager\\")');
+    expect(policy!.statementJson).toContain(
+      'context.assignedCustomers.contains(context.targetCustomer)',
+    );
+    expect(policy!.statementJson).not.toContain('orderOperations');
+    expect(policy!.statementJson).not.toContain('principal is Client');
+  });
+
+  test('projectManagementReadProjectReleaseView is M2M-only, pinned to the product-ordering client and sourceComponent (I3)', () => {
+    // add-project-hierarchy-model task 7.1 (design › Security and IAM;
+    // threat-model S2/I3): the internal releaseView read — M2M-only (never a
+    // PM user read), bound to sourceComponent == "product-ordering" and pinned
+    // to the product-ordering M2M client id (the delivered named-Client T8
+    // pattern — never a blanket `principal is Client`).
+    const policy = cedarPolicies().find(
+      (p) => p.name === 'name/projectManagementReadProjectReleaseView',
+    );
+    expect(policy).toBeDefined();
+    expect(policy!.statementJson).toContain('GalaxyIdentity::Action::\\"readProjectReleaseView\\"');
+    expect(policy!.statementJson).toContain(
+      `Client::\\"${PRODUCT_ORDERING_M2M_CLIENT_ID}\\"`,
+    );
+    expect(policy!.statementJson).toContain('context.sourceComponent == \\"product-ordering\\"');
+    // M2M-only: no user principal, no PM role, no blanket Client grant.
+    expect(policy!.statementJson).not.toContain('principal is User');
+    expect(policy!.statementJson).not.toContain('customerProjectManager');
+    expect(policy!.statementJson).not.toContain('principal is Client');
+  });
+
+  test('the hierarchy permits fail closed: only the three named actions are granted, each to exactly one principal set', () => {
+    // Scan EVERY policy statement in the stack: the two command actions are
+    // granted only by the customer-scoped PM permits (User principals), and
+    // readProjectReleaseView only by the M2M permit (Client, product-ordering).
+    const statements = cedarPolicies();
+    for (const action of ['manageRolloutGroup', 'manageRelease']) {
+      const mentioning = statements.filter((p) =>
+        p.statementJson.includes(`\\"${action}\\"`),
+      );
+      expect(mentioning).toHaveLength(1);
+      expect(mentioning[0].name).toBe(
+        `name/projectManagementManage${action === 'manageRolloutGroup' ? 'RolloutGroup' : 'Release'}`,
+      );
+      expect(mentioning[0].statementJson).toContain('principal is User');
+      expect(mentioning[0].statementJson).not.toContain('principal is Client');
+    }
+    const readMentioning = statements.filter((p) =>
+      p.statementJson.includes('readProjectReleaseView'),
+    );
+    expect(readMentioning).toHaveLength(1);
+    expect(readMentioning[0].name).toBe('name/projectManagementReadProjectReleaseView');
+    expect(readMentioning[0].statementJson).not.toContain('principal is User');
+  });
+
+  test('the API audience includes the product-ordering M2M client id (the releaseView read bearer)', () => {
+    // add-project-hierarchy-model task 7.1: the product-ordering component's
+    // releaseView read token carries its own client id; without it in the API's
+    // GALAXY_AUTH_AUDIENCE the read would 401 InvalidAudience before Cedar.
+    const env = envOfHandler('project_management.router.handler');
+    expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain(PRODUCT_ORDERING_M2M_CLIENT_ID);
+  });
+
+  test('all eight policy names carry the name/ prefix (the delivered ICA fix)', () => {
+    // The delivered five + the three additive hierarchy policies
+    // (add-project-hierarchy-model task 7.1).
     const names = cedarPolicies().map((p) => p.name);
-    expect(names).toHaveLength(5);
+    expect(names).toHaveLength(8);
     for (const name of names) {
       expect(name).toMatch(/^name\//);
     }
@@ -305,6 +407,9 @@ describe('ProjectManagementStack — consumer env split (7.2, design §8)', () =
     // (design › §8 — the two accepted caller kinds).
     expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('web-client-id-1234');
     expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('project-management-m2m-id-9012');
+    // add-project-hierarchy-model task 7.1: the product-ordering M2M client id
+    // joins the audience — the internal releaseView read's bearer.
+    expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain(PRODUCT_ORDERING_M2M_CLIENT_ID);
     expect(env.IDEMPOTENCY_TABLE_NAME).toBe('galaxy-idempotency');
     expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
     expect(env.PRODUCT_ORDERING_BASE_URL).toBe(
@@ -769,11 +874,16 @@ describe('ProjectManagementStack — document storage (add-project-documents-and
 
   test('the document-policy parameter is seeded ONCE (no CDK-managed value; seed CR carries the defaults)', () => {
     const template = synthProjectManagement();
-    // RC-PD-1: the parameter is NO LONGER a CDK-managed AWS::SSM::Parameter —
-    // a template-managed value would be drift-corrected on every cdk deploy,
-    // silently reverting operator edits (the design's "edit in place, no
-    // deployment" promise). The seed CR creates it only when absent.
-    expect(template.findResources('AWS::SSM::Parameter')).toEqual({});
+    // RC-PD-1: the document-policy parameter is NO LONGER a CDK-managed
+    // AWS::SSM::Parameter — a template-managed value would be drift-corrected
+    // on every cdk deploy, silently reverting operator edits (the design's
+    // "edit in place, no deployment" promise). The seed CR creates it only
+    // when absent. (The only template-managed parameter is the
+    // add-project-hierarchy-model api-endpoint seam, asserted separately.)
+    const parameters = Object.values(template.findResources('AWS::SSM::Parameter'));
+    expect(
+      parameters.some((p) => (p.Properties as { Name?: string }).Name === POLICY_PARAM_NAME),
+    ).toBe(false);
     // The seed CR exists and carries the parameter name + the design defaults.
     const seeds = template.findResources('Custom::GalaxyProjectManagementDocumentPolicySeed');
     const entries = Object.values(seeds);
@@ -876,11 +986,64 @@ describe('ProjectManagementStack — document storage (add-project-documents-and
     expect(Object.keys(template.findResources('AWS::SQS::Queue'))).toHaveLength(6);
     expect(Object.keys(template.findResources('AWS::S3::Bucket'))).toHaveLength(1);
     expect(template.findResources('AWS::DynamoDB::Table')).toEqual({});
-    // The ONLY SSM surface is the seed CR — no template-managed parameter.
-    expect(template.findResources('AWS::SSM::Parameter')).toEqual({});
+    // The document-policy SSM surface is the seed CR (RC-PD-1); the only
+    // template-managed parameter is the add-project-hierarchy-model api-endpoint
+    // seam (design › Configuration; board m-4084).
+    const parameterNames = Object.values(template.findResources('AWS::SSM::Parameter')).map(
+      (p) => (p.Properties as { Name?: string }).Name,
+    );
+    expect(parameterNames).toEqual(['/galaxy/dev/project-management/api-endpoint']);
     expect(
       Object.keys(template.findResources('Custom::GalaxyProjectManagementDocumentPolicySeed')),
     ).toHaveLength(1);
+  });
+});
+
+describe('ProjectManagementStack — ProjectClient config seam (add-project-hierarchy-model 7.2)', () => {
+  // design › Configuration (SSM parameter); Security and IAM (SSM config seam,
+  // board m-4084); ADR-0035 revision. The project-management stack is the SOLE
+  // writer of the parameter, written from its OWN ApiEndpoint output — the
+  // component-neutral seam that keeps the ProductOrdering -> ProjectManagement
+  // stack reference out of the graph.
+  const API_PARAM = '/galaxy/dev/project-management/api-endpoint';
+
+  test('the stack writes the api-endpoint SSM parameter from its own ApiEndpoint output', () => {
+    const template = synthProjectManagement();
+    const entries = Object.entries(template.findResources('AWS::SSM::Parameter'));
+    expect(entries).toHaveLength(1);
+    const props = entries[0][1].Properties as {
+      Name?: string;
+      Type?: string;
+      Value?: unknown;
+      Tier?: string;
+      Tags?: Record<string, string>;
+    };
+    expect(props.Name).toBe(API_PARAM);
+    expect(props.Type).toBe('String');
+    // Free-tier standard parameter.
+    expect(props.Tier).toBe('Standard');
+    // The value is THIS stack's own HTTP API endpoint (Fn::GetAtt on its
+    // ApiEndpoint attribute) — never a supplied or request-derived URL.
+    const apis = template.findResources('AWS::ApiGatewayV2::Api');
+    const apiEntry = Object.entries(apis).find(
+      ([, a]) => (a.Properties as { Name?: string }).Name === 'galaxy-dev-project-management',
+    );
+    expect(apiEntry).toBeDefined();
+    expect(props.Value).toEqual({ 'Fn::GetAtt': [apiEntry![0], 'ApiEndpoint'] });
+    // Tagged per the delivered convention (CDK renders `Tags` as a map on
+    // AWS::SSM::Parameter).
+    expect(props.Tags).toMatchObject({
+      project: 'galaxy',
+      env: 'dev',
+      component: 'project-management',
+    });
+  });
+
+  test('the api-endpoint parameter is the ONLY template-managed SSM parameter', () => {
+    const names = Object.values(synthProjectManagement().findResources('AWS::SSM::Parameter')).map(
+      (p) => (p.Properties as { Name?: string }).Name,
+    );
+    expect(names).toEqual([API_PARAM]);
   });
 });
 
@@ -1048,13 +1211,23 @@ describe('ProjectManagementStack — flowback queue + consumer + second registra
   test('NO new Cedar policy for the flowback registration (the delivered registerHub grant covers it)', () => {
     // design › Security and IAM: the `projectManagementRegisterHub` Cedar
     // grant already covers the registerHub action for this client — the second
-    // registration needs NO new policy. The stack still has exactly the five
-    // delivered Cedar policies.
+    // registration needs NO new policy. The stack now carries the delivered
+    // five PLUS the three additive hierarchy policies of
+    // add-project-hierarchy-model task 7.1 (8 total) — the flowback
+    // registration added none.
     const policies = cedarPolicies();
-    expect(policies).toHaveLength(5);
+    expect(policies).toHaveLength(8);
     const registerHub = policies.find((p) => p.name === 'name/projectManagementRegisterHub');
     expect(registerHub).toBeDefined();
     expect(registerHub!.statementJson).toContain('project-management-m2m-id-9012');
     expect(registerHub!.statementJson).toContain('registerHub');
+    for (const name of [
+      'name/projectManagementReadCollection',
+      'name/projectManagementReadAssignedRecord',
+      'name/projectManagementManageRecord',
+      'name/projectManagementPublishBinding',
+    ]) {
+      expect(policies.some((p) => p.name === name)).toBe(true);
+    }
   });
 });

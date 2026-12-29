@@ -45,6 +45,7 @@ retry inside :func:`galaxy_common.db.transaction` itself.
 from __future__ import annotations
 
 import logging
+import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
@@ -53,7 +54,7 @@ import psycopg
 import psycopg.errors
 from galaxy_common import db
 from galaxy_common.audit import ActorType
-from galaxy_common.db import ConnectionProvider, Executor
+from galaxy_common.db import ConnectionProvider, Executor, _rows_of
 from galaxy_common.events import OutboxRow
 from galaxy_common.observability import get_correlation
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
@@ -64,6 +65,7 @@ from project_management.domain import assignment as assignment_domain
 from project_management.domain import checklists as checklists_domain
 
 __all__ = [
+    "DEFAULT_ROLLOUT_GROUP_NAME",
     "apply_jeopardy",
     "ensure_project",
     "refresh_rollup",
@@ -87,6 +89,30 @@ _SITE_AUDIT_FIELDS: dict[str, str] = {
     "site_name": "siteName",
     "place_ref": "placeRef",
 }
+
+#: The order classifications product-ordering stamps at acceptance (contract ›
+#: OrderClassification). Missing/unknown classification falls back to the
+#: delivered order-feed behaviour (backward compatibility).
+_UMBRELLA_CLASSIFICATIONS = frozenset({"umbrella", "umbrellaRevision"})
+_CHILD_CLASSIFICATIONS = frozenset({"child", "childRevision"})
+_TRANSACTIONAL_CLASSIFICATIONS = frozenset({"transactional", "transactionalRevision"})
+_ORDER_CLASSIFICATIONS = (
+    _UMBRELLA_CLASSIFICATIONS | _CHILD_CLASSIFICATIONS | _TRANSACTIONAL_CLASSIFICATIONS
+)
+
+#: The site release lifecycle states (contract › SiteReleaseState).
+_RELEASED = "released"
+_UNRELEASED = "unreleased"
+
+#: The default rollout group the transactional intake path creates per project
+#: (the design leaves the name unfixed; one group per project is reused).
+DEFAULT_ROLLOUT_GROUP_NAME = "Default rollout group"
+
+#: The mirror-item key separator. A child order's item is mirrored onto its
+#: umbrella order's aggregate row as ``<child_order_id>::<item_id>`` so the
+#: umbrella milestone is derived from the child orders' items — never the
+#: umbrella's own — without a new table or column.
+_MIRROR_SEP = "::"
 
 
 def _correlation_id() -> str:
@@ -238,35 +264,466 @@ def _order_item_ids(order_resource: dict[str, Any]) -> list[str]:
     return ids
 
 
+def _classification_of(*sources: Any) -> str | None:
+    """The order's stamped classification, read from the order read-back
+    first and the event payload as a fallback (the create event carries it);
+    ``None`` when absent/unknown — the delivered behaviour."""
+    for source in sources:
+        if not isinstance(source, dict):
+            continue
+        value = source.get("orderClassification")
+        if isinstance(value, str) and value in _ORDER_CLASSIFICATIONS:
+            return value
+    return None
+
+
+def _reference_id_of(sources: tuple[Any, ...], key: str) -> str | None:
+    """The id of a Galaxy reference extension (``projectReference`` /
+    ``parentOrderReference``) from the order read-back or the event payload."""
+    for source in sources:
+        if not isinstance(source, dict):
+            continue
+        reference = source.get(key)
+        if isinstance(reference, dict):
+            reference_id = reference.get("id")
+            if isinstance(reference_id, str) and reference_id:
+                return reference_id
+    return None
+
+
+# --------------------------------------------------------------------------
+# Intake-path SQL (parameterized; identifiers are fixed code constants)
+# --------------------------------------------------------------------------
+
+_SITE_RELEASE_STATE_COLUMNS = ("id", "release_state")
+_SELECT_SITE_RELEASE_STATES = (
+    "SELECT id, release_state FROM project_site WHERE id = ANY(%s)"
+)
+#: The batched site read of the transactional auto-release path (one query for
+#: every site of the order; F-06) — carries the site code/name needed by the
+#: release member-site event bodies.
+_SITE_AUTO_RELEASE_COLUMNS = (
+    "id",
+    "site_code",
+    "site_name",
+    "release_state",
+    "rollout_group_id",
+)
+_SELECT_SITES_AUTO_RELEASE = (
+    "SELECT id, site_code, site_name, release_state, rollout_group_id "
+    "FROM project_site WHERE id = ANY(%s)"
+)
+_SELECT_RELEASES_FOR_SITES = (
+    "SELECT site_id, release_id FROM project_release_site WHERE site_id = ANY(%s)"
+)
+_UPDATE_SITE_RELEASE_STATE = (
+    "UPDATE project_site SET release_state = %s, updated_at = now() WHERE id = %s"
+)
+_UPDATE_SITE_RELEASE = (
+    "UPDATE project_site SET release_state = %s, rollout_group_id = %s, "
+    "updated_at = now() WHERE id = %s"
+)
+
+_ROLLOUT_GROUP_COLUMNS = (
+    "id",
+    "customer_project_id",
+    "customer_external_id",
+    "name",
+    "own_pm_user_id",
+    "created_at",
+    "updated_at",
+)
+_SELECT_ROLLOUT_GROUP_BY_NAME = (
+    "SELECT id, customer_project_id, customer_external_id, name, "
+    "own_pm_user_id, created_at, updated_at FROM project_rollout_group "
+    "WHERE customer_project_id = %s AND name = %s"
+)
+_INSERT_ROLLOUT_GROUP = (
+    "INSERT INTO project_rollout_group "
+    "(id, customer_project_id, customer_external_id, name, own_pm_user_id, "
+    "created_at, updated_at) VALUES (%s, %s, %s, %s, %s, %s, %s)"
+)
+
+_INSERT_RELEASE = (
+    "INSERT INTO project_release (id, rollout_group_id, customer_project_id, "
+    "state, released_at, created_at, updated_at) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s)"
+)
+_INSERT_RELEASE_SITE = (
+    "INSERT INTO project_release_site (release_id, site_id, created_at) "
+    "VALUES (%s, %s, %s)"
+)
+
+_UPDATE_ORDER_ITEM_STATE = (
+    "UPDATE project_order_item SET state = %s, updated_at = now() "
+    "WHERE order_project_id = %s AND order_item_id = %s"
+)
+
+
+def _select_rows(
+    conn: Executor, sql: str, params: tuple[Any, ...], columns: tuple[str, ...]
+) -> list[dict[str, Any]]:
+    return [
+        dict(zip(columns, row, strict=True))
+        for row in _rows_of(conn.execute(sql, params))
+    ]
+
+
+def _find_or_create_default_group(
+    conn: Executor, project: dict[str, Any], now: datetime
+) -> tuple[dict[str, Any], bool]:
+    """The project's default rollout group (find-or-create by name — a
+    redelivered transactional event reuses it). Returns the group row and
+    whether it was newly created (only a creation emits the group-create
+    event)."""
+    project_id = str(project["id"])
+    rows = _select_rows(
+        conn,
+        _SELECT_ROLLOUT_GROUP_BY_NAME,
+        (project_id, DEFAULT_ROLLOUT_GROUP_NAME),
+        _ROLLOUT_GROUP_COLUMNS,
+    )
+    if rows:
+        return rows[0], False
+    group_id = str(uuid.uuid4())
+    customer_external_id = str(project["customer_external_id"])
+    conn.execute(
+        _INSERT_ROLLOUT_GROUP,
+        (
+            group_id,
+            project_id,
+            customer_external_id,
+            DEFAULT_ROLLOUT_GROUP_NAME,
+            None,
+            now,
+            now,
+        ),
+    )
+    return (
+        {
+            "id": group_id,
+            "customer_project_id": project_id,
+            "customer_external_id": customer_external_id,
+            "name": DEFAULT_ROLLOUT_GROUP_NAME,
+            "own_pm_user_id": None,
+            "created_at": now,
+            "updated_at": now,
+        },
+        True,
+    )
+
+
+def _auto_release_sites(
+    conn: Executor,
+    *,
+    project: dict[str, Any],
+    site_ids: list[str],
+    now: datetime,
+    actor: tuple[str, ActorType],
+    correlation_id: str,
+) -> list[OutboxRow]:
+    """Transactional-path auto-release: every site of the order that is not
+    already ``released`` (and not already in a release) is released in one
+    release under the project's default rollout group — no manual release
+    step. Idempotent: a redelivered event finds the sites released and creates
+    nothing.
+
+    Emits the required project-management events in the **same transaction**
+    (spec › Rollout group, release and site release changes are announced as
+    events; F-05): ``RolloutGroupCreateEvent`` for a newly created default
+    group, ``ReleaseCreateEvent`` and ``ReleaseStateChangeEvent`` for the new
+    released release, and one ``ProjectSiteStateChangeEvent`` per released
+    site. Also writes one ``projectSite`` ``stateChange`` audit entry per
+    auto-released site in the same transaction (spec › "A site's release
+    state change is audited"; SEC-7 / threat-model R1) with the component/
+    ``system`` actor and the correlation id. The site/release-membership reads
+    are batched (one query each — F-06).
+    """
+    rows_out: list[OutboxRow] = []
+    if not site_ids:
+        return rows_out
+    project_id = str(project["id"])
+    site_rows = _select_rows(
+        conn,
+        _SELECT_SITES_AUTO_RELEASE,
+        (list(site_ids),),
+        _SITE_AUTO_RELEASE_COLUMNS,
+    )
+    info_by_id = {str(row["id"]): row for row in site_rows}
+    membership_rows = _rows_of(
+        conn.execute(_SELECT_RELEASES_FOR_SITES, (list(site_ids),))
+    )
+    in_release = {str(row[0]) for row in membership_rows}
+    pending: list[dict[str, Any]] = []
+    default_group_id: str | None = None
+    for site_id in site_ids:
+        info = info_by_id.get(site_id)
+        if info is None:
+            continue
+        if info.get("release_state") == _RELEASED:
+            continue
+        if site_id in in_release:
+            continue
+        group_id = info.get("rollout_group_id")
+        if group_id is None:
+            if default_group_id is None:
+                group_row, created = _find_or_create_default_group(conn, project, now)
+                default_group_id = str(group_row["id"])
+                if created:
+                    rows_out.append(
+                        events.write_rollout_group_create_event(
+                            conn,
+                            row=group_row,
+                            member_site_rows=[],
+                            base_path=BASE_PATH,
+                        )
+                    )
+            group_id = default_group_id
+        pending.append({**info, "rollout_group_id": str(group_id)})
+    if not pending:
+        return rows_out
+    by_group: dict[str, list[dict[str, Any]]] = {}
+    for info in pending:
+        by_group.setdefault(str(info["rollout_group_id"]), []).append(info)
+    for group_id, members in by_group.items():
+        release_id = str(uuid.uuid4())
+        conn.execute(
+            _INSERT_RELEASE,
+            (release_id, group_id, project_id, _RELEASED, now, now, now),
+        )
+        for info in members:
+            site_id = str(info["id"])
+            previous_state = str(info.get("release_state") or _UNRELEASED)
+            conn.execute(_INSERT_RELEASE_SITE, (release_id, site_id, now))
+            conn.execute(_UPDATE_SITE_RELEASE, (_RELEASED, group_id, site_id))
+            audit.write_site_release_state_change(
+                conn,
+                site_id=site_id,
+                previous_state=previous_state,
+                new_state=_RELEASED,
+                actor=actor,
+                correlation_id=correlation_id,
+            )
+        member_rows = sorted(members, key=lambda row: str(row.get("site_code") or ""))
+        release_row = {
+            "id": release_id,
+            "rollout_group_id": group_id,
+            "customer_project_id": project_id,
+            "state": _RELEASED,
+            "released_at": now,
+            "created_at": now,
+            "updated_at": now,
+        }
+        rows_out.append(
+            events.write_release_create_event(
+                conn,
+                row=release_row,
+                member_site_rows=member_rows,
+                base_path=BASE_PATH,
+            )
+        )
+        rows_out.append(
+            events.write_release_state_change_event(
+                conn, row=release_row, member_site_rows=member_rows
+            )
+        )
+        for info in member_rows:
+            rows_out.append(
+                events.write_project_site_state_change_event(
+                    conn,
+                    site_id=str(info["id"]),
+                    release_state=_RELEASED,
+                    previous_release_state=str(
+                        info.get("release_state") or _UNRELEASED
+                    ),
+                )
+            )
+    return rows_out
+
+
+def _mirror_key(order_id: str, item_id: str) -> str:
+    return f"{order_id}{_MIRROR_SEP}{item_id}"
+
+
+def _mirror_item_id(item_key: str) -> str:
+    if _MIRROR_SEP in item_key:
+        return item_key.split(_MIRROR_SEP, 1)[1]
+    return item_key
+
+
+def _parent_order_id_of(order_resource: dict[str, Any] | None) -> str | None:
+    """The umbrella order id of a counting child order, read from the order
+    read-back's ``parentOrderReference.id`` (F-07 — no mirror-key scan across
+    the project's orders). A child (including a legacy row without a stamped
+    classification) resolves its umbrella this way; every other classification
+    has none (a revision is excluded from every roll-up)."""
+    if not isinstance(order_resource, dict):
+        return None
+    classification = _classification_of(order_resource)
+    if classification is not None and classification != "child":
+        return None
+    return _reference_id_of((order_resource,), "parentOrderReference")
+
+
+def _is_umbrella_order(order_resource: dict[str, Any] | None) -> bool:
+    """Whether the order read-back is an umbrella order (its projected row is
+    the umbrella aggregate that mirrors the child items)."""
+    return _classification_of(order_resource) == "umbrella"
+
+
+def _read_order_or_none(order_id: str) -> dict[str, Any] | None:
+    """The order read-back (the event is a trigger, the data is the read-back —
+    ADR-0015). A NOT_FOUND order is treated as absent (the jeopardy seam still
+    raises ``OrderNotLinkedYet`` when the order is not projected); other
+    failures propagate for redelivery."""
+    try:
+        order: dict[str, Any] | None = deps.get_order_client().get_order(order_id)
+        return order
+    except TmfApiError as exc:
+        if exc.kind is TmfErrorKind.NOT_FOUND:
+            return None
+        raise
+
+
+def _mirror_child_items(
+    conn: Executor,
+    *,
+    umbrella_row_id: str,
+    child_order_id: str,
+    item_ids: list[str],
+    state: str,
+) -> None:
+    for item_id in item_ids:
+        repository.find_or_create_order_item(
+            conn,
+            order_project_id=umbrella_row_id,
+            order_item_id=_mirror_key(child_order_id, item_id),
+            state=state,
+        )
+
+
+def _sync_umbrella_items(
+    conn: Executor, *, umbrella_row_id: str, child_order_id: str, state: str
+) -> None:
+    prefix = f"{child_order_id}{_MIRROR_SEP}"
+    for item in repository.get_order_items(conn, umbrella_row_id):
+        key = str(item["order_item_id"])
+        if key.startswith(prefix):
+            conn.execute(_UPDATE_ORDER_ITEM_STATE, (state, umbrella_row_id, key))
+
+
+def _umbrella_milestone_jeopardy(
+    items: list[dict[str, Any]],
+) -> tuple[bool, str | None]:
+    """The umbrella milestone's jeopardy rolled up from its mirrored child
+    items; the reason names only the child item id (the mirror prefix is
+    stripped)."""
+    for item in items:
+        if item.get("jeopardy"):
+            raw_id = _mirror_item_id(str(item.get("order_item_id", "")))
+            return True, f"order item {raw_id} in jeopardy"
+    return False, None
+
+
+def _recompute_umbrella_milestone(
+    conn: Executor, umbrella_row: dict[str, Any]
+) -> list[OutboxRow]:
+    """Re-derive an umbrella order's milestone from its child orders' items
+    (the mirrored rows; the umbrella's own items are never projected). Emits
+    ``MilestoneStateChangeEvent`` only when the state or jeopardy changed."""
+    umbrella_row_id = str(umbrella_row["id"])
+    umbrella_order_id = str(umbrella_row["order_id"])
+    milestone = repository.get_milestone_by_order(conn, umbrella_row_id)
+    if milestone is None:
+        return []
+    rows: list[OutboxRow] = []
+    if milestone["state"] != "achieved":
+        states = repository.item_states_for_order(conn, umbrella_row_id)
+        if domain.milestone_achievable(states):
+            repository.update_milestone_achieved(
+                conn,
+                milestone_id=str(milestone["id"]),
+                achieved_at=datetime.now(UTC),
+            )
+            updated = repository.get_milestone_by_id(conn, str(milestone["id"]))
+            if updated is not None:
+                milestone = updated
+                rows.append(
+                    events.write_milestone_state_change_event(
+                        conn, row=updated, order_id=umbrella_order_id
+                    )
+                )
+    items = repository.get_order_items(conn, umbrella_row_id)
+    jeopardy, reason = _umbrella_milestone_jeopardy(items)
+    if (
+        milestone.get("jeopardy") != jeopardy
+        or milestone.get("jeopardy_reason") != reason
+    ):
+        repository.update_milestone_jeopardy(
+            conn,
+            milestone_id=str(milestone["id"]),
+            jeopardy=jeopardy,
+            reason=reason,
+        )
+        updated = repository.get_milestone_by_id(conn, str(milestone["id"]))
+        if updated is not None:
+            rows.append(
+                events.write_milestone_state_change_event(
+                    conn, row=updated, order_id=umbrella_order_id
+                )
+            )
+    return rows
+
+
 # --------------------------------------------------------------------------
 # Flow 1 — ensure_project (the idempotent find-or-create)
 # --------------------------------------------------------------------------
 
 
-def ensure_project(order_id: str) -> list[OutboxRow]:
-    """The event-fed find-or-create (design §3 Flow 1). Returns the outbox
-    rows written by the transaction (published post-commit; empty when the
-    event observed the committed state and changed nothing)."""
+def ensure_project(
+    order_id: str, *, event_order: dict[str, Any] | None = None
+) -> list[OutboxRow]:
+    """The event-fed find-or-create (design §3 Flow 1; task 2.4 intake path).
+
+    Returns the outbox rows written by the transaction (published post-commit;
+    empty when the event observed the committed state and changed nothing).
+
+    Follows the order's intake path in the same idempotent transaction:
+    transactional → auto-release (default rollout group + one release holding
+    the sites, sites ``released``); umbrella → sites ``unreleased``, no release
+    and no own-item projection; child → join the project named by its
+    ``projectReference`` and link to its existing released site. A missing
+    classification keeps the delivered behaviour (backward compatibility)."""
     # The event is a trigger, not a data source (ADR-0015): read the CURRENT
     # order over M2M before any write (T5). A 404 is permanent (the order no
     # longer exists); a 5xx/timeout is transient (→ redelivery → DLQ).
     order_resource = deps.get_order_client().get_order(order_id)
-    # Resolve the customer through party-account (D12 — the authoritative
-    # registry + the PM-assignment key): the order's relatedParty id is an
-    # unvalidated external reference; the resolved Customer's canonical
-    # externalId + name attribute the project. A 404/409/5xx/timeout is
-    # transient (→ redelivery → DLQ) — never a phantom project.
-    customer_reference = _customer_reference(order_resource)
-    customer_external_id, customer_name = deps.get_party_client().resolve_customer(
-        customer_reference
+    # The order's stamped classification and references: carried on the create
+    # event and on the order read-back; missing/unknown → delivered behaviour.
+    classification = _classification_of(order_resource, event_order)
+    project_reference_id = _reference_id_of(
+        (order_resource, event_order), "projectReference"
     )
+    parent_order_id = _reference_id_of(
+        (order_resource, event_order), "parentOrderReference"
+    )
+    # Resolve the customer through party-account (D12 — the authoritative
+    # registry + the PM-assignment key) only when the intake path needs the
+    # customer's order-feed project: a child order joins the project named by
+    # its ``projectReference``, so its join does not depend on the resolution.
+    customer_external_id: str | None = None
+    customer_name: str | None = None
+    if classification not in _CHILD_CLASSIFICATIONS or not project_reference_id:
+        customer_reference = _customer_reference(order_resource)
+        customer_external_id, customer_name = deps.get_party_client().resolve_customer(
+            customer_reference
+        )
     order_state = _order_state(order_resource)
     requested_completion = _parse_datetime(
         order_resource.get("requestedCompletionDate")
     )
     sites = _site_entries(order_resource)
     item_ids = _order_item_ids(order_resource)
-    project_name = customer_name or f"Customer project {customer_external_id}"
     # The event-fed projection path has no JWT: the actor is the component
     # (``system``) and the correlation id is the consumer's (design ›
     # Workflows 7; threat-model T-5 — never anonymous).
@@ -279,9 +736,49 @@ def ensure_project(order_id: str) -> list[OutboxRow]:
     created: dict[str, Any] = {}
 
     def work(conn: Executor) -> list[OutboxRow]:
-        project, project_created = repository.find_or_create_orderfeed_project(
-            conn, customer_external_id=customer_external_id, name=project_name
-        )
+        existing_order = repository.get_order_by_order_id(conn, order_id)
+        effective_classification = classification
+
+        project: dict[str, Any]
+        project_created = False
+        if effective_classification in _CHILD_CLASSIFICATIONS and project_reference_id:
+            # A child order joins the project named by its projectReference.
+            referenced = repository.get_project_by_id(conn, project_reference_id)
+            if referenced is None:
+                raise TmfApiError(
+                    TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+                    reason="ProjectNotProjected",
+                    message=(
+                        f"customer project '{project_reference_id}' is not "
+                        "projected yet"
+                    ),
+                )
+            project = referenced
+        elif (
+            effective_classification in _UMBRELLA_CLASSIFICATIONS
+            and existing_order is not None
+        ):
+            existing_project = repository.get_project_by_id(
+                conn, str(existing_order["customer_project_id"])
+            )
+            if existing_project is None:  # pragma: no cover — FK guarantees it
+                raise TmfApiError(
+                    TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+                    reason="ProjectNotProjected",
+                    message="the umbrella order's project is not projected",
+                )
+            project = existing_project
+        else:
+            if customer_external_id is None:
+                raise TmfApiError(
+                    TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+                    reason="CustomerUnresolvable",
+                    message="the order carries no resolvable customer reference",
+                )
+            project_name = customer_name or f"Customer project {customer_external_id}"
+            project, project_created = repository.find_or_create_orderfeed_project(
+                conn, customer_external_id=customer_external_id, name=project_name
+            )
         project_id = str(project["id"])
         if project_created:
             # Instantiate the handoff + closure checklists **in the creation
@@ -291,69 +788,178 @@ def ensure_project(order_id: str) -> list[OutboxRow]:
             created["project_id"] = project_id
             checklists_domain.instantiate_checklists(conn, project_id=project_id)
 
-        # Register the order's sites (D6) — find-or-create by
-        # (project, site_code), then link the order once it exists. A newly
-        # registered site carries one ``create`` audit entry (system actor).
         site_ids: list[str] = []
-        for entry in sites:
-            site, site_created = repository.find_or_create_site(
+        order_row_id: str | None = None
+        auto_rows: list[OutboxRow] = []
+
+        if effective_classification in _UMBRELLA_CLASSIFICATIONS:
+            # Umbrella: register the sites ``unreleased``, held in no release.
+            # The umbrella's items are planning scope — never projected onto
+            # its sites and never counted by its milestone.
+            for entry in sites:
+                site, site_created = repository.find_or_create_site(
+                    conn,
+                    project_id=project_id,
+                    site_code=entry["site_code"],
+                    site_name=entry["site_name"],
+                    place_ref=entry["place_ref"],
+                )
+                site_id = str(site["id"])
+                site_ids.append(site_id)
+                if site_created:
+                    audit.write(
+                        conn,
+                        entity_type="projectSite",
+                        entity_id=site_id,
+                        action="create",
+                        actor=actor,
+                        correlation_id=correlation_id,
+                        new_values={
+                            "siteCode": entry["site_code"],
+                            "siteName": entry["site_name"],
+                            "rolledUpStatus": site.get("rolled_up_status"),
+                        },
+                    )
+            # Unreleased registration: initialise any site whose release state
+            # is still NULL in one batched read (F-06 — no per-site read).
+            if site_ids:
+                state_rows = _select_rows(
+                    conn,
+                    _SELECT_SITE_RELEASE_STATES,
+                    (site_ids,),
+                    _SITE_RELEASE_STATE_COLUMNS,
+                )
+                for state_row in state_rows:
+                    if state_row.get("release_state") is None:
+                        conn.execute(
+                            _UPDATE_SITE_RELEASE_STATE,
+                            (_UNRELEASED, str(state_row["id"])),
+                        )
+            order, _ = repository.find_or_create_order(
                 conn,
                 project_id=project_id,
-                site_code=entry["site_code"],
-                site_name=entry["site_name"],
-                place_ref=entry["place_ref"],
+                order_id=order_id,
+                order_state=order_state,
+                requested_completion_date=requested_completion,
             )
-            site_id = str(site["id"])
-            site_ids.append(site_id)
-            if site_created:
-                audit.write(
+            order_row_id = str(order["id"])
+        elif effective_classification in _CHILD_CLASSIFICATIONS:
+            # Child: join the referenced project and link to its existing
+            # released site — no new site or release, release state unchanged.
+            for entry in sites:
+                child_site = repository.get_site_by_code(
                     conn,
-                    entity_type="projectSite",
-                    entity_id=site_id,
-                    action="create",
+                    customer_project_id=project_id,
+                    site_code=entry["site_code"],
+                )
+                if child_site is None:
+                    raise TmfApiError(
+                        TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+                        reason="SiteNotProjected",
+                        message=(
+                            f"site '{entry['site_code']}' is not projected on "
+                            f"project '{project_id}' yet"
+                        ),
+                    )
+                site_ids.append(str(child_site["id"]))
+            order, _ = repository.find_or_create_order(
+                conn,
+                project_id=project_id,
+                order_id=order_id,
+                order_state=order_state,
+                requested_completion_date=requested_completion,
+            )
+            order_row_id = str(order["id"])
+            for site_id in site_ids:
+                repository.link_order_site(
+                    conn, order_project_id=order_row_id, site_id=site_id
+                )
+            for item_id in item_ids:
+                repository.find_or_create_order_item(
+                    conn,
+                    order_project_id=order_row_id,
+                    order_item_id=item_id,
+                    state=order_state,
+                )
+            for site_id in site_ids:
+                states = repository.item_states_for_site(conn, site_id)
+                repository.update_site_rollup(
+                    conn,
+                    site_id=site_id,
+                    rolled_up_status=domain.rollup_site_status(states),
+                )
+        else:
+            # Transactional path (and the delivered behaviour for a missing
+            # classification): register the order's sites find-or-create by
+            # (project, site_code), link the order, project its items and
+            # recompute the site roll-ups.
+            transactional = effective_classification in _TRANSACTIONAL_CLASSIFICATIONS
+            for entry in sites:
+                site, site_created = repository.find_or_create_site(
+                    conn,
+                    project_id=project_id,
+                    site_code=entry["site_code"],
+                    site_name=entry["site_name"],
+                    place_ref=entry["place_ref"],
+                )
+                site_id = str(site["id"])
+                site_ids.append(site_id)
+                if site_created:
+                    audit.write(
+                        conn,
+                        entity_type="projectSite",
+                        entity_id=site_id,
+                        action="create",
+                        actor=actor,
+                        correlation_id=correlation_id,
+                        new_values={
+                            "siteCode": entry["site_code"],
+                            "siteName": entry["site_name"],
+                            "rolledUpStatus": site.get("rolled_up_status"),
+                        },
+                    )
+                    if not transactional:
+                        # Backward compatibility: the delivered order feed had
+                        # no release gate, so a site it registers starts
+                        # released (in no release).
+                        conn.execute(_UPDATE_SITE_RELEASE_STATE, (_RELEASED, site_id))
+            if transactional:
+                auto_rows = _auto_release_sites(
+                    conn,
+                    project=project,
+                    site_ids=site_ids,
+                    now=datetime.now(UTC),
                     actor=actor,
                     correlation_id=correlation_id,
-                    new_values={
-                        "siteCode": entry["site_code"],
-                        "siteName": entry["site_name"],
-                        "rolledUpStatus": site.get("rolled_up_status"),
-                    },
+                )
+            order, _ = repository.find_or_create_order(
+                conn,
+                project_id=project_id,
+                order_id=order_id,
+                order_state=order_state,
+                requested_completion_date=requested_completion,
+            )
+            order_row_id = str(order["id"])
+            for site_id in site_ids:
+                repository.link_order_site(
+                    conn, order_project_id=order_row_id, site_id=site_id
+                )
+            for item_id in item_ids:
+                repository.find_or_create_order_item(
+                    conn,
+                    order_project_id=order_row_id,
+                    order_item_id=item_id,
+                    state=order_state,
+                )
+            for site_id in site_ids:
+                states = repository.item_states_for_site(conn, site_id)
+                repository.update_site_rollup(
+                    conn,
+                    site_id=site_id,
+                    rolled_up_status=domain.rollup_site_status(states),
                 )
 
-        order, _ = repository.find_or_create_order(
-            conn,
-            project_id=project_id,
-            order_id=order_id,
-            order_state=order_state,
-            requested_completion_date=requested_completion,
-        )
-        order_row_id = str(order["id"])
-        for site_id in site_ids:
-            repository.link_order_site(
-                conn, order_project_id=order_row_id, site_id=site_id
-            )
-
-        # One projection row per order item, state mirroring the order state
-        # (D4 — updated in the same transaction as the order state change).
-        for item_id in item_ids:
-            repository.find_or_create_order_item(
-                conn,
-                order_project_id=order_row_id,
-                order_item_id=item_id,
-                state=order_state,
-            )
-
-        # Recompute the roll-up of every affected site (the per-site view is
-        # current from the first trigger — no manual curation).
-        for site_id in site_ids:
-            states = repository.item_states_for_site(conn, site_id)
-            repository.update_site_rollup(
-                conn,
-                site_id=site_id,
-                rolled_up_status=domain.rollup_site_status(states),
-            )
-
-        rows: list[OutboxRow] = []
+        rows: list[OutboxRow] = list(auto_rows)
         if project_created:
             rows.append(
                 events.write_project_create_event(
@@ -361,10 +967,32 @@ def ensure_project(order_id: str) -> list[OutboxRow]:
                 )
             )
 
+        # A child order's items feed its umbrella's milestone (child orders,
+        # not the umbrella's own items). A child-order revision is excluded
+        # from the roll-up and its milestone.
+        if effective_classification == "child" and parent_order_id is not None:
+            umbrella_row = repository.get_order_by_order_id(conn, parent_order_id)
+            if umbrella_row is None:
+                raise TmfApiError(
+                    TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+                    reason="OrderNotLinkedYet",
+                    message=(
+                        f"parent umbrella order '{parent_order_id}' is not linked yet"
+                    ),
+                )
+            _mirror_child_items(
+                conn,
+                umbrella_row_id=str(umbrella_row["id"]),
+                child_order_id=order_id,
+                item_ids=item_ids,
+                state=order_state,
+            )
+            rows.extend(_recompute_umbrella_milestone(conn, umbrella_row))
+
         # Derive the milestone (D7): due_date = the order's requested
         # completion date. An order without one derives no milestone (the
         # contract's Milestone.dueDate is required — nothing is invented).
-        if requested_completion is not None:
+        if requested_completion is not None and order_row_id is not None:
             milestone, milestone_created = repository.find_or_create_milestone(
                 conn,
                 project_id=project_id,
@@ -420,7 +1048,7 @@ def ensure_project(order_id: str) -> list[OutboxRow]:
     # blocks or rolls back creation. Gated on this call having created the
     # project (a redelivered event that observed the committed state does not
     # re-evaluate).
-    if created:
+    if created and customer_external_id is not None:
         assignment_domain.apply_assignment_rules(
             deps.get_provider(),
             project_id=created["project_id"],
@@ -506,8 +1134,12 @@ def write_site(
 
 
 def refresh_rollup(order_id: str) -> list[OutboxRow]:
-    """The roll-up refresh (design §3 Flow 2). Returns the outbox rows
-    written by the transaction (empty when nothing changed)."""
+    """The roll-up refresh (design §3 Flow 2; task 2.4 umbrella milestone).
+
+    Returns the outbox rows written by the transaction (empty when nothing
+    changed). For an umbrella order the milestone is re-derived from its child
+    orders' items (the mirrored rows), never from the umbrella's own state; a
+    child order's state change re-derives its umbrella's milestone."""
     # Read the CURRENT order state over M2M (the event is a trigger — T5).
     order_resource = deps.get_order_client().get_order(order_id)
     order_state = _order_state(order_resource)
@@ -523,13 +1155,22 @@ def refresh_rollup(order_id: str) -> list[OutboxRow]:
             return []
         order_row_id = str(order["id"])
 
-        # Update the order state + its item rows (D4 — same transaction).
+        # Update the order state.
         repository.update_order_state(
             conn,
             order_project_id=order_row_id,
             order_state=order_state,
             requested_completion_date=requested_completion,
         )
+        rows: list[OutboxRow] = []
+        if _is_umbrella_order(order_resource):
+            # The umbrella order's items are the mirrored child items: never
+            # overwrite them with the umbrella's own state; re-derive the
+            # umbrella milestone from them.
+            rows.extend(_recompute_umbrella_milestone(conn, order))
+            return rows
+
+        # Update the order's items (D4 — same transaction).
         repository.update_order_item_states(
             conn, order_project_id=order_row_id, state=order_state
         )
@@ -543,10 +1184,27 @@ def refresh_rollup(order_id: str) -> list[OutboxRow]:
                 rolled_up_status=domain.rollup_site_status(states),
             )
 
+        # A child order's state change re-derives its umbrella's milestone. The
+        # umbrella is resolved from the order read-back's parentOrderReference
+        # via one indexed read (F-07 — no project scan / item N+1).
+        parent_order_id = _parent_order_id_of(order_resource)
+        umbrella_row = (
+            repository.get_order_by_order_id(conn, parent_order_id)
+            if parent_order_id is not None
+            else None
+        )
+        if umbrella_row is not None:
+            _sync_umbrella_items(
+                conn,
+                umbrella_row_id=str(umbrella_row["id"]),
+                child_order_id=order_id,
+                state=order_state,
+            )
+            rows.extend(_recompute_umbrella_milestone(conn, umbrella_row))
+
         # Re-evaluate the milestone: achieved when all its order's items are
         # in a final successful state (D7). Achievement is one-way (an
         # achieved milestone is never un-achieved).
-        rows: list[OutboxRow] = []
         milestone = repository.get_milestone_by_order(conn, order_row_id)
         if milestone is not None and milestone["state"] != "achieved":
             item_states = repository.item_states_for_order(conn, order_row_id)
@@ -584,7 +1242,10 @@ def apply_jeopardy(signal: domain.JeopardySignal) -> list[OutboxRow]:
     The payload shape is validated by the caller **before** this runs (T6 —
     malformed → permanent ack, no partial write); the milestone's jeopardy is
     **recomputed from the projection rows**, never taken from the raw signal.
+    The order read-back supplies the child's ``parentOrderReference`` (F-07 —
+    the umbrella is resolved directly, never by scanning the project's orders).
     """
+    order_resource = _read_order_or_none(signal.order_id)
 
     def work(conn: Executor) -> list[OutboxRow]:
         order = repository.get_order_by_order_id(conn, signal.order_id)
@@ -642,6 +1303,31 @@ def apply_jeopardy(signal: domain.JeopardySignal) -> list[OutboxRow]:
                             order_id=repository.get_order_id_by_row(conn, order_row_id),
                         )
                     )
+
+        # A child item's jeopardy propagates to its umbrella order's milestone
+        # (the child orders' items, not the umbrella's own). The umbrella is
+        # resolved from the order read-back's parentOrderReference (F-07).
+        parent_order_id = _parent_order_id_of(order_resource)
+        umbrella_row = (
+            repository.get_order_by_order_id(conn, parent_order_id)
+            if parent_order_id is not None
+            else None
+        )
+        if umbrella_row is not None:
+            umbrella_row_id = str(umbrella_row["id"])
+            mirror_key = _mirror_key(signal.order_id, signal.order_item_id)
+            mirror = repository.get_order_item(
+                conn, order_project_id=umbrella_row_id, order_item_id=mirror_key
+            )
+            if mirror is not None:
+                repository.set_order_item_jeopardy(
+                    conn,
+                    order_project_id=umbrella_row_id,
+                    order_item_id=mirror_key,
+                    jeopardy=signal.jeopardy,
+                    reason=signal.reason,
+                )
+                rows.extend(_recompute_umbrella_milestone(conn, umbrella_row))
         return rows
 
     rows = run_transaction(work, provider=deps.get_provider())

@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-28T19:01:37.156Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD decision: hierarchy data model — group on project_site, release in project_release_site, derived releaseId/changePath",
+  "body": "ADR-0036 fixes the shape. DDL: new project_rollout_group, project_release, project_release_site (UNIQUE site_id — a site is in at most one release); project_site gains a nullable release_state (text+CHECK unreleased|released) and a nullable rollout_group_id (group membership lives here — a site is in at most one group). product_order gains order_classification, parent_order_id (same-component FK, the roll-up key, composite index with classification) and project_external_id (the referenced customerProject.id as text, never a cross-component FK). release_state is added nullable and backfilled by a separate DML migration 0128 (UPDATE ... WHERE release_state IS NULL, re-runnable) so the backfill is a data migration producing no event and no audit entry. The site releaseId is derived by joining project_release_site (never stored); changePath is derived at read time (ADR-0036 decision 3). Migrations: PM 0123-0132, PO 0026-0030. OCC hot spots (umbrella row, release+site rows) retry inside galaxy_common.db.transaction() with jittered backoff.",
+  "refs": [
+    "openspec/changes/add-project-hierarchy-model/design.md"
+  ],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4032"
+}

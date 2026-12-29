@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T23:30:11.351Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-4309",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed F-05 in services/project-management/src/project_management/projection.py: _auto_release_sites now returns and writes in the same transaction the required outbox rows - RolloutGroupCreateEvent only when the default group is newly created (reused groups emit none), ReleaseCreateEvent and ReleaseStateChangeEvent for the auto-created released release, and one ProjectSiteStateChangeEvent per released site (previous state unreleased), merged into the ensure_project outbox rows and published post-commit with the consumer correlation id. Tests updated/added in test_projection_hierarchy.py: transactional auto-release asserts exactly one group-create, one release-create, one release-state-change and one site-state-change event with subjects/state/correlation; a second transactional order with a new site reuses the group (no group event) and publishes the new release/site events; umbrella and redelivery assertions unchanged. project-management 904 passed; ruff/format/mypy clean.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4347"
+}

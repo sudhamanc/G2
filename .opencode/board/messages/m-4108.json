@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T19:44:50.594Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": "m-4084",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "tasks.md impact (delivery-planner): 7.1 file list gains infra/lib/project-management-stack.ts (write the SSM parameter); 7.2 drops the projectManagementApiUrl prop wiring, gains parameter-name env + scoped IAM grant + updated stack tests; deploy order unchanged; smoke check after both stacks: child-order intake succeeds, before PM deploy it returns 503. Artifacts: docs/adr/0035 (revised), design.md HLD sections.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4108"
+}

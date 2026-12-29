@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T23:30:04.152Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-4306",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed F-02 per the F-01 decision (m-4334). product-ordering: ProjectClient.get_release_view_for_order(order_id) (GET /order/{orderId}/releaseView, order-scoped 404 -> 503 ProjectManagementUnavailable) in services/product-ordering/src/product_ordering/project_client.py; validation.read_order_project_release_view + validate_umbrella_revision_linkage in validation.py; accept.py now resolves the supplemented umbrella's project solely via the order-scoped read (removed projectReference selection/stored-link/child-project fallbacks), validates the linked project's customer against the umbrella's and revision customer ids, and treats a supplied projectReference as a consistency check only (400 InvalidReference naming projectReference and the umbrella order on mismatch; never stored, never echoed). project-management: reads.get_order_project_release_view + order.releaseView handler wired in router.py. Tests: test_project_client.py order-scoped cases; test_umbrella_revisions.py fresh umbrella 409/201 without projectReference, matching/foreign/mismatched projectReference, linkage mismatches, unlinked 503 same-key retry, async foreign-ref; test_hierarchy_reads.py order-scoped view/404/403/503/router. product-ordering 915 passed, project-management 904 passed; ruff check/format + mypy --strict clean.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4346"
+}

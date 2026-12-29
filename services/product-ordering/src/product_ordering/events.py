@@ -76,7 +76,11 @@ CANCEL_PRODUCT_ORDER_STATE_CHANGE = "CancelProductOrderStateChangeEvent"
 
 def create_event_spec(*, order_id: str, resource: dict[str, Any]) -> EventSpec:
     """``ProductOrderCreateEvent`` — the **full** accepted order resource
-    (so change 5's service-ordering can decompose without a read-back hop)."""
+    (so change 5's service-ordering can decompose without a read-back hop).
+    The resource carries the server-assigned ``orderClassification`` and, for
+    a child order, its ``parentOrderReference`` / ``projectReference`` /
+    ``agreementReference`` extensions (design › Workflows › child-order intake
+    step 6; task 3.3)."""
     return EventSpec(
         component=COMPONENT,
         event_type=PRODUCT_ORDER_CREATE,
@@ -157,7 +161,8 @@ def write_state_change_event(
     conn: Executor, *, order_id: str, state: str, correlation_id: str
 ) -> OutboxRow:
     """Write the ``ProductOrderStateChangeEvent`` row **inside the caller's
-    transaction** — every successful state change."""
+    transaction** — every successful state change, including an umbrella's
+    parent roll-up emission (the same event type; design › Events produced)."""
     spec = state_change_spec(order_id=order_id, state=state)
     return OutboxWriter(table=OUTBOX_TABLE).write(
         conn, spec, correlation_id=correlation_id

@@ -60,6 +60,11 @@ __all__ = [
 _MANAGE_ACTION = "manageProductOrder"
 _MANAGE_RESOURCE = "ProductOrder"
 
+#: The project-management contract base path (the ``customerProject`` href
+#: prefix of the ``projectReference`` Galaxy extension; contract ›
+#: project-management).
+_PROJECT_MANAGEMENT_BASE_PATH = "/tmf-api/projectManagement/v5"
+
 #: TMF630 identity + required fields always present under ``fields=``
 #: selection (the projection can never produce a schema-violating body).
 _IDENTITY_FIELDS = ("id", "href", "@type", "state")
@@ -118,6 +123,10 @@ _ALLOWED_FIELDS = frozenset(
         "agreementReference",
         "intakePath",
         "contractedValueValidation",
+        # project hierarchy additions (Galaxy extensions)
+        "orderClassification",
+        "parentOrderReference",
+        "projectReference",
     }
 )
 
@@ -370,6 +379,26 @@ def order_to_resource(
         body["intakePath"] = order["intake_path"]
     if order.get("contracted_value_validation") is not None:
         body["contractedValueValidation"] = order["contracted_value_validation"]
+    # The hierarchy additions (task 3.6): the server-assigned classification
+    # and the child order's parent-order and project references (typed
+    # columns; retrievable on the order and projectable via ``fields=``).
+    if order.get("order_classification") is not None:
+        body["orderClassification"] = order["order_classification"]
+    if order.get("parent_order_id") is not None:
+        body["parentOrderReference"] = {
+            "id": order["parent_order_id"],
+            "href": f"{API_BASE_PATH}/productOrder/{order['parent_order_id']}",
+            "@type": "ProductOrderRef",
+        }
+    if order.get("project_external_id") is not None:
+        body["projectReference"] = {
+            "id": order["project_external_id"],
+            "href": (
+                f"{_PROJECT_MANAGEMENT_BASE_PATH}/customerProject/"
+                f"{order['project_external_id']}"
+            ),
+            "@type": "CustomerProjectRef",
+        }
     if include_children:
         relationships = order.get("relationships") or []
         item_key_by_uuid = {

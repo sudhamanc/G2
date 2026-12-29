@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T00:04:36.769Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: human approved one more fix+review cycle for SEC-5",
+  "body": "Human decision: allow an extra review rework cycle beyond the 2-cycle budget. Scope: SEC-5 (backend-developer: child-revision intake/projection cross-tenant customer guard -> 400 InvalidReference naming the supplemented child order, with tests and contract case), SEC-6 (technical-designer: require revision customer party ids present and intersecting the supplemented order; state the rule for umbrella and child revisions in design.md and contracts/openapi/product-ordering.yaml), SEC-7 (backend-developer advisory: projectSite stateChange audit entry for auto-release). After fixes: re-run Stage 9 test for the new digest/receipt, then both reviews (cycle 3) in parallel; archive only on PASS.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4363"
+}

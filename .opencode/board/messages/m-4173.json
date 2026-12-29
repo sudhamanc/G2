@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-28T20:37:34.158Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 3.6 — hierarchy retrieval + project-management client seam",
+  "body": "Task 3.6 implemented: hierarchy retrieval and the project-management client seam.\n\nFiles changed:\n- services/product-ordering/src/product_ordering/orders.py — order_to_resource maps order_classification → orderClassification, parent_order_id → parentOrderReference ({id, href /tmf-api/productOrderingManagement/v5/productOrder/{id}, @type ProductOrderRef}), project_external_id → projectReference ({id, href /tmf-api/projectManagement/v5/customerProject/{id}, @type CustomerProjectRef}); _ALLOWED_FIELDS gains orderClassification, parentOrderReference, projectReference.\n- services/product-ordering/src/product_ordering/repository.py — _ORDER_COLUMNS appends order_classification, parent_order_id, project_external_id; _order_from_row maps them at indices 15/16/17 in lockstep (parent_order_id normalised to str).\n- services/product-ordering/src/product_ordering/deps.py — get_project_management_client / set_project_management_client seam (lazy ProjectClient), cleared by reset(); validation.get_project_management_client consults deps.\n- services/product-ordering/tests/test_order_hierarchy_retrieval.py — new tests: GET by id; fields= selection + unknown 400; async duplicate-natural-key response; deps seam wired and consulted through a sync child acceptance + GET.\n\nRisky spots / what to check:\n- GET synthesises href/@type for parentOrderReference and projectReference from the stored ids (columns store ids only); the 201 echoes the caller href/@type.\n- _order_from_row positional indices must stay in lockstep with _ORDER_COLUMNS (new columns appended after updated_at).\n- fields= projection keeps identity fields id/href/@type/state plus the selected attributes.\n- deps.get_project_management_client now takes precedence over validation module fallback; existing tests monkeypatch validation.get_project_management_client directly and stay green.\n\nChecks (services/product-ordering): pytest tests/test_order_hierarchy_retrieval.py -q -> 4 passed; ruff check clean; ruff format --check clean; mypy --strict src clean; full package pytest -> 849 passed, 4 failed only in tests/test_rollup.py from concurrent task 3.4 site gate rejecting child fixtures with no place (board m-4172; not touched per scope).",
+  "refs": [
+    "services/product-ordering/src/product_ordering/orders.py",
+    "services/product-ordering/src/product_ordering/repository.py",
+    "services/product-ordering/src/product_ordering/deps.py",
+    "services/product-ordering/tests/test_order_hierarchy_retrieval.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4173",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-29T00:26:33.446Z"
+}

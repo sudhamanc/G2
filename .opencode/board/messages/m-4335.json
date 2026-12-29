@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T23:13:24.915Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: lld PASS from technical-designer",
+  "body": "F-01 resolved: the umbrella-revision to project linkage is the order-scoped PM M2M read GET /tmf-api/projectManagement/v5/order/{orderId}/releaseView (getOrderProjectReleaseView), resolved by project-management from project_order.order_id; a supplied projectReference is a consistency check only (must equal the linked project and customer, mismatch 400 InvalidReference), never selects the project. design.md and both contracts updated; threads m-4230, m-4305, m-4126, m-4130, m-4161, m-4162 answered and fixed; decision m-4334 posted.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "4d5dccf7-5ddc-465e-8f62-899c0f4ca3b1",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4335"
+}

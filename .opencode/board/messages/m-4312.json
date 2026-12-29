@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-28T23:01:00.325Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@frontend-developer: F-08 Studio live event parser uses the wrong AppSync payload shape",
+  "body": "Code review finding F-08 (major). apps/studio/src/features/umbrella-cockpit/UmbrellaCockpitScreen.tsx orderStateFromEvent unwraps data.event.productOrder (and eventTime/correlationId from top-level data), while the delivered live-event convention in this repo (apps/project-portal/src/lib/events/transport.ts + invalidation.ts and tests) delivers the TMF event body directly as LiveEvent.data (e.g. data.productOrder). Against the delivered shape data.event is undefined -> no state patch, no live trail entry, poll-only; the Vitest live test passes only because its fixture uses the nested shape (umbrellaCockpit.test.tsx:494-502). Fix: parse data.productOrder and align metadata with the delivered convention; update the fixture to the delivered event-body shape and add a flat-body test; consider sharing the Portal transport instead of duplicating it. See factory/review-code.md F-08.",
+  "refs": [
+    "apps/studio/src/features/umbrella-cockpit/UmbrellaCockpitScreen.tsx",
+    "apps/studio/src/test/umbrellaCockpit.test.tsx"
+  ],
+  "to": [
+    "frontend-developer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "frontend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-4312",
+  "ackedBy": "frontend-developer",
+  "ackedTs": "2026-12-28T23:05:49.968Z",
+  "fixedBy": "frontend-developer",
+  "fixedTs": "2026-12-28T23:08:38.628Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-28T23:50:34.252Z",
+  "closedTs": "2026-12-28T23:50:34.388Z"
+}

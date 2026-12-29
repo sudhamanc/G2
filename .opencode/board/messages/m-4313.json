@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-28T23:01:00.396Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@frontend-developer: F-09 Studio roll-up trail queries auditRecord with the internal UUID instead of the externalId entity key",
+  "body": "Code review finding F-09 (major). Product-ordering writes stateChange audit rows with entity_id = order['external_id'] or order_id (reports.py, cancellation.py, accept.py) and list_audit_records filters entity_id exactly; CPQ orders normally carry an externalId. UmbrellaCockpitScreen.tsx queries /auditRecord with entityId = effectiveSelectedId (internal UUID), so the durable roll-up trail is empty on load; umbrellaCockpit.test.tsx returns audit keyed by 'u-1', hiding the mismatch. Fix: query with the order's audit entity id (the externalId id carried on ProductOrder, falling back to UUID), update the fixture to realistic audit entity ids, and add a test with externalId-keyed audit rows. (Requires F-04 for roll-up entries themselves.) See factory/review-code.md F-09.",
+  "refs": [
+    "apps/studio/src/features/umbrella-cockpit/UmbrellaCockpitScreen.tsx",
+    "apps/studio/src/test/umbrellaCockpit.test.tsx"
+  ],
+  "to": [
+    "frontend-developer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "frontend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-4313",
+  "ackedBy": "frontend-developer",
+  "ackedTs": "2026-12-28T23:05:50.109Z",
+  "fixedBy": "frontend-developer",
+  "fixedTs": "2026-12-28T23:08:38.791Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-28T23:50:34.530Z",
+  "closedTs": "2026-12-28T23:50:34.666Z"
+}

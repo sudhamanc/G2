@@ -30,6 +30,7 @@ Authorization (design §5, D8 — fail closed):
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -62,6 +63,10 @@ __all__ = [
     "get_customer_project_handler",
     "get_jeopardy_summary_handler",
     "get_milestone_handler",
+    "get_order_project_release_view",
+    "get_order_project_release_view_handler",
+    "get_project_release_view",
+    "get_project_release_view_handler",
     "get_project_site_handler",
     "get_project_task_handler",
     "get_ra_item_handler",
@@ -363,26 +368,272 @@ def _subresource_project_ids(
 
 
 # --------------------------------------------------------------------------
-# Site services (the per-site roll-up view)
+# Site release lifecycle + services (add-project-hierarchy-model, task 2.3;
+# design › Handlers and modules; ADR-0036; threat-model I3/D3)
 # --------------------------------------------------------------------------
 
+#: The site release lifecycle states (contract › SiteReleaseState).
+_UNRELEASED = "unreleased"
+_RELEASED = "released"
+_SITE_RELEASE_STATES = frozenset({_UNRELEASED, _RELEASED})
 
-def _site_services(conn: Any, site_id: str) -> list[dict[str, Any]]:
-    """The ``SiteService[]`` entries of one site: the order items of the
-    orders covering the site, with their rolled-up fulfillment status (the
-    item state mirrors the order state — D4)."""
-    services: list[dict[str, Any]] = []
-    for order in repository.order_rows_for_site(conn, site_id):
-        order_id = str(order["order_id"])
-        for item in repository.get_order_items(conn, str(order["id"])):
-            services.append(
-                {
-                    "orderItemId": str(item["order_item_id"]),
-                    "orderId": order_id,
-                    "fulfillmentStatus": str(item["state"]),
-                }
-            )
+#: The derived site change paths (contract › SiteChangePath) — never stored
+#: (ADR-0036 decision 3: ``live`` is a condition, not a stored state).
+_CHANGE_PATH_IN_PLACE = "inPlace"
+_CHANGE_PATH_IN_FLIGHT = "inFlightChange"
+_CHANGE_PATH_CHANGE_ORDER = "changeOrder"
+
+#: An item state that is shown but does not contribute to the active roll-up
+#: or the live (change-order) condition (spec: items of cancelled orders stop
+#: contributing).
+_CANCELLED_ITEM_STATE = "cancelled"
+#: The only item state that makes an active service complete (live).
+_COMPLETED_ITEM_STATE = "completed"
+
+#: The contract ``ProjectSiteFields`` allow-list (add-project-hierarchy-model
+#: v1.5.0): the delivered attributes plus the four new read-only attributes.
+_PROJECT_SITE_FIELDS = frozenset(
+    domain.PROJECT_SITE_FIELDS
+    | {"releaseState", "changePath", "rolloutGroupId", "releaseId"}
+)
+
+#: The internal M2M releaseView read (contract › getProjectReleaseView;
+#: design › Security and IAM; threat-model I3): the Cedar action, its resource
+#: type and the source-component binding the additive permit checks.
+_RELEASE_VIEW_ACTION = "readProjectReleaseView"
+_RELEASE_VIEW_RESOURCE = "ProjectReleaseView"
+_RELEASE_VIEW_SOURCE_COMPONENT = "product-ordering"
+
+#: Site reads with the release lifecycle columns (``release_state`` — added
+#: 0126, backfilled 0132; ``rollout_group_id`` — added 0127).
+_SITE_RELEASE_COLUMNS = (
+    "id",
+    "customer_project_id",
+    "site_code",
+    "site_name",
+    "place_ref",
+    "rolled_up_status",
+    "created_at",
+    "updated_at",
+    "release_state",
+    "rollout_group_id",
+)
+_SELECT_SITE_RELEASE = (
+    "SELECT id, customer_project_id, site_code, site_name, place_ref, "
+    "rolled_up_status, created_at, updated_at, release_state, rollout_group_id "
+    "FROM project_site"
+)
+_SELECT_SITE_RELEASE_BY_ID = _SELECT_SITE_RELEASE + " WHERE id = %s"
+_SELECT_PROJECT_SITE_RELEASE = (
+    _SELECT_SITE_RELEASE + " WHERE customer_project_id = %s ORDER BY site_code"
+)
+_SELECT_SITE_IDS_FOR_RELEASE = (
+    "SELECT site_id FROM project_release_site WHERE release_id = %s"
+)
+_SELECT_RELEASE_FOR_SITE = (
+    "SELECT release_id FROM project_release_site WHERE site_id = %s"
+)
+_SELECT_RELEASES_FOR_SITES = (
+    "SELECT site_id, release_id FROM project_release_site WHERE site_id = ANY(%s)"
+)
+
+
+def _row_to_dict(columns: Sequence[str], row: Sequence[Any]) -> dict[str, Any]:
+    return dict(zip(columns, row, strict=True))
+
+
+def _id_or_none(value: Any) -> str | None:
+    return None if value is None else str(value)
+
+
+def _site_release_state(row: dict[str, Any]) -> str:
+    """The site's release lifecycle state. A missing/NULL value resolves to
+    ``released`` — project sites registered before the release lifecycle start
+    ``released`` (migration 0132; spec requirement "Project sites registered
+    before the release lifecycle start released")."""
+    state = row.get("release_state")
+    if isinstance(state, str) and state in _SITE_RELEASE_STATES:
+        return state
+    return _RELEASED
+
+
+def _site_change_path(release_state: str, item_states: Sequence[str]) -> str:
+    """The derived change path (ADR-0036 decision 3, never stored):
+
+    - ``unreleased`` → ``inPlace``;
+    - ``released`` and **live** — at least one active service and every active
+      service ``completed`` → ``changeOrder``;
+    - otherwise ``inFlightChange`` (including a released site with no active
+      service yet).
+
+    Cancelled items are excluded from the active services (they stop
+    contributing to the active roll-up)."""
+    if release_state != _RELEASED:
+        return _CHANGE_PATH_IN_PLACE
+    active = [state for state in item_states if state != _CANCELLED_ITEM_STATE]
+    if active and all(state == _COMPLETED_ITEM_STATE for state in active):
+        return _CHANGE_PATH_CHANGE_ORDER
+    return _CHANGE_PATH_IN_FLIGHT
+
+
+#: The batched per-site service reads (F-06): the site↔order links, the orders
+#: and the order items — one query each regardless of the site/order count.
+_SELECT_ORDER_SITES_FOR_SITES = (
+    "SELECT order_project_id, site_id FROM project_order_site WHERE site_id = ANY(%s)"
+)
+_SELECT_ORDERS_FOR_IDS = "SELECT id, order_id FROM project_order WHERE id = ANY(%s)"
+_SELECT_ITEMS_FOR_ORDERS = (
+    "SELECT order_project_id, order_item_id, state FROM project_order_item "
+    "WHERE order_project_id = ANY(%s)"
+)
+
+
+def _site_services_batch(
+    conn: Any, site_ids: Sequence[str], *, release_states: Mapping[str, str]
+) -> dict[str, list[dict[str, Any]]]:
+    """The ``SiteService[]`` entries of every site in one batch (F-06): the
+    order items of each site's **released execution orders only**, with their
+    rolled-up fulfillment status (the item state mirrors the order state — D4).
+
+    An unreleased site has no released execution orders (services are empty:
+    umbrella-order items never appear as site services). Cancelled items are
+    shown as ``cancelled`` and excluded from the active roll-up by
+    ``domain.rollup_site_status``. Three fixed DSQL queries for the whole batch
+    (the site↔order links, the orders, the order items)."""
+    services: dict[str, list[dict[str, Any]]] = {site_id: [] for site_id in site_ids}
+    released_ids = [
+        site_id for site_id in site_ids if release_states.get(site_id) == _RELEASED
+    ]
+    if not released_ids:
+        return services
+    membership_rows = _rows_of(
+        conn.execute(_SELECT_ORDER_SITES_FOR_SITES, (list(released_ids),))
+    )
+    if not membership_rows:
+        return services
+    memberships_by_site: dict[str, list[str]] = {}
+    order_row_ids: list[str] = []
+    for row in membership_rows:
+        order_project_id = str(row[0])
+        site_id = str(row[1])
+        memberships_by_site.setdefault(site_id, []).append(order_project_id)
+        if order_project_id not in order_row_ids:
+            order_row_ids.append(order_project_id)
+    order_rows = _rows_of(conn.execute(_SELECT_ORDERS_FOR_IDS, (order_row_ids,)))
+    order_id_by_row = {str(row[0]): str(row[1]) for row in order_rows}
+    item_rows = _rows_of(conn.execute(_SELECT_ITEMS_FOR_ORDERS, (order_row_ids,)))
+    items_by_order: dict[str, list[tuple[str, str]]] = {}
+    for row in item_rows:
+        items_by_order.setdefault(str(row[0]), []).append((str(row[1]), str(row[2])))
+    for site_id in released_ids:
+        entries = services[site_id]
+        for order_project_id in memberships_by_site.get(site_id, []):
+            order_id = order_id_by_row.get(order_project_id)
+            if order_id is None:
+                continue
+            for order_item_id, state in items_by_order.get(order_project_id, []):
+                entries.append(
+                    {
+                        "orderItemId": order_item_id,
+                        "orderId": order_id,
+                        "fulfillmentStatus": state,
+                    }
+                )
     return services
+
+
+def _site_resource(
+    row: dict[str, Any], services: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """The ``ProjectSite`` resource with the derived read-only attributes:
+    ``releaseState``, ``changePath`` (computed at read time, never stored),
+    ``rolloutGroupId`` and ``releaseId`` (joined from
+    ``project_release_site``, never stored).
+
+    ``rolledUpStatus`` is derived from the site's released execution orders'
+    item states only (umbrella items never contribute; cancelled items stop
+    contributing). The nullable ``rolloutGroupId`` / ``releaseId`` are always
+    present (``null`` when absent — the contract declares them
+    ``[string, "null"]``)."""
+    release_state = _site_release_state(row)
+    item_states = [str(service["fulfillmentStatus"]) for service in services]
+    enriched_row = {**row, "rolled_up_status": domain.rollup_site_status(item_states)}
+    resource = events.site_to_resource(enriched_row, BASE_PATH, services)
+    resource["releaseState"] = release_state
+    resource["changePath"] = _site_change_path(release_state, item_states)
+    resource["rolloutGroupId"] = _id_or_none(row.get("rollout_group_id"))
+    resource["releaseId"] = _id_or_none(row.get("release_id"))
+    return resource
+
+
+def _site_release_row(conn: Any, site_id: str) -> dict[str, Any] | None:
+    rows = _rows_of(conn.execute(_SELECT_SITE_RELEASE_BY_ID, (site_id,)))
+    if not rows:
+        return None
+    return _row_to_dict(_SITE_RELEASE_COLUMNS, rows[0])
+
+
+def _release_ids_for_sites(conn: Any, site_ids: list[str]) -> dict[str, str | None]:
+    """The release id holding each site (joined from ``project_release_site``
+    — a site is in at most one release; never stored on ``project_site``)."""
+    if not site_ids:
+        return {}
+    rows = _rows_of(conn.execute(_SELECT_RELEASES_FOR_SITES, (list(site_ids),)))
+    mapping = {str(row[0]): str(row[1]) for row in rows}
+    return {site_id: mapping.get(site_id) for site_id in site_ids}
+
+
+def _list_sites_with_release(
+    conn: Any,
+    *,
+    offset: int,
+    limit: int,
+    customer_project_id: str | None,
+    project_ids: list[str] | None,
+    release_state: str | None = None,
+    rollout_group_id: str | None = None,
+    release_id: str | None = None,
+) -> tuple[int, list[dict[str, Any]]]:
+    """The release-aware site collection (count + page, parameterized).
+
+    Filters: ``customerProjectId``, the PM row-filter's project ids,
+    ``releaseState``, ``rolloutGroupId`` and ``releaseId`` (resolved through
+    ``project_release_site`` — a two-step parameterized read, no join)."""
+    where: list[str] = []
+    params: list[Any] = []
+    if customer_project_id is not None:
+        where.append("customer_project_id = %s")
+        params.append(customer_project_id)
+    if project_ids is not None:
+        where.append("customer_project_id = ANY(%s)")
+        params.append(list(project_ids))
+    if release_state is not None:
+        where.append("release_state = %s")
+        params.append(release_state)
+    if rollout_group_id is not None:
+        where.append("rollout_group_id = %s")
+        params.append(rollout_group_id)
+    if release_id is not None:
+        rows = _rows_of(conn.execute(_SELECT_SITE_IDS_FOR_RELEASE, (release_id,)))
+        site_ids = [str(row[0]) for row in rows]
+        if not site_ids:
+            return 0, []
+        where.append("id = ANY(%s)")
+        params.append(site_ids)
+    where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+    count_rows = _rows_of(
+        conn.execute("SELECT COUNT(*) FROM project_site" + where_sql, tuple(params))
+    )
+    total = int(count_rows[0][0]) if count_rows else 0
+    page_rows = _rows_of(
+        conn.execute(
+            _SELECT_SITE_RELEASE
+            + where_sql
+            + " ORDER BY created_at LIMIT %s OFFSET %s",
+            (*params, limit, offset),
+        )
+    )
+    return total, [_row_to_dict(_SITE_RELEASE_COLUMNS, row) for row in page_rows]
 
 
 # --------------------------------------------------------------------------
@@ -447,10 +698,19 @@ def get_customer_project(request: TmfRequest) -> TmfResponse:
 
 
 def list_project_sites(request: TmfRequest) -> TmfResponse:
-    """``GET /tmf-api/projectManagement/v5/projectSite``."""
+    """``GET /tmf-api/projectManagement/v5/projectSite`` — the release-aware
+    site collection: each site carries its release state, derived change path,
+    rollout group and derived release id; filters ``releaseState``,
+    ``rolloutGroupId`` and ``releaseId`` compose with ``customerProjectId`` and
+    the PM row-filter, with ``X-Total-Count`` / ``X-Result-Count`` headers."""
     offset, limit = parse_paging(request)
-    fields = parse_fields(request, domain.PROJECT_SITE_FIELDS)
+    fields = parse_fields(request, _PROJECT_SITE_FIELDS)
     project_filter = parse_filter(request, "customerProjectId")
+    release_state = parse_filter(request, "releaseState")
+    if release_state is not None and release_state not in _SITE_RELEASE_STATES:
+        raise domain.invalid_input("releaseState must be one of unreleased, released")
+    group_filter = parse_filter(request, "rolloutGroupId")
+    release_filter = parse_filter(request, "releaseId")
     _authorize_collection()
     project_filter, project_ids = _subresource_project_ids(
         customer_project_filter=project_filter
@@ -459,24 +719,32 @@ def list_project_sites(request: TmfRequest) -> TmfResponse:
     def work(
         conn: Any,
     ) -> tuple[int, list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
-        total, rows = repository.list_sites(
+        total, rows = _list_sites_with_release(
             conn,
             offset=offset,
             limit=limit,
             customer_project_id=project_filter,
             project_ids=project_ids,
+            release_state=release_state,
+            rollout_group_id=group_filter,
+            release_id=release_filter,
         )
-        services = {
-            str(row["id"]): _site_services(conn, str(row["id"])) for row in rows
-        }
+        release_ids = _release_ids_for_sites(conn, [str(row["id"]) for row in rows])
+        release_states: dict[str, str] = {}
+        for row in rows:
+            site_id = str(row["id"])
+            row["release_id"] = release_ids.get(site_id)
+            release_states[site_id] = _site_release_state(row)
+        services = _site_services_batch(
+            conn,
+            [str(row["id"]) for row in rows],
+            release_states=release_states,
+        )
         return total, rows, services
 
     total, rows, services = db.transaction(work, provider=deps.get_provider())
     items = apply_fields(
-        [
-            events.site_to_resource(row, BASE_PATH, services.get(str(row["id"]), []))
-            for row in rows
-        ],
+        [_site_resource(row, services.get(str(row["id"]), [])) for row in rows],
         fields,
         domain.PROJECT_SITE_REQUIRED,
     )
@@ -484,27 +752,170 @@ def list_project_sites(request: TmfRequest) -> TmfResponse:
 
 
 def get_project_site(request: TmfRequest) -> TmfResponse:
-    """``GET /tmf-api/projectManagement/v5/projectSite/{id}``."""
-    fields = parse_fields(request, domain.PROJECT_SITE_FIELDS)
+    """``GET /tmf-api/projectManagement/v5/projectSite/{id}`` — per-item
+    ``readProjectData`` decision; the resource carries the derived release
+    state, change path, rollout group and release id."""
+    fields = parse_fields(request, _PROJECT_SITE_FIELDS)
     site_id = str(uuid_or_404(path_id(request, "projectSite")))
 
     def work(
         conn: Any,
     ) -> tuple[dict[str, Any] | None, str | None, list[dict[str, Any]]]:
-        row = repository.get_site_by_id(conn, site_id)
+        row = _site_release_row(conn, site_id)
         if row is None:
             return None, None, []
         customer = _project_customer(conn, str(row["customer_project_id"]))
-        return row, customer, _site_services(conn, site_id)
+        release_rows = _rows_of(conn.execute(_SELECT_RELEASE_FOR_SITE, (site_id,)))
+        row["release_id"] = str(release_rows[0][0]) if release_rows else None
+        state = _site_release_state(row)
+        services = _site_services_batch(
+            conn, [site_id], release_states={site_id: state}
+        )[site_id]
+        return row, customer, services
 
     row, customer, services = db.transaction(work, provider=deps.get_provider())
     if row is None or customer is None:
         raise domain.not_found("project site", site_id)
     authorize_item(site_id, customer)
-    resource = events.site_to_resource(row, BASE_PATH, services)
+    resource = _site_resource(row, services)
     return TmfResponse(
         200, apply_fields_one(resource, fields, domain.PROJECT_SITE_REQUIRED)
     )
+
+
+# --------------------------------------------------------------------------
+# customerProject/{id}/releaseView — the internal M2M bounded read model
+# (add-project-hierarchy-model, task 2.3; contract › getProjectReleaseView;
+# design › Security and IAM; threat-model I3/D3)
+# --------------------------------------------------------------------------
+
+
+def _release_view_sites(conn: Any, project_id: str) -> list[dict[str, Any]]:
+    """The project's ``sites`` entries for the release view: each site's
+    release state, derived change path, rollout group and derived release id."""
+    rows = _rows_of(conn.execute(_SELECT_PROJECT_SITE_RELEASE, (project_id,)))
+    site_rows = [_row_to_dict(_SITE_RELEASE_COLUMNS, row) for row in rows]
+    site_ids = [str(site["id"]) for site in site_rows]
+    release_ids = _release_ids_for_sites(conn, site_ids)
+    for site in site_rows:
+        site["release_id"] = release_ids.get(str(site["id"]))
+    release_states = {str(site["id"]): _site_release_state(site) for site in site_rows}
+    services_by_site = _site_services_batch(
+        conn, site_ids, release_states=release_states
+    )
+    sites: list[dict[str, Any]] = []
+    for site in site_rows:
+        site_id = str(site["id"])
+        state = release_states[site_id]
+        services = services_by_site.get(site_id, [])
+        entry: dict[str, Any] = {
+            "siteId": site_id,
+            "siteCode": site["site_code"],
+            "releaseState": state,
+            "changePath": _site_change_path(
+                state, [str(service["fulfillmentStatus"]) for service in services]
+            ),
+            "rolloutGroupId": _id_or_none(site.get("rollout_group_id")),
+            "releaseId": _id_or_none(site.get("release_id")),
+        }
+        if site.get("site_name") is not None:
+            entry["siteName"] = site["site_name"]
+        sites.append(entry)
+    return sites
+
+
+def _release_view_body(
+    project: dict[str, Any], sites: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """The ``ProjectReleaseView`` body (contract › ProjectReleaseView)."""
+    return {
+        "customerProjectId": str(project["id"]),
+        "customerExternalId": str(project["customer_external_id"]),
+        "state": str(project["state"]),
+        "sites": sites,
+    }
+
+
+def get_project_release_view(request: TmfRequest) -> TmfResponse:
+    """``GET /tmf-api/projectManagement/v5/customerProject/{id}/releaseView``.
+
+    The bounded read model product-ordering consumes at child-order intake
+    (ADR-0035 — one round trip): the project's identity, customer and state
+    plus every site's release state and derived change path. **Internal M2M
+    read** — authorized by the Cedar action ``readProjectReleaseView`` on the
+    ``ProjectReleaseView`` resource, bound to ``sourceComponent ==
+    "product-ordering"`` (fail closed; a user token is denied 403 and is never
+    part of the PM REST surface). Not PM row-filtered: the permit is the
+    product-ordering M2M client only.
+
+    A project with no groups, releases or sites returns 200 with an empty
+    ``sites`` collection, never 404 (review-focus item 3 — a 404 is reserved
+    for an unknown project id, which remains 404). The umbrella-revision
+    intake read is the order-scoped sibling (:func:`get_order_project_release_view`).
+    """
+    project_id = str(uuid_or_404(path_id(request, "customerProject")))
+    # Authorize before any existence check (no existence oracle; fail closed).
+    authorize(
+        action=_RELEASE_VIEW_ACTION,
+        resource=_RELEASE_VIEW_RESOURCE,
+        resource_id=project_id,
+        extra_context={"sourceComponent": _RELEASE_VIEW_SOURCE_COMPONENT},
+        vp_client=deps.get_vp_client(),
+        provider=deps.get_provider(),
+    )
+
+    def work(conn: Any) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+        project = repository.get_project_by_id(conn, project_id)
+        if project is None:
+            return None, []
+        return project, _release_view_sites(conn, project_id)
+
+    project, sites = db.transaction(work, provider=deps.get_provider())
+    if project is None:
+        raise domain.not_found("customer project", project_id)
+    return TmfResponse(200, _release_view_body(project, sites))
+
+
+def get_order_project_release_view(request: TmfRequest) -> TmfResponse:
+    """``GET /tmf-api/projectManagement/v5/order/{orderId}/releaseView``.
+
+    The **order-scoped** bounded release view product-ordering consumes at
+    umbrella-revision intake (F-01/F-02, ADR-0035): project-management resolves
+    the customer project the given TMF622 product order is linked to through
+    the order-feed link (``project_order.order_id``, unique) and returns that
+    project's ``ProjectReleaseView``. This is the authoritative umbrella→project
+    linkage: the caller passes only the supplemented umbrella order's own id
+    and cannot select another project. Same Cedar action/resource and
+    M2M-only binding as the project-scoped read; authorized **before** any
+    existence lookup. An unknown order id, or an order not yet linked to a
+    project, is a TMF ``404`` (product-ordering maps that to its retryable
+    ``503 ProjectManagementUnavailable``).
+    """
+    raw_order_id = path_id(request, "order")
+    # Authorize before any existence check (no existence oracle; fail closed).
+    authorize(
+        action=_RELEASE_VIEW_ACTION,
+        resource=_RELEASE_VIEW_RESOURCE,
+        resource_id=raw_order_id or "",
+        extra_context={"sourceComponent": _RELEASE_VIEW_SOURCE_COMPONENT},
+        vp_client=deps.get_vp_client(),
+        provider=deps.get_provider(),
+    )
+    order_id = str(uuid_or_404(raw_order_id))
+
+    def work(conn: Any) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+        link = repository.get_order_by_order_id(conn, order_id)
+        if link is None:
+            return None, []
+        project = repository.get_project_by_id(conn, str(link["customer_project_id"]))
+        if project is None:  # pragma: no cover — FK guarantees the project
+            return None, []
+        return project, _release_view_sites(conn, str(project["id"]))
+
+    project, sites = db.transaction(work, provider=deps.get_provider())
+    if project is None:
+        raise domain.not_found("product order", order_id)
+    return TmfResponse(200, _release_view_body(project, sites))
 
 
 # --------------------------------------------------------------------------
@@ -1092,6 +1503,16 @@ list_project_site_handler = tmf_handler(
 )
 get_project_site_handler = tmf_handler(
     get_project_site, handler_name="projectSite.get", auth=auth_config()
+)
+get_project_release_view_handler = tmf_handler(
+    get_project_release_view,
+    handler_name="customerProject.releaseView",
+    auth=auth_config(),
+)
+get_order_project_release_view_handler = tmf_handler(
+    get_order_project_release_view,
+    handler_name="order.releaseView",
+    auth=auth_config(),
 )
 list_milestone_handler = tmf_handler(
     list_milestones, handler_name="milestone.list", auth=auth_config()

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T00:26:32.621Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4159",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": "2.3",
+  "subject": null,
+  "body": "Verified in the independent re-test (run 53a26307-4a45-4121-95fb-f2f662bf4284, attempt 1, validationRun f6828b61-48cc-4b66-bea8-465da2cdea13:1, digest 3af2042783c90939791586ee33f88a17b6aadf6269b4ee1382d4db4f99d76764, equal before/after suites). Verified: project-management suite 905 passed includes test_hierarchy_reads.py (releaseState/changePath filters, batched reads); contract suite 417 passed includes getOrderProjectReleaseView shapes; integration release-view legs pass. See openspec/changes/add-project-hierarchy-model/factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4386"
+}

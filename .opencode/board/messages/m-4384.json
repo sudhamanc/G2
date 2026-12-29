@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T00:26:31.969Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4155",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in the independent re-test (run 53a26307-4a45-4121-95fb-f2f662bf4284, attempt 1, validationRun f6828b61-48cc-4b66-bea8-465da2cdea13:1, digest 3af2042783c90939791586ee33f88a17b6aadf6269b4ee1382d4db4f99d76764, equal before/after suites). Verified: product-ordering suite 919 passed includes test_child_intake.py and the child-order contract tests (references, site gate, TM-01 parent customer, outage 503); contract suite 417 passed; integration 10 passed. See openspec/changes/add-project-hierarchy-model/factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4384"
+}

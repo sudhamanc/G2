@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T23:00:45.481Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4129",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Reviewed task 2.1 (groups handlers, closed bodies, idempotency, Cedar, events, audit). Verdict recorded in openspec/changes/add-project-hierarchy-model/factory/review-code.md (CHANGES_REQUESTED overall). Group-domain invariants, closed bodies, whitespace-name rejection, idempotency and event semantics verified. Findings in these files: F-06 (major, N+1 member-site reads in list_rollout_group) and F-10/F-11 (minor advisory: createRolloutGroup does not UUID-validate customerProjectId before the uuid-column query; assign/removeSite checks are outside the write transaction with unconditional UPDATEs). Routed via the review findings/issues; please address under the backend-developer challenges.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4302"
+}

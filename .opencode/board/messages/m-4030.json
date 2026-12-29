@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-28T19:01:33.544Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD decision: the bounded intake lookup is GET /customerProject/{id}/releaseView",
+  "body": "ADR-0035 requires one bounded project-management read per intake resolving the project (id, customer, state) and the order places (site membership, release state). Fixed as a new internal M2M read model: GET /tmf-api/projectManagement/v5/customerProject/{id}/releaseView returning customerProjectId, customerExternalId, state and every site (siteId, siteCode, siteName, releaseState, derived changePath, rolloutGroupId, releaseId). It serves both the child-order released-site gate and the umbrella-revision path check (which needs the derived changePath to name inFlightChange vs changeOrder). Authorized by a new Cedar action readProjectReleaseView bound to product-ordering sourceComponent, fail closed; not a PM-scoped read. Alternatives rejected: per-place site lookups (N round trips, violates the bounded-lookup decision); a local projection in product-ordering (staleness, rejected by ADR-0035).",
+  "refs": [
+    "contracts/openapi/project-management.yaml"
+  ],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4030"
+}

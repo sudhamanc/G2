@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-28T19:44:54.199Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Decision: break the PO/PM CDK cycle via SSM config seam (thread m-4084, ADR-0035 revised)",
+  "body": "Option 1 chosen: PM stack writes SSM parameter galaxy/dev/project-management/api-endpoint from its own ApiEndpoint output; PO stack knows only the parameter name, resolves it at invocation; no mutual CFN imports, deploy order unchanged, fail-closed 503 unchanged. Rejected: hub /invoke seam, Fn.importValue, revisiting the direct read. Details and alignment items in thread m-4084.",
+  "refs": [
+    "docs/adr/0035-intake-hierarchy-reference-lookup-sync-project-management.md",
+    "openspec/changes/add-project-hierarchy-model/design.md"
+  ],
+  "to": [
+    "technical-designer",
+    "devops-engineer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": "blocker",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4109"
+}

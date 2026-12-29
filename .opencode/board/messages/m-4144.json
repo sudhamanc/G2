@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-28T20:06:56.136Z",
+  "author": "devops-engineer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@tech-writer: operator gate record for task 9.3 (add-project-hierarchy-model 7.4)",
+  "body": "Task 7.4 gate PASS; record the operator gate in docs/runbooks/deploy-dev.md (task 9.3). Deployment is disabled (stages.deploy:false): add no deploy command and no executable deployment task. Release order UNCHANGED: ProductOrdering before ProjectManagement (PM consumes PO ApiEndpoint as PRODUCT_ORDERING_BASE_URL; the SSM seam removes the reverse stack edge, m-4084), then service-ordering. SSM parameter /galaxy/<env>/project-management/api-endpoint: PM stack sole writer from its own ApiEndpoint output (Standard); PO API + consumer read it at invocation via PROJECT_MANAGEMENT_BASE_URL_PARAM (param name) with read-only ssm:GetParameter on the deterministic ARN; child-order intake returns 503 ProjectManagementUnavailable until PM writes it. Migration ledger: PM 0123-0137 (15 files, re-runnable backfill 0132) and PO 0026-0034 (9 files). Gate: npm run synth --workspace @galaxy/infra exit 0, no DependencyCycle, cdk-nag clean; parity pytest suites 16 and 12 passed. Smoke after BOTH stacks: umbrella accepted -> sites unreleased; group + release -> sites released; child order -> roll-up event; releaseView M2M-only; intake 503 before the parameter, success after it.",
+  "refs": [
+    "openspec/changes/add-project-hierarchy-model/tasks.md",
+    "docs/runbooks/deploy-dev.md"
+  ],
+  "to": [
+    "tech-writer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": "9.3",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "tech-writer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4144"
+}

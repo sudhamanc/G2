@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-28T21:09:17.201Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 3.5 — revision classification and umbrella-revision path check",
+  "body": "Task 3.5 complete. Files: services/product-ordering/src/product_ordering/accept.py, services/product-ordering/src/product_ordering/comparison.py, services/product-ordering/tests/test_umbrella_revisions.py (new, 32 tests). Delivered: child-order revisions inherit the original child's parent/order/agreement/project references and reject a different one with 400 InvalidReference naming the reference (no PM call; no roll-up); umbrella revisions remain umbrellaRevision and compute changed-scope sites from comparison.order_item_digest (sorted item id/action/spec ref+version/quantity/sorted characteristic name/value; dates/description/category/priority excluded) plus place-code membership (added=introduced, removed=removed); unreleased or brand-new non-project places are accepted in place, released sites 409 SiteChangePathRequired naming the first offending site sorted by code, state and inFlightChange, live sites name changeOrder; date-only revisions make no PM read; children/transactional revisions keep delivered rules and make no PM call; 503 on release-view outage with nothing stored and a same-key retry creating exactly one revision. Checks: focused 32 passed; full product-ordering package 885 passed; ruff check + format clean; mypy --strict src/product_ordering clean (25 files). Risky spots to probe: (1) project resolution for the umbrella-revision release-view read (explicit revision projectReference, stored umbrella project_external_id, linked child's project_external_id; fail-closed 400 if none — design gap raised as a challenge to technical-designer); (2) inherited child-revision agreement skips the agreement read (already verified at child acceptance) to keep the delivered 3.3 classification test green; (3) projectReference is not emitted on an umbrellaRevision resource (contract: present on child orders/child-order revisions only) though it may be sent on the create payload to identify the project.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/accept.py",
+    "services/product-ordering/src/product_ordering/comparison.py",
+    "services/product-ordering/tests/test_umbrella_revisions.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4229",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-29T00:26:34.743Z"
+}

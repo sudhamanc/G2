@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T19:48:16.449Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-4109",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "LLD aligned to Option 1 (SSM config seam). design.md Configuration uses PROJECT_MANAGEMENT_BASE_URL_PARAM (parameter name) + one new SSM parameter /galaxy/<env>/project-management/api-endpoint (PM stack sole writer, PO read-only), no stack-level PO-to-PM reference, Parameters-mechanism resolution at invocation (base URL cached per execution environment, response never cached), missing/unreadable parameter maps to 503, scoped ssm:GetParameter grant from account/region context, deploy order unchanged. Integration / Security and IAM / Error model / Test design hooks / Handlers updated accordingly; Workflows and contracts unchanged. openspec validate --strict passes; cpq.yaml lint clean (m-4073 fixed). Delivery-planner can re-list tasks 7.2/7.4/9.3.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4117"
+}

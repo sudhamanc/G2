@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-28T20:02:56.921Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: add-project-hierarchy-model task 3.2 SSM Config Seam for ProjectClient",
+  "body": "Task 3.2 reopened delivery (Option 1 SSM config seam, board m-4084, ADR-0035 revision). Files: services/product-ordering/src/product_ordering/project_client.py, services/product-ordering/src/product_ordering/config.py, services/product-ordering/tests/test_project_client.py. Changed: config.py now exposes project_management_base_url_param() reading only the PROJECT_MANAGEMENT_BASE_URL_PARAM env var (the SSM parameter NAME; the old PROJECT_MANAGEMENT_BASE_URL env handling is removed). ProjectClient no longer takes base_url: it resolves the endpoint at invocation via the Parameters mechanism (cached boto3 ssm.get_parameter(Name=<param>) — injectable ssm_client seam, lazy boto3 client region us-east-2), caches the resolved base URL per execution environment (client instance), and never caches the releaseView response; it validates the value as an absolute http(s) URL (accepting the bare ApiEndpoint the PM stack writes, and also endpoint+contract base path) and appends /tmf-api/projectManagement/v5/customerProject/{uuid}/releaseView. Fail closed: missing env/parameter name, SSM read exception (ParameterNotFound/AccessDenied/timeout/OSError), malformed response, invalid value, token-provider failure, transport error/timeout/5xx/3xx/401/403/other non-200, malformed/mismatched view -> 503 ProjectManagementUnavailable (not cached, so idempotent retry re-reads and succeeds); PM 404 -> permanent 400 InvalidReference; malformed/non-UUID project id -> 400 InvalidReference before any parameter read or request. Risky spots to check: (1) parameter value shape — the PM stack test asserts the parameter holds its bare ApiEndpoint Fn::GetAtt, so the client appends the contract base path; both bare endpoint and endpoint+base path are accepted; (2) failed parameter reads and invalid values are never cached while successful reads are cached per client instance (new client = new execution environment re-reads); (3) default SSM client is injected in tests (FakeSSM) and lazy boto3 in production with region us-east-2 matching deps.get_secrets; (4) tasks 3.3-3.5 must wire ProjectClient through deps (not in 3.2 files) and pass parameter_name=None to use the env var. Checks: focused 76 passed (project_client.py 98% coverage); full product-ordering suite 808 passed; ruff check + format clean; mypy --strict src/product_ordering clean (25 files); grep: PROJECT_MANAGEMENT_BASE_URL_PARAM read only in config.py, project_client.py has no os.environ, token only in Authorization header, logger calls carry no token/secret.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/project_client.py",
+    "services/product-ordering/src/product_ordering/config.py",
+    "services/product-ordering/tests/test_project_client.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4141",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-29T00:26:31.502Z"
+}

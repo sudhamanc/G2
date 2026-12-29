@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-28T20:07:26.725Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 7.4 — full infra validation gate PASS",
+  "body": "Gate PASS (validation-only). Changed: infra/test/product-ordering-stack.test.ts only — three source-level no-DependencyCycle assertions on bin/galaxy.ts (no cdk.Lazy, no Fn.importValue/exportValue, ProductOrderingStack block has no projectManagement.* token; the delivered one-way PM->PO edge productOrderingApiUrl and the ComponentIdentities productOrderingM2mClientId pin are preserved). Evidence: npm run synth --workspace @galaxy/infra exit 0, zero DependencyCycle, zero AwsSolutions findings beyond the delivered baseline; PM template has the single Standard SSM param /galaxy/dev/project-management/api-endpoint and 8 Cedar policies; PO template has 0 SSM params and PROJECT_MANAGEMENT_BASE_URL_PARAM on router + consumer; parity suites 16 and 12 passed (byte-identical bundles); infra jest 657/657; tsc and eslint exit 0. Additive-only: single removed stack line (audience literal -> array join); 24 new migrations; rollback drops the three new tables and five added columns. Operator gate recorded in m-4144 for task 9.3.",
+  "refs": [
+    "infra/test/product-ordering-stack.test.ts",
+    "infra/lib/product-ordering-stack.ts",
+    "infra/lib/project-management-stack.ts",
+    "infra/bin/galaxy.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4145",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-29T00:26:31.826Z"
+}

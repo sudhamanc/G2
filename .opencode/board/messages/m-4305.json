@@ -1,0 +1,30 @@
+{
+  "ts": "2026-12-28T23:00:59.843Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: F-01 umbrella-revision project linkage is unspecified; caller-supplied projectReference is not a valid linkage contract",
+  "body": "Code review finding F-01 (major). design.md Workflows > umbrella-revision path check never defines how product-ordering resolves the umbrella's project for the PM release-view read (m-4230 is still open). contracts/openapi/product-ordering.yaml declares projectReference on child orders/child-order revisions only and the umbrella resource omits it, yet the implementation relies on a caller-supplied projectReference (plus never-set umbrella project_external_id and child-order lookup) as the fallback. Fix F-01 and F-02: specify the umbrella->project linkage (or PM M2M read by umbrella order id / store the link) and state whether projectReference is accepted/validated on umbrella revisions; validate any supplied projectReference against the umbrella's project/customer and reject mismatches; update design and contract. See factory/review-code.md F-01/F-02.",
+  "refs": [
+    "openspec/changes/add-project-hierarchy-model/design.md",
+    "contracts/openapi/product-ordering.yaml"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-4305",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-28T23:12:11.944Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-28T23:50:32.318Z",
+  "closedTs": "2026-12-28T23:50:32.458Z"
+}

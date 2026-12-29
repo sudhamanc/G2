@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-28T23:17:06.079Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: F-SIMCLIENTS — simulator-cpq.ts regenerated from amended cpq.yaml (m-4339)",
+  "body": "Fixed advisory F-01-clients-A1 / m-4339: reran npm run codegen --workspace @galaxy/api-clients and kept only packages/api-clients/src/generated/simulator-cpq.ts (+22 lines additive). The generated client now carries parentOrderReference?/projectReference? on the simulator ProductOrder and the ParentOrderReference/ProjectReference component schemas from the amended contracts/openapi/simulators/cpq.yaml (m-4073 fix). No other generated file diff was produced in this run (product-ordering.ts/project-management.ts regenerated identically to their before-run state; clients.ts unchanged). Risky spots: additive types only, no pattern-change to existing template/submission schemas; CPQ contract examples reference the fields. Fresh gates: codegen exit 0; typecheck/lint/test --workspace @galaxy/api-clients exit 0 (3/3). Thread m-4339 answered and closed.",
+  "refs": [
+    "packages/api-clients/src/generated/simulator-cpq.ts",
+    "contracts/openapi/simulators/cpq.yaml"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4343",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-29T00:26:35.390Z"
+}

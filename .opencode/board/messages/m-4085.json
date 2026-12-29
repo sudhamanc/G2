@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T19:38:32.891Z",
+  "author": "devops-engineer",
+  "kind": "challenge",
+  "thread": "m-4084",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Task 7.2 wiring fails synth with a CDK DependencyCycle between ProductOrdering and ProjectManagement.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4085"
+}

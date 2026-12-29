@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-28T19:57:35.056Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@technical-designer: rollout-group commands have no legal audit entity_type in the delivered vocabulary",
+  "body": "Task 2.1 asks for 'the delivered per-component audit trail' on rollout-group commands, but the delivered project_audit_record CHECK (migrations/0090) and PROJECT_MANAGEMENT_ENTITY_TYPES (packages/py-common/src/galaxy_common/audit.py) allow only projectSite/projectTask/raItem with actions create/update/stateChange. There is no rolloutGroup/release entity type, so group create/rename/assignManager cannot write a legal audit row without a migration CHECK change and a py-common vocabulary change (both outside task 2.1 files). Implemented: one projectSite update audit entry (old/new rolloutGroupId, verified actor, correlation id) in the same transaction for each assignSite/removeSite membership change; group-level commands are traced by the delivered event envelope with a populated correlationid + Idempotency-Key. Requested: confirm this is acceptable or open a follow-up for rolloutGroup/release audit entity types. Ref: services/project-management/src/project_management/hierarchy.py, packages/py-common/src/galaxy_common/audit.py, services/project-management/migrations/0090_project_audit_record.sql",
+  "refs": [
+    "services/project-management/src/project_management/hierarchy.py",
+    "packages/py-common/src/galaxy_common/audit.py",
+    "services/project-management/migrations/0090_project_audit_record.sql"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4130",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-28T23:12:16.620Z"
+}

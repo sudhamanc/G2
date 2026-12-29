@@ -32,7 +32,7 @@ from galaxy_common.events import OutboxRow
 from galaxy_common.observability import get_correlation
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from product_ordering import audit, deps, domain, events, orders, repository
+from product_ordering import audit, deps, domain, events, orders, repository, rollup
 from product_ordering.config import auth_config
 
 __all__ = ["hold_handler", "report_handler", "unhold_handler"]
@@ -166,6 +166,22 @@ def report_fulfillment_status(request: TmfRequest) -> TmfResponse:
                         correlation_id=correlation_id,
                     )
                 )
+            # Umbrella roll-up hook (ADR-0034; design › Workflows › roll-up
+            # applier): a child state change re-evaluates its parent umbrella
+            # in this same transaction; an umbrella leaving `pending` (via
+            # `informationProvided`) for `inProgress` is re-evaluated too —
+            # the delivered transition event above comes first.
+            parent_row = rollup.apply_child_rollup(
+                conn, order_id, correlation_id=correlation_id
+            )
+            if parent_row is not None:
+                rows.append(parent_row)
+            if target == "inProgress" and current_state in ("pending", "held"):
+                own_row = rollup.apply_rollup(
+                    conn, order_id, correlation_id=correlation_id
+                )
+                if own_row is not None:
+                    rows.append(own_row)
         if body.pastPONR and active is not None:
             # Attach the PONR fact to the cancellation record (D7 — reported,
             # never a silent cancelled; the follow-on decision is change 6's).
@@ -203,7 +219,7 @@ def _state_action(request: TmfRequest, target: str, source: str) -> TmfResponse:
     # D8), resolved before the transaction.
     actor = audit.actor_for(current_caller())
 
-    def work(conn: Any) -> tuple[OutboxRow, dict[str, Any]]:
+    def work(conn: Any) -> tuple[list[OutboxRow], dict[str, Any]]:
         order = _load_order_or_404(conn, order_id)
         current_state = str(order["state"])
         # The dedicated actions are state-guarded: hold only from
@@ -234,14 +250,29 @@ def _state_action(request: TmfRequest, target: str, source: str) -> TmfResponse:
             old_values={"state": current_state},
             new_values={"state": target},
         )
-        row = events.write_state_change_event(
-            conn, order_id=order_id, state=target, correlation_id=correlation_id
+        rows = [
+            events.write_state_change_event(
+                conn, order_id=order_id, state=target, correlation_id=correlation_id
+            )
+        ]
+        # Umbrella roll-up hook: a child state change re-evaluates its parent;
+        # an umbrella unhold (`held → inProgress`) is re-evaluated immediately
+        # after the delivered transition (one further event only if the
+        # mapped state differs — zero children never complete).
+        parent_row = rollup.apply_child_rollup(
+            conn, order_id, correlation_id=correlation_id
         )
+        if parent_row is not None:
+            rows.append(parent_row)
+        if target == "inProgress":
+            own_row = rollup.apply_rollup(conn, order_id, correlation_id=correlation_id)
+            if own_row is not None:
+                rows.append(own_row)
         updated = _load_order_or_404(conn, order_id)
-        return row, updated
+        return rows, updated
 
-    row, updated = db.transaction(work, provider=deps.get_provider())
-    events.publish_rows([row], provider=deps.get_provider())
+    rows, updated = db.transaction(work, provider=deps.get_provider())
+    events.publish_rows(rows, provider=deps.get_provider())
     return TmfResponse(200, orders.order_to_resource(updated))
 
 

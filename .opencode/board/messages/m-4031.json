@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-28T19:01:35.206Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD decision: Cedar actions manageRolloutGroup, manageRelease, readProjectReleaseView",
+  "body": "The HLD requires new customer-scoped fail-closed Cedar actions for the rolloutGroup and release commands. Fixed as: manageRolloutGroup (group create, rename, assignManager, assignSite, removeSite); manageRelease (release create, addSite, removeSite, release); readProjectReleaseView (the internal M2M intake read, bound by an additive policy to product-ordering sourceComponent). Reads of the new resources reuse the delivered readProjectData/manageProjectData scoping. The identity-access change adds the three policies; an unavailable policy service is a 503 (fail closed). A group own-PM must be an active PM assigned to the project customer (400 otherwise). Alternatives rejected: reusing manageProjectData for the commands (the HLD calls for distinct actions; distinct actions keep the blast radius of a policy edit narrow).",
+  "refs": [
+    "contracts/openapi/project-management.yaml"
+  ],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4031"
+}

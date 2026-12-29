@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T20:39:30.633Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: plan PASS from delivery-planner",
+  "body": "Fixed D4: declared tests/test_rollup.py in task 3.4 [files:] with a scope note (released-site gate requires every place to be a released site of the referenced project, so the 3.1/3.3 child-acceptance fixtures must supply a released place and matching release view); no ticked task reopened; 30 tasks unchanged. Board m-4172 acked/answered/fixed. Only tasks.md changed; both gates pass.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "3356fafb-047c-4eb4-ab01-f2e4d79f6a30",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4181"
+}

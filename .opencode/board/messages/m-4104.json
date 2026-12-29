@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T19:44:44.762Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": "m-4084",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Mechanics: ProjectManagementStack owns and writes SSM parameter galaxy/dev/project-management/api-endpoint from its own ApiEndpoint output. ProductOrderingStack knows only the parameter NAME: drop projectManagementApiUrl prop and cdk.Lazy workaround; PROJECT_MANAGEMENT_BASE_URL_PARAM on both PO functions; ssm:GetParameter grant scoped to the ARN built from account/region context, never imported from the PM stack.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4104"
+}

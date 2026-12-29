@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T23:50:40.193Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4326",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in cycle-2 code review (run cab44110-2fa0-4a54-98c7-0efa6b82c000, report openspec/changes/add-project-hierarchy-model/factory/review-code.md). F-08: orderStateFromEvent now reads the delivered flat body data.productOrder with event.subject fallback; live trail id live-<orderId>-<state>, receipt-time recordedAt, no data.event/eventTime/correlationId assumptions; umbrellaCockpit.test.tsx fixture uses the flat body and asserts the live transition, trail entry and subject fallback - matches apps/project-portal/src/lib/events/transport.ts + invalidation.ts convention. F-09: auditEntityId(order) mirrors backend domain.extract_external_id (ProductOrder externalIdentifierType, else first entry id, else order uuid); trail query and invalidation key use it; tests key audit rows by ext-u-1 and cover ProductOrder preference and uuid fallback. Fresh checks: studio suite 39 passed (17 umbrellaCockpit), typecheck/lint exit 0. F-08/F-09 closed. Advisory F-16 (env fallback / duplicated transport) remains recorded as m-4320 advisory, unchanged.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4358"
+}

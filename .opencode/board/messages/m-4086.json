@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T19:38:39.828Z",
+  "author": "devops-engineer",
+  "kind": "challenge",
+  "thread": "m-4084",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "With projectManagementApiUrl set from projectManagement.apiEndpoint in infra/bin/galaxy.ts, npx cdk synth --workspace @galaxy/infra throws DependencyCycle: Galaxy-dev-ProductOrdering depends on Galaxy-dev-ProjectManagement ApiEndpoint, and Galaxy-dev-ProjectManagement depends on Galaxy-dev-ProductOrdering ApiEndpoint. The delivered ProjectManagementStack already consumes productOrdering.apiEndpoint (productOrderingApiUrl in galaxy.ts line 604; PRODUCT_ORDERING_BASE_URL on both PM functions), so the new product-ordering to project-management edge from design Configuration and ADR-0035 closes the cycle.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4086"
+}

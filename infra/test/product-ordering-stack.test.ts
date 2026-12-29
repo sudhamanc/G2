@@ -41,6 +41,15 @@ const AUTH_TOKEN_ENDPOINT =
   'https://galaxy-dev-users.auth.us-east-2.amazoncognito.com/oauth2/token';
 const SIMULATOR_ROLE_ARN =
   'arn:aws:iam::123456789012:role/galaxy-dev-cpqsimulator-apifunctionrole-abc123';
+// add-project-hierarchy-model task 7.2 (design › Configuration; ADR-0035
+// revision, board m-4084): the component-neutral SSM config seam. The
+// product-ordering stack knows only the parameter NAME (static stack
+// configuration) — the project-management stack writes the value from its own
+// ApiEndpoint output; the ProjectClient resolves it at invocation. No URL is
+// wired here.
+const PROJECT_MANAGEMENT_BASE_URL_PARAM = '/galaxy/dev/project-management/api-endpoint';
+const PROJECT_MANAGEMENT_BASE_URL_PARAM_ARN =
+  'arn:aws:ssm:us-east-2:123456789012:parameter/galaxy/dev/project-management/api-endpoint';
 
 function synthProductOrdering(): Template {
   if (cachedTemplate) {
@@ -323,6 +332,138 @@ describe('ProductOrderingStack — consumer env split (7.2, TM-PO-01)', () => {
     expect(
       envOfHandler('galaxy_product_ordering_migrations.handler.lambda_handler').GALAXY_DSQL_USER,
     ).toBe('admin');
+  });
+});
+
+describe('ProductOrderingStack — ProjectClient SSM config seam (add-project-hierarchy-model 7.2)', () => {
+  // design › Configuration (SSM parameter / Environment variable / No
+  // stack-level PO → PM reference / IAM); ADR-0035 revision (board m-4084);
+  // threat-model Galaxy-specific check 1. The product-ordering stack reads the
+  // parameter by NAME (static stack configuration) and holds a read-only grant
+  // scoped to its deterministic ARN — never an import of the PM stack.
+  const RUNTIME_HANDLERS = [
+    'product_ordering.router.handler',
+    'product_ordering.consumer.handler',
+  ];
+
+  test('both functions carry PROJECT_MANAGEMENT_BASE_URL_PARAM = the parameter name (not the URL)', () => {
+    for (const handler of RUNTIME_HANDLERS) {
+      const env = envOfHandler(handler);
+      expect(env.PROJECT_MANAGEMENT_BASE_URL_PARAM).toBe(PROJECT_MANAGEMENT_BASE_URL_PARAM);
+      // The seam passes the parameter NAME only — no stack-reference URL env.
+      expect(env.PROJECT_MANAGEMENT_BASE_URL).toBeUndefined();
+      expect(String(env.PROJECT_MANAGEMENT_BASE_URL_PARAM)).not.toMatch(/^https?:/);
+      // The only project-management env var is the parameter name (no flag).
+      const keys = Object.keys(env).filter((k) => k.includes('PROJECT_MANAGEMENT'));
+      expect(keys).toEqual(['PROJECT_MANAGEMENT_BASE_URL_PARAM']);
+    }
+  });
+
+  test('both function roles hold a read-only ssm:GetParameter grant scoped to the parameter ARN', () => {
+    const roles = [
+      'ProductOrderingApiFunctionExecutionRole',
+      'ProductOrderingConsumerFunctionExecutionRole',
+    ];
+    for (const fragment of roles) {
+      const doc = JSON.parse(rolePoliciesJson(fragment)) as {
+        Statement: Array<Record<string, unknown>>;
+      };
+      const ssmStmts = doc.Statement.filter((s) =>
+        JSON.stringify(s.Action).includes('ssm:'),
+      );
+      expect(ssmStmts).toHaveLength(1);
+      const action = ssmStmts[0].Action;
+      expect(Array.isArray(action) ? action : [action]).toEqual(['ssm:GetParameter']);
+      const resource = JSON.stringify(ssmStmts[0].Resource);
+      expect(resource).toContain(PROJECT_MANAGEMENT_BASE_URL_PARAM_ARN);
+      expect(resource).not.toContain('*');
+    }
+    // Read-only: no write/delete verb anywhere in the stack; exactly the two
+    // runtime roles (API + consumer) carry the read grant.
+    for (const doc of iamPolicyDocuments()) {
+      expect(doc).not.toContain('ssm:PutParameter');
+      expect(doc).not.toContain('ssm:DeleteParameter');
+      expect(doc).not.toContain('ssm:*');
+    }
+    const readers = iamPolicyDocuments().filter((doc) => doc.includes('ssm:GetParameter'));
+    expect(readers).toHaveLength(2);
+  });
+
+  test('the stack creates NO SSM parameter resource and adds no secret, queue, scheduler or flag', () => {
+    // The project-management stack is the SOLE writer of the parameter; the
+    // product-ordering stack only reads it. No extra delivered resources.
+    const template = synthProductOrdering();
+    expect(template.findResources('AWS::SSM::Parameter')).toEqual({});
+    expect(template.findResources('AWS::SecretsManager::Secret')).toEqual({});
+    expect(template.findResources('AWS::Scheduler::Schedule')).toEqual({});
+    expect(Object.keys(template.findResources('AWS::SQS::Queue'))).toHaveLength(2);
+  });
+
+  test('no PO -> PM stack reference: the template imports nothing from Galaxy-dev-ProjectManagement', () => {
+    const templateJson = JSON.stringify(synthProductOrdering().toJSON());
+    expect(templateJson).not.toContain('Galaxy-dev-ProjectManagement:');
+  });
+
+  test('source grep: no CDK import of the PM stack, no cdk.Lazy, no importValue/exportValue', () => {
+    // Task 7.2 verify clause (d): a grep of the product-ordering stack
+    // confirms the stack-level PO → PM reference is gone.
+    const src = fs.readFileSync(
+      path.join(__dirname, '..', 'lib', 'product-ordering-stack.ts'),
+      'utf8',
+    );
+    expect(src).not.toMatch(/project-management-stack/);
+    expect(src).not.toMatch(/cdk\.Lazy/);
+    expect(src).not.toMatch(/importValue|exportValue/i);
+    expect(src).not.toContain('projectManagementApiUrl');
+    expect(src).not.toMatch(/PROJECT_MANAGEMENT_BASE_URL\s*:/);
+  });
+});
+
+describe('ProductOrderingStack — task 7.4 no-DependencyCycle gate (design › Migration Plan; board m-4084)', () => {
+  // Task 7.4 verify: the full-app synth completes with no DependencyCycle. The
+  // delivered PM → PO edge is one-way (ProjectManagementStack consumes
+  // productOrdering.apiEndpoint as PRODUCT_ORDERING_BASE_URL); the releaseView
+  // base URL reaches product-ordering through the SSM parameter NAME only, so
+  // bin/galaxy.ts must never pass a project-management endpoint token to
+  // ProductOrderingStack (a cdk.Lazy / Fn.importValue workaround would
+  // re-close the cycle). `npm run synth --workspace @galaxy/infra` is the
+  // primary gate; this pins the wiring so a regression is caught by the unit
+  // suite before synth.
+  function galaxySource(): string {
+    return fs.readFileSync(path.join(__dirname, '..', 'bin', 'galaxy.ts'), 'utf8');
+  }
+
+  /** The constructor-call block (`new <Stack>(` … `\n});`) of a stack in galaxy.ts. */
+  function stackBlock(src: string, constructorCall: string): string {
+    const start = src.indexOf(constructorCall);
+    expect(start).toBeGreaterThanOrEqual(0);
+    const end = src.indexOf('\n});', start);
+    expect(end).toBeGreaterThan(start);
+    return src.slice(start, end);
+  }
+
+  test('bin/galaxy.ts carries no cdk.Lazy and no Fn.importValue/exportValue workaround', () => {
+    const src = galaxySource();
+    expect(src).not.toMatch(/cdk\.Lazy/);
+    expect(src).not.toMatch(/importValue|exportValue/i);
+  });
+
+  test('ProductOrderingStack receives no project-management endpoint token (the reverse edge stays broken)', () => {
+    const block = stackBlock(galaxySource(), 'new ProductOrderingStack(');
+    expect(block).not.toContain('projectManagement.');
+    expect(block).not.toContain('projectManagementApiUrl');
+    expect(block).not.toMatch(/Lazy|importValue|exportValue/i);
+  });
+
+  test('the delivered one-way PM → PO edge is preserved (ProjectManagementStack consumes productOrdering.apiEndpoint)', () => {
+    const block = stackBlock(galaxySource(), 'new ProjectManagementStack(');
+    expect(block).toContain('productOrderingApiUrl: productOrdering.apiEndpoint');
+    // The product-ordering M2M client id is a ComponentIdentities token, not a
+    // ProductOrdering stack reference (no cycle edge).
+    expect(block).toContain(
+      'productOrderingM2mClientId: componentIdentities.productOrderingClientId',
+    );
+    expect(block).not.toMatch(/Lazy|importValue|exportValue/i);
   });
 });
 

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T19:02:06.387Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: lld PASS from technical-designer",
+  "body": "LLD complete, contracts-first. product-ordering OpenAPI v1.4.0 (orderClassification/parentOrderReference/projectReference extensions; the two internal-only roll-up transitions documented on the state machine; new 400 InvalidReference, 409 ParentRollupFinal/SiteNotReleased/SiteChangePathRequired, 503 ProjectManagementUnavailable; umbrella+child examples). project-management OpenAPI v1.5.0 (rolloutGroup + release resources; projectSite releaseState/changePath/rolloutGroupId/releaseId; 11 new paths incl. the internal releaseView M2M read). project-management AsyncAPI v1.3.0 (five new event channels). product-ordering AsyncAPI v1.1.0 (parent roll-up documented on the existing state-change channel, no new event type). All four lint clean with no new warnings vs baseline. design.md '## Detailed design' resolves all eight HLD questions. openspec validate --strict passes.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "9442d783-3c6a-4727-a04f-11db20b3947c",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4034"
+}
