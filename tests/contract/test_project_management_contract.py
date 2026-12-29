@@ -84,10 +84,13 @@ from hypothesis import settings as _hypothesis_settings
 from project_management_wsgi import (
     ADMIN_CALLER,
     CUSTOMER_A,
+    CUSTOMER_B,
     IDEMPOTENCY_TABLE,
     INTERNAL_READ_ONLY_CALLER,
     INTERNAL_READ_ONLY_SUB,
     MS_A_ID,
+    PGM_CALLER,
+    PGM_SUB,
     PM_CALLER,
     PM_SECOND_SUB,
     PROJ_A_ID,
@@ -4295,3 +4298,606 @@ def test_order_derived_project_instantiates_the_default_checklist_templates() ->
     assert [
         (item["label"], item["mandatory"], item["state"]) for item in closure_items
     ] == [("Customer acceptance", True, "open")]
+
+
+# ===========================================================================
+# Review fix round 1 (CR-1..CR-4, CR-8, SEC-01..SEC-03) — API-level tests
+# (CR-9 / m-4523). The contract WSGI harness drives the real router; the scope
+# decisions against the real Cedar policy set are in
+# tests/security/test_pm_assignment_policy.py (real-Cedar router tests).
+# ===========================================================================
+
+_CHECKLIST_A_ID = "d1000000-0000-4000-8000-000000000001"
+_CHECKLIST_B_ID = "d1000000-0000-4000-8000-000000000002"
+_CHECKLIST_ITEM_A_ID = "d1000000-0000-4000-8000-000000000011"
+_CHECKLIST_ITEM_B_ID = "d1000000-0000-4000-8000-000000000012"
+_ACCEPTANCE_A_ID = "d1000000-0000-4000-8000-000000000021"
+_ACCEPTANCE_B_ID = "d1000000-0000-4000-8000-000000000022"
+_DANGLING_ITEM_ID = "d1000000-0000-4000-8000-000000000031"
+_MISSING_CHECKLIST_ID = "d1000000-0000-4000-8000-000000000099"
+_OVERDUE_A1_ID = "d1000000-0000-4000-8000-000000000501"
+_OVERDUE_A2_ID = "d1000000-0000-4000-8000-000000000502"
+_OVERDUE_B1_ID = "d1000000-0000-4000-8000-000000000503"
+_PAST_DUE_TASK_ID = "d1000000-0000-4000-8000-000000000511"
+_FUTURE_TASK_ID = "d1000000-0000-4000-8000-000000000512"
+
+
+def _seed_checklists_items_and_acceptances() -> None:
+    """Seed one checklist, one checklist item and one acceptance for each
+    seeded project (c-1's PROJ_A and c-2's PROJ_B) — the rows the PM / PGM /
+    read-only collection-scoping tests read (SEC-01/CR-2, SEC-03/CR-3)."""
+    seed_rows(
+        "project_checklist",
+        [
+            {
+                "id": _CHECKLIST_A_ID,
+                "customer_project_id": PROJ_A_ID,
+                "kind": "handoff",
+                "template_id": None,
+                "created_at": SEED_TS,
+            },
+            {
+                "id": _CHECKLIST_B_ID,
+                "customer_project_id": PROJ_B_ID,
+                "kind": "handoff",
+                "template_id": None,
+                "created_at": SEED_TS,
+            },
+        ],
+    )
+    seed_rows(
+        "project_checklist_item",
+        [
+            {
+                "id": _CHECKLIST_ITEM_A_ID,
+                "project_checklist_id": _CHECKLIST_A_ID,
+                "template_item_id": None,
+                "item_key": None,
+                "label": "Acme handoff item",
+                "mandatory": True,
+                "state": "open",
+                "assigned_to_user_id": None,
+                "completed_by_user_id": None,
+                "completed_at": None,
+                "created_at": SEED_TS,
+            },
+            {
+                "id": _CHECKLIST_ITEM_B_ID,
+                "project_checklist_id": _CHECKLIST_B_ID,
+                "template_item_id": None,
+                "item_key": None,
+                "label": "Globex secret label",
+                "mandatory": True,
+                "state": "open",
+                "assigned_to_user_id": None,
+                "completed_by_user_id": None,
+                "completed_at": None,
+                "created_at": SEED_TS,
+            },
+        ],
+    )
+    seed_rows(
+        "project_customer_acceptance",
+        [
+            {
+                "id": _ACCEPTANCE_A_ID,
+                "customer_project_id": PROJ_A_ID,
+                "accepted_by_user_id": PM_CALLER.subject,
+                "accepted_at": SEED_TS,
+                "evidence_reference": "ev-a",
+            },
+            {
+                "id": _ACCEPTANCE_B_ID,
+                "customer_project_id": PROJ_B_ID,
+                "accepted_by_user_id": "pm-2",
+                "accepted_at": SEED_TS,
+                "evidence_reference": "ev-b",
+            },
+        ],
+    )
+
+
+def _seed_pgm_supervision(pm_sub: str) -> None:
+    """Seed ``pgm-contract-sub`` supervising ``pm_sub`` in the identity
+    directory (the decision-time supervision resolution reads it)."""
+    dsql().seed(
+        "identity_program_assignment",
+        [
+            {
+                "id": "e1000000-0000-4000-8000-000000000001",
+                "program_manager_user_id": PGM_SUB,
+                "project_manager_user_id": pm_sub,
+            }
+        ],
+    )
+
+
+def _set_project_owner(project_id: Any, owner: str) -> None:
+    for row in dsql().tables["project_customer_project"]:
+        if str(row["id"]) == str(project_id):
+            row["owner_user_id"] = owner
+
+
+def _seed_overdue_tasks() -> None:
+    """Three overdue open tasks: two on PROJ_A (c-1) and one on PROJ_B (c-2),
+    with distinct due dates so ordering and paging are deterministic."""
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime.now(UTC)
+    rows = [
+        (_OVERDUE_A1_ID, PROJ_A_ID, PM_CALLER.subject, now - timedelta(days=3)),
+        (_OVERDUE_A2_ID, PROJ_A_ID, PM_CALLER.subject, now - timedelta(days=1)),
+        (_OVERDUE_B1_ID, PROJ_B_ID, PM_SECOND_SUB, now - timedelta(days=2)),
+    ]
+    seed_rows(
+        "project_task",
+        [
+            {
+                "id": task_id,
+                "customer_project_id": project_id,
+                "site_id": None,
+                "title": f"Overdue {task_id}",
+                "description": None,
+                "owner": owner,
+                "status": "open",
+                "due_date": due,
+                "transitions": [],
+                "created_by": ADMIN_CALLER.subject,
+                "created_at": SEED_TS,
+                "updated_at": SEED_TS,
+            }
+            for task_id, project_id, owner, due in rows
+        ],
+    )
+
+
+def test_assignment_rule_patch_rejects_empty_merged_values_400_unchanged() -> None:
+    """CR-1 / m-4515 (contract surface): a PATCH leaving either merged
+    customerExternalId or targetUserId empty (or whitespace-only) is a TMF
+    400 InvalidInput, the rule row is unchanged and no rule.update audit row
+    is written; the scope re-authorization of the merged values against the
+    real Cedar policy set is proven in the real-Cedar router test."""
+    created = call(
+        "POST",
+        ASSIGNMENT_RULES,
+        headers=_idem("key-rule-empty-create"),
+        json_body={
+            "priority": 11,
+            "customerExternalId": "c-1",
+            "targetUserId": PM_SECOND_SUB,
+        },
+    )
+    assert created.status == 201, created.body
+    rule_id = created.body["id"]
+    before = [dict(row) for row in table_rows("project_assignment_rule")]
+
+    for index, body in enumerate(
+        (
+            {"customerExternalId": ""},
+            {"targetUserId": ""},
+            {"customerExternalId": "   "},
+            {"targetUserId": "   "},
+        )
+    ):
+        result = call(
+            "PATCH",
+            f"{ASSIGNMENT_RULES}/{rule_id}",
+            headers=_idem(f"key-rule-empty-patch-{index}"),
+            json_body=body,
+            content_type="application/merge-patch+json",
+        )
+        _assert_tmf_error(result, 400)
+        assert result.body["reason"] == "InvalidInput"
+
+    assert [dict(row) for row in table_rows("project_assignment_rule")] == before
+    assert [row for row in audit_rows() if row.get("action") == "rule.update"] == []
+
+    # A valid PATCH still updates the row and writes the one audit entry.
+    patched = call(
+        "PATCH",
+        f"{ASSIGNMENT_RULES}/{rule_id}",
+        headers=_idem("key-rule-empty-valid-patch"),
+        json_body={"priority": 12},
+        content_type="application/merge-patch+json",
+    )
+    assert patched.status == 200, patched.body
+    assert patched.body["priority"] == 12
+    updates = [row for row in audit_rows() if row.get("action") == "rule.update"]
+    assert len(updates) == 1
+    assert updates[0]["target"] == rule_id
+
+
+def test_checklist_collections_are_pm_customer_scoped_filtered_and_unfiltered() -> None:
+    """SEC-01 / CR-2 / m-4511 / m-4516: GET /projectChecklist and
+    GET /projectChecklistItem are PM customer-scoped through each checklist's
+    project — an unfiltered read returns only the caller's assigned customer's
+    rows, filtering by an unassigned customer's project / checklist is 403
+    with no data, and the admin read stays unfiltered."""
+    _seed_checklists_items_and_acceptances()
+
+    set_caller(PM_CALLER)  # assigned to c-1 only
+    checklists = call("GET", CHECKLISTS)
+    assert checklists.status == 200, checklists.body
+    assert checklists.headers["x-total-count"] == "1"
+    assert [row["id"] for row in checklists.body] == [_CHECKLIST_A_ID]
+    assert [row["customerProjectId"] for row in checklists.body] == [str(PROJ_A_ID)]
+    assert "Globex" not in json.dumps(checklists.body)
+
+    filtered = call("GET", f"{CHECKLISTS}?customerProjectId={PROJ_A_ID}")
+    assert filtered.status == 200
+    assert [row["id"] for row in filtered.body] == [_CHECKLIST_A_ID]
+
+    foreign = call("GET", f"{CHECKLISTS}?customerProjectId={PROJ_B_ID}")
+    _assert_tmf_error(foreign, 403)
+    assert _CHECKLIST_B_ID not in json.dumps(foreign.body)
+
+    items = call("GET", CHECKLIST_ITEMS)
+    assert items.status == 200, items.body
+    assert items.headers["x-total-count"] == "1"
+    assert [row["id"] for row in items.body] == [_CHECKLIST_ITEM_A_ID]
+    assert "Globex secret label" not in json.dumps(items.body)
+
+    filtered_items = call(
+        "GET", f"{CHECKLIST_ITEMS}?projectChecklistId={_CHECKLIST_A_ID}"
+    )
+    assert filtered_items.status == 200
+    assert [row["id"] for row in filtered_items.body] == [_CHECKLIST_ITEM_A_ID]
+
+    foreign_items = call(
+        "GET", f"{CHECKLIST_ITEMS}?projectChecklistId={_CHECKLIST_B_ID}"
+    )
+    _assert_tmf_error(foreign_items, 403)
+    assert "Globex secret label" not in json.dumps(foreign_items.body)
+
+    # An unknown checklist id is refused the same way (403, no data).
+    unknown_items = call("GET", f"{CHECKLIST_ITEMS}?projectChecklistId={MISSING_UUID}")
+    _assert_tmf_error(unknown_items, 403)
+
+    # Admin (unfiltered) still sees both customers' rows.
+    set_caller(ADMIN_CALLER)
+    all_checklists = call("GET", CHECKLISTS)
+    assert all_checklists.status == 200
+    assert {row["id"] for row in all_checklists.body} == {
+        _CHECKLIST_A_ID,
+        _CHECKLIST_B_ID,
+    }
+    assert all_checklists.headers["x-total-count"] == "2"
+    all_items = call("GET", CHECKLIST_ITEMS)
+    assert all_items.status == 200
+    assert {row["id"] for row in all_items.body} == {
+        _CHECKLIST_ITEM_A_ID,
+        _CHECKLIST_ITEM_B_ID,
+    }
+
+
+def test_pgm_checklist_collections_read_the_supervised_union() -> None:
+    """SEC-01/CR-2 PGM case + SEC-03/CR-3: a programManager's checklist
+    collections are row-filtered to the union of the supervised PMs'
+    customers — a supervised PM covering c-1 only shows c-1 rows and refuses
+    the c-2 filters 403; supervising a PM covering both customers widens the
+    union; removing supervision revokes on the next request."""
+    _seed_checklists_items_and_acceptances()
+    _seed_pgm_supervision(PM_CALLER.subject)  # pm-contract-sub covers c-1 only
+    set_caller(PGM_CALLER)
+
+    checklists = call("GET", CHECKLISTS)
+    assert checklists.status == 200, checklists.body
+    assert [row["id"] for row in checklists.body] == [_CHECKLIST_A_ID]
+    foreign = call("GET", f"{CHECKLISTS}?customerProjectId={PROJ_B_ID}")
+    _assert_tmf_error(foreign, 403)
+    items = call("GET", CHECKLIST_ITEMS)
+    assert items.status == 200
+    assert [row["id"] for row in items.body] == [_CHECKLIST_ITEM_A_ID]
+    foreign_items = call(
+        "GET", f"{CHECKLIST_ITEMS}?projectChecklistId={_CHECKLIST_B_ID}"
+    )
+    _assert_tmf_error(foreign_items, 403)
+
+    # Supervising pm-second (covers c-1 and c-2) widens the union to both.
+    dsql().tables["identity_program_assignment"] = [
+        {
+            "id": "e1000000-0000-4000-8000-000000000002",
+            "program_manager_user_id": PGM_SUB,
+            "project_manager_user_id": PM_SECOND_SUB,
+        }
+    ]
+    both_checklists = call("GET", CHECKLISTS)
+    assert both_checklists.status == 200
+    assert {row["id"] for row in both_checklists.body} == {
+        _CHECKLIST_A_ID,
+        _CHECKLIST_B_ID,
+    }
+    filtered_b = call("GET", f"{CHECKLISTS}?customerProjectId={PROJ_B_ID}")
+    assert filtered_b.status == 200
+    assert [row["id"] for row in filtered_b.body] == [_CHECKLIST_B_ID]
+    both_items = call("GET", CHECKLIST_ITEMS)
+    assert {row["id"] for row in both_items.body} == {
+        _CHECKLIST_ITEM_A_ID,
+        _CHECKLIST_ITEM_B_ID,
+    }
+    filtered_items_b = call(
+        "GET", f"{CHECKLIST_ITEMS}?projectChecklistId={_CHECKLIST_B_ID}"
+    )
+    assert [row["id"] for row in filtered_items_b.body] == [_CHECKLIST_ITEM_B_ID]
+
+    # Removing supervision revokes oversight on the next request.
+    dsql().tables["identity_program_assignment"] = []
+    revoked = call("GET", CHECKLISTS)
+    assert revoked.status == 200
+    assert revoked.body == []
+    revoked_filter = call("GET", f"{CHECKLISTS}?customerProjectId={PROJ_A_ID}")
+    _assert_tmf_error(revoked_filter, 403)
+
+
+def test_pgm_collection_reads_use_the_supervised_union() -> None:
+    """SEC-03 / CR-3 / m-4512 / m-4517: a programManager's collection reads
+    resolve the decision-time supervised union across /customerProject,
+    /projectSite, /projectTask, /projectChecklist and /projectAcceptance —
+    in-scope rows are visible, an out-of-scope project filter is 403 (no
+    data), a wider supervised union shows both customers' rows, and removing
+    supervision revokes on the next decision."""
+    _seed_checklists_items_and_acceptances()
+    _seed_pgm_supervision(PM_CALLER.subject)  # covers c-1 only
+    set_caller(PGM_CALLER)
+
+    projects = call("GET", CUSTOMER_PROJECTS)
+    assert projects.status == 200, projects.body
+    assert [row["id"] for row in projects.body] == [str(PROJ_A_ID)]
+    assert "Globex" not in json.dumps(projects.body)
+    sites = call("GET", PROJECT_SITES)
+    assert sites.status == 200
+    assert {row["customerProjectId"] for row in sites.body} == {str(PROJ_A_ID)}
+    tasks = call("GET", PROJECT_TASKS)
+    assert tasks.status == 200
+    assert {row["customerProjectId"] for row in tasks.body} == {str(PROJ_A_ID)}
+    checklists = call("GET", CHECKLISTS)
+    assert [row["id"] for row in checklists.body] == [_CHECKLIST_A_ID]
+    acceptances = call("GET", ACCEPTANCES)
+    assert [row["id"] for row in acceptances.body] == [_ACCEPTANCE_A_ID]
+
+    # Out-of-scope filters refused 403 with no data.
+    for path in (
+        f"{CUSTOMER_PROJECTS}?customerExternalId={CUSTOMER_B}",
+        f"{PROJECT_SITES}?customerProjectId={PROJ_B_ID}",
+        f"{PROJECT_TASKS}?customerProjectId={PROJ_B_ID}",
+        f"{CHECKLISTS}?customerProjectId={PROJ_B_ID}",
+        f"{ACCEPTANCES}?customerProjectId={PROJ_B_ID}",
+    ):
+        refused = call("GET", path)
+        _assert_tmf_error(refused, 403)
+        assert "Globex" not in json.dumps(refused.body), path
+
+    # Supervising pm-second (covers c-1 and c-2) widens the union to both.
+    dsql().tables["identity_program_assignment"] = [
+        {
+            "id": "e1000000-0000-4000-8000-000000000002",
+            "program_manager_user_id": PGM_SUB,
+            "project_manager_user_id": PM_SECOND_SUB,
+        }
+    ]
+    both_projects = call("GET", CUSTOMER_PROJECTS)
+    assert {row["id"] for row in both_projects.body} == {
+        str(PROJ_A_ID),
+        str(PROJ_B_ID),
+    }
+    both_sites = call("GET", f"{PROJECT_SITES}?customerProjectId={PROJ_B_ID}")
+    assert both_sites.status == 200
+    assert {row["customerProjectId"] for row in both_sites.body} == {str(PROJ_B_ID)}
+    both_tasks = call("GET", f"{PROJECT_TASKS}?customerProjectId={PROJ_B_ID}")
+    assert both_tasks.status == 200
+    assert {row["customerProjectId"] for row in both_tasks.body} == {str(PROJ_B_ID)}
+    both_checklists = call("GET", f"{CHECKLISTS}?customerProjectId={PROJ_B_ID}")
+    assert both_checklists.status == 200
+    assert [row["id"] for row in both_checklists.body] == [_CHECKLIST_B_ID]
+    both_acceptances = call("GET", f"{ACCEPTANCES}?customerProjectId={PROJ_B_ID}")
+    assert both_acceptances.status == 200
+    assert [row["id"] for row in both_acceptances.body] == [_ACCEPTANCE_B_ID]
+    filtered_customer = call(
+        "GET", f"{CUSTOMER_PROJECTS}?customerExternalId={CUSTOMER_B}"
+    )
+    assert filtered_customer.status == 200
+    assert [row["id"] for row in filtered_customer.body] == [str(PROJ_B_ID)]
+
+    # Removing supervision revokes oversight on the next request: the PGM has
+    # no own assignments, so the collections are empty and filters are 403.
+    dsql().tables["identity_program_assignment"] = []
+    revoked_projects = call("GET", CUSTOMER_PROJECTS)
+    assert revoked_projects.status == 200
+    assert revoked_projects.body == []
+    revoked_sites = call("GET", PROJECT_SITES)
+    assert revoked_sites.status == 200
+    assert revoked_sites.body == []
+    revoked_filter = call("GET", f"{ACCEPTANCES}?customerProjectId={PROJ_A_ID}")
+    _assert_tmf_error(revoked_filter, 403)
+
+
+def test_internal_read_only_collection_reads_return_all_customers() -> None:
+    """SEC-03 / CR-3 / m-4512 / m-4517: the internalReadOnly role holds the
+    read-any permit — its collections (/customerProject, /projectSite,
+    /projectTask, /projectChecklist, /projectAcceptance) return every
+    customer's rows despite the caller holding no identity_customer_assignment
+    rows."""
+    _seed_checklists_items_and_acceptances()
+    set_caller(INTERNAL_READ_ONLY_CALLER)
+
+    projects = call("GET", CUSTOMER_PROJECTS)
+    assert projects.status == 200, projects.body
+    assert {row["id"] for row in projects.body} == {
+        str(PROJ_A_ID),
+        str(PROJ_B_ID),
+    }
+    sites = call("GET", PROJECT_SITES)
+    assert sites.status == 200
+    assert {row["customerProjectId"] for row in sites.body} == {
+        str(PROJ_A_ID),
+        str(PROJ_B_ID),
+    }
+    tasks = call("GET", PROJECT_TASKS)
+    assert tasks.status == 200
+    assert {row["customerProjectId"] for row in tasks.body} == {
+        str(PROJ_A_ID),
+        str(PROJ_B_ID),
+    }
+    checklists = call("GET", CHECKLISTS)
+    assert checklists.status == 200
+    assert {row["id"] for row in checklists.body} == {
+        _CHECKLIST_A_ID,
+        _CHECKLIST_B_ID,
+    }
+    acceptances = call("GET", ACCEPTANCES)
+    assert acceptances.status == 200
+    assert {row["id"] for row in acceptances.body} == {
+        _ACCEPTANCE_A_ID,
+        _ACCEPTANCE_B_ID,
+    }
+    filtered_b = call("GET", f"{PROJECT_SITES}?customerProjectId={PROJ_B_ID}")
+    assert filtered_b.status == 200
+    assert {row["customerProjectId"] for row in filtered_b.body} == {str(PROJ_B_ID)}
+
+
+def test_overdue_task_customer_project_filter_and_sql_paging_headers() -> None:
+    """CR-4 / m-4518: GET /overdueTask applies its contract customerProjectId
+    filter composed with the role scope and paginates in SQL with honest
+    headers — only the requested project's rows, X-Total-Count is the total
+    count (not the page length), X-Result-Count is the page length, ordered by
+    due date; a PM filtering an out-of-scope project is 403 with no data."""
+    _seed_overdue_tasks()
+    _set_project_owner(PROJ_A_ID, PM_CALLER.subject)
+    _set_project_owner(PROJ_B_ID, PM_SECOND_SUB)
+
+    # Admin: unfiltered pages over the SQL total (3 tasks, dates -3d, -2d, -1d).
+    page = call("GET", f"{OVERDUE}?limit=2")
+    assert page.status == 200, page.body
+    assert page.headers["x-total-count"] == "3"
+    assert page.headers["x-result-count"] == "2"
+    assert [entry["id"] for entry in page.body] == [_OVERDUE_A1_ID, _OVERDUE_B1_ID]
+
+    page_two = call("GET", f"{OVERDUE}?limit=2&offset=2")
+    assert page_two.status == 200
+    assert page_two.headers["x-total-count"] == "3"
+    assert page_two.headers["x-result-count"] == "1"
+    assert [entry["id"] for entry in page_two.body] == [_OVERDUE_A2_ID]
+
+    filtered = call("GET", f"{OVERDUE}?customerProjectId={PROJ_B_ID}")
+    assert filtered.status == 200, filtered.body
+    assert [entry["id"] for entry in filtered.body] == [_OVERDUE_B1_ID]
+    assert filtered.headers["x-total-count"] == "1"
+    assert filtered.headers["x-result-count"] == "1"
+
+    filtered_a = call("GET", f"{OVERDUE}?customerProjectId={PROJ_A_ID}&limit=1")
+    assert filtered_a.status == 200
+    assert [entry["id"] for entry in filtered_a.body] == [_OVERDUE_A1_ID]
+    assert filtered_a.headers["x-total-count"] == "2"
+    assert filtered_a.headers["x-result-count"] == "1"
+
+    # PM owning PROJ_A only: scoped to owned projects, out-of-scope filter 403.
+    set_caller(PM_CALLER)
+    scoped = call("GET", OVERDUE)
+    assert scoped.status == 200
+    assert {entry["id"] for entry in scoped.body} == {
+        _OVERDUE_A1_ID,
+        _OVERDUE_A2_ID,
+    }
+    assert scoped.headers["x-total-count"] == "2"
+    refused = call("GET", f"{OVERDUE}?customerProjectId={PROJ_B_ID}")
+    _assert_tmf_error(refused, 403)
+    assert _OVERDUE_B1_ID not in json.dumps(refused.body)
+    in_scope = call("GET", f"{OVERDUE}?customerProjectId={PROJ_A_ID}")
+    assert in_scope.status == 200
+    assert {entry["id"] for entry in in_scope.body} == {
+        _OVERDUE_A1_ID,
+        _OVERDUE_A2_ID,
+    }
+
+
+def test_dangling_checklist_item_without_parent_checklist_returns_404() -> None:
+    """SEC-02 / CR-7 / m-4513 / m-4521: an item row whose parent checklist row
+    is missing fails closed with 404 (it is never returned 200 without
+    resolving and authorizing its project)."""
+    seed_rows(
+        "project_checklist_item",
+        [
+            {
+                "id": _DANGLING_ITEM_ID,
+                "project_checklist_id": _MISSING_CHECKLIST_ID,
+                "template_item_id": None,
+                "item_key": None,
+                "label": "Dangling item",
+                "mandatory": True,
+                "state": "open",
+                "assigned_to_user_id": None,
+                "completed_by_user_id": None,
+                "completed_at": None,
+                "created_at": SEED_TS,
+            }
+        ],
+    )
+    # The read-any role would have been served 200 by the old fail-open path.
+    set_caller(INTERNAL_READ_ONLY_CALLER)
+    dangling = call("GET", f"{CHECKLIST_ITEMS}/{_DANGLING_ITEM_ID}")
+    _assert_tmf_error(dangling, 404)
+    assert dangling.body["reason"] == "NotFound"
+    assert _MISSING_CHECKLIST_ID in dangling.body["message"]
+
+    set_caller(PM_CALLER)
+    pm_dangling = call("GET", f"{CHECKLIST_ITEMS}/{_DANGLING_ITEM_ID}")
+    _assert_tmf_error(pm_dangling, 404)
+
+
+def test_my_follow_ups_overdue_flag_is_true_within_the_first_day_past_due() -> None:
+    """CR-8 / m-4522: the follow-up overdue flag uses the same ``due_date <
+    now`` predicate as /overdueTask — a task 1-23h past due is overdue true
+    (daysPastDue 0 on /overdueTask, so the old whole-days check hid it) and a
+    not-yet-due task is overdue false."""
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime.now(UTC)
+    seed_rows(
+        "project_task",
+        [
+            {
+                "id": _PAST_DUE_TASK_ID,
+                "customer_project_id": PROJ_A_ID,
+                "site_id": None,
+                "title": "Due two hours ago",
+                "description": None,
+                "owner": PM_CALLER.subject,
+                "status": "open",
+                "due_date": now - timedelta(hours=2),
+                "transitions": [],
+                "created_by": ADMIN_CALLER.subject,
+                "created_at": SEED_TS,
+                "updated_at": SEED_TS,
+            },
+            {
+                "id": _FUTURE_TASK_ID,
+                "customer_project_id": PROJ_A_ID,
+                "site_id": None,
+                "title": "Due in two hours",
+                "description": None,
+                "owner": PM_CALLER.subject,
+                "status": "open",
+                "due_date": now + timedelta(hours=2),
+                "transitions": [],
+                "created_by": ADMIN_CALLER.subject,
+                "created_at": SEED_TS,
+                "updated_at": SEED_TS,
+            },
+        ],
+    )
+    set_caller(PM_CALLER)
+    follow = call("GET", FOLLOW_UPS)
+    assert follow.status == 200, follow.body
+    by_id = {task["id"]: task for task in follow.body["tasks"]}
+    assert by_id[_PAST_DUE_TASK_ID]["overdue"] is True
+    assert by_id[_FUTURE_TASK_ID]["overdue"] is False
+
+    # The same task is listed by /overdueTask with daysPastDue 0 — the two
+    # reads agree on the predicate.
+    set_caller(ADMIN_CALLER)
+    overdue = call("GET", OVERDUE)
+    assert overdue.status == 200, overdue.body
+    entries = {entry["id"]: entry for entry in overdue.body}
+    assert _PAST_DUE_TASK_ID in entries
+    assert entries[_PAST_DUE_TASK_ID]["daysPastDue"] == 0
+    assert _FUTURE_TASK_ID not in entries

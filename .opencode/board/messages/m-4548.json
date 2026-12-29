@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-29T19:10:46.648Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Test re-verify cycle 2: review fix round 1 verified at API level (CR-9 tests added, report cycle 4)",
+  "body": "Test cycle 4 on HEAD c599b870 (backend review fix round 1 commit on top of ed46ff8f). Report: openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md; digest 2ca8d1f1791330082a52117633e9bbedbf88ca08190b8a641220c4491f31286b; validationRun 0a9cc335-c6b4-4386-93eb-aad2c1062572:1; testRun be47ed0f-9227-446a-994a-9ab64fa085fb:1. Files changed this test run: tests/contract/test_project_management_contract.py (8 new CR-9 tests; module collects 314), tests/security/test_pm_assignment_policy.py (5 new real-Cedar router tests; file 20 tests), openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md (cycle 4: traceability rows updated, CR-9 adjudication row, suites/coverage/operational evidence/defects; new advisory TS-CLIENT-01 generated-client drift raised to frontend-developer). Suites on this tree: project-management 1188 (cov 91%), identity-access 138 (89%), py-common 620 (95%), contract pair 345 passed 0 xfailed/xpassed (runxfail 22), targeted security 136 passed (2 cloud skipped), integration 26, existing PM harness 35, entity/four-date contract 59, portal 198, ui-kit 122, api-clients 8, infra 36 suites/770, lambda bundles 30/21/17/13, seed/smoke self-check exit 0, openspec strict valid, ruff check/format clean. RISKY SPOTS TO CHECK: (1) the 5 real-Cedar router tests rely on harness-seeded checklists/acceptances and per-test supervision rows (identity_program_assignment) to exercise the PGM union and revocation; (2) the contract overdue test seeds due dates relative to datetime.now(UTC) (-3d/-2d/-1d and +/-2h) — deterministic within the day, no sleeps; (3) full combined tests/security still shows 16 pre-existing failures (14 m-0200 cross-harness + 2 MAIN-SEC-01 archetype timeouts, m-4503) with all our files passing; vertical slice passes 9/9 when protected paths are clean; (4) codegen freshness check produced a diff in packages/api-clients/src/generated/project-management.ts, restored to HEAD and raised TS-CLIENT-01; (5) Playwright e2e remains 8 skipped (no deployed dev env; 13.4 gate not run); pillow CVE-2026-137940 remains accepted residual DEF-PM-07; task 11.3 closed not applicable. Re-review requested for cycle 2: verify the API-level coverage of CR-1..CR-4, CR-8, SEC-01..03 and the updated traceability.",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md",
+    "tests/contract/test_project_management_contract.py",
+    "tests/security/test_pm_assignment_policy.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4548"
+}

@@ -1586,3 +1586,536 @@ def test_router__closed_project_guard_after_cedar_unauthorized_learns_nothing(
         json_body={"targetOwner": PM_SECOND_SUB},
     )
     _assert_error(guarded, 409, "ProjectClosed")
+
+
+# ---------------------------------------------------------------------------
+# Review fix round 1 (CR-1..CR-4, CR-8, SEC-01..SEC-03) — real-Cedar router
+# tests (CR-9 / m-4523): the merged rule scope retarget, the checklist/item
+# collection scoping, the PGM supervised-union and read-only collection reads,
+# the overdueTask customerProjectId filter/scope and the dangling checklist
+# item 404 — all through the real Cedar policy set via the real policy helper.
+# ---------------------------------------------------------------------------
+
+_RC_CHECKLIST_A_ID = "d1000000-0000-4000-8000-000000000001"
+_RC_CHECKLIST_B_ID = "d1000000-0000-4000-8000-000000000002"
+_RC_CHECKLIST_ITEM_A_ID = "d1000000-0000-4000-8000-000000000011"
+_RC_CHECKLIST_ITEM_B_ID = "d1000000-0000-4000-8000-000000000012"
+_RC_ACCEPTANCE_A_ID = "d1000000-0000-4000-8000-000000000021"
+_RC_ACCEPTANCE_B_ID = "d1000000-0000-4000-8000-000000000022"
+_RC_DANGLING_ITEM_ID = "d1000000-0000-4000-8000-000000000031"
+_RC_MISSING_CHECKLIST_ID = "d1000000-0000-4000-8000-000000000099"
+_RC_OVERDUE_A1_ID = "d1000000-0000-4000-8000-000000000501"
+_RC_OVERDUE_A2_ID = "d1000000-0000-4000-8000-000000000502"
+_RC_OVERDUE_B1_ID = "d1000000-0000-4000-8000-000000000503"
+
+
+def _seed_rc_checklists_items_and_acceptances() -> None:
+    """Seed one checklist, one item and one acceptance for PROJ_A (c-1) and
+    PROJ_B (c-2) — the rows the collection-scoping legs read."""
+    dsql().seed(
+        "project_checklist",
+        [
+            {
+                "id": _RC_CHECKLIST_A_ID,
+                "customer_project_id": PROJ_A_ID,
+                "kind": "handoff",
+                "template_id": None,
+                "created_at": "2026-12-06T18:00:00+00:00",
+            },
+            {
+                "id": _RC_CHECKLIST_B_ID,
+                "customer_project_id": PROJ_B_ID,
+                "kind": "handoff",
+                "template_id": None,
+                "created_at": "2026-12-06T18:00:00+00:00",
+            },
+        ],
+    )
+    dsql().seed(
+        "project_checklist_item",
+        [
+            {
+                "id": _RC_CHECKLIST_ITEM_A_ID,
+                "project_checklist_id": _RC_CHECKLIST_A_ID,
+                "template_item_id": None,
+                "item_key": None,
+                "label": "Acme handoff item",
+                "mandatory": True,
+                "state": "open",
+                "assigned_to_user_id": None,
+                "completed_by_user_id": None,
+                "completed_at": None,
+                "created_at": "2026-12-06T18:00:00+00:00",
+            },
+            {
+                "id": _RC_CHECKLIST_ITEM_B_ID,
+                "project_checklist_id": _RC_CHECKLIST_B_ID,
+                "template_item_id": None,
+                "item_key": None,
+                "label": "Globex secret label",
+                "mandatory": True,
+                "state": "open",
+                "assigned_to_user_id": None,
+                "completed_by_user_id": None,
+                "completed_at": None,
+                "created_at": "2026-12-06T18:00:00+00:00",
+            },
+        ],
+    )
+    dsql().seed(
+        "project_customer_acceptance",
+        [
+            {
+                "id": _RC_ACCEPTANCE_A_ID,
+                "customer_project_id": PROJ_A_ID,
+                "accepted_by_user_id": PM_CALLER.subject,
+                "accepted_at": "2026-12-06T18:00:00+00:00",
+                "evidence_reference": "ev-a",
+            },
+            {
+                "id": _RC_ACCEPTANCE_B_ID,
+                "customer_project_id": PROJ_B_ID,
+                "accepted_by_user_id": "pm-2",
+                "accepted_at": "2026-12-06T18:00:00+00:00",
+                "evidence_reference": "ev-b",
+            },
+        ],
+    )
+
+
+def _seed_rc_overdue_tasks() -> None:
+    """Three overdue open tasks: two on PROJ_A (c-1) and one on PROJ_B (c-2),
+    ordered by due date (-3d, -2d, -1d)."""
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime.now(UTC)
+    rows = [
+        (_RC_OVERDUE_A1_ID, PROJ_A_ID, PM_CALLER.subject, now - timedelta(days=3)),
+        (_RC_OVERDUE_A2_ID, PROJ_A_ID, PM_CALLER.subject, now - timedelta(days=1)),
+        (_RC_OVERDUE_B1_ID, PROJ_B_ID, PM_SECOND_SUB, now - timedelta(days=2)),
+    ]
+    dsql().seed(
+        "project_task",
+        [
+            {
+                "id": task_id,
+                "customer_project_id": project_id,
+                "site_id": None,
+                "title": f"Overdue {task_id}",
+                "description": None,
+                "owner": owner,
+                "status": "open",
+                "due_date": due,
+                "transitions": [],
+                "created_by": ADMIN_CALLER.subject,
+                "created_at": "2026-12-06T18:00:00+00:00",
+                "updated_at": "2026-12-06T18:00:00+00:00",
+            }
+            for task_id, project_id, owner, due in rows
+        ],
+    )
+
+
+def test_router__assignment_rule_patch_reauthorizes_merged_scope_with_real_cedar() -> (
+    None
+):
+    """CR-1 / m-4515: PATCH /projectAssignmentRule re-authorizes the **merged**
+    customerExternalId/targetUserId against the PGM scope, not only the
+    pre-patch row — retargeting an in-scope rule to an out-of-scope customer
+    or an unsupervised PM is 403, the row is unchanged and no ``rule.update``
+    audit row is written; an in-scope PATCH is 200 with one audit row; empty
+    merged values are 400 InvalidInput before any write."""
+    _seed_pgm_supervision()  # pgm supervises pm-contract-sub (c-1 only)
+    set_caller(PGM_CALLER)
+    created = call(
+        "POST",
+        f"{BASE}/projectAssignmentRule",
+        headers=_idem("key-rc-rule-patch-create"),
+        json_body={
+            "priority": 21,
+            "customerExternalId": "c-1",
+            "targetUserId": PM_CALLER.subject,
+        },
+    )
+    assert created.status == 201, created.body
+    rule_id = created.body["id"]
+    before = [dict(row) for row in dsql().tables["project_assignment_rule"]]
+
+    def rule_update_audits() -> list[dict[str, Any]]:
+        return [
+            row
+            for row in dsql().tables.get("identity_audit_entry", [])
+            if row.get("action") == "rule.update"
+        ]
+
+    audits_before = rule_update_audits()
+
+    # Retarget to an out-of-scope customer (c-2) → 403 before any write.
+    out_customer = call(
+        "PATCH",
+        f"{BASE}/projectAssignmentRule/{rule_id}",
+        headers=_idem("key-rc-rule-patch-out-customer"),
+        json_body={"customerExternalId": "c-2"},
+        content_type="application/merge-patch+json",
+    )
+    _assert_error(out_customer, 403, "Forbidden")
+    # Retarget to an unsupervised PM (pm-second) → 403 before any write.
+    out_target = call(
+        "PATCH",
+        f"{BASE}/projectAssignmentRule/{rule_id}",
+        headers=_idem("key-rc-rule-patch-out-target"),
+        json_body={"targetUserId": PM_SECOND_SUB},
+        content_type="application/merge-patch+json",
+    )
+    _assert_error(out_target, 403, "Forbidden")
+    assert [dict(row) for row in dsql().tables["project_assignment_rule"]] == before, (
+        "the rule row is unchanged on a 403"
+    )
+    assert rule_update_audits() == audits_before
+
+    # Empty merged value → 400 InvalidInput, unchanged, no audit row.
+    empty = call(
+        "PATCH",
+        f"{BASE}/projectAssignmentRule/{rule_id}",
+        headers=_idem("key-rc-rule-patch-empty"),
+        json_body={"targetUserId": "  "},
+        content_type="application/merge-patch+json",
+    )
+    _assert_error(empty, 400, "InvalidInput")
+    assert [dict(row) for row in dsql().tables["project_assignment_rule"]] == before
+    assert rule_update_audits() == audits_before
+
+    # In-scope PATCH (merged values stay c-1 -> supervised pm-contract-sub).
+    in_scope = call(
+        "PATCH",
+        f"{BASE}/projectAssignmentRule/{rule_id}",
+        headers=_idem("key-rc-rule-patch-in-scope"),
+        json_body={"priority": 22, "active": False},
+        content_type="application/merge-patch+json",
+    )
+    assert in_scope.status == 200, in_scope.body
+    assert in_scope.body["priority"] == 22
+    assert in_scope.body["active"] is False
+    assert in_scope.body["customerExternalId"] == "c-1"
+    assert in_scope.body["targetUserId"] == PM_CALLER.subject
+    updates = rule_update_audits()
+    assert len(updates) == 1
+    assert updates[0]["target"] == rule_id
+
+    # A PM (customerProjectManager) cannot patch rules at all (403, unchanged).
+    set_caller(PM_CALLER)
+    pm_denied = call(
+        "PATCH",
+        f"{BASE}/projectAssignmentRule/{rule_id}",
+        headers=_idem("key-rc-rule-patch-pm"),
+        json_body={"priority": 23},
+        content_type="application/merge-patch+json",
+    )
+    _assert_error(pm_denied, 403, "Forbidden")
+    assert rule_update_audits() == updates
+
+
+def test_router__checklist_collections_are_pm_and_pgm_scoped_with_real_cedar() -> None:
+    """SEC-01 / CR-2 / m-4511 / m-4516: GET /projectChecklist and
+    GET /projectChecklistItem are customer-scoped through each checklist's
+    project with real Cedar — PM unfiltered/filtered shows only c-1, foreign
+    project/checklist filter is 403 with no data, a PGM sees the supervised
+    union, and admin stays unfiltered."""
+    _seed_rc_checklists_items_and_acceptances()
+
+    set_caller(PM_CALLER)
+    pm_checklists = call("GET", f"{BASE}/projectChecklist")
+    assert pm_checklists.status == 200, pm_checklists.body
+    assert [row["id"] for row in pm_checklists.body] == [_RC_CHECKLIST_A_ID]
+    assert "Globex" not in json.dumps(pm_checklists.body)
+    pm_own = call("GET", f"{BASE}/projectChecklist?customerProjectId={PROJ_A_ID}")
+    assert pm_own.status == 200
+    assert [row["id"] for row in pm_own.body] == [_RC_CHECKLIST_A_ID]
+    pm_foreign = call("GET", f"{BASE}/projectChecklist?customerProjectId={PROJ_B_ID}")
+    _assert_error(pm_foreign, 403, "Forbidden")
+    assert _RC_CHECKLIST_B_ID not in json.dumps(pm_foreign.body)
+
+    pm_items = call("GET", f"{BASE}/projectChecklistItem")
+    assert pm_items.status == 200, pm_items.body
+    assert [row["id"] for row in pm_items.body] == [_RC_CHECKLIST_ITEM_A_ID]
+    assert "Globex secret label" not in json.dumps(pm_items.body)
+    pm_items_own = call(
+        "GET", f"{BASE}/projectChecklistItem?projectChecklistId={_RC_CHECKLIST_A_ID}"
+    )
+    assert pm_items_own.status == 200
+    assert [row["id"] for row in pm_items_own.body] == [_RC_CHECKLIST_ITEM_A_ID]
+    pm_items_foreign = call(
+        "GET", f"{BASE}/projectChecklistItem?projectChecklistId={_RC_CHECKLIST_B_ID}"
+    )
+    _assert_error(pm_items_foreign, 403, "Forbidden")
+    assert "Globex secret label" not in json.dumps(pm_items_foreign.body)
+
+    # PGM supervising pm-second (covers c-1 and c-2) sees the supervised union.
+    dsql().seed(
+        "identity_program_assignment",
+        [
+            {
+                "id": "e1000000-0000-4000-8000-000000000002",
+                "program_manager_user_id": PGM_SUB,
+                "project_manager_user_id": PM_SECOND_SUB,
+            }
+        ],
+    )
+    set_caller(PGM_CALLER)
+    pgm_checklists = call("GET", f"{BASE}/projectChecklist")
+    assert pgm_checklists.status == 200, pgm_checklists.body
+    assert {row["id"] for row in pgm_checklists.body} == {
+        _RC_CHECKLIST_A_ID,
+        _RC_CHECKLIST_B_ID,
+    }
+    pgm_foreign = call("GET", f"{BASE}/projectChecklist?customerProjectId={PROJ_B_ID}")
+    assert pgm_foreign.status == 200
+    assert [row["id"] for row in pgm_foreign.body] == [_RC_CHECKLIST_B_ID]
+    pgm_items = call("GET", f"{BASE}/projectChecklistItem")
+    assert pgm_items.status == 200
+    assert {row["id"] for row in pgm_items.body} == {
+        _RC_CHECKLIST_ITEM_A_ID,
+        _RC_CHECKLIST_ITEM_B_ID,
+    }
+    pgm_items_b = call(
+        "GET", f"{BASE}/projectChecklistItem?projectChecklistId={_RC_CHECKLIST_B_ID}"
+    )
+    assert pgm_items_b.status == 200
+    assert [row["id"] for row in pgm_items_b.body] == [_RC_CHECKLIST_ITEM_B_ID]
+
+    # Admin remains unfiltered.
+    set_caller(ADMIN_CALLER)
+    admin_checklists = call("GET", f"{BASE}/projectChecklist")
+    assert admin_checklists.status == 200
+    assert {row["id"] for row in admin_checklists.body} == {
+        _RC_CHECKLIST_A_ID,
+        _RC_CHECKLIST_B_ID,
+    }
+    admin_items = call("GET", f"{BASE}/projectChecklistItem")
+    assert {row["id"] for row in admin_items.body} == {
+        _RC_CHECKLIST_ITEM_A_ID,
+        _RC_CHECKLIST_ITEM_B_ID,
+    }
+
+
+def test_router__pgm_and_read_only_collections_resolve_the_supervised_union_with_real_cedar() -> (
+    None
+):
+    """SEC-03 / CR-3 / m-4512 / m-4517: with real Cedar the PGM's collection
+    reads (/customerProject, /projectSite, /projectTask, /projectChecklist,
+    /projectAcceptance) resolve the supervised union — in-scope rows visible,
+    out-of-scope filters 403, a wider union shows both customers, unassignment
+    revokes on the next decision — and the internalReadOnly collections return
+    all customers' rows (the read-any permit)."""
+    _seed_rc_checklists_items_and_acceptances()
+    _seed_pgm_supervision(PM_CALLER.subject)  # c-1 only
+    set_caller(PGM_CALLER)
+
+    pgm_projects = call("GET", f"{BASE}/customerProject")
+    assert pgm_projects.status == 200, pgm_projects.body
+    assert [row["id"] for row in pgm_projects.body] == [str(PROJ_A_ID)]
+    assert "Globex" not in json.dumps(pgm_projects.body)
+    pgm_sites = call("GET", f"{BASE}/projectSite")
+    assert pgm_sites.status == 200
+    assert {row["customerProjectId"] for row in pgm_sites.body} == {str(PROJ_A_ID)}
+    pgm_tasks = call("GET", f"{BASE}/projectTask")
+    assert pgm_tasks.status == 200
+    assert {row["customerProjectId"] for row in pgm_tasks.body} == {str(PROJ_A_ID)}
+    pgm_checklists = call("GET", f"{BASE}/projectChecklist")
+    assert [row["id"] for row in pgm_checklists.body] == [_RC_CHECKLIST_A_ID]
+    pgm_acceptances = call("GET", f"{BASE}/projectAcceptance")
+    assert [row["id"] for row in pgm_acceptances.body] == [_RC_ACCEPTANCE_A_ID]
+
+    for path in (
+        f"{BASE}/customerProject?customerExternalId=c-2",
+        f"{BASE}/projectSite?customerProjectId={PROJ_B_ID}",
+        f"{BASE}/projectTask?customerProjectId={PROJ_B_ID}",
+        f"{BASE}/projectChecklist?customerProjectId={PROJ_B_ID}",
+        f"{BASE}/projectAcceptance?customerProjectId={PROJ_B_ID}",
+    ):
+        refused = call("GET", path)
+        _assert_error(refused, 403, "Forbidden")
+        assert "Globex" not in json.dumps(refused.body), path
+
+    # Widen the union: supervise pm-second (covers c-1 and c-2).
+    dsql().tables["identity_program_assignment"] = [
+        {
+            "id": "e1000000-0000-4000-8000-000000000002",
+            "program_manager_user_id": PGM_SUB,
+            "project_manager_user_id": PM_SECOND_SUB,
+        }
+    ]
+    both_projects = call("GET", f"{BASE}/customerProject")
+    assert {row["id"] for row in both_projects.body} == {
+        str(PROJ_A_ID),
+        str(PROJ_B_ID),
+    }
+    both_sites = call("GET", f"{BASE}/projectSite?customerProjectId={PROJ_B_ID}")
+    assert both_sites.status == 200
+    assert {row["customerProjectId"] for row in both_sites.body} == {str(PROJ_B_ID)}
+    both_tasks = call("GET", f"{BASE}/projectTask?customerProjectId={PROJ_B_ID}")
+    assert both_tasks.status == 200
+    assert {row["customerProjectId"] for row in both_tasks.body} == {str(PROJ_B_ID)}
+    both_checklists = call(
+        "GET", f"{BASE}/projectChecklist?customerProjectId={PROJ_B_ID}"
+    )
+    assert both_checklists.status == 200
+    assert [row["id"] for row in both_checklists.body] == [_RC_CHECKLIST_B_ID]
+    both_acceptances = call(
+        "GET", f"{BASE}/projectAcceptance?customerProjectId={PROJ_B_ID}"
+    )
+    assert both_acceptances.status == 200
+    assert [row["id"] for row in both_acceptances.body] == [_RC_ACCEPTANCE_B_ID]
+    filtered_customer = call("GET", f"{BASE}/customerProject?customerExternalId=c-2")
+    assert filtered_customer.status == 200
+    assert [row["id"] for row in filtered_customer.body] == [str(PROJ_B_ID)]
+
+    # Unassignment revokes oversight on the next decision.
+    dsql().tables["identity_program_assignment"] = []
+    revoked_projects = call("GET", f"{BASE}/customerProject")
+    assert revoked_projects.status == 200
+    assert revoked_projects.body == []
+    revoked_sites = call("GET", f"{BASE}/projectSite")
+    assert revoked_sites.status == 200
+    assert revoked_sites.body == []
+    revoked_acceptance_filter = call(
+        "GET", f"{BASE}/projectAcceptance?customerProjectId={PROJ_A_ID}"
+    )
+    _assert_error(revoked_acceptance_filter, 403, "Forbidden")
+
+    # internalReadOnly: read-any collections return every customer's rows.
+    set_caller(INTERNAL_READ_ONLY_CALLER)
+    ro_projects = call("GET", f"{BASE}/customerProject")
+    assert ro_projects.status == 200, ro_projects.body
+    assert {row["id"] for row in ro_projects.body} == {
+        str(PROJ_A_ID),
+        str(PROJ_B_ID),
+    }
+    ro_sites = call("GET", f"{BASE}/projectSite")
+    assert ro_sites.status == 200
+    assert {row["customerProjectId"] for row in ro_sites.body} == {
+        str(PROJ_A_ID),
+        str(PROJ_B_ID),
+    }
+    ro_tasks = call("GET", f"{BASE}/projectTask")
+    assert ro_tasks.status == 200
+    assert {row["customerProjectId"] for row in ro_tasks.body} == {
+        str(PROJ_A_ID),
+        str(PROJ_B_ID),
+    }
+    ro_checklists = call("GET", f"{BASE}/projectChecklist")
+    assert ro_checklists.status == 200
+    assert {row["id"] for row in ro_checklists.body} == {
+        _RC_CHECKLIST_A_ID,
+        _RC_CHECKLIST_B_ID,
+    }
+    ro_acceptances = call("GET", f"{BASE}/projectAcceptance")
+    assert ro_acceptances.status == 200
+    assert {row["id"] for row in ro_acceptances.body} == {
+        _RC_ACCEPTANCE_A_ID,
+        _RC_ACCEPTANCE_B_ID,
+    }
+    ro_filtered = call("GET", f"{BASE}/projectAcceptance?customerProjectId={PROJ_A_ID}")
+    assert ro_filtered.status == 200
+    assert [row["id"] for row in ro_filtered.body] == [_RC_ACCEPTANCE_A_ID]
+
+
+def test_router__overdue_task_filter_and_role_scope_with_real_cedar() -> None:
+    """CR-4 / m-4518: GET /overdueTask applies the contract customerProjectId
+    filter composed with the role scope: only the requested project's rows,
+    honest SQL paging headers/count, PM scope to owned projects, PGM scope to
+    supervised PMs' owned projects, out-of-scope filters 403 with no data, and
+    the read-only role reads all."""
+    _seed_rc_overdue_tasks()
+    _set_project_owner(PROJ_A_ID, PM_CALLER.subject)
+    _set_project_owner(PROJ_B_ID, PM_SECOND_SUB)
+
+    # Admin: unfiltered paging + filtered read.
+    admin_page = call("GET", f"{BASE}/overdueTask?limit=2")
+    assert admin_page.status == 200, admin_page.body
+    assert admin_page.headers["x-total-count"] == "3"
+    assert admin_page.headers["x-result-count"] == "2"
+    assert [entry["id"] for entry in admin_page.body] == [
+        _RC_OVERDUE_A1_ID,
+        _RC_OVERDUE_B1_ID,
+    ]
+    admin_filtered = call("GET", f"{BASE}/overdueTask?customerProjectId={PROJ_B_ID}")
+    assert admin_filtered.status == 200, admin_filtered.body
+    assert [entry["id"] for entry in admin_filtered.body] == [_RC_OVERDUE_B1_ID]
+    assert admin_filtered.headers["x-total-count"] == "1"
+    assert admin_filtered.headers["x-result-count"] == "1"
+
+    # PM owning PROJ_A only: unfiltered scoped; out-of-scope filter 403.
+    set_caller(PM_CALLER)
+    pm_scoped = call("GET", f"{BASE}/overdueTask")
+    assert pm_scoped.status == 200, pm_scoped.body
+    assert {entry["id"] for entry in pm_scoped.body} == {
+        _RC_OVERDUE_A1_ID,
+        _RC_OVERDUE_A2_ID,
+    }
+    assert pm_scoped.headers["x-total-count"] == "2"
+    pm_refused = call("GET", f"{BASE}/overdueTask?customerProjectId={PROJ_B_ID}")
+    _assert_error(pm_refused, 403, "Forbidden")
+    assert _RC_OVERDUE_B1_ID not in json.dumps(pm_refused.body)
+    pm_in_scope = call("GET", f"{BASE}/overdueTask?customerProjectId={PROJ_A_ID}")
+    assert pm_in_scope.status == 200
+    assert {entry["id"] for entry in pm_in_scope.body} == {
+        _RC_OVERDUE_A1_ID,
+        _RC_OVERDUE_A2_ID,
+    }
+
+    # PGM supervising pm-contract-sub (owns PROJ_A only): same scope.
+    _seed_pgm_supervision(PM_CALLER.subject)
+    set_caller(PGM_CALLER)
+    pgm_scoped = call("GET", f"{BASE}/overdueTask")
+    assert pgm_scoped.status == 200, pgm_scoped.body
+    assert {entry["id"] for entry in pgm_scoped.body} == {
+        _RC_OVERDUE_A1_ID,
+        _RC_OVERDUE_A2_ID,
+    }
+    pgm_refused = call("GET", f"{BASE}/overdueTask?customerProjectId={PROJ_B_ID}")
+    _assert_error(pgm_refused, 403, "Forbidden")
+    assert _RC_OVERDUE_B1_ID not in json.dumps(pgm_refused.body)
+
+    # internalReadOnly sees all overdue tasks and may filter any project.
+    set_caller(INTERNAL_READ_ONLY_CALLER)
+    ro_all = call("GET", f"{BASE}/overdueTask")
+    assert ro_all.status == 200
+    assert {entry["id"] for entry in ro_all.body} == {
+        _RC_OVERDUE_A1_ID,
+        _RC_OVERDUE_A2_ID,
+        _RC_OVERDUE_B1_ID,
+    }
+    assert ro_all.headers["x-total-count"] == "3"
+    ro_filtered = call("GET", f"{BASE}/overdueTask?customerProjectId={PROJ_B_ID}")
+    assert ro_filtered.status == 200
+    assert [entry["id"] for entry in ro_filtered.body] == [_RC_OVERDUE_B1_ID]
+
+
+def test_router__dangling_checklist_item_is_404_with_real_cedar() -> None:
+    """SEC-02 / CR-7 / m-4513 / m-4521: an item row whose parent checklist row
+    is missing is refused 404 (fail closed) for both a read-any role and a PM —
+    never returned 200 without resolving and authorizing its project."""
+    dsql().seed(
+        "project_checklist_item",
+        [
+            {
+                "id": _RC_DANGLING_ITEM_ID,
+                "project_checklist_id": _RC_MISSING_CHECKLIST_ID,
+                "template_item_id": None,
+                "item_key": None,
+                "label": "Dangling item",
+                "mandatory": True,
+                "state": "open",
+                "assigned_to_user_id": None,
+                "completed_by_user_id": None,
+                "completed_at": None,
+                "created_at": "2026-12-06T18:00:00+00:00",
+            }
+        ],
+    )
+    for caller in (INTERNAL_READ_ONLY_CALLER, PM_CALLER):
+        set_caller(caller)
+        dangling = call("GET", f"{BASE}/projectChecklistItem/{_RC_DANGLING_ITEM_ID}")
+        _assert_error(dangling, 404, "NotFound")
+        assert _RC_MISSING_CHECKLIST_ID in dangling.body["message"]

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T19:10:46.558Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4523",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "CR-9 addressed in commit-on-working-tree tests (HEAD c599b870): the 13 API-level tests listed in m-4542 (8 contract WSGI harness + 5 real-Cedar router tests) now cover PATCH rule merged-scope re-auth and empty rejection, checklist/item collection PM/PGM/admin scoping filtered and unfiltered, PGM supervised-union collection reads on all five collections plus internalReadOnly read-all, GET /overdueTask?customerProjectId= filter with honest SQL paging headers, dangling checklist item 404, and the myFollowUps overdue flag for a task 2 h past due (vs /overdueTask daysPastDue 0). Traceability rows updated in factory/test-report.md: project-management 23, 66, 67, 70, 71, 72, 78, 79, 82; project-portal 8, 16, 17, 18; plus the CR-9 adjudication row. Report cycle 4 digest 2ca8d1f1791330082a52117633e9bbedbf88ca08190b8a641220c4491f31286b; contract 345 passed, policy file 20 tests, targeted security 136 passed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4546"
+}
