@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T21:33:38.691Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-4632",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Security re-review PASS at digest 2c5e29160d3e349645cb5000625c78fc7b2fc7d5d09311edbb11f6a8967d8f26 (unchanged before/after), testRun 173f5c02-d5f1-493d-9f5b-6d9a7c06cac9:1. Smoke-tooling-only delta confirmed: non-script product/docs diff f9a27229..HEAD (services/packages/contracts/tests/apps/infra/docs) is empty; only scripts/smoke_pm_assignment_and_checklists.py (+331/-47), no new imports. DEPLOY-05 security-sound: ProductOrdering acceptance read uses trusted https-validated output URL + path-quoted orderId (safe='') + admin Bearer header (no SSRF, no query/path injection, no auth bypass, no token printed/logged/in URL); orderFeed reuse is read-only discovery through the admin queue + project GET; CPQ submission validated (completed, int 2xx, orderId). DEPLOY-06: fresh customer-a project POST/claim via existing authenticated api.request helper with Idempotency-Key, same class as existing smoke projects; fake mirrors auth (401 no actor, admin required, simulator pointed check). No destructive or command-execution call added. Fresh checks: smoke --self-check exit 0 (87 PASS/0 FAIL incl. reuse, acceptance-proof, legacy fresh-project assertions); security suites + secret gates 68 passed/2 skipped (cloud); contract 345 passed 0 xfailed; infra 36 suites/770; ruff check/format clean. Report: factory/review-security.md section 8; threat-model.md section 8.8 updated.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4640"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T21:33:02.567Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4631",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Cycle-5 code review CHANGES_REQUESTED on digest 2c5e29160d3e349645cb5000625c78fc7b2fc7d5d09311edbb11f6a8967d8f26, testRun 173f5c02-d5f1-493d-9f5b-6d9a7c06cac9:1. Verified correct: DEPLOY-06 legs 5-7 fresh project created before the leg-6 closure-template toggle, claimed by the race winner, and used consistently for readiness/closure/acceptance; legacy-0-checklist self-check assertion is substantive; DEPLOY-05 acceptance proof is genuine (submission completed + 2xx responseStatus + orderId, then GET /productOrder/{orderId} 200 on ProductOrdering /tmf-api/productOrderingManagement/v5; negative probe rejects rejected/4xx/missing-orderId) and reuse lookup validates source=orderFeed/active/owner-null/customer-a. One major defect CR-14: leg 2 claims the reused orderFeed project, so a second run or a retry after any failure at/after leg 2 fails leg 1 after 240 s (projection reuses the now-owned active orderFeed; unique partial index 0009; no unassign API; 0-checklist legacy project cannot close). Reproduced via in-process probes: run1 rc=0 then run2 rc=1 at leg 1; injected leg-5 failure then clean retry rc=1 at leg 1. Challenge posted to devops-engineer; suggested fix: run legs 2-4 on a fresh manual project (like legs 5-7) and keep the orderFeed project unassigned, plus a two-run self-check. Advisory: CR-15 (new-entry branch should verify source=orderFeed), CR-16 (no negative acceptance-proof self-check cases). Report: openspec/changes/add-pm-assignment-and-checklists/factory/review-code.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4638"
+}

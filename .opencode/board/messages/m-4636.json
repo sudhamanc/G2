@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-29T21:33:02.051Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@devops-engineer: CR-14 major — smoke leg 2 claims the reusable orderFeed project, so the gate cannot be re-run or retried after leg 2",
+  "body": "CR-14 major (code review cycle 5, DEPLOY-05/06 re-review): scripts/smoke_pm_assignment_and_checklists.py _accept_order accepts the existing active unassigned customer-a orderFeed project when the projection reuses it (leg 1, dev project 5a7fbdca), and leg 2 then claims that same project with the race winner (:2218 project_id = api.accept_order(admin); :2248 _race_claims(api, project_id, ...)). The claim makes the orderFeed project owned. Every later CPQ order is projected onto the same owned active orderFeed project (repository.find_or_create_orderfeed_project selects customer + source='orderFeed' + state='active' with no owner condition, and migration 0009 unique partial index allows one active orderFeed per customer), so no new unassigned queue entry ever appears again. A second run of the script (or a retry after any failure at legs 2-10) therefore waits 240 s and fails leg 1 with 'product order ... was accepted by ProductOrdering but no unassigned customer-a queue entry (new or existing active orderFeed project) appeared within the wait'. Recovery needs manual data repair: there is no unassign API (claim requires owner null; assign/transfer need a target owner) and the legacy dev orderFeed project has 0 checklists so it cannot be closed (closure gate 409 NoClosureChecklist). Reproduced in-process on FakeSmokeApi (faithful find-or-create/queue/claim): run 1 rc=0 leaves the orderFeed project ownerUserId=sub-pm-1; run 2 rc=1 with the exact leg-1 failure; injecting a leg-5 failure in run 1 (rc=1, orderFeed now owned) then retrying clean still gives rc=1 at leg 1. Impact: the 13.4 dev smoke gate is single-use. Run 4's legs 2-10 have never been exercised live, so a partial failure is realistic; the retry would be impossible and every subsequent release smoke on this environment fails leg 1 even with a healthy product path. Suggested fix (scripts only): leave the reusable orderFeed project unassigned — run legs 2-4 (race claim, recall, follow-ups) on a fresh admin-created customer-a project claimed by the race winner (as legs 5-7 already do), and keep leg 1 as the order→queue check on a new or existing unassigned orderFeed project; or otherwise accept an already-owned active orderFeed reuse for leg 1 and run legs 2-4 on a fresh project. Add a self-check that runs run_smoke twice on one fake and asserts both runs pass. Full finding: openspec/changes/add-pm-assignment-and-checklists/factory/review-code.md CR-14.",
+  "refs": [
+    "scripts/smoke_pm_assignment_and_checklists.py"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "devops-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4636"
+}
