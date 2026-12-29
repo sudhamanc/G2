@@ -7,7 +7,7 @@ art-of-the-possible showcase on AWS serverless infrastructure.
 > **Delivery status as of 2026-12-28.** The platform foundation, every backend
 > component in AGENTS.md §2.1, the shared notification service and all the
 > simulators are built and run in the `us-east-2` dev environment. The Project
-> Portal and Galaxy Studio have their first working screens but no hosting stack.
+> Portal and Galaxy Studio have their first working screens, hosted on CloudFront.
 > The ADK agents and AgentCore Gateway are planned. Diagrams mark planned
 > elements explicitly. The [README](../../README.md#whats-delivered-today) holds
 > the delivery table and the [changelog](../../CHANGELOG.md) the detail per change.
@@ -235,8 +235,11 @@ graph TD
         SIMS["🧪 simulators<br/>CPQ, Cosmos, OSO, NRM, inventory, party, email"]
     end
 
+    subgraph Web ["☁️ Galaxy-dev-WebHosting — delivered, deployed"]
+        WEB["🖥️ Studio and Portal<br/>S3 + CloudFront + WAF"]
+    end
+
     subgraph Planned ["☁️ Planned"]
-        WEB["🖥️ SPA hosting<br/>S3 + CloudFront + WAF"]
         AGENTS["🤖 ADK agents<br/>AgentCore Runtime and Gateway"]
     end
 
@@ -256,14 +259,14 @@ graph TD
     DUR -->|calls through integration-hub| SIMS
     SIMS -->|signed callbacks| COMPS
     COMPS -->|SQL via IAM auth token| DSQL
-    WEB -.-> COMPS
+    WEB -->|same-origin API paths| COMPS
     AGENTS -.->|MCP tools| COMPS
 
     classDef delivered fill:#e8f5e9,stroke:#2e7d32,color:#1b3d1e
     classDef planned fill:#eceff1,stroke:#607d8b,color:#263238,stroke-dasharray: 5 5
     class HAPI,HFN,DSQL,IDEM delivered
-    class COG,VP,IAPI,IFN,CUSTOM,SEC,BUS,DLQ,COMPS,DUR,SIMS delivered
-    class WEB,AGENTS planned
+    class COG,VP,IAPI,IFN,CUSTOM,SEC,BUS,DLQ,COMPS,DUR,SIMS,WEB delivered
+    class AGENTS planned
 ```
 
 **Legend:** green = delivered and deployed, grey dashed = planned.
@@ -350,8 +353,10 @@ Two models span components:
   rollout groups, and releases that release their sites for execution (ADR-0044 to
   ADR-0046).
 
-**Planned.** Hosting for the two React apps, and the ADK agents on Bedrock
-AgentCore with their MCP tools.
+- **Web hosting.** Each app has its own CloudFront address, which also forwards the
+  API paths that app calls. One web ACL protects both (ADR-0048).
+
+**Planned.** The ADK agents on Bedrock AgentCore with their MCP tools.
 
 #### Request Flow Sequence — identity & access
 
@@ -496,7 +501,7 @@ coordinator, jeopardy, fallout and amendment rules.
 - Amazon Cognito (user pool, PKCE + M2M clients), Amazon Verified Permissions
   (Cedar), AWS AppSync Events for live UI updates *(interface built, ADR-0047;
   the API itself is being added by `add-pm-assignment-and-checklists`)*
-- S3 + CloudFront + AWS WAF for frontend hosting *(planned)*
+- S3 + CloudFront + AWS WAF for frontend hosting
 - Everything in `us-east-2`; no VPC, no NAT gateways anywhere
 
 **AI/ML Services (planned):**
@@ -799,4 +804,4 @@ Foundation → Identity → ComponentIdentities → EventHub → components.
 | Repository | Galaxy 2.0, `main` |
 | Sources | `AGENTS.md` (§1, §2, §5, §7), `docs/roadmap/platform-foundations.md`, `services/identity-access/` (code, migrations, README), `packages/py-common/`, `services/health/`, `services/sample-handler/`, `infra/lib/` (baseline-, foundation-, identity-stack), `contracts/openapi/`, `openspec/specs/` (platform-baseline, py-common), `docs/demo/`, `docs/runbooks/`, `CHANGELOG.md` |
 | Diagram tooling | Mermaid `graph TD`, `sequenceDiagram`, `erDiagram` — standard syntax, no C4-plugin constructs |
-| Status honesty | Planned elements are marked in every diagram: SPA hosting, and the ADK agents with AgentCore Gateway |
+| Status honesty | Planned elements are marked in every diagram: the ADK agents with AgentCore Gateway |

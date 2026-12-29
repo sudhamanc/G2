@@ -2607,6 +2607,21 @@ npx cdk deploy Galaxy-dev-Baseline --profile aws-toolkit \
 
 It must report **no changes** (idempotent re-deployment).
 
+## 4a. Web apps (add-web-hosting)
+
+`scripts/release.mjs` builds Studio and the Project Portal and publishes them with
+the stacks. The addresses are the `StudioUrl` and `PortalUrl` outputs of
+`Galaxy-dev-WebHosting`. The smoke test checks both apps.
+
+- **Smoke test says an address does not match `infra/lib/web-origins.ts`:** the
+  distribution is new. Copy the output into that file, commit and release again.
+  Until then sign-in fails with `redirect_mismatch`.
+- **An app shows "not built":** the stack was synthesized without a build. Release
+  through the script.
+- **An API call returns an HTML 403:** the web firewall blocked it. Look at the
+  sampled requests of the `galaxy-dev-web` ACL in the WAF console (CloudFront scope).
+- **A screen needs a new API:** add its path to `infra/lib/web-hosting-stack.ts`.
+
 ## 5. Rollback and teardown
 
 - **Failed deploy:** CloudFormation rolls back automatically. Diagnose with:

@@ -3,6 +3,15 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## add-web-hosting (2026-12-28)
+
+### Added
+
+- **studio, project-portal:** both apps have a public address in dev, with sign-in.
+  Studio is at https://d3ilccxboutahx.cloudfront.net and the Project Portal at
+  https://d1c89ifg7dyng9.cloudfront.net. Each address also serves the API paths its
+  app calls, behind one web firewall (about 8 USD a month). See ADR-0048.
+
 ## Reconciliation of the parallel features (2026-12-28)
 
 ### Changed
