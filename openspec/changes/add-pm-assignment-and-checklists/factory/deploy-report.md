@@ -1,71 +1,65 @@
 # Deploy report — add-pm-assignment-and-checklists (dev)
 
 - Stage: deploy · Agent: devops-engineer · Date: 2026-12-29
-- Run: `dd5b5e53-92b9-47e7-bcec-8a99d0ba0ef3` (attempt 1)
+- Run: `d7e9cb7f-86cd-4822-b504-15e6c2bcbcea` (attempt 1) · release run 3
 - Checkout: branch `change/add-pm-assignment-and-checklists`, commit released
-  `0d3055f6ac40e2475d1015a42b956bd82296bcf1` (`0d3055f6`, built on `6c0fa1d6`
-  plus the DEP-01 fix `bc5e9ba2` and its test/review records)
+  `0bf25cd576464f04c6877b989ba1425954c2d2b7` (`0bf25cd5`, on top of
+  `0d3055f6`: DEPLOY-02 smoke script fix + DEPLOY-03 runbook notes, test cycles
+  6/7, review cycle 4)
 - Environment: dev, account 203407759531, Region us-east-2 (CloudFront/WAF in
   us-east-1 only, as allowed by AGENTS.md §7)
-- **Status: CHANGES_REQUESTED — release applied (exit 0), seed complete and
-  idempotent (exit 0 twice), dev smoke gate FAILED at leg 1 (`order → queue`).**
-  The failing leg is caused by the CPQ simulator's `targetUrl` pointing at the
-  retired-style OrderIntakeStub after the shared smoke restore; detailed below
-  as `DEPLOY-02`.
+- **Status: CHANGES_REQUESTED — release applied (exit 0), seed exit 0 twice
+  (`creates=0`), dev smoke gate FAILED at leg 1 (`order → queue`) on a new
+  blocker `DEPLOY-05` (smoke script expects a new queue entry, but the customer
+  already has an active unassigned orderFeed project that the accepted order
+  joins).**
 
-## 1. Release command and result
+Release history for this change:
+
+| Run | Commit | Result |
+|---|---|---|
+| 1 (`84eba9c5`) | `6c0fa1d6` | apply 0; seed 404 on missing `/programAssignment` routes → DEP-01 fixed (`bc5e9ba2`); smoke not run |
+| 2 (`dd5b5e53`) | `0d3055f6` | apply 0 (28 stacks); seed x2 idempotent; smoke leg 1 failed — CPQ targetUrl at OrderIntakeStub → DEPLOY-02 fixed (`f9a27229`) |
+| 3 (`d7e9cb7f`) | `0bf25cd5` | apply 0; seed x2 `creates=0`; smoke leg 1 failed — pre-existing active orderFeed project reused → DEPLOY-05 (this report) |
+
+## 1. Release command and result (run 3)
 
 `node scripts/release.mjs apply --target=dev` — **exit 0**, ending
-`Released 0d3055f6 to dev. Smoke test passed.`
+`Released 0bf25cd5 to dev. Smoke test passed.`
 
 - Built `@galaxy/studio` and `@galaxy/project-portal`, synthesized 30 stacks
   (cdk-nag clean), passed the change-set safety checks (no deletion, no
   replacement, no standing-charge resource), refreshed
   `infra/cdk-outputs.dev.json` (30 stacks) and passed the built-in
   `scripts/smoke-test.mjs`: health HTTP 200 (`status "ok"`, opaque version
-  `834325fd809c9b91`), the three unauthenticated TMF 401 probes, the
-  `add-intake-routing-and-agreement` checks, and the Studio/Portal hosting
-  checks.
-- Nothing was deleted or replaced.
+  `6b579f036b8f7188`), the three unauthenticated TMF 401 probes, the
+  `add-intake-routing-and-agreement` checks (including CPQ repoint to
+  ProductOrdering and restore to OrderIntakeStub), and the Studio/Portal
+  hosting checks.
+- Nothing was deleted or replaced; no rollout was stopped.
 
-### Stacks released (28 updated; `Galaxy-dev-Foundation` and
-`Galaxy-dev-OrderIntakeStub` unchanged)
+### Stacks changed in run 3
 
-`Galaxy-dev-IdentityAccess` (31 changes — **includes the DEP-01 fix**),
-`Galaxy-dev-ProjectManagement` (23), `Galaxy-dev-PortalEvents` (12),
-`Galaxy-dev-Identity` (16), `Galaxy-dev-ComponentIdentities` (16),
-`Galaxy-dev-EventHub` (23), `Galaxy-dev-IntegrationHub` (21),
-`Galaxy-dev-ProductCatalog` (18), `Galaxy-dev-ServiceCatalog` (18),
-`Galaxy-dev-CpqSimulator` (8), `Galaxy-dev-InventorySync` (12),
-`Galaxy-dev-ProductOrdering` (16), `Galaxy-dev-ServiceOrdering` (12),
-`Galaxy-dev-PartySimulator` (7), `Galaxy-dev-PartyAccount` (11),
-`Galaxy-dev-ModelRegistry` (7), `Galaxy-dev-HubSeed` (4),
-`Galaxy-dev-BillingBridge` (15), `Galaxy-dev-IntegrationHubStub` (5),
-`Galaxy-dev-InventorySimulator` (3), `Galaxy-dev-NrmSimulator` (3),
-`Galaxy-dev-Orchestration` (28), `Galaxy-dev-EmailCaptureSimulator` (3),
-`Galaxy-dev-Notifications` (23), `Galaxy-dev-CosmosSimulator` (10),
-`Galaxy-dev-OsoSimulator` (10), `Galaxy-dev-WebHosting` (6),
-`Galaxy-dev-Baseline` (3).
+`apply` listed 14 candidate stacks; **2 applied changes**, 12 reported
+`nothing to change`, 16 were unchanged:
 
-`Galaxy-dev-PortalEvents` was created in the previous deploy attempt and is
-now an existing stack (12 changes this run). `Galaxy-dev-ProjectManagement` and
-`Galaxy-dev-Identity` migration custom resources remain `UPDATE_COMPLETE`; no
-new migration bundle was introduced by this run (migrations `0029`–`0051` /
-`0013`–`0014` applied in the first release and are content-triggered no-ops).
-Task 11.3 remains not applicable: **no DSQL table grants applied or claimed**.
+- `Galaxy-dev-Baseline` — 3 changes (build-version code-asset refresh; health
+  opaque version `6b579f036b8f7188`).
+- `Galaxy-dev-PortalEvents` — 2 changes (template/code-asset refresh).
 
-### Deployed identity-access API verification (DEP-01)
+No resource semantics changed (the delta since run 2 is scripts/docs only); no
+infra resources were created, deleted or replaced in run 3. All stacks from
+runs 1–2 remain deployed (30 stacks).
 
-`aws apigatewayv2 get-routes --api-id 19poan7n3k --profile aws-toolkit
---region us-east-2` returns **25 route keys**, including:
+### Deployed API verification (carried from run 2, stacks unchanged)
 
-- `GET /tmf-api/identityAccessManagement/v1/programAssignment`
-- `POST /tmf-api/identityAccessManagement/v1/programAssignment`
-- `GET /tmf-api/identityAccessManagement/v1/programAssignment/{id}`
-- `DELETE /tmf-api/identityAccessManagement/v1/programAssignment/{id}`
-
-25 route keys equal the 25 path+method pairs of
-`contracts/openapi/identity-access.yaml` (17 paths).
+The identity-access HTTP API (`19poan7n3k`) exposes **25 route keys** including
+GET/POST `/tmf-api/identityAccessManagement/v1/programAssignment` and
+GET/DELETE `/programAssignment/{id}` (25 = 25 path+method pairs of
+`contracts/openapi/identity-access.yaml`). Migrations `0029`–`0051`
+(ProjectManagement) and `0013`/`0014` (Identity) remain applied
+(`UPDATE_COMPLETE`); task 11.3 is not applicable — **no DSQL table grants were
+applied or claimed**.
 
 ## 2. Deployed endpoints and URLs (from `infra/cdk-outputs.dev.json`)
 
@@ -85,7 +79,7 @@ Task 11.3 remains not applicable: **no DSQL table grants applied or claimed**.
 
 No secret values, tokens or passwords are included in this report.
 
-## 3. Seed result — PASS, idempotent
+## 3. Seed result — PASS, idempotent (already-seeded environment)
 
 Command (explicit URLs; defaults resolve the same from outputs):
 
@@ -96,23 +90,12 @@ AWS_PROFILE=aws-toolkit .venv/bin/python scripts/seed_pm_assignment_and_checklis
 ```
 
 - **First run — exit 0:**
-
-  `seed complete: creates=2 by_kind={'roles': 0, 'users': 0, 'user_roles': 0, 'customer_assignments': 0, 'supervision': 2, 'templates': 0, 'rules': 0} deactivated=0`
-
-  The two creates are the supervision rows `pgm-1 → pm-1` and `pgm-1 → pm-2`.
-  The remaining seeded rows (users, roles, user roles, customer assignments,
-  two checklist templates, three assignment rules) already existed from the
-  aborted attempt-1 seed run, which had issued those creates before it hit the
-  missing `/programAssignment` route.
-
-- **Second run (idempotency) — exit 0:**
-
   `seed complete: creates=0 by_kind={'roles': 0, 'users': 0, 'user_roles': 0, 'customer_assignments': 0, 'supervision': 0, 'templates': 0, 'rules': 0} deactivated=0`
+  Expected: the run-2 seed already created every row (supervision 2 in run 2;
+  the rest in the aborted run-1 seed before the missing route).
+- **Second run (idempotency) — exit 0:** identical `creates=0` for every kind.
 
-- Read-only verification through the admin API: 2 checklist templates, 3
-  assignment rules, 2 `programAssignment` rows (the expected seeded set).
-
-## 4. Dev smoke gate — FAILED at leg 1
+## 4. Dev smoke gate — FAILED at leg 1 (new blocker DEPLOY-05)
 
 Command:
 
@@ -120,58 +103,64 @@ Command:
 AWS_PROFILE=aws-toolkit .venv/bin/python scripts/smoke_pm_assignment_and_checklists.py
 ```
 
-Result: **exit 1** —
-`FAIL  smoke run completed without error — accepted CPQ order did not appear in the unassigned queue within 240 s`.
-0 of 10 legs passed; legs 2–10 were not reached. The script polled
-`GET /unassignedQueue?limit=100` every 5 s for 240 s and saw no new entry for
-`customer-a`.
+Output (exit 1):
 
-### Failing leg and root cause (`DEPLOY-02`, owner devops-engineer — `scripts/*`)
+```text
+FAIL  smoke run completed without error — accepted CPQ order did not appear in the unassigned queue within 240 s
+PASS  CPQ simulator targetUrl restored to its prior value — targetUrl=https://fc5n3l2qu0.execute-api.us-east-2.amazonaws.com
+```
 
-1. **CPQ simulator `targetUrl` currently points at the OrderIntakeStub.**
-   `GET /_sim/cpq/config` (admin token) returns
-   `"targetUrl": "https://fc5n3l2qu0.execute-api.us-east-2.amazonaws.com"`,
-   which is `Galaxy-dev-OrderIntakeStub.ApiEndpoint` (not
-   `Galaxy-dev-ProductOrdering.ApiEndpoint`,
-   `https://2mqr2tfovf.execute-api.us-east-2.amazonaws.com`). The shared
-   `scripts/smoke-test.mjs` (lines 697–699) repoints the simulator to
-   ProductOrdering for its own agreement/intake checks and then **restores it
-   to the OrderIntakeStub**, hard-coded, at the end of every release.
-2. **The smoke leg submits to the stub.** At 20:53:35Z the smoke script set
-   scenario `happy` (`PUT /_sim/cpq/scenario` → 200) and posted
-   `POST /_sim/cpq/submissions` → 201. CPQ forwarded the order to
-   `https://fc5n3l2qu0…/tmf-api/productOrderingManagement/v5/productOrder`
-   (OrderIntakeStub's StubIntakeApiFunction logged the POST at 20:53:37Z).
-   The stub records the order and does not forward it to ProductOrdering, so
-   no ProductOrder exists and no order event is published.
-3. **ProjectManagement's order-feed consumer never saw the order.** The
-   ProjectManagementConsumerFunction has no log entry for this submission
-   (it is triggered by the ProductOrder event pipeline). The only PM consumer
-   activity in the window is a transient 404 party-account resolution failure
-   for `cust-1` (event `87b88859…`, correlation `f61c868a…`), which is the
-   shared smoke's agreement-path order for the unregistered agreement demo
-   customer `cust-1`; it redelivers up to 5 times and reaches the DLQ. That is
-   separate from this leg.
-4. **The smoke script does not set the target.** `accept_order` in
-   `scripts/smoke_pm_assignment_and_checklists.py` (task 11.7) only PUTs
-   `/scenario` and POSTs `/submissions`; it never points CPQ `targetUrl` at
-   the ProductOrdering endpoint from the stack outputs. As deployed after any
-   `release.mjs apply`, leg 1 therefore cannot succeed.
+The DEPLOY-02 fix worked: `GET /_sim/cpq/config` (21:14:46Z) → `PUT` targetUrl =
+ProductOrdering (21:14:46Z) → `PUT /scenario` (21:14:46Z) → `POST /submissions`
+(21:14:47Z) → restore PUT (21:18:53Z) to the prior OrderIntakeStub URL.
 
-Suggested fix (for the owning build assignment): have
-`scripts/smoke_pm_assignment_and_checklists.py` temporarily set CPQ
-`targetUrl` to the `Galaxy-dev-ProductOrdering.ApiEndpoint` (from outputs,
-URL-guarded) before submitting and restore the prior value afterwards; also
-consider `scripts/smoke-test.mjs` restoring the pre-test `targetUrl` instead
-of hard-coded OrderIntakeStub. If the operator gate instead requires a
-config-only repoint of CPQ to ProductOrdering before running the smoke, add
-that step to `docs/runbooks/deploy-dev.md` §3u (tech-writer, advisory).
+### Root cause of the leg-1 failure (`DEPLOY-05`, owner devops-engineer — `scripts/*`)
+
+1. The CPQ happy order was accepted by ProductOrdering: `POST
+   /tmf-api/productOrderingManagement/v5/productOrder` at 21:14:47Z
+   (correlation `a6ab0eeb…`); order id
+   `625e7b7c-ce77-4eda-8a47-cf64973b5442`; read-only check returns 200,
+   `state: acknowledged`, `orderClassification: transactional`, `relatedParty
+   customer-a`.
+2. ProjectManagement consumed the order event: `ProjectManagementConsumerFunction`
+   logged `message processed`, `outcome: processed`, event_id
+   `92f9e9f0-e2f1-42a2-8599-25c77bb0b7fc`, order_id `625e7b7c…`, correlation
+   `a6ab0eeb…` at 21:14:50Z.
+3. But the customer already has an **active `orderFeed` project**:
+   `5a7fbdca-69e5-42e4-9886-c93c107a30f6` (name "Renamed by task 8.3 a4644c",
+   created 2026-12-13T07:39:03Z, state active, source `orderFeed`, owner null,
+   executionReadiness pending) — it is already in the unassigned queue. The
+   projection's `find_or_create_orderfeed_project`
+   (`services/project-management/src/project_management/repository.py:422-438`,
+   `source='orderFeed' AND state='active'`) reuses the customer's existing
+   active orderFeed project, so the accepted order joined it and **no new
+   project/queue entry was created** (queue stayed at 16 entries, customer-a
+   projects stayed at 3; no project created after 21:14Z).
+4. `accept_order` in `scripts/smoke_pm_assignment_and_checklists.py` snapshots
+   `before_ids` from `/unassignedQueue` and returns only a queue entry with
+   `id not in before_ids` and `customerExternalId == customer-a`; with the
+   existing unassigned orderFeed project reused, no new id ever appears and the
+   240 s poll times out. The runbook §3u leg requires the accepted order's
+   customer-a active summary-only queue entry, not a newly created id; the
+   self-check fake creates a new project per `accept_order`, so the self-check
+   could not catch this.
+
+Suggested fix (for the owning build assignment): make `accept_order` accept the
+customer's active `orderFeed` project whether new or pre-existing (prefer a new
+queue id when one appears; otherwise resolve the existing unassigned
+customer-a orderFeed project, e.g. via `customerProject?customerExternalId=
+customer-a` filtering `source=orderFeed`, `state=active`, `ownerUserId=null`,
+and confirming it is in the summary-only queue). Keep the proof that the order
+reached ProductOrdering (e.g. inspect the CPQ submission `status == completed`
+and `orderId`, and read `productOrder/{orderId}` 200). Model the in-memory fake
+on the same find-or-create semantics. Alternatively document a fresh-dev
+precondition, but the gate should be re-runnable after a partial run.
 
 ### Smoke legs
 
 | Leg | Result |
 |---|---|
-| 1. order → queue | FAIL — no new `customer-a` queue entry within 240 s (CPQ targetUrl = OrderIntakeStub) |
+| 1. order → queue | FAIL — no new `customer-a` queue entry within 240 s; existing active orderFeed project `5a7fbdca…` reused (DEPLOY-05) |
 | 2. two-claim race | SKIP (not reached) |
 | 3. recall emits both events | SKIP (not reached) |
 | 4. follow-ups without checklist items | SKIP (not reached) |
@@ -182,15 +171,17 @@ that step to `docs/runbooks/deploy-dev.md` §3u (tech-writer, advisory).
 | 9. read-only refusal | SKIP (not reached) |
 | 10. AppSync own-channel / cross-user refusal | SKIP (not reached) |
 
+Cleanup check: `PASS CPQ simulator targetUrl restored to its prior value —
+targetUrl=https://fc5n3l2qu0.execute-api.us-east-2.amazonaws.com`.
+
 Not run per deployment rules: `tests/integration/test_project_management_dev.py`
 (not approved for dev), Playwright e2e against dev.
 
 ## 5. Retained resources and cost basis
 
-All 30 `Galaxy-dev-*` stacks stay deployed; dev was left as-is after the smoke
-failure. No resource was created, destroyed or replaced in this run beyond
-the 28 stack updates. Resources delivered by this change (live since attempt
-1):
+All 30 `Galaxy-dev-*` stacks stay deployed; dev left as-is after the smoke
+failure. No new resources were created in run 3. Resources delivered by this
+change (live since run 1):
 
 - `Galaxy-dev-PortalEvents`: AppSync Events API (`PortalEventsApi03C62076`) +
   namespaces `/projects/{projectId}` and `/users/{userId}/followups` + 1
@@ -216,10 +207,9 @@ Idle-cost assessment:
 - Reverse the operator gate (additive only): destroy `Galaxy-dev-PortalEvents`
   (`cd infra && npx cdk destroy Galaxy-dev-PortalEvents --profile aws-toolkit`);
   redeploy previous code of `Galaxy-dev-Identity`, `Galaxy-dev-IdentityAccess`
-  (this would drop the `/programAssignment` routes) and
-  `Galaxy-dev-ProjectManagement`; seed data is DSQL rows removed via the
+  and `Galaxy-dev-ProjectManagement`; seed data is DSQL rows removed via the
   APIs/migrations.
-- No rollback was performed; the release safety checks found no deletion or
+- No rollback was performed; all release safety checks found no deletion or
   replacement.
 
 ## 7. Cleanup command (human-only)
@@ -231,17 +221,20 @@ node scripts/release.mjs teardown --target=dev
 Runs only in a person's terminal (prompts for `delete dev`); it deletes every
 `Galaxy-dev` stack and its data. Not run by the agent.
 
-## 8. Required next steps
+## 8. Residuals and required next steps
 
-1. **Fix `DEPLOY-02` (devops-engineer, `scripts/`):** make the smoke script
-   (or the shared smoke restore plus an operator repoint step) point CPQ
-   `targetUrl` at `Galaxy-dev-ProductOrdering.ApiEndpoint` for leg 1, restore
-   the prior value, and re-validate offline (`--self-check` + tests).
-   Optionally add the CPQ repoint prerequisite to `docs/runbooks/deploy-dev.md`
-   §3u (tech-writer, minor) and re-run the gate.
-2. Director repeats the gates, then re-dispatches deploy mode to run
-   `node scripts/release.mjs apply --target=dev` (if the fix touches infra;
-   a scripts-only fix may redeploy no stacks), the seed twice (`creates=0` on
-   the second run) and the 10-leg dev smoke gate.
-3. Keep the dev resources; decide on cleanup only through the human-run
-   teardown command above.
+- **Residual DEPLOY-04 (minor, devops-engineer):** the shared agreement-path
+  smoke still creates an order for `cust-1` (not registered in party-account),
+  which ProjectManagement now consumes and fails resolution 404 (redelivery to
+  DLQ after 5) — operational noise only, not a gate failure.
+- **Residual CR-13 (advisory, devops-engineer):** `--self-check` covers the
+  success-path repoint/restore only; restore-on-leg-failure is implemented in
+  `run_smoke` `finally` and was verified by an in-process probe in code review,
+  but is not pinned by an automated self-check assertion.
+- **Next:** fix `DEPLOY-05` in `scripts/smoke_pm_assignment_and_checklists.py`
+  (accept the existing active unassigned `orderFeed` project for customer-a when
+  no new queue entry is created, keeping the ProductOrdering acceptance proof),
+  run the self-check and lint/typecheck gates, then re-dispatch deploy mode to
+  run release (no stack change expected), seed twice and the full 10-leg smoke
+  gate. Or the director decides whether a fresh dev precondition is preferred
+  (human-only teardown).
