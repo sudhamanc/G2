@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:17:23.042Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3238",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in the test stage: liveTransport.test.tsx (20 tests) passes in the ui-kit suite (122/122) - wss-only with non-wss rejection, null-token no socket, exact subprotocol header, connection_init without payload, subscribe channel+authorization, data.event mapping to all LiveEvent fields, ka watchdog timeout, close/error/broadcast_error/connection_error -> disconnected, re-subscribe once on next socket, and no console logging. The LLD-D8 subscription-scoped subscribe_error assertions were re-verified in liveTransport.test.tsx, liveEventsProvider.test.tsx and portal liveEvents.test.tsx; tests/security/test_vertical_slice_ui_security.py independently asserts the wss guard, no-token guard and no console/API-key reference in transport.ts. No findings.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3739"
+}

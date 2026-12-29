@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:44:03.207Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3821",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "F-1 fix verified in the test stage re-test. Read FalloutQueue.tsx/FalloutQueueScreen.tsx: useFalloutActions + FalloutActionBanner are lifted into FalloutQueueScreen above the state content, FalloutQueue takes the optional controlled actions prop and omits the inline banner only when actions is supplied, and OrderDetailScreen still renders FalloutQueue without actions (order-scoped inline banner unchanged). The two new screen-level regression tests pass: studio__fallout_queue_screen__refusal_banner_kept_when_queue_empties (409 on the last open task -> refresh [] -> fallout-action-error with reason Conflict and correlation id corr-4 alongside fallout-empty, row ft-2 gone, POST {action:retry} with Idempotency-Key) and studio__fallout_queue_screen__status_banner_kept_when_queue_empties (200 -> fallout-action-status alongside fallout-empty). Studio suite 258/258 (was 256), coverage 90.99% lines (was 90.90%), fallOutQueueScreen 100/100 lines/branches. Re-test receipt: implementation digest de38c716de2803b901600c78da73e77fe1a1ad42c874508eca98c66fc5f78c7a (identical before/after suites), validation 68c09475-fa19-4ee1-aa1f-abea750a6e30:1, report refreshed at openspec/changes/add-vertical-slice-ui/factory/test-report.md (F-1 verified; F-2 recorded as DEF-3). No remaining test-stage finding.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3827"
+}

@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-26T22:13:56.413Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD key choice: one shared live-events client module in packages/ui-kit; minimal plan graph without a graph library; initial Studio/Portal routes",
+  "body": "Choice: extract the Portal's delivered live-events transport/provider/cache map (and LiveIndicator/StaleBanner) into one shared module in packages/ui-kit consumed by both apps; render the minimal plan graph as a lightweight dependency view without a graph library; initial routes /operations/orders (+ /orders/$orderId), /operations/fallout (Studio) and /projects/$projectId/status (Portal), final layout by detailed design.\n\nRationale: one copy of the security-sensitive subscription path keeps the TM-1 invariant (no AppSync key in the frontend; JWT to the authorizer) in one tested place; the slice stays within the declared package scope (no new package, no React Flow/AG Grid graph dependency); route names are design decisions per the proposal.\n\nRefs: openspec/changes/add-vertical-slice-ui/design.md (D3, D8, D9, For detailed design), apps/project-portal/src/lib/events/.\n\nAlternatives rejected: duplicating the transport in Studio (drift risk); a new package outside the declared scope and AGENTS.md section 6 layout; adding React Flow/AG Grid graph wiring in this slice (roadmap #19/#21).\n",
+  "refs": [
+    "openspec/changes/add-vertical-slice-ui/design.md",
+    "apps/project-portal/src/lib/events"
+  ],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2983"
+}

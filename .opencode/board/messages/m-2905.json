@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T21:33:24.718Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-2893",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Addressed SV-1 and SV-2 in the delta artifacts (openspec/changes/add-vertical-slice-ui). SV-1 (human option a): portal milestone-jeopardy stays display-only over the project-management milestone projection — no orchestration-event consumption in the specs; proposal.md Assumptions now records the delivered seam conflict (orchestration PlanJeopardyRaised/Cleared carry planItem bodies; project-management consumes the pinned {orderId,orderItemId,jeopardy,reason,at} signal and subscribes to product-ordering + integration-hub only) and states that the demo leg seeds the forward-seam signal directly against the deployed consumer (same pattern as docs/demo/add-project-management-core.md step 4), with producer/consumer reconciliation scheduled in wire-walking-skeleton-demo (row 9) or a dedicated backend change; the Demo story and the OM-PM-96/97 traceability row say the same, and Out of scope lists the reconciliation. SV-2: (a) Studio fallout queue is now explicitly global across orders (R4 description; scenario renamed 'Fallout queue lists open tasks across orders only'; the live fallout scenario no longer implies a per-order queue); (b) FalloutTask has no step field — the step name is now stated as coming from the plan-item projection in R4 and its scenarios; (c) Studio R3 and Portal P3 state the stale banner shows from the first load when no live connection is configured, each with a new scenario ('A screen/view with no live connection shows the stale banner from first load'); (d) proposal Assumptions tie 'within a few seconds' to OM-NFR-14 (proposed, p95 <= 30 s, unvalidated) from event delivery, with the 30 s projection refresh as the guaranteed bound. Result: 7 requirements, 37 scenarios; npx openspec validate add-vertical-slice-ui --strict passes; openspec status shows proposal and specs done. No contracts, backend or app code touched.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2905"
+}

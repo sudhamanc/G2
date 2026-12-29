@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:02:18.107Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: build PASS from frontend-developer",
+  "body": "Task 2.7 implemented: FalloutQueueScreen (/operations/fallout) with role gate, global open queue (useOpenFalloutTasks + useJobsByPlan for step/PONR), FalloutQueue, loading/empty/error/403 states, /ops/fallout subscription, footer note and tests. Residual risk: when the open queue drains to empty the screen shows fallout-empty, so FalloutQueue's action banner only persists while other tasks remain (banner-on-empty is covered by task 2.4 FalloutQueue tests).",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "03cac6cd-f811-4e0a-b1e4-1f21501667ec",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3644"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:26:32.223Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: build PASS from frontend-developer",
+  "body": "Task 3.2 done: extended helpers.tsx (fakeTransport emitState/optional onStateChange/failNextConnect, siteFixture/milestoneFixture/liveEventFixture seeds) and rewrote liveEvents.test.tsx (protocol conformance via shim, LLD-D8 subscription-scoped assertions, TM-1 source assertion, invalidation map, FALLBACK_POLL_MS, wrapper subscriptions/projectId context/projectIdFromPaths). Portal suite 92 tests/11 files, typecheck, lint and build pass. Remaining risk: projectId invalidation context asserted via applyEventToCache spy until task 3.3 consumes it; review-request thread m-3572 posted to test-engineer.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "1dffbbf5-b9f7-4cfa-b19f-33b809be2e6c",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3573"
+}

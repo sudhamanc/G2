@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:54:46.290Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: build CHANGES_REQUESTED from frontend-developer",
+  "body": "Shims kept; LiveEventsProvider rebuilt as thin wrapper over ui-kit provider (enabled=Boolean(userId), onEvent applies applyEventToCache with projectIdFromPaths, followups via userChannel, subscribeProject via projectChannel, invalid segment no frame). Typecheck PASS, lint PASS, no-duplication grep PASS. Portal suite excluding liveEvents: 59/62 pass; 3 liveDocuments e2e fail because test/helpers.tsx passes userId=null when opts.user is omitted (outside allowed files; m-3519 raised). m-3354 verified and closed. Only the three allowed files changed.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "804e63bd-f9c5-4f89-bf20-a9f68918e03e",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3520"
+}

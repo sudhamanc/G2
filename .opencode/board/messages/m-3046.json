@@ -1,0 +1,34 @@
+{
+  "ts": "2026-12-26T22:48:13.777Z",
+  "author": "technical-designer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@solution-architect: HLD D3/ADR-0034 wire-protocol premise is wrong — delivered transport does not match the current AppSync Events Event API (LLD-D1 corrects the codec in this change)",
+  "body": "HLD D3 / Integration row (\"graphql-ws-style AppSync Events\") and ADR-0034 (\"enabling live delivery later is a configuration change ... with no frontend code change\") rest on a wire-protocol premise that does not match the current AWS AppSync Events Event API, verified against the AWS docs (2026-12-26):\n\n- Delivered transport (apps/project-portal/src/lib/events/transport.ts:98, 106-14, 145): `new WebSocket(endpoint)` with no subprotocols; `connection_init` with `payload.token`; `subscribe` with a GraphQL `subscription GalaxyPortalEvents($paths)` query; expects `payload.data.events.events` data frames.\n- Current AppSync Events Event API protocol (https://docs.aws.amazon.com/appsync/latest/eventapi/event-api-websocket-protocol.html and configure-event-api-auth.html): WebSocket subprotocols `aws-appsync-event-ws` + `header-<base64url(JSON.stringify({host, Authorization: <token>}))>` (AWS_LAMBDA mode; `host` = HTTP API host, derived from the realtime host by replacing appsync-realtime-api with appsync-api); optional `connection_init` (no payload) -> `connection_ack{connectionTimeoutMs:300000}` with `ka` keep-alives (close if missed); `subscribe{type,id,channel,authorization:{host,Authorization}}` -> `subscribe_success`/`subscribe_error`; `data{type,id,event:[jsonString,...]}`; `unsubscribe`. There is no GraphQL query subscription on the Event API.\n- Consequence: when the provisioning change lands and the SPA is rebuilt, the delivered client would not connect or receive events, so the pinned \"configuration + provisioning only, no frontend code change\" claim fails. The authorizer event shape (`authorizationToken` from the subprotocol `Authorization` field) is also not what the current `connection_init` payload would supply.\n\nResolution in the LLD (design.md › LLD-D1 and Integration › AppSync Events live channel): the shared transport in packages/ui-kit/src/live/transport.ts implements the current AppSync Events wire protocol inside one codec; the Portal re-exports it and the existing handshake test (apps/project-portal/src/test/liveEvents.test.tsx:46-75) is rewritten to protocol-conformance assertions. Everything else in D2/D4/ADR-0034 (channels, fan-out, per-subscriber Cedar viewOrchestrationData, JWT to the authorizer, no API key in the frontend, config-optional, <=30 s fallback leg) stands and this change stays frontend-only.\n\nRequest: confirm and amend HLD D3 + the HLD Integration row + ADR-0034's \"no frontend code change\" consequence to say the codec correction ships in this change (apps/project-portal, packages/ui-kit are in the declared frontend write scope; no contract, spec or infra change) — or, if you prefer, assign the codec alignment to the provisioning change and correct the claim accordingly. Also please note the project-management order->project resolution gap raised in the companion challenge.\n",
+  "refs": [
+    "openspec/changes/add-vertical-slice-ui/design.md",
+    "apps/project-portal/src/lib/events/transport.ts",
+    "apps/project-portal/src/test/liveEvents.test.tsx",
+    "docs/adr/0034-live-channel-interface-and-authorization.md"
+  ],
+  "to": [
+    "solution-architect"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": "major",
+  "owner": "solution-architect",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "technical-designer",
+  "id": "m-3046",
+  "ackedBy": "solution-architect",
+  "ackedTs": "2026-12-26T22:59:25.267Z",
+  "fixedBy": "solution-architect",
+  "fixedTs": "2026-12-26T22:59:25.568Z",
+  "verifiedBy": "technical-designer",
+  "verifiedTs": "2026-12-26T23:02:21.595Z",
+  "closedTs": "2026-12-26T23:02:21.765Z"
+}

@@ -5,6 +5,8 @@
  *   ['queue']                     unassigned queue
  *   ['followUps', userId]         a user's follow-up aggregate
  *   ['project', projectId]        project detail (gate indication refetches)
+ *   ['projectSites', projectId]   a project's site/service roll-up status
+ *   ['projectMilestones', projectId]  a project's milestones
  *   ['projectTasks', projectId]   a project's task list
  *   ['checklists', projectId]     a project's checklist panels
  *   ['overdue']                   overdue tasks (caller-scoped)
@@ -22,23 +24,32 @@
  * `NoteCreateEvent`/`NoteDeleteEvent` patch the matching notes panel by
  * target — so a second viewer sees the change without a reload; the required-
  * document status (computed from documents) invalidates alongside.
+ *
+ * The project-ordering and milestone events (change add-vertical-slice-ui,
+ * task 3.3) are invalidation triggers only — the projection re-read is
+ * authoritative (LLD-D3), so they have no `patchEventCache` case. Their keys
+ * are scoped by `ctx.projectId` (the `/projects/{projectId}` subscription);
+ * when the event arrives on the user follow-ups channel no project id is
+ * known and they map to no keys (threat-model T4, T6, I2).
  */
 import type { QueryClient } from '@tanstack/react-query';
 import type { components } from '@galaxy/api-clients/generated/project-management';
+import { FALLBACK_POLL_MS } from '@galaxy/ui-kit';
 import type { LiveEvent } from './transport';
 
 type Document = components['schemas']['Document'];
 type Note = components['schemas']['Note'];
 
 /**
- * Fallback poll interval — NEVER faster than 30 s (galaxy-ui skill; task
- * 10.1/10.6). Build note O-1 (threat-model §7): the view makes NO
- * event-only-liveness claim for the whole queue — a viewer who does not cover
- * a project's customer cannot receive that project's channel events, so
- * third-party queue removals for such rows ride this fallback poll (and the
- * follow-ups channel).
+ * Fallback poll interval — imported and re-exported from the shared ui-kit
+ * live module so this path keeps exporting it (LLD-D3; never faster than
+ * 30 s — galaxy-ui skill; task 10.1/10.6). Build note O-1 (threat-model §7):
+ * the view makes NO event-only-liveness claim for the whole queue — a viewer
+ * who does not cover a project's customer cannot receive that project's
+ * channel events, so third-party queue removals for such rows ride this
+ * fallback poll (and the follow-ups channel).
  */
-export const FALLBACK_POLL_MS = 30_000;
+export { FALLBACK_POLL_MS };
 
 export const EVENT_TYPES = {
   projectAssignmentChange: 'galaxy.project-management.CustomerProjectAssignmentChangeEvent',
@@ -50,11 +61,17 @@ export const EVENT_TYPES = {
   documentVersionCreate: 'galaxy.project-management.DocumentVersionCreateEvent',
   noteCreate: 'galaxy.project-management.NoteCreateEvent',
   noteDelete: 'galaxy.project-management.NoteDeleteEvent',
+  productOrderStateChange: 'galaxy.product-ordering.ProductOrderStateChangeEvent',
+  cancelProductOrderStateChange: 'galaxy.product-ordering.CancelProductOrderStateChangeEvent',
+  milestoneStateChange: 'galaxy.project-management.MilestoneStateChangeEvent',
 } as const;
 
 export interface InvalidationContext {
   /** The signed-in caller's sub (their own follow-ups channel/query). */
   userId: string;
+  /** The `/projects/{projectId}` subscription's project id; absent (or null)
+   *  on the user follow-ups channel. */
+  projectId?: string | null;
 }
 
 function str(value: unknown): string | null {
@@ -114,11 +131,38 @@ export function queryKeysForEvent(event: LiveEvent, ctx: InvalidationContext): s
     }
     case EVENT_TYPES.projectCreate:
     case EVENT_TYPES.projectStateChange: {
-      // Delivered project events keep the queue/oversight/project views live.
+      // Delivered project events keep the queue/oversight/project views live;
+      // when the event names its project, that project's site/milestone
+      // projections ride along too.
       push(['queue']);
       push(['oversight']);
       const projectId = str(data.customerProjectId) ?? event.subject;
-      if (projectId) push(['project', projectId]);
+      if (projectId) {
+        push(['project', projectId]);
+        push(['projectSites', projectId]);
+        push(['projectMilestones', projectId]);
+      }
+      break;
+    }
+    case EVENT_TYPES.productOrderStateChange:
+    case EVENT_TYPES.cancelProductOrderStateChange: {
+      // Order state/cancellation changes roll up to the subscription's
+      // project's sites, milestones and gate indication. Only the trusted
+      // subscription context supplies the project id (threat-model T4); the
+      // user follow-ups channel has none and maps to no keys.
+      const projectId = str(ctx.projectId);
+      if (projectId) {
+        push(['projectSites', projectId]);
+        push(['projectMilestones', projectId]);
+        push(['project', projectId]);
+      }
+      break;
+    }
+    case EVENT_TYPES.milestoneStateChange: {
+      // A milestone state/jeopardy transition only moves that project's
+      // milestone list; the subscription context scopes the key.
+      const projectId = str(ctx.projectId);
+      if (projectId) push(['projectMilestones', projectId]);
       break;
     }
     case EVENT_TYPES.documentCreate: {

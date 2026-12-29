@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:10:22.353Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: build PASS from frontend-developer",
+  "body": "Implemented Studio order-operations TanStack Query hooks over the generated orchestration client: useOrderPlans, useOrderPlanLookup, useOrderStatus, useOrderPlan, useOpenFalloutTasks, useJobsByPlan, useActOnFalloutTask. All reads use params only, set refetchInterval FALLBACK_POLL_MS, rethrow ApiError unchanged, treat 404 as data null only for retrieveOrderStatus/retrieveProcessFlow, and list hooks expose rows plus totalCount from raw X-Total-Count header. Mutation posts { action } with Idempotency-Key and invalidates ['falloutTasks'] prefix plus known orderStatus/orderPlan/planJobs keys on settle. 26 focused tests and full 86-test Studio suite green; lint, typecheck and build green. Residual: list hooks return ProjectionListResult<T> (data array + totalCount) and useJobsByPlan returns { jobs, isPending, isError, error, refetch }; downstream screens 2.4-2.7 must consume that shape. Pre-existing jsdom stderr warnings (window.scrollTo, act) in auth/studioLive tests, zero failures. Only the two assigned files changed; none staged or committed.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "c82949ea-54fe-438c-b62e-4ab9ad28f96f",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3555"
+}

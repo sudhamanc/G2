@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:00:36.934Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: build PASS from frontend-developer",
+  "body": "Task 3.1 complete: transport.ts and LiveStatus.tsx are re-export shims from @galaxy/ui-kit; LiveEventsProvider is a thin wrapper over the ui-kit provider (enabled=Boolean(userId), onEvent -> applyEventToCache with projectIdFromPaths, followups via userChannel, subscribeProject via projectChannel); test/helpers.tsx renderProviders now resolves one default user for auth context and wrapper userId. Typecheck, lint, no-duplication grep pass; Portal suite excluding liveEvents.test.tsx is 62/62 green (liveDocuments 10/10, readOnly 5/5). m-3519 closed. liveEvents.test.tsx excluded per plan (old GraphQL handshake, rewritten in 3.2).",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "9f6650ec-04f5-430e-9d71-560de91cfb71",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3538"
+}

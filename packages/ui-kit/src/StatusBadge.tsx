@@ -48,15 +48,21 @@ export function toneForStatus(status: string): StatusTone {
     case 'completed':
     case 'ready':
     case 'active':
+    case 'achieved':
       return 'success';
     case 'inprogress':
     case 'in_progress':
     case 'in-progress':
+    case 'running':
+    case 'compensating':
+    case 'rolled_over':
       return 'info';
     case 'open':
     case 'pending':
     case 'draft':
     case 'acknowledged':
+    case 'waiting':
+    case 'hold':
       return 'pending';
     case 'overdue':
     case 'jeopardy':
@@ -64,10 +70,15 @@ export function toneForStatus(status: string): StatusTone {
     case 'failed':
     case 'fallout':
     case 'rejected':
+    case 'partial':
       return 'danger';
     case 'cancelled':
     case 'canceled':
     case 'bypassed':
+    case 'skipped':
+    case 'compensated':
+    case 'cancelling':
+    case 'closed':
       return 'cancelled';
     default:
       return 'pending';

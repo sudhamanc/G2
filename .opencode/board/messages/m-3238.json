@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-27T00:08:28.020Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: task 1.2 AppSync Events transport",
+  "body": "Implemented createWebSocketTransport in packages/ui-kit/src/live/transport.ts with protocol-conformance suite in packages/ui-kit/src/__tests__/liveTransport.test.tsx. Risky spots to check: wss-only rejection and null-token no-socket; HTTP host derivation (appsync-realtime-api -> appsync-api, custom domain preserved); connection_init has no payload while JWT is only in subprotocol/header and subscribe authorization; ka watchdog closes on connectionTimeoutMs; subscribe_error/broadcast_error/connection_error/close/error all mark disconnected and notify onStateChange; active channels re-subscribed after reconnect without duplicate frames; no console logging. Checks run: npm run test -w @galaxy/ui-kit (20 transport tests, 88 total pass), typecheck, lint, build pass.",
+  "refs": [
+    "packages/ui-kit/src/live/transport.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3238",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:17:22.906Z"
+}

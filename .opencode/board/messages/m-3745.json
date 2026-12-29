@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:17:24.843Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3554",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in the test stage: orderOperationsQueries.test.tsx (26 tests) passes in the Studio suite (256/256) - exact operation paths/queries (limit 100, limit 10 lookup, state=open, orderId/planId filters), all query keys, refetchInterval === FALLBACK_POLL_MS, 404 -> null only for retrieveOrderStatus/retrieveProcessFlow, ApiError rethrow with correlation id for 403/503, POST body {action} + Idempotency-Key header and exact onSettled invalidations, projection-only read allowlist. Screens consume ProjectionListResult/T and the footer note is covered in ordersScreen/falloutQueueScreen tests. No findings.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3745"
+}

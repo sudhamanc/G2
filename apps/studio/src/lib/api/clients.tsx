@@ -6,17 +6,24 @@
  * The reference-data screen is parameterized by component (design › UI): each
  * component scope gets its own generated client and API base. The TMF base
  * paths are fixed by the contracts' server URLs
- * (`/tmf-api/productCatalogManagement/v5`, `/tmf-api/serviceCatalogManagement/v5`).
+ * (`/tmf-api/productCatalogManagement/v5`, `/tmf-api/serviceCatalogManagement/v5`,
+ * `/tmf-api/processFlowManagement/v4`).
  */
 import { createContext, useContext, type ReactNode } from 'react';
-import { createProductCatalogClient, createServiceCatalogClient } from '@galaxy/api-clients';
+import {
+  createOrchestrationClient,
+  createProductCatalogClient,
+  createServiceCatalogClient,
+} from '@galaxy/api-clients';
 import type { Client } from 'openapi-fetch';
 import type { paths as PcPaths } from '@galaxy/api-clients/generated/product-catalog';
 import type { paths as ScPaths } from '@galaxy/api-clients/generated/service-catalog';
+import type { paths as OrchestrationPaths } from '@galaxy/api-clients/generated/orchestration';
 import { ApiError, parseTmfError } from './errors';
 
 export const PRODUCT_CATALOG_TMF_BASE = '/tmf-api/productCatalogManagement/v5';
 export const SERVICE_CATALOG_TMF_BASE = '/tmf-api/serviceCatalogManagement/v5';
+export const ORCHESTRATION_TMF_BASE = '/tmf-api/processFlowManagement/v4';
 
 export type ProductCatalogClient = Client<PcPaths>;
 export type ServiceCatalogClient = Client<ScPaths>;
@@ -24,11 +31,17 @@ export type ServiceCatalogClient = Client<ScPaths>;
 export interface GalaxyStudioClients {
   productCatalog: ProductCatalogClient;
   serviceCatalog: ServiceCatalogClient;
+  orchestration: Client<OrchestrationPaths>;
 }
 
 export interface ClientFactoryOptions {
   productCatalogApiBaseUrl: string;
   serviceCatalogApiBaseUrl: string;
+  /**
+   * Orchestration API base URL (the TMF base path is appended). Empty string —
+   * or omitted before the App wiring lands (task 2.8) — ⇒ same-origin.
+   */
+  orchestrationApiBaseUrl?: string;
   /** Returns the current in-memory access token (AuthProvider). */
   getAccessToken: () => string | null;
   fetchImpl?: typeof fetch;
@@ -41,15 +54,22 @@ function joinUrl(base: string, path: string): string {
 }
 
 /**
- * Build both catalog clients with an auth+correlation fetch wrapper. The
- * wrapper adds `Authorization` (in-memory token) and `X-Correlation-Id`;
- * non-2xx responses throw an `ApiError` carrying the TMF error body so the UI
- * renders the server's message verbatim.
+ * Build the catalog and orchestration clients with an auth+correlation fetch
+ * wrapper. The wrapper keeps the Request headers openapi-fetch set (such as
+ * `Content-Type` and a command's `Idempotency-Key`), adds `Authorization`
+ * (in-memory token) and `X-Correlation-Id`; non-2xx responses throw an
+ * `ApiError` carrying the TMF error body so the UI renders the server's
+ * message verbatim.
  */
 export function createGalaxyStudioClients(opts: ClientFactoryOptions): GalaxyStudioClients {
   const baseFetch = opts.fetchImpl ?? fetch;
   const authFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const headers = new Headers(init?.headers);
+    // openapi-fetch passes the built Request as `input`; a new `init.headers`
+    // replaces, not merges with, the Request's headers, so copy them first.
+    const headers = new Headers(input instanceof Request ? input.headers : undefined);
+    if (init?.headers) {
+      new Headers(init.headers).forEach((value, key) => headers.set(key, value));
+    }
     const token = opts.getAccessToken();
     if (token) headers.set('Authorization', `Bearer ${token}`);
     if (!headers.has('X-Correlation-Id')) headers.set('X-Correlation-Id', crypto.randomUUID());
@@ -69,6 +89,9 @@ export function createGalaxyStudioClients(opts: ClientFactoryOptions): GalaxyStu
   return {
     productCatalog: createProductCatalogClient(joinUrl(opts.productCatalogApiBaseUrl, PRODUCT_CATALOG_TMF_BASE), { fetch: authFetch }),
     serviceCatalog: createServiceCatalogClient(joinUrl(opts.serviceCatalogApiBaseUrl, SERVICE_CATALOG_TMF_BASE), { fetch: authFetch }),
+    orchestration: createOrchestrationClient(joinUrl(opts.orchestrationApiBaseUrl ?? '', ORCHESTRATION_TMF_BASE), {
+      fetch: authFetch,
+    }),
   };
 }
 

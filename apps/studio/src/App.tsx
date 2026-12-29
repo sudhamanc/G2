@@ -1,14 +1,15 @@
 /**
- * App providers — wires auth (in-memory Cognito PKCE), TanStack Query and the
- * generated API clients (product-catalog + service-catalog). No AppSync
- * Events channel is needed for the reference-data screen (design › UI:
- * mutations invalidate the list query; the events exist for external
- * consumers).
+ * App providers — wires auth (in-memory Cognito PKCE), TanStack Query, the
+ * generated API clients (product-catalog, service-catalog and orchestration)
+ * and the Studio live-events provider (design › UI › Studio client wiring).
+ * The provider sits above the auth guard/router so the root layout can render
+ * the live indicator and stale banner.
  */
 import { useMemo, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from '@/lib/auth/AuthProvider';
 import { ClientsProvider, createGalaxyStudioClients } from '@/lib/api/clients';
+import { LiveEventsProvider } from '@/lib/events/LiveEventsProvider';
 import { readStudioEnv, type StudioEnv } from '@/lib/auth/config';
 
 export function AppProviders({ children, env }: { children?: ReactNode; env?: StudioEnv }) {
@@ -33,15 +34,31 @@ export function AppProviders({ children, env }: { children?: ReactNode; env?: St
 }
 
 function AppInner({ env, children }: { env: StudioEnv; children?: ReactNode }) {
-  const { getAccessToken } = useAuth();
+  const { user, getAccessToken } = useAuth();
   const clients = useMemo(
     () =>
       createGalaxyStudioClients({
         productCatalogApiBaseUrl: env.productCatalogApiBaseUrl,
         serviceCatalogApiBaseUrl: env.serviceCatalogApiBaseUrl,
+        orchestrationApiBaseUrl: env.orchestrationApiBaseUrl,
         getAccessToken,
       }),
-    [env.productCatalogApiBaseUrl, env.serviceCatalogApiBaseUrl, getAccessToken],
+    [
+      env.productCatalogApiBaseUrl,
+      env.serviceCatalogApiBaseUrl,
+      env.orchestrationApiBaseUrl,
+      getAccessToken,
+    ],
   );
-  return <ClientsProvider clients={clients}>{children}</ClientsProvider>;
+  return (
+    <ClientsProvider clients={clients}>
+      <LiveEventsProvider
+        userId={user?.sub ?? null}
+        endpoint={env.appsyncEventsUrl}
+        getAccessToken={getAccessToken}
+      >
+        {children}
+      </LiveEventsProvider>
+    </ClientsProvider>
+  );
 }

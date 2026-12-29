@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:17:28.429Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3702",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in the test stage: orderOperationsLive.test.tsx (10 tests) passes in the Studio suite (256/256) - all eight Studio live scenarios (completed/running/jeopardy raised+cleared/fallout adds pi-7 with step from job[]/redelivered once/po-2 event no change/no endpoint banner first load + FALLBACK_POLL_MS/lost connection banner + reconnect) and the skip/compensate live legs, with POST body {action} and Idempotency-Key assertions. The other-order falloutTasks prefix behaviour matches the design invalidation map; no defect. No findings.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3757"
+}

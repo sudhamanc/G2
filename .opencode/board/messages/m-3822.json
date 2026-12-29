@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T02:39:01.155Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: build PASS from frontend-developer",
+  "body": "F-1 fixed: action banner state/command lifted to useFalloutActions + FalloutActionBanner in FalloutQueue.tsx; FalloutQueueScreen renders the banner above the state content so a 409/200 refresh that empties the last open task keeps the fallout-action-error/fallout-action-status banner alongside fallout-empty. Order-scoped FalloutQueue panel unchanged. Checks fresh: focused screen 23 passed, queue component 19 passed, full Studio 258 passed, typecheck/lint/build green.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "bbda7472-abfb-4dfa-a4c3-355b1e025350",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3822"
+}

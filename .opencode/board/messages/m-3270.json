@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-27T20:46:05.383Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: task 1.5 ui-kit package-root exports (live module, PlanGraph, AccessRefused)",
+  "body": "Files: packages/ui-kit/src/index.ts, packages/ui-kit/src/__tests__/exports.test.tsx (7 tests). Index now re-exports every live-module symbol (ConnectionState, LiveEvent, Unsubscribe, EventsTransport, WebSocketLike, WebSocketTransportOptions, createWebSocketTransport, FALLBACK_POLL_MS, SeenEventIds, applyLiveEvent, invalidateMappedKeys, OPS_FALLOUT_CHANNEL, orderChannel, projectChannel, userChannel, LiveEventsProvider, useLiveEvents, LiveIndicator, StaleBanner), PlanGraph + PlanGraphItem, PlanGraphProps, dependencyOrder, and AccessRefused + AccessRefusedProps; all pre-existing exports unchanged. Risky spots to check: (1) the export test imports every new symbol from ../index (the package-root entry) and asserts only value-shaped presence, channel helpers, applyLiveEvent/invalidateMappedKeys on a real QueryClient and renders PlanGraph/AccessRefused; type-level parity is enforced by tsc --noEmit (an unexported type fails typecheck). (2) The test instantiates createWebSocketTransport with a fake WebSocket ctor but never calls connect(), so no socket opens. (3) Existing export lines in index.ts are untouched except a trailing newline added. Checks run in @galaxy/ui-kit: typecheck PASS, lint PASS, test PASS (13 files, 122 tests), build PASS; pre-existing jsdom canvas warnings in axe tests only.",
+  "refs": [
+    "packages/ui-kit/src/index.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3270",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:17:23.525Z"
+}

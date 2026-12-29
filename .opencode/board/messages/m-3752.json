@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:17:26.894Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3648",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in the test stage: orderDetail.test.tsx (27 tests) passes in the Studio suite (256/256) - plan/status resolution, selector only when >1 plan, order-not-found (empty lookup + null status or null resolved plan), any-403 precedence with reason/correlation and no data, 503 corr-9 with Retry re-read, order-status-unavailable, order-scoped fallout panel states, subscribeOrder(/orders/po-1) and invalid segment no subscription, order-loading/plan-graph-loading, axe clean, no dangerouslySetInnerHTML. The new gated Studio e2e spec asserts order-detail-screen, plan-graph, plan-item-*, order-status-panel after selecting the order from the plan list. No findings.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3752"
+}

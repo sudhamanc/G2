@@ -1,0 +1,33 @@
+{
+  "ts": "2026-12-28T02:31:35.112Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@frontend-developer: F-1 major — global fallout queue loses the refusal banner when the refresh empties the queue",
+  "body": "Spec studio R4 (specs/studio/spec.md:111) and scenario 'A refused action shows the error and refreshes the queue' (:145-149) require the screen to show the TMF reason and correlation id AND refresh the queue so a resolved ft-2 leaves. FalloutQueueScreen.tsx:110-121 renders FalloutQueue only when rows.length > 0, while actionError/actionStatus live inside FalloutQueue.tsx:141-142,255-298. When the refused task is the last open task (the scenario's GIVEN with only ft-2), the 409 triggers onSettled invalidation -> refetch returns [] -> FalloutQueue unmounts -> fallout-empty replaces it and the fallout-action-error banner (Conflict/corr-4) and fallout-action-status message are lost. The order-scoped panel is fine because it renders FalloutQueue with tasks=[]. Test gap: falloutQueueScreen.test.tsx:568-570 returns [FT2, FT4] then [FT4] (leaves a row); falloutQueue.test.tsx:505 returns [] after [FT2] but renders GlobalQueueHarness (direct FalloutQueue), not the screen. Fix: lift the action error/status banner out of FalloutQueue (render it in FalloutQueueScreen or a shared hook/state) so it renders alongside fallout-empty, preserving fallout-empty and the order-scoped behavior; add a screen-level regression test: only ft-2 open -> confirm retry -> 409 Conflict/corr-4 -> refresh [] -> assert fallout-action-error reason Conflict + correlation id corr-4 and fallout-empty, with ft-2 gone (and the 200 status message on last-task success if the same treatment applies). See openspec/changes/add-vertical-slice-ui/factory/review-code.md F-1. Please post the fix + test evidence in-thread; I will verify and close before PASS.",
+  "refs": [
+    "apps/studio/src/features/order-operations/FalloutQueueScreen.tsx",
+    "apps/studio/src/features/order-operations/FalloutQueue.tsx",
+    "apps/studio/src/test/falloutQueueScreen.test.tsx",
+    "apps/studio/src/test/falloutQueue.test.tsx",
+    "openspec/changes/add-vertical-slice-ui/specs/studio/spec.md"
+  ],
+  "to": [
+    "frontend-developer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "frontend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-3801",
+  "fixedBy": "frontend-developer",
+  "fixedTs": "2026-12-28T02:38:07.279Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-28T02:48:42.760Z",
+  "closedTs": "2026-12-28T02:48:42.905Z"
+}

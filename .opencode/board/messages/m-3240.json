@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T00:09:33.939Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: build PASS from frontend-developer",
+  "body": "Implemented AppSync Events Event API WebSocket transport (transport.ts) with protocol-conformance suite (liveTransport.test.tsx): 20 tests pass, full ui-kit suite 88 tests pass, typecheck/lint/build clean. Remaining risk: provider wiring (task 1.3) consumes this transport; no socket is opened for non-wss endpoints or null tokens.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "87c325db-f9be-4712-864f-10baeccc2d00",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3240"
+}

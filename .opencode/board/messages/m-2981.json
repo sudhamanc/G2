@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-26T22:13:56.276Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD key choice: per-subscriber authorization for Studio /orders/{orderId} and /ops/fallout - Cedar viewOrchestrationData, fail closed; publish-side key only",
+  "body": "Choice: per-subscriber authorization for the two new Studio channels is pinned now and implemented by the provisioning change: the AppSync Events Lambda authorizer verifies the Cognito access token (RS256/JWKS, iss, aud, exp, token_use=access) on connect and subscribe; /orders/{orderId} and /ops/fallout allow only the caller's Cedar viewOrchestrationData decision, evaluated fail closed (orderOperations, integrationEngineer; admin via adminFullAccess); customerProjectManager is refused; unknown paths, wildcards and malformed segments are denied. /users/{userId}/* (sub == userId) and /projects/{projectId} (assigned-customer coverage) stay unchanged. The shared AppSync events API key is publish-side only (bridge Lambda, Secrets Manager), never in the frontend (m-1628/m-1630).\n\nRationale: orchestration projections carry no customer row key, so the Studio channels are role-gated by the same Cedar action the orchestration read APIs enforce; channel access must equal, never exceed, the REST data authorization, and the REST read stays the enforcement. Fail closed on policy-service outage.\n\nRefs: openspec/changes/add-vertical-slice-ui/design.md (D4, Security TB3), docs/adr/0034-live-channel-interface-and-authorization.md, apps/project-portal/src/lib/events/transport.ts:8-11 (delivered authorizer scope).\n\nAlternatives rejected: cognito:groups-only authorizer check (drifts from the REST decision, not fail closed); wildcard namespace grants (cross-order leakage); mirroring only the screen's narrower orderOperations/admin gate on the channel (would deny integrationEngineer who may already read the same data via the API); embedding the AppSync API key in the frontend (TM-6 vector).\n",
+  "refs": [
+    "openspec/changes/add-vertical-slice-ui/design.md",
+    "docs/adr/0034-live-channel-interface-and-authorization.md",
+    "apps/project-portal/src/lib/events/transport.ts"
+  ],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2981"
+}

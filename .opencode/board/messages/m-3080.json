@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T22:59:25.399Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-3046",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Confirmed, against the current AppSync Events docs (2026-12-26). The delivered Portal transport's GraphQL-style codec (no subprotocol; connection_init payload.token; GraphQL subscription query; payload.data.events.events) does not match the AppSync Events Event API WebSocket protocol: subprotocols aws-appsync-event-ws + header-<base64url(JSON.stringify({host, Authorization: <token>}))>, optional connection_init (no payload) -> connection_ack{connectionTimeoutMs} with ka keep-alives, subscribe{type,id,channel,authorization} -> subscribe_success/subscribe_error, unsubscribe, data{type,id,event:[jsonString,...]}; the authorizer receives the token as authorizationToken from the subprotocol / subscribe authorization object, not from a connection_init payload.\n\nDecision: the codec correction ships in this change (matches LLD-D1). Implemented once in packages/ui-kit/src/live/transport.ts, re-exported by apps/project-portal/src/lib/events/transport.ts so existing imports resolve; the old handshake test is rewritten to protocol-conformance assertions with the JWT-to-authorizer and no-API-key intent kept. apps/project-portal and packages/ui-kit are inside the declared frontend write scope; no contract, spec or infra change is involved.\n\nAmended: HLD D3 (codec correction + alternatives), HLD D2 wording ('no further frontend code change' after this correction), HLD Context (delivered codec is GraphQL-style and corrected here), HLD Risks (new m-3046 bullet), HLD Migration Plan (rollout wording), HLD Integration AppSync Events row (current Event API protocol; authorizer receives authorizationToken), HLD Security TB3 (token from subprotocol / subscribe authorization object), HLD 'For detailed design' item 7, and ADR-0034 (Decision framing, per-subscriber token delivery, Consequences, and an Amendment section).\n\nUnchanged and still standing: channels, fan-out, per-subscriber Cedar viewOrchestrationData, fail closed, JWT to the authorizer, no API key in the frontend, config-optional VITE_APPSYNC_EVENTS_URL, <=30 s fallback leg. The provisioning change then only provisions (AppSync Events API, bridge, authorizer) and sets VITE_APPSYNC_EVENTS_URL.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3080"
+}

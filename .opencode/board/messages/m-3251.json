@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-27T20:34:35.809Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: task 1.3 LiveEventsProvider, useLiveEvents, LiveIndicator, StaleBanner",
+  "body": "Files: packages/ui-kit/src/live/LiveEvents.tsx, packages/ui-kit/src/__tests__/liveEventsProvider.test.tsx (27 tests). Check: (1) the transport keeps one handler per channel, so the provider opens one transport subscription per channel and shares it; the channel closes when its last subscriber leaves. transport.subscribe therefore always gets a single path, while onEvent meta.paths carries all paths of the matching subscriptions. (2) A repeated id is delivered once across channels and reconnects; events without an id are not deduped. (3) The seen-id set lasts one enabled session and is new after sign-out. (4) With an endpoint set but enabled=false, configured stays true, so the banner reason is disconnected. (5) Backoff is 1 s doubling to 30 s, +/-20% jitter applied after the cap (so up to 36 s), reset on connect; injected delays are exact. (6) For wrappers 2.2/3.2: the provider sees only enabled, so a direct user A to user B switch without a signed-out render keeps A's socket. Checks: npm run test (12 files, 115 tests), typecheck, lint and build for @galaxy/ui-kit pass. axe is clean, but jsdom cannot evaluate colour contrast.",
+  "refs": [
+    "packages/ui-kit/src/live/LiveEvents.tsx",
+    "packages/ui-kit/src/__tests__/liveEventsProvider.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3251",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:17:23.218Z"
+}

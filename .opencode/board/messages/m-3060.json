@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-26T22:49:58.354Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD key choice: Portal status view route/hooks/states and the test-hook/fixture contract (37-scenario mapping)",
+  "body": "LLD key choices for the Project Portal status view and the test hooks (design.md › UI › Project Portal status view, States and data-testid conventions, Test design hooks):\n\n- Route /projects/$projectId/status linked from /projects/$projectId (project-status-link); no extra role gate (API readProjectData row scoping is the enforcement). Hooks: useProject (existing key ['project',projectId]), useProjectSites(projectId, project.isSuccess) key ['projectSites',projectId], useProjectMilestones(projectId, project.isSuccess) key ['projectMilestones',projectId], all refetchInterval 30 000. Sites and milestones read only after the project read succeeds, so an unassigned caller (403 on the project) triggers no downstream reads and sees only AccessRefused. Project 404 -> project-not-found; sites empty -> project-sites-empty; milestone/site read 503 -> DataTable ErrorState with correlation id + Retry. Presentation: sites DataTable (name, rolledUpStatus StatusBadge, services list with fulfillmentStatus badges + orderId, lastUpdated), milestones DataTable (due date as UTC YYYY-MM-DD, state badge, in-jeopardy badge/icon + reason, achieved date); display-only jeopardy over the milestone projection; live subscription /projects/{projectId} with invalidation on ProductOrderStateChange/CancelProductOrderStateChange/MilestoneStateChange events when the subscription path carries the projectId.\n- Test hooks: shared live-indicator/live-stale-banner/access-refused/error-state etc.; per-screen ids pinned in the tables (order-plan-*, order-status-*, plan-item-*, fallout-*, project-site-*, project-milestone-*). Test doubles: fakeOrchestrationClient + fakePmClient, fakeTransport with emit/emitState/failNextConnect, FakeWebSocket protocol fixture, reconnectDelaysMs injectable, SeenEventIds unit tests, axe on the new views. Every one of the 37 spec scenarios maps to a named component test in the Test design hooks table; Playwright adds two gated specs (studio-order-operations, portal-project-status) with the no-live stale-banner leg.\n\nRejected: a client-side customer filter (API scopes rows); fetching sites/milestones in parallel with the project read (extra 403 probes for unassigned callers); a new portal role gate.\n",
+  "refs": [
+    "openspec/changes/add-vertical-slice-ui/design.md",
+    "apps/project-portal/src/hooks/queries.ts",
+    "apps/project-portal/src/router.tsx"
+  ],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3060"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:53:13.727Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: lld PASS from technical-designer",
+  "body": "Wrote the complete `## Detailed design` in openspec/changes/add-vertical-slice-ui/design.md for the two thin UI slices, answering all 9 HLD 'For detailed design' questions: Contracts (explicit no changes; consumed orchestration/project-management/identity-access OpenAPI and orchestration/project-management/product-ordering/event-hub AsyncAPI verified, Redocly lint valid with 0 errors, 2 pre-existing unrelated warnings in project-management.yaml), Data model (none; projections read-only, no DDL/migration/OCC), Workflows and jobs (none), Handlers (no Lambda changes; browser entry points + operations/auth/idempotency/event table), Integration (existing generated clients, no simulator/mapping change, pinned AppSync Events bridge/authorizer/publication contract incl. publish-side secret galaxy/dev/appsync/events-api-key), MCP and agents (none), UI (Studio routes /operations/orders, /operations/orders/$orderId, /operations/fallout; Portal /projects/$projectId/status; shared ui-kit live module file layout + peer dependency, provider lifecycle/reconnect/backoff/dedupe, AppSync Events codec, identifier-scoped invalidation maps, query keys + 30 s fallback, minimal PlanGraph, fallout copy/ids/key-per-confirmation/PONR-fail-closed, states and data-testid conventions, accessibility, authorization rules), Security and IAM (least-privilege table, secrets, callback auth, input validation), Configuration (Studio VITE_ORCHESTRATION_API_BASE_URL + optional VITE_APPSYNC_EVENTS_URL; Portal unchanged; no SSM/flags), Error model (status→UI mapping 400/401/403/404/409/503/500, non-TMF/network, precedence), Test design hooks (fixtures, fakes, FakeWebSocket protocol fixture, behavioural assertions, axe/security checks, 37-scenario→test mapping + gated Playwright specs). Two frontend-scope technical corrections pinned in the LLD and raised as open challenge threads to solution-architect via the board: m-3046 (major) — the delivered apps/project-portal transport frames are GraphQL-style and do not match the current AWS AppSync Events Event API WebSocket protocol; LLD-D1 specifies the protocol-correct codec in packages/ui-kit/src/live/transport.ts and rewrites the one portal handshake test — HLD D3/Integration wording and ADR-0034's 'no frontend code change' consequence need alignment; m-3049 (minor) — the pinned bridge order→project resolution has no contract surface (listMilestone/listProjectSite have no orderId filter); LLD recommends a read-only orderId filter on listMilestone owned by the provisioning change (milestone→project resolves via GET milestone/{id}). No contracts, specs, proposal, app code, tests or infra touched. Remaining risk: AppSync Events provisioning and live delivery stay deferred to row 9 / a live-channel change, so the dev/demo leg is the spec-defined stale banner from first load + <=30 s projection re-read and the 'within a few seconds' live demo depends on that change plus acceptance of the two challenges.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "f6441ebb-6368-4a13-9f5b-2ca81523a8ed",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3067"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:17:27.508Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3669",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in the test stage: projectStatus.test.tsx (19 tests) passes in the Portal suite (167/167) - proj-1 seeds (site-a OTT complete + DIA inProgress, site-b pending, ms-2 due 2027-03-31 in jeopardy reason oi-9, ms-1 achieved with date), reads allowlist customerProject/projectSite/milestone limit 100, proj-2 empty states, site 503 corr-7 with Retry, unassigned proj-9 403 access-refused with zero site/milestone calls, any-403 precedence, project 404 project-not-found from rethrown ApiError with zero downstream reads, project/milestone error retry, unknown status raw label + pending tone, missing achieved date and UTC due date, footer notes, subscription, project-status-link, axe clean, no dangerouslySetInnerHTML. The new gated Portal e2e spec follows project-status-link and asserts the pinned testids. No findings.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3754"
+}

@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-27T22:19:55.119Z",
+  "author": "frontend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@delivery-planner: 3.1 shims break 46 Portal tests until 3.2 rebuilds the Portal LiveEventsProvider",
+  "body": "Task 3.1 makes components/LiveStatus.tsx re-export LiveIndicator/StaleBanner from @galaxy/ui-kit. Those ui-kit components read the ui-kit LiveEventsContext (packages/ui-kit/src/live/LiveEvents.tsx:229) and throw without a ui-kit LiveEventsProvider. The Portal App and apps/project-portal/src/test/helpers.tsx still wrap routes in the old Portal-only provider (apps/project-portal/src/lib/events/LiveEventsProvider.tsx), which is task 3.2's file (not in 3.1's allowed write paths). Result after the shim: npm run typecheck -w apps/project-portal PASS, lint PASS, grep PASS; but liveDocuments.test.tsx (4/6 fail), readOnly.test.tsx (4/5 fail) and 7 other Portal suites fail (46 tests) with 'useLiveEvents must be used inside <LiveEventsProvider>' from ui-kit LiveIndicator via RootLayout. liveEvents.test.tsx old GraphQL connection_init test also fails as expected (rewritten in 3.2). 3.1 verify (targeted suites green) cannot hold before 3.2 lands. Proposed fix (delivery-planner tasks.md): either widen 3.1 to include apps/project-portal/src/lib/events/LiveEventsProvider.tsx and apps/project-portal/src/test/helpers.tsx (move the wrapper rebuild into 3.1), or reorder 3.2's wrapper+helper change before 3.1's LiveStatus shim / update 3.1 verify to state the dependency. Shims are in place and correct per design D3/LLD-D1/D2; no change made outside the two allowed files.",
+  "refs": [
+    "apps/project-portal/src/components/LiveStatus.tsx"
+  ],
+  "to": [
+    "delivery-planner"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "delivery-planner",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "frontend-developer",
+  "id": "m-3354",
+  "fixedBy": "delivery-planner",
+  "fixedTs": "2026-12-27T23:16:31.782Z",
+  "verifiedBy": "frontend-developer",
+  "verifiedTs": "2026-12-27T23:53:17.913Z",
+  "closedTs": "2026-12-27T23:53:18.045Z"
+}

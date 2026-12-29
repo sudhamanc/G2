@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-28T01:20:57.932Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: task 3.5 Portal project status view",
+  "body": "Task 3.5 delivered: apps/project-portal/src/routes/ProjectStatusView.tsx (new), /projects/$projectId/status route in apps/project-portal/src/router.tsx, project-status-link in apps/project-portal/src/routes/ProjectDetailView.tsx, tests in apps/project-portal/src/test/projectStatus.test.tsx (19 tests). Verify focus: task 3.5 verify items — pm-1/proj-1 sees site-a rolled-up status + OTT Security completed and DIA inProgress (label/data-tone/icon) and site-b pending; ms-2 due 2027-03-31, pending state, in-jeopardy badge/icon, reason naming oi-9; achieved ms-1 with achieved date and completed services; reads allowlist customerProject/projectSite/milestone only (limit 100, no orchestration path); proj-2 empty sites/milestones states fabricating nothing; sites 503 corr-7 inside its DataTable with Retry re-read; unassigned proj-9 403 → access-refused (reason + correlation id, no header/tables, zero site/milestone calls) and any query 403 wins; project 404 → project-not-found from rethrown ApiError with zero downstream reads; project 503 → error-state + Retry refetch; milestones 503 inside its table; unknown status raw label + pending tone; missing achieved date —; due date UTC calendar date; footer notes only when X-Total-Count exceeds rows; subscribeProject(/projects/proj-1); project detail shows project-status-link next to documents link; axe clean; no dangerouslySetInnerHTML in the view. Checks run: npm run test -w apps/project-portal -- src/test/projectStatus.test.tsx (19/19), full npm run test -w apps/project-portal (160/160), npm run typecheck -w apps/project-portal, npm run lint -w apps/project-portal, npm run build -w apps/project-portal all pass. Risky spots: state precedence (403 > 404 > project error > loading), retry refetching every failed query, footer copy 'Showing the first 100 of N sites/milestones.' (no data-testid per design tables), UTC date via toISOString slice, no role gate (sign-in only).",
+  "refs": [
+    "apps/project-portal/src/routes/ProjectStatusView.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3669",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:17:27.375Z"
+}

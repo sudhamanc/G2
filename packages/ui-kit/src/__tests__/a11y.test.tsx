@@ -1,8 +1,10 @@
 import { render } from '@testing-library/react';
 import axe from 'axe-core';
 import { describe, expect, it } from 'vitest';
+import { AccessRefused } from '../AccessRefused';
 import { ConfirmAction } from '../ConfirmAction';
 import { DataTable } from '../DataTable';
+import { PlanGraph } from '../PlanGraph';
 import { StatusBadge } from '../StatusBadge';
 
 /**
@@ -43,5 +45,44 @@ describe('accessibility (axe)', () => {
     button.click();
     await new Promise((r) => setTimeout(r, 50));
     await expectNoViolations(document.body);
+  });
+
+  it('AccessRefused is axe-clean', async () => {
+    const { container } = render(
+      <AccessRefused
+        message="Order operations requires the orderOperations or admin role."
+        reason="Forbidden"
+        correlationId="corr-3"
+      />,
+    );
+    await expectNoViolations(container);
+  });
+
+  it('PlanGraph is axe-clean', async () => {
+    const { container } = render(
+      <PlanGraph
+        generation={2}
+        planState="active"
+        planJeopardy
+        specification="ott-enterprise-plan"
+        items={[
+          { id: 'pi-1', stepName: 'Validate order', state: 'completed' },
+          {
+            id: 'pi-2',
+            stepName: 'Activate security',
+            state: 'waiting',
+            ponr: true,
+            pastPONR: false,
+            jeopardy: true,
+            patternId: 'ott-security',
+            patternVersion: 3,
+            attempt: 2,
+          },
+          { id: 'pi-3', stepId: 'provision-dia', state: 'pending', dependsOn: ['pi-2', 'ghost-7'] },
+          { id: 'pi-6', stepName: 'Close order', state: 'cancelled', pastPONR: true },
+        ]}
+      />,
+    );
+    await expectNoViolations(container);
   });
 });

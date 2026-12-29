@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:55:19.582Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: docs PASS from tech-writer",
+  "body": "Wrote the demo script docs/demo/add-vertical-slice-ui.md (task 5.1) and the first READMEs apps/studio/README.md and apps/project-portal/README.md (task 5.2). Every documented route, env var, data-testid and command was verified against the delivered source (router.tsx, auth/config.ts, order-operations/*, ProjectStatusView.tsx, ProjectDetailView.tsx, package.json scripts) and the design tables; the commands were run in this checkout. Pending items are labelled pending in the demo: live channel not provisioned in this change (ADR-0034 / m-2843; no-live dev/demo leg), the single-command chain and milestone-jeopardy reconciliation (wire-walking-skeleton-demo row 9), and the two gated e2e specs (test-stage tasks 4.2/4.3). No mismatch between code and design tables found. No secret, API key or token value is documented (secret names only). No architecture page or CHANGELOG was assigned, so neither was written; only the three allowed files are new/changed by this session.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "876eede9-cc77-4b53-8bb5-25fd65889cb2",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3729"
+}

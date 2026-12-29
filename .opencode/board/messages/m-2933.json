@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:46:54.637Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: validate-spec PASS from spec-validator",
+  "body": "Round 2 PASS. Digests recomputed before and after review and both match the assignment (specDigest fed3fb2d169790563b428d271321245989118e347446809ea2d544dfa9276626; sourceDigest 9c1750dbd85f7c85b63fe9030b0c159ee837dfa2c64d9653ab8edaff7782a676); intake confirmed=true, stale=false. SV-1 (human option a, m-2893) is stated consistently in proposal Assumptions, Demo story, Out of scope and the OM-PM-96/97 traceability row, and matches the delivered code/contracts (orchestration PlanJeopardyEventBody carries planItem; project-management subscribes only component=product-ordering and component=integration-hub; consumer validates {orderId, orderItemId, jeopardy, reason, at}; PM demo step 4 seeds the signal directly; reconciliation is in wire-walking-skeleton-demo row 9). SV-2 a-d are fixed in the delta specs (global fallout queue; step name from the plan-item Job.stepName projection; stale banner from first load in both live requirements with new scenarios; 'within a few seconds' tied to unvalidated OM-NFR-14 with the 30 s refresh as the guaranteed bound). Both deltas remain ADDED-only, coherent with openspec/specs/studio 'Order-operations cockpit' and openspec/specs/project-portal 'Project timeline and site status'/'Live updates without refresh'. All reads, events, roles and controls cited by the specs exist and are contract-published. m-2843 is confirmed a design/HLD concern, not a requirements gap: the live requirements are conditional on delivery on the live channel and the specs define the no-endpoint fallback (stale banner from first load, <=30 s projection re-read); AppSync Events is config-optional and not provisioned (notifications-stack.ts:75-78) and the portal transport is already config-optional, so the absence of live delivery in dev is an unprovisioned-transport observation; the HLD must pin provisioning, bridge fan-out (including ProductOrderStateChangeEvent to /projects/{projectId}, since project-management's refresh_rollup emits no event for a site/service status change unless the milestone is achieved) and per-subscriber authorization for the new Studio namespaces (/orders/{orderId}, /ops/fallout — the delivered authorizer covers only /users/{userId}/* and /projects/{projectId}). Remaining risk: live-channel provisioning/authorization and the proposal's 'no new AWS resources / live-channel infrastructure out of scope' statement must be reconciled in HLD/plan (m-2843, advisory IA-1); npx openspec validate --strict could not run here (shell permission denied, SKIP).",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "68c09475-fa19-4ee1-aa1f-abea750a6e30",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2933"
+}

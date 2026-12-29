@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-26T22:13:56.208Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD key choice: live updates wired client-side; AppSync Events API, bridge and authorizer pinned to the owning change; <=30 s refresh accepted as the dev/demo leg (m-2843)",
+  "body": "Choice: wire live delivery client-side in this change (config-optional transport, shared module), accept the <=30 s projection re-read with the stale banner as the dev/demo leg, and pin the AppSync Events API + event bridge + authorizer extension as a normative interface owned by wire-walking-skeleton-demo (row 9) or a dedicated live-channel infrastructure change.\n\nRationale: the proposal declares this change frontend-only with no new AWS resources and lists live-channel infrastructure as out of scope; the specs are conditional on event delivery and define the no-live-connection behavior (stale banner from first load, re-read at most every 30 s). AppSync Events is config-optional and not provisioned (infra/lib/notifications-stack.ts:75-78). Pinning the interface lets both apps ship the wiring and tests now; enabling the live channel later is provisioning + VITE_APPSYNC_EVENTS_URL, with no frontend code change.\n\nRefs: openspec/changes/add-vertical-slice-ui/design.md (D2, Risks, Migration Plan, Events), docs/adr/0034-live-channel-interface-and-authorization.md, openspec/changes/add-vertical-slice-ui/factory/log.md (IA-1).\n\nAlternatives rejected: provisioning AppSync + bridge + authorizer in this change (contradicts the proposal's scope; would need product-analyst correction and a backend/infra build); shipping no live wiring (conditional live requirements stay unwireable; enabling live later needs code); polling faster than 30 s (galaxy-ui forbids it).\n",
+  "refs": [
+    "openspec/changes/add-vertical-slice-ui/design.md",
+    "docs/adr/0034-live-channel-interface-and-authorization.md",
+    "openspec/changes/add-vertical-slice-ui/factory/log.md"
+  ],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2980"
+}

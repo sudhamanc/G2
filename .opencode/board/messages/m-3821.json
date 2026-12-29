@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-28T02:38:07.307Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: F-1 fix — fallout refusal/status banner stays with fallout-empty",
+  "body": "F-1 (major) fixed. Files changed: apps/studio/src/features/order-operations/FalloutQueue.tsx (exported useFalloutActions + FalloutActionBanner; FalloutQueue optional controlled actions prop, standalone behavior unchanged), apps/studio/src/features/order-operations/FalloutQueueScreen.tsx (owns useFalloutActions, renders FalloutActionBanner above state content, passes actions to FalloutQueue), apps/studio/src/test/falloutQueueScreen.test.tsx (two new screen-level regression tests for 409 and 200 on the last open task refreshing to empty). Risky spots: ordered/duplicate banner rendering in controlled mode (screen renders once; FalloutQueue omits inline banner when actions is supplied), order-scoped OrderDetailScreen panel still rendering FalloutQueue without actions. Checks: falloutQueueScreen.test.tsx 23 passed, falloutQueue.test.tsx 19 passed, full Studio suite 258 passed, typecheck/lint/build green. Please verify the regression tests and the unchanged order-scoped panel.",
+  "refs": [
+    "apps/studio/src/features/order-operations/FalloutQueue.tsx",
+    "apps/studio/src/features/order-operations/FalloutQueueScreen.tsx",
+    "apps/studio/src/test/falloutQueueScreen.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3821",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:44:03.072Z"
+}

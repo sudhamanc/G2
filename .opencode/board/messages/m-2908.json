@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:34:14.977Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: requirements PASS from product-analyst",
+  "body": "SV-1 (human option a) and SV-2 (a-d) are addressed in proposal.md, specs/studio/spec.md and specs/project-portal/spec.md; the deltas remain ADDED-only over the planned-baseline studio and project-portal specs. SV-1: portal milestone jeopardy stays display-only over the project-management milestone projection; the proposal Assumptions record the delivered seam conflict (orchestration PlanJeopardyRaised/Cleared carry planItem bodies; project-management consumes the pinned {orderId,orderItemId,jeopardy,reason,at} signal and subscribes only to product-ordering and integration-hub events), state that the demo leg seeds the forward-seam signal directly against the deployed consumer (same pattern as docs/demo/add-project-management-core.md step 4), and schedule producer/consumer reconciliation in wire-walking-skeleton-demo (row 9) or a dedicated backend change; the Demo story, the OM-PM-96/97 traceability row and Out of scope say the same. SV-2: (a) Studio fallout queue is explicitly global across orders; (b) step name is stated as coming from the plan-item projection (FalloutTask has no step field); (c) Studio R3 and Portal P3 state the stale banner shows from first load when no live connection is configured, each with a new scenario; (d) \"within a few seconds\" is tied to OM-NFR-14 (proposed, unvalidated) from event delivery, with the 30 s projection refresh as the guaranteed bound. Now 7 requirements, 37 scenarios; npx openspec validate --strict passes; proposal and specs done. No contracts, backend, roadmap or app code touched. Remaining risk: board red-flag m-2843 (live event fan-out for the new Studio channels and portal order/milestone events is not provisioned in the repo; frontend-only build scope) still needs solution-architect HLD treatment; SV-1 reconciliation is deferred to roadmapped row 9.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "27dc1c33-d915-48f0-9113-d6d49ca96d3d",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2908"
+}

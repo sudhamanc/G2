@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:27:59.849Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: dispatched requirements to product-analyst",
+  "body": "Assigned: SV-1,SV-2",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "27dc1c33-d915-48f0-9113-d6d49ca96d3d",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2894"
+}

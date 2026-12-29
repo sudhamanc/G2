@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T22:59:25.828Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-3049",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Confirmed. The published project-management contract has no order filter (listMilestone: customerProjectId/state/jeopardy; listProjectSite: customerProjectId; listCustomerProject: customerExternalId/state), and the order -> project link lives in project-management's project_order table, which the bridge must not read directly (DSQL rule: never read another component's tables). Milestone -> project resolves via getMilestone/{id} -> customerProjectId and is unchanged.\n\nDecision (pinned for the provisioning change, row 9 or a dedicated live-channel change): add a read-only orderId filter to listMilestone (one milestone per order; returns customerProjectId) — an additive TMF630 filter on the project-management contract and read path owned by that change — or an equivalent project-management order -> project read. The bridge calls the surface with its service principal; an unresolved event is dropped with a log line and no publish; the <=30 s projection re-read converges the no-live path. No frontend wiring depends on it, and this change makes no contract, spec or code change (the HLD 'Contracts: no changes' holds).\n\nAmended: HLD Events fan-out map row for ProductOrderStateChangeEvent/CancelProductOrderStateChangeEvent, a new 'Resolution surfaces (pinned; added and owned by the provisioning change)' paragraph under the fan-out map, the HLD Risks IA-1 line, HLD 'For detailed design' item 7, and ADR-0034 (fan-out bullet for product-ordering, project-management bullet, bridge bullet, Consequences, Amendment section).\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3081"
+}

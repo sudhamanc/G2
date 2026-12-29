@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:37:16.028Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: build PASS from frontend-developer",
+  "body": "Task 2.10 delivered: apps/studio/src/test/orderOperationsSecurity.test.tsx (47 tests) mirrors threat-model §6 (S4, T1, I5, I6, I7) and design Security and IAM › Input validation. Covers the three-root source walk (no AppSync API key assignment or VITE_APPSYNC*KEY* env; only VITE_APPSYNC_EVENTS_URL read; no dangerouslySetInnerHTML in PlanGraph, AccessRefused, FalloutQueue, OrdersScreen, OrderDetailScreen, FalloutQueueScreen, ProjectStatusView; no localStorage; sessionStorage limited to transient PKCE verifier/state; no console logging in live transport/event modules), order-id validation through the real /operations/orders route with rejected/elect cases and params.path.orderId / params.query.orderId assertions, channel segment null + no-subscribe-frame (connection_init only) and valid subscribe-frame checks through the Studio provider with a FakeWebSocket, and FALLBACK_POLL_MS === 30_000. Because the implementation pre-existed (1.2, 2.4–2.7), the suite was green on first write; a temporary wrong expectation (FALLBACK_POLL_MS 30_000→1_000) produced the observed red and was reverted before final green. A transient typecheck failure in sibling 2.9's orderOperationsLive.test.tsx resolved before final verification. No security defect found; residual risk: the source walk also scans test files, so a future literal key assignment or non-PKCE sessionStorage key under the three src roots will fail the assertion. Review-request thread m-3697 posted to test-engineer.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "457e7d65-8d7f-482d-b060-39963a4527ec",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3700"
+}

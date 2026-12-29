@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-28T00:09:28.858Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 2.3 order-operations query hooks ready for verification",
+  "body": "Task 2.3 complete. Files: apps/studio/src/features/order-operations/queries.ts and apps/studio/src/test/orderOperationsQueries.test.tsx. Hooks: useOrderPlans (listProcessFlow limit 100, ['orderPlans']), useOrderPlanLookup (orderId, limit 10, ['orderPlans','order',orderId]), useOrderStatus (retrieveOrderStatus, 404 => data null), useOrderPlan (retrieveProcessFlow, 404 => data null), useOpenFalloutTasks (state open, limit 100, orderId?, global/order-scoped keys), useJobsByPlan (listJob per distinct plan via useQueries+combine into Map<jobId, Job>, ['planJobs',planId]), useActOnFalloutTask (mutation key ['actOnFalloutTask'], POST body {action}, Idempotency-Key header, onSettled invalidates ['falloutTasks'] prefix + known orderStatus/orderPlan/planJobs). Risky spots to check: list hooks return ProjectionListResult<T> with data as rows array and totalCount from raw response.headers X-Total-Count (null when absent) so consumers render the footer note; 404-to-null is only in retrieveOrderStatus/retrieveProcessFlow; ApiError rethrown unchanged (status, reason, parsed.correlationId); refetchInterval FALLBACK_POLL_MS on every query; useJobsByPlan refetch only retries failed plan queries. Checks run green: npm run test -w apps/studio -- src/test/orderOperationsQueries.test.tsx (26 tests), full npm run test -w apps/studio (86 tests, 5 files), npm run typecheck -w apps/studio, npm run lint -w apps/studio, npm run build -w apps/studio. Test asserts exact paths/queries/keys, poll interval, 404 null scope, 403/503 ApiError rethrow with correlation id, POST body/header and exact onSettled invalidations, and projection-only read allowlist (no execution-history path).",
+  "refs": [
+    "apps/studio/src/features/order-operations/queries.ts",
+    "apps/studio/src/test/orderOperationsQueries.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3554",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:17:24.722Z"
+}

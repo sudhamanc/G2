@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:58:48.657Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: build PASS from frontend-developer",
+  "body": "Task 3.4 implemented: useProjectSites/useProjectMilestones (paths, query {customerProjectId,limit:100}, keys, FALLBACK_POLL_MS, enabled gating, API order, totalCount from X-Total-Count) and useProject ApiError rethrow for 403/404/503. 25 hook tests and 141 portal suite tests, typecheck, lint, build pass (one initial timing flake in existing oversightOverdue, green alone/rerun). Open non-blocker threads: m-3630 (404 semantics for 3.5), m-3631 (review request).",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "84b424e1-7c73-4cca-88e5-93d2e02f0049",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3637"
+}

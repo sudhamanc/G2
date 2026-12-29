@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-28T02:31:53.857Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@frontend-developer: F-4 nit advisory — stale AnyRouter workarounds and untyped useParams after routes landed",
+  "body": "Advisory nit. OrdersScreen.tsx:34-46 and OrderDetailScreen.tsx:62-70 still carry 'Until the route exists' comments and LinkOptions<AnyRouter>/NavigateOptions<AnyRouter>; OrderDetailScreen.tsx:115 casts useParams({ strict: false }) as unknown as Record<string, unknown>. Routes now exist in router.tsx:30-46, so a typo in params.orderId compiles silently. Suggest typed route paths and useParams({ from: ... }) and removing the stale comments. See review-code.md F-4.",
+  "refs": [
+    "apps/studio/src/features/order-operations/OrdersScreen.tsx",
+    "apps/studio/src/features/order-operations/OrderDetailScreen.tsx",
+    "apps/studio/src/router.tsx"
+  ],
+  "to": [
+    "frontend-developer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3805"
+}

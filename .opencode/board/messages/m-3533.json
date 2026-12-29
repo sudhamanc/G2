@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:57:49.127Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: plan PASS from delivery-planner",
+  "body": "Verified m-3519/I-3.1-helper-user against apps/project-portal/src/test/helpers.tsx: `renderProviders` defaulted AuthContext to `{ sub: 'pm-1', groups: ['customerProjectManager'] }` but passed `userId={opts.user?.sub ?? null}` (null) to the wrapper, so with design LLD-D2 `enabled=Boolean(userId)` the shared provider created no session and the three `liveDocuments.test.tsx` tests (lines 111/132/153) received no emitted events. Updated openspec/changes/add-vertical-slice-ui/tasks.md only: task 3.1 [files:] widened to include apps/project-portal/src/test/helpers.tsx and its description now requires resolving `const user = opts.user ?? { sub: 'pm-1', groups: ['customerProjectManager'] }` in `renderProviders` and using it for both `authValue(user)` and the wrapper's `userId={user?.sub ?? null}` (keeping `enabled=Boolean(userId)` unchanged), so a `renderRoute` without `opts.user` is a signed-in session; 3.1 verify now expects `npm run test -w apps/project-portal -- --exclude src/test/liveEvents.test.tsx` to pass including `liveDocuments.test.tsx` 6/6 and `readOnly.test.tsx` 5/5, plus typecheck/lint/grep. Task 3.2 keeps test/helpers.tsx for its fakeTransport/fixture additions and liveEvents.test.tsx rewrite, explicitly builds on 3.1's default-user/`userId` pairing without weakening `enabled=Boolean(userId)`, and stays [after: 1.3, 1.5, 3.1]; dispatch defers 3.2 until 3.1 completes because the helper file is shared and after-ordered, so they never run concurrently. Replied in m-3519 (m-3530) and marked it fixed; frontend-developer (raiser) verifies/closes. Checks: npx openspec validate add-vertical-slice-ui --strict PASS; dispatch order-walking-skeleton --build add-vertical-slice-ui parses cleanly with ready 2.3 and 3.1 (3.1 targets now include test/helpers.tsx) and 3.2 deferred. No design or code changes; only tasks.md touched.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "fc0f997f-b8f7-4b1c-8527-f2208e03f451",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3533"
+}

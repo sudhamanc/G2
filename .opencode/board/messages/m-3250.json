@@ -1,0 +1,33 @@
+{
+  "ts": "2026-12-27T20:34:35.724Z",
+  "author": "frontend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: a refused channel puts the live session in a ~1 s reconnect loop",
+  "body": "design.md contradicts itself on subscribe_error. Integration > AppSync Events live channel says it marks the subscription refused and the fallback poll converges. UI > Shared live-events module (and tasks 1.2/1.3) says it marks the connection disconnected and schedules a reconnect with backoff reset on each successful connect. I implemented the second, as tasked. Consequence once an endpoint is provisioned: a permanently refused channel (S3 deny, e.g. a role without viewOrchestrationData) connects, resets the backoff, is refused, and retries about every 1 s for as long as the view is open. Every healthy channel drops each time, the indicator and banner flap, and each cycle calls the Lambda authorizer, so the D1 30 s backoff cap is never reached. No effect while VITE_APPSYNC_EVENTS_URL is unset. Suggested change: subscribe_error refuses only that channel, keeps the socket open and does not retry it until the next session; or reset the backoff only after the connection stays up for a set time. Either needs a design/tasks edit plus transport.ts and/or LiveEvents.tsx.",
+  "refs": [
+    "openspec/changes/add-vertical-slice-ui/design.md",
+    "packages/ui-kit/src/live/transport.ts",
+    "packages/ui-kit/src/live/LiveEvents.tsx"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "frontend-developer",
+  "id": "m-3250",
+  "ackedBy": "technical-designer",
+  "ackedTs": "2026-12-27T20:54:21.200Z",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-27T20:54:31.434Z",
+  "verifiedBy": "frontend-developer",
+  "verifiedTs": "2026-12-27T21:10:33.449Z",
+  "closedTs": "2026-12-27T21:10:35.616Z"
+}

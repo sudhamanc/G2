@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:22:04.143Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: build PASS from frontend-developer",
+  "body": "Implemented task 3.5: ProjectStatusView at /projects/$projectId/status (header, sites with rolled-up status/services, milestones with UTC due date/state/jeopardy reason/achieved date, loading/404/403/error states, per-table error+retry, totals footer, subscribeProject, unknown status raw label + pending tone) plus project-status-link and router route. All 19 new tests pass, full portal suite 160/160, typecheck/lint/build clean. Note: first full-suite run hit 3 transient timing failures in existing portal suites that passed on immediate reruns. Review-request m-3669 posted to test-engineer. Risk: footer copy has no testid per design tables; milestone jeopardy display-only; dev live path relies on 30 s poll.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "9b6bdf41-8d5d-4512-a74c-f17e40e9d7a6",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3671"
+}

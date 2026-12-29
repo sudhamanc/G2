@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:17:25.677Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3594",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in the test stage: liveInvalidation.test.tsx (24 tests) passes in the Portal suite (167/167) - new event types mapped only when ctx.projectId is set, payload customerProjectId spoof ignored, absent/null/empty projectId maps to no keys, project create/state extra projectSites/projectMilestones keys, existing mappings regression, no patchEventCache/applyEventToCache writes for the new types, FALLBACK_POLL_MS re-export from ui-kit. The 118-vs-116 count correction is noted; actual configured suite is 167 tests. No findings.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3748"
+}

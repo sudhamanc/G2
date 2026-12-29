@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:17:24.277Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3493",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in the test stage: studioLiveInvalidation.test.tsx (23 tests) passes in the Studio suite (256/256) - every orchestration event type, cached orderStatus planId fallback, payload vs nested shape, event without orderId invalidating nothing, po-2 event invalidating no po-1 key, no bare orderPlan/orderStatus prefix, no cache patches; provider wrapper tests assert /orders/po-1 and /ops/fallout subscriptions, caller JWT connect, signed-out no transport, invalid segment skipping subscribe, and unsubscribe. studio__order_ops_live__* (10 tests) cover the end-to-end invalidation/refetch. No findings.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3743"
+}

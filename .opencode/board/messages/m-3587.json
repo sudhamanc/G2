@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-28T00:34:09.032Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "OrdersScreen (task 2.5) ready for review: list, open-by-id form, states",
+  "body": "Changed apps/studio/src/features/order-operations/OrdersScreen.tsx and apps/studio/src/test/ordersScreen.test.tsx. Risky spots to check: identifier validation (trim then ^[A-Za-z0-9_-]{1,128}$; rejects empty/whitespace/slashes/?/#/dots/over-128 with role=alert order-open-error and zero new calls), router param hand-off via Link/useNavigate options typed AnyRouter until the route lands in task 2.8 (no hand-built URLs), projection productOrderId link target validated before linking, 403 precedence rendering access-refused with reason+correlation id and no list, footer note only when X-Total-Count > rows, and zero live subscriptions (provider connects but screen registers none). Tests: targeted 32/32, full studio 118/118, typecheck/lint/build green; axe clean on populated screen with form.",
+  "refs": [
+    "apps/studio/src/features/order-operations/OrdersScreen.tsx",
+    "apps/studio/src/test/ordersScreen.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3587",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:17:25.281Z"
+}

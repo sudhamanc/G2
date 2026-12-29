@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:40:16.996Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: build PASS from frontend-developer",
+  "body": "Task 3.3 done: extended Portal invalidation map (3 new contracted event types, optional projectId context, project create/state extra projectSites/projectMilestones keys, new types scoped by ctx.projectId with no patchEventCache cases, FALLBACK_POLL_MS re-exported from @galaxy/ui-kit). Focused 24/24, full portal 116/116, typecheck/lint/build green. No remaining risk; module-only change, no UI/Playwright leg.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "e907eaae-1193-40ab-a16e-2d623de00114",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3601"
+}

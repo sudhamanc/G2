@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-28T01:06:59.951Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: Task 2.6 OrderDetailScreen ready for review",
+  "body": "Task 2.6 is complete and verified locally: apps/studio/src/test/orderDetail.test.tsx 27/27 green; full Studio suite 185/185 green; typecheck, lint and build green.\n\nFiles changed:\n- apps/studio/src/features/order-operations/OrderDetailScreen.tsx\n- apps/studio/src/test/orderDetail.test.tsx\n\nRisky spots / what to check:\n1. Order lookup + status resolution: selectedPlanId defaults to orderStatus.planId else lookup[0].id; order-plan-selector only when >1 plan; a resolved plan that is null or lookup empty + status null renders order-not-found naming the order.\n2. Error precedence: any 403 -> AccessRefused with reason + correlation id and no order/plan/fallout data; not-found wins over other errors; first non-404 ApiError -> ErrorState with correlation id and Retry refetching every failed query (lookup, status, plan, fallout).\n3. Order-scoped fallout panel uses useOpenFalloutTasks(orderId) + plan.job[]; loading states order-loading and plan-graph-loading; order-status-unavailable when graph exists and status is null.\n4. Live subscription: useEffect(() => subscribeOrder(orderId), [orderId, subscribeOrder]); valid po-1 registers /orders/po-1, invalid segment (-po-1, 51-char) registers nothing.\n5. Route param: OrderDetailScreen reads $orderId via useParams({ strict: false }) (route registration lands in task 2.8); back link targets /operations/orders via LinkOptions<AnyRouter>.\n6. No dangerouslySetInnerHTML; all projection text is React text nodes.",
+  "refs": [
+    "apps/studio/src/features/order-operations/OrderDetailScreen.tsx",
+    "apps/studio/src/test/orderDetail.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3648",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:17:26.747Z"
+}

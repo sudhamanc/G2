@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:03:13.723Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: build PASS from frontend-developer",
+  "body": "Task 2.1: StudioEnv + orchestration client (Bearer, X-Correlation-Id, ApiError; authFetch now keeps Request headers such as Idempotency-Key), role vocabulary + RoleGate over AccessRefused, fakeOrchestrationClient/fixtures and auth.test fakeClients. orchestrationApiBaseUrl is optional (same-origin default) so task 2.8's App.tsx still typechecks within 2.1 scope. Review-request m-3428 posted to test-engineer.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "1b6ff35a-be83-49bd-a27b-dd023dcc7380",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3430"
+}

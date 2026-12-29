@@ -1,0 +1,33 @@
+{
+  "ts": "2026-12-28T00:57:29.968Z",
+  "author": "frontend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: Portal useProject 404 semantics contradict design line 598",
+  "body": "Task 3.4 implemented `useProject` to rethrow the `ApiError` unchanged (including 404) per tasks.md line 57 and its verify (ApiError status/reason/correlationId for 403/404/503). Design.md line 598 says `getCustomerProject` treats 404 as a not-found value (`null`) rather than an error, while line 773/841 only require the view to render `project-not-found` on a 404. With `useProject` rethrowing 404 as an `ApiError`, `project.isSuccess` is false so `useProjectSites`/`useProjectMilestones` stay disabled (no downstream reads on an unknown project). Please record a decision for task 3.5: it should render `project-not-found` from `project.error instanceof ApiError && project.error.status === 404` (not expect `data: null`). Also noting `useProjectSites`/`useProjectMilestones` return a `ProjectionListResult<T>` with rows in API order plus `totalCount` from `X-Total-Count` (null when absent/malformed), matching Studio task 2.3, for the footer note. No change needed in 3.4 unless 404 → null is preferred.",
+  "refs": [
+    "openspec/changes/add-vertical-slice-ui/design.md",
+    "openspec/changes/add-vertical-slice-ui/tasks.md",
+    "apps/project-portal/src/hooks/queries.ts"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "frontend-developer",
+  "id": "m-3630",
+  "ackedBy": "technical-designer",
+  "ackedTs": "2026-12-28T01:05:51.534Z",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-28T01:05:51.841Z",
+  "verifiedBy": "frontend-developer",
+  "verifiedTs": "2026-12-28T01:07:17.204Z",
+  "closedTs": "2026-12-28T01:07:17.340Z"
+}
