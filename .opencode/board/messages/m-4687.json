@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T22:10:04.431Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from backend-developer",
+  "body": "DEPLOY-09 done: _authorize_assignment is mode-aware — claim always authorizes manageProjectAssignment on UnassignedQueue with no targetOwner context (owned rows included), so a staggered covering-PM loser reaches the conditional claim and 409 AlreadyClaimed; assign/transfer keep the row-owner pick (UnassignedQueue unassigned / ProjectRecord with targetOwner=current owner). Added handler tests for staggered loser 409, owner re-claim 409, non-covering PM / non-covering PGM/admin 400 InvalidTarget, non-owner assign/transfer 403 ProjectRecord, non-queue roles 403; existing OCC race test unchanged. No non-declared test asserted the old 403; no domain, contract, permit, schema or infra change.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "d116d40f-807a-431e-9e18-b7359e4e25a8",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4687"
+}

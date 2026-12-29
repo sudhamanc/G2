@@ -6,11 +6,13 @@ Workflows): authenticate (the ``tmf_handler``) → require ``Idempotency-Key``
 (the shared principal-scoped ``IdempotencyGateway`` — a replay returns the
 original result **without re-running the transaction**) → load the target row
 (404; the TM-4 accepted existence oracle) → authorize via Cedar fail-closed
-(pick ``UnassignedQueue`` for an unassigned project, ``ProjectRecord`` with
-``manageProjectAssignment`` for an owned one) → the closed-project guard (409
-``ProjectClosed``) → the target customer-coverage guard (TM-2 — 400
-``InvalidTarget``) → one DSQL transaction → reply with the refreshed resource
-and publish-after-commit (a publish failure never fails the command).
+(claim always on the role-only ``UnassignedQueue`` permit, owned row included
+— DEPLOY-09; assign/transfer pick ``UnassignedQueue`` for an unassigned
+project and ``ProjectRecord`` with ``manageProjectAssignment`` for an owned
+one) → the closed-project guard (409 ``ProjectClosed``) → the target
+customer-coverage guard (TM-2 — 400 ``InvalidTarget``) → one DSQL transaction
+→ reply with the refreshed resource and publish-after-commit (a publish
+failure never fails the command).
 
 The rule CRUD (``projectAssignmentRule``) carries the TM-3 scoping context —
 the handler passes the rule row's ``customer_external_id`` and ``targetUserId``
@@ -147,14 +149,29 @@ def _load_project(project_id: str) -> dict[str, Any]:
     return row
 
 
-def _authorize_assignment(row: dict[str, Any]) -> None:
-    """Envelope step 4: authorize — pick the resource from the loaded row
-    (``UnassignedQueue`` for an unassigned project, ``ProjectRecord`` for an
-    owned one) and decide ``manageProjectAssignment`` fail-closed. The Cedar
-    context ``targetOwner`` is the row's **current** owner (design: the
-    handlers resolve ``targetCustomer``/``targetOwner`` from the loaded row),
-    so the owning-PM / supervising-PGM permits key off who owns it now — the
-    previous owner loses modify rights on their very next request."""
+def _authorize_assignment(row: dict[str, Any], *, mode: str) -> None:
+    """Envelope step 4: authorize — decide ``manageProjectAssignment``
+    fail-closed. **Claim** always authorizes on the role-only
+    ``UnassignedQueue`` permit, whatever the loaded row's owner, with no
+    ``targetOwner`` context (DEPLOY-09): a staggered loser that loads the
+    now-owned row still reaches the conditional claim and its 409
+    ``AlreadyClaimed``. **Assign/transfer** pick the resource from the loaded
+    row (``UnassignedQueue`` for an unassigned project, ``ProjectRecord`` for
+    an owned one) and pass the row's **current** owner as the Cedar context
+    ``targetOwner`` (design: the handlers resolve ``targetCustomer``/
+    ``targetOwner`` from the loaded row), so the owning-PM / supervising-PGM
+    permits key off who owns it now — the previous owner loses modify rights
+    on their very next request."""
+    if mode == "claim":
+        authorize(
+            action=_ASSIGNMENT_ACTION,
+            resource=_UNASSIGNED_QUEUE,
+            resource_id=str(row["id"]),
+            target_customer=str(row["customer_external_id"]),
+            vp_client=deps.get_vp_client(),
+            provider=deps.get_provider(),
+        )
+        return
     owner = row.get("owner_user_id")
     resource = _UNASSIGNED_QUEUE if owner is None else _PROJECT_RECORD
     # ``targetOwner`` is the row's current owner; an unassigned project has
@@ -242,7 +259,7 @@ def _run_assignment(
         target_owner = body.targetOwner
 
     row = _load_project(project_id)
-    _authorize_assignment(row)
+    _authorize_assignment(row, mode=mode)
     _closed_guard(row)
     # Envelope step 6: the TM-2 coverage guard — claim validates the CALLER,
     # assign/transfer validate the targetOwner.

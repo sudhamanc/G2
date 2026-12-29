@@ -34,9 +34,12 @@ NOW = datetime(2026, 12, 14, 9, 0, 0, tzinfo=UTC)
 # The path id is validated as a UUID (uuid_or_404) before any query.
 PROJECT_ID = "b1c2d3e4-0000-4000-8000-000000000003"
 PM = Caller(kind="user", subject="user-pm", roles=("customerProjectManager",))
+PM2 = Caller(kind="user", subject="user-pm2", roles=("customerProjectManager",))
 PGM = Caller(kind="user", subject="user-pgm", roles=("programManager",))
 ADMIN = Caller(kind="user", subject="user-admin", roles=("admin",))
 OPS = Caller(kind="user", subject="user-ops", roles=("orderOperations",))
+RO = Caller(kind="user", subject="user-ro", roles=("internalReadOnly",))
+ROLELESS = Caller(kind="user", subject="user-roleless", roles=())
 CUSTOMER = "c-1"
 
 
@@ -82,6 +85,18 @@ def _seed_pm_directory(conn: Any) -> None:
     conn.seed("identity_role", [{"id": "role-pm", "name": "customerProjectManager"}])
     conn.seed("identity_user_role", [{"user_id": "user-pm", "role_id": "role-pm"}])
     # The dsql fixture already seeds identity_customer_assignment (user-pm → c-1).
+
+
+def _seed_two_pm_directory(conn: Any) -> None:
+    """The PM directory plus a second covering PM (user-pm2) — the staggered
+    loser claims a project owned by user-pm."""
+    _seed_pm_directory(conn)
+    conn.seed("identity_user", [{"user_id": "user-pm2", "status": "active"}])
+    conn.seed("identity_user_role", [{"user_id": "user-pm2", "role_id": "role-pm"}])
+    conn.seed(
+        "identity_customer_assignment",
+        [{"user_id": "user-pm2", "customer_key": CUSTOMER}],
+    )
 
 
 @pytest.fixture
@@ -221,6 +236,158 @@ def test_claim_success_and_race_one_200_one_409(dsql: Any, vp: Any) -> None:
     assert len(dsql.tables["project_assignment_history"]) == 1  # still one
     # The owner is unchanged (exactly one owner).
     assert dsql.tables["project_customer_project"][0]["owner_user_id"] == "user-pm"
+
+
+def test_claim_staggered_loser_on_owned_project_is_409_already_claimed(
+    dsql: Any, vp: Any
+) -> None:
+    """DEPLOY-09: a covering PM claiming a project already owned by another PM
+    (the staggered loser that loads the owned row) gets 409 ``AlreadyClaimed``
+    — not 403 — because claim always authorizes on the role-only
+    ``UnassignedQueue`` permit with no ``targetOwner`` context."""
+    _seed_two_pm_directory(dsql)
+    dsql.seed(
+        "project_customer_project",
+        [_project_row(PROJECT_ID, owner="user-pm")],
+    )
+    path = f"{BASE_PATH}/customerProject/{PROJECT_ID}/claim"
+    with use_caller(PM2), pytest.raises(TmfApiError) as exc_info:
+        claim_customer_project(_request("POST", path))
+    exc = exc_info.value
+    assert exc.kind.value == 409
+    assert exc.reason == "AlreadyClaimed"
+    # The Cedar decision is on the role-only queue permit — no targetOwner.
+    assert len(vp.calls) == 1
+    decision = vp.calls[0]
+    assert decision["action"]["actionId"] == "manageProjectAssignment"
+    assert decision["resource"]["entityType"] == "UnassignedQueue"
+    assert "targetOwner" not in decision["context"]
+    # Loser path: owner unchanged, no history row, no event.
+    assert dsql.tables["project_customer_project"][0]["owner_user_id"] == "user-pm"
+    assert not dsql.tables.get("project_assignment_history")
+
+
+def test_claim_owner_reclaim_on_owned_project_is_409_already_claimed(
+    dsql: Any, vp: Any
+) -> None:
+    """DEPLOY-09: the owner re-claiming their own project (already owned) is
+    refused 409 ``AlreadyClaimed`` on the role-only ``UnassignedQueue`` permit
+    with no ``targetOwner`` context."""
+    _seed_pm_directory(dsql)
+    dsql.seed(
+        "project_customer_project",
+        [_project_row(PROJECT_ID, owner="user-pm")],
+    )
+    path = f"{BASE_PATH}/customerProject/{PROJECT_ID}/claim"
+    with use_caller(PM), pytest.raises(TmfApiError) as exc_info:
+        claim_customer_project(_request("POST", path))
+    assert exc_info.value.kind.value == 409
+    assert exc_info.value.reason == "AlreadyClaimed"
+    decision = vp.calls[0]
+    assert decision["resource"]["entityType"] == "UnassignedQueue"
+    assert "targetOwner" not in decision["context"]
+    assert dsql.tables["project_customer_project"][0]["owner_user_id"] == "user-pm"
+    assert not dsql.tables.get("project_assignment_history")
+
+
+def test_claim_non_covering_pm_on_owned_project_is_400_invalid_target(
+    dsql: Any, vp: Any
+) -> None:
+    """DEPLOY-09: on an owned project the caller-coverage guard runs before the
+    claim transaction — a PM who does not cover the customer gets 400
+    ``InvalidTarget``, never 409 ``AlreadyClaimed`` and never 403."""
+    _seed_pm_directory(dsql)
+    dsql.seed(
+        "project_customer_project",
+        [_project_row(PROJECT_ID, customer="c-2", owner="user-pm-other")],
+    )
+    path = f"{BASE_PATH}/customerProject/{PROJECT_ID}/claim"
+    with use_caller(PM), pytest.raises(TmfApiError) as exc_info:
+        claim_customer_project(_request("POST", path))
+    assert exc_info.value.kind.value == 400
+    assert exc_info.value.reason == "InvalidTarget"
+    assert (
+        dsql.tables["project_customer_project"][0]["owner_user_id"] == "user-pm-other"
+    )
+    assert not dsql.tables.get("project_assignment_history")
+
+
+@pytest.mark.parametrize("caller", [PGM, ADMIN], ids=["programManager", "admin"])
+def test_claim_queue_role_not_covering_pm_on_owned_project_is_400(
+    dsql: Any, vp: Any, caller: Caller
+) -> None:
+    """DEPLOY-09: a PGM/admin who is not also an active covering PM passes the
+    ``UnassignedQueue`` Cedar permit and then fails the caller-coverage guard —
+    400 ``InvalidTarget`` on an owned project too (never 409, never 403)."""
+    _seed_pm_directory(dsql)
+    dsql.seed(
+        "project_customer_project",
+        [_project_row(PROJECT_ID, owner="user-pm")],
+    )
+    path = f"{BASE_PATH}/customerProject/{PROJECT_ID}/claim"
+    with use_caller(caller), pytest.raises(TmfApiError) as exc_info:
+        claim_customer_project(_request("POST", path))
+    assert exc_info.value.kind.value == 400
+    assert exc_info.value.reason == "InvalidTarget"
+    assert vp.calls[0]["resource"]["entityType"] == "UnassignedQueue"
+    assert "targetOwner" not in vp.calls[0]["context"]
+    assert dsql.tables["project_customer_project"][0]["owner_user_id"] == "user-pm"
+    assert not dsql.tables.get("project_assignment_history")
+
+
+@pytest.mark.parametrize("command", ["assign", "transfer"])
+def test_non_owner_pm_assign_or_transfer_on_owned_project_still_403(
+    dsql: Any, vp: Any, command: str
+) -> None:
+    """DEPLOY-09: assign/transfer keep the loaded-row pick — a non-owner PM on
+    an owned row is decided on ``ProjectRecord`` (current owner as
+    ``targetOwner``) and still refused 403."""
+    _seed_two_pm_directory(dsql)
+    dsql.seed(
+        "project_customer_project",
+        [_project_row(PROJECT_ID, owner="user-pm")],
+    )
+    handler = (
+        assign_customer_project if command == "assign" else transfer_customer_project
+    )
+    with use_caller(PM2), pytest.raises(TmfApiError) as exc_info:
+        handler(
+            _request(
+                "POST",
+                f"{BASE_PATH}/customerProject/{PROJECT_ID}/{command}",
+                body={"targetOwner": "user-pm2"},
+            )
+        )
+    assert exc_info.value.kind.value == 403
+    decision = vp.calls[0]
+    assert decision["action"]["actionId"] == "manageProjectAssignment"
+    assert decision["resource"]["entityType"] == "ProjectRecord"
+    assert decision["context"]["targetOwner"] == {"string": "user-pm"}
+    assert dsql.tables["project_customer_project"][0]["owner_user_id"] == "user-pm"
+    assert not dsql.tables.get("project_assignment_history")
+
+
+@pytest.mark.parametrize(
+    "caller",
+    [RO, OPS, ROLELESS],
+    ids=["internalReadOnly", "orderOperations", "role-less"],
+)
+def test_claim_non_queue_role_on_owned_project_still_403(
+    dsql: Any, vp: Any, caller: Caller
+) -> None:
+    """DEPLOY-09: claim on an owned row still authorizes on the role-only
+    ``UnassignedQueue`` permit, so a caller without a queue role (and a
+    role-less user) is refused 403 fail-closed."""
+    dsql.seed(
+        "project_customer_project",
+        [_project_row(PROJECT_ID, owner="user-pm")],
+    )
+    path = f"{BASE_PATH}/customerProject/{PROJECT_ID}/claim"
+    with use_caller(caller), pytest.raises(TmfApiError) as exc_info:
+        claim_customer_project(_request("POST", path))
+    assert exc_info.value.kind.value == 403
+    assert vp.calls[0]["resource"]["entityType"] == "UnassignedQueue"
+    assert "targetOwner" not in vp.calls[0]["context"]
 
 
 def test_claim_uncovered_caller_is_400_invalid_target(dsql: Any, vp: Any) -> None:

@@ -1,0 +1,19 @@
+{
+  "ts": "2026-12-29T22:09:42.844Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-4662",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "DEPLOY-09 implemented per m-4680 option A. services/project-management/src/project_management/assignment.py: _authorize_assignment(row, *, mode) now authorizes claim on the role-only UnassignedQueue permit with no targetOwner context for every claim (owned or unassigned loaded row); assign/transfer keep the row-owner pick (UnassignedQueue if unassigned, ProjectRecord with targetOwner=current owner if owned); module + function docstrings updated; no domain/contract/infra change. services/project-management/tests/test_assignment_handlers.py: added staggered covering-PM loser on owned row -> 409 AlreadyClaimed (asserts UnassignedQueue + no targetOwner), owner re-claim -> 409 AlreadyClaimed (UnassignedQueue), non-covering PM on owned row -> 400 InvalidTarget, PGM/admin not also covering PM on owned row -> 400 InvalidTarget (UnassignedQueue), non-owner PM assign/transfer on owned row still 403 (ProjectRecord, targetOwner=user-pm), internalReadOnly/orderOperations/role-less claim on owned row still 403 (UnassignedQueue); existing OCC race test unchanged. TDD red (staggered loser 403 != 409; non-covering/queue-role 403 != 400) -> green. Checks in services/project-management: ruff check ., ruff format --check . (92 files), mypy --strict src (36 files), pytest -q 1198 passed. Real-Cedar security suite uv run --with cedarpy pytest tests/security/test_pm_assignment_policy.py -q: 20 passed. Local integration suite tests/integration/test_pm_assignment_local.py: 6 passed.",
+  "refs": [],
+  "to": [
+    "devops-engineer"
+  ],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4684"
+}
