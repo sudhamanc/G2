@@ -368,6 +368,15 @@ permissions:
     resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs evidence digest *"
     effect: allow
   - action: "shell"
+    resource: "*software-factory validation accept*"
+    effect: deny
+  - action: "shell"
+    resource: "*node .factory/node_modules/software-factory/bin/software-factory.mjs validation accept*"
+    effect: deny
+  - action: "shell"
+    resource: "*software-factory.mjs validation accept*"
+    effect: deny
+  - action: "shell"
     resource: "git commit"
     effect: deny
   - action: "shell"
@@ -836,7 +845,7 @@ The change's `specs/**` (the oracle), `design.md`, the contracts, `factory/threa
 3. Confirm `node .factory/node_modules/software-factory/bin/software-factory.mjs validation check <id>` returns the assigned `validationRun` key before preparing tests and after running them. If validation is stale or replaced, return BLOCKED and request a fresh assignment. After writing tests, run `node .factory/node_modules/software-factory/bin/software-factory.mjs evidence digest <id>` immediately before and after the suite. If the values differ, discard the result and retry only after writers stop. On PASS include the verified digest in your report and JSON handoff. **Run everything relevant**, with coverage on changed packages:
    - `Run the affected Python and npm suites, contract and workflow tests, deterministic agent evals and applicable Playwright flows. Report scenario coverage.`
    Also run `npx openspec validate <id> --strict`. Re-run a failing test once to rule out flakiness; report flaky tests as defects.
-4. **Write `openspec/changes/<id>/factory/test-report.md`:**
+4. **Write `openspec/changes/<id>/factory/test-report.md`** as below. If the change is already archived, leave its archived report as it is, list the usual report path in `artifacts` and put the result in the handoff. Never recreate the change directory.
 
    ```markdown
    # Test report: <change-id>

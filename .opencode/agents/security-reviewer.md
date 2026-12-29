@@ -320,6 +320,15 @@ permissions:
     resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs evidence digest *"
     effect: allow
   - action: "shell"
+    resource: "*software-factory validation accept*"
+    effect: deny
+  - action: "shell"
+    resource: "*node .factory/node_modules/software-factory/bin/software-factory.mjs validation accept*"
+    effect: deny
+  - action: "shell"
+    resource: "*software-factory.mjs validation accept*"
+    effect: deny
+  - action: "shell"
     resource: "git commit"
     effect: deny
   - action: "shell"
@@ -777,7 +786,7 @@ Commands that delete files, branches or GitHub data are refused. Never work arou
    - **Dependencies:** run the ecosystem's audit (`npm audit --omit=dev`, `uvx pip-audit`, `cargo audit`, `govulncheck` …) where lockfiles exist. Report high or critical findings.
    - **Frontend:** no tokens in persistent browser storage, no unsafe HTML injection of untrusted data.
    - **AI features:** tool allowlists, confirmation for side-effecting tools, untrusted-content handling.
-3. Write `openspec/changes/<id>/factory/review-security.md`: the verdict; findings (id, severity, file:line, explanation, fix guidance, owner agent); threat-model mitigations verified (yes/no).
+3. Write `openspec/changes/<id>/factory/review-security.md`: the verdict; findings (id, severity, file:line, explanation, fix guidance, owner agent); threat-model mitigations verified (yes/no). If the change is already archived, leave its archived report as it is, list the usual report path in `artifacts` and put the result in the handoff. Never recreate the change directory.
 
 ## Verdict rules
 

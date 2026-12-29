@@ -326,6 +326,15 @@ permissions:
     resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs dispatch *--release*"
     effect: deny
   - action: "shell"
+    resource: "*software-factory validation accept*"
+    effect: deny
+  - action: "shell"
+    resource: "*node .factory/node_modules/software-factory/bin/software-factory.mjs validation accept*"
+    effect: deny
+  - action: "shell"
+    resource: "*software-factory.mjs validation accept*"
+    effect: deny
+  - action: "shell"
     resource: "git commit"
     effect: deny
   - action: "shell"
