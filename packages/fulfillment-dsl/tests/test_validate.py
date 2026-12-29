@@ -202,7 +202,7 @@ def test_compensation_system_requires_operation() -> None:
     assert codes(doc(call("a"), c)) == ["MissingField"]
 
 
-# -- capability target form (task 1.3, ADR-0034) ---------------------------------
+# -- capability target form (task 1.3, ADR-0036) ---------------------------------
 
 
 def capability(step_id: str = "activate", **kw: Any) -> dict[str, Any]:

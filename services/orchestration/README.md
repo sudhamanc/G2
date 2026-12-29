@@ -40,7 +40,7 @@ and
 Designs: [`openspec/changes/add-orchestration/design.md`](../../openspec/changes/add-orchestration/design.md),
 [`openspec/changes/add-capability-registry/design.md`](../../openspec/changes/add-capability-registry/design.md).
 ADRs: [`docs/adr/0020-plan-item-durable-execution-lifecycle.md`](../../docs/adr/0020-plan-item-durable-execution-lifecycle.md),
-[`docs/adr/0036-orchestration-pins-capability-routing-manual-task-completion.md`](../../docs/adr/0036-orchestration-pins-capability-routing-manual-task-completion.md).
+[`docs/adr/0038-orchestration-pins-capability-routing-manual-task-completion.md`](../../docs/adr/0038-orchestration-pins-capability-routing-manual-task-completion.md).
 Demo: [`docs/demo/add-orchestration.md`](../../docs/demo/add-orchestration.md),
 [`docs/demo/add-capability-registry.md`](../../docs/demo/add-capability-registry.md).
 
@@ -157,7 +157,7 @@ operation. The shared plan builder resolves that capability through the
 integration hub **at plan-item creation** — plan build or amendment-add — and
 pins the result on the plan item for its lifetime. Resolution never runs from
 item execution, the coordinator's advance, the sweeper, a retry, a rollover or
-an amend re-entry (design D4/ADR-0036).
+an amend re-entry (design D4/ADR-0038).
 
 - **Order context** (per service order item, derived by `order_context` in
   `plan_builder.py`):
@@ -236,7 +236,7 @@ logs, events, audit values, callback payloads or durable step results.
 ## Manual tasks (`add-capability-registry`)
 
 When a plan item resolves to the built-in generic manual adapter it runs as a
-**manual task** and calls no external system (design §7/§8/ADR-0036).
+**manual task** and calls no external system (design §7/§8/ADR-0038).
 
 ### Durable manual wait (plan-item execution)
 
@@ -644,6 +644,6 @@ capability-routing deploy smoke and performance harness is
 - Contracts: [`contracts/openapi/orchestration.yaml`](../../contracts/openapi/orchestration.yaml) (1.2.0 — includes the read-only `auditRecord` collection, `manualTask` reads/completion and resolved capability routing on `job`), [`contracts/asyncapi/orchestration.yaml`](../../contracts/asyncapi/orchestration.yaml) (1.1.0)
 - Spec deltas: [`openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md) · [`add-entity-audit-trail` audit delta](../../openspec/changes/add-entity-audit-trail/specs/orchestration/spec.md) · [`add-capability-registry` delta](../../openspec/changes/add-capability-registry/specs/orchestration/spec.md)
 - Design: [`openspec/changes/archive/2026-12-12-add-orchestration/design.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/design.md) · [`add-entity-audit-trail` audit design](../../openspec/changes/add-entity-audit-trail/design.md) · [`add-capability-registry` design](../../openspec/changes/add-capability-registry/design.md)
-- ADRs: [`0020`](../../docs/adr/0020-plan-item-durable-execution-lifecycle.md) (the plan-item durable execution), [`0021`](../../docs/adr/0021-per-component-transactional-audit-trail.md) (the per-component transactional audit trail), [`0036`](../../docs/adr/0036-orchestration-pins-capability-routing-manual-task-completion.md) (capability resolution pinning and manual-task completion)
+- ADRs: [`0020`](../../docs/adr/0020-plan-item-durable-execution-lifecycle.md) (the plan-item durable execution), [`0021`](../../docs/adr/0021-per-component-transactional-audit-trail.md) (the per-component transactional audit trail), [`0036`](../../docs/adr/0038-orchestration-pins-capability-routing-manual-task-completion.md) (capability resolution pinning and manual-task completion)
 - Demo notes: [`docs/demo/add-orchestration.md`](../../docs/demo/add-orchestration.md), [`docs/demo/add-entity-audit-trail.md`](../../docs/demo/add-entity-audit-trail.md)
 - Deploy/teardown runbook: [`docs/runbooks/deploy-dev.md`](../../docs/runbooks/deploy-dev.md)

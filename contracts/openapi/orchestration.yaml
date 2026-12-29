@@ -38,7 +38,7 @@ info:
       projection (`orchestration_order_status`), served from event-fed
       projections only — never by querying durable executions.
     - `manualTask` — Galaxy-extension resource (add-capability-registry,
-      ADR-0036): the human task created when a plan item's capability call
+      ADR-0038): the human task created when a plan item's capability call
       resolves to the built-in generic manual adapter. It carries the
       capability, plan-item, order and site references and the order item's
       characteristics snapshot, and is completed with a non-empty
@@ -928,7 +928,7 @@ paths:
       operationId: listManualTask
       summary: (Galaxy extension) List or find manual tasks
       description: |
-        **Galaxy extension** (add-capability-registry, ADR-0036). The manual
+        **Galaxy extension** (add-capability-registry, ADR-0038). The manual
         tasks created for plan items resolved to the generic manual adapter,
         served from the plan tables (`orchestration_manual_task`) — the read
         model; never by querying durable executions. Filterable by `state`,
@@ -1072,7 +1072,7 @@ paths:
       operationId: completeManualTask
       summary: (Galaxy extension) Complete an open manual task
       description: |
-        **Galaxy extension — not a published TMF701 operation** (ADR-0036).
+        **Galaxy extension — not a published TMF701 operation** (ADR-0038).
         The synchronous completion command for an open manual task. Requires
         `orchestrationCommand`: a missing or invalid token is `401`, a caller
         holding only `customerProjectManager` is `403`, both TMF-shaped with no
@@ -2058,7 +2058,7 @@ components:
       title: Manual task (Galaxy extension)
       description: >
         A human task for a plan item resolved to the built-in generic manual
-        adapter (add-capability-registry, ADR-0036). It carries the capability,
+        adapter (add-capability-registry, ADR-0038). It carries the capability,
         the plan-item, order and site references and the order item's
         characteristics snapshot; the plan item waits until the task is
         completed (or cancelled on timeout/cancellation before PONR). It

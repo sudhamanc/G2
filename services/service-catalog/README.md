@@ -112,7 +112,7 @@ The fulfillment-pattern DSL 1.0 `callSystem` step gains an **additive
 capability-target form** (`capability` matching `^[a-z][A-Za-z0-9]{0,63}$`,
 optional `mappingId`/`parameters`, and no `system`, `operation`,
 `completionMode` or `pollInterval`) alongside the unchanged delivered
-system-target form (ADR-0034, contract 1.2.0). **No service-catalog source
+system-target form (ADR-0036, contract 1.2.0). **No service-catalog source
 changed** — pattern save, publish and dry run already call the shared
 `galaxy_fulfillment_dsl` validator/expander, which now understand both target
 forms.
@@ -514,7 +514,7 @@ Demo notes: `docs/demo/add-service-catalog.md`.
   `docs/adr/0005-catalog-to-catalog-reads-forward-caller-token.md`
   (product-catalog reads), `docs/adr/0006-fulfillment-pattern-dsl-versioned-data-contract.md`
   (the DSL contract), `docs/adr/0007-decomposition-rule-conditions-restricted-predicates.md`
-  (rule conditions), `docs/adr/0034-capability-targeted-call-steps-additive-dsl-form.md`
+  (rule conditions), `docs/adr/0036-capability-targeted-call-steps-additive-dsl-form.md`
   (capability-target call steps); plus the platform ADRs 0001/0003/0004 (publish
   boundary, M2M identity, identities stack)
 - Shared library: `packages/fulfillment-dsl` (`galaxy_fulfillment_dsl`);

@@ -342,11 +342,11 @@ distinct contexts → ten calls; duplicate trigger → zero).
   merge-patch, `Idempotency-Key`); `manualTask` is a Galaxy extension under the
   TMF701 v4 base path with a synchronous completion command. The capability
   target is an **additive** form of the delivered `callSystem` step —
-  `dslVersion` stays `1.0` (ADR-0034).
+  `dslVersion` stays `1.0` (ADR-0036).
 - **Catalog-driven, config-not-code:** a pattern names a capability, not a
   vendor; adapters and effective-dated routing rules are registry data, so a
   second vendor or a scheduled swap is a configuration change with **no deploy
-  and no new workflow** (ADR-0035/ADR-0036).
+  and no new workflow** (ADR-0037/ADR-0038).
 - **Sync + async on the same edge:** resolution is a side-effect-free GET; the
   sync plan-building trigger and the async coordinator both resolve to the
   same pinned target (one instant per plan, deduped calls); an unregistered

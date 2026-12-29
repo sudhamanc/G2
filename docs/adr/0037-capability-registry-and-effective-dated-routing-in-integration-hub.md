@@ -1,4 +1,4 @@
-# ADR-0035: Capability vocabulary, adapters and effective-dated routing live in integration-hub — TMF630 resource families, DSQL typed columns + jsonb conditions, immutable route versions as audit, built-in manual adapter, pure deterministic resolution query
+# ADR-0037: Capability vocabulary, adapters and effective-dated routing live in integration-hub — TMF630 resource families, DSQL typed columns + jsonb conditions, immutable route versions as audit, built-in manual adapter, pure deterministic resolution query
 
 - **Status:** Accepted
 - **Date:** 2026-12-26

@@ -1,5 +1,5 @@
 -- 0026_orchestration_manual_task.sql — the manual-task store (add-capability-
--- registry, design › Detailed design §3.3; ADR-0036). ``state`` is a text +
+-- registry, design › Detailed design §3.3; ADR-0038). ``state`` is a text +
 -- CHECK enum (``open|completed|cancelled``); every ref/filter/sort field is a
 -- typed column (DSQL rule 5 — jsonb is not indexable). ``characteristics`` is
 -- the order item's snapshot, guarded by ``assert_no_secrets`` before write,

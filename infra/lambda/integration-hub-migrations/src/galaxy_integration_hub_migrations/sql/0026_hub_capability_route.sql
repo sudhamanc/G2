@@ -1,5 +1,5 @@
 -- 0026 — hub_capability_route: the current head of an effective-dated routing
--- rule (add-capability-registry, design §3.1; ADR-0035). Typed columns cover
+-- rule (add-capability-registry, design §3.1; ADR-0037). Typed columns cover
 -- every filtered, sorted or compared field (capability_name, adapter_id,
 -- priority, effective_from, effective_to); conditions is opaque jsonb
 -- evaluated by the pure Python matcher and is never filtered, sorted or

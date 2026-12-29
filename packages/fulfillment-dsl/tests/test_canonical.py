@@ -179,7 +179,7 @@ def test_hash_is_stable_golden() -> None:
     )
 
 
-# -- capability target form (task 1.3, ADR-0034) -------------------------------
+# -- capability target form (task 1.3, ADR-0036) -------------------------------
 
 
 def capability(step_id: str = "activate", **kw: Any) -> dict[str, Any]:

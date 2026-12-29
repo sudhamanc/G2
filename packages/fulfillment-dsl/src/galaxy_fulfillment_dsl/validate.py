@@ -46,7 +46,7 @@ _ENVELOPE_KEYS = frozenset({"dslVersion", "steps"})
 
 #: Required fields per kind, in the order errors are reported. A ``callSystem``
 #: step has two target forms (system or capability); its completeness is handled
-#: by :func:`_check_step_completeness` (ADR-0034).
+#: by :func:`_check_step_completeness` (ADR-0036).
 _REQUIRED: dict[str, tuple[str, ...]] = {
     "callSystem": (),
     "waitForEvent": ("eventType",),

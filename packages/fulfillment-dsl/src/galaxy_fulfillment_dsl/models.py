@@ -89,7 +89,7 @@ class _StepBase(BaseModel):
 
 
 class CallSystemStep(_StepBase):
-    """A call step declares exactly one target form (ADR-0034).
+    """A call step declares exactly one target form (ADR-0036).
 
     The model keeps both forms parseable: exclusivity and per-form completeness
     are reported by validation phase 3 (``ConflictingTarget``/``MissingField``),

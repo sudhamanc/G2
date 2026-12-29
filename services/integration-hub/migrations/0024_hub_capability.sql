@@ -1,5 +1,5 @@
 -- 0024 — hub_capability: the capability vocabulary registry
--- (add-capability-registry, design §3.1; ADR-0035). UUID PK, unique
+-- (add-capability-registry, design §3.1; ADR-0037). UUID PK, unique
 -- lowerCamelCase name (format validated in Python/Pydantic), optional
 -- description, actor and timestamps. The inline UNIQUE (name) is the race-safe
 -- backstop for duplicate capability names (23505 -> 409). No FK references the

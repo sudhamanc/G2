@@ -1,4 +1,4 @@
-# ADR-0034: Capability-targeted call steps are an additive `capability` form on the delivered `callSystem` step — syntax-validated at save, resolved at plan-item creation, `dslVersion` unchanged; a fulfillment-patterns spec delta is required
+# ADR-0036: Capability-targeted call steps are an additive `capability` form on the delivered `callSystem` step — syntax-validated at save, resolved at plan-item creation, `dslVersion` unchanged; a fulfillment-patterns spec delta is required
 
 - **Status:** Accepted
 - **Date:** 2026-12-26

@@ -1,6 +1,6 @@
 -- 0025_alter_orchestration_plan_item_capability.sql — the plan item's pinned
 -- capability routing and completion data (add-capability-registry, design ›
--- Detailed design §3.3; ADR-0036). One ALTER TABLE adding ten **nullable**
+-- Detailed design §3.3; ADR-0038). One ALTER TABLE adding ten **nullable**
 -- columns with no back-fill: pre-existing rows read NULL and keep the
 -- delivered fixed-system behavior. ``capability_name``/``adapter_kind``/
 -- ``adapter_id``/``routing_rule_id``/``resolved_system_id``/

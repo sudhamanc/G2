@@ -47,7 +47,7 @@ info:
        notification announces a fact, it does not complete a wait). Accepted
        notifications are published as platform events under the hub source
        (`contracts/asyncapi/integration-hub.yaml`).
-    5. **Capability routing registry** (add-capability-registry, ADR-0035) —
+    5. **Capability routing registry** (add-capability-registry, ADR-0037) —
        three Galaxy-extension TMF630 resource families under the same
        management base: `capability` (the abstract capability vocabulary),
        `capabilityAdapter` (a capability bound to one declared operation of one

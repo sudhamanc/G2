@@ -223,7 +223,7 @@ def _check_dsl_covers_openapi(
     assert FulfillmentPattern.model_fields["dslVersion"].annotation is not None
 
     # (e) The additive capability-target form is present in both the contract
-    #     and the model (add-capability-registry, ADR-0034): the contract
+    #     and the model (add-capability-registry, ADR-0036): the contract
     #     ``CallSystemStep`` declares ``capability`` with the pinned name
     #     pattern and the model accepts it with the same pattern; the
     #     contract's ``PlanPreviewItem`` carries ``capability`` so a dry run

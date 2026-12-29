@@ -1,4 +1,4 @@
-# ADR-0036: Orchestration resolves and pins capability routing at plan-item creation; the manual fallback runs as a manual task whose completion command owns the atomic transition and keeps completion data in DSQL only
+# ADR-0038: Orchestration resolves and pins capability routing at plan-item creation; the manual fallback runs as a manual task whose completion command owns the atomic transition and keeps completion data in DSQL only
 
 - **Status:** Accepted
 - **Date:** 2026-12-26
@@ -185,7 +185,7 @@ Constraints that shape the decision:
   until a site master/vendor registry exists; an absent attribute means the item
   cannot match rules declaring it (falls back to manual/automated default —
   visible, not silent).
-- The hub is on the plan-build critical path (see ADR-0035 consequences).
+- The hub is on the plan-build critical path (see ADR-0037 consequences).
 
 ## Alternatives rejected
 
@@ -193,7 +193,7 @@ Constraints that shape the decision:
   retention (OM-TTM-11) and determinism, and leaves no per-item audit trail
   (rejected by m-2844/m-2845).
 - **Resolve inside orchestration by reading registry configuration** — duplicates
-  the matcher and couples orchestration to hub tables (rejected by ADR-0035).
+  the matcher and couples orchestration to hub tables (rejected by ADR-0037).
 - **Carry completion data in the durable callback payload** — checkpoints it in
   the durable execution history and callback surface, outside the DSQL-only
   boundary; rejected (data confinement, AGENTS.md §8.3).

@@ -356,7 +356,7 @@ export interface paths {
         };
         /**
          * (Galaxy extension) List or find manual tasks
-         * @description **Galaxy extension** (add-capability-registry, ADR-0036). The manual
+         * @description **Galaxy extension** (add-capability-registry, ADR-0038). The manual
          *     tasks created for plan items resolved to the generic manual adapter,
          *     served from the plan tables (`orchestration_manual_task`) — the read
          *     model; never by querying durable executions. Filterable by `state`,
@@ -406,7 +406,7 @@ export interface paths {
         put?: never;
         /**
          * (Galaxy extension) Complete an open manual task
-         * @description **Galaxy extension — not a published TMF701 operation** (ADR-0036).
+         * @description **Galaxy extension — not a published TMF701 operation** (ADR-0038).
          *     The synchronous completion command for an open manual task. Requires
          *     `orchestrationCommand`: a missing or invalid token is `401`, a caller
          *     holding only `customerProjectManager` is `403`, both TMF-shaped with no
@@ -781,7 +781,7 @@ export interface components {
         };
         /**
          * Manual task (Galaxy extension)
-         * @description A human task for a plan item resolved to the built-in generic manual adapter (add-capability-registry, ADR-0036). It carries the capability, the plan-item, order and site references and the order item's characteristics snapshot; the plan item waits until the task is completed (or cancelled on timeout/cancellation before PONR). It calls no external system. Completion data is stored on the plan item and is not part of this resource.
+         * @description A human task for a plan item resolved to the built-in generic manual adapter (add-capability-registry, ADR-0038). It carries the capability, the plan-item, order and site references and the order item's characteristics snapshot; the plan item waits until the task is completed (or cancelled on timeout/cancellation before PONR). It calls no external system. Completion data is stored on the plan item and is not part of this resource.
          */
         ManualTask: {
             /** Format: uuid */

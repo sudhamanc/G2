@@ -105,7 +105,7 @@ info:
     create **and** retirement (content edits publish nothing); and
     `PromotionStateChangeEvent` fires per promotion state change.
 
-    **Capability-target call steps (add-capability-registry, ADR-0034).** A
+    **Capability-target call steps (add-capability-registry, ADR-0036).** A
     `callSystem` step may declare a capability target (`capability`, optional
     `mappingId`/`parameters`) instead of the delivered system target; the two
     target forms are mutually exclusive and declaring both or neither is a

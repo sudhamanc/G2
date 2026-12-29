@@ -68,7 +68,7 @@ behavior. What shapes the approach:
   call step requires `system` + `operation` + `completionMode` and forbids
   extra fields; the delivered `fulfillment-patterns` spec only describes
   system-targeted call steps. This HLD resolves both: the DSL/validation/
-  contract extension is defined in D3 and ADR-0034, and the HLD concluded that
+  contract extension is defined in D3 and ADR-0036, and the HLD concluded that
   a **`fulfillment-patterns` spec delta is required** in this change. That
   delta has since been authored by the product-analyst (ADDED requirements plus
   the MODIFIED `Step kinds carry the fields their kind requires` requirement,
@@ -94,7 +94,7 @@ behavior. What shapes the approach:
   `callSystem` step — no new step kind, no new workflow engine, `dslVersion`
   1.0, fully backward compatible with existing system-targeted patterns and
   in-flight plans; the DSL/schema/validation/contract surface and dry-run
-  preview are defined here (D3, ADR-0034).
+  preview are defined here (D3, ADR-0036).
 - Resolution at **plan-item creation** (plan build or amendment addition),
   pinned on the plan item for its lifetime in typed DSQL columns; exactly one
   resolution instant per plan; existing and past-PONR items never re-resolved.
@@ -129,10 +129,10 @@ behavior. What shapes the approach:
 ## Decisions
 
 Full rationale, alternatives rejected and consequences for D1–D3 are in
-**ADR-0034** (`docs/adr/0034-capability-targeted-call-steps-additive-dsl-form.md`),
-**ADR-0035** (`docs/adr/0035-capability-registry-and-effective-dated-routing-in-integration-hub.md`)
-and **ADR-0036**
-(`docs/adr/0036-orchestration-pins-capability-routing-manual-task-completion.md`).
+**ADR-0036** (`docs/adr/0036-capability-targeted-call-steps-additive-dsl-form.md`),
+**ADR-0037** (`docs/adr/0037-capability-registry-and-effective-dated-routing-in-integration-hub.md`)
+and **ADR-0038**
+(`docs/adr/0038-orchestration-pins-capability-routing-manual-task-completion.md`).
 Summary:
 
 - **D1 — The capability registry, adapters and routing rules live in
@@ -140,7 +140,7 @@ Summary:
   (`capability`, `capabilityAdapter`, `capabilityRoute`) plus one side-effect-free
   resolution query on the existing management API base
   (`/tmf-api/integrationHubManagement/v5`), served by the existing router
-  Lambda. No new service, stack, API, function or event. *(ADR-0035)*
+  Lambda. No new service, stack, API, function or event. *(ADR-0037)*
 - **D2 — Routing storage and resolution:** DSQL tables `hub_capability`,
   `hub_capability_adapter`, `hub_capability_route` (current head) and
   `hub_capability_route_version` (immutable versions, append-only, doubling as
@@ -161,7 +161,7 @@ Summary:
   DSQL read at the instant, so effective-dated changes take effect with no
   deploy and nothing to invalidate). Route create/patch writes head + new
   immutable version + actor/changed-fields audit in one OCC-guarded transaction;
-  `capability` is immutable on patch (400). *(ADR-0035)*
+  `capability` is immutable on patch (400). *(ADR-0037)*
 - **D3 — Capability-targeted call step as an additive form of the delivered
   `callSystem` step** (resolves m-2847 / VAL-A2): keep `kind: "callSystem"` and
   allow exactly one of two target forms — the delivered system form (`system` +
@@ -190,7 +190,7 @@ Summary:
   plan-build validation, dry-run preview) — authored by the product-analyst
   (ADDED requirements plus the MODIFIED `Step kinds carry the fields their kind
   requires` requirement) and validated by the spec-validator before LLD
-  (m-2941/m-2945/m-2952). *(ADR-0034)*
+  (m-2941/m-2945/m-2952). *(ADR-0036)*
 - **D4 — Resolution and pinning at plan-item creation (orchestration):** the
   shared plan builder derives the order context per service order item (D5),
   captures **one resolution instant per plan build** (the plan creation instant,
@@ -218,7 +218,7 @@ Summary:
   written only by the plan-item insert path (build and amendment-add) and are
   never recomputed on retry, rollover, fallout retry or execution restart.
   Fixed-system call steps behave exactly as delivered (no capability columns).
-  *(ADR-0036)*
+  *(ADR-0038)*
 - **D5 — Order context derivation (design decision; the vendor carrier was
   named a design decision by the spec validator):** per service order item —
   `customerId` = the service order `relatedParty` entry with `role == "customer"`
@@ -232,7 +232,7 @@ Summary:
   context, so it matches only rules not declaring it (proposal Assumption).
   Characteristic names are constants in orchestration configuration (LLD pins
   the names). Values are matched exactly (case-sensitive) by the hub.
-  *(ADR-0036)*
+  *(ADR-0038)*
 - **D6 — Manual fallback execution:** adapter kind `manual` → the plan item
   runs as a manual task and calls no external system. The durable execution
   creates `orchestration_manual_task` (state `open`, capability, plan-item,
@@ -248,7 +248,7 @@ Summary:
   control callback drives the execution to cancel the manual task in the same
   transaction as the item's cancelled/compensated transition; past PONR → item
   not cancelled, reported, manual task remains open and completable.
-  *(ADR-0036)*
+  *(ADR-0038)*
 - **D7 — Manual task completion command:** synchronous
   `POST /manualTask/{id}/completion` (`Idempotency-Key` required, matching
   delivered orchestration commands; `orchestrationCommand` authorization;
@@ -268,7 +268,7 @@ Summary:
   logged, never in events/audit old-new values/callback payloads/step results)
   and is returned only by authorized plan-item reads. Duplicate key → original
   result; different key on a non-open task → 409; rejects publish nothing; no
-  async entry (proposal Assumption). *(ADR-0036)*
+  async entry (proposal Assumption). *(ADR-0038)*
 - **D8 — Authorization (fail closed):** additive Cedar actions
   `manageCapabilityRouting` (capability/adapter/route mutations),
   `viewCapabilityRouting` (capability/adapter/route config reads) and
@@ -283,14 +283,14 @@ Summary:
   `viewOrchestrationData` and completion uses the existing `orchestrationCommand`
   action, with `ManualTask` added to their schema `appliesTo`; customer-project-manager
   holds neither. Deny → 403, policy-store error → 503, both TMF-shaped, nothing
-  changed. *(ADR-0035, ADR-0036)*
+  changed. *(ADR-0037, ADR-0038)*
 - **D9 — Idempotency:** capability, adapter and route creation require
   `Idempotency-Key` on the shared `galaxy-idempotency` table via the delivered
   Powertools gateway (principal-scoped; replay returns original status and
   resource identity, no second entry/version; failed commands do not consume the
   key). Unique constraints are the race-safe backstop (capability name → 409,
   route priority per capability → 409, duplicate sync trigger → original plan
-  via pre-check + `UNIQUE (service_order_id)`). *(ADR-0035, ADR-0036)*
+  via pre-check + `UNIQUE (service_order_id)`). *(ADR-0037, ADR-0038)*
 - **D10 — Events and outbox:** **no new event types**; integration-hub publishes
   nothing for capability/adapter/route configuration (versioning + audit records
   instead). Orchestration reuses `PlanItemStateChangeEvent` (waiting and
@@ -298,7 +298,7 @@ Summary:
   payload fields (capability, adapterKind, manualTaskId), through the existing
   transaction outbox (`orchestration_outbox`), `assert_no_secrets` and
   post-commit publish with absorbed failure + sweeper. Rejected commands and
-  plan-build rejections write no outbox row. *(ADR-0036)*
+  plan-build rejections write no outbox row. *(ADR-0038)*
 - **D11 — Contracts touched (additive only):**
   `contracts/openapi/integration-hub.yaml` (capability, capabilityAdapter,
   capabilityRoute, resolution query), `contracts/openapi/orchestration.yaml`
@@ -314,7 +314,7 @@ Summary:
 ## Risks / Trade-offs
 
 - **[`fulfillment-patterns` spec delta]** The HLD concluded a delta was
-  required (D3/ADR-0034) beyond the roadmap's two capabilities → Resolved: the
+  required (D3/ADR-0036) beyond the roadmap's two capabilities → Resolved: the
   product-analyst wrote the `fulfillment-patterns` delta (ADDED requirements
   plus the MODIFIED `Step kinds carry the fields their kind requires`
   requirement, per m-2941/m-2945/m-2952) and the spec-validator validated it in
@@ -389,7 +389,7 @@ All changes are **additive**; no existing table semantics, route, policy text,
 event type name or pattern behavior changes.
 
 1. **`packages/fulfillment-dsl`:** add the capability-target form to the call
-   step model/validation/canonicalization/expander (D3/ADR-0034), keeping the
+   step model/validation/canonicalization/expander (D3/ADR-0036), keeping the
    delivered system-target form and all existing tests green; new unit tests for
    the form, exclusivity and backward compatibility.
 2. **`service-catalog`:** accept the new form in pattern save/dry run through
@@ -1428,7 +1428,7 @@ stays `1.0`.
     `_CAPABILITY`);
   - shared: `mappingId`, `parameters` (unchanged).
   Keeping both forms parseable in one model is deliberate: exclusivity is
-  reported by validation phase 3 (ADR-0034 #1), not by Pydantic, so the 400
+  reported by validation phase 3 (ADR-0036 #1), not by Pydantic, so the 400
   carries the DSL issue shape (`stepId`, `field`, stable code) in the
   delivered phase order. Invalid capability **syntax** (`ActivateService`,
   `activate_service`) fails the field pattern in phase 1 → `code: InvalidStep`,
@@ -1756,7 +1756,7 @@ ALTER TABLE ASYNC orchestration_audit_record
 
 Notes:
 - **Uniqueness refinement (LLD decision):** the HLD data-ownership table says
-  `plan_item_id uuid UNIQUE (one task per item)` while D6/ADR-0036 require a
+  `plan_item_id uuid UNIQUE (one task per item)` while D6/ADR-0038 require a
   fallout retry to start a fresh attempt with a **fresh manual task**. An
   unconditional unique constraint would block that retry. The LLD pins the
   delivered precedence instead: **one open task per item** via the partial

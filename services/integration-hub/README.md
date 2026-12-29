@@ -19,7 +19,7 @@ Change `add-installed-base-read-and-adopt` adds the sibling capability
 (ADR-0025): **invoke query-parameter substitution**, so a registered operation
 can express a filtered, paginated collection read — the TMF637/638/639 reads
 the installed-base surface rides. Change `add-capability-registry` adds the
-**capability routing registry** (ADR-0035): three Galaxy-extension TMF630
+**capability routing registry** (ADR-0037): three Galaxy-extension TMF630
 resource families — `capability`, `capabilityAdapter` and `capabilityRoute` —
 plus the side-effect-free `capabilityResolution` query, so fulfillment-pattern
 call steps invoke an abstract capability resolved by deterministic,
@@ -65,7 +65,7 @@ ADRs:
 [0018 — invoke path-parameter substitution](../../docs/adr/0018-hub-invoke-path-parameter-substitution.md),
 [0025 — invoke query-parameter substitution](../../docs/adr/0025-hub-invoke-query-parameter-substitution.md),
 [0030 — inbound notifications published as TMF646 events](../../docs/adr/0030-hub-inbound-notifications-published-as-tmf646-events.md),
-[0035 — capability registry and effective-dated routing](../../docs/adr/0035-capability-registry-and-effective-dated-routing-in-integration-hub.md).
+[0035 — capability registry and effective-dated routing](../../docs/adr/0037-capability-registry-and-effective-dated-routing-in-integration-hub.md).
 
 ## The 33-operation API surface
 
@@ -133,7 +133,7 @@ headers, top-level-only `fields=`, merge-patch, the TMF `Error` schema,
 
 ## Capability routing registry (`add-capability-registry`)
 
-Additive (ADR-0035): three Galaxy-extension TMF630 resource families under the
+Additive (ADR-0037): three Galaxy-extension TMF630 resource families under the
 existing management base `/tmf-api/integrationHubManagement/v5`, served by the
 same router Lambda (no new API, Lambda, stack or event type), plus the
 side-effect-free resolution query:
@@ -957,7 +957,7 @@ Gateway without rework. When that agent lands:
   `docs/adr/0018-hub-invoke-path-parameter-substitution.md`,
   `docs/adr/0025-hub-invoke-query-parameter-substitution.md`,
   `docs/adr/0030-hub-inbound-notifications-published-as-tmf646-events.md`,
-  `docs/adr/0035-capability-registry-and-effective-dated-routing-in-integration-hub.md`
+  `docs/adr/0037-capability-registry-and-effective-dated-routing-in-integration-hub.md`
 - Runbook (agreement-system registry, repoint-to-live):
   `docs/runbooks/intake-routing-and-agreement.md`; flowback operations:
   `docs/runbooks/appointment-flowback.md`

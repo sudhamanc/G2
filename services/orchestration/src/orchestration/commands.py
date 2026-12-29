@@ -502,7 +502,7 @@ def apply_amendment(
                 step_names[str(step["id"])] = str(name) if name else None
         additions.append((soi, list(preview.items), step_names, resolved))
 
-    # Amendment-add capability resolution (design §5.2, D4/ADR-0036): resolve
+    # Amendment-add capability resolution (design §5.2, D4/ADR-0038): resolve
     # ONLY the items added by this revision, after expanding and before the
     # revision transaction. Existing, amended-in-place, removed and past-PONR
     # items keep their pinned routing and are never re-resolved. One product

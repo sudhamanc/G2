@@ -8,7 +8,7 @@ decomposition-rule evaluator. It is a **shared data contract**:
 `/decompositionEvaluation`), and orchestration (change 6) imports the same
 expander and evaluator so preview and real plan building cannot drift. Change
 `add-capability-registry` adds the **additive capability-target `callSystem`
-form** (ADR-0034) — see
+form** (ADR-0036) — see
 [Capability-target call steps](#capability-target-call-steps-add-capability-registry)
 below.
 
@@ -127,7 +127,7 @@ Example (the Act-1 demo pattern, 3 sites) yields 12 items: `design`,
 
 ## Capability-target call steps (`add-capability-registry`)
 
-Additive (ADR-0034): the delivered `callSystem` step gains a **capability
+Additive (ADR-0036): the delivered `callSystem` step gains a **capability
 target form** — `capability` (lowerCamelCase, `^[a-z][A-Za-z0-9]{0,63}$`) with
 optional `mappingId` and `parameters`, and **no** `system`, `operation`,
 `completionMode` or `pollInterval` (the target system, operation and
@@ -252,7 +252,7 @@ preview and dry-run purity.
   `callSystem` target forms and the unresolved `PlanPreviewItem.capability`)
 - ADRs: `docs/adr/0006-fulfillment-pattern-dsl-versioned-data-contract.md`,
   `docs/adr/0007-decomposition-rule-conditions-restricted-predicates.md`,
-  `docs/adr/0034-capability-targeted-call-steps-additive-dsl-form.md`
+  `docs/adr/0036-capability-targeted-call-steps-additive-dsl-form.md`
 - Change: `openspec/changes/add-service-catalog/` (design D3, › The
   fulfillment-pattern DSL 1.0),
   `openspec/changes/add-capability-registry/` (spec delta
