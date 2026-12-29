@@ -3,6 +3,13 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## Project Portal commands (2026-12-29)
+
+### Fixed
+
+- **project-portal:** claiming, assigning, transferring and every other change failed
+  with 400, because the app dropped the `Idempotency-Key` header. Refusals now say why.
+
 ## add-pm-assignment-and-checklists (2026-12-29)
 
 ### Added

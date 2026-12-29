@@ -12,6 +12,7 @@ import { ApiError } from '@/lib/api/errors';
 import { FALLBACK_POLL_MS } from '@/lib/events/invalidation';
 
 type CustomerProject = components['schemas']['CustomerProject'];
+type UnassignedQueueEntry = components['schemas']['UnassignedQueueEntry'];
 type ProjectTask = components['schemas']['ProjectTask'];
 type ProjectChecklist = components['schemas']['ProjectChecklist'];
 type ProjectChecklistItem = components['schemas']['ProjectChecklistItem'];
@@ -467,6 +468,7 @@ function useTaskMutation(
 
 export type {
   CustomerProject,
+  UnassignedQueueEntry,
   ProjectTask,
   ProjectChecklist,
   ProjectChecklistItem,

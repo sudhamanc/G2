@@ -39,13 +39,26 @@ export function gateRefusalKind(err: ParsedTmfError): GateRefusalKind {
   return err.openItems.length > 0 ? 'open-items' : 'other';
 }
 
+/** Plain wording for refusals a user can act on. The API sends a reason but often no message. */
+const REASON_MESSAGES: Record<string, string> = {
+  InvalidTarget: "That user is not an active project manager for this project's customer.",
+  AlreadyClaimed: 'Someone else has already claimed this project.',
+  ProjectClosed: 'This project is closed, so its owner can no longer change.',
+};
+
+function refusalMessage(status: number, err: Partial<TmfError>): string {
+  if (typeof err.message === 'string' && err.message.length > 0) return err.message;
+  const reason = typeof err.reason === 'string' ? err.reason : '';
+  return REASON_MESSAGES[reason] ?? (reason ? `Request failed (${status}: ${reason}).` : `Request failed (${status}).`);
+}
+
 export function parseTmfError(status: number, body: unknown, correlationIdHeader: string | null): ParsedTmfError {
   const err = (body ?? {}) as Partial<TmfError>;
   return {
     status,
     code: typeof err.code === 'string' ? err.code : 'Unknown',
     reason: typeof err.reason === 'string' ? err.reason : 'unknownError',
-    message: typeof err.message === 'string' && err.message.length > 0 ? err.message : `Request failed (${status}).`,
+    message: refusalMessage(status, err),
     correlationId: correlationIdHeader,
     openItems: Array.isArray((err as GateConflictError).openItems) ? (err as GateConflictError).openItems! : [],
   };
