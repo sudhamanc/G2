@@ -1,5 +1,5 @@
 """Unit tests for the platform scheduling-defaults seed-once custom resource
-(add-four-date-model task 5.2; ADR-0034, design › Configuration).
+(add-four-date-model task 5.2; ADR-0039, design › Configuration).
 
 Proves, with a fake SSM client (no AWS):
 - Create seeds the parameter with the shipped defaults

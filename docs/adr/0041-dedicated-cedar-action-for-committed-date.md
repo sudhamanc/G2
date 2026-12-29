@@ -1,4 +1,4 @@
-# ADR-0036: Setting the committed date is authorized by a dedicated Cedar action
+# ADR-0041: Setting the committed date is authorized by a dedicated Cedar action
 
 - **Status:** Accepted
 - **Date:** 2026-12-26

@@ -570,16 +570,16 @@ the FOC), `forecastDate` (computed, or a PM override) and `actualDate` — the
 (`committed` or `leadTimeFallback`), and a **derived status**
 `derivedStatus`. Reads recompute the effective forecast and derived status
 exactly at request time from the stored facts, the clock and the live at-risk
-window with the shared pure module `galaxy_common.scheduling` (ADR-0035),
+window with the shared pure module `galaxy_common.scheduling` (ADR-0040),
 writing nothing; the persisted columns back the milestone `derivedStatus`
 filter and transition detection (they trail a time boundary by at most one
 5-minute evaluation). Design: `openspec/changes/add-four-date-model/design.md`;
-ADRs 0034–0038.
+ADRs 0039–0043.
 
 - **Lead time (snapshotted) and at-risk window (live)** — the platform default
   lead time comes from the shared SSM parameter
   `/galaxy/<env>/platform/scheduling-defaults` (`galaxy_common.scheduling_config`,
-  ADR-0034): shipped at **14 days** (bounds 1..365), snapshotted per order on
+  ADR-0039): shipped at **14 days** (bounds 1..365), snapshotted per order on
   `project_order.lead_time_days` at project ensure and lazy backfill, so a
   configuration change never alters an in-flight order. `atRiskWindowDays`
   ships at **0 (disabled)** (bounds 0..365) and is read live at every read and
@@ -1203,6 +1203,6 @@ Demo notes: `docs/demo/add-project-management-core.md`,
   `contracts/asyncapi/orchestration.yaml` (1.1.0),
   `contracts/openapi/project-management.yaml` (1.5.0),
   `contracts/asyncapi/project-management.yaml` (1.3.0)
-- ADR: [`0031 — external appointments are external-system-authoritative`](../../docs/adr/0031-external-appointments-external-system-authoritative.md) · [`0023 — document content via presigned S3 upload`](../../docs/adr/0023-document-content-presigned-s3-upload.md) · [`0034 — shared scheduling defaults`](../../docs/adr/0034-shared-scheduling-defaults-ssm-parameter.md) · [`0035 — shared four-date derivation rules`](../../docs/adr/0035-shared-four-date-derivation-rules.md) · [`0036 — dedicated Cedar action for the committed date`](../../docs/adr/0036-dedicated-cedar-action-for-committed-date.md) · [`0037 — per-component scheduled derived-date evaluation`](../../docs/adr/0037-per-component-scheduled-derived-date-evaluation.md) · [`0038 — jeopardy as OR of reason sources`](../../docs/adr/0038-jeopardy-as-or-of-reason-sources.md)
+- ADR: [`0031 — external appointments are external-system-authoritative`](../../docs/adr/0031-external-appointments-external-system-authoritative.md) · [`0023 — document content via presigned S3 upload`](../../docs/adr/0023-document-content-presigned-s3-upload.md) · [`0034 — shared scheduling defaults`](../../docs/adr/0039-shared-scheduling-defaults-ssm-parameter.md) · [`0035 — shared four-date derivation rules`](../../docs/adr/0040-shared-four-date-derivation-rules.md) · [`0036 — dedicated Cedar action for the committed date`](../../docs/adr/0041-dedicated-cedar-action-for-committed-date.md) · [`0037 — per-component scheduled derived-date evaluation`](../../docs/adr/0042-per-component-scheduled-derived-date-evaluation.md) · [`0038 — jeopardy as OR of reason sources`](../../docs/adr/0043-jeopardy-as-or-of-reason-sources.md)
 - Runbook: [`docs/runbooks/deploy-dev.md`](../../docs/runbooks/deploy-dev.md) (§3o — deploy + the document upload-policy edit procedure; §5 — rollback/teardown) · flowback operations: [`docs/runbooks/appointment-flowback.md`](../../docs/runbooks/appointment-flowback.md)
 - Demo: [`docs/demo/add-project-management-core.md`](../../docs/demo/add-project-management-core.md) · [`docs/demo/add-project-reporting-and-appointments.md`](../../docs/demo/add-project-reporting-and-appointments.md) · [`docs/demo/add-appointment-flowback.md`](../../docs/demo/add-appointment-flowback.md) · [`docs/demo/add-project-documents-and-notes.md`](../../docs/demo/add-project-documents-and-notes.md)

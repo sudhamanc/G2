@@ -294,7 +294,7 @@ describe('OrchestrationStack — role/env split (7.2, design Security and IAM)',
     );
     expect(policies).not.toContain(planItemFunctionArnToken());
     expect(policies).toContain('secretsmanager:GetSecretValue');
-    // Platform scheduling defaults (add-four-date-model CR-1; ADR-0034): the
+    // Platform scheduling defaults (add-four-date-model CR-1; ADR-0039): the
     // router runs the shared reader on reads (reads.job/plan_to_resource) and
     // commands (hold/unhold/fallout/cancellation), so its role gets read-only
     // ssm:GetParameter on the EXACT parameter ARN (no wildcard, no write or
@@ -707,7 +707,7 @@ describe('OrchestrationStack — HTTP API, custom resources, schedule and output
   });
 });
 
-describe('OrchestrationStack — scheduling defaults seed, SSM grants and env (add-four-date-model 5.2, ADR-0034)', () => {
+describe('OrchestrationStack — scheduling defaults seed, SSM grants and env (add-four-date-model 5.2, ADR-0039)', () => {
   const PARAMETER_NAME = '/galaxy/dev/platform/scheduling-defaults';
   const PARAMETER_ARN =
     `arn:aws:ssm:us-east-2:123456789012:parameter${PARAMETER_NAME}`;
@@ -739,7 +739,7 @@ describe('OrchestrationStack — scheduling defaults seed, SSM grants and env (a
 
   test('the parameter is seeded create-once by a CR with the shipped defaults; no CDK-managed SSM parameter', () => {
     const template = synthOrchestration();
-    // ADR-0034 / the RC-PD-1 precedent: NOT a CDK-managed AWS::SSM::Parameter —
+    // ADR-0039 / the RC-PD-1 precedent: NOT a CDK-managed AWS::SSM::Parameter —
     // a template-managed value would be drift-corrected on every deploy,
     // reverting an operator edit. The seed CR creates it only when absent.
     expect(template.findResources('AWS::SSM::Parameter')).toEqual({});

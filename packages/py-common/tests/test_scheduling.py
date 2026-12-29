@@ -3,7 +3,7 @@
 Spec refs: orchestration › The SLA basis is the committed date with lead time
 as the fallback; orchestration › At-Risk is derived from the forecast against
 the SLA basis; project-management › Sites, services and milestones carry a
-derived status. ADR-0035 (one shared pure derivation module).
+derived status. ADR-0040 (one shared pure derivation module).
 """
 
 from __future__ import annotations
@@ -1412,7 +1412,7 @@ def test_property_aggregate_site_status_single_service(
 
 
 # ---------------------------------------------------------------------------
-# Shared fixture set (ADR-0035) and its loader
+# Shared fixture set (ADR-0040) and its loader
 # ---------------------------------------------------------------------------
 
 

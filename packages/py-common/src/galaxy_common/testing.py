@@ -248,7 +248,7 @@ def idempotency_table(
 
 
 def scheduling_cases() -> dict[str, Any]:
-    """Load the shared four-date derivation fixture set (ADR-0035).
+    """Load the shared four-date derivation fixture set (ADR-0040).
 
     Reads ``galaxy_common/fixtures/scheduling_cases.json`` (packaged with the
     library) and returns the parsed document: ``formatVersion``, the default

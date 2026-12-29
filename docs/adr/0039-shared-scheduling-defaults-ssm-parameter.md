@@ -1,4 +1,4 @@
-# ADR-0034: Scheduling defaults (default lead time, at-risk window) are one shared runtime SSM parameter
+# ADR-0039: Scheduling defaults (default lead time, at-risk window) are one shared runtime SSM parameter
 
 - **Status:** Accepted
 - **Date:** 2026-12-26

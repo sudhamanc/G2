@@ -1,7 +1,7 @@
 [project]
 name = "galaxy-orchestration-scheduling-defaults-seed"
 version = "0.1.0"
-description = "CFN custom resource: seed-once creation of the platform scheduling-defaults SSM parameter (create-only — never overwrites an existing value, so operator edits survive redeploys; add-four-date-model task 5.2, ADR-0034)"
+description = "CFN custom resource: seed-once creation of the platform scheduling-defaults SSM parameter (create-only — never overwrites an existing value, so operator edits survive redeploys; add-four-date-model task 5.2, ADR-0039)"
 requires-python = ">=3.13"
 dependencies = [
     "boto3>=1.35,<2",

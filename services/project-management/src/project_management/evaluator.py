@@ -1,6 +1,6 @@
 """The ``project_management.evaluator`` Lambda — the 5-minute scheduled
 derived-date evaluation (add-four-date-model, task 4.6; design › Workflows ›
-Project-management evaluator; ADR-0037).
+Project-management evaluator; ADR-0042).
 
 EventBridge Scheduler invokes :func:`handler` every 5 minutes (timeout 60 s,
 memory 512 MB — configured in the project-management stack). The handler

@@ -1,4 +1,4 @@
-"""Shared, pure four-date derivation rules (add-four-date-model, ADR-0035).
+"""Shared, pure four-date derivation rules (add-four-date-model, ADR-0040).
 
 One implementation of the date and derived-status arithmetic used by both
 ``orchestration`` (plan items) and ``project-management`` (sites, site

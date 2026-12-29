@@ -110,7 +110,7 @@ const SERVICE_ORDERING_API_BASE = '/tmf-api/serviceOrderingManagement/v5';
 /** The product-ordering API base path (the upstream client's base — product-order reads + reports). */
 const PRODUCT_ORDERING_API_BASE = '/tmf-api/productOrderingManagement/v5';
 /** The platform scheduling-defaults SSM parameter (add-four-date-model 5.2;
- * ADR-0034, design › Configuration): one platform-level JSON parameter per
+ * ADR-0039, design › Configuration): one platform-level JSON parameter per
  * environment. Hard-coded env `dev` matches the project-management
  * document-policy parameter precedent. SSM parameter ARNs carry no random
  * suffix, so the grants are exact ARN strings — never a wildcard. */
@@ -121,7 +121,7 @@ const DEFAULT_SCHEDULING_DEFAULTS = {
   defaultLeadTimeDays: 14,
   atRiskWindowDays: 0,
 } as const;
-/** The in-memory scheduling-defaults cache TTL env (ADR-0034: ≤ 30 s). */
+/** The in-memory scheduling-defaults cache TTL env (ADR-0039: ≤ 30 s). */
 const SCHEDULING_DEFAULTS_TTL_SECONDS = '30';
 /** The service-catalog API base path (the published-pattern read base). */
 const SERVICE_CATALOG_API_BASE = '/tmf-api/serviceCatalogManagement/v5';
@@ -179,7 +179,7 @@ export class OrchestrationStack extends cdk.Stack {
     const account = this.account;
 
     // The deterministic scheduling-defaults parameter ARN (add-four-date-model
-    // 5.2; ADR-0034). SSM parameter ARNs carry no random suffix, so every grant
+    // 5.2; ADR-0039). SSM parameter ARNs carry no random suffix, so every grant
     // below is an EXACT ARN string — never a wildcard (the RC-PD-1 precedent).
     // Only the seed CR role holds ssm:PutParameter on it (advisory A-2); the
     // coordinator and sweeper execution roles hold ssm:GetParameter only.
@@ -397,7 +397,7 @@ export class OrchestrationStack extends cdk.Stack {
         // POST /planBuildingTrigger raises in the client constructor (500).
         // Same fixed base as the coordinator's client (no SSRF surface).
         GALAXY_PRODUCT_ORDERING_API_URL: `${props.productOrderingApiUrl}${PRODUCT_ORDERING_API_BASE}`,
-        // Platform scheduling defaults (add-four-date-model CR-1; ADR-0034):
+        // Platform scheduling defaults (add-four-date-model CR-1; ADR-0039):
         // the cached SSM read (≤ 30 s TTL) on the read/command paths
         // (reads.job/plan_to_resource, commands hold/unhold/fallout/cancel)
         // and the sync plan build (plan_builder snapshots lead_time_days and
@@ -464,7 +464,7 @@ export class OrchestrationStack extends cdk.Stack {
             `arn:aws:secretsmanager:${region}:${account}:secret:${M2M_SECRET_NAME}*`,
           ],
         }),
-        // Platform scheduling defaults (add-four-date-model CR-1; ADR-0034):
+        // Platform scheduling defaults (add-four-date-model CR-1; ADR-0039):
         // read-only on the EXACT parameter ARN (no wildcard, no write/delete
         // verb — only the seed CR role holds ssm:PutParameter, advisory A-2).
         // The router's reads and commands call the shared reader.
@@ -590,7 +590,7 @@ export class OrchestrationStack extends cdk.Stack {
         // The plan-item qualified alias ARN (design › Configuration — the
         // async invoke target; unqualified fails for durable functions).
         GALAXY_PLAN_ITEM_FUNCTION_ARN: planItemFunction.aliasArn,
-        // Platform scheduling defaults (add-four-date-model 5.2; ADR-0034):
+        // Platform scheduling defaults (add-four-date-model 5.2; ADR-0039):
         // the cached SSM read (≤ 30 s TTL) for the committed-date refresh
         // branch. The parameter is seeded create-once by the
         // SchedulingDefaultsSeed CR below; read-only on the exact ARN.
@@ -648,7 +648,7 @@ export class OrchestrationStack extends cdk.Stack {
             `arn:aws:secretsmanager:${region}:${account}:secret:${M2M_SECRET_NAME}*`,
           ],
         }),
-        // Platform scheduling defaults (add-four-date-model 5.2; ADR-0034):
+        // Platform scheduling defaults (add-four-date-model 5.2; ADR-0039):
         // read-only on the EXACT parameter ARN (no wildcard, no write/delete
         // verb — all writes are operator IAM / the seed CR only, advisory A-2).
         new iam.PolicyStatement({
@@ -752,7 +752,7 @@ export class OrchestrationStack extends cdk.Stack {
         // the pattern's jeopardyAfter when present; the code implements the
         // default and this env overrides the fraction).
         GALAXY_JEOPARDY_RISK_THRESHOLD: '0.2',
-        // Platform scheduling defaults (add-four-date-model 5.2; ADR-0034):
+        // Platform scheduling defaults (add-four-date-model 5.2; ADR-0039):
         // the cached SSM read (≤ 30 s TTL) for the derived-date pass and the
         // reconciliation snapshot backfill (lead_time_days); read-only on the
         // exact parameter ARN.
@@ -786,7 +786,7 @@ export class OrchestrationStack extends cdk.Stack {
             `arn:aws:secretsmanager:${region}:${account}:secret:${M2M_SECRET_NAME}*`,
           ],
         }),
-        // Platform scheduling defaults (add-four-date-model 5.2; ADR-0034):
+        // Platform scheduling defaults (add-four-date-model 5.2; ADR-0039):
         // read-only on the EXACT parameter ARN (no wildcard, no write/delete
         // verb — all writes are operator IAM / the seed CR only, advisory A-2).
         new iam.PolicyStatement({
@@ -809,7 +809,7 @@ export class OrchestrationStack extends cdk.Stack {
 
     // ------------------------------------ platform scheduling defaults (CR)
     // /galaxy/<env>/platform/scheduling-defaults (add-four-date-model 5.2;
-    // ADR-0034, design › Configuration): one platform-level JSON parameter
+    // ADR-0039, design › Configuration): one platform-level JSON parameter
     // `{"defaultLeadTimeDays": 14, "atRiskWindowDays": 0}` seeded CREATE-ONCE
     // by a custom resource — NOT as a CDK-managed `ssm.StringParameter`, which
     // would be drift-corrected on every deploy and silently revert an

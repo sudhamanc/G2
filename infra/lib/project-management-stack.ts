@@ -107,7 +107,7 @@ import type { Construct } from 'constructs';
  * exact-ARN `ssm:GetParameter`, hub publish over HTTPS; NO VP, SQS,
  * idempotency table or dedupe grant); and exact-ARN `ssm:GetParameter` grants
  * + `SCHEDULING_DEFAULTS_PARAMETER` / `SCHEDULING_DEFAULTS_TTL_SECONDS` env
- * on the API function, consumer and evaluator (ADR-0034, ADR-0037). No new
+ * on the API function, consumer and evaluator (ADR-0039, ADR-0042). No new
  * stack, no new secret, no new Cedar policy, no hourly-charged resource.
  */
 export interface ProjectManagementStackProps extends cdk.StackProps {
@@ -213,12 +213,12 @@ const ORCH_QUEUE_NAME = 'galaxy-eventhub-project-management-orch';
 const HUB_CALLBACK_ORCH = 'sqs:project-management-orch';
 const HUB_QUERY_ORCH = 'component=orchestration';
 /** The platform scheduling-defaults SSM parameter (add-four-date-model task
- * 5.3; ADR-0034, design › Configuration): one platform-level JSON parameter
+ * 5.3; ADR-0039, design › Configuration): one platform-level JSON parameter
  * per environment, seeded create-once by the orchestration stack. SSM
  * parameter ARNs carry no random suffix, so the grants are exact ARN strings
  * — never a wildcard. */
 const SCHEDULING_DEFAULTS_PARAMETER = '/galaxy/dev/platform/scheduling-defaults';
-/** The in-memory scheduling-defaults cache TTL env (ADR-0034: ≤ 30 s). */
+/** The in-memory scheduling-defaults cache TTL env (ADR-0039: ≤ 30 s). */
 const SCHEDULING_DEFAULTS_TTL_SECONDS = '30';
 /** The async command channel (add-project-reporting-and-appointments D6):
  * the standard queue carrying the closed command envelopes
@@ -282,7 +282,7 @@ export class ProjectManagementStack extends cdk.Stack {
     const account = this.account;
 
     // The deterministic scheduling-defaults parameter ARN (add-four-date-model
-    // task 5.3; ADR-0034). SSM parameter ARNs carry no random suffix, so every
+    // task 5.3; ADR-0039). SSM parameter ARNs carry no random suffix, so every
     // grant below is an EXACT ARN string — never a wildcard. The parameter is
     // seeded by the orchestration stack; this stack's execution roles hold
     // read-only ssm:GetParameter on it.
@@ -673,7 +673,7 @@ export class ProjectManagementStack extends cdk.Stack {
         // object or the URL 403s — design › §7).
         DOCUMENTS_BUCKET_NAME: DOCUMENTS_BUCKET,
         REPORT_DOWNLOAD_TTL_SECONDS: REPORT_DOWNLOAD_TTL_SECONDS,
-        // Platform scheduling defaults (add-four-date-model 5.3; ADR-0034):
+        // Platform scheduling defaults (add-four-date-model 5.3; ADR-0039):
         // the cached SSM read (≤ 30 s TTL) for the live at-risk window on
         // reads and overrides; read-only on the exact parameter ARN.
         SCHEDULING_DEFAULTS_PARAMETER: SCHEDULING_DEFAULTS_PARAMETER,
@@ -774,7 +774,7 @@ export class ProjectManagementStack extends cdk.Stack {
           actions: ['ssm:GetParameter'],
           resources: [documentPolicyParameterArn],
         }),
-        // Platform scheduling defaults (add-four-date-model 5.3; ADR-0034):
+        // Platform scheduling defaults (add-four-date-model 5.3; ADR-0039):
         // read-only on the EXACT parameter ARN (no wildcard, no write/delete
         // verb — all writes are operator IAM / the seed CR only, advisory A-2).
         new iam.PolicyStatement({
@@ -887,7 +887,7 @@ export class ProjectManagementStack extends cdk.Stack {
         // The shared event-dedupe table (dedupe on detail.data.eventId
         // BEFORE any side effect — design › §3).
         EVENT_DEDUPE_TABLE_NAME: props.dedupeTableName,
-        // Platform scheduling defaults (add-four-date-model 5.3; ADR-0034):
+        // Platform scheduling defaults (add-four-date-model 5.3; ADR-0039):
         // the cached SSM read for the live at-risk window on recomputation;
         // read-only on the exact parameter ARN.
         SCHEDULING_DEFAULTS_PARAMETER: SCHEDULING_DEFAULTS_PARAMETER,
@@ -923,7 +923,7 @@ export class ProjectManagementStack extends cdk.Stack {
             `arn:aws:secretsmanager:${region}:${account}:secret:${M2M_SECRET_NAME}*`,
           ],
         }),
-        // Platform scheduling defaults (add-four-date-model 5.3; ADR-0034):
+        // Platform scheduling defaults (add-four-date-model 5.3; ADR-0039):
         // read-only on the EXACT parameter ARN (no wildcard, no write/delete
         // verb — all writes are operator IAM / the seed CR only, advisory A-2).
         new iam.PolicyStatement({
@@ -1352,9 +1352,9 @@ export class ProjectManagementStack extends cdk.Stack {
       reportBatchItemFailures: true,
     });
 
-    // -------------------- scheduled derived-date evaluator (5.3, ADR-0037)
+    // -------------------- scheduled derived-date evaluator (5.3, ADR-0042)
     // The new scheduled evaluator Lambda (design › Workflows › Project-management
-    // evaluator; ADR-0037): EventBridge Scheduler rate(5 min) invokes
+    // evaluator; ADR-0042): EventBridge Scheduler rate(5 min) invokes
     // `project_management.evaluator.handler` (timeout 60 s, memory 512 MB).
     // It ignores the scheduler payload, reads the scheduling defaults through
     // the cached shared reader (TTL ≤ 30 s), walks the non-final `project_order`
@@ -1381,7 +1381,7 @@ export class ProjectManagementStack extends cdk.Stack {
         GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,
         GALAXY_M2M_CLIENT_ID: props.m2mClientId,
         GALAXY_AUTH_TOKEN_ENDPOINT: props.authTokenEndpoint,
-        // Platform scheduling defaults (add-four-date-model 5.3; ADR-0034):
+        // Platform scheduling defaults (add-four-date-model 5.3; ADR-0039):
         // the snapshot lead time for lazy backfill + the live at-risk window;
         // read-only on the exact parameter ARN.
         SCHEDULING_DEFAULTS_PARAMETER: SCHEDULING_DEFAULTS_PARAMETER,
@@ -1412,7 +1412,7 @@ export class ProjectManagementStack extends cdk.Stack {
             `arn:aws:secretsmanager:${region}:${account}:secret:${M2M_SECRET_NAME}*`,
           ],
         }),
-        // Platform scheduling defaults (add-four-date-model 5.3; ADR-0034):
+        // Platform scheduling defaults (add-four-date-model 5.3; ADR-0039):
         // read-only on the EXACT parameter ARN (no wildcard, no write/delete
         // verb — all writes are operator IAM / the seed CR only, advisory A-2).
         new iam.PolicyStatement({

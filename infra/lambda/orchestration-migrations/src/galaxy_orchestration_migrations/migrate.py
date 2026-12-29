@@ -151,7 +151,7 @@ def _is_async_ddl(sql: str) -> bool:
     is recorded (mirrors the product-ordering and project-management runners,
     RC-IA-4): ``CREATE [UNIQUE] INDEX ASYNC`` and ``ALTER TABLE ASYNC <name>
     VALIDATE CONSTRAINT`` (the async validation of a ``NOT VALID`` CHECK —
-    e.g. orchestration migrations 0028/0030/0032). A synchronous ``ALTER
+    e.g. orchestration migrations 0037/0039/0041). A synchronous ``ALTER
     TABLE … ADD CONSTRAINT … NOT VALID`` is NOT async (the ``ASYNC`` keyword
     is absent) and does not match.
 

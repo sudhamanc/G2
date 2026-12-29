@@ -183,14 +183,14 @@ def test_async_ddl_jobs_are_waited_on() -> None:
     # ASYNC … VALIDATE CONSTRAINT) returns a job id that is waited on before
     # the version is recorded (the design › Data model index set — the async
     # indexes across the five tables plus the outbox published_at index — and
-    # the 0028/0030/0032 constraint validations).
+    # the 0037/0039/0041 constraint validations).
     async_ddl = [s for s in conn.statements if _is_async_ddl(_strip_sql_comments(s))]
     assert len(waits) == len(async_ddl)
     assert all(params == (f"job-{i + 1}",) for i, (_, params) in enumerate(waits))
 
 
 def test_validate_constraint_jobs_are_waited_on() -> None:
-    """0028/0030/0032 are ALTER TABLE ASYNC ... VALIDATE CONSTRAINT (m-3404).
+    """0037/0039/0041 are ALTER TABLE ASYNC ... VALIDATE CONSTRAINT (m-3404).
 
     DSQL returns a ``job_id`` for an async constraint validation, exactly as
     for ``CREATE INDEX ASYNC``. The runner must wait on that job via
@@ -201,9 +201,9 @@ def test_validate_constraint_jobs_are_waited_on() -> None:
     run_migrations(conn, BUNDLED_SQL_DIR)
 
     validate_versions = (
-        "0028_validate_ck_orchestration_plan_item_sla_basis_source",
-        "0030_validate_ck_orchestration_plan_item_derived_status",
-        "0032_validate_ck_orchestration_plan_lead_time_days",
+        "0037_validate_ck_orchestration_plan_item_sla_basis_source",
+        "0039_validate_ck_orchestration_plan_item_derived_status",
+        "0041_validate_ck_orchestration_plan_lead_time_days",
     )
     for version in validate_versions:
         sql = (BUNDLED_SQL_DIR / f"{version}.sql").read_text(encoding="utf-8")
@@ -226,7 +226,7 @@ def test_validate_constraint_jobs_are_waited_on() -> None:
 
 def test_failed_validate_job_fails_the_migration() -> None:
     """A failing validation job raises and the version is not recorded (m-3404)."""
-    version = "0028_validate_ck_orchestration_plan_item_sla_basis_source"
+    version = "0037_validate_ck_orchestration_plan_item_sla_basis_source"
     validate_sql = (BUNDLED_SQL_DIR / f"{version}.sql").read_text(encoding="utf-8")
 
     class FailingWaitConn(FakeConn):

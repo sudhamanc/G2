@@ -1,6 +1,6 @@
--- 0025 — the orchestration_plan snapshot columns for the four-date model
+-- 0034 — the orchestration_plan snapshot columns for the four-date model
 -- (add-four-date-model, design › orchestration DDL; migration range
--- 0025–0054). Added nullable with no NOT NULL or DEFAULT (DSQL rejects both
+-- 0034–0054). Added nullable with no NOT NULL or DEFAULT (DSQL rejects both
 -- on ADD COLUMN): ``acceptance_date`` is the product order's creationDate,
 -- ``lead_time_days`` the lead-time snapshot resolved at plan build, and
 -- ``product_dependencies`` the opaque order dependency edge snapshot (jsonb,

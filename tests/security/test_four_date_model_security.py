@@ -11,7 +11,7 @@ the PM ``manageProjectData`` assigned-customer scoping).
 
 Covered:
 
-- **PATCH authorization matrix** (threat T-1/T-2/I-1, ADR-0036): order
+- **PATCH authorization matrix** (threat T-1/T-2/I-1, ADR-0041): order
   operations and admin 200; a mixed patch denies order operations (needs
   ``manageProductOrder``) and still allows admin; the CPQ M2M client cannot set
   the commitment date; a PM-only caller is 403 with no data; missing token 401;

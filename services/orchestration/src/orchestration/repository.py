@@ -249,7 +249,7 @@ _UPDATE_ITEM_DERIVED_STATUS = (
 )
 #: The effective ``jeopardy`` flag + ``jeopardy_raised_at`` stay owned by
 #: :func:`set_item_jeopardy`; this helper writes the four persisted source
-#: flags and the effective reason (ADR-0038).
+#: flags and the effective reason (ADR-0043).
 _UPDATE_ITEM_JEOPARDY_SOURCES = (
     "UPDATE orchestration_plan_item SET step_timer_jeopardy = %s, "
     "slippage_jeopardy = %s, hold_jeopardy = %s, fallout_jeopardy = %s, "
@@ -1387,7 +1387,7 @@ def update_item_jeopardy_sources(
     jeopardy_reason: str | None,
 ) -> None:
     """Write one plan item's four jeopardy source flags and effective reason
-    (add-four-date-model, task 3.3 / ADR-0038). The effective ``jeopardy``
+    (add-four-date-model, task 3.3 / ADR-0043). The effective ``jeopardy``
     flag and ``jeopardy_raised_at`` stay owned by :func:`set_item_jeopardy`.
     The caller diffs the computed values against the stored row and calls
     this only when a value changed; every value is a bound parameter."""

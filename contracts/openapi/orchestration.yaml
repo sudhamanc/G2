@@ -1660,7 +1660,7 @@ components:
             The persisted reason sources currently true on the item: the
             delivered step timer, forecast slippage, an order/plan hold and
             fallout. The effective `jeopardy` flag is the OR of this set
-            (ADR-0038).
+            (ADR-0043).
           items:
             type: string
             enum: [stepTimer, slippage, hold, fallout]

@@ -192,7 +192,7 @@ def _publish_outbox_rows(rows: list[OutboxRow]) -> None:
 
 # --------------------------------------------------------------------------
 # Jeopardy sources and derived status inside command transactions
-# (add-four-date-model, task 3.7 / ADR-0038)
+# (add-four-date-model, task 3.7 / ADR-0043)
 # --------------------------------------------------------------------------
 
 
@@ -247,7 +247,7 @@ def _evaluate_item(
     at_risk_window_days: int,
 ) -> _ItemEvaluation:
     """Evaluate one plan item's jeopardy sources and derived values with the
-    shared derivation rules (ADR-0035 / ADR-0038): ``stepTimer`` (persisted,
+    shared derivation rules (ADR-0040 / ADR-0043): ``stepTimer`` (persisted,
     cleared by Overdue/final), ``slippage`` (``forecast > basis`` while not
     Overdue and not final), ``hold`` (plan state ``hold``, item not final) and
     ``fallout`` (state ``fallout``); final/completed states exclude all
@@ -329,7 +329,7 @@ def _apply_jeopardy_evaluation(
     :func:`repository.update_item_jeopardy_sources`, and the effective flag
     via :func:`repository.set_item_jeopardy` only on a flip — a raise or clear
     publishes exactly one ``PlanJeopardy*`` event and one audit entry
-    (ADR-0038: at most one per transition)."""
+    (ADR-0043: at most one per transition)."""
     item_id = str(item["id"])
     previous_effective = bool(item.get("jeopardy") or False)
     previous_reason = item.get("jeopardy_reason")
@@ -1562,7 +1562,7 @@ def apply_hold(plan_id: str, *, correlation_id: str | None = None) -> dict[str, 
             old_values={"state": plan["state"]},
             new_values={"state": "hold"},
         )
-        # add-four-date-model (task 3.7 / ADR-0038): the hold evaluates every
+        # add-four-date-model (task 3.7 / ADR-0043): the hold evaluates every
         # item's jeopardy sources with the plan held — the ``hold`` source
         # raises one ``PlanJeopardyRaisedEvent`` per item whose effective flag
         # flips (reason ``order-held``), in this same transaction.
@@ -1631,7 +1631,7 @@ def apply_unhold(plan_id: str, *, correlation_id: str | None = None) -> dict[str
             old_values={"state": plan["state"]},
             new_values={"state": "active"},
         )
-        # add-four-date-model (task 3.7 / ADR-0038): the release evaluates
+        # add-four-date-model (task 3.7 / ADR-0043): the release evaluates
         # every item's jeopardy sources with the plan active — the ``hold``
         # source clears and an item whose effective flag flips publishes one
         # ``PlanJeopardyClearedEvent`` (reason ``hold-released``).
@@ -1715,7 +1715,7 @@ def apply_fallout_action(
         conn: Any, updated_item: dict[str, Any]
     ) -> list[OutboxRow]:
         """Evaluate the item's jeopardy sources with the new item/plan state
-        (add-four-date-model, task 3.7 / ADR-0038): a recovery/terminal action
+        (add-four-date-model, task 3.7 / ADR-0043): a recovery/terminal action
         clears an effective flip (reason ``recovered``); an action leaving the
         item in fallout keeps the ``fallout`` source (reason ``fallout``)."""
         current_plan = repository.load_plan(conn, task["plan_id"]) or plan
@@ -1937,7 +1937,7 @@ def apply_fallout_action(
                 old_values={"state": "fallout"},
                 context=dict(fallout_context),
             )
-            # add-four-date-model (task 3.7 / ADR-0038): the item is still in
+            # add-four-date-model (task 3.7 / ADR-0043): the item is still in
             # ``fallout`` — the evaluation captures the ``fallout`` source and
             # raises jeopardy once on an effective-flag flip (reason
             # ``fallout``); nothing is fabricated for the pending saga.

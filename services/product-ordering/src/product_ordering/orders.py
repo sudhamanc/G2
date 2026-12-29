@@ -66,7 +66,7 @@ __all__ = [
 
 _MANAGE_ACTION = "manageProductOrder"
 #: The dedicated, least-privilege Cedar action for the committed date (FOC)
-#: (add-four-date-model, ADR-0036); granted only to ``orderOperations`` (admins
+#: (add-four-date-model, ADR-0041); granted only to ``orderOperations`` (admins
 #: ride the delivered blanket permit).
 _COMMITMENT_ACTION = "setProductOrderCommitmentDate"
 _MANAGE_RESOURCE = "ProductOrder"
@@ -505,7 +505,7 @@ def _required_patch_actions(body: Any) -> tuple[bool, bool]:
     """``(needs_commitment, needs_manage)`` for one merge-patch body.
 
     Field presence is read from the **raw** ``request.json`` keys before the
-    load (ADR-0036): a JSON object carrying ``expectedCompletionDate`` needs
+    load (ADR-0041): a JSON object carrying ``expectedCompletionDate`` needs
     ``setProductOrderCommitmentDate``; a body carrying any other patchable
     field, carrying no ``expectedCompletionDate``, or not being a JSON object
     takes the ``manageProductOrder`` path. A mixed patch needs both decisions.
@@ -523,7 +523,7 @@ def _required_patch_actions(body: Any) -> tuple[bool, bool]:
 
 
 def _authorize_patch(body: Any, *, resource_id: str | None) -> None:
-    """The field-scoped fail-closed Cedar decisions for PATCH (ADR-0036).
+    """The field-scoped fail-closed Cedar decisions for PATCH (ADR-0041).
 
     Both decisions run before the order load so an unauthorized caller learns
     nothing about order existence.

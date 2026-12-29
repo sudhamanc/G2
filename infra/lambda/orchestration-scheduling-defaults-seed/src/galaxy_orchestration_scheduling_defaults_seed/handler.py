@@ -1,11 +1,11 @@
 """CloudFormation custom-resource handler for the platform scheduling-defaults
-SSM parameter — **seed-once** semantics (add-four-date-model task 5.2; ADR-0034,
+SSM parameter — **seed-once** semantics (add-four-date-model task 5.2; ADR-0039,
 design › Configuration).
 
 The platform scheduling defaults live at
 ``/galaxy/<env>/platform/scheduling-defaults`` as a JSON document
 ``{"defaultLeadTimeDays": 14, "atRiskWindowDays": 0}``. Operations change the
-lead time and at-risk window in place — no deployment (ADR-0034). A CDK-managed
+lead time and at-risk window in place — no deployment (ADR-0039). A CDK-managed
 ``AWS::SSM::Parameter`` with a fixed value would be drift-corrected on EVERY
 ``cdk deploy``, silently reverting any operator edit back to the declared
 defaults (the ADR-0023 / RC-PD-1 precedent). This handler gives the parameter
@@ -42,7 +42,7 @@ logger = logging.getLogger()
 __all__ = ["lambda_handler"]
 
 #: Fallback parameter name (the stack passes it as a ResourceProperty; this
-#: matches the stack's ``SCHEDULING_DEFAULTS_PARAMETER`` constant, ADR-0034).
+#: matches the stack's ``SCHEDULING_DEFAULTS_PARAMETER`` constant, ADR-0039).
 _DEFAULT_PARAMETER_NAME = "/galaxy/dev/platform/scheduling-defaults"
 
 #: Fallback default document (the stack passes it as a ResourceProperty; this
@@ -52,10 +52,10 @@ _DEFAULT_PARAMETER_NAME = "/galaxy/dev/platform/scheduling-defaults"
 _DEFAULT_DEFAULTS = '{"defaultLeadTimeDays": 14, "atRiskWindowDays": 0}'
 
 #: The parameter description (operations read it in the console; the bounds are
-#: the closed Pydantic model's validation rules — ADR-0034).
+#: the closed Pydantic model's validation rules — ADR-0039).
 _DESCRIPTION = (
     "Galaxy platform scheduling-defaults parameter (defaultLeadTimeDays 1..365, "
-    "atRiskWindowDays 0..365) — edit in place, no deployment (ADR-0034)"
+    "atRiskWindowDays 0..365) — edit in place, no deployment (ADR-0039)"
 )
 
 
@@ -97,7 +97,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
 
     if request_type == "Update":
         # Seed-once: the template NEVER re-asserts the value, so an operator's
-        # in-place edit survives every future redeploy (ADR-0034). No SSM call.
+        # in-place edit survives every future redeploy (ADR-0039). No SSM call.
         logger.info("scheduling-defaults seed: Update is a no-op (seed-once semantics)")
         return {"PhysicalResourceId": physical_id}
 

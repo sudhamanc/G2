@@ -1,11 +1,11 @@
--- 0026 — the orchestration_plan_item four-date columns (add-four-date-model,
+-- 0035 — the orchestration_plan_item four-date columns (add-four-date-model,
 -- design › orchestration DDL). Added nullable with no NOT NULL or DEFAULT
 -- (DSQL rejects both on ADD COLUMN): ``product_order_item_id`` maps the
 -- product order item; the four dates (requested, committed, forecast,
 -- actual); SLA basis date and source; the at-risk and overdue flags; derived
 -- status; the four jeopardy source flags (step timer, slippage, hold,
 -- fallout) and ``jeopardy_reason`` (the effective ``jeopardy`` flag stays the
--- OR of the sources — ADR-0038). ``due_date`` is retained as the
+-- OR of the sources — ADR-0043). ``due_date`` is retained as the
 -- requested-date alias. One DDL statement per file.
 ALTER TABLE orchestration_plan_item
   ADD COLUMN product_order_item_id text,

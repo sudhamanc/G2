@@ -1,5 +1,5 @@
 """The ``orchestration.sweeper`` Lambda — EventBridge Scheduler reconciliation
-(rate 5 min; design › D6/D7, ADRs 0034/0037/0038).
+(rate 5 min; design › D6/D7, ADRs 0039/0042/0043).
 
 Three passes in order over the active/hold plans (keyset pagination on id,
 page 50, 60 s budget):

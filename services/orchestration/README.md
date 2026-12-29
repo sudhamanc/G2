@@ -38,8 +38,8 @@ and [`openspec/changes/add-four-date-model/specs/orchestration/spec.md`](../../o
 Design: [`openspec/changes/add-orchestration/design.md`](../../openspec/changes/add-orchestration/design.md)
 and [`openspec/changes/add-four-date-model/design.md`](../../openspec/changes/add-four-date-model/design.md).
 ADRs: [`docs/adr/0020-plan-item-durable-execution-lifecycle.md`](../../docs/adr/0020-plan-item-durable-execution-lifecycle.md)
-(the plan-item durable execution) and [`docs/adr/0034-shared-scheduling-defaults-ssm-parameter.md`](../../docs/adr/0034-shared-scheduling-defaults-ssm-parameter.md)
-– [`docs/adr/0038-jeopardy-as-or-of-reason-sources.md`](../../docs/adr/0038-jeopardy-as-or-of-reason-sources.md)
+(the plan-item durable execution) and [`docs/adr/0039-shared-scheduling-defaults-ssm-parameter.md`](../../docs/adr/0039-shared-scheduling-defaults-ssm-parameter.md)
+– [`docs/adr/0043-jeopardy-as-or-of-reason-sources.md`](../../docs/adr/0043-jeopardy-as-or-of-reason-sources.md)
 (the four-date model decisions, listed in Links).
 Demo: [`docs/demo/add-orchestration.md`](../../docs/demo/add-orchestration.md).
 
@@ -210,7 +210,7 @@ callback lands after the item crossed PONR — the saga simply never runs.
 
 Every plan item now carries the four dates and the SLA basis with its
 derivation; the rules live in one shared pure module, `galaxy_common.scheduling`
-(packages/py-common, ADR-0035), used by both orchestration and
+(packages/py-common, ADR-0040), used by both orchestration and
 project-management so the two components can never disagree. Design:
 `openspec/changes/add-four-date-model/design.md`.
 
@@ -232,7 +232,7 @@ project-management so the two components can never disagree. Design:
 - **Lead time (snapshotted)** — until catalog lead-time declarations exist
   (roadmap #2) every product resolves to the platform default lead time from
   the shared SSM parameter `/galaxy/<env>/platform/scheduling-defaults`
-  (`galaxy_common.scheduling_config`, ADR-0034): shipped at **14 days**, bounds
+  (`galaxy_common.scheduling_config`, ADR-0039): shipped at **14 days**, bounds
   1..365. The resolved value is snapshotted per plan
   (`orchestration_plan.lead_time_days`) at plan build, so a configuration
   change never alters an in-flight plan. The order-level snapshot
@@ -254,7 +254,7 @@ project-management so the two components can never disagree. Design:
 - **Forecast recomputation** — a late completion recomputes every downstream
   item's forecast from the dependency graph; an early completion never moves
   the forecast earlier than the product floor; unchanged inputs write nothing.
-- **Jeopardy (ADR-0038)** — `jeopardy` stays the effective flag and is the OR
+- **Jeopardy (ADR-0043)** — `jeopardy` stays the effective flag and is the OR
   of persisted reason sources: `stepTimer` (threshold now keyed to
   `sla_basis_date`), `slippage` (forecast past basis while not Overdue),
   `hold` (plan held) and `fallout` (item state `fallout`).
@@ -337,23 +337,23 @@ flowchart LR
 
 ### Data model and migrations
 
-All eleven migrations `0025`–`0035` are inside the allocated **0025–0054**
+All eleven migrations `0034`–`0044` are inside the allocated **0034–0054**
 range (next free `0055`), one DDL statement per file, all columns nullable with
 no `DEFAULT`:
 
-- `0025` — `orchestration_plan` snapshot: `acceptance_date`, `lead_time_days`,
+- `0034` — `orchestration_plan` snapshot: `acceptance_date`, `lead_time_days`,
   `product_dependencies` (opaque jsonb, never filtered).
-- `0026` — `orchestration_plan_item`: `product_order_item_id`,
+- `0035` — `orchestration_plan_item`: `product_order_item_id`,
   `requested_date`, `committed_date`, `forecast_date`, `actual_date`,
   `sla_basis_date`, `sla_basis_source`, `at_risk`, `overdue`,
   `derived_status`, `step_timer_jeopardy`, `slippage_jeopardy`,
   `hold_jeopardy`, `fallout_jeopardy`, `jeopardy_reason`.
-- `0027`–`0032` — `CHECK` enums `sla_basis_source IN
+- `0036`–`0041` — `CHECK` enums `sla_basis_source IN
   ('committed','leadTimeFallback')`, `derived_status IN
   ('complete','notApplicable','overdue','atRisk','onTrack')` and
   `lead_time_days IS NULL OR (1..365)`, each added `NOT VALID` then validated
   asynchronously (`ALTER TABLE ASYNC ... VALIDATE CONSTRAINT`).
-- `0033`–`0035` — `CREATE INDEX ASYNC` on `sla_basis_date`, `derived_status`
+- `0042`–`0044` — `CREATE INDEX ASYNC` on `sla_basis_date`, `derived_status`
   and `product_order_item_id` (20 async indexes in total).
 
 Legacy rows have NULL snapshot columns; the sweeper and coordinator backfill
@@ -562,7 +562,7 @@ src/orchestration/
   upstream_client.py    service-ordering + product-ordering clients (reports)
   catalog_client.py     published-pattern resolution (cached, immutable)
   m2m.py                the dedicated M2M token provider
-migrations/             six orchestration_* tables + the audit table + async indexes + the input_values column + the four-date/snapshot columns (migrations 0025–0035)
+migrations/             six orchestration_* tables + the audit table + async indexes + the input_values column + the four-date/snapshot columns (migrations 0034–0044)
 outbox/                 orchestration_outbox (derived from py-common OUTBOX_DDL)
 tests/                  unit tests; tests/workflows/ for the durable local runner
 ```
@@ -633,6 +633,6 @@ APIs and exercises one hub-completed durable wait against the deployed stack.
   `contracts/asyncapi/project-management.yaml` (1.3.0)
 - Spec deltas: [`openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md) · [`add-entity-audit-trail` audit delta](../../openspec/changes/add-entity-audit-trail/specs/orchestration/spec.md) · [`add-four-date-model` delta](../../openspec/changes/add-four-date-model/specs/orchestration/spec.md)
 - Design: [`openspec/changes/archive/2026-12-12-add-orchestration/design.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/design.md) · [`add-entity-audit-trail` audit design](../../openspec/changes/add-entity-audit-trail/design.md) · [`add-four-date-model` design](../../openspec/changes/add-four-date-model/design.md)
-- ADRs: [`0020`](../../docs/adr/0020-plan-item-durable-execution-lifecycle.md) (the plan-item durable execution), [`0021`](../../docs/adr/0021-per-component-transactional-audit-trail.md) (the per-component transactional audit trail), [`0034`](../../docs/adr/0034-shared-scheduling-defaults-ssm-parameter.md) (shared scheduling defaults), [`0035`](../../docs/adr/0035-shared-four-date-derivation-rules.md) (shared derivation rules), [`0036`](../../docs/adr/0036-dedicated-cedar-action-for-committed-date.md) (committed-date Cedar action), [`0037`](../../docs/adr/0037-per-component-scheduled-derived-date-evaluation.md) (scheduled derived-date evaluation), [`0038`](../../docs/adr/0038-jeopardy-as-or-of-reason-sources.md) (jeopardy as OR of reason sources)
+- ADRs: [`0020`](../../docs/adr/0020-plan-item-durable-execution-lifecycle.md) (the plan-item durable execution), [`0021`](../../docs/adr/0021-per-component-transactional-audit-trail.md) (the per-component transactional audit trail), [`0043`](../../docs/adr/0039-shared-scheduling-defaults-ssm-parameter.md) (shared scheduling defaults), [`0044`](../../docs/adr/0040-shared-four-date-derivation-rules.md) (shared derivation rules), [`0036`](../../docs/adr/0041-dedicated-cedar-action-for-committed-date.md) (committed-date Cedar action), [`0037`](../../docs/adr/0042-per-component-scheduled-derived-date-evaluation.md) (scheduled derived-date evaluation), [`0038`](../../docs/adr/0043-jeopardy-as-or-of-reason-sources.md) (jeopardy as OR of reason sources)
 - Demo notes: [`docs/demo/add-orchestration.md`](../../docs/demo/add-orchestration.md), [`docs/demo/add-entity-audit-trail.md`](../../docs/demo/add-entity-audit-trail.md)
 - Deploy/teardown runbook: [`docs/runbooks/deploy-dev.md`](../../docs/runbooks/deploy-dev.md)

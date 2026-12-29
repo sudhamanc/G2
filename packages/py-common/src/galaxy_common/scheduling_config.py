@@ -1,4 +1,4 @@
-"""Shared scheduling-defaults reader (add-four-date-model, task 1.2, ADR-0034).
+"""Shared scheduling-defaults reader (add-four-date-model, task 1.2, ADR-0039).
 
 One SSM JSON parameter — ``/galaxy/<env>/platform/scheduling-defaults`` —
 holds the platform's scheduling defaults: ``defaultLeadTimeDays`` (shipped at
@@ -6,7 +6,7 @@ holds the platform's scheduling defaults: ``defaultLeadTimeDays`` (shipped at
 0..365). One shared reader serves orchestration and project-management so both
 components always see the same values; operations change them with no deploy.
 
-Failure behaviour (design › Configuration, ADR-0034):
+Failure behaviour (design › Configuration, ADR-0039):
 
 - the closed Pydantic model rejects unknown keys, booleans/non-integers and
   out-of-range values, so a typo can never widen or shrink the rules;
@@ -67,7 +67,7 @@ __all__ = [
     "set_scheduling_defaults_reader",
 ]
 
-#: Shipped platform default lead time in days (ADR-0034; bounds 1..365).
+#: Shipped platform default lead time in days (ADR-0039; bounds 1..365).
 SHIPPED_DEFAULT_LEAD_TIME_DAYS: Final[int] = 14
 
 #: Shipped at-risk window in days (0 = disabled, strict ``forecast > basis``).
@@ -118,7 +118,7 @@ SHIPPED_DEFAULTS: Final[SchedulingDefaults] = SchedulingDefaults.model_validate(
 #: Default SSM parameter name (``/galaxy/<env>/platform/scheduling-defaults``).
 SCHEDULING_DEFAULTS_PARAMETER: Final[str] = "/galaxy/dev/platform/scheduling-defaults"
 
-#: Default in-memory cache TTL in seconds (never above 30 s — ADR-0034).
+#: Default in-memory cache TTL in seconds (never above 30 s — ADR-0039).
 SCHEDULING_DEFAULTS_TTL_SECONDS: Final[int] = 30
 
 #: Environment variable overriding the parameter name.
@@ -139,7 +139,7 @@ def scheduling_defaults_ttl_seconds() -> float:
 
     ``SCHEDULING_DEFAULTS_TTL_SECONDS`` overrides the 30 s default; a blank,
     non-numeric, non-finite or non-positive value falls back to the default
-    and any value above 30 s is capped at 30 s (ADR-0034: TTL ≤ 30 s).
+    and any value above 30 s is capped at 30 s (ADR-0039: TTL ≤ 30 s).
     """
     raw = os.environ.get(SCHEDULING_DEFAULTS_TTL_SECONDS_ENV_VAR)
     if raw is None or not raw.strip():
@@ -189,14 +189,14 @@ def resolve_scheduling_defaults(
 
 
 def _clamp_ttl(ttl_seconds: float) -> float:
-    """Cap the cache TTL at 30 s (ADR-0034); invalid input yields the default."""
+    """Cap the cache TTL at 30 s (ADR-0039); invalid input yields the default."""
     if not math.isfinite(ttl_seconds) or ttl_seconds <= 0:
         return float(SCHEDULING_DEFAULTS_TTL_SECONDS)
     return min(float(ttl_seconds), float(SCHEDULING_DEFAULTS_TTL_SECONDS))
 
 
 class SchedulingDefaultsReader:
-    """The cached SSM scheduling-defaults reader (ADR-0034).
+    """The cached SSM scheduling-defaults reader (ADR-0039).
 
     Reads ``{"defaultLeadTimeDays", "atRiskWindowDays"}`` from SSM with a
     monotonic in-process TTL cache (never more than 30 s). On a read or parse

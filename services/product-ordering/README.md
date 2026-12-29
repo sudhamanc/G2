@@ -375,11 +375,11 @@ The `add-four-date-model` change makes the order the source of truth for the
 **committed completion date** (the firm order commitment, FOC) and announces
 date changes so orchestration and project-management refresh their projections
 without a rebuild. Design: `openspec/changes/add-four-date-model/design.md`;
-ADRs [0034](../../docs/adr/0034-shared-scheduling-defaults-ssm-parameter.md)
-(the shared scheduling defaults), [0035](../../docs/adr/0035-shared-four-date-derivation-rules.md)
-(the shared derivation rules), [0036](../../docs/adr/0036-dedicated-cedar-action-for-committed-date.md)
-(the dedicated Cedar action), [0037](../../docs/adr/0037-per-component-scheduled-derived-date-evaluation.md)
-and [0038](../../docs/adr/0038-jeopardy-as-or-of-reason-sources.md).
+ADRs [0034](../../docs/adr/0039-shared-scheduling-defaults-ssm-parameter.md)
+(the shared scheduling defaults), [0035](../../docs/adr/0040-shared-four-date-derivation-rules.md)
+(the shared derivation rules), [0036](../../docs/adr/0041-dedicated-cedar-action-for-committed-date.md)
+(the dedicated Cedar action), [0037](../../docs/adr/0042-per-component-scheduled-derived-date-evaluation.md)
+and [0038](../../docs/adr/0043-jeopardy-as-or-of-reason-sources.md).
 
 - **`expectedCompletionDate`** — the ProductOrder's committed (FOC) date, a
   nullable RFC 3339 `date-time` on the resource (exposed on `listProductOrder`
@@ -403,7 +403,7 @@ and [0038](../../docs/adr/0038-jeopardy-as-or-of-reason-sources.md).
   Orchestration's coordinator and project-management's projection consume it
   and re-read the current order (ADR-0015 — the event is a trigger, not a data
   source).
-- **Field-scoped authorization (ADR-0036, fail closed)** — setting
+- **Field-scoped authorization (ADR-0041, fail closed)** — setting
   `expectedCompletionDate` is authorized by the new Cedar action
   **`setProductOrderCommitmentDate`**, permitted to `User` principals holding
   the `orderOperations` role (admins ride the delivered `adminFullAccess`
@@ -539,7 +539,7 @@ M2M client id (auth is at the handler, not the gateway, so 401s keep the TMF
 makes `galaxy_common.policy.authorize` decisions before any work —
 `manageProductOrder`, `manageIntakeRules` for the intake-routing /
 contracted-value rule commands, or the field-scoped
-`setProductOrderCommitmentDate` decision on `PATCH /productOrder/{id}` (ADR-0036;
+`setProductOrderCommitmentDate` decision on `PATCH /productOrder/{id}` (ADR-0041;
 see [The four-date model](#the-four-date-model-committed-date-and-attribute-change-event-add-four-date-model)):
 deny → TMF `403` + `denied` audit entry; policy service unavailable → TMF `503`
 `PolicyServiceUnavailable` + `failed` audit entry (never allow).
@@ -817,11 +817,11 @@ Demo notes: `docs/demo/add-product-ordering.md`,
   vocabulary),
   `docs/adr/0021-per-component-transactional-audit-trail.md` (the audit
   trail's per-component transactional store),
-  `docs/adr/0034-shared-scheduling-defaults-ssm-parameter.md`,
-  `docs/adr/0035-shared-four-date-derivation-rules.md`,
-  `docs/adr/0036-dedicated-cedar-action-for-committed-date.md`,
-  `docs/adr/0037-per-component-scheduled-derived-date-evaluation.md`,
-  `docs/adr/0038-jeopardy-as-or-of-reason-sources.md` (the four-date model
+  `docs/adr/0039-shared-scheduling-defaults-ssm-parameter.md`,
+  `docs/adr/0040-shared-four-date-derivation-rules.md`,
+  `docs/adr/0041-dedicated-cedar-action-for-committed-date.md`,
+  `docs/adr/0042-per-component-scheduled-derived-date-evaluation.md`,
+  `docs/adr/0043-jeopardy-as-or-of-reason-sources.md` (the four-date model
   decisions)
 - Contracts touched by `add-four-date-model`:
   `contracts/openapi/product-ordering.yaml` (1.4.0),

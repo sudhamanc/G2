@@ -1028,7 +1028,7 @@ ITEM_FOUR_DATE_COLUMNS = (
     "add column forecast_override_at timestamptz",
 )
 
-#: The seven-value project-management derived-status vocabulary (ADR-0037).
+#: The seven-value project-management derived-status vocabulary (ADR-0042).
 DERIVED_STATUS_VALUES = (
     "('complete','cancelled','rejected','jeopardyheld','overdue','atrisk','ontrack')"
 )

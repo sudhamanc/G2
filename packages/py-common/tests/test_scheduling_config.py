@@ -1,4 +1,4 @@
-"""Unit tests for the shared scheduling-defaults reader (task 1.2, ADR-0034).
+"""Unit tests for the shared scheduling-defaults reader (task 1.2, ADR-0039).
 
 Pins the LLD Configuration contract for ``/galaxy/<env>/platform/scheduling-defaults``:
 the closed Pydantic model (camelCase aliases, bounds 1..365 / 0..365,

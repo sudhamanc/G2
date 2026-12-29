@@ -57,11 +57,11 @@ A new shared pure module in `packages/py-common` (`galaxy_common`, working name 
 - **Orchestration derived date status** precedence: `complete`, `notApplicable` (cancelled/skipped/compensated), `overdue`, `atRisk`, `onTrack`.
 - **Site lead time** = longest-path sum of product lead times over `reliesOn`/`dependsOn` edges (independent products counted once). **Project-management derived status** precedence: `complete`, `cancelled`, `rejected` (order rejected/failed), `jeopardyHeld` (order held), `overdue`, `atRisk`, `onTrack`.
 
-Rationale: the specs assign the same arithmetic and precedence to both components; duplicating it in two services guarantees drift. Recorded as **ADR-0035**. Orchestration evaluates the whole plan-scoped graph inside a transaction on every trigger (plan build, item completion, date-change event, hold/release, fallout/retry, revision, sweep) and writes only rows whose values changed; project-management evaluates per order on the same triggers it consumes and on its sweep.
+Rationale: the specs assign the same arithmetic and precedence to both components; duplicating it in two services guarantees drift. Recorded as **ADR-0040**. Orchestration evaluates the whole plan-scoped graph inside a transaction on every trigger (plan build, item completion, date-change event, hold/release, fallout/retry, revision, sweep) and writes only rows whose values changed; project-management evaluates per order on the same triggers it consumes and on its sweep.
 
 ### D3 — Lead time and at-risk window are one shared runtime configuration; lead time is snapshotted, the window is read live
 
-One SSM JSON parameter `/galaxy/<env>/platform/scheduling-defaults` (`{"defaultLeadTimeDays": 14, "atRiskWindowDays": 0}`), seeded **create-once** by a custom resource (orchestration stack), read by the orchestration and project-management execution roles (scoped `ssm:GetParameter` on the deterministic ARN) with the ADR-0023 short in-memory TTL (≤ 30 s). Values are validated (lead time integer 1..365; window integer 0..365); a missing, unreadable or invalid value falls back to the shipped defaults (14, 0) and logs a warning metric. The **lead time is snapshotted** at plan build (`orchestration_plan.lead_time_days`) and project ensure (`project_order.lead_time_days`) so a configuration change never alters an in-flight plan; the **at-risk window is evaluated live** at each evaluation so setting the window to N > 0 or back to 0 takes effect on the next evaluation (≤ sweep interval) without a deploy. Recorded as **ADR-0034**.
+One SSM JSON parameter `/galaxy/<env>/platform/scheduling-defaults` (`{"defaultLeadTimeDays": 14, "atRiskWindowDays": 0}`), seeded **create-once** by a custom resource (orchestration stack), read by the orchestration and project-management execution roles (scoped `ssm:GetParameter` on the deterministic ARN) with the ADR-0023 short in-memory TTL (≤ 30 s). Values are validated (lead time integer 1..365; window integer 0..365); a missing, unreadable or invalid value falls back to the shipped defaults (14, 0) and logs a warning metric. The **lead time is snapshotted** at plan build (`orchestration_plan.lead_time_days`) and project ensure (`project_order.lead_time_days`) so a configuration change never alters an in-flight plan; the **at-risk window is evaluated live** at each evaluation so setting the window to N > 0 or back to 0 takes effect on the next evaluation (≤ sweep interval) without a deploy. Recorded as **ADR-0039**.
 
 ### D4 — The committed date travels as a product-ordering attribute-value-change event; no rebuild
 
@@ -72,11 +72,11 @@ One SSM JSON parameter `/galaxy/<env>/platform/scheduling-defaults` (`{"defaultL
 
 ### D5 — Committed-date authorization is a dedicated Cedar action, fail closed
 
-A new Cedar action `setProductOrderCommitmentDate` on resource `ProductOrder` is added to the policy store schema (reference-only, validation off, as delivered) and permitted to User principals holding the `orderOperations` role (admins ride the delivered `adminFullAccess` blanket). In `PATCH /productOrder/{id}`: field presence is parsed first; if `expectedCompletionDate` is present the commitment action is decided, and if any **other** patchable field is present the existing `manageProductOrder` decision is also required (a mixed patch needs both — no escalation through a mixed payload). Decisions run on the platform policy service and fail closed: deny → 403, policy service unavailable/timeout → 503, no valid token → 401, each TMF-shaped with no change and no event; authorization stays before the load so an unauthorized caller learns nothing about order existence. `requestedCompletionDate` keeps the delivered `manageProductOrder` authorization. Recorded as **ADR-0036**.
+A new Cedar action `setProductOrderCommitmentDate` on resource `ProductOrder` is added to the policy store schema (reference-only, validation off, as delivered) and permitted to User principals holding the `orderOperations` role (admins ride the delivered `adminFullAccess` blanket). In `PATCH /productOrder/{id}`: field presence is parsed first; if `expectedCompletionDate` is present the commitment action is decided, and if any **other** patchable field is present the existing `manageProductOrder` decision is also required (a mixed patch needs both — no escalation through a mixed payload). Decisions run on the platform policy service and fail closed: deny → 403, policy service unavailable/timeout → 503, no valid token → 401, each TMF-shaped with no change and no event; authorization stays before the load so an unauthorized caller learns nothing about order existence. `requestedCompletionDate` keeps the delivered `manageProductOrder` authorization. Recorded as **ADR-0041**.
 
 ### D6 — Jeopardy is the OR of persisted reason sources; transitions are emitted once
 
-`plan_item.jeopardy` remains the effective flag, now the OR of persisted sources: `stepTimer` (delivered timer/jeopardy-threshold), `slippage` (`forecast > basis` while not Overdue), `hold` (order/plan held), `fallout` (item state `fallout`). `PlanJeopardyRaisedEvent` / `PlanJeopardyClearedEvent` are emitted only when the **effective flag** flips — an item already in jeopardy from its step timer gets no second event. Time-derived sources (`stepTimer`, `slippage`) clear when the SLA basis date arrives (the item becomes Overdue) or on recovery/completion; `hold` clears on release; `fallout` clears on recovery/completion. The sweeper's threshold reference switches from `due_date` to `sla_basis_date`; the delivered timer-raise, clear-on-arrival and clear-on-completion behaviour is preserved. Recorded as **ADR-0038**.
+`plan_item.jeopardy` remains the effective flag, now the OR of persisted sources: `stepTimer` (delivered timer/jeopardy-threshold), `slippage` (`forecast > basis` while not Overdue), `hold` (order/plan held), `fallout` (item state `fallout`). `PlanJeopardyRaisedEvent` / `PlanJeopardyClearedEvent` are emitted only when the **effective flag** flips — an item already in jeopardy from its step timer gets no second event. Time-derived sources (`stepTimer`, `slippage`) clear when the SLA basis date arrives (the item becomes Overdue) or on recovery/completion; `hold` clears on release; `fallout` clears on recovery/completion. The sweeper's threshold reference switches from `due_date` to `sla_basis_date`; the delivered timer-raise, clear-on-arrival and clear-on-completion behaviour is preserved. Recorded as **ADR-0043**.
 
 ### D7 — Time-driven transitions come from each owner's scheduled evaluation; reads compute the same rules exactly
 
@@ -85,7 +85,7 @@ At-Risk/Overdue transitions caused by the clock (basis date passing, window boun
 - **orchestration sweeper** (existing scheduled Lambda, rate 5 min) gains a derived-date pass over in-flight plan items: evaluate statuses, persist changes, write outbox events. It also **reconciles** the committed/requested dates and the acceptance/lead-time snapshot of active plans by reading the product order once per active order (bounded by the showcase's active orders) — the safety net for a missed date-change event and the lazy backfill for plans built before this model.
 - **project-management evaluator** (new scheduled Lambda, EventBridge Scheduler rate 5 min) evaluates incomplete site services and milestones, persists derived-status/date changes, writes outbox `SiteStateChangeEvent` / `MilestoneStateChangeEvent`.
 
-Resource **reads** recompute the derived status with the same shared pure function from stored facts and the current clock/config, so a read at any moment is exact and writes nothing. The **persisted** derived-status columns (maintained by mutations and the sweeps) back collection filters (milestone `derivedStatus` filter) and transition detection. Bundled in **ADR-0037**.
+Resource **reads** recompute the derived status with the same shared pure function from stored facts and the current clock/config, so a read at any moment is exact and writes nothing. The **persisted** derived-status columns (maintained by mutations and the sweeps) back collection filters (milestone `derivedStatus` filter) and transition detection. Bundled in **ADR-0042**.
 
 ### D8 — Events only on transitions; cancellation announces once
 
@@ -99,7 +99,7 @@ Every orchestration and project-management event is written in the same transact
 
 - **Event-driven propagation can lose a date change** (publish failure, DLQ, missed consumer) → outbox sweeper republish; consumers dedupe; the orchestration sweeper's reconciliation pass re-reads the order per active plan and repairs the committed/requested dates and snapshot within one sweep interval (≤ 5 min); DLQ redrive stays the explicit operator path.
 - **Persisted derived status can lag a time boundary** (filters and announcements) → reads recompute exactly; sweeps run every 5 min, so the stored column, the filter and the announcement trail the boundary by at most one interval; announced once per transition.
-- **Two services deriving related statuses could diverge** → one shared pure module (ADR-0035) with shared fixture tests consumed by both services; orchestration's forecast remains authoritative for plan items, project-management's effective forecast is its own (possibly overridden) value.
+- **Two services deriving related statuses could diverge** → one shared pure module (ADR-0040) with shared fixture tests consumed by both services; orchestration's forecast remains authoritative for plan items, project-management's effective forecast is its own (possibly overridden) value.
 - **Live at-risk window changes cause a burst of transition events** when widened (one per affected item, bounded by the owning order's items) → accepted; events per transition only; the sweep evaluates bounded in-flight sets.
 - **Config tampering or outage of the scheduling parameter** → validated bounds, shipped defaults on invalid/missing, last-known-good in-memory cache (the ADR-0023 caveat: a loosening is never delayed), scoped read grants, warning metric on fallback.
 - **Change to delivered jeopardy semantics** (sweeper threshold now keyed to the SLA basis; clears at basis arrival) → reason-source model preserves the delivered scenarios (timer raise, clear on arrival, clear on completion); existing sweeper tests are re-pointed to the basis date.
@@ -501,13 +501,13 @@ No new table and no CHECK (a `timestamptz` cannot be an enum). `repository._ORDE
 #### orchestration DDL
 
 ```sql
--- 0025_alter_orchestration_plan_four_dates.sql (snapshot; all nullable)
+-- 0034_alter_orchestration_plan_four_dates.sql (snapshot; all nullable)
 ALTER TABLE orchestration_plan
   ADD COLUMN acceptance_date timestamptz,
   ADD COLUMN lead_time_days integer,
   ADD COLUMN product_dependencies jsonb;
 
--- 0026_alter_orchestration_plan_item_four_dates.sql (all nullable)
+-- 0035_alter_orchestration_plan_item_four_dates.sql (all nullable)
 ALTER TABLE orchestration_plan_item
   ADD COLUMN product_order_item_id text,
   ADD COLUMN requested_date timestamptz,
@@ -525,42 +525,42 @@ ALTER TABLE orchestration_plan_item
   ADD COLUMN fallout_jeopardy boolean,
   ADD COLUMN jeopardy_reason text;
 
--- 0027_ck_orchestration_plan_item_sla_basis_source.sql
+-- 0036_ck_orchestration_plan_item_sla_basis_source.sql
 ALTER TABLE orchestration_plan_item
   ADD CONSTRAINT ck_orchestration_plan_item_sla_basis_source
   CHECK (sla_basis_source IN ('committed','leadTimeFallback')) NOT VALID;
 
--- 0028_validate_ck_orchestration_plan_item_sla_basis_source.sql
+-- 0037_validate_ck_orchestration_plan_item_sla_basis_source.sql
 ALTER TABLE ASYNC orchestration_plan_item
   VALIDATE CONSTRAINT ck_orchestration_plan_item_sla_basis_source;
 
--- 0029_ck_orchestration_plan_item_derived_status.sql
+-- 0038_ck_orchestration_plan_item_derived_status.sql
 ALTER TABLE orchestration_plan_item
   ADD CONSTRAINT ck_orchestration_plan_item_derived_status
   CHECK (derived_status IN ('complete','notApplicable','overdue','atRisk','onTrack')) NOT VALID;
 
--- 0030_validate_ck_orchestration_plan_item_derived_status.sql
+-- 0039_validate_ck_orchestration_plan_item_derived_status.sql
 ALTER TABLE ASYNC orchestration_plan_item
   VALIDATE CONSTRAINT ck_orchestration_plan_item_derived_status;
 
--- 0031_ck_orchestration_plan_lead_time_days.sql
+-- 0040_ck_orchestration_plan_lead_time_days.sql
 ALTER TABLE orchestration_plan
   ADD CONSTRAINT ck_orchestration_plan_lead_time_days
   CHECK (lead_time_days IS NULL OR (lead_time_days >= 1 AND lead_time_days <= 365)) NOT VALID;
 
--- 0032_validate_ck_orchestration_plan_lead_time_days.sql
+-- 0041_validate_ck_orchestration_plan_lead_time_days.sql
 ALTER TABLE ASYNC orchestration_plan
   VALIDATE CONSTRAINT ck_orchestration_plan_lead_time_days;
 
--- 0033_idx_orchestration_plan_item_sla_basis_date.sql
+-- 0042_idx_orchestration_plan_item_sla_basis_date.sql
 CREATE INDEX ASYNC orchestration_plan_item_sla_basis_date_idx
 ON orchestration_plan_item (sla_basis_date);
 
--- 0034_idx_orchestration_plan_item_derived_status.sql
+-- 0043_idx_orchestration_plan_item_derived_status.sql
 CREATE INDEX ASYNC orchestration_plan_item_derived_status_idx
 ON orchestration_plan_item (derived_status);
 
--- 0035_idx_orchestration_plan_item_product_order_item.sql
+-- 0044_idx_orchestration_plan_item_product_order_item.sql
 CREATE INDEX ASYNC orchestration_plan_item_product_order_item_idx
 ON orchestration_plan_item (product_order_item_id);
 ```
@@ -641,7 +641,7 @@ Derived-status CHECKs use the seven-value project-management vocabulary `('compl
 
 ### Workflows
 
-**Shared derivation module (`galaxy_common.scheduling`, ADR-0035).** A pure module in `packages/py-common/src/galaxy_common/scheduling.py`: no I/O, no ambient clock; every function takes `now` (UTC `datetime`), `at_risk_window_days`, and plain dataclasses. Public API (signatures are the contract between both services):
+**Shared derivation module (`galaxy_common.scheduling`, ADR-0040).** A pure module in `packages/py-common/src/galaxy_common/scheduling.py`: no I/O, no ambient clock; every function takes `now` (UTC `datetime`), `at_risk_window_days`, and plain dataclasses. Public API (signatures are the contract between both services):
 
 ```python
 class DateSource(str, Enum): committed = "committed"; lead_time_fallback = "leadTimeFallback"
@@ -693,7 +693,7 @@ def aggregate_site_status(*, service_statuses: Sequence[ProjectDerivedStatus]) -
 - At-Risk (plan item): not completed, not final, not Overdue, and (`forecast > basis` or (`window > 0` and `forecast > basis - timedelta(days=window)`)). Strict default (window 0).
 - Plan-item derived status precedence: `complete` (state `completed`), `notApplicable` (final non-completed: `failed`, `skipped`, `compensated`, `cancelled`; `rolled_over` continues as in-flight — SV-ADV-3), `overdue`, `atRisk`, `onTrack`.
 - Project derived status precedence: `complete` (milestone `achieved` / service complete), `cancelled` (`order_state == 'cancelled'`), `rejected` (`order_state IN ('rejected','failed')`), `jeopardyHeld` (`order_state == 'held'`), `overdue` (not complete and `now > basis`), `atRisk` (not complete, not overdue, `effective_forecast > basis` or within window), `onTrack`. Cancelled items never derive `overdue`/`atRisk`. Site derived status aggregates its services in the same precedence: `complete` when all complete, else `cancelled` when all cancelled, else `rejected` if any rejected, else `jeopardyHeld` if any held, else `overdue` if any overdue, else `atRisk` if any at-risk, else `onTrack`.
-- Jeopardy sources (orchestration, ADR-0038): `effective_jeopardy = (stepTimer or slippage or hold or fallout)` with completion/final-state exclusion — `stepTimer` = non-final and `now >= basis - fraction*(basis - created_at)` (delivered `GALAXY_JEOPARDY_RISK_THRESHOLD`, default 0.2; `wait-timeout` sets it too), `slippage` = non-final, not Overdue and `forecast > basis`, `hold` = plan state `hold` and item not completed, `fallout` = state `fallout`. Time sources clear when the basis date arrives (Overdue) and on completion; `hold` clears on release (and on completion by exclusion); `fallout` clears on recovery/completion. The effective flag is the OR; events name the source that flipped it (`forecast-slippage`, `order-held`, `fallout`, `hold-released`, `recovered`, `overdue-basis-arrived`, `wait-timeout`, `sweeper-threshold`, `completed-within-due-date`, `completed`).
+- Jeopardy sources (orchestration, ADR-0043): `effective_jeopardy = (stepTimer or slippage or hold or fallout)` with completion/final-state exclusion — `stepTimer` = non-final and `now >= basis - fraction*(basis - created_at)` (delivered `GALAXY_JEOPARDY_RISK_THRESHOLD`, default 0.2; `wait-timeout` sets it too), `slippage` = non-final, not Overdue and `forecast > basis`, `hold` = plan state `hold` and item not completed, `fallout` = state `fallout`. Time sources clear when the basis date arrives (Overdue) and on completion; `hold` clears on release (and on completion by exclusion); `fallout` clears on recovery/completion. The effective flag is the OR; events name the source that flipped it (`forecast-slippage`, `order-held`, `fallout`, `hold-released`, `recovered`, `overdue-basis-arrived`, `wait-timeout`, `sweeper-threshold`, `completed-within-due-date`, `completed`).
 
 **Plan-item durable execution (`orchestration.item_execution`) — modified complete-item step only.** Invocation stays async (`InvocationType=Event`) against the qualified alias `live`, execution name `<planItemId>-g<generation>-a<attempt>`; no new durable wait, callback, compensation, PONR or rollover semantics. Named steps remain `load-context → invoke-system → wait-for-completion → complete-item`; the `complete-item` step (and its suffix variants) writes, in one DSQL transaction:
 1. `state='completed'`, `past_ponr` as delivered, `actual_date = now` (clock read inside the step), `forecast_date = actual_date`, `sla_basis_date`/`source` recomputed if null, `derived_status='complete'`, `at_risk=false`, `overdue=false`, `step_timer_jeopardy=false`, `slippage_jeopardy=false`, `hold_jeopardy=false`, `fallout_jeopardy=false`, `jeopardy=false` (effective);
@@ -773,7 +773,7 @@ No route, screen or component in this change (screens belong to the portal chang
 
 ### Configuration
 
-**SSM parameter `/galaxy/<env>/platform/scheduling-defaults`** (ADR-0034, precedent ADR-0023): JSON `{"defaultLeadTimeDays": 14, "atRiskWindowDays": 0}`, seeded create-once by a new custom resource in `orchestration-stack.ts` (`infra/lambda/orchestration-scheduling-defaults-seed`; `GetParameter` existence check, `PutParameter` without `Overwrite`, no-op on Update, `DeleteParameter` on Delete). Closed Pydantic model: `defaultLeadTimeDays` integer 1..365, `atRiskWindowDays` integer 0..365, `extra=forbid`, booleans rejected. Reader (shared helper, `galaxy_common` or a small per-service module matching `upload_policy.py`): in-memory TTL ≤ 30 s (`SCHEDULING_DEFAULTS_TTL_SECONDS`, default 30), monotonic clock; on read/parse failure serves last-known-good if cached, else the shipped defaults (14, 0), logs a warning and increments `SchedulingConfigFallbacks`. Lead time is snapshotted at plan build (`orchestration_plan.lead_time_days`) and project ensure/backfill (`project_order.lead_time_days`); the window is read live at every evaluation and read. Operator procedure (no deploy): `aws ssm put-parameter --name /galaxy/dev/platform/scheduling-defaults --type String --overwrite --value '{"defaultLeadTimeDays":21,"atRiskWindowDays":10}' --profile aws-toolkit --region us-east-2`; effective within one cache TTL for the window and after the next evaluation; lead-time changes affect only plans/orders built afterwards. Missing/invalid falls back to (14, 0).
+**SSM parameter `/galaxy/<env>/platform/scheduling-defaults`** (ADR-0039, precedent ADR-0023): JSON `{"defaultLeadTimeDays": 14, "atRiskWindowDays": 0}`, seeded create-once by a new custom resource in `orchestration-stack.ts` (`infra/lambda/orchestration-scheduling-defaults-seed`; `GetParameter` existence check, `PutParameter` without `Overwrite`, no-op on Update, `DeleteParameter` on Delete). Closed Pydantic model: `defaultLeadTimeDays` integer 1..365, `atRiskWindowDays` integer 0..365, `extra=forbid`, booleans rejected. Reader (shared helper, `galaxy_common` or a small per-service module matching `upload_policy.py`): in-memory TTL ≤ 30 s (`SCHEDULING_DEFAULTS_TTL_SECONDS`, default 30), monotonic clock; on read/parse failure serves last-known-good if cached, else the shipped defaults (14, 0), logs a warning and increments `SchedulingConfigFallbacks`. Lead time is snapshotted at plan build (`orchestration_plan.lead_time_days`) and project ensure/backfill (`project_order.lead_time_days`); the window is read live at every evaluation and read. Operator procedure (no deploy): `aws ssm put-parameter --name /galaxy/dev/platform/scheduling-defaults --type String --overwrite --value '{"defaultLeadTimeDays":21,"atRiskWindowDays":10}' --profile aws-toolkit --region us-east-2`; effective within one cache TTL for the window and after the next evaluation; lead-time changes affect only plans/orders built afterwards. Missing/invalid falls back to (14, 0).
 
 Environment variables (added/changed): `SCHEDULING_DEFAULTS_PARAMETER` (default `/galaxy/dev/platform/scheduling-defaults`) and `SCHEDULING_DEFAULTS_TTL_SECONDS` (default `30`) on orchestration coordinator, orchestration sweeper, project-management API function, consumer and evaluator; `PRODUCT_ORDERING_BASE_URL` on orchestration sweeper (coordinator already has the product-ordering read client); `GALAXY_JEOPARDY_RISK_THRESHOLD` unchanged (sweeper). No feature flag: the model is always on; the shipped config (14 days, window 0) is the documented default. No new secret.
 
@@ -797,7 +797,7 @@ Downstream errors map into TMF errors only on the sync API surface: the override
 
 ### Test design hooks
 
-- **Shared fixture set (ADR-0035):** `packages/py-common/src/galaxy_common/fixtures/scheduling_cases.json` loaded by `galaxy_common.testing.scheduling_cases()`; both service suites iterate the same cases — SLA basis/fallback, strict default At-Risk (window 0), configured 10-day window (and reset to 0), Overdue-never-At-Risk, final-state and cancelled exclusion, plan-item derived-status precedence, project derived-status precedence, site lead time over `reliesOn`/`dependsOn` (independent = 14, chain = 28), early/late completion, dependent-product forecast, override precedence/clear, `notApplicable` for failed/skipped/compensated/cancelled, `rolled_over` continues.
+- **Shared fixture set (ADR-0040):** `packages/py-common/src/galaxy_common/fixtures/scheduling_cases.json` loaded by `galaxy_common.testing.scheduling_cases()`; both service suites iterate the same cases — SLA basis/fallback, strict default At-Risk (window 0), configured 10-day window (and reset to 0), Overdue-never-At-Risk, final-state and cancelled exclusion, plan-item derived-status precedence, project derived-status precedence, site lead time over `reliesOn`/`dependsOn` (independent = 14, chain = 28), early/late completion, dependent-product forecast, override precedence/clear, `notApplicable` for failed/skipped/compensated/cancelled, `rolled_over` continues.
 - **Fixed clock:** every derivation helper takes `now`; tests pass fixed UTC instants (2027-01-15 acceptance, 2027-02-20 basis, 2027-02-21 overdue boundary). The sweeper/evaluator expose a clock injector (or `galaxy_common.testing` freeze helper) so evaluation runs at a chosen instant.
 - **Seed data:** orchestration fixtures insert `orchestration_plan` (`acceptance_date`, `lead_time_days`, `product_dependencies`) + `orchestration_plan_item` rows (requested/committed/forecast/actual, states, `depends_on`, `product_order_item_id`); project fixtures insert `project_order` (state, requested/expected completion, snapshot), `project_order_item`, `project_milestone`, `project_site`; fixtures for a multi-site order and a dependent-product pair (A→B) plus an independent C.
 - **Fakes/controls:** fake product-order client (`get_order` returns the fixture order; 404/503 paths injectable); fake SSM (`GetParameter` returns valid/missing/invalid JSON or raises); fake hub publisher capturing envelopes (assert exactly one per transition, `orderid`/`correlationid` populated, no event on unchanged/redelivered/rejected); fake policy client (ALLOW / IMPLICIT_DENY / error → 403/503); fake DynamoDB dedupe (claim/skip); fake DP idempotency store; local PostgreSQL (DSQL subset) for integration tests and the durable local runner for `complete-item` replay tests; the dev DSQL cluster as source of truth for SQL.
@@ -808,8 +808,8 @@ Downstream errors map into TMF errors only on the sync API surface: the override
 
 ## ADR references
 
-- [ADR-0034](../../../docs/adr/0034-shared-scheduling-defaults-ssm-parameter.md) — scheduling defaults (default lead time, at-risk window) as one shared runtime SSM parameter.
-- [ADR-0035](../../../docs/adr/0035-shared-four-date-derivation-rules.md) — one shared pure derivation module for four-date and derived-status rules.
-- [ADR-0036](../../../docs/adr/0036-dedicated-cedar-action-for-committed-date.md) — dedicated Cedar action for setting the product order's committed date.
-- [ADR-0037](../../../docs/adr/0037-per-component-scheduled-derived-date-evaluation.md) — scheduled derived-date evaluation owned per component.
-- [ADR-0038](../../../docs/adr/0038-jeopardy-as-or-of-reason-sources.md) — plan-item jeopardy as the OR of persisted reason sources.
+- [ADR-0039](../../../docs/adr/0039-shared-scheduling-defaults-ssm-parameter.md) — scheduling defaults (default lead time, at-risk window) as one shared runtime SSM parameter.
+- [ADR-0040](../../../docs/adr/0040-shared-four-date-derivation-rules.md) — one shared pure derivation module for four-date and derived-status rules.
+- [ADR-0041](../../../docs/adr/0041-dedicated-cedar-action-for-committed-date.md) — dedicated Cedar action for setting the product order's committed date.
+- [ADR-0042](../../../docs/adr/0042-per-component-scheduled-derived-date-evaluation.md) — scheduled derived-date evaluation owned per component.
+- [ADR-0043](../../../docs/adr/0043-jeopardy-as-or-of-reason-sources.md) — plan-item jeopardy as the OR of persisted reason sources.

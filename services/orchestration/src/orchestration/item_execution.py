@@ -1125,7 +1125,7 @@ def _completion_sla_basis(
 ) -> tuple[datetime | None, str | None]:
     """The SLA basis date and source for a completion (add-four-date-model,
     task 3.8 / design › Workflows, complete-item): the stored basis when
-    present, else recomputed with the shared rules (ADR-0035) from the item's
+    present, else recomputed with the shared rules (ADR-0040) from the item's
     committed date or the plan snapshot's acceptance date plus the snapshot's
     lead time. A legacy plan without a lead-time snapshot resolves to the
     shipped platform default (the plan-item execution role holds no SSM grant;
@@ -1205,7 +1205,7 @@ def _make_complete_item(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str
             )
             was_at_risk = bool(before.get("at_risk") or False)
             was_in_jeopardy = bool(before.get("jeopardy") or False)
-            # ADR-0038: completion excludes every jeopardy source; clear the
+            # ADR-0043: completion excludes every jeopardy source; clear the
             # four persisted sources and the effective flag.
             repository.update_item_jeopardy_sources(
                 conn,

@@ -1,6 +1,6 @@
 {
   "formatVersion": 1,
-  "description": "Shared derivation cases for galaxy_common.scheduling (ADR-0035); iterated by orchestration and project-management test suites.",
+  "description": "Shared derivation cases for galaxy_common.scheduling (ADR-0040); iterated by orchestration and project-management test suites.",
   "acceptanceDate": "2027-01-15T00:00:00Z",
   "defaultLeadTimeDays": 14,
   "defaultAtRiskWindowDays": 0,

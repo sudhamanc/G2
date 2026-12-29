@@ -360,7 +360,7 @@ export class IdentityStack extends cdk.Stack {
         'permit(principal, action == GalaxyIdentity::Action::"viewProductOrderData", resource) ' +
         'when { principal is User && (principal.roles.contains("orderOperations") ' +
         '|| principal.roles.contains("integrationEngineer")) };',
-      // add-four-date-model (task 5.1; ADR-0036, design › Detailed design —
+      // add-four-date-model (task 5.1; ADR-0041, design › Detailed design —
       // Cedar setProductOrderCommitmentDate): the dedicated least-privilege
       // action for setting a ProductOrder's `expectedCompletionDate` (the firm
       // order commitment). orderOperations holds it; admins ride the delivered
@@ -1018,7 +1018,7 @@ function buildCedarSchema(): Record<string, unknown> {
         viewProductOrderData: {
           appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['ProductOrderAudit'] },
         },
-        // add-four-date-model (task 5.1; ADR-0036, design › Detailed design —
+        // add-four-date-model (task 5.1; ADR-0041, design › Detailed design —
         // Cedar setProductOrderCommitmentDate): the dedicated committed-date
         // action on resource `ProductOrder` (the delivered `resource=
         // "ProductOrder"` authorize() string used by product-ordering). User

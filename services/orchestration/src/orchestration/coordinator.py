@@ -266,10 +266,10 @@ def _validate_envelope(body: Any, queue_component: str | None) -> dict[str, Any]
 # --------------------------------------------------------------------------
 # Four-date evaluation (add-four-date-model, task 3.6)
 # --------------------------------------------------------------------------
-# The shared derivation rules (``galaxy_common.scheduling``, ADR-0035) are
+# The shared derivation rules (``galaxy_common.scheduling``, ADR-0040) are
 # evaluated plan-scoped inside one short transaction: item forecasts,
 # derived status, At-Risk/Overdue and the persisted jeopardy sources
-# (ADR-0038) are diffed against the stored rows and only changed values are
+# (ADR-0043) are diffed against the stored rows and only changed values are
 # written — with transition events and jeopardy audit rows in the same
 # transaction (events only on transitions, D8).
 
@@ -342,7 +342,7 @@ def _product_prerequisites(plan: dict[str, Any]) -> dict[str, tuple[str, ...]]:
 @dataclass(frozen=True)
 class _ItemEvaluation:
     """The evaluated dates, derived values and jeopardy sources of one plan
-    item (the shared derivation rules + the ADR-0038 source model)."""
+    item (the shared derivation rules + the ADR-0043 source model)."""
 
     requested_date: datetime | None
     committed_date: datetime | None
@@ -373,8 +373,8 @@ def _evaluate_item(
     committed_date: datetime | None,
     forecast_date: datetime | None,
 ) -> _ItemEvaluation:
-    """Evaluate one plan item with the shared derivation rules (ADR-0035 /
-    ADR-0038): SLA basis + source, At-Risk/Overdue/derived status, and the
+    """Evaluate one plan item with the shared derivation rules (ADR-0040 /
+    ADR-0043): SLA basis + source, At-Risk/Overdue/derived status, and the
     four jeopardy sources (final/completed states exclude every source; time
     sources clear when the basis date arrives)."""
     state = str(item.get("state") or "")

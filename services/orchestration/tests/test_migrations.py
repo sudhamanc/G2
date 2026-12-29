@@ -47,7 +47,7 @@ EXPECTED_TABLES = {
 #: The twenty async index statements in ``migrations/`` (design › Data
 #: model: 13 plain + 2 unique, plus the two add-entity-audit-trail indexes —
 #: the entity+time index and the order-filtered index — plus
-#: add-four-date-model's three (0033–0035): the SLA-basis-date index, the
+#: add-four-date-model's three (0042–0044): the SLA-basis-date index, the
 #: derived-status index and the product-order-item index).
 EXPECTED_ASYNC_INDEXES = 20
 
@@ -411,7 +411,7 @@ def test_every_index_is_async_never_desc_and_never_touches_jsonb() -> None:
 def test_the_twenty_async_indexes_match_the_design() -> None:
     """design › Data model: the twenty async indexes (one file each) —
     the fifteen delivered plus the two add-entity-audit-trail indexes plus
-    add-four-date-model's three (0033–0035)."""
+    add-four-date-model's three (0042–0044)."""
     indexed: set[tuple[str, str]] = set()
     for stmt in _statements():
         lowered = stmt.lower()
@@ -436,7 +436,7 @@ def test_the_twenty_async_indexes_match_the_design() -> None:
         # add-entity-audit-trail (design › Data model / Q7).
         ("orchestration_audit_record", "entity_type,entity_id,recorded_at"),
         ("orchestration_audit_record", "order_id,recorded_at"),
-        # add-four-date-model (0033–0035).
+        # add-four-date-model (0042–0044).
         ("orchestration_plan_item", "sla_basis_date"),
         ("orchestration_plan_item", "derived_status"),
         ("orchestration_plan_item", "product_order_item_id"),
@@ -556,25 +556,25 @@ def test_migrations_are_applied_in_version_order() -> None:
 # add-four-date-model (task 3.1): the four-date column sets on
 # orchestration_plan and orchestration_plan_item, the NOT VALID CHECK enums
 # validated asynchronously, and the three date / derived-status /
-# product-order-item indexes (migrations 0025–0035, allocated range
-# 0025–0054, next free 0055).
+# product-order-item indexes (migrations 0034–0044, allocated range
+# 0034–0054, next free 0055).
 # ---------------------------------------------------------------------------
 
 FOUR_DATE_MIGRATIONS = [
-    "0025_alter_orchestration_plan_four_dates.sql",
-    "0026_alter_orchestration_plan_item_four_dates.sql",
-    "0027_ck_orchestration_plan_item_sla_basis_source.sql",
-    "0028_validate_ck_orchestration_plan_item_sla_basis_source.sql",
-    "0029_ck_orchestration_plan_item_derived_status.sql",
-    "0030_validate_ck_orchestration_plan_item_derived_status.sql",
-    "0031_ck_orchestration_plan_lead_time_days.sql",
-    "0032_validate_ck_orchestration_plan_lead_time_days.sql",
-    "0033_idx_orchestration_plan_item_sla_basis_date.sql",
-    "0034_idx_orchestration_plan_item_derived_status.sql",
-    "0035_idx_orchestration_plan_item_product_order_item.sql",
+    "0034_alter_orchestration_plan_four_dates.sql",
+    "0035_alter_orchestration_plan_item_four_dates.sql",
+    "0036_ck_orchestration_plan_item_sla_basis_source.sql",
+    "0037_validate_ck_orchestration_plan_item_sla_basis_source.sql",
+    "0038_ck_orchestration_plan_item_derived_status.sql",
+    "0039_validate_ck_orchestration_plan_item_derived_status.sql",
+    "0040_ck_orchestration_plan_lead_time_days.sql",
+    "0041_validate_ck_orchestration_plan_lead_time_days.sql",
+    "0042_idx_orchestration_plan_item_sla_basis_date.sql",
+    "0043_idx_orchestration_plan_item_derived_status.sql",
+    "0044_idx_orchestration_plan_item_product_order_item.sql",
 ]
 
-#: The fifteen columns added to ``orchestration_plan_item`` (0026): the
+#: The fifteen columns added to ``orchestration_plan_item`` (0035): the
 #: product-order-item mapping, the four dates, SLA basis + source, at-risk /
 #: overdue flags, derived status, the four jeopardy source flags and the
 #: jeopardy reason. All nullable with no NOT NULL or DEFAULT (DSQL).
@@ -596,7 +596,7 @@ ITEM_FOUR_DATE_COLUMNS = (
     "add column jeopardy_reason text",
 )
 
-#: The five-value orchestration derived-status vocabulary (ADR-0035 / 0037).
+#: The five-value orchestration derived-status vocabulary (ADR-0040 / 0042).
 ORCH_DERIVED_STATUS_VALUES = "('complete','notapplicable','overdue','atrisk','ontrack')"
 
 
@@ -610,7 +610,7 @@ def _flattened_migration(name: str) -> str:
 
 def test_four_date_migrations_apply_in_order_within_the_allocated_range() -> None:
     """Task 3.1 verify: the eleven files apply through the delivered runner in
-    version order, numbered inside the allocated range 0025–0054 (next free
+    version order, numbered inside the allocated range 0034–0054 (next free
     0055), one DDL per file, no CREATE TYPE, no jsonb index and no TTL."""
     files = sorted(
         p.name for p in MIGRATIONS_DIR.glob("*.sql") if 25 <= int(p.name[:4]) <= 54
@@ -619,7 +619,7 @@ def test_four_date_migrations_apply_in_order_within_the_allocated_range() -> Non
     assert len(files) == 11
     for name in FOUR_DATE_MIGRATIONS:
         number = int(name[:4])
-        assert 25 <= number <= 54, f"{name} outside the 0025–0054 allocation"
+        assert 25 <= number <= 54, f"{name} outside the 0034–0054 allocation"
         stmt = _flattened_migration(name)
         assert "create type" not in stmt
         if stmt.startswith(("create index async", "create unique index async")):
@@ -628,11 +628,11 @@ def test_four_date_migrations_apply_in_order_within_the_allocated_range() -> Non
 
 
 def test_orchestration_plan_snapshot_columns_are_added_nullable() -> None:
-    """0025 / design › orchestration DDL: the plan snapshot columns —
+    """0034 / design › orchestration DDL: the plan snapshot columns —
     acceptance date, lead-time snapshot and opaque product dependencies —
     added nullable with no NOT NULL or DEFAULT (DSQL rejects both on ADD
     COLUMN)."""
-    flat = _flattened_migration("0025_alter_orchestration_plan_four_dates.sql")
+    flat = _flattened_migration("0034_alter_orchestration_plan_four_dates.sql")
     assert flat.startswith("alter table orchestration_plan")
     for column in (
         "add column acceptance_date timestamptz",
@@ -645,11 +645,11 @@ def test_orchestration_plan_snapshot_columns_are_added_nullable() -> None:
 
 
 def test_orchestration_plan_item_four_date_columns_are_added_nullable() -> None:
-    """0026 / design › orchestration DDL: the item's four dates, SLA basis +
+    """0035 / design › orchestration DDL: the item's four dates, SLA basis +
     source, at-risk/overdue flags, derived status, the four jeopardy source
     flags, ``jeopardy_reason`` and ``product_order_item_id`` — added
     nullable with no NOT NULL or DEFAULT (DSQL)."""
-    flat = _flattened_migration("0026_alter_orchestration_plan_item_four_dates.sql")
+    flat = _flattened_migration("0035_alter_orchestration_plan_item_four_dates.sql")
     assert flat.startswith("alter table orchestration_plan_item")
     for column in ITEM_FOUR_DATE_COLUMNS:
         assert column in flat, f"missing {column}"
@@ -658,10 +658,10 @@ def test_orchestration_plan_item_four_date_columns_are_added_nullable() -> None:
 
 
 def test_orchestration_sla_basis_source_check_is_not_valid_then_validated() -> None:
-    """0027–0028: the two-value SLA-source CHECK
+    """0036–0037: the two-value SLA-source CHECK
     ``('committed','leadTimeFallback')`` is added NOT VALID and validated
     asynchronously (NULL legacy rows pass the CHECK)."""
-    add = _flattened_migration("0027_ck_orchestration_plan_item_sla_basis_source.sql")
+    add = _flattened_migration("0036_ck_orchestration_plan_item_sla_basis_source.sql")
     assert (
         "alter table orchestration_plan_item add constraint "
         "ck_orchestration_plan_item_sla_basis_source" in add
@@ -669,7 +669,7 @@ def test_orchestration_sla_basis_source_check_is_not_valid_then_validated() -> N
     assert "check (sla_basis_source in ('committed','leadtimefallback'))" in add
     assert "not valid" in add
     validate = _flattened_migration(
-        "0028_validate_ck_orchestration_plan_item_sla_basis_source.sql"
+        "0037_validate_ck_orchestration_plan_item_sla_basis_source.sql"
     )
     assert validate == (
         "alter table async orchestration_plan_item validate constraint "
@@ -678,10 +678,10 @@ def test_orchestration_sla_basis_source_check_is_not_valid_then_validated() -> N
 
 
 def test_orchestration_derived_status_check_uses_the_five_value_vocabulary() -> None:
-    """0029–0030: the five-value derived-status CHECK
+    """0038–0039: the five-value derived-status CHECK
     (``complete, notApplicable, overdue, atRisk, onTrack``) is added NOT
     VALID and validated asynchronously (NULL legacy rows pass the CHECK)."""
-    add = _flattened_migration("0029_ck_orchestration_plan_item_derived_status.sql")
+    add = _flattened_migration("0038_ck_orchestration_plan_item_derived_status.sql")
     assert (
         "alter table orchestration_plan_item add constraint "
         "ck_orchestration_plan_item_derived_status" in add
@@ -689,7 +689,7 @@ def test_orchestration_derived_status_check_uses_the_five_value_vocabulary() -> 
     assert f"check (derived_status in {ORCH_DERIVED_STATUS_VALUES})" in add
     assert "not valid" in add
     validate = _flattened_migration(
-        "0030_validate_ck_orchestration_plan_item_derived_status.sql"
+        "0039_validate_ck_orchestration_plan_item_derived_status.sql"
     )
     assert validate == (
         "alter table async orchestration_plan_item validate constraint "
@@ -698,9 +698,9 @@ def test_orchestration_derived_status_check_uses_the_five_value_vocabulary() -> 
 
 
 def test_orchestration_lead_time_days_check_is_bounded_and_nullable() -> None:
-    """0031–0032: the lead-time bounds CHECK (1..365, NULL allowed for legacy
+    """0040–0041: the lead-time bounds CHECK (1..365, NULL allowed for legacy
     rows) is added NOT VALID and validated asynchronously."""
-    add = _flattened_migration("0031_ck_orchestration_plan_lead_time_days.sql")
+    add = _flattened_migration("0040_ck_orchestration_plan_lead_time_days.sql")
     assert (
         "alter table orchestration_plan add constraint "
         "ck_orchestration_plan_lead_time_days" in add
@@ -711,7 +711,7 @@ def test_orchestration_lead_time_days_check_is_bounded_and_nullable() -> None:
     )
     assert "not valid" in add
     validate = _flattened_migration(
-        "0032_validate_ck_orchestration_plan_lead_time_days.sql"
+        "0041_validate_ck_orchestration_plan_lead_time_days.sql"
     )
     assert validate == (
         "alter table async orchestration_plan validate constraint "
@@ -720,22 +720,22 @@ def test_orchestration_lead_time_days_check_is_bounded_and_nullable() -> None:
 
 
 def test_four_date_indexes_are_async_and_cover_basis_status_and_order_item() -> None:
-    """0033–0035: the SLA-basis-date, derived-status and product-order-item
+    """0042–0044: the SLA-basis-date, derived-status and product-order-item
     indexes, each ``CREATE INDEX ASYNC`` on a typed column (never jsonb)."""
     assert _flattened_migration(
-        "0033_idx_orchestration_plan_item_sla_basis_date.sql"
+        "0042_idx_orchestration_plan_item_sla_basis_date.sql"
     ) == (
         "create index async orchestration_plan_item_sla_basis_date_idx "
         "on orchestration_plan_item (sla_basis_date)"
     )
     assert _flattened_migration(
-        "0034_idx_orchestration_plan_item_derived_status.sql"
+        "0043_idx_orchestration_plan_item_derived_status.sql"
     ) == (
         "create index async orchestration_plan_item_derived_status_idx "
         "on orchestration_plan_item (derived_status)"
     )
     assert _flattened_migration(
-        "0035_idx_orchestration_plan_item_product_order_item.sql"
+        "0044_idx_orchestration_plan_item_product_order_item.sql"
     ) == (
         "create index async orchestration_plan_item_product_order_item_idx "
         "on orchestration_plan_item (product_order_item_id)"

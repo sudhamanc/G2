@@ -42,7 +42,7 @@ logger = logging.getLogger(__name__)
 _AUDIT_ROW_FILTER_CAP = 10000
 
 #: The closed project-management derived-status vocabulary (add-four-date-model
-#: / ADR-0037; the 0129/0134/0139 CHECK constraint). The milestone list's
+#: / ADR-0042; the 0129/0134/0139 CHECK constraint). The milestone list's
 #: ``derived_status`` filter accepts only these values.
 PROJECT_DERIVED_STATUSES: frozenset[str] = frozenset(
     {

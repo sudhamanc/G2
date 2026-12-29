@@ -607,7 +607,7 @@ uv run pytest packages/py-common/tests/test_scheduling.py -q
   `/galaxy/<env>/platform/scheduling-defaults` changes lead time and at-risk
   window with no deploy; the derivation rules live in one shared pure module
   (`galaxy_common.scheduling`) used by both components, so they cannot
-  disagree (ADR-0034/0035).
+  disagree (ADR-0039/0040).
 - **Sync + async, events only on transitions:** every transition is committed
   in the same DSQL transaction (outbox) and published post-commit; recomputation,
   redelivery, rejected commands and idempotency replays publish nothing;
@@ -677,7 +677,7 @@ re-runnable with a fresh order (new ids, new idempotency keys).
 *Status note: delivered and component-tested at the build stage (all build
 tasks; contracts additive minor versions — product-ordering openapi 1.4.0 /
 asyncapi 1.1.0, orchestration openapi 1.2.0 / asyncapi 1.1.0,
-project-management openapi 1.5.0 / asyncapi 1.3.0; ADR-0034..0038). Pending:
+project-management openapi 1.5.0 / asyncapi 1.3.0; ADR-0039..0043). Pending:
 the test-stage contract, local integration, end-to-end and security suites
 (tasks 6.1–6.4), code and security reviews, the operator-gated additive dev
 deploy in the order identity-access → product-ordering → orchestration →

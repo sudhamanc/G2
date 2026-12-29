@@ -1,4 +1,4 @@
-# ADR-0035: One shared pure derivation module for four-date and derived-status rules
+# ADR-0040: One shared pure derivation module for four-date and derived-status rules
 
 - **Status:** Accepted
 - **Date:** 2026-12-26

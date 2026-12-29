@@ -610,7 +610,7 @@ export interface components {
             productOrderItemId?: string | null;
             /** @description Item-level jeopardy flag (the OR of its reason sources). */
             jeopardy?: boolean;
-            /** @description The persisted reason sources currently true on the item: the delivered step timer, forecast slippage, an order/plan hold and fallout. The effective `jeopardy` flag is the OR of this set (ADR-0038). */
+            /** @description The persisted reason sources currently true on the item: the delivered step timer, forecast slippage, an order/plan hold and fallout. The effective `jeopardy` flag is the OR of this set (ADR-0043). */
             jeopardySources?: ("stepTimer" | "slippage" | "hold" | "fallout")[];
             /**
              * Format: date-time

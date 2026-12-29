@@ -883,7 +883,7 @@ describe('IdentityStack — entity-audit-trail Cedar grant (add-entity-audit-tra
   });
 });
 
-describe('IdentityStack — committed-date Cedar grant (add-four-date-model 5.1, ADR-0036)', () => {
+describe('IdentityStack — committed-date Cedar grant (add-four-date-model 5.1, ADR-0041)', () => {
   function cedarSchema(): {
     GalaxyIdentity: {
       actions: Record<
@@ -911,7 +911,7 @@ describe('IdentityStack — committed-date Cedar grant (add-four-date-model 5.1,
   }
 
   test('registers GalaxyIdentity::Action setProductOrderCommitmentDate (User / ProductOrder)', () => {
-    // ADR-0036: the dedicated least-privilege action on resource ProductOrder,
+    // ADR-0041: the dedicated least-privilege action on resource ProductOrder,
     // User principals only (no Client principal is granted it).
     const schema = cedarSchema();
     const action = schema.GalaxyIdentity.actions.setProductOrderCommitmentDate;

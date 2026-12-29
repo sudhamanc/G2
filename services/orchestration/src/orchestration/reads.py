@@ -444,7 +444,7 @@ def _jeopardy_sources(
     derived: PlanItemDerived,
     plan_state: str | None,
 ) -> list[str]:
-    """The reason sources currently true on the item (ADR-0038, task 3.5).
+    """The reason sources currently true on the item (ADR-0043, task 3.5).
 
     The time-derived sources (``stepTimer`` and ``slippage``) clear at read
     time when the SLA basis date has arrived (Overdue) or the item is in a

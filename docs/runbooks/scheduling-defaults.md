@@ -1,7 +1,7 @@
 # Runbook: scheduling defaults (lead time and at-risk window)
 
 Operates the platform scheduling-defaults parameter delivered by
-`add-four-date-model` (ADR-0034):
+`add-four-date-model` (ADR-0039):
 
 - **Parameter:** `/galaxy/dev/platform/scheduling-defaults` (pattern
   `/galaxy/<env>/platform/scheduling-defaults`), SSM Parameter Store,
@@ -48,7 +48,7 @@ JSON integers (booleans, strings and floats are rejected). The parameter is
 **configuration, not a secret** — never write credentials or PII into it.
 
 Rules the values drive (shared pure module `galaxy_common.scheduling`,
-ADR-0035):
+ADR-0040):
 
 - **SLA basis** = committed date (`expectedCompletionDate`) when set, else
   acceptance date + resolved lead time (source `leadTimeFallback`). The
@@ -230,7 +230,7 @@ cannot write the parameter.
 | Symptom | Cause | Action |
 |---|---|---|
 | Derived statuses still show the old At-Risk window | Cache TTL (≤ 30 s) plus the 5-minute sweep cadence has not elapsed | Wait up to one sweep interval; a single-resource read is exact once the environment's cache expires |
-| A newly built plan ignored a lead-time change | Plan built before the change, or resolved before the cache expired (≤ 30 s) | The snapshot is intentional (ADR-0034): rebuild the plan / create the order after the cache refreshes |
+| A newly built plan ignored a lead-time change | Plan built before the change, or resolved before the cache expired (≤ 30 s) | The snapshot is intentional (ADR-0039): rebuild the plan / create the order after the cache refreshes |
 | `SchedulingConfigFallbacks` above zero | Parameter missing, invalid JSON, out-of-bounds, unknown key, non-integer or boolean value, or SSM access error | `aws ssm get-parameter` (§2) and fix the document (§3); check the role still has `ssm:GetParameter` on the exact ARN; inspect the warning log `scheduling-defaults fallback in use` with `failure` and `source` |
 | Operator `put-parameter` fails with `ParameterAlreadyExists` | `--overwrite` omitted on an existing parameter | Add `--overwrite` |
 | Parameter absent after a redeploy | The seed CR only creates at stack creation (seed-once); `Update` is a no-op | Re-create it with the command in §3; readers fall back to `(14, 0)` meanwhile |
@@ -257,9 +257,9 @@ cannot write the parameter.
   and IAM (exact-ARN grants), › Workflows (SLA basis, At-Risk, sweeper and
   evaluator); `factory/threat-model.md` advisory **A-2** and threat **T-4**
 - ADRs:
-  [`docs/adr/0034-shared-scheduling-defaults-ssm-parameter.md`](../adr/0034-shared-scheduling-defaults-ssm-parameter.md)
-  (scheduling defaults), [`docs/adr/0035-shared-four-date-derivation-rules.md`](../adr/0035-shared-four-date-derivation-rules.md)
-  (shared derivation module), [`docs/adr/0037-per-component-scheduled-derived-date-evaluation.md`](../adr/0037-per-component-scheduled-derived-date-evaluation.md)
+  [`docs/adr/0039-shared-scheduling-defaults-ssm-parameter.md`](../adr/0039-shared-scheduling-defaults-ssm-parameter.md)
+  (scheduling defaults), [`docs/adr/0040-shared-four-date-derivation-rules.md`](../adr/0040-shared-four-date-derivation-rules.md)
+  (shared derivation module), [`docs/adr/0042-per-component-scheduled-derived-date-evaluation.md`](../adr/0042-per-component-scheduled-derived-date-evaluation.md)
   (5-minute evaluation schedules), [`docs/adr/0023-document-content-presigned-s3-upload.md`](../adr/0023-document-content-presigned-s3-upload.md)
   (the create-once SSM parameter runtime-configuration precedent)
 - Shared reader: `packages/py-common/src/galaxy_common/scheduling_config.py`

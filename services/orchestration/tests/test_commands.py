@@ -663,7 +663,7 @@ def test_hold_state_guards(dsql: Any, moto_table: Any) -> None:
 
 # ==========================================================================
 # add-four-date-model (task 3.7): jeopardy sources and derived status on
-# hold/unhold, fallout actions and cancellation (ADR-0038)
+# hold/unhold, fallout actions and cancellation (ADR-0043)
 # ==========================================================================
 
 
@@ -837,7 +837,7 @@ def test_fallout_item_in_a_saga_action_raises_jeopardy_once(
     dsql: Any, moto_table: Any, lambda_client: Any, publisher: Any
 ) -> None:
     """While the item is in ``fallout`` the ``fallout`` source holds
-    (ADR-0038): a saga action that leaves the item in fallout evaluates the
+    (ADR-0043): a saga action that leaves the item in fallout evaluates the
     sources and raises jeopardy once with reason ``fallout`` when the
     effective flag was not yet set."""
     _seed_plan_snapshot(dsql)

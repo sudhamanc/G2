@@ -1070,7 +1070,7 @@ describe('ProjectManagementStack — flowback queue + consumer + second registra
   });
 });
 
-describe('ProjectManagementStack — orchestration consumer queue, evaluator and scheduling defaults (add-four-date-model 5.3, ADR-0034/ADR-0037)', () => {
+describe('ProjectManagementStack — orchestration consumer queue, evaluator and scheduling defaults (add-four-date-model 5.3, ADR-0039/ADR-0042)', () => {
   const PARAMETER_NAME = '/galaxy/dev/platform/scheduling-defaults';
   const PARAMETER_ARN = `arn:aws:ssm:us-east-2:123456789012:parameter${PARAMETER_NAME}`;
   const ORCH_QUEUE = 'galaxy-eventhub-project-management-orch';

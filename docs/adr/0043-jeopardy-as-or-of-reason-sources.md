@@ -1,4 +1,4 @@
-# ADR-0038: Plan-item jeopardy is the OR of persisted reason sources
+# ADR-0043: Plan-item jeopardy is the OR of persisted reason sources
 
 - **Status:** Accepted
 - **Date:** 2026-12-26

@@ -981,7 +981,7 @@ def ensure_project(order_id: str) -> list[OutboxRow]:
     )
     sites = _site_entries(order_resource)
     item_ids = _order_item_ids(order_resource)
-    # The scheduling defaults are read once per invocation (ADR-0034): the
+    # The scheduling defaults are read once per invocation (ADR-0039): the
     # lead time is snapshotted at project ensure; the at-risk window is live.
     defaults = get_scheduling_defaults()
     default_lead = defaults.default_lead_time_days

@@ -1,5 +1,5 @@
 -- 0139 — the project_site.derived_status CHECK (add-four-date-model,
--- design › project-management DDL / ADR-0037: the seven-value vocabulary
+-- design › project-management DDL / ADR-0042: the seven-value vocabulary
 -- complete, cancelled, rejected, jeopardyHeld, overdue, atRisk, onTrack).
 -- Added NOT VALID; existing rows are validated asynchronously by 0140
 -- (NULL rows pass the CHECK). One DDL statement per file.

@@ -1,4 +1,4 @@
-# ADR-0037: Time-driven date/status transitions come from each owner's scheduled evaluation
+# ADR-0042: Time-driven date/status transitions come from each owner's scheduled evaluation
 
 - **Status:** Accepted
 - **Date:** 2026-12-26

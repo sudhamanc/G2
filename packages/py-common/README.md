@@ -499,7 +499,7 @@ Consumers: `services/product-catalog` and `services/service-catalog`
 patch validates the new `name`). Operations runbook:
 `docs/runbooks/reference-data-operations.md`.
 
-### scheduling — the shared four-date derivation rules (add-four-date-model, ADR-0035)
+### scheduling — the shared four-date derivation rules (add-four-date-model, ADR-0040)
 
 `galaxy_common.scheduling` is **one implementation** of the four-date rules
 used by both `orchestration` (plan items, derived date status, At-Risk,
@@ -573,7 +573,7 @@ the same cases. Consumers: `services/orchestration` (`plan_builder.py`,
 `services/project-management` (`projection.py`, `consumer.py`, `evaluator.py`,
 `overrides.py`, `reads.py`).
 
-### scheduling_config — the shared scheduling-defaults reader (add-four-date-model, ADR-0034)
+### scheduling_config — the shared scheduling-defaults reader (add-four-date-model, ADR-0039)
 
 `galaxy_common.scheduling_config` reads the platform **scheduling defaults**
 from one SSM JSON parameter — `/galaxy/<env>/platform/scheduling-defaults` —
@@ -783,16 +783,16 @@ direction) rather than leaking.
   "Shared py-common module"; ADR-0021
   `docs/adr/0021-reference-data-registry-per-component-tmf630.md`); reference
   consumers: `services/{product-catalog,service-catalog}/src/*/reference_data.py`.
-- `galaxy_common.scheduling` (ADR-0035) and `galaxy_common.scheduling_config`
-  (ADR-0034), plus the shared fixture set and `scheduling_cases()`, were added
+- `galaxy_common.scheduling` (ADR-0040) and `galaxy_common.scheduling_config`
+  (ADR-0039), plus the shared fixture set and `scheduling_cases()`, were added
   by `add-four-date-model`
   (`openspec/changes/add-four-date-model/design.md` › Workflows and
   Configuration; ADRs
-  `docs/adr/0034-shared-scheduling-defaults-ssm-parameter.md`,
-  `docs/adr/0035-shared-four-date-derivation-rules.md`,
-  `docs/adr/0036-dedicated-cedar-action-for-committed-date.md`,
-  `docs/adr/0037-per-component-scheduled-derived-date-evaluation.md`,
-  `docs/adr/0038-jeopardy-as-or-of-reason-sources.md`). Reference consumers:
+  `docs/adr/0039-shared-scheduling-defaults-ssm-parameter.md`,
+  `docs/adr/0040-shared-four-date-derivation-rules.md`,
+  `docs/adr/0041-dedicated-cedar-action-for-committed-date.md`,
+  `docs/adr/0042-per-component-scheduled-derived-date-evaluation.md`,
+  `docs/adr/0043-jeopardy-as-or-of-reason-sources.md`). Reference consumers:
   `services/orchestration` and `services/project-management`. The change's six
   contracts: `contracts/openapi/product-ordering.yaml` (1.4.0),
   `contracts/asyncapi/product-ordering.yaml` (1.1.0),

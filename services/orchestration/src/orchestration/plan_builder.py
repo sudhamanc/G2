@@ -363,7 +363,7 @@ def build_plan_for_service_order(
     product_dependencies = _product_dependencies(product_order)
     products = _products(product_dependencies)
     # The lead time is snapshotted here — the only place it is captured
-    # (design › D3 / ADR-0034); the same read supplies the live window for
+    # (design › D3 / ADR-0039); the same read supplies the live window for
     # the initial derived status.
     defaults = get_scheduling_defaults()
     lead_time_days = defaults.default_lead_time_days
