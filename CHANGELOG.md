@@ -3,6 +3,20 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## add-pm-assignment-and-checklists (2026-12-29)
+
+### Added
+
+- **project-management:** an unassigned queue for new projects, with claim, assign,
+  transfer and rule-based assignment; handoff and closure checklists that block
+  readiness and closure while mandatory items are open; customer acceptance records;
+  task recall, bypass and transfer; "my follow-ups" and overdue-task reads.
+- **identity-access:** the Program Manager role, which sees the projects of the
+  project managers it supervises.
+- **project-portal:** screens for the queue, checklists and follow-ups.
+
+Released to dev, where all ten live checks passed. See ADR-0024.
+
 ## Roadmap and release records (2026-12-29)
 
 ### Changed
@@ -34,8 +48,7 @@ spec folders (AGENTS.md §2.1).
   prices. The script fills in what it needs for Galaxy: the model of sub-agent
   sessions, the local `cmaclab` provider and missing cache prices.
 - **Factory:** pinned to the shared Factory revision `3233c44` and regenerated.
-  Every finished feature branch is merged to `main`. Only
-  `add-pm-assignment-and-checklists` is still being built.
+  Every finished feature branch is merged to `main`.
 - **ADR numbers:** parallel branches had taken the same numbers. The capability
   registry's 0034–0036 became 0036–0038, the four-date model's 0034–0038 became
   0039–0043, the project hierarchy's 0034–0036 became 0044–0046, and the

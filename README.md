@@ -427,9 +427,10 @@ Status as of 2026-12-28, from the [roadmaps](docs/roadmap/),
 | CPQ, Cosmos, OSO, NRM, inventory, party and email-capture simulators | **Deployed, archived** |
 | Langfuse agent tracing and the factory command center | **Delivered, archived** |
 | Appointment flowback, project hierarchy, four-date model, archetype registry, shared outbox publisher | **Deployed, archived** |
-| Capability registry and routing | **Deployed.** Its order-routing smoke needs the Cosmos and OSO simulators in the integration registry |
+| Capability registry and routing | **Deployed, archived.** Routing a real order by capability is checked in `wire-walking-skeleton-demo` |
 | Order operations, umbrella cockpit and project status screens (Studio and Portal) | **Deployed.** Open [Studio](https://d3ilccxboutahx.cloudfront.net) or the [Project Portal](https://d1c89ifg7dyng9.cloudfront.net) and sign in with a Galaxy account |
-| PM assignment queue, handoff and closure checklists | **In progress** (`add-pm-assignment-and-checklists`, 59 of 61 tasks, tests passed, waiting for a decision on database access) |
+| PM assignment queue, handoff and closure checklists | **Deployed, archived** |
+| Order reads limited to a project manager's assigned customers | **In progress** (`scope-order-reads-to-assigned-customers`) |
 | ADK agents, AgentCore Gateway, the rest of Studio and Portal, bulk operations and the other stakeholder gaps | **Planned** ([full platform](docs/roadmap/full-platform.md), [stakeholder gaps](docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md)) |
 
 ---
