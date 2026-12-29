@@ -37,6 +37,18 @@ import boto3
 sys.path.insert(0, "tests/integration")
 from cognito_auth import sign_in
 
+#: Every product specification must declare an archetype and all its modifiers
+#: (add-archetype-registry). ``pure-service`` has the fewest.
+ARCHETYPE_DECLARATION = {
+    "archetype": "pure-service",
+    "modifiers": [
+        {"modifier": "billingModel", "value": "flatRecurring"},
+        {"modifier": "quantitySeat", "minimum": 1, "maximum": 50},
+        {"modifier": "highAvailability", "value": "no"},
+    ],
+}
+
+
 OUT = json.load(open("infra/cdk-outputs.dev.json"))
 REGION = "us-east-2"
 IDENT = OUT["Galaxy-dev-Identity"]
@@ -117,7 +129,7 @@ def stub_step(step_id, depends, ponr=False, name=None, jeopardy=None, operation=
 def seed_pattern(admin, steps, label):
     suffix = uuid.uuid4().hex[:8]
     st, spec, _ = call("POST", f"{PC}/productSpecification", admin,
-        {"name": f"Orch Smoke {label}", "description": f"task 10.2 deploy smoke seed ({label}).",
+        {**ARCHETYPE_DECLARATION, "name": f"Orch Smoke {label}", "description": f"task 10.2 deploy smoke seed ({label}).",
          "familyName": f"orch-smoke-{suffix}", "characteristics": [BANDWIDTH, OTT]}, idem=str(uuid.uuid4()))
     assert st == 201, f"product-spec create {st}: {spec}"
     pspec = spec["id"]

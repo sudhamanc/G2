@@ -44,6 +44,18 @@ sys.path.insert(0, str(ROOT / "tests" / "integration"))
 
 from cognito_auth import sign_in  # noqa: E402
 
+#: Every product specification must declare an archetype and all its modifiers
+#: (add-archetype-registry). ``pure-service`` has the fewest.
+ARCHETYPE_DECLARATION = {
+    "archetype": "pure-service",
+    "modifiers": [
+        {"modifier": "billingModel", "value": "flatRecurring"},
+        {"modifier": "quantitySeat", "minimum": 1, "maximum": 50},
+        {"modifier": "highAvailability", "value": "no"},
+    ],
+}
+
+
 OUTPUTS = json.loads((ROOT / "infra" / "cdk-outputs.dev.json").read_text())
 REGION = os.environ.get("AWS_REGION", "us-east-2")
 IDENTITY = OUTPUTS["Galaxy-dev-Identity"]
@@ -159,7 +171,7 @@ def seed_active_spec(admin: str, run: str) -> str:
         f"{CATALOG_BASE}/productSpecification",
         token=admin,
         body={
-            "name": f"audit-smoke-{run}",
+            **ARCHETYPE_DECLARATION, "name": f"audit-smoke-{run}",
             "familyName": f"audit-smoke ({run})",
             "description": "task 10.2 entity-audit-trail deploy smoke seed.",
             "characteristics": [

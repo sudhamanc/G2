@@ -73,6 +73,18 @@ from typing import Any
 
 import pytest
 
+#: Every product specification must declare an archetype and all its modifiers
+#: (add-archetype-registry). ``pure-service`` has the fewest.
+ARCHETYPE_DECLARATION = {
+    "archetype": "pure-service",
+    "modifiers": [
+        {"modifier": "billingModel", "value": "flatRecurring"},
+        {"modifier": "quantitySeat", "minimum": 1, "maximum": 50},
+        {"modifier": "highAvailability", "value": "no"},
+    ],
+}
+
+
 pytestmark = pytest.mark.cloud
 
 # The DSQL admin connection and the boto3 clients honour the repo's AWS
@@ -504,7 +516,7 @@ def _seed_product_spec(cfg: dict[str, str], admin_token: str, name: str) -> str:
         token=admin_token,
         idempotency_key=str(uuid.uuid4()),
         body={
-            "name": name,
+            **ARCHETYPE_DECLARATION, "name": name,
             "description": "task 8.3 real-AWS integration seed.",
             "characteristics": [_BANDWIDTH_CHARACTERISTIC, _OTT_CHARACTERISTIC],
         },

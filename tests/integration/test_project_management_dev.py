@@ -76,6 +76,18 @@ from typing import Any
 
 import pytest
 
+#: Every product specification must declare an archetype and all its modifiers
+#: (add-archetype-registry). ``pure-service`` has the fewest.
+ARCHETYPE_DECLARATION = {
+    "archetype": "pure-service",
+    "modifiers": [
+        {"modifier": "billingModel", "value": "flatRecurring"},
+        {"modifier": "quantitySeat", "minimum": 1, "maximum": 50},
+        {"modifier": "highAvailability", "value": "no"},
+    ],
+}
+
+
 # --- test-env defensive shim (psycopg __version__ under venv-metadata corruption) ---
 # The dev .venv was found CORRUPTED: the METADATA/RECORD/WHEEL files had been
 # stripped from ~50 of 74 dist-info dirs, so ``importlib.metadata.version()``
@@ -694,7 +706,7 @@ def _seed_spec(cfg: dict[str, str], admin_token: str, run: str, *, name: str) ->
         token=admin_token,
         idempotency_key=str(uuid.uuid4()),
         body={
-            "name": name,
+            **ARCHETYPE_DECLARATION, "name": name,
             "familyName": f"{name} ({run})",
             "description": "task 8.3 real-AWS integration seed.",
             "characteristics": [

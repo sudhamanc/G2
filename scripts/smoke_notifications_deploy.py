@@ -43,6 +43,18 @@ sys.path.insert(0, str(ROOT / "tests" / "integration"))
 
 from cognito_auth import sign_in  # noqa: E402
 
+#: Every product specification must declare an archetype and all its modifiers
+#: (add-archetype-registry). ``pure-service`` has the fewest.
+ARCHETYPE_DECLARATION = {
+    "archetype": "pure-service",
+    "modifiers": [
+        {"modifier": "billingModel", "value": "flatRecurring"},
+        {"modifier": "quantitySeat", "minimum": 1, "maximum": 50},
+        {"modifier": "highAvailability", "value": "no"},
+    ],
+}
+
+
 REGION = os.environ.get("AWS_REGION", "us-east-2")
 OUTPUTS = ROOT / "infra" / "cdk-outputs.dev.json"
 
@@ -235,7 +247,7 @@ def main() -> int:
     status, text, _ = http(
         "POST", f"{cat_base}/productSpecification", token=admin,
         body={
-            "name": f"notif-smoke-{run}", "familyName": f"notif-smoke ({run})",
+            **ARCHETYPE_DECLARATION, "name": f"notif-smoke-{run}", "familyName": f"notif-smoke ({run})",
             "description": "task 10.3 notifications deploy smoke seed.",
             "characteristics": [
                 {"name": "bandwidthMbps", "valueType": "integer", "required": True,

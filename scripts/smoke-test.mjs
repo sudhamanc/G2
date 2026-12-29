@@ -785,5 +785,6 @@ async function runAgreementChecks() {
   console.log('smoke test: all add-intake-routing-and-agreement checks passed ✓');
 }
 
-await runAgreementChecks();
+// These drive the deployed simulator, so a local stub run must not start them.
+if (!allowUrl) await runAgreementChecks();
 process.exit(0);

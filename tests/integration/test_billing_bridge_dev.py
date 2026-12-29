@@ -94,6 +94,18 @@ from typing import Any
 
 import pytest
 
+#: Every product specification must declare an archetype and all its modifiers
+#: (add-archetype-registry). ``pure-service`` has the fewest.
+ARCHETYPE_DECLARATION = {
+    "archetype": "pure-service",
+    "modifiers": [
+        {"modifier": "billingModel", "value": "flatRecurring"},
+        {"modifier": "quantitySeat", "minimum": 1, "maximum": 50},
+        {"modifier": "highAvailability", "value": "no"},
+    ],
+}
+
+
 pytestmark = pytest.mark.cloud
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -335,7 +347,7 @@ def _seed_product_spec(
         "POST",
         CATALOG_API_BASE + "/productSpecification",
         token=token,
-        body={"name": name, "description": "task 9.3 billing-bridge seed",
+        body={**ARCHETYPE_DECLARATION, "name": name, "description": "task 9.3 billing-bridge seed",
               "characteristics": characteristics},
         idempotency_key=str(uuid.uuid4()),
         base="catalog",

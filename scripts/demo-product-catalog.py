@@ -73,6 +73,18 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+#: Every product specification must declare an archetype and all its modifiers
+#: (add-archetype-registry). ``pure-service`` has the fewest.
+ARCHETYPE_DECLARATION = {
+    "archetype": "pure-service",
+    "modifiers": [
+        {"modifier": "billingModel", "value": "flatRecurring"},
+        {"modifier": "quantitySeat", "minimum": 1, "maximum": 50},
+        {"modifier": "highAvailability", "value": "no"},
+    ],
+}
+
+
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUTS_FILE = ROOT / "infra" / "cdk-outputs.dev.json"
 CATALOG_STACK = "Galaxy-dev-ProductCatalog"
@@ -418,7 +430,7 @@ def check_unauthenticated_401(cfg: dict[str, str]) -> None:
 def check_create_and_idempotency(cfg: dict[str, str], admin_token: str) -> str:
     step("catalogManager/admin create → 201 + Location (real-AWS command check, T-20)")
     idem_key = str(uuid.uuid4())
-    body = {"name": f"Deploy Verify Spec {uuid.uuid4().hex[:8]}", "description": "add-product-catalog 9.2 verification"}
+    body = {**ARCHETYPE_DECLARATION, "name": f"Deploy Verify Spec {uuid.uuid4().hex[:8]}", "description": "add-product-catalog 9.2 verification"}
     status, parsed, headers = catalog_call(
         cfg, "POST", f"{API_BASE}/productSpecification", token=admin_token, body=body, idempotency_key=idem_key
     )
@@ -455,7 +467,7 @@ def check_non_role_403(cfg: dict[str, str], pm_token: str) -> None:
         "POST",
         f"{API_BASE}/productSpecification",
         token=pm_token,
-        body={"name": f"PM Denied Spec {uuid.uuid4().hex[:8]}"},
+        body={**ARCHETYPE_DECLARATION, "name": f"PM Denied Spec {uuid.uuid4().hex[:8]}"},
         idempotency_key=str(uuid.uuid4()),
     )
     if status != 403:
@@ -470,7 +482,7 @@ def check_draft_to_retired_409(cfg: dict[str, str], admin_token: str) -> None:
         "POST",
         f"{API_BASE}/productSpecification",
         token=admin_token,
-        body={"name": f"Jump Spec {uuid.uuid4().hex[:8]}"},
+        body={**ARCHETYPE_DECLARATION, "name": f"Jump Spec {uuid.uuid4().hex[:8]}"},
         idempotency_key=str(uuid.uuid4()),
     )
     if status != 201:
@@ -556,7 +568,7 @@ def check_event_leg(cfg: dict[str, str], admin_token: str, run_id: str) -> None:
         "POST",
         f"{API_BASE}/productSpecification",
         token=admin_token,
-        body={"name": f"Event Leg Spec {run_id}"},
+        body={**ARCHETYPE_DECLARATION, "name": f"Event Leg Spec {run_id}"},
         idempotency_key=str(uuid.uuid4()),
     )
     if status != 201:

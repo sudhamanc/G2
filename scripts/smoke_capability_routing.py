@@ -80,6 +80,18 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+#: Every product specification must declare an archetype and all its modifiers
+#: (add-archetype-registry). ``pure-service`` has the fewest.
+ARCHETYPE_DECLARATION = {
+    "archetype": "pure-service",
+    "modifiers": [
+        {"modifier": "billingModel", "value": "flatRecurring"},
+        {"modifier": "quantitySeat", "minimum": 1, "maximum": 50},
+        {"modifier": "highAvailability", "value": "no"},
+    ],
+}
+
+
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUTPUTS = ROOT / "infra" / "cdk-outputs.dev.json"
 
@@ -1004,7 +1016,7 @@ def seed_fulfillment_pattern(
             f"{cfg.pc_base}/productSpecification",
             token=admin_token,
             body={
-                "name": f"Capability Routing Smoke {label} {suffix}",
+                **ARCHETYPE_DECLARATION, "name": f"Capability Routing Smoke {label} {suffix}",
                 "description": f"task 4.4 operator smoke seed ({label}).",
                 "familyName": f"cap-routing-smoke-{suffix}",
                 "characteristics": list(DEFAULT_CHARACTERISTIC_DEFS),

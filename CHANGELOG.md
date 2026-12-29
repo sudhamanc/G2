@@ -32,6 +32,11 @@ spec folders (AGENTS.md §2.1).
 
 - **Release script:** a stack that is already up to date no longer stops the
   release, so a release that failed part-way can be run again.
+- **project-management:** `GET /auditRecord` answered 500 in dev, because a
+  database UUID went into the JSON response unconverted.
+- **Smoke scripts:** the dev smokes and integration tests declare the archetype
+  that every product specification now needs. The local smoke-script tests no
+  longer run live checks against dev.
 - **orchestration:** migration 0025 no longer puts a `CHECK` inside
   `ADD COLUMN`, which Aurora DSQL rejects. Migrations 0045–0048 add and
   validate the two checks. A repository test now covers every component's
