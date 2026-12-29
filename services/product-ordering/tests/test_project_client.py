@@ -2,7 +2,7 @@
 
 Covers the bounded synchronous M2M read of project-management's
 ``GET /tmf-api/projectManagement/v5/customerProject/{id}/releaseView``
-(design › Integration; design › Configuration — SSM config seam; ADR-0035
+(design › Integration; design › Configuration — SSM config seam; ADR-0045
 revision; threat-model S2/D1/I2):
 
 - the stub transport returns the recorded release-view fixture and the client
@@ -460,7 +460,7 @@ def test_builds_the_release_view_url_and_sends_the_m2m_bearer() -> None:
 
 def test_release_state_is_read_fresh_on_every_call() -> None:
     """No cache: a second read performs a second GET (site release state is
-    read fresh — ADR-0035)."""
+    read fresh — ADR-0045)."""
     transport = FakeTransport([(200, _fixture()), (200, _fixture())])
     client = _client(transport)
     client.get_release_view(PROJECT_ID)

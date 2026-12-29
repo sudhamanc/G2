@@ -113,7 +113,7 @@ export interface paths {
          *       naming a different parent, agreement or project is a TMF `400`.
          *     - **Released-site gate.** Every `place` of a child order must be a
          *       site of the referenced project in release state `released`, read
-         *       synchronously from project-management (ADR-0035, one bounded
+         *       synchronously from project-management (ADR-0045, one bounded
          *       lookup). A place that is not a site of the project is a TMF `400`
          *       naming the site; a site that is not `released` is a TMF `409`
          *       naming the site and its release state; a child order with no place
@@ -134,7 +134,7 @@ export interface paths {
          *       order-feed link for the supplemented umbrella order — `GET
          *       /tmf-api/projectManagement/v5/order/{orderId}/releaseView` (the
          *       order-scoped sibling of the child-intake project-scoped
-         *       `releaseView`; ADR-0035, one bounded read). No stored link on the
+         *       `releaseView`; ADR-0045, one bounded read). No stored link on the
          *       umbrella and no linked child's project are used as fallbacks, so a
          *       **fresh** umbrella with no child order and no `projectReference`
          *       still yields the `409 SiteChangePathRequired` for a freshly released
@@ -1066,7 +1066,7 @@ export interface components {
             /** @description The referenced resource's type, `ProductOrderRef`. */
             "@type"?: string;
         };
-        /** @description **Galaxy extension** — a reference to the customer project a child order references (project-management's `customerProject` resource; TMF622 v5 has no native project field). Declared via the TMF extensibility framework (`@schemaLocation` on the resource). Validated at intake against project-management (ADR-0035): the project exists, belongs to the order's customer, and is in state `active`; every `place` of the order must be a site of this project in release state `released`. An umbrella order carries no project reference; the project of an umbrella (and of its revisions) is the project-management project linked to the umbrella order through the order-feed link (`project_order.order_id`), resolved by the order-scoped release-view read (`GET /order/{orderId}/releaseView`). On an umbrella revision a supplied reference must equal that linked project and belong to the umbrella order's customer, else `400 InvalidReference`. */
+        /** @description **Galaxy extension** — a reference to the customer project a child order references (project-management's `customerProject` resource; TMF622 v5 has no native project field). Declared via the TMF extensibility framework (`@schemaLocation` on the resource). Validated at intake against project-management (ADR-0045): the project exists, belongs to the order's customer, and is in state `active`; every `place` of the order must be a site of this project in release state `released`. An umbrella order carries no project reference; the project of an umbrella (and of its revisions) is the project-management project linked to the umbrella order through the order-feed link (`project_order.order_id`), resolved by the order-scoped release-view read (`GET /order/{orderId}/releaseView`). On an umbrella revision a supplied reference must equal that linked project and belong to the umbrella order's customer, else `400 InvalidReference`. */
         ProjectReference: {
             /** @description The customer project's id (project-management `customerProject.id`). */
             id: string;
@@ -1458,7 +1458,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description A downstream dependency is unavailable or timed out: the **product catalog** (intake fails cleanly — no order is stored, so the sender can retry with the same key; reason `CatalogUnavailable`), the **agreement system** (an agreement-path read fails cleanly — no order is stored, so the sender can retry with the same key and get exactly one order; reason `AgreementSystemUnavailable`), the **installed base** (a lifecycle-intake read fails cleanly — no order is stored, so the sender can retry with the same key and get exactly one order; a stale or empty installed base is never accepted as validation input; reason `InstalledBaseUnavailable`), **project-management** (the child-order hierarchy reference lookup, the umbrella-revision order-scoped site-release read, or the umbrella order's project link not yet projected — an order-scoped `404` — fails cleanly; no order or revision is stored, so the sender can retry with the same key and get exactly one order/revision; reason `ProjectManagementUnavailable`; ADR-0035), the policy service (decisions **fail closed** — access is never granted without an explicit allow, so the request is denied; reason `PolicyServiceUnavailable`), the database (OCC retries exhausted; reason `ServiceUnavailable`), or a concurrent duplicate command still in progress (reason `CommandInProgress`). TMF-shaped `503`. */
+        /** @description A downstream dependency is unavailable or timed out: the **product catalog** (intake fails cleanly — no order is stored, so the sender can retry with the same key; reason `CatalogUnavailable`), the **agreement system** (an agreement-path read fails cleanly — no order is stored, so the sender can retry with the same key and get exactly one order; reason `AgreementSystemUnavailable`), the **installed base** (a lifecycle-intake read fails cleanly — no order is stored, so the sender can retry with the same key and get exactly one order; a stale or empty installed base is never accepted as validation input; reason `InstalledBaseUnavailable`), **project-management** (the child-order hierarchy reference lookup, the umbrella-revision order-scoped site-release read, or the umbrella order's project link not yet projected — an order-scoped `404` — fails cleanly; no order or revision is stored, so the sender can retry with the same key and get exactly one order/revision; reason `ProjectManagementUnavailable`; ADR-0045), the policy service (decisions **fail closed** — access is never granted without an explicit allow, so the request is denied; reason `PolicyServiceUnavailable`), the database (OCC retries exhausted; reason `ServiceUnavailable`), or a concurrent duplicate command still in progress (reason `CommandInProgress`). TMF-shaped `503`. */
         ServiceUnavailable: {
             headers: {
                 [name: string]: unknown;

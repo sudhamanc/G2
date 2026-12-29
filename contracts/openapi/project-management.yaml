@@ -64,7 +64,7 @@ info:
       within a group). Every `projectSite` carries a **release lifecycle
       state** (`unreleased | released`) and exposes its **derived change path**
       (`inPlace | inFlightChange | changeOrder`, computed at read time, never
-      stored — ADR-0036). Releasing a release moves all its sites
+      stored — ADR-0046). Releasing a release moves all its sites
       `unreleased → released` atomically; membership is final once released.
       Project creation from accepted orders follows the intake path: a
       transactional-path order **auto-releases** its sites (one release under a
@@ -79,7 +79,7 @@ info:
       `ReleaseCreateEvent`, `ReleaseStateChangeEvent`,
       `ProjectSiteStateChangeEvent`) are contracted in
       `contracts/asyncapi/project-management.yaml`. The bounded **release
-      view** is the internal M2M read product-ordering consumes (ADR-0035):
+      view** is the internal M2M read product-ordering consumes (ADR-0045):
       `customerProject/{id}/releaseView` at child-order intake (the project
       reference is known) and `order/{orderId}/releaseView` at umbrella-revision
       intake, which resolves the supplemented umbrella order's linked project
@@ -1448,7 +1448,7 @@ paths:
       summary: (Internal M2M read) The project's release view for intake validation
       description: >
         The bounded read model **product-ordering** consumes at child-order
-        intake (ADR-0035), where the referenced project id is known: the
+        intake (ADR-0045), where the referenced project id is known: the
         project's identity, customer and state plus every site's release state
         and derived change path, in **one round trip**. Authorized for the
         product-ordering component's M2M client via the
@@ -1511,7 +1511,7 @@ paths:
       summary: (Internal M2M read) The release view of the project linked to a product order
       description: >
         The **order-scoped** bounded release view **product-ordering** consumes
-        at umbrella-revision intake (ADR-0035): project-management resolves the
+        at umbrella-revision intake (ADR-0045): project-management resolves the
         customer project the given TMF622 product order is linked to through
         the order-feed link (`project_order.order_id`, unique — written by the
         order-feed projection when the order's create event is processed) and
@@ -7095,7 +7095,7 @@ components:
         changePath:
           description: >
             The change path that applies to this site — **derived at read
-            time, never stored** (ADR-0036). `inPlace` when `unreleased`;
+            time, never stored** (ADR-0046). `inPlace` when `unreleased`;
             `changeOrder` when live (released with at least one active service
             and every active service of its released execution orders
             `completed`); otherwise `inFlightChange` (including a released site
@@ -7175,7 +7175,7 @@ components:
       type: string
       description: >
         The change path that applies to a site — **derived at read time, never
-        stored** (ADR-0036). `inPlace` when `unreleased`; `inFlightChange` when
+        stored** (ADR-0046). `inPlace` when `unreleased`; `inFlightChange` when
         `released` and not live (including a released site with no active
         service yet); `changeOrder` when **live** — `released` with at least
         one active service and every active service of its released execution
@@ -7473,7 +7473,7 @@ components:
       description: >
         The project's release view — the bounded read model product-ordering
         consumes at child-order intake (`getProjectReleaseView`) and
-        umbrella-revision intake (`getOrderProjectReleaseView`, ADR-0035, one
+        umbrella-revision intake (`getOrderProjectReleaseView`, ADR-0045, one
         round trip). It carries the project's identity, customer and state plus
         every site's release state and derived change path. **Internal M2M
         read** — authorized for the product-ordering component's M2M client

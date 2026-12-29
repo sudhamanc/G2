@@ -20,7 +20,7 @@ caller-supplied URL is ever fetched** (threat-model T-4).
 The project-hierarchy model adds ``PROJECT_MANAGEMENT_BASE_URL_PARAM`` — the
 **name** of the project-management API-endpoint SSM parameter
 (``/galaxy/<env>/project-management/api-endpoint``; design › Configuration;
-ADR-0035 revision, board m-4084). It is stack config on both the API and the
+ADR-0045 revision, board m-4084). It is stack config on both the API and the
 async consumer function — never request- or event-derived (no SSRF surface);
 the ``ProjectClient`` resolves the parameter value at invocation through the
 platform's Parameters mechanism.
@@ -87,7 +87,7 @@ def project_management_base_url_param() -> str:
     """The **name** of the project-management API-endpoint SSM parameter
     (``PROJECT_MANAGEMENT_BASE_URL_PARAM`` — the parameter
     ``/galaxy/<env>/project-management/api-endpoint``; design › Configuration;
-    ADR-0035 revision). The ``ProjectClient`` resolves its value at invocation
+    ADR-0045 revision). The ``ProjectClient`` resolves its value at invocation
     through the platform's Parameters mechanism; the project-management stack
     is the sole writer, from its own endpoint output — never request- or
     event-derived (no SSRF surface). Empty when unset, which fails intake

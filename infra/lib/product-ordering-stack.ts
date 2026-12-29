@@ -233,7 +233,7 @@ export class ProductOrderingStack extends cdk.Stack {
 
     // add-project-hierarchy-model task 7.2 (design › Configuration › SSM
     // parameter / Environment variable / No stack-level PO → PM reference;
-    // Security and IAM › SSM config seam; board m-4084; ADR-0035 revision):
+    // Security and IAM › SSM config seam; board m-4084; ADR-0045 revision):
     // the component-neutral SSM config seam for the `ProjectClient`. This
     // stack knows only the parameter NAME (static stack configuration); the
     // project-management stack is the SOLE writer of its value. The ARN is
@@ -520,7 +520,7 @@ export class ProductOrderingStack extends cdk.Stack {
         GALAXY_INVENTORY_SYNC_API_URL: props.inventorySyncApiUrl,
         GALAXY_INVENTORY_READ_TIMEOUT_S: '10',
         // add-project-hierarchy-model task 7.2 (design › Configuration;
-        // ADR-0035 revision, board m-4084): the `ProjectClient` resolves the
+        // ADR-0045 revision, board m-4084): the `ProjectClient` resolves the
         // project-management API base URL at invocation from this SSM
         // parameter NAME (static configuration; never request- or
         // event-derived — no SSRF surface). Read-only consumer; the
@@ -681,7 +681,7 @@ export class ProductOrderingStack extends cdk.Stack {
         GALAXY_INVENTORY_SYNC_API_URL: props.inventorySyncApiUrl,
         GALAXY_INVENTORY_READ_TIMEOUT_S: '10',
         // add-project-hierarchy-model task 7.2 (design › Configuration;
-        // ADR-0035 revision, board m-4084): the SSM config seam parameter
+        // ADR-0045 revision, board m-4084): the SSM config seam parameter
         // NAME — the shared accept core runs the hierarchy-reference
         // validation on the queue path too (one idempotent handler), so the
         // consumer carries the SAME var as the API function.

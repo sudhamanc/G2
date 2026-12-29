@@ -384,7 +384,7 @@ The release-driven hierarchy: orders are classified at intake, an umbrella
 order rolls up its status from child orders, child orders reference the
 agreement, parent order and project and target only released sites, and
 revisions follow the site release lifecycle path. Design › Contracts /
-Workflows; ADR-0034/0035 (revision); spec delta
+Workflows; ADR-0044/0045 (revision); spec delta
 [`openspec/changes/add-project-hierarchy-model/specs/product-ordering/spec.md`](../../openspec/changes/add-project-hierarchy-model/specs/product-ordering/spec.md).
 
 ### Order classification and hierarchy references
@@ -499,7 +499,7 @@ from the SSM parameter named by `PROJECT_MANAGEMENT_BASE_URL_PARAM`
 (`/galaxy/<env>/project-management/api-endpoint`) via the platform's
 **Parameters mechanism** (a cached boto3 `GetParameter` read) — **base URL
 cached per execution environment, response never cached** (site release state
-is read fresh at every intake; ADR-0035). Connect 2 s / read 3 s, **no retries
+is read fresh at every intake; ADR-0045). Connect 2 s / read 3 s, **no retries
 in the request path** (the caller's idempotent retry is the retry layer). The
 project id is canonicalised and percent-encoded; the referenced project's
 `href` is never fetched (no SSRF surface — the parameter is
@@ -625,11 +625,11 @@ Eight tables in the shared DSQL cluster (Foundation stack), all owned by
 | `intake_routing_rule` | the intake routing rules — `condition` jsonb (opaque predicate list, never filtered), `target_path` text+CHECK, `enabled` + `priority` typed (the evaluation read), `condition_version`, `seeded` |
 | `contracted_value_validation_rule` | the contracted-value validation rules — `ordered_value` / `contracted_value` selector jsonb, `comparison` text+CHECK, `enabled` + `priority`, `seeded` |
 
-`migrations/0001..0034` (the tables + async indexes; `0013..0019` the
+`migrations/0001..0036` (the tables + async indexes; `0013..0019` the
 intake-routing/agreement additions — both rule tables, the `product_order`
 columns, the `intake_path` CHECK added `NOT VALID` then validated
 asynchronously; `0020..0023` the four nullable installed-base columns on
-`product_order_item`; `0024..0025` the audit trail; `0026..0034` the
+`product_order_item`; `0024..0025` the audit trail; `0028..0036` the
 project-hierarchy additions — plain `ADD COLUMN` for the three new columns,
 each constraint added `NOT VALID` then validated asynchronously per the DSQL
 conformant pattern, two `CREATE INDEX ASYNC`) and `outbox/0001..0002`
@@ -777,10 +777,10 @@ project-management stack, this component only reads it):
 | `GALAXY_M2M_CLIENT_ID` | ✓ | ✓ | the dedicated publisher/catalog client (consumed from ComponentIdentities, ADR-0004) |
 | `GALAXY_AUTH_TOKEN_ENDPOINT` | ✓ | ✓ | client-credentials token exchange |
 | `GALAXY_ASYNC_INTAKE_SYSTEM_ID` | — | ✓ | the async intake consumer's actor identity for `create` entries (the CPQ simulator's registered system identity, demo `cpq-sim`; a deploy-time constant — fallback when unset is the component id, never anonymous). *Pending:* wired by the held group-7 infra task; until then the consumer falls back to the component id |
-| `PROJECT_MANAGEMENT_BASE_URL_PARAM` | ✓ | ✓ | **the name** (not the URL) of the SSM parameter `/galaxy/<env>/project-management/api-endpoint` — the project-management API base URL the `ProjectClient` resolves **at invocation** via the platform's Parameters mechanism (base URL cached per execution environment, response never cached; ADR-0035 revision). The project-management stack is the **sole writer**; this component holds a read-only `ssm:GetParameter` grant scoped to the parameter ARN constructed from account/region context. A missing/unreadable parameter fails closed with `503 ProjectManagementUnavailable` |
+| `PROJECT_MANAGEMENT_BASE_URL_PARAM` | ✓ | ✓ | **the name** (not the URL) of the SSM parameter `/galaxy/<env>/project-management/api-endpoint` — the project-management API base URL the `ProjectClient` resolves **at invocation** via the platform's Parameters mechanism (base URL cached per execution environment, response never cached; ADR-0045 revision). The project-management stack is the **sole writer**; this component holds a read-only `ssm:GetParameter` grant scoped to the parameter ARN constructed from account/region context. A missing/unreadable parameter fails closed with `503 ProjectManagementUnavailable` |
 | `GALAXY_POLICY_FORCE_FAIL` | never | never | **test-only** fail-closed toggle |
 
-**The SSM config seam (board m-4084, ADR-0035 revision):** there is **no
+**The SSM config seam (board m-4084, ADR-0045 revision):** there is **no
 stack-level PO → PM reference** — no CDK import of the project-management
 stack, no `cdk.Lazy`, no `Fn.importValue`/`exportValue` — which breaks the CDK
 `DependencyCycle` the delivered project-management → product-ordering edge
@@ -885,10 +885,10 @@ Demo notes: `docs/demo/add-product-ordering.md`,
   vocabulary),
   `docs/adr/0021-per-component-transactional-audit-trail.md` (the audit
   trail's per-component transactional store),
-  `docs/adr/0034-umbrella-rollup-synchronous-internal-transitions.md` (the
+  `docs/adr/0044-umbrella-rollup-synchronous-internal-transitions.md` (the
   umbrella roll-up's synchronous application and its two internal-only
   transitions),
-  `docs/adr/0035-intake-hierarchy-reference-lookup-sync-project-management.md`
+  `docs/adr/0045-intake-hierarchy-reference-lookup-sync-project-management.md`
   (the child-order reference lookup and the SSM config seam / fail-closed
   semantics, as amended by this change)
 - Deploy/teardown runbook: `docs/runbooks/deploy-dev.md`

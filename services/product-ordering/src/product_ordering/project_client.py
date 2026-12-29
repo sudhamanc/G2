@@ -1,5 +1,5 @@
 """The project-management release-view read client (task 3.2; design ›
-Integration; design › Configuration — SSM config seam; ADR-0035 revision;
+Integration; design › Configuration — SSM config seam; ADR-0045 revision;
 threat-model S2/D1/I2).
 
 Two bounded reads share the transport, base path and M2M token (design ›
@@ -27,7 +27,7 @@ is the sole writer of the parameter, from its own endpoint output; it is
 never fetched (no SSRF surface). The project id is canonicalised and
 percent-encoded so a crafted value can never alter the route.
 
-- **Bounded cache / fresh-read semantics (ADR-0035):** the **base URL is
+- **Bounded cache / fresh-read semantics (ADR-0045):** the **base URL is
   cached per execution environment** (this client instance; a successful
   parameter read is kept for its lifetime — negative results are never cached,
   so an idempotent retry re-reads); the **release-view response is never
@@ -336,7 +336,7 @@ class ProjectClient:
         self, order_id: str, *, correlation_id: str = ""
     ) -> ProjectReleaseView:
         """The release view of the project linked to a product order
-        (umbrella-revision intake; F-01/F-02, ADR-0035), or raise.
+        (umbrella-revision intake; F-01/F-02, ADR-0045), or raise.
 
         Calls ``GET …/order/{orderId}/releaseView``: project-management resolves
         the linked project authoritatively from the order-feed link, so the

@@ -346,7 +346,7 @@ export interface paths {
         };
         /**
          * (Internal M2M read) The project's release view for intake validation
-         * @description The bounded read model **product-ordering** consumes at child-order intake (ADR-0035), where the referenced project id is known: the project's identity, customer and state plus every site's release state and derived change path, in **one round trip**. Authorized for the product-ordering component's M2M client via the `readProjectReleaseView` Cedar action (fail closed — an unavailable policy service is a TMF `503`); it is **not** a PM-scoped read and is not part of the PM REST surface. An unknown project id is a TMF `404`. The umbrella-revision path check uses the order-scoped sibling `getOrderProjectReleaseView`, which resolves the supplemented umbrella order's linked project first.
+         * @description The bounded read model **product-ordering** consumes at child-order intake (ADR-0045), where the referenced project id is known: the project's identity, customer and state plus every site's release state and derived change path, in **one round trip**. Authorized for the product-ordering component's M2M client via the `readProjectReleaseView` Cedar action (fail closed — an unavailable policy service is a TMF `503`); it is **not** a PM-scoped read and is not part of the PM REST surface. An unknown project id is a TMF `404`. The umbrella-revision path check uses the order-scoped sibling `getOrderProjectReleaseView`, which resolves the supplemented umbrella order's linked project first.
          */
         get: operations["getProjectReleaseView"];
         put?: never;
@@ -369,7 +369,7 @@ export interface paths {
         };
         /**
          * (Internal M2M read) The release view of the project linked to a product order
-         * @description The **order-scoped** bounded release view **product-ordering** consumes at umbrella-revision intake (ADR-0035): project-management resolves the customer project the given TMF622 product order is linked to through the order-feed link (`project_order.order_id`, unique — written by the order-feed projection when the order's create event is processed) and returns that project's `ProjectReleaseView` in **one round trip**. This is the authoritative umbrella→project linkage: an umbrella order carries no project reference, and the caller cannot select another project. The same sites/release states/change paths are returned as by `getProjectReleaseView`. Authorized for the product-ordering component's M2M client via the `readProjectReleaseView` Cedar action (fail closed — an unavailable policy service is a TMF `503`); M2M-only, **not** a PM-scoped read and not part of the PM REST surface. An unknown order id, or an order not yet linked to a project (the order-feed projection has not linked it), is a TMF `404` — product-ordering maps an order-scoped `404` to its fail-closed `503 ProjectManagementUnavailable` so a projection lag is retried, never accepted unchecked. Authorization runs **before** any existence lookup (the same fail-closed ordering as `getProjectReleaseView`), so the order-to-project link is never an existence oracle.
+         * @description The **order-scoped** bounded release view **product-ordering** consumes at umbrella-revision intake (ADR-0045): project-management resolves the customer project the given TMF622 product order is linked to through the order-feed link (`project_order.order_id`, unique — written by the order-feed projection when the order's create event is processed) and returns that project's `ProjectReleaseView` in **one round trip**. This is the authoritative umbrella→project linkage: an umbrella order carries no project reference, and the caller cannot select another project. The same sites/release states/change paths are returned as by `getProjectReleaseView`. Authorized for the product-ordering component's M2M client via the `readProjectReleaseView` Cedar action (fail closed — an unavailable policy service is a TMF `503`); M2M-only, **not** a PM-scoped read and not part of the PM REST surface. An unknown order id, or an order not yet linked to a project (the order-feed projection has not linked it), is a TMF `404` — product-ordering maps an order-scoped `404` to its fail-closed `503 ProjectManagementUnavailable` so a projection lag is retried, never accepted unchecked. Authorization runs **before** any existence lookup (the same fail-closed ordering as `getProjectReleaseView`), so the order-to-project link is never an existence oracle.
          */
         get: operations["getOrderProjectReleaseView"];
         put?: never;
@@ -1670,7 +1670,7 @@ export interface components {
             /** @description The site's rolled-up fulfillment status, derived from the states of the underlying order items. Items of cancelled orders are shown as cancelled and stop contributing to the active roll-up. Only the site's **released execution orders** contribute — items of an umbrella order never appear as site services and never change the roll-up. */
             rolledUpStatus: string;
             releaseState?: components["schemas"]["SiteReleaseState"];
-            /** @description The change path that applies to this site — **derived at read time, never stored** (ADR-0036). `inPlace` when `unreleased`; `changeOrder` when live (released with at least one active service and every active service of its released execution orders `completed`); otherwise `inFlightChange` (including a released site with no active service yet). */
+            /** @description The change path that applies to this site — **derived at read time, never stored** (ADR-0046). `inPlace` when `unreleased`; `changeOrder` when live (released with at least one active service and every active service of its released execution orders `completed`); otherwise `inFlightChange` (including a released site with no active service yet). */
             changePath?: components["schemas"]["SiteChangePath"];
             /** @description The rollout group (sub-project) this site belongs to, or **null** when the site is in no group. A site is in at most one group and leaves only while `unreleased`; a released site's membership is final. **Read-only** — changed only through the group membership commands. */
             readonly rolloutGroupId?: string | null;
@@ -1703,7 +1703,7 @@ export interface components {
          */
         SiteReleaseState: "unreleased" | "released";
         /**
-         * @description The change path that applies to a site — **derived at read time, never stored** (ADR-0036). `inPlace` when `unreleased`; `inFlightChange` when `released` and not live (including a released site with no active service yet); `changeOrder` when **live** — `released` with at least one active service and every active service of its released execution orders `completed`. `live` is a condition, not a stored release state.
+         * @description The change path that applies to a site — **derived at read time, never stored** (ADR-0046). `inPlace` when `unreleased`; `inFlightChange` when `released` and not live (including a released site with no active service yet); `changeOrder` when **live** — `released` with at least one active service and every active service of its released execution orders `completed`. `live` is a condition, not a stored release state.
          * @enum {string}
          */
         SiteChangePath: "inPlace" | "inFlightChange" | "changeOrder";
@@ -1841,7 +1841,7 @@ export interface components {
             /** @description The project site's id. */
             siteId: string;
         };
-        /** @description The project's release view — the bounded read model product-ordering consumes at child-order intake (`getProjectReleaseView`) and umbrella-revision intake (`getOrderProjectReleaseView`, ADR-0035, one round trip). It carries the project's identity, customer and state plus every site's release state and derived change path. **Internal M2M read** — authorized for the product-ordering component's M2M client (Cedar `readProjectReleaseView`, fail closed), not a PM-scoped read. */
+        /** @description The project's release view — the bounded read model product-ordering consumes at child-order intake (`getProjectReleaseView`) and umbrella-revision intake (`getOrderProjectReleaseView`, ADR-0045, one round trip). It carries the project's identity, customer and state plus every site's release state and derived change path. **Internal M2M read** — authorized for the product-ordering component's M2M client (Cedar `readProjectReleaseView`, fail closed), not a PM-scoped read. */
         ProjectReleaseView: {
             /** @description The customer project's id. */
             customerProjectId: string;

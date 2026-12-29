@@ -1,6 +1,6 @@
 """Unit tests for the released-site gate of child-order intake (task 3.4;
 product-ordering › Child orders target released sites of their project;
-design › Workflows › child-order intake step 4; ADR-0035).
+design › Workflows › child-order intake step 4; ADR-0045).
 
 The gate runs in the shared accept core after the child reference validation
 and reuses the single bounded project-management release-view read (no second

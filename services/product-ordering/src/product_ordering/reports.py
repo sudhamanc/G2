@@ -166,7 +166,7 @@ def report_fulfillment_status(request: TmfRequest) -> TmfResponse:
                         correlation_id=correlation_id,
                     )
                 )
-            # Umbrella roll-up hook (ADR-0034; design › Workflows › roll-up
+            # Umbrella roll-up hook (ADR-0044; design › Workflows › roll-up
             # applier): a child state change re-evaluates its parent umbrella
             # in this same transaction; an umbrella leaving `pending` (via
             # `informationProvided`) for `inProgress` is re-evaluated too —

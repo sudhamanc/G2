@@ -173,7 +173,7 @@ def set_installed_base_client(client: Any | None) -> None:
 def get_project_management_client() -> Any:
     """The project-management release-view read client (lazy in production:
     the bounded release-view read with the M2M bearer; tests inject a fake —
-    design › Integration, ADR-0035)."""
+    design › Integration, ADR-0045)."""
     global _project_management_client
     if _project_management_client is None:
         from product_ordering import project_client

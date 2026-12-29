@@ -614,7 +614,7 @@ def test_project_hierarchy__release_view__user_token_denied_m2m_allowed() -> Non
     assert allowed.body["customerExternalId"] == pm.CUSTOMER_A
     assert {site["siteCode"] for site in allowed.body["sites"]} >= {"site-a"}
     for site in allowed.body["sites"]:
-        # The seeded pre-lifecycle sites report released (migration 0132).
+        # The seeded pre-lifecycle sites report released (migration 0154).
         assert site["releaseState"] == "released"
         assert site["changePath"] in {"inFlightChange", "changeOrder"}
 
@@ -697,7 +697,7 @@ def test_project_hierarchy__backfill__pre_existing_sites_report_released_no_even
     # event/audit row, and the second run is a no-op.
     FakeDSQL = pm._fakedb.FakeDSQL  # the harness-loaded in-memory DSQL fake
     migrations = ROOT / "services" / "project-management" / "migrations"
-    raw = (migrations / "0132_backfill_project_site_release_state.sql").read_text(
+    raw = (migrations / "0154_backfill_project_site_release_state.sql").read_text(
         encoding="utf-8"
     )
     sql = "\n".join(

@@ -1,5 +1,5 @@
 """The umbrella roll-up applier (design › Workflows › umbrella roll-up applier;
-ADR-0034; task 3.1).
+ADR-0044; task 3.1).
 
 The roll-up is a pure function of the counting child states held in the same
 DSQL database, applied **synchronously inside the triggering transaction**:

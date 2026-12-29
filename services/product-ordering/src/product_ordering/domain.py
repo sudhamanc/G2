@@ -122,7 +122,7 @@ ALLOWED_TRANSITIONS: dict[str, set[str]] = {
 }
 
 
-#: The **internal-only** roll-up transition set (ADR-0034 decision 2): the
+#: The **internal-only** roll-up transition set (ADR-0044 decision 2): the
 #: command/report set plus the umbrella roll-up's two declared exceptions
 #: (``acknowledged → failed`` and ``inProgress → cancelled``). Used only by the
 #: roll-up applier; ``validate_transition`` (the command/report guard) keeps

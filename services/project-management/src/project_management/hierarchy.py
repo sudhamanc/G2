@@ -296,7 +296,7 @@ _UPDATE_SITE_GROUP = (
     "UPDATE project_site SET rollout_group_id = %s, updated_at = now() WHERE id = %s"
 )
 
-# Release SQL (project_release, project_release_site — migrations 0124/0125;
+# Release SQL (project_release, project_release_site — migrations 0146/0147;
 # the release membership table is never joined: two parameterized reads, the
 # in-memory fake's fixed vocabulary).
 _RELEASE_COLUMNS = (

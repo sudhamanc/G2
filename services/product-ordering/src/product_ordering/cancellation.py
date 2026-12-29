@@ -214,7 +214,7 @@ def create_cancellation(request: TmfRequest) -> TmfResponse:
             state=plan.order_target,
             correlation_id=correlation_id,
         )
-        # Umbrella roll-up hook (ADR-0034): cancelling (or moving into a
+        # Umbrella roll-up hook (ADR-0044): cancelling (or moving into a
         # cancellation state) a child order re-evaluates its parent umbrella in
         # this same transaction; a standalone umbrella/transactional order has
         # no parent and publishes no parent event.

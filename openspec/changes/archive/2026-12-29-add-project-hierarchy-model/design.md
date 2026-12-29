@@ -30,7 +30,7 @@ always-on compute), §8.4 (DSQL limits), and the spec deltas in
   decomposition/orchestration chain for child and transactional orders, project
   feed mechanics, idempotency, outbox events, Cedar scoping.
 - Carry the two umbrella roll-up transitions through the state machine, contract
-  and code as internal-only transitions (ADR-0034).
+  and code as internal-only transitions (ADR-0044).
 
 **Non-Goals (design-level boundaries):**
 
@@ -38,7 +38,7 @@ always-on compute), §8.4 (DSQL limits), and the spec deltas in
   or serviceability gating, no bulk operations, no multi-level hierarchy — all
   out of scope per the proposal and deferred to later roadmap changes.
 - No change to orchestration: it builds plans from service orders only, and an
-  umbrella order produces none (ADR-0034 decision 4).
+  umbrella order produces none (ADR-0044 decision 4).
 - No new event type on product-ordering; the parent roll-up rides the existing
   `ProductOrderStateChangeEvent`.
 - No new agent, no new external system, no new transport.
@@ -51,7 +51,7 @@ always-on compute), §8.4 (DSQL limits), and the spec deltas in
    internal-only transitions (`ALLOWED_TRANSITIONS` stays the command set; a
    roll-up-only set adds `acknowledged → failed` and `inProgress → cancelled`).
    Command-driven transitions to those targets still reject with 409.
-   → [ADR-0034](../../docs/adr/0034-umbrella-rollup-synchronous-internal-transitions.md).
+   → [ADR-0044](../../docs/adr/0044-umbrella-rollup-synchronous-internal-transitions.md).
    Alternatives rejected: event-driven roll-up consumer (latency, ordering,
    duplicate-delivery risk); scheduled sweeper (stale parent states); order-level
    durable execution (banned, AGENTS.md §2.2).
@@ -64,16 +64,16 @@ always-on compute), §8.4 (DSQL limits), and the spec deltas in
    endpoint output; PO receives only the parameter name and resolves it at
    invocation (Parameters mechanism) — so there is **no stack-level PO → PM
    reference** and the delivered deploy order is unchanged (board m-4084,
-   ADR-0035 revision). The umbrella-final 409 check is a local read.
+   ADR-0045 revision). The umbrella-final 409 check is a local read.
    Only umbrella-order revisions read site release state; the revision-customer
    guard (present and intersecting the supplemented order's customer ids) is a
    local check applied to both umbrella revisions and child-order revisions.
-   → [ADR-0035](../../docs/adr/0035-intake-hierarchy-reference-lookup-sync-project-management.md).
+   → [ADR-0045](../../docs/adr/0045-intake-hierarchy-reference-lookup-sync-project-management.md).
    Alternatives rejected: a local projection of project/site state (staleness
    would accept unreleased sites); post-acceptance validation (spec forbids a
    created-then-rejected order and its events); routing the read through the
    integration-hub `/invoke` seam (external-system boundary, extra hop, hub
-   error model — ADR-0035 Alternatives); `Fn.importValue` cycle bypass
+   error model — ADR-0045 Alternatives); `Fn.importValue` cycle bypass
    (breaks fresh bootstrap).
 3. **The release-driven hierarchy is new project-management tables**
    (`project_rollout_group`, `project_release`, `project_release_site`, plus a
@@ -82,7 +82,7 @@ always-on compute), §8.4 (DSQL limits), and the spec deltas in
    read time, never stored**, and releasing as one atomic DSQL transaction with
    transactional-outbox events. Pre-existing sites are backfilled `released` by
    the migration — no event, no audit entry.
-   → [ADR-0036](../../docs/adr/0036-release-driven-hierarchy-pm-tables-derived-change-path.md).
+   → [ADR-0046](../../docs/adr/0046-release-driven-hierarchy-pm-tables-derived-change-path.md).
    Alternatives rejected: storing the change path or a `live` flag (drift);
    modelling the hierarchy in product-ordering (ownership); a jsonb hierarchy
    blob (not indexable in DSQL).
@@ -113,7 +113,7 @@ always-on compute), §8.4 (DSQL limits), and the spec deltas in
   §8.4); showcase volumes (≤ 20 children per umbrella) bound it.
 - **Intake availability coupled to project-management** for child orders →
   fail-closed 503, idempotent retry, DLQ on the async entry; transactional and
-  umbrella acceptance unaffected (ADR-0035).
+  umbrella acceptance unaffected (ADR-0045).
 - **Residual workflow limitation (human-accepted):** a child order naming an
   umbrella in an own-flow final state (`cancelled`/`rejected`) is not explicitly
   rejected at intake; the roll-up simply never runs for it. Recorded in the
@@ -150,7 +150,7 @@ always-on compute), §8.4 (DSQL limits), and the spec deltas in
    before ProjectManagement — the PM stack consumes the PO `ApiEndpoint`
    output). The SSM seam breaks the reverse edge instead of reordering the
    stacks: until the PM stack has deployed and written the parameter,
-   child-order intake fails closed with 503 (ADR-0035 semantics); smoke checks
+   child-order intake fails closed with 503 (ADR-0045 semantics); smoke checks
    run after both stacks.
 6. **Rollback:** every migration is additive; rollback drops the added
    columns/tables. No delivered behaviour depends on the new structures, so a
@@ -321,7 +321,7 @@ sequenceDiagram
 Orchestration flows are unchanged: child and transactional orders walk the
 delivered decomposition → plan → plan-item durable executions chain; no plan
 coordinator or plan-item execution is added, because an umbrella order produces
-no service orders and therefore no plan (ADR-0034).
+no service orders and therefore no plan (ADR-0044).
 
 ### Events and interfaces
 
@@ -348,7 +348,7 @@ revision.
 | Data | Owner | Notes |
 |---|---|---|
 | Order classification, parent/agreement/project references, roll-up state | product-ordering | Typed columns on `product_order`; roll-up state is the order's own `state` column |
-| Rollout groups, releases, site membership, site `release_state` | project-management | New tables + column (ADR-0036) |
+| Rollout groups, releases, site membership, site `release_state` | project-management | New tables + column (ADR-0046) |
 | Project, sites, milestones, RAID, tasks, audit | project-management | Delivered ownership |
 | Service orders, orchestration plans, plan items | service-ordering / orchestration | Unchanged; none for umbrellas |
 
@@ -461,7 +461,7 @@ it without changing any spec.
 | # | HLD question | Resolved in | Decision |
 |---|---|---|---|
 | 1 | ProductOrder extension field names/shapes | **Contracts › product-ordering** | `orderClassification` (6-value enum), `parentOrderReference`, `projectReference` as declared Galaxy extensions; agreement stays `agreementReference` |
-| 2 | DSQL DDL, migration numbers, backfill guard | **Data model** | PM `0123`–`0137` (15 files), PO `0026`–`0034` (9 files) — DSQL-conformant: plain `ADD COLUMN` + `ADD CONSTRAINT … NOT VALID` + `ALTER TABLE ASYNC … VALIDATE CONSTRAINT` (blocker D1); nullable `release_state` + re-runnable `UPDATE … WHERE release_state IS NULL` backfill |
+| 2 | DSQL DDL, migration numbers, backfill guard | **Data model** | PM `0145`–`0159` (15 files), PO `0028`–`0036` (9 files) — DSQL-conformant: plain `ADD COLUMN` + `ADD CONSTRAINT … NOT VALID` + `ALTER TABLE ASYNC … VALIDATE CONSTRAINT` (blocker D1); nullable `release_state` + re-runnable `UPDATE … WHERE release_state IS NULL` backfill |
 | 3 | Roll-up applier hook points + OCC wrapper | **Workflows › roll-up**, **Handlers** | Hooked into `reports.py`, `cancellation.py`, `accept.py`, `unhold`; one shared `apply_rollup()` inside the existing `galaxy_common.db.transaction()` OCC retry |
 | 4 | `ProjectClient` endpoint/payload/error mapping | **Integration**, **Contracts › project-management** | Two bounded reads sharing the transport: `GET /customerProject/{id}/releaseView` (child intake, project reference known) and `GET /order/{orderId}/releaseView` (umbrella-revision intake, the authoritatively linked project); connect 2 s / read 3 s, no retries, fail-closed 503 |
 | 5 | Revision scope-change detection + tests | **Workflows › umbrella-revision path check** | Per-site diff: order-level item digest + place-set membership; tests in **Test design hooks** |
@@ -623,10 +623,10 @@ used for the new tables below.
 **project-management** (next migration numbers after `0122`; conformant
 constraint pattern — plain `ADD COLUMN`, then `ADD CONSTRAINT … NOT VALID`,
 then `ALTER TABLE ASYNC … VALIDATE CONSTRAINT`, one DDL statement per file;
-**15 files, 0123–0137**):
+**15 files, 0145–0159**):
 
 ```sql
--- 0123_project_rollout_group.sql
+-- 0145_project_rollout_group.sql
 CREATE TABLE project_rollout_group (
   id                   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   customer_project_id  uuid NOT NULL REFERENCES project_customer_project(id),
@@ -638,7 +638,7 @@ CREATE TABLE project_rollout_group (
   CONSTRAINT ck_project_rollout_group_name CHECK (length(btrim(name)) > 0)
 );
 
--- 0124_project_release.sql
+-- 0146_project_release.sql
 CREATE TABLE project_release (
   id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   rollout_group_id    uuid NOT NULL REFERENCES project_rollout_group(id),
@@ -650,7 +650,7 @@ CREATE TABLE project_release (
   CONSTRAINT ck_project_release_state CHECK (state IN ('pending', 'released'))
 );
 
--- 0125_project_release_site.sql  (a site is in at most one release)
+-- 0147_project_release_site.sql  (a site is in at most one release)
 CREATE TABLE project_release_site (
   release_id uuid NOT NULL REFERENCES project_release(id),
   site_id    uuid NOT NULL REFERENCES project_site(id),
@@ -659,32 +659,32 @@ CREATE TABLE project_release_site (
   CONSTRAINT uq_project_release_site_site UNIQUE (site_id)
 );
 
--- 0126_project_site_release_state.sql  (plain ADD COLUMN; nullable; backfilled in 0132)
+-- 0148_project_site_release_state.sql  (plain ADD COLUMN; nullable; backfilled in 0154)
 ALTER TABLE project_site ADD COLUMN release_state text;
 
--- 0127_project_site_rollout_group_id.sql  (plain ADD COLUMN; group membership lives here)
+-- 0149_project_site_rollout_group_id.sql  (plain ADD COLUMN; group membership lives here)
 ALTER TABLE project_site ADD COLUMN rollout_group_id uuid;
 
--- 0128_ck_project_site_release_state.sql  (CHECK added NOT VALID — no inline column constraint)
+-- 0150_ck_project_site_release_state.sql  (CHECK added NOT VALID — no inline column constraint)
 ALTER TABLE project_site
   ADD CONSTRAINT ck_project_site_release_state
   CHECK (release_state IN ('unreleased', 'released')) NOT VALID;
 
--- 0129_fk_project_site_rollout_group.sql  (FK added NOT VALID)
+-- 0151_fk_project_site_rollout_group.sql  (FK added NOT VALID)
 ALTER TABLE project_site
   ADD CONSTRAINT fk_project_site_rollout_group
   FOREIGN KEY (rollout_group_id) REFERENCES project_rollout_group(id) NOT VALID;
 
--- 0130_validate_ck_project_site_release_state.sql
+-- 0152_validate_ck_project_site_release_state.sql
 ALTER TABLE ASYNC project_site VALIDATE CONSTRAINT ck_project_site_release_state;
 
--- 0131_validate_fk_project_site_rollout_group.sql
+-- 0153_validate_fk_project_site_rollout_group.sql
 ALTER TABLE ASYNC project_site VALIDATE CONSTRAINT fk_project_site_rollout_group;
 
--- 0132_backfill_project_site_release_state.sql  (DML, re-runnable guard; after validation — NULL rows pass the CHECK)
+-- 0154_backfill_project_site_release_state.sql  (DML, re-runnable guard; after validation — NULL rows pass the CHECK)
 UPDATE project_site SET release_state = 'released' WHERE release_state IS NULL;
 
--- 0133..0137 — CREATE INDEX ASYNC (one statement per file)
+-- 0155..0159 — CREATE INDEX ASYNC (one statement per file)
 CREATE INDEX ASYNC project_rollout_group_project_idx ON project_rollout_group (customer_project_id);
 CREATE INDEX ASYNC project_release_group_idx ON project_release (rollout_group_id);
 CREATE INDEX ASYNC project_release_project_idx ON project_release (customer_project_id);
@@ -698,15 +698,15 @@ constraint, because removal sets it back to `NULL`); release membership is
 `project_release_site` with `UNIQUE (site_id)`. The two new `project_site`
 columns follow the DSQL `ALTER TABLE` constraint rule above (plain `ADD
 COLUMN` → `ADD CONSTRAINT … NOT VALID` → `ALTER TABLE ASYNC … VALIDATE
-CONSTRAINT`). `release_state` is added **nullable** so the backfill (`0132`) is
+CONSTRAINT`). `release_state` is added **nullable** so the backfill (`0154`) is
 a separate DML migration with a re-runnable `WHERE release_state IS NULL`
-guard (ADR-0036); the application always sets it explicitly on insert (umbrella
+guard (ADR-0046); the application always sets it explicitly on insert (umbrella
 → `unreleased`, transactional/auto-release → `released`, child → joins the
-existing released site). The async CHECK validation (`0130`) runs **before**
+existing released site). The async CHECK validation (`0152`) runs **before**
 the backfill and always succeeds — existing rows are NULL and NULL passes the
 CHECK (`NULL IN (…)` is UNKNOWN), mirroring the delivered `0116`/`0117`/`0122`
 ordering. The site's `releaseId` is **derived** by joining `project_release_site`
-on `site_id` (never stored); `changePath` is derived at read time (ADR-0036
+on `site_id` (never stored); `changePath` is derived at read time (ADR-0046
 decision 3). The backfill writes **no** outbox rows and **no** audit entries
 (spec requirement).
 
@@ -729,37 +729,37 @@ per-site services/roll-up derive from `project_order_site` + item rows, so
 umbrella items never appear as site services). Board m-4162 confirmed.
 
 **product-ordering** (next migration numbers after `0025`; same conformant
-constraint pattern — **9 files, 0026–0034**):
+constraint pattern — **9 files, 0028–0036**):
 
 ```sql
--- 0026_product_order_classification_column.sql  (plain ADD COLUMN)
+-- 0028_product_order_classification_column.sql  (plain ADD COLUMN)
 ALTER TABLE product_order ADD COLUMN order_classification text;
 
--- 0027_product_order_parent_order_id.sql  (plain ADD COLUMN; the roll-up key)
+-- 0029_product_order_parent_order_id.sql  (plain ADD COLUMN; the roll-up key)
 ALTER TABLE product_order ADD COLUMN parent_order_id uuid;
 
--- 0028_product_order_project_external_id.sql  (plain ADD COLUMN; project-management's customerProject.id, as text)
+-- 0030_product_order_project_external_id.sql  (plain ADD COLUMN; project-management's customerProject.id, as text)
 ALTER TABLE product_order ADD COLUMN project_external_id text;
 
--- 0029_ck_product_order_classification.sql  (CHECK added NOT VALID — no inline column constraint)
+-- 0031_ck_product_order_classification.sql  (CHECK added NOT VALID — no inline column constraint)
 ALTER TABLE product_order
   ADD CONSTRAINT ck_product_order_classification
   CHECK (order_classification IN (
     'umbrella', 'umbrellaRevision', 'child', 'childRevision',
     'transactional', 'transactionalRevision')) NOT VALID;
 
--- 0030_fk_product_order_parent_order.sql  (same-component FK added NOT VALID)
+-- 0032_fk_product_order_parent_order.sql  (same-component FK added NOT VALID)
 ALTER TABLE product_order
   ADD CONSTRAINT fk_product_order_parent_order
   FOREIGN KEY (parent_order_id) REFERENCES product_order(id) NOT VALID;
 
--- 0031_validate_ck_product_order_classification.sql
+-- 0033_validate_ck_product_order_classification.sql
 ALTER TABLE ASYNC product_order VALIDATE CONSTRAINT ck_product_order_classification;
 
--- 0032_validate_fk_product_order_parent_order.sql
+-- 0034_validate_fk_product_order_parent_order.sql
 ALTER TABLE ASYNC product_order VALIDATE CONSTRAINT fk_product_order_parent_order;
 
--- 0033, 0034 — CREATE INDEX ASYNC (one statement per file)
+-- 0035, 0036 — CREATE INDEX ASYNC (one statement per file)
 CREATE INDEX ASYNC product_order_parent_idx ON product_order (parent_order_id, order_classification);
 CREATE INDEX ASYNC product_order_classification_idx ON product_order (order_classification);
 ```
@@ -776,9 +776,9 @@ against existing rows that are NULL (a new column), so they always succeed.
 
 **Migration file allocation (build planning — blocker D1).** The conformant
 constraint pattern expands the migration files beyond the earlier
-`0123–0132` / `0026–0030` sketch: **project-management `0123–0137` (15 files)**
-and **product-ordering `0026–0034` (9 files)**, one DDL statement per file (the
-backfill `0132` is the only DML; the five PM and two PO `CREATE INDEX ASYNC`
+`0145–0154` / `0028–0032` sketch: **project-management `0145–0159` (15 files)**
+and **product-ordering `0028–0036` (9 files)**, one DDL statement per file (the
+backfill `0154` is the only DML; the five PM and two PO `CREATE INDEX ASYNC`
 statements are separate files). The delivery-planner re-lists the tasks 1.1/1.2
 `[files:]` lists and numbering accordingly (they own `tasks.md`), and the
 **task 7.3 bundled-migration parity sync**
@@ -807,13 +807,13 @@ non-retryable; OCC conflicts are retryable (`galaxy-dsql` rule 8).
 ### Workflows and jobs
 
 **No new durable functions.** The roll-up is a pure function of child states in
-the same database (ADR-0034), the release command is one atomic transaction
-(ADR-0036), and the order feed is an event-driven Lambda — so there are **no**
+the same database (ADR-0044), the release command is one atomic transaction
+(ADR-0046), and the order feed is an event-driven Lambda — so there are **no**
 `wait_for_callback`, wait-for-condition polling, jeopardy timers, PONR,
 compensation sagas, the 1-year rollover guard or qualified-alias invocations to
 specify: none is added. The plan coordinator and plan-item executions are
 **unchanged** — an umbrella order produces no service orders, therefore no plan
-and no plan items (ADR-0034 decision 4); the plan-item eligibility rule is
+and no plan items (ADR-0044 decision 4); the plan-item eligibility rule is
 untouched. The synchronous flows below are transactional steps, not durable
 operations; their only retry layer is the OCC wrapper (layered retry ownership,
 AGENTS.md §2.4 — no second retry layer).
@@ -864,7 +864,7 @@ in order, first failure rejects the whole order (nothing stored):
    and is the spec's "invalid reference … 400 naming it" case — no spec change.
    Covered by a dedicated cross-customer test (Test design hooks › roll-up
    matrix and contract tests).
-4. **Released-site gate** (the one bounded PM read, ADR-0035): every `place` is
+4. **Released-site gate** (the one bounded PM read, ADR-0045): every `place` is
    a site of the project (`400` otherwise) in release state `released` (`409
    SiteNotReleased` otherwise); a child order with no place is `400`.
 5. **Umbrella-revision path check** (umbrella revisions only — see below).
@@ -1092,7 +1092,7 @@ change.
 
 - **product-ordering → project-management** (new edge): two synchronous M2M HTTP
   reads via the new `ProjectClient` (`project_client.py`), following the
-  delivered `OrderClient` pattern (ADR-0015/0035). Transport: sync REST; auth:
+  delivered `OrderClient` pattern (ADR-0015/0045). Transport: sync REST; auth:
   the component's own M2M client-credentials token from Secrets Manager; base
   URL resolved **at invocation** from the **component-neutral SSM config seam** —
   the env var `PROJECT_MANAGEMENT_BASE_URL_PARAM` carries the parameter **name**
@@ -1100,7 +1100,7 @@ change.
   its own endpoint output), resolved via the Parameters mechanism (base URL
   cached per execution environment, response never cached) — never request- or
   event-derived, no SSRF surface, and **no stack-level PO → PM reference** (board
-  m-4084, ADR-0035 revision); connect 2 s / read 3 s; **no retries in the request
+  m-4084, ADR-0045 revision); connect 2 s / read 3 s; **no retries in the request
   path** (the caller's idempotent retry is the retry layer). The two reads share
   that transport and the `/tmf-api/projectManagement/v5` base path:
   - **child-order intake** (one bounded call):
@@ -1292,7 +1292,7 @@ roll-up `ProductOrderStateChangeEvent`; no event-payload change is required.
   — the project-management API base URL. The **project-management stack owns and
   writes it** from its own `ApiEndpoint` output (the PM stack is the sole
   writer); the product-ordering functions are **read-only** consumers. This
-  amends the earlier "no new SSM parameter" note (board m-4084, ADR-0035
+  amends the earlier "no new SSM parameter" note (board m-4084, ADR-0045
   revision).
 - **Environment variable:** product-ordering gains `PROJECT_MANAGEMENT_BASE_URL_PARAM`
   — the **name** of the SSM parameter above (not the URL itself); it is static
@@ -1311,14 +1311,14 @@ roll-up `ProductOrderStateChangeEvent`; no event-payload change is required.
 - **Runtime resolution:** the `ProjectClient` resolves the base URL **at
   invocation** through the platform's **Parameters mechanism** (Lambda Extension
   or a cached boto3 read, AGENTS.md §5/§8.5). **Bounded cache / fresh-read
-  semantics as decided (ADR-0035):** the **base URL is cached per execution
+  semantics as decided (ADR-0045):** the **base URL is cached per execution
   environment**; the **response is never cached** — site release state is read
   fresh at every intake, so a site released between submissions is never missed
   (and vice versa).
 - **Fail closed:** a **missing or unreadable parameter** (or an unavailable PM
   service) maps to TMF `503 ProjectManagementUnavailable` — nothing stored, the
   idempotency record is not consumed as a success, and a retry under the same
-  `Idempotency-Key` creates exactly one order once readable (ADR-0035 decision 2;
+  `Idempotency-Key` creates exactly one order once readable (ADR-0045 decision 2;
   until the PM stack has deployed and written the parameter, child-order intake
   fails closed with 503).
 - **IAM:** one least-privilege `ssm:GetParameter` grant on the two

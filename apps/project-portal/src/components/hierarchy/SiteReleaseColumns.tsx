@@ -6,7 +6,7 @@
  *
  * - `releaseState` Badge: `unreleased` | `released`.
  * - `changePath` Badge: `inPlace` | `inFlightChange` | `changeOrder` —
- *   derived at read time by the API (never stored, ADR-0036) and rendered as
+ *   derived at read time by the API (never stored, ADR-0046) and rendered as
  *   returned.
  * - Per-site services and rolled-up status come from the site's **released
  *   execution orders only**: the API excludes umbrella-order items from

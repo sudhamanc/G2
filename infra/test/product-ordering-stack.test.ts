@@ -41,7 +41,7 @@ const AUTH_TOKEN_ENDPOINT =
   'https://galaxy-dev-users.auth.us-east-2.amazoncognito.com/oauth2/token';
 const SIMULATOR_ROLE_ARN =
   'arn:aws:iam::123456789012:role/galaxy-dev-cpqsimulator-apifunctionrole-abc123';
-// add-project-hierarchy-model task 7.2 (design › Configuration; ADR-0035
+// add-project-hierarchy-model task 7.2 (design › Configuration; ADR-0045
 // revision, board m-4084): the component-neutral SSM config seam. The
 // product-ordering stack knows only the parameter NAME (static stack
 // configuration) — the project-management stack writes the value from its own
@@ -337,7 +337,7 @@ describe('ProductOrderingStack — consumer env split (7.2, TM-PO-01)', () => {
 
 describe('ProductOrderingStack — ProjectClient SSM config seam (add-project-hierarchy-model 7.2)', () => {
   // design › Configuration (SSM parameter / Environment variable / No
-  // stack-level PO → PM reference / IAM); ADR-0035 revision (board m-4084);
+  // stack-level PO → PM reference / IAM); ADR-0045 revision (board m-4084);
   // threat-model Galaxy-specific check 1. The product-ordering stack reads the
   // parameter by NAME (static stack configuration) and holds a read-only grant
   // scoped to its deterministic ARN — never an import of the PM stack.

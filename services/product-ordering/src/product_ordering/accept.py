@@ -1036,7 +1036,7 @@ def _accept_core(
 
     # 4b. Classify (pure, no I/O — design › Workflows › child-order intake
     #     step 2) and validate the hierarchy references of a child order (step
-    #     3 — local reads + one bounded project-management read, ADR-0035),
+    #     3 — local reads + one bounded project-management read, ADR-0045),
     #     the child-order revision reference inheritance and the
     #     umbrella-revision path check (task 3.5). The intake path is agreement
     #     iff the order carries an agreement reference (delivered D14). A
@@ -1557,7 +1557,7 @@ def _accept_core(
                 correlation_id=correlation_id,
             )
         ]
-        # Umbrella roll-up hook (ADR-0034): a child acceptance re-evaluates the
+        # Umbrella roll-up hook (ADR-0044): a child acceptance re-evaluates the
         # umbrella in this same transaction. The accepted child starts
         # `acknowledged`, so this normally changes nothing and publishes no
         # parent event; an umbrella in an own-flow state is never moved.

@@ -369,7 +369,7 @@ def _subresource_project_ids(
 
 # --------------------------------------------------------------------------
 # Site release lifecycle + services (add-project-hierarchy-model, task 2.3;
-# design › Handlers and modules; ADR-0036; threat-model I3/D3)
+# design › Handlers and modules; ADR-0046; threat-model I3/D3)
 # --------------------------------------------------------------------------
 
 #: The site release lifecycle states (contract › SiteReleaseState).
@@ -378,7 +378,7 @@ _RELEASED = "released"
 _SITE_RELEASE_STATES = frozenset({_UNRELEASED, _RELEASED})
 
 #: The derived site change paths (contract › SiteChangePath) — never stored
-#: (ADR-0036 decision 3: ``live`` is a condition, not a stored state).
+#: (ADR-0046 decision 3: ``live`` is a condition, not a stored state).
 _CHANGE_PATH_IN_PLACE = "inPlace"
 _CHANGE_PATH_IN_FLIGHT = "inFlightChange"
 _CHANGE_PATH_CHANGE_ORDER = "changeOrder"
@@ -405,7 +405,7 @@ _RELEASE_VIEW_RESOURCE = "ProjectReleaseView"
 _RELEASE_VIEW_SOURCE_COMPONENT = "product-ordering"
 
 #: Site reads with the release lifecycle columns (``release_state`` — added
-#: 0126, backfilled 0132; ``rollout_group_id`` — added 0127).
+#: 0148, backfilled 0154; ``rollout_group_id`` — added 0149).
 _SITE_RELEASE_COLUMNS = (
     "id",
     "customer_project_id",
@@ -449,7 +449,7 @@ def _id_or_none(value: Any) -> str | None:
 def _site_release_state(row: dict[str, Any]) -> str:
     """The site's release lifecycle state. A missing/NULL value resolves to
     ``released`` — project sites registered before the release lifecycle start
-    ``released`` (migration 0132; spec requirement "Project sites registered
+    ``released`` (migration 0154; spec requirement "Project sites registered
     before the release lifecycle start released")."""
     state = row.get("release_state")
     if isinstance(state, str) and state in _SITE_RELEASE_STATES:
@@ -458,7 +458,7 @@ def _site_release_state(row: dict[str, Any]) -> str:
 
 
 def _site_change_path(release_state: str, item_states: Sequence[str]) -> str:
-    """The derived change path (ADR-0036 decision 3, never stored):
+    """The derived change path (ADR-0046 decision 3, never stored):
 
     - ``unreleased`` → ``inPlace``;
     - ``released`` and **live** — at least one active service and every active
@@ -840,7 +840,7 @@ def get_project_release_view(request: TmfRequest) -> TmfResponse:
     """``GET /tmf-api/projectManagement/v5/customerProject/{id}/releaseView``.
 
     The bounded read model product-ordering consumes at child-order intake
-    (ADR-0035 — one round trip): the project's identity, customer and state
+    (ADR-0045 — one round trip): the project's identity, customer and state
     plus every site's release state and derived change path. **Internal M2M
     read** — authorized by the Cedar action ``readProjectReleaseView`` on the
     ``ProjectReleaseView`` resource, bound to ``sourceComponent ==
@@ -880,7 +880,7 @@ def get_order_project_release_view(request: TmfRequest) -> TmfResponse:
     """``GET /tmf-api/projectManagement/v5/order/{orderId}/releaseView``.
 
     The **order-scoped** bounded release view product-ordering consumes at
-    umbrella-revision intake (F-01/F-02, ADR-0035): project-management resolves
+    umbrella-revision intake (F-01/F-02, ADR-0045): project-management resolves
     the customer project the given TMF622 product order is linked to through
     the order-feed link (``project_order.order_id``, unique) and returns that
     project's ``ProjectReleaseView``. This is the authoritative umbrella→project

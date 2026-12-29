@@ -96,7 +96,7 @@ info:
       agreement) and `projectReference` (exists, belongs to the order's
       customer, state `active`) — each validated at intake on both entries;
       every `place` MUST be a site of that project in release state `released`
-      (read synchronously from project-management, ADR-0035). A revision is
+      (read synchronously from project-management, ADR-0045). A revision is
       classified by the order it supplements and is never a new umbrella; a
       child-order revision inherits the original child's references, and a
       revision naming a different parent, agreement or project is rejected.
@@ -114,7 +114,7 @@ info:
       `projectReference`; the project is resolved authoritatively by
       project-management from the supplemented umbrella order's order-feed link
       (`GET /tmf-api/projectManagement/v5/order/{orderId}/releaseView`, the
-      order-scoped sibling of the child-intake release view; ADR-0035). A
+      order-scoped sibling of the child-intake release view; ADR-0045). A
       `projectReference` supplied on an umbrella revision is validated as a
       consistency check against that linked project and the umbrella's
       customer (a mismatch is `400 InvalidReference` naming the reference) and
@@ -439,7 +439,7 @@ paths:
           or release states).
         - **Released-site gate.** Every `place` of a child order must be a
           site of the referenced project in release state `released`, read
-          synchronously from project-management (ADR-0035, one bounded
+          synchronously from project-management (ADR-0045, one bounded
           lookup). A place that is not a site of the project is a TMF `400`
           naming the site; a site that is not `released` is a TMF `409`
           naming the site and its release state; a child order with no place
@@ -462,7 +462,7 @@ paths:
           order-feed link for the supplemented umbrella order — `GET
           /tmf-api/projectManagement/v5/order/{orderId}/releaseView` (the
           order-scoped sibling of the child-intake project-scoped
-          `releaseView`; ADR-0035, one bounded read). No stored link on the
+          `releaseView`; ADR-0045, one bounded read). No stored link on the
           umbrella and no linked child's project are used as fallbacks, so a
           **fresh** umbrella with no child order and no `projectReference`
           still yields the `409 SiteChangePathRequired` for a freshly released
@@ -2986,7 +2986,7 @@ components:
         site-release read, or the umbrella order's project link not yet
         projected — an order-scoped `404` — fails cleanly; no order or revision
         is stored, so the sender can retry with the same key and get exactly
-        one order/revision; reason `ProjectManagementUnavailable`; ADR-0035),
+        one order/revision; reason `ProjectManagementUnavailable`; ADR-0045),
         the policy service (decisions
         **fail closed** — access is never granted without an explicit allow, so
         the request is denied; reason `PolicyServiceUnavailable`), the database
@@ -4328,7 +4328,7 @@ components:
         order references (project-management's `customerProject` resource;
         TMF622 v5 has no native project field). Declared via the TMF
         extensibility framework (`@schemaLocation` on the resource). Validated
-        at intake against project-management (ADR-0035): the project exists,
+        at intake against project-management (ADR-0045): the project exists,
         belongs to the order's customer, and is in state `active`; every
         `place` of the order must be a site of this project in release state
         `released`. An umbrella order carries no project reference; the project

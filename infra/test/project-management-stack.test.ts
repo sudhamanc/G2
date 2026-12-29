@@ -1001,7 +1001,7 @@ describe('ProjectManagementStack — document storage (add-project-documents-and
 
 describe('ProjectManagementStack — ProjectClient config seam (add-project-hierarchy-model 7.2)', () => {
   // design › Configuration (SSM parameter); Security and IAM (SSM config seam,
-  // board m-4084); ADR-0035 revision. The project-management stack is the SOLE
+  // board m-4084); ADR-0045 revision. The project-management stack is the SOLE
   // writer of the parameter, written from its OWN ApiEndpoint output — the
   // component-neutral seam that keeps the ProductOrdering -> ProjectManagement
   // stack reference out of the graph.

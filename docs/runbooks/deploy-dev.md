@@ -2457,7 +2457,7 @@ config seam (below) removes the **reverse** stack-level edge
 (product-ordering → project-management) **instead of reordering the stacks** —
 there is no CDK import of the PM stack, no `cdk.Lazy`, no
 `Fn.importValue`/`exportValue` between the two, so the CDK `DependencyCycle` is
-broken without reordering (board m-4084, ADR-0035). Then **service-ordering**.
+broken without reordering (board m-4084, ADR-0045). Then **service-ordering**.
 
 Deploy in this order with the existing per-stack sections:
 `Galaxy-dev-ProductOrdering` (§3i) → `Galaxy-dev-ProjectManagement` (§3o) →
@@ -2491,12 +2491,12 @@ URL.
 The migration custom resources apply the new migrations and record them in the
 `schema_migrations` DSQL ledger (re-deploys are no-ops):
 
-- **project-management `0123`–`0137`** (15 files): the three hierarchy tables
+- **project-management `0145`–`0159`** (15 files): the three hierarchy tables
   (`project_rollout_group`, `project_release`, `project_release_site`), the two
   `project_site` columns (`release_state`, `rollout_group_id`) with the
   conformant `NOT VALID` → async-`VALIDATE` constraint pattern, the re-runnable
-  `released` backfill (`0132`), and the five `CREATE INDEX ASYNC` statements.
-- **product-ordering `0026`–`0034`** (9 files): the three reference columns
+  `released` backfill (`0154`), and the five `CREATE INDEX ASYNC` statements.
+- **product-ordering `0028`–`0036`** (9 files): the three reference columns
   (`order_classification`, `parent_order_id`, `project_external_id`), the
   classification CHECK + same-component parent FK with the same conformant
   pattern, and the two `CREATE INDEX ASYNC` statements.
@@ -2512,8 +2512,8 @@ aws cloudformation describe-stack-events --stack-name Galaxy-dev-ProductOrdering
 
 **Expected:** the `Custom::GalaxyProjectManagementMigrations` /
 `Custom::GalaxyProductOrderingMigrations` resources are `CREATE_COMPLETE` /
-`UPDATE_COMPLETE`, and the `schema_migrations` ledger carries the PM `0123`–
-`0137` and PO `0026`–`0034` entries. The backfill (`0132`) is **re-runnable** —
+`UPDATE_COMPLETE`, and the `schema_migrations` ledger carries the PM `0145`–
+`0159` and PO `0028`–`0036` entries. The backfill (`0154`) is **re-runnable** —
 a second application is a no-op and produces **no** outbox rows and **no**
 audit entries.
 
@@ -2581,7 +2581,7 @@ curl -si "$PM_BASE/customerProject/<project-id>/releaseView" \
 |---|---|---|
 | Child-order intake `503 ProjectManagementUnavailable` after both stacks deployed | The PM stack has not written the SSM parameter, or the PO functions' `ssm:GetParameter` grant is missing | Confirm `Galaxy-dev-ProjectManagement` completed (it writes the parameter from its `ApiEndpoint`); check the PO functions' `PROJECT_MANAGEMENT_BASE_URL_PARAM` and the read-only grant |
 | `DependencyCycle` on synth | A stack-level PO → PM reference was reintroduced | The SSM seam must stay: no CDK import, no `cdk.Lazy`, no `Fn.importValue`/`exportValue` between the two stacks |
-| Backfill appears to have run twice | Re-ran `0132` | It is a no-op by design (no events, no audit entries) — nothing to fix |
+| Backfill appears to have run twice | Re-ran `0154` | It is a no-op by design (no events, no audit entries) — nothing to fix |
 | `releaseView` returns data for a user token | The Cedar `sourceComponent` binding is missing | The read is M2M-only; check the additive `readProjectReleaseView` permit binds `sourceComponent == "product-ordering"` |
 
 ## 4. Smoke test, then idempotency re-run

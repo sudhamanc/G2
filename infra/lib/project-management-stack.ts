@@ -167,7 +167,7 @@ export interface ProjectManagementStackProps extends cdk.StackProps {
   /**
    * The product-ordering M2M client id (add-project-hierarchy-model task 7.1;
    * ComponentIdentities PUBLISHER_REGISTRY, ADR-0004) — the product-ordering
-   * component reads `GET /customerProject/{id}/releaseView` (ADR-0035) with its
+   * component reads `GET /customerProject/{id}/releaseView` (ADR-0045) with its
    * OWN dedicated M2M token, so this id is needed on two additive surfaces:
    *  - `GALAXY_AUTH_AUDIENCE` on the API function (the read's bearer must pass
    *    audience validation — the m-1252 per-caller-prop pattern); and
@@ -1260,7 +1260,7 @@ export class ProjectManagementStack extends cdk.Stack {
 
     // -------------------------------------- ProjectClient SSM config seam (7.2)
     // add-project-hierarchy-model task 7.2 (design › Configuration › SSM
-    // parameter; Security and IAM › SSM config seam; board m-4084; ADR-0035
+    // parameter; Security and IAM › SSM config seam; board m-4084; ADR-0045
     // revision): the component-neutral SSM configuration seam for the
     // product-ordering ProjectClient. THIS stack is the SOLE WRITER of the
     // parameter, written from its OWN `ApiEndpoint` output — so

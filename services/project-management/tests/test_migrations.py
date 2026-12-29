@@ -68,7 +68,7 @@ EXPECTED_TABLES = {
     "project_document_requirement",
     "project_note",
     # add-project-hierarchy-model (amended design › Data model, blocker D1;
-    # migration range 0123–0137): the rollout group, release and release-site
+    # migration range 0145–0159): the rollout group, release and release-site
     # tables.
     "project_rollout_group",
     "project_release",
@@ -89,7 +89,7 @@ EXPECTED_TABLES = {
 #: ten (0061–0073): the document identity unique index + the project/site/
 #: order/type indexes, the version browse index, the requirement spec-ref index
 #: and the note project-created/site/order indexes, plus
-#: add-project-hierarchy-model's five (0133–0137): the rollout-group project
+#: add-project-hierarchy-model's five (0155–0159): the rollout-group project
 #: index, the two release indexes (group, project), the site release-state
 #: index and the site rollout-group index.
 EXPECTED_ASYNC_INDEXES = 47
@@ -1012,32 +1012,32 @@ def test_documents_identity_indexes_are_unique_and_scope_key_is_checked() -> Non
 # release-site tables, the site release lifecycle columns, the NOT VALID
 # constraint + async validation pair, the re-runnable backfill and the five
 # async indexes (amended design › Data model, blocker D1; allocation
-# 0123–0137, one DDL statement per file).
+# 0145–0159, one DDL statement per file).
 # ---------------------------------------------------------------------------
 
 HIERARCHY_MIGRATION_FILES = [
-    "0123_project_rollout_group.sql",
-    "0124_project_release.sql",
-    "0125_project_release_site.sql",
-    "0126_project_site_release_state.sql",
-    "0127_project_site_rollout_group_id.sql",
-    "0128_ck_project_site_release_state.sql",
-    "0129_fk_project_site_rollout_group.sql",
-    "0130_validate_ck_project_site_release_state.sql",
-    "0131_validate_fk_project_site_rollout_group.sql",
-    "0132_backfill_project_site_release_state.sql",
-    "0133_idx_project_rollout_group_project.sql",
-    "0134_idx_project_release_group.sql",
-    "0135_idx_project_release_project.sql",
-    "0136_idx_project_site_release_state.sql",
-    "0137_idx_project_site_rollout_group.sql",
+    "0145_project_rollout_group.sql",
+    "0146_project_release.sql",
+    "0147_project_release_site.sql",
+    "0148_project_site_release_state.sql",
+    "0149_project_site_rollout_group_id.sql",
+    "0150_ck_project_site_release_state.sql",
+    "0151_fk_project_site_rollout_group.sql",
+    "0152_validate_ck_project_site_release_state.sql",
+    "0153_validate_fk_project_site_rollout_group.sql",
+    "0154_backfill_project_site_release_state.sql",
+    "0155_idx_project_rollout_group_project.sql",
+    "0156_idx_project_release_group.sql",
+    "0157_idx_project_release_project.sql",
+    "0158_idx_project_site_release_state.sql",
+    "0159_idx_project_site_rollout_group.sql",
 ]
 
 
 def test_hierarchy_migrations_apply_in_order_within_the_allocated_range() -> None:
     """Task 1.1 verify / amended design › Data model (blocker D1): the fifteen
     files apply through the delivered runner in version order, numbered
-    contiguously inside the allocated 0123–0137 block (one DDL statement per
+    contiguously inside the allocated 0145–0159 block (one DDL statement per
     file)."""
     files = sorted(
         p.name for p in MIGRATIONS_DIR.glob("*.sql") if 123 <= int(p.name[:4]) <= 137
@@ -1045,7 +1045,7 @@ def test_hierarchy_migrations_apply_in_order_within_the_allocated_range() -> Non
     assert files == HIERARCHY_MIGRATION_FILES
     assert [int(name[:4]) for name in files] == list(range(123, 138))
     for name in files:
-        assert 123 <= int(name[:4]) <= 137, f"{name} outside the 0123–0137 allocation"
+        assert 123 <= int(name[:4]) <= 137, f"{name} outside the 0145–0159 allocation"
 
 
 def test_rollout_group_schema_guarantees_exist() -> None:
@@ -1106,16 +1106,16 @@ def test_release_site_schema_guarantees_exist() -> None:
 
 
 def test_site_release_lifecycle_add_columns_are_plain_and_nullable() -> None:
-    """Amended design › Data model + ADR-0036 (blocker D1): DSQL rejects ANY
+    """Amended design › Data model + ADR-0046 (blocker D1): DSQL rejects ANY
     inline column constraint on ADD COLUMN (SQLSTATE 0A000), so release_state
     and rollout_group_id are added by plain nullable ADD COLUMN statements —
     no CHECK, no REFERENCES, no NOT NULL/DEFAULT inline."""
     site_alters = _alter_statements("project_site")
     add_columns = [s for s in site_alters if "add column" in s.lower()]
-    assert len(add_columns) == 2, "0126/0127 add the two columns once each"
+    assert len(add_columns) == 2, "0148/0149 add the two columns once each"
 
     release_state = [s for s in add_columns if "add column release_state" in s.lower()]
-    assert len(release_state) == 1, "0126 must add release_state once"
+    assert len(release_state) == 1, "0148 must add release_state once"
     assert " ".join(release_state[0].lower().split()) == (
         "alter table project_site add column release_state text;"
     )
@@ -1123,7 +1123,7 @@ def test_site_release_lifecycle_add_columns_are_plain_and_nullable() -> None:
     rollout_group = [
         s for s in add_columns if "add column rollout_group_id" in s.lower()
     ]
-    assert len(rollout_group) == 1, "0127 must add rollout_group_id once"
+    assert len(rollout_group) == 1, "0149 must add rollout_group_id once"
     assert " ".join(rollout_group[0].lower().split()) == (
         "alter table project_site add column rollout_group_id uuid;"
     )
@@ -1144,8 +1144,8 @@ def test_site_release_lifecycle_add_columns_are_plain_and_nullable() -> None:
 
 def test_site_release_state_check_is_added_not_valid_and_validated_async() -> None:
     """Amended design › Data model (blocker D1) + the 0116/0117 precedent: the
-    release_state CHECK is added NOT VALID (0128; applies to new writes), then
-    validated as an async DSQL job (0130)."""
+    release_state CHECK is added NOT VALID (0150; applies to new writes), then
+    validated as an async DSQL job (0152)."""
     statements = [" ".join(s.lower().split()) for s in _statements()]
     add_check = [
         s
@@ -1153,7 +1153,7 @@ def test_site_release_state_check_is_added_not_valid_and_validated_async() -> No
         if s.startswith("alter table project_site add constraint")
         and "ck_project_site_release_state" in s
     ]
-    assert len(add_check) == 1, "0128 must add the release_state CHECK once"
+    assert len(add_check) == 1, "0150 must add the release_state CHECK once"
     assert "not valid" in add_check[0]
     assert (
         "alter table project_site add constraint ck_project_site_release_state "
@@ -1176,8 +1176,8 @@ def test_site_release_state_check_is_added_not_valid_and_validated_async() -> No
 
 def test_site_rollout_group_fk_is_added_not_valid_and_validated_async() -> None:
     """Amended design › Data model (blocker D1): the rollout_group FK is added
-    NOT VALID (0129; applies to new writes), then validated asynchronously by
-    0131."""
+    NOT VALID (0151; applies to new writes), then validated asynchronously by
+    0153."""
     statements = [" ".join(s.lower().split()) for s in _statements()]
     add_fk = [
         s
@@ -1185,7 +1185,7 @@ def test_site_rollout_group_fk_is_added_not_valid_and_validated_async() -> None:
         if s.startswith("alter table project_site add constraint")
         and "fk_project_site_rollout_group" in s
     ]
-    assert len(add_fk) == 1, "0129 must add the rollout_group FK once"
+    assert len(add_fk) == 1, "0151 must add the rollout_group FK once"
     assert "not valid" in add_fk[0]
     assert (
         "alter table project_site add constraint fk_project_site_rollout_group "
@@ -1209,25 +1209,25 @@ def test_site_rollout_group_fk_is_added_not_valid_and_validated_async() -> None:
 
 def test_hierarchy_validations_run_before_the_backfill() -> None:
     """Task 1.1 verify / amended design › Data model: the async validations
-    (0130 CHECK, 0131 FK) run before the backfill (0132) — existing rows are
+    (0152 CHECK, 0153 FK) run before the backfill (0154) — existing rows are
     NULL and NULL passes the CHECK (NULL IN (…) is UNKNOWN), so validation
     always succeeds; the backfill then sets a CHECK-allowed value."""
     numbers = {name: int(name[:4]) for name in HIERARCHY_MIGRATION_FILES}
     assert (
-        numbers["0126_project_site_release_state.sql"]
-        < numbers["0128_ck_project_site_release_state.sql"]
+        numbers["0148_project_site_release_state.sql"]
+        < numbers["0150_ck_project_site_release_state.sql"]
     )
     assert (
-        numbers["0128_ck_project_site_release_state.sql"]
-        < numbers["0130_validate_ck_project_site_release_state.sql"]
+        numbers["0150_ck_project_site_release_state.sql"]
+        < numbers["0152_validate_ck_project_site_release_state.sql"]
     )
     assert (
-        numbers["0130_validate_ck_project_site_release_state.sql"]
-        < numbers["0132_backfill_project_site_release_state.sql"]
+        numbers["0152_validate_ck_project_site_release_state.sql"]
+        < numbers["0154_backfill_project_site_release_state.sql"]
     )
     assert (
-        numbers["0131_validate_fk_project_site_rollout_group.sql"]
-        < numbers["0132_backfill_project_site_release_state.sql"]
+        numbers["0153_validate_fk_project_site_rollout_group.sql"]
+        < numbers["0154_backfill_project_site_release_state.sql"]
     )
 
     statements = [" ".join(s.lower().split()) for s in _statements()]
@@ -1242,7 +1242,7 @@ def test_hierarchy_validations_run_before_the_backfill() -> None:
 
 def test_hierarchy_async_indexes_exist() -> None:
     """Task 1.1 verify / amended design › Data model: the five plain CREATE
-    INDEX ASYNC statements (0133–0137) over the typed filter columns."""
+    INDEX ASYNC statements (0155–0159) over the typed filter columns."""
     statements = " ".join(" ".join(_statements()).lower().split())
     for expected in (
         (
@@ -1273,13 +1273,13 @@ def test_hierarchy_async_indexes_exist() -> None:
 
 def test_backfill_sets_pre_existing_sites_released_without_events_or_audit() -> None:
     """Task 1.1 verify (threat-model T4/R2, code-review carry-forward 5):
-    0132 is the re-runnable DML backfill — pre-existing sites (release_state
+    0154 is the re-runnable DML backfill — pre-existing sites (release_state
     NULL) become 'released', the migration writes only project_site (no outbox
     row, no audit entry) and a second run is a no-op."""
     from fakedb import FakeDSQL
 
     body = _strip_comments(
-        (MIGRATIONS_DIR / "0132_backfill_project_site_release_state.sql").read_text(
+        (MIGRATIONS_DIR / "0154_backfill_project_site_release_state.sql").read_text(
             encoding="utf-8"
         )
     )

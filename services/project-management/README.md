@@ -160,7 +160,7 @@ release-driven hierarchy — see
 The extended `projectSite` reads (delivered operations, extended by this
 change): `listProjectSite` / `getProjectSite` now derive **`releaseState`**
 (`unreleased | released`), **`changePath`** (`inPlace | inFlightChange |
-changeOrder` — **derived, read-only, never stored**, ADR-0036) and **`releaseId`**
+changeOrder` — **derived, read-only, never stored**, ADR-0046) and **`releaseId`**
 (nullable, read-only, derived from the membership table) at read time, and the
 site list gains the filters `releaseState`, `rolloutGroupId` and `releaseId`
 (with `X-Total-Count`/`X-Result-Count`). Per-site services and the rolled-up
@@ -589,7 +589,7 @@ stack traces; the correlation id is always in the response header.
 
 Rollout groups as sub-projects, releases as execution batches, the site
 release lifecycle state with the derived change path, and the internal M2M
-release view. Design › Workflows / Handlers; ADR-0036 (the PM tables and the
+release view. Design › Workflows / Handlers; ADR-0046 (the PM tables and the
 derived change path); spec delta
 [`openspec/changes/add-project-hierarchy-model/specs/project-management/spec.md`](../../openspec/changes/add-project-hierarchy-model/specs/project-management/spec.md).
 
@@ -647,7 +647,7 @@ one release. Managed through the fail-closed Cedar action **`manageRelease`**:
 Every project site carries a **release lifecycle state** — `unreleased`
 (registered from an agreement-path umbrella order) or `released` (its release
 was released, or a transactional-path order auto-released it) — and exposes
-its **change path**, all **derived at read time and never stored** (ADR-0036):
+its **change path**, all **derived at read time and never stored** (ADR-0046):
 
 | Condition | `releaseState` | `changePath` |
 |---|---|---|
@@ -657,7 +657,7 @@ its **change path**, all **derived at read time and never stored** (ADR-0036):
 
 `live` is a **condition, not a stored state**. Sites registered **before** this
 change start `released` in no release (the delivered order feed placed no
-release gate on them) — a data migration (0132 backfill), **not** a state
+release gate on them) — a data migration (0154 backfill), **not** a state
 change: no event, no audit entry, and a second backfill run is a no-op.
 
 ### The order-feed projection follows the intake path
@@ -1034,22 +1034,22 @@ composite index + site/order indexes. No backfill (the required-type
 configuration starts empty).
 
 `add-project-hierarchy-model` adds three tables and two site columns
-(migrations `0123`–`0137`, one DDL statement per file, the DSQL-conformant
+(migrations `0145`–`0159`, one DDL statement per file, the DSQL-conformant
 constraint pattern — plain `ADD COLUMN` → `ADD CONSTRAINT … NOT VALID` →
-`ALTER TABLE ASYNC … VALIDATE CONSTRAINT`): **`project_rollout_group`** (0123;
-own PM nullable; project FK), **`project_release`** (0124; `pending |
+`ALTER TABLE ASYNC … VALIDATE CONSTRAINT`): **`project_rollout_group`** (0145;
+own PM nullable; project FK), **`project_release`** (0146; `pending |
 released` text+CHECK, `released_at`; group FK), **`project_release_site`**
-(0125; `UNIQUE (site_id)` — a site is in at most one release; release + site
-FKs). **`project_site`** gains `release_state` (0126; text + CHECK
-`unreleased | released`, nullable — 0128/0130 the conformant constraint
-pattern) and `rollout_group_id` (0127; nullable uuid — 0129/0131 the
-conformant FK pattern); **0132** is the re-runnable backfill
+(0147; `UNIQUE (site_id)` — a site is in at most one release; release + site
+FKs). **`project_site`** gains `release_state` (0148; text + CHECK
+`unreleased | released`, nullable — 0150/0152 the conformant constraint
+pattern) and `rollout_group_id` (0149; nullable uuid — 0151/0153 the
+conformant FK pattern); **0154** is the re-runnable backfill
 (`UPDATE project_site SET release_state = 'released' WHERE release_state IS
 NULL` — pre-existing sites start `released`, producing **no** outbox rows and
-**no** audit entries; a second run is a no-op); **0133–0137** are the five
+**no** audit entries; a second run is a no-op); **0155–0159** are the five
 `CREATE INDEX ASYNC` statements (group→project, release→group,
 release→project, site→release_state, site→rollout_group). `live` and
-`changePath` are **never stored** (ADR-0036 — derived at read time).
+`changePath` are **never stored** (ADR-0046 — derived at read time).
 
 ## Configuration (design › §8)
 
@@ -1106,7 +1106,7 @@ documents-bucket grants extend to `project-documents/*` and
 `project-documents-staging/*` (the `project-reports/*` grant is untouched).
 
 `add-project-hierarchy-model` adds **one new SSM parameter, written by this
-stack** (board m-4084, ADR-0035 revision):
+stack** (board m-4084, ADR-0045 revision):
 `/galaxy/<env>/project-management/api-endpoint` — the project-management API
 base URL. The **project-management stack is the sole writer**, writing it from
 its own `ApiEndpoint` output; the product-ordering functions are **read-only**
@@ -1188,6 +1188,6 @@ Demo notes: `docs/demo/add-project-management-core.md`,
 - Design (LLD): [`design.md`](../../openspec/changes/archive/2026-12-10-add-project-management-core/design.md) · [`design.md` (#7)](../../openspec/changes/archive/2026-12-11-add-project-reporting-and-appointments/design.md) · [`design.md` (audit)](../../openspec/changes/archive/2026-12-23-add-entity-audit-trail/design.md) · [`design.md` (flowback)](../../openspec/changes/add-appointment-flowback/design.md) · [`design.md` (documents + notes)](../../openspec/changes/archive/2026-12-23-add-project-documents-and-notes/design.md) · [`design.md` (hierarchy)](../../openspec/changes/add-project-hierarchy-model/design.md)
 - API contract: [`contracts/openapi/project-management.yaml`](../../contracts/openapi/project-management.yaml) (1.5.0)
 - Event contract: [`contracts/asyncapi/project-management.yaml`](../../contracts/asyncapi/project-management.yaml) (1.3.0)
-- ADR: [`0031 — external appointments are external-system-authoritative`](../../docs/adr/0031-external-appointments-external-system-authoritative.md) · [`0023 — document content via presigned S3 upload`](../../docs/adr/0023-document-content-presigned-s3-upload.md) · [`0035 — intake hierarchy reference lookup (sync product-ordering → project-management, SSM config seam)`](../../docs/adr/0035-intake-hierarchy-reference-lookup-sync-project-management.md) · [`0036 — release-driven hierarchy PM tables, derived change path`](../../docs/adr/0036-release-driven-hierarchy-pm-tables-derived-change-path.md)
+- ADR: [`0033 — external appointments are external-system-authoritative`](../../docs/adr/0031-external-appointments-external-system-authoritative.md) · [`0023 — document content via presigned S3 upload`](../../docs/adr/0023-document-content-presigned-s3-upload.md) · [`0035 — intake hierarchy reference lookup (sync product-ordering → project-management, SSM config seam)`](../../docs/adr/0045-intake-hierarchy-reference-lookup-sync-project-management.md) · [`0036 — release-driven hierarchy PM tables, derived change path`](../../docs/adr/0046-release-driven-hierarchy-pm-tables-derived-change-path.md)
 - Runbook: [`docs/runbooks/deploy-dev.md`](../../docs/runbooks/deploy-dev.md) (§3o — deploy + the document upload-policy edit procedure; §3t — the project-hierarchy operator gate; §5 — rollback/teardown) · flowback operations: [`docs/runbooks/appointment-flowback.md`](../../docs/runbooks/appointment-flowback.md)
 - Demo: [`docs/demo/add-project-management-core.md`](../../docs/demo/add-project-management-core.md) · [`docs/demo/add-project-reporting-and-appointments.md`](../../docs/demo/add-project-reporting-and-appointments.md) · [`docs/demo/add-appointment-flowback.md`](../../docs/demo/add-appointment-flowback.md) · [`docs/demo/add-project-documents-and-notes.md`](../../docs/demo/add-project-documents-and-notes.md) · [`docs/demo/add-project-hierarchy-model.md`](../../docs/demo/add-project-hierarchy-model.md)

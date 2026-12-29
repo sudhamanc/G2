@@ -747,7 +747,7 @@ def read_project_release_view(
     project_id: str, *, correlation_id: str = ""
 ) -> ProjectReleaseView:
     """The one bounded project-management release-view read of child intake
-    (ADR-0035): a missing/unreachable/invalid response raises the client's
+    (ADR-0045): a missing/unreachable/invalid response raises the client's
     `503 ProjectManagementUnavailable`; a 404 raises `400 InvalidReference`."""
     client = get_project_management_client()
     view: ProjectReleaseView = client.get_release_view(
@@ -760,7 +760,7 @@ def read_order_project_release_view(
     order_id: str, *, correlation_id: str = ""
 ) -> ProjectReleaseView:
     """The one bounded order-scoped project-management release-view read of
-    umbrella-revision intake (F-01/F-02, ADR-0035): project-management resolves
+    umbrella-revision intake (F-01/F-02, ADR-0045): project-management resolves
     the supplemented umbrella order's linked project from its own order-feed
     link. An order-scoped 404 (the order is not yet linked) maps to the client's
     retryable ``503 ProjectManagementUnavailable``."""

@@ -47,7 +47,7 @@ EXPECTED_TABLES = {
 #: The async index statements in ``migrations/`` (design §2 — seven delivered
 #: indexes + the two rule-table ``(enabled, priority)`` indexes, task 1.1 +
 #: the add-entity-audit-trail entity+time index + the two
-#: add-project-hierarchy-model hierarchy indexes, 0033/0034).
+#: add-project-hierarchy-model hierarchy indexes, 0035/0036).
 EXPECTED_ASYNC_INDEXES = 12
 
 #: The six-value order classification enum (design › Data model ›
@@ -540,15 +540,15 @@ def test_audit_record_entity_index_is_async_on_the_entity_time_key() -> None:
 
 #: The nine hierarchy migration versions, in application order.
 HIERARCHY_VERSIONS = (
-    "0026_product_order_classification_column",
-    "0027_product_order_parent_order_id",
-    "0028_product_order_project_external_id",
-    "0029_ck_product_order_classification",
-    "0030_fk_product_order_parent_order",
-    "0031_validate_ck_product_order_classification",
-    "0032_validate_fk_product_order_parent_order",
-    "0033_idx_product_order_parent",
-    "0034_idx_product_order_classification",
+    "0028_product_order_classification_column",
+    "0029_product_order_parent_order_id",
+    "0030_product_order_project_external_id",
+    "0031_ck_product_order_classification",
+    "0032_fk_product_order_parent_order",
+    "0033_validate_ck_product_order_classification",
+    "0034_validate_fk_product_order_parent_order",
+    "0035_idx_product_order_parent",
+    "0036_idx_product_order_classification",
 )
 
 
@@ -567,11 +567,11 @@ def test_hierarchy_columns_are_added_plainly_without_inline_constraints() -> Non
     """DSQL rule (blocker D1; ALTER TABLE supported syntax): ``ADD COLUMN``
     carries no inline column constraint — a CHECK/FK/NOT NULL/DEFAULT on
     ``ADD COLUMN`` is rejected with SQLSTATE 0A000. The three hierarchy columns
-    are added plain and nullable; their constraints follow in 0029/0030."""
+    are added plain and nullable; their constraints follow in 0031/0032."""
     expected = {
-        "0026_product_order_classification_column": "order_classification text",
-        "0027_product_order_parent_order_id": "parent_order_id uuid",
-        "0028_product_order_project_external_id": "project_external_id text",
+        "0028_product_order_classification_column": "order_classification text",
+        "0029_product_order_parent_order_id": "parent_order_id uuid",
+        "0030_product_order_project_external_id": "project_external_id text",
     }
     for version, column in expected.items():
         lowered = _normalized(_statement_for_version(version))
@@ -594,11 +594,11 @@ def test_hierarchy_columns_are_added_plainly_without_inline_constraints() -> Non
 
 
 def test_classification_check_is_not_valid_then_validated_async() -> None:
-    """0029 adds the six-value enum CHECK with ``NOT VALID`` as a suffix after
-    the constraint definition (m-2538); 0031 validates it with the
+    """0031 adds the six-value enum CHECK with ``NOT VALID`` as a suffix after
+    the constraint definition (m-2538); 0033 validates it with the
     DSQL-supported ``ALTER TABLE ASYNC ... VALIDATE CONSTRAINT`` (0018/0019
     precedent)."""
-    check = _normalized(_statement_for_version("0029_ck_product_order_classification"))
+    check = _normalized(_statement_for_version("0031_ck_product_order_classification"))
     assert check.startswith(
         "alter table product_order add constraint "
         "ck_product_order_classification check (order_classification in ("
@@ -606,11 +606,11 @@ def test_classification_check_is_not_valid_then_validated_async() -> None:
     assert check.endswith(")) not valid;")
     assert "not valid check" not in check
     raw = " ".join(
-        _statement_for_version("0029_ck_product_order_classification").split()
+        _statement_for_version("0031_ck_product_order_classification").split()
     )
     assert re.findall(r"'([^']+)'", raw) == list(EXPECTED_CLASSIFICATIONS)
     validation = _normalized(
-        _statement_for_version("0031_validate_ck_product_order_classification")
+        _statement_for_version("0033_validate_ck_product_order_classification")
     )
     assert validation == (
         "alter table async product_order validate constraint "
@@ -620,16 +620,16 @@ def test_classification_check_is_not_valid_then_validated_async() -> None:
 
 
 def test_parent_order_fk_is_same_component_not_valid_then_validated_async() -> None:
-    """0030 adds the same-component parent FK with ``NOT VALID``; 0032
+    """0032 adds the same-component parent FK with ``NOT VALID``; 0034
     validates it asynchronously. Existing rows are NULL, so validation always
     succeeds (the columns are nullable — see test 1)."""
-    fk = _normalized(_statement_for_version("0030_fk_product_order_parent_order"))
+    fk = _normalized(_statement_for_version("0032_fk_product_order_parent_order"))
     assert fk == (
         "alter table product_order add constraint fk_product_order_parent_order "
         "foreign key (parent_order_id) references product_order(id) not valid;"
     )
     validation = _normalized(
-        _statement_for_version("0032_validate_fk_product_order_parent_order")
+        _statement_for_version("0034_validate_fk_product_order_parent_order")
     )
     assert validation == (
         "alter table async product_order validate constraint "
@@ -654,17 +654,17 @@ def test_no_cross_component_foreign_key_exists() -> None:
 
 
 def test_hierarchy_async_indexes_serve_the_rollup_and_classification_reads() -> None:
-    """0033 is the composite ``(parent_order_id, order_classification)`` index
+    """0035 is the composite ``(parent_order_id, order_classification)`` index
     that serves the roll-up child load
-    ``WHERE parent_order_id = ? AND order_classification = 'child'``; 0034 is
+    ``WHERE parent_order_id = ? AND order_classification = 'child'``; 0036 is
     the classification-only index. Both are ``CREATE INDEX ASYNC``."""
-    parent = _normalized(_statement_for_version("0033_idx_product_order_parent"))
+    parent = _normalized(_statement_for_version("0035_idx_product_order_parent"))
     assert parent == (
         "create index async product_order_parent_idx on product_order "
         "(parent_order_id, order_classification);"
     )
     classification = _normalized(
-        _statement_for_version("0034_idx_product_order_classification")
+        _statement_for_version("0036_idx_product_order_classification")
     )
     assert classification == (
         "create index async product_order_classification_idx on product_order "
