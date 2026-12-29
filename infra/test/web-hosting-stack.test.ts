@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import * as cdk from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { WebHostingStack, builtApp } from '../lib/web-hosting-stack';
+import { PORTAL_ORIGIN, STUDIO_ORIGIN } from '../lib/web-origins';
 
 /** Hosting of the two web apps (add-web-hosting, ADR-0048). */
 
@@ -113,4 +114,10 @@ test('an app that has not been built gets the placeholder page', () => {
   const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
   expect(builtApp('no-such-app')).toBe(placeholder);
   expect(warn).toHaveBeenCalled();
+});
+
+test('sign-in accepts exactly the hosted app addresses', () => {
+  const lib = fs.readFileSync(path.join(__dirname, '..', 'lib', 'identity-stack.ts'), 'utf8');
+  expect(lib).toContain('webOrigins(STUDIO_ORIGIN, PORTAL_ORIGIN).map((o) => `${o}/`)');
+  for (const origin of [STUDIO_ORIGIN, PORTAL_ORIGIN]) expect(origin).toMatch(/^https:\/\/[a-z0-9]+\.cloudfront\.net$/);
 });
