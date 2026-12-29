@@ -285,3 +285,13 @@ Re-review on the merged tree (HEAD 77481982, main perf 3d768a93 + roadmap merge 
 - Artifacts: openspec/changes/add-four-date-model/factory/review-code.md
 - Issues: CR-4 (minor, backend-developer): evaluator.handler has no elapsed-time/pass budget while Lambda timeout is 60s; unchanged in merge.; CR-5 (minor, backend-developer): projection sets actual=now for completed items without stored actual and record_actual_date only moves forward (max); unchanged in merge.; CR-7 (minor, backend-developer): coordinator._at_risk_clear_reason returns committed-date-extended in both branches; window reset to 0 mislabelled; unchanged in merge.; CR-8 (nit, backend-developer): reads list handlers perform per-row DSQL reads (N+1) beyond delivered pattern; bounded by paging; unchanged in merge.; CR-9 (nit, technical-designer): design.md omits the orchestration API/router Lambda from the env list and has a snapshot wording mismatch with sweeper reconciliation; unchanged in merge.
 - Decision: Director accepted code merged-tree re-review PASS. The repo-root combined pytest collection FAIL is a pre-existing duplicate-basename convention (each package suite passes individually) and is not a gate for this change; recorded as SKIP. Digest fb0bd113 unchanged; advisories unchanged non-blocking.
+## 58. deploy · devops-engineer · PASS · 2026-12-29T03:05:24Z
+Released to dev from main with node scripts/release.mjs; smoke results in factory/deploy-report.md. Recorded by the reconciliation session, not a factory run.
+- Artifacts: openspec/changes/add-four-date-model/factory/deploy-report.md
+- Issues: none
+- Decision: —
+## 59. archive · factory · PASS · 2026-12-29T03:05:24Z
+Archived after the dev release and smoke, at the owner's request to deploy and reconcile finished work.
+- Artifacts: none
+- Issues: none
+- Decision: —

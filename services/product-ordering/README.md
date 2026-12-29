@@ -392,7 +392,7 @@ from the assigned source of truth** at intake and validates it against reality
 The `add-four-date-model` change makes the order the source of truth for the
 **committed completion date** (the firm order commitment, FOC) and announces
 date changes so orchestration and project-management refresh their projections
-without a rebuild. Design: `openspec/changes/add-four-date-model/design.md`;
+without a rebuild. Design: `openspec/changes/archive/2026-12-28-add-four-date-model/design.md`;
 ADRs [0039](../../docs/adr/0039-shared-scheduling-defaults-ssm-parameter.md)
 (the shared scheduling defaults), [0040](../../docs/adr/0040-shared-four-date-derivation-rules.md)
 (the shared derivation rules), [0041](../../docs/adr/0041-dedicated-cedar-action-for-committed-date.md)
@@ -979,7 +979,7 @@ Demo notes: `docs/demo/add-product-ordering.md`,
   `openspec/changes/archive/2026-12-23-add-entity-audit-trail/specs/product-ordering/spec.md`,
   `openspec/changes/archive/2026-12-23-add-installed-base-read-and-adopt/specs/product-ordering/spec.md`,
   `openspec/changes/archive/2026-12-29-add-project-hierarchy-model/specs/product-ordering/spec.md`,
-  `openspec/changes/add-four-date-model/specs/product-ordering/spec.md`
+  `openspec/changes/archive/2026-12-28-add-four-date-model/specs/product-ordering/spec.md`
 - Changes: `openspec/changes/archive/2026-12-06-add-product-ordering/`,
   `openspec/changes/archive/2026-12-13-add-intake-routing-and-agreement/` (proposal, design, tasks,
   `factory/threat-model.md`),
@@ -988,7 +988,7 @@ Demo notes: `docs/demo/add-product-ordering.md`,
   `openspec/changes/archive/2026-12-23-add-entity-audit-trail/` (the entity audit trail),
   `openspec/changes/archive/2026-12-23-add-installed-base-read-and-adopt/` (lifecycle intake
   validation),
-  `openspec/changes/add-four-date-model/` (committed date, date-change event,
+  `openspec/changes/archive/2026-12-28-add-four-date-model/` (committed date, date-change event,
   Cedar action),
   `openspec/changes/archive/2026-12-29-add-project-hierarchy-model/` (the release-driven project
   hierarchy: roll-up, child-order intake, revision paths)

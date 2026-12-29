@@ -295,3 +295,13 @@ PASS at the merged base da8bb4d4 (feature commit 1e834ea7 + main merges 3d768a93
 - Artifacts: openspec/changes/refactor-shared-outbox-sweeper/factory/review-code.md
 - Issues: AD-2 (nit, backend-developer): outbox.publish docstring (packages/py-common/src/galaxy_common/outbox.py:120-122) and README (:368-369,388) say 'never raises' while a raising publisher factory propagates (self.publisher() at line 143 is outside the try). Matches design section 5.3 and the pre-migration canonical tails and satisfies the spec (publish/marking failures never raise). Wording precision only: 'never raises for publish or marking failures'. Non-actionable advisory; director decision: follow-up, non-blocking. Thread m-3682.
 - Decision: Judged: code re-review PASS at digest ac64e04a / testRun ff285b46:1 — merge leaves the feature delivery unchanged (only an import-order fix in an identity-access test), guard/integration/py-common/13 service suites/mypy/ruff/openspec all green, R-1 and AD-1 closed, AD-2 advisory only. Both reviews now PASS at the merged base; run evidence check and report to coordinator (no archive until operator deploy + smoke).
+## 60. deploy · devops-engineer · PASS · 2026-12-29T03:10:14Z
+Released to dev from main with node scripts/release.mjs; smoke results in factory/deploy-report.md. Recorded by the reconciliation session, not a factory run.
+- Artifacts: openspec/changes/refactor-shared-outbox-sweeper/factory/deploy-report.md
+- Issues: none
+- Decision: —
+## 61. archive · factory · PASS · 2026-12-29T03:10:14Z
+Archived after the dev release and smoke, at the owner's request to deploy and reconcile finished work.
+- Artifacts: none
+- Issues: none
+- Decision: —

@@ -426,9 +426,10 @@ Status as of 2026-12-28, from the [roadmaps](docs/roadmap/),
 | Project management: core, reporting and appointments, documents and notes, audit trail | **Deployed, archived** |
 | CPQ, Cosmos, OSO, NRM, inventory, party and email-capture simulators | **Deployed, archived** |
 | Langfuse agent tracing and the factory command center | **Delivered, archived** |
-| Appointment flowback, project hierarchy, four-date model, capability registry, archetype registry, shared outbox publisher | **Built, tested, reviewed.** In the next dev release |
+| Appointment flowback, project hierarchy, four-date model, archetype registry, shared outbox publisher | **Deployed, archived** |
+| Capability registry and routing | **Deployed.** Its order-routing smoke needs the Cosmos and OSO simulators in the integration registry |
 | Order operations, umbrella cockpit and project status screens (Studio and Portal) | **Built and reviewed.** Hosting needs a decision, see the [walking skeleton](docs/roadmap/order-walking-skeleton.md) |
-| PM assignment queue, handoff and closure checklists | **In progress** (`add-pm-assignment-and-checklists`, 44 of 58 tasks) |
+| PM assignment queue, handoff and closure checklists | **In progress** (`add-pm-assignment-and-checklists`, 52 of 61 tasks, in testing) |
 | ADK agents, AgentCore Gateway, the rest of Studio and Portal, bulk operations and the other stakeholder gaps | **Planned** ([full platform](docs/roadmap/full-platform.md), [stakeholder gaps](docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md)) |
 
 ---
@@ -493,7 +494,7 @@ the [deploy runbook](docs/runbooks/deploy-dev.md).
 
 ## Built by the software factory
 
-Galaxy uses the [shared Factory](https://github.com/sudhamanc/factory/tree/9edbfc83939ccb8749d54b2fcc699c23fcd6f99c). Use Node 24.5+ and run the following from the root of each trusted Galaxy checkout. Install the project dependencies using the setup steps above so `npx openspec` resolves Galaxy’s local pin.
+Galaxy uses the [shared Factory](https://github.com/sudhamanc/factory/tree/3233c44fcc39361a5dbe852f985331f4c039d028). Use Node 24.5+ and run the following from the root of each trusted Galaxy checkout. Install the project dependencies using the setup steps above so `npx openspec` resolves Galaxy’s local pin.
 
 ```bash
 npm ci --prefix .factory --ignore-scripts

@@ -252,7 +252,7 @@ cannot write the parameter.
 
 ## Links
 
-- Change: `openspec/changes/add-four-date-model/` — `design.md` › Configuration
+- Change: `openspec/changes/archive/2026-12-28-add-four-date-model/` — `design.md` › Configuration
   (parameter JSON, bounds, read TTL, seed CR, operator command), › Security
   and IAM (exact-ARN grants), › Workflows (SLA basis, At-Risk, sweeper and
   evaluator); `factory/threat-model.md` advisory **A-2** and threat **T-4**

@@ -62,11 +62,11 @@ and
 and
 [`openspec/changes/archive/2026-12-29-add-project-hierarchy-model/specs/project-management/spec.md`](../../openspec/changes/archive/2026-12-29-add-project-hierarchy-model/specs/project-management/spec.md)
 and
-[`openspec/changes/add-four-date-model/specs/project-management/spec.md`](../../openspec/changes/add-four-date-model/specs/project-management/spec.md).
+[`openspec/changes/archive/2026-12-28-add-four-date-model/specs/project-management/spec.md`](../../openspec/changes/archive/2026-12-28-add-four-date-model/specs/project-management/spec.md).
 Designs: [`openspec/changes/archive/2026-12-10-add-project-management-core/design.md`](../../openspec/changes/archive/2026-12-10-add-project-management-core/design.md)
 and [`openspec/changes/archive/2026-12-11-add-project-reporting-and-appointments/design.md`](../../openspec/changes/archive/2026-12-11-add-project-reporting-and-appointments/design.md)
 and [`openspec/changes/archive/2026-12-29-add-project-hierarchy-model/design.md`](../../openspec/changes/archive/2026-12-29-add-project-hierarchy-model/design.md)
-and [`openspec/changes/add-four-date-model/design.md`](../../openspec/changes/add-four-date-model/design.md).
+and [`openspec/changes/archive/2026-12-28-add-four-date-model/design.md`](../../openspec/changes/archive/2026-12-28-add-four-date-model/design.md).
 
 ## Resources — the 57-operation API surface
 
@@ -628,7 +628,7 @@ exactly at request time from the stored facts, the clock and the live at-risk
 window with the shared pure module `galaxy_common.scheduling` (ADR-0040),
 writing nothing; the persisted columns back the milestone `derivedStatus`
 filter and transition detection (they trail a time boundary by at most one
-5-minute evaluation). Design: `openspec/changes/add-four-date-model/design.md`;
+5-minute evaluation). Design: `openspec/changes/archive/2026-12-28-add-four-date-model/design.md`;
 ADRs 0039–0043.
 
 - **Lead time (snapshotted) and at-risk window (live)** — the platform default
@@ -1450,8 +1450,8 @@ Demo notes: `docs/demo/add-project-management-core.md`,
 - Spec delta (audit trail): [`specs/project-management`](../../openspec/changes/archive/2026-12-23-add-entity-audit-trail/specs/project-management/spec.md)
 - Spec delta (flowback): [`specs/project-management`](../../openspec/changes/archive/2026-12-28-add-appointment-flowback/specs/project-management/spec.md)
 - Spec delta (documents + notes): [`specs/project-management`](../../openspec/changes/archive/2026-12-23-add-project-documents-and-notes/specs/project-management/spec.md) · [`specs/project-portal`](../../openspec/changes/archive/2026-12-23-add-project-documents-and-notes/specs/project-portal/spec.md)
-- Spec delta (four-date model): [`specs/project-management`](../../openspec/changes/add-four-date-model/specs/project-management/spec.md)
-- Design (LLD): [`design.md`](../../openspec/changes/archive/2026-12-10-add-project-management-core/design.md) · [`design.md` (#7)](../../openspec/changes/archive/2026-12-11-add-project-reporting-and-appointments/design.md) · [`design.md` (audit)](../../openspec/changes/archive/2026-12-23-add-entity-audit-trail/design.md) · [`design.md` (flowback)](../../openspec/changes/archive/2026-12-28-add-appointment-flowback/design.md) · [`design.md` (documents + notes)](../../openspec/changes/archive/2026-12-23-add-project-documents-and-notes/design.md) · [`design.md` (four-date model)](../../openspec/changes/add-four-date-model/design.md) · [`design.md` (hierarchy)](../../openspec/changes/archive/2026-12-29-add-project-hierarchy-model/design.md)
+- Spec delta (four-date model): [`specs/project-management`](../../openspec/changes/archive/2026-12-28-add-four-date-model/specs/project-management/spec.md)
+- Design (LLD): [`design.md`](../../openspec/changes/archive/2026-12-10-add-project-management-core/design.md) · [`design.md` (#7)](../../openspec/changes/archive/2026-12-11-add-project-reporting-and-appointments/design.md) · [`design.md` (audit)](../../openspec/changes/archive/2026-12-23-add-entity-audit-trail/design.md) · [`design.md` (flowback)](../../openspec/changes/archive/2026-12-28-add-appointment-flowback/design.md) · [`design.md` (documents + notes)](../../openspec/changes/archive/2026-12-23-add-project-documents-and-notes/design.md) · [`design.md` (four-date model)](../../openspec/changes/archive/2026-12-28-add-four-date-model/design.md) · [`design.md` (hierarchy)](../../openspec/changes/archive/2026-12-29-add-project-hierarchy-model/design.md)
 - API contract: [`contracts/openapi/project-management.yaml`](../../contracts/openapi/project-management.yaml) (1.5.0 — four dates, SLA basis, derived status, `derivedStatus` filter, forecast-override operations)
 - Event contract: [`contracts/asyncapi/project-management.yaml`](../../contracts/asyncapi/project-management.yaml) (1.3.0 — includes `SiteStateChangeEvent` and the expanded `MilestoneStateChangeEvent`)
 - Contracts touched by `add-four-date-model`:

@@ -719,15 +719,15 @@ Demo notes: `docs/demo/add-service-catalog.md`.
   effective-dates/promotion/audit delta:
   `openspec/changes/archive/2026-12-21-add-catalog-effective-dates-and-promotion/specs/service-catalog/spec.md`;
   archetype-registry deltas:
-  `openspec/changes/add-archetype-registry/specs/service-catalog/spec.md`,
-  `openspec/changes/add-archetype-registry/specs/fulfillment-patterns/spec.md`,
+  `openspec/changes/archive/2026-12-28-add-archetype-registry/specs/service-catalog/spec.md`,
+  `openspec/changes/archive/2026-12-28-add-archetype-registry/specs/fulfillment-patterns/spec.md`,
   capability-target call-step delta:
   `openspec/changes/add-capability-registry/specs/fulfillment-patterns/spec.md`
 - Change: `openspec/changes/archive/2026-12-06-add-service-catalog/` (proposal, design, tasks,
   `factory/threat-model.md`);
   `openspec/changes/archive/2026-12-28-add-reference-data-management/` (proposal, design, tasks,
   `factory/threat-model.md`);
-  `openspec/changes/add-archetype-registry/` (proposal, design, tasks,
+  `openspec/changes/archive/2026-12-28-add-archetype-registry/` (proposal, design, tasks,
   `openspec/changes/add-capability-registry/` (proposal, design, tasks,
   `factory/threat-model.md`)
 - ADRs: `docs/adr/0021-reference-data-registry-per-component-tmf630.md` (the
