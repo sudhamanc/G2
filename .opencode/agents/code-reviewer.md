@@ -29,9 +29,6 @@ permissions:
     resource: "openspec/specs/*"
     effect: deny
   - action: "edit"
-    resource: "openspec/changes/add-pm-assignment-and-checklists/factory/review-code.md"
-    effect: allow
-  - action: "edit"
     resource: ".factory"
     effect: deny
   - action: "edit"

@@ -465,3 +465,8 @@ Release apply exit 0 at b827bae2 (ProjectManagement 9, PortalEvents 2, Baseline 
 - Artifacts: openspec/changes/add-pm-assignment-and-checklists/factory/deploy-report.md
 - Issues: none
 - Decision: Deploy run 5 PASS accepted. Release apply exit 0 at b827bae2: ProjectManagement 9 changes (DEPLOY-09 claim rule), PortalEvents 2, Baseline 3, 12 nothing-to-change; outputs refreshed, built-in smoke green. Seed exit 0 twice creates=0 (idempotent). Dev smoke run once, exit 0, ALL TEN legs PASS ending smoke checks PASS: leg 1 reused orderFeed 5a7fbdca; leg 2 claim race [200, 409 AlreadyClaimed] (DEPLOY-09 verified live); leg 3 recall assignment event delivered (state event absent accepted per m-3409); legs 4-9 PASS; leg 10 own-channel PASS with the AppSync frame parser fix (DEPLOY-07/10); CPQ targetUrl restored. Deploy report finalized for release 5 with endpoints, seed, legs, retained resources/cost, cleanup command and residuals. Stage 11 deploy gate PASS. Proceeding to Stage 12: archive, PR/verify/merge to main, roadmap done and release.
+## 94. archive · factory · PASS · 2026-12-29T22:33:05Z
+Archive readiness: evidence check current (digest 1ad35258, testRun 0e0683ae:1, validationRun 0a9cc335:1); all 61 tasks checked, openspec status done, openspec validate --strict valid; Stage 11 deploy PASS (release 5 b827bae2, seed idempotent, full 10-leg smoke green); both reviews PASS at final digest; Definition of Done met except archive (in progress). Proceeding to archive the change.
+- Artifacts: none
+- Issues: none
+- Decision: —

@@ -35,7 +35,7 @@ permissions:
     resource: "openspec/specs/*"
     effect: deny
   - action: "edit"
-    resource: "openspec/changes/add-pm-assignment-and-checklists/design.md"
+    resource: "docs/architecture/brief.md"
     effect: allow
   - action: "edit"
     resource: ".factory"
