@@ -521,18 +521,14 @@ def _register_listener(
     cfg: dict[str, str], token: str, consumer_id: str, query: str
 ) -> str:
     """Register a hub listener; returns the subscription id."""
-    # 503 means EventBridge did not activate the new rule in time: try again.
-    for _ in range(3):
-        status, body, _ = hub_call(
-            cfg,
-            "POST",
-            f"{HUB_API_BASE}/hub",
-            token=token,
-            body={"callback": f"sqs:{consumer_id}", "query": query},
-            idempotency_key=str(uuid.uuid4()),
-        )
-        if status != 503:
-            break
+    status, body, _ = hub_call(
+        cfg,
+        "POST",
+        f"{HUB_API_BASE}/hub",
+        token=token,
+        body={"callback": f"sqs:{consumer_id}", "query": query},
+        idempotency_key=str(uuid.uuid4()),
+    )
     if status == 201 and isinstance(body, dict):
         return str(body["id"])
     raise IntegrationError(f"POST /hub returned HTTP {status} — expected 201: {body!r}")
@@ -1479,11 +1475,20 @@ def test_event_leg_listener_receives_one_envelope_per_transition(
     watched_spec_id = _create_spec(cfg, sd_token, f"IT Event Leg Spec {run}", "CFS")
 
     # 2. Register the hub listener (source-prefix query).
-    consumer_id = f"{LISTENER_CONSUMER_PREFIX}-{run}"
+    #    EventBridge sometimes takes longer than the hub waits to activate a
+    #    rule. SQS blocks a deleted queue name for 60 s, so each attempt needs
+    #    a new consumer name.
+    for attempt in range(4):
+        consumer_id = f"{LISTENER_CONSUMER_PREFIX}-{run}-{attempt}"
+        try:
+            subscription_id = _register_listener(
+                cfg, admin_token, consumer_id, "component=service-catalog"
+            )
+            break
+        except IntegrationError:
+            if attempt == 3:
+                raise
     queue_name = f"galaxy-eventhub-{consumer_id}"
-    subscription_id = _register_listener(
-        cfg, admin_token, consumer_id, "component=service-catalog"
-    )
     try:
         queue_url = sqs.get_queue_url(QueueName=queue_name)["QueueUrl"]
 
