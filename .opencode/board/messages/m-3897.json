@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:16:14.016Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": "m-3895",
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Corrected body (the original post was an accidental placeholder): SEC-A1, advisory only, owner backend-developer. services/product-catalog/src/product_catalog/specifications.py:422-466 — _registry_validate_declaration performs the registry peer GET(s) before Pydantic shape validation of the modifiers payload (domain.validate_declaration runs ArchetypeDeclaration after the client calls). An authenticated, Cedar-authorized catalog manager sending a malformed modifiers array triggers up to two bounded peer GETs and, if the registry is unavailable, gets a 503 instead of a 400. Not an authorization bypass or injection; bounded, role-gated, rate-limited. Optional fix: validate the declaration shape before the peer read. Evidence: specifications.py:440-466; security review openspec/changes/add-archetype-registry/factory/review-security.md SEC-A1. Advisory allows PASS; no action required.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3897"
+}

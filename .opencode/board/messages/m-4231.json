@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-28T21:09:23.176Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: add-capability-registry re-test after base merge — new digest 2784f46d and refreshed report",
+  "body": "Re-test after base merge complete (merge a9f05b8b bringing 3d768a93 perf + 04985684 roadmap Writes; feature 0c3ca143). Refreshed openspec/changes/add-capability-registry/factory/test-report.md at implementation digest 2784f46d5862f77df00db4bc8d078ae967edb28e87e167a75a164256a2b5b946 (verified identical before and after the final full run), validation receipt e08c5d04-ac9b-4b14-9acf-b3899aec3f55:1 unchanged. Full suites re-run green on merged base with unchanged counts: py-common 439, fulfillment-dsl 199, service-catalog 730, integration-hub 605, orchestration 781, contract 240, integration 32, migration bundles 12+11, infra stacks 120, api-clients typecheck, Redocly/AsyncAPI lint, openspec validate --strict, npm audit 0, pip-audit none. Coverage: integration-hub 86% (3657 stmts/530 miss — merged base health.py adds 4 covered statements), orchestration 92%, fulfillment-dsl 98% (models.py 100%, validate.py 97%), service-catalog 95%, py-common 94%. Full 87-scenario traceability matrix preserved; CR-M1 regression row and tests preserved; prior advisories CR-A1..CR-A6, CR-A7 (warning counts recorded in report), DEF-1 and S-1 carried non-blocking. No new defects; no test files needed changing for the merge (only the report refreshed). Operator-gated dev deploy/live smoke/e2e/perf remain unexecuted (automatic deployment OFF; e2e 2 skipped with recorded reason) — unchanged gap stated honestly. Requesting fresh code review on the new receipt/digest.",
+  "refs": [
+    "openspec/changes/add-capability-registry/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4231"
+}

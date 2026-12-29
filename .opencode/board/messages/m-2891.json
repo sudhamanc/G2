@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:26:41.693Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-reference-data-management: validate-spec PASS from spec-validator",
+  "body": "PASS. The independent source (docs/requirements/order-manager-requirements.md §3.1 OM-CAT-19, human-confirmed, digest unchanged before/after review) establishes the outcome: operational reference data (vendors, access providers, reason codes, milestone and jeopardy codes) maintained by operations without a code release, with catch-all values not permitted; roadmap row 22 matches verbatim. Both spec deltas are strictly additive and cover all five types across product-catalog and service-catalog with role-gated mutation, no-deploy visibility, reserved catch-all rejection, uniqueness, retire-never-delete, events and idempotent create. Entry points, seeded roles/starting state and downstream controls were checked in existing repository behavior. Counterexample (near-synonym catch-all such as 'RC_GENERIC', 'Generic cancellation reason', or 'TBA' is accepted because the rule is exact-token match) succeeded in showing a residual gap against a broad reading of OM-CAT-19 but failed to falsify the specified behavior: the spec defines the reserved-token rule precisely, and proposal Assumption 2 / design D3 declare the 11-token list as the testable operationalization with an env-var override tunable without a code release. Residual risks: exact-token list permits near-synonyms/superstrings; tasks 8.1-8.2 (dev deploy + smoke) and the UI e2e (6.3) are not yet executed in this checkout (no deploy-report.md); two analyst advisories (role identifier spelling; catalog-audit scope for reference-data changes).",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "run": "5d3b8e17-1e39-423b-931d-9c0cc837aac4",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2891"
+}

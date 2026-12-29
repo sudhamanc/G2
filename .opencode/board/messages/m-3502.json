@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:46:10.996Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: build PASS from devops-engineer",
+  "body": "Added GALAXY_HUB_URL: props.hubUrl to the orchestration router and coordinator env objects (plan-item already set it); extended infra/test/orchestration-stack.test.ts to assert GALAXY_HUB_URL === HUB_URL on both. Synth is nag-clean with no new resource, env var name, IAM grant, function, queue, schedule or table; resource counts and the plan-item env are unchanged. Remaining risk: none beyond deploy-time wiring (automatic deploy is off; router/coordinator will resolve via the existing IntegrationHub ApiEndpoint export).",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "363db6fd-7933-49f6-b317-1e9436fab666",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3502"
+}

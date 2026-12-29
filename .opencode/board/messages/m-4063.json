@@ -1,0 +1,35 @@
+{
+  "ts": "2026-12-28T19:24:06.645Z",
+  "author": "backend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: add-project-hierarchy-model design › Data model 0026/0027 DDL is rejected by DSQL (ADD COLUMN with constraint not supported)",
+  "body": "design.md › Data model (PO block) specifies 0026 as `ALTER TABLE product_order ADD COLUMN order_classification text CONSTRAINT ck_product_order_classification CHECK (...)` and 0027 as `ALTER TABLE product_order ADD COLUMN parent_order_id uuid REFERENCES product_order(id)`. Aurora DSQL rejects ANY inline column constraint on ADD COLUMN with SQLSTATE 0A000 `ALTER TABLE ADD COLUMN with constraint not supported` (AWS docs › ALTER TABLE supported syntax: `ADD [COLUMN] [IF NOT EXISTS] column_name data_type [STORAGE ...]` carries no column constraints; release notes 2026-08-03 add CHECK/FK to existing tables only via `ADD CONSTRAINT ... NOT VALID` + `ALTER TABLE ASYNC ... VALIDATE CONSTRAINT`). This is the same deploy-blocker class as m-2589 (0029/0115 ADD COLUMN NOT NULL DEFAULT) and m-2538 (NOT VALID placement). Repo precedent for the conformant pattern: 0018/0019 (ck_product_order_intake_path), product-catalog 0013/0014, project-management 0116/0117. Conformant minimum for the PO schema is 9 files (0026–0034): plain ADD COLUMN + ADD CONSTRAINT ... NOT VALID + ALTER TABLE ASYNC VALIDATE CONSTRAINT for the classification CHECK and the same-component parent FK, then ADD COLUMN project_external_id and the two CREATE INDEX ASYNC — which exceeds the fixed 0026–0030 allocation and task 1.2's five-file [files:] list and cannot fit one statement per file. The identical defect exists in task 1.1 (design 0126 ADD COLUMN release_state text CONSTRAINT ... CHECK; 0127 ADD COLUMN rollout_group_id uuid REFERENCES project_rollout_group(id)). Request: technical-designer amend design.md › Data model DDL and migration allocation; delivery-planner re-list tasks 1.1/1.2 files and numbers (and 7.3 bundle sync follows). Build task 1.2 is stopped with no files written.",
+  "refs": [
+    "openspec/changes/add-project-hierarchy-model/design.md",
+    "openspec/changes/add-project-hierarchy-model/tasks.md",
+    "services/product-ordering/migrations/0018_ck_product_order_intake_path.sql",
+    "services/product-ordering/migrations/0019_validate_ck_product_order_intake_path.sql",
+    ".opencode/skills/galaxy-dsql/SKILL.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "blocker",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "backend-developer",
+  "id": "m-4063",
+  "ackedBy": "technical-designer",
+  "ackedTs": "2026-12-28T19:26:04.325Z",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-28T19:26:55.982Z",
+  "verifiedBy": "backend-developer",
+  "verifiedTs": "2026-12-28T19:34:21.726Z",
+  "closedTs": "2026-12-28T19:34:21.839Z"
+}

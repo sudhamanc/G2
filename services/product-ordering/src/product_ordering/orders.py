@@ -36,11 +36,18 @@ from galaxy_common.audit import (
     PRODUCT_ORDERING_ENTITY_TYPES,
 )
 from galaxy_common.auth import current_caller
+from galaxy_common.events import OutboxRow
 from galaxy_common.observability import get_correlation
 from galaxy_common.policy import authorize
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    ValidationError,
+    field_validator,
+)
 
-from product_ordering import audit, deps, domain, repository
+from product_ordering import audit, deps, domain, events, repository
 from product_ordering.config import API_BASE_PATH, auth_config
 
 __all__ = [
@@ -58,7 +65,16 @@ __all__ = [
 ]
 
 _MANAGE_ACTION = "manageProductOrder"
+#: The dedicated, least-privilege Cedar action for the committed date (FOC)
+#: (add-four-date-model, ADR-0041); granted only to ``orderOperations`` (admins
+#: ride the delivered blanket permit).
+_COMMITMENT_ACTION = "setProductOrderCommitmentDate"
 _MANAGE_RESOURCE = "ProductOrder"
+
+#: The project-management contract base path (the ``customerProject`` href
+#: prefix of the ``projectReference`` Galaxy extension; contract ›
+#: project-management).
+_PROJECT_MANAGEMENT_BASE_PATH = "/tmf-api/projectManagement/v5"
 
 #: TMF630 identity + required fields always present under ``fields=``
 #: selection (the projection can never produce a schema-violating body).
@@ -80,6 +96,7 @@ _ALLOWED_FIELDS = frozenset(
         "state",
         "requestedStartDate",
         "requestedCompletionDate",
+        "expectedCompletionDate",
         "creationDate",
         "description",
         "category",
@@ -118,6 +135,10 @@ _ALLOWED_FIELDS = frozenset(
         "agreementReference",
         "intakePath",
         "contractedValueValidation",
+        # project hierarchy additions (Galaxy extensions)
+        "orderClassification",
+        "parentOrderReference",
+        "projectReference",
     }
 )
 
@@ -135,6 +156,7 @@ PATCHABLE_FIELDS = frozenset(
         "priority",
         "requestedStartDate",
         "requestedCompletionDate",
+        "expectedCompletionDate",
         "place",
         "relatedParty",
         "billingAccount",
@@ -351,6 +373,7 @@ def order_to_resource(
         ("priority", "priority"),
         ("requestedStartDate", "requested_start_date"),
         ("requestedCompletionDate", "requested_completion_date"),
+        ("expectedCompletionDate", "expected_completion_date"),
     ):
         value = order.get(column)
         if value is not None:
@@ -370,6 +393,26 @@ def order_to_resource(
         body["intakePath"] = order["intake_path"]
     if order.get("contracted_value_validation") is not None:
         body["contractedValueValidation"] = order["contracted_value_validation"]
+    # The hierarchy additions (task 3.6): the server-assigned classification
+    # and the child order's parent-order and project references (typed
+    # columns; retrievable on the order and projectable via ``fields=``).
+    if order.get("order_classification") is not None:
+        body["orderClassification"] = order["order_classification"]
+    if order.get("parent_order_id") is not None:
+        body["parentOrderReference"] = {
+            "id": order["parent_order_id"],
+            "href": f"{API_BASE_PATH}/productOrder/{order['parent_order_id']}",
+            "@type": "ProductOrderRef",
+        }
+    if order.get("project_external_id") is not None:
+        body["projectReference"] = {
+            "id": order["project_external_id"],
+            "href": (
+                f"{_PROJECT_MANAGEMENT_BASE_PATH}/customerProject/"
+                f"{order['project_external_id']}"
+            ),
+            "@type": "CustomerProjectRef",
+        }
     if include_children:
         relationships = order.get("relationships") or []
         item_key_by_uuid = {
@@ -446,10 +489,16 @@ class ProductOrderUpdate(BaseModel):
 
     ``extra="forbid"`` against the patchable allowlist
     ``{description, category, priority, requestedStartDate,
-    requestedCompletionDate, place, relatedParty, billingAccount}``: any
-    other key — including ``state``, ``externalId``, ``productOrderItem``,
-    ``orderRelationship``, ``id``, ``href`` and ``creationDate`` — is rejected
-    with a TMF 400 naming the key, in **every** state (T-5).
+    requestedCompletionDate, expectedCompletionDate, place, relatedParty,
+    billingAccount}``: any other key — including ``state``, ``externalId``,
+    ``productOrderItem``, ``orderRelationship``, ``id``, ``href`` and
+    ``creationDate`` — is rejected with a TMF 400 naming the key, in **every**
+    state (T-5).
+
+    ``expectedCompletionDate`` (the committed date / FOC) must be a tz-aware
+    RFC 3339 date-time: a bare date, a timestamp without a timezone offset or a
+    malformed value is a TMF 400, and an offset timestamp is normalised to UTC
+    (add-four-date-model, task 2.4).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -459,9 +508,106 @@ class ProductOrderUpdate(BaseModel):
     priority: str | None = None
     requestedStartDate: datetime | None = None
     requestedCompletionDate: datetime | None = None
+    expectedCompletionDate: AwareDatetime | None = None
     place: list[dict[str, Any]] | None = None
     relatedParty: list[dict[str, Any]] | None = None
     billingAccount: dict[str, Any] | None = None
+
+    @field_validator("expectedCompletionDate", mode="before")
+    @classmethod
+    def _expected_completion_date_is_string_or_datetime(cls, value: Any) -> Any:
+        if value is None or isinstance(value, (str, datetime)):
+            return value
+        raise ValueError("expectedCompletionDate must be an RFC 3339 date-time string")
+
+    @field_validator("expectedCompletionDate", mode="after")
+    @classmethod
+    def _expected_completion_date_in_utc(
+        cls, value: datetime | None
+    ) -> datetime | None:
+        if value is None:
+            return None
+        return value.astimezone(UTC)
+
+
+def _required_patch_actions(body: Any) -> tuple[bool, bool]:
+    """``(needs_commitment, needs_manage)`` for one merge-patch body.
+
+    Field presence is read from the **raw** ``request.json`` keys before the
+    load (ADR-0041): a JSON object carrying ``expectedCompletionDate`` needs
+    ``setProductOrderCommitmentDate``; a body carrying any other patchable
+    field, carrying no ``expectedCompletionDate``, or not being a JSON object
+    takes the ``manageProductOrder`` path. A mixed patch needs both decisions.
+    """
+    if not isinstance(body, dict):
+        return False, True
+    if "expectedCompletionDate" in body:
+        needs_manage = any(
+            field in body
+            for field in PATCHABLE_FIELDS
+            if field != "expectedCompletionDate"
+        )
+        return True, needs_manage
+    return False, True
+
+
+def _authorize_patch(body: Any, *, resource_id: str | None) -> None:
+    """The field-scoped fail-closed Cedar decisions for PATCH (ADR-0041).
+
+    Both decisions run before the order load so an unauthorized caller learns
+    nothing about order existence.
+    """
+    needs_commitment, needs_manage = _required_patch_actions(body)
+    if needs_commitment:
+        authorize(
+            action=_COMMITMENT_ACTION,
+            resource=_MANAGE_RESOURCE,
+            resource_id=resource_id,
+            vp_client=deps.get_vp_client(),
+            provider=deps.get_provider(),
+        )
+    if needs_manage:
+        authorize_command(resource_id=resource_id)
+
+
+#: The patchable date fields and their typed columns (order of the event's
+#: ``changedFields``).
+_DATE_FIELDS: tuple[tuple[str, str], ...] = (
+    ("expectedCompletionDate", "expected_completion_date"),
+    ("requestedCompletionDate", "requested_completion_date"),
+)
+
+
+def _as_utc(value: Any) -> datetime | None:
+    """Normalise a stored ISO string / datetime to a UTC instant (or None)."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str):
+        try:
+            parsed = datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    else:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
+
+
+def _changed_date_fields(
+    order: dict[str, Any], body: ProductOrderUpdate, present: set[str]
+) -> list[str]:
+    """The date fields present in the patch whose instant actually changed."""
+    changed: list[str] = []
+    for field, column in _DATE_FIELDS:
+        if field not in present:
+            continue
+        new_value: Any = getattr(body, field)
+        if _as_utc(order.get(column)) != _as_utc(new_value):
+            changed.append(field)
+    return changed
 
 
 def validation_error(exc: ValidationError) -> TmfApiError:
@@ -494,21 +640,26 @@ def validation_error(exc: ValidationError) -> TmfApiError:
 def update_product_order(request: TmfRequest) -> TmfResponse:
     """``PATCH /productOrder/{id}`` — merge-patch (patchable fields only).
 
-    Validation order: ``fields=`` (400) → authorize (403/503) → load (404) →
-    state guard (409) → closed-payload validation (400 naming the key) → null
-    check (400) → apply. A final-state order is a 409 whatever the payload
-    says (the order cannot be patched at all).
+    Check order: authenticate (401, ``tmf_handler``) → ``fields=`` (400) →
+    field-scoped Cedar decisions (403/503) → load (404) → state guard (409) →
+    closed-payload validation (400 naming the key or the malformed date) →
+    apply + audit + one ``ProductOrderAttributeValueChangeEvent`` outbox row in
+    this same transaction when ``expectedCompletionDate`` or
+    ``requestedCompletionDate`` actually changed (published post-commit, with
+    failure absorbed). A final-state or ``held`` order is a 409 whatever the
+    payload says.
     """
     fields = parse_fields(request)
-    order_id = str(uuid_or_404(path_id(request, "productOrder")))
-    authorize_command(resource_id=order_id)
+    raw_order_id = path_id(request, "productOrder")
+    _authorize_patch(request.json, resource_id=raw_order_id)
+    order_id = str(uuid_or_404(raw_order_id))
     # add-entity-audit-trail: the audit actor (the verified caller — design
     # D8) and the request's correlation id, resolved before the transaction.
     actor = audit.actor_for(current_caller())
     correlation = get_correlation()
     correlation_id = correlation.correlation_id if correlation else ""
 
-    def work(conn: Any) -> None:
+    def work(conn: Any) -> list[OutboxRow]:
         order = repository.load_order(conn, order_id)
         if order is None:
             raise TmfApiError(TmfErrorKind.NOT_FOUND)
@@ -552,6 +703,8 @@ def update_product_order(request: TmfRequest) -> TmfResponse:
             typed["requestedStartDate"] = body.requestedStartDate
         if "requestedCompletionDate" in present:
             typed["requestedCompletionDate"] = body.requestedCompletionDate
+        if "expectedCompletionDate" in present:
+            typed["expectedCompletionDate"] = body.expectedCompletionDate
         payload: dict[str, Any] | None = None
         jsonb_present = present & {"place", "relatedParty", "billingAccount"}
         if jsonb_present:
@@ -582,6 +735,7 @@ def update_product_order(request: TmfRequest) -> TmfResponse:
         for field, column in (
             ("requestedStartDate", "requested_start_date"),
             ("requestedCompletionDate", "requested_completion_date"),
+            ("expectedCompletionDate", "expected_completion_date"),
         ):
             if field in present:
                 old_map[field] = order[column]  # already an ISO string
@@ -609,8 +763,37 @@ def update_product_order(request: TmfRequest) -> TmfResponse:
                 old_values=old_map,
                 new_values=new_map,
             )
+        # add-four-date-model (D4): one attribute-value-change event per patch
+        # that actually changed expectedCompletionDate or
+        # requestedCompletionDate — in this same transaction; no event on an
+        # unchanged date or a non-date patch.
+        rows: list[OutboxRow] = []
+        changed_dates = _changed_date_fields(order, body, present)
+        if changed_dates:
+            post_expected = (
+                _iso(typed["expectedCompletionDate"])
+                if "expectedCompletionDate" in present
+                else order["expected_completion_date"]
+            )
+            post_requested = (
+                _iso(typed["requestedCompletionDate"])
+                if "requestedCompletionDate" in present
+                else order["requested_completion_date"]
+            )
+            rows.append(
+                events.write_attribute_value_change_event(
+                    conn,
+                    order_id=order_id,
+                    expected_completion_date=post_expected,
+                    requested_completion_date=post_requested,
+                    changed_fields=changed_dates,
+                    correlation_id=correlation_id,
+                )
+            )
+        return rows
 
-    db.transaction(work, provider=deps.get_provider())
+    rows = db.transaction(work, provider=deps.get_provider())
+    events.publish_rows(rows, provider=deps.get_provider())
     order = db.transaction(
         lambda conn: repository.load_order(conn, order_id),
         provider=deps.get_provider(),

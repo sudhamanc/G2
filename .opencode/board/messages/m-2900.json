@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:32:52.588Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-appointment-flowback: dispatched lld to technical-designer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": "410fd53f-2300-4a44-9860-0935d2fc4248",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2900"
+}

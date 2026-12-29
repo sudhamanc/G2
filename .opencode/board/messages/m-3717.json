@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T01:48:00.835Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3684",
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "R-1 report correction landed in openspec/changes/refactor-shared-outbox-sweeper/factory/test-report.md: Phase A tasks 1.1-1.4 now record the retro-verified red-to-green evidence against baseline 2b922140 (backend-developer run c4ef6212, log entry 52, reply m-3714): 1.1/1.2/1.4 show baseline ImportError red vs current green (test_sql_composition 116 passed, trailing-newline 1 passed, test_common_outbox 35 passed); 1.3 differing red is the composition probe FAIL on baseline / PASS current while the byte-identity golden is a preservation pin green on both trees; the earlier non-red/green framing is removed and the only exemption recorded is the evidence-only R-1 remediation (changed empty). Also recorded AD-1 docs fix (entry 51, m-3683/m-3704). Re-verified at current implementation digest 2ca9a81f66693eedfbccace34d6aacf93d0a452c16a3205c6aa5fe0f5fdf8d5d (identical before/after): py-common ruff format/check clean, README 3 examples + demo 2 offline snippets execute, py-common 475 passed, tests/repo 8 passed, integration 7 passed, openspec validate --strict valid, validation receipt d96a55ef-f9a1-4dca-ac01-7d2b8c55c3e6:1. Fresh test PASS handed off; code-reviewer verifies and closes R-1.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3717"
+}

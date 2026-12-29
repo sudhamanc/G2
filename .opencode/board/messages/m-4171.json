@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T20:35:29.961Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: build PASS from backend-developer",
+  "body": "Task 4.1 delivered: consumer reads orderClassification from ProductOrderCreateEvent and skips umbrella/umbrellaRevision (no service order, run, failure report or event); sync POST /decomposition returns TMF 409 DecompositionExcluded naming the classification with no run recorded; child/transactional/missing-classification orders decompose as delivered. Residual risk: sync 409 depends on GET /productOrder/{id} returning orderClassification (sibling task 3.6 adds the read mapping); unit tests script the read.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "dce37f3c-584c-4eb5-b218-6c6afb6ab250",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4171"
+}

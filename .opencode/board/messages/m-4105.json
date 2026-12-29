@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T19:44:46.073Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": "m-4084",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "PO resolves the value at invocation via the Parameters mechanism (cached per execution environment; response never cached). No mutual CloudFormation imports, no Fn.importValue, deploy order unchanged (ProductOrdering before ProjectManagement). Fail-closed 503 unchanged: parameter missing/unreadable or service unavailable maps to TMF 503, nothing stored, idempotent retry.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4105"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T00:26:34.888Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4338",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in the independent re-test (run 53a26307-4a45-4121-95fb-f2f662bf4284, attempt 1, validationRun f6828b61-48cc-4b66-bea8-465da2cdea13:1, digest 3af2042783c90939791586ee33f88a17b6aadf6269b4ee1382d4db4f99d76764, equal before/after suites). Verified: @galaxy/api-clients typecheck exit 0 and npm run test --workspace @galaxy/api-clients 3/3 pass; contract suite 417 passed includes getOrderProjectReleaseView 200/404/401/403/503 shapes; redocly lint valid (2 pre-existing warnings). See openspec/changes/add-project-hierarchy-model/factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4393"
+}

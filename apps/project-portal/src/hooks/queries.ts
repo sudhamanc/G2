@@ -5,9 +5,10 @@
  * `Idempotency-Key` (AGENTS.md §8.2). Mutations invalidate exactly the keys
  * the design's cache-invalidation map names.
  */
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import type { components } from '@galaxy/api-clients/generated/project-management';
 import { useApi, idempotencyKey } from '@/lib/api/clients';
+import { ApiError } from '@/lib/api/errors';
 import { FALLBACK_POLL_MS } from '@/lib/events/invalidation';
 
 type CustomerProject = components['schemas']['CustomerProject'];
@@ -15,8 +16,73 @@ type ProjectTask = components['schemas']['ProjectTask'];
 type ProjectChecklist = components['schemas']['ProjectChecklist'];
 type ProjectChecklistItem = components['schemas']['ProjectChecklistItem'];
 type MyFollowUps = components['schemas']['MyFollowUps'];
+type ProjectSite = components['schemas']['ProjectSite'];
+type Milestone = components['schemas']['Milestone'];
 
 const BASE = '/tmf-api/projectManagement/v5';
+
+/** Re-throw the `ApiError` unchanged so views render the server's TMF status,
+ *  reason and correlation id (never mapped into a generic Error). */
+function throwIfError(error: unknown): void {
+  if (error instanceof ApiError) throw error;
+}
+
+/** Internal list payload; the hook result exposes the rows plus `totalCount`. */
+interface ListPayload<T> {
+  items: T[];
+  totalCount: number | null;
+}
+
+export type ProjectionListResult<T> = Pick<
+  UseQueryResult<T[]>,
+  | 'status'
+  | 'fetchStatus'
+  | 'isPending'
+  | 'isLoading'
+  | 'isSuccess'
+  | 'isError'
+  | 'isFetching'
+  | 'isRefetching'
+  | 'isStale'
+> & {
+  /** Projection rows in the API's order; undefined while pending, `[]` once settled empty. */
+  data: T[] | undefined;
+  /** Raw `X-Total-Count` response header, or null when the response omitted it. */
+  totalCount: number | null;
+  /** Failure (`ApiError` rethrown unchanged) or null. */
+  error: Error | null;
+  /** Refetch this projection (Retry). */
+  refetch: () => Promise<void>;
+};
+
+/** Raw `X-Total-Count` header → number, or null when absent/malformed. */
+function readTotalCount(response: Response | undefined): number | null {
+  const raw = response?.headers.get('X-Total-Count');
+  if (raw === null || raw === undefined || raw.trim() === '') return null;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
+}
+
+/** Map a list query result to rows + header total without losing query state. */
+function toListResult<T>(query: UseQueryResult<ListPayload<T>>): ProjectionListResult<T> {
+  return {
+    data: query.data?.items,
+    totalCount: query.data?.totalCount ?? null,
+    status: query.status,
+    fetchStatus: query.fetchStatus,
+    isPending: query.isPending,
+    isLoading: query.isLoading,
+    isSuccess: query.isSuccess,
+    isError: query.isError,
+    isFetching: query.isFetching,
+    isRefetching: query.isRefetching,
+    isStale: query.isStale,
+    error: query.error,
+    refetch: async () => {
+      await query.refetch();
+    },
+  };
+}
 
 // ---------------------------------------------------------------- reads
 
@@ -94,12 +160,65 @@ export function useProject(projectId: string) {
       const { data, error } = await pm.GET(`${BASE}/customerProject/{id}`, {
         params: { path: { id: projectId } },
       });
-      if (error) throw new Error('getCustomerProject failed');
+      if (error) {
+        throwIfError(error);
+        throw new Error('getCustomerProject failed');
+      }
       return data as CustomerProject;
     },
     refetchInterval: FALLBACK_POLL_MS,
     enabled: Boolean(projectId),
   });
+}
+
+/**
+ * Sites of a project with their services and rolled-up status
+ * (`GET projectSite?customerProjectId=…`, limit 100). Enabled only when the
+ * project read has succeeded (`enabled`, e.g. `project.isSuccess`) so an
+ * unassigned caller triggers no downstream read (LLD-D6; threat-model I1).
+ */
+export function useProjectSites(projectId: string, enabled: boolean): ProjectionListResult<ProjectSite> {
+  const { pm } = useApi();
+  const query = useQuery({
+    queryKey: ['projectSites', projectId],
+    queryFn: async (): Promise<ListPayload<ProjectSite>> => {
+      const res = await pm.GET(`${BASE}/projectSite`, {
+        params: { query: { customerProjectId: projectId, limit: 100 } },
+      });
+      if (res.error) {
+        throwIfError(res.error);
+        throw new Error('listProjectSite failed');
+      }
+      return { items: res.data ?? [], totalCount: readTotalCount(res.response) };
+    },
+    refetchInterval: FALLBACK_POLL_MS,
+    enabled: Boolean(projectId) && enabled,
+  });
+  return toListResult(query);
+}
+
+/**
+ * Milestones of a project (`GET milestone?customerProjectId=…`, limit 100).
+ * Same gating and fallback poll as `useProjectSites`.
+ */
+export function useProjectMilestones(projectId: string, enabled: boolean): ProjectionListResult<Milestone> {
+  const { pm } = useApi();
+  const query = useQuery({
+    queryKey: ['projectMilestones', projectId],
+    queryFn: async (): Promise<ListPayload<Milestone>> => {
+      const res = await pm.GET(`${BASE}/milestone`, {
+        params: { query: { customerProjectId: projectId, limit: 100 } },
+      });
+      if (res.error) {
+        throwIfError(res.error);
+        throw new Error('listMilestone failed');
+      }
+      return { items: res.data ?? [], totalCount: readTotalCount(res.response) };
+    },
+    refetchInterval: FALLBACK_POLL_MS,
+    enabled: Boolean(projectId) && enabled,
+  });
+  return toListResult(query);
 }
 
 export function useProjectTasks(projectId: string) {
@@ -346,4 +465,12 @@ function useTaskMutation(
   });
 }
 
-export type { CustomerProject, ProjectTask, ProjectChecklist, ProjectChecklistItem, MyFollowUps };
+export type {
+  CustomerProject,
+  ProjectTask,
+  ProjectChecklist,
+  ProjectChecklistItem,
+  MyFollowUps,
+  ProjectSite,
+  Milestone,
+};

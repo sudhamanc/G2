@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T03:46:21.205Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: test PASS from test-engineer",
+  "body": "PASS on current implementation digest aee2fc8c90a0efc4e624d9e7e4a7528c5fb1d96c03ecbc36a782c2b1ded9d0fa (verified equal before/after suites). Re-ran everything after tasks 10.1/10.2 added docs/runbooks/archetype-registry-release.md and scripts/smoke_archetype_registry.py: service-catalog 1228 (96% lines), product-catalog 572 (93%), py-common 439 (94%), contract with Schemathesis 358 (bare tests/contract 17 passed/27 skipped), local integration 71 (50-test V-3 fail-closed matrix), security 51, dev suites collect 15, infra full suite 653 (32 suites), migration lambda bundles 16+16, smoke script py_compile OK and --list-checks C01-C12 exit 0 with no hard-coded endpoint/secrets and no automated test reference, openspec --strict valid, redocly/asyncapi 0 errors (1 info), pip-audit/npm audit clean. factory/test-report.md refreshed to aee2fc8c with 119/119 scenario + 5/5 review-focus matrix and code-reviewer advisory m-3929 recorded in Notes on invocation. No defects. Remaining risk: dev deploy/smoke (10.1/10.2) remains human-gated and unexecuted; the single root pytest command over all service trees still cannot collect in one process due to pre-existing duplicate module/conftest basenames, so suites were run per package. Board: m-3940 and m-3943 acknowledged, answered and fixed; new peer review-request m-3965 posted to code-reviewer.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "c40495a4-8915-4629-9928-0345c7303941",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3966"
+}

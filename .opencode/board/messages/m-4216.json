@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:05:28.658Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-reference-data-management: dispatched review-code to code-reviewer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "run": "6ce391b1-f576-4f13-93fd-37772216559c",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4216"
+}

@@ -50,17 +50,12 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
-from galaxy_common import db
 from galaxy_common.db import ConnectionProvider, Executor
-from galaxy_common.events import (
-    EventSpec,
-    HubPublishError,
-    OutboxRow,
-    OutboxWriter,
-)
-from galaxy_common.observability import get_correlation, setup_observability
+from galaxy_common.events import EventSpec, OutboxRow, OutboxWriter
+from galaxy_common.observability import get_correlation
+from galaxy_common.outbox import OutboxBinding
 
-from project_management import deps, domain, repository
+from project_management import deps, domain
 
 __all__ = [
     "APPOINTMENT_CREATE",
@@ -74,11 +69,18 @@ __all__ = [
     "MILESTONE_STATE_CHANGE",
     "NOTE_CREATE",
     "NOTE_DELETE",
+    "OUTBOX",
     "OUTBOX_TABLE",
     "PROJECT_CHECKLIST_STATE_CHANGE",
+    "PROJECT_SITE_STATE_CHANGE",
     "PROJECT_TASK_ASSIGNMENT_CHANGE",
     "PROJECT_TASK_STATE_CHANGE",
     "RA_ITEM_STATE_CHANGE",
+    "RELEASE_CREATE",
+    "RELEASE_STATE_CHANGE",
+    "ROLLOUT_GROUP_CREATE",
+    "ROLLOUT_GROUP_STATE_CHANGE",
+    "SITE_STATE_CHANGE",
     "appointment_create_spec",
     "appointment_state_change_spec",
     "appointment_to_resource",
@@ -94,6 +96,7 @@ __all__ = [
     "project_assignment_change_spec",
     "project_checklist_state_change_spec",
     "project_create_spec",
+    "project_site_state_change_spec",
     "project_state_change_spec",
     "project_task_assignment_change_spec",
     "project_task_state_change_spec",
@@ -101,7 +104,16 @@ __all__ = [
     "publish_rows",
     "ra_item_state_change_spec",
     "ra_item_to_resource",
+    "release_create_spec",
+    "release_member_site_to_resource",
+    "release_state_change_spec",
+    "release_to_resource",
     "requirement_to_resource",
+    "rollout_group_create_spec",
+    "rollout_group_member_site_to_resource",
+    "rollout_group_state_change_spec",
+    "rollout_group_to_resource",
+    "site_state_change_spec",
     "site_to_resource",
     "status_report_to_resource",
     "task_to_resource",
@@ -114,15 +126,17 @@ __all__ = [
     "write_note_delete_event",
     "write_project_assignment_change_event",
     "write_project_create_event",
+    "write_project_site_state_change_event",
     "write_project_state_change_event",
     "write_ra_item_state_change_event",
+    "write_release_create_event",
+    "write_release_state_change_event",
+    "write_rollout_group_create_event",
+    "write_rollout_group_state_change_event",
+    "write_site_state_change_event",
     "write_task_assignment_change_event",
     "write_task_state_change_event",
 ]
-
-_observability = setup_observability()
-_logger = _observability.logger
-_metrics = _observability.metrics
 
 #: The publishing component (envelope ``source`` = ``urn:galaxy:<component>``).
 COMPONENT = "project-management"
@@ -149,9 +163,29 @@ APPOINTMENT_STATE_CHANGE = "AppointmentStateChangeEvent"
 CUSTOMER_PROJECT_ASSIGNMENT_CHANGE = "CustomerProjectAssignmentChangeEvent"
 PROJECT_TASK_ASSIGNMENT_CHANGE = "ProjectTaskAssignmentChangeEvent"
 PROJECT_CHECKLIST_STATE_CHANGE = "ProjectChecklistStateChangeEvent"
+#: add-four-date-model (design › Events; contracts/asyncapi
+#: project-management.yaml 1.3.0): the site date / derived-status transition
+#: event. One per transition; ``subject`` is the site id.
+SITE_STATE_CHANGE = "SiteStateChangeEvent"
+
+#: add-project-hierarchy-model (design › Contracts › events; contracts/asyncapi
+#: project-management.yaml 1.3.0): the rollout-group event types. Neither is
+#: order-tied, so neither carries the ``orderid`` extension; each is written
+#: through the transactional outbox and published exactly once per change.
+ROLLOUT_GROUP_CREATE = "RolloutGroupCreateEvent"
+ROLLOUT_GROUP_STATE_CHANGE = "RolloutGroupStateChangeEvent"
+#: task 2.2 — the release and site release-state event types (contracts/asyncapi
+#: project-management.yaml 1.3.0). Not order-tied — no ``orderid`` extension.
+RELEASE_CREATE = "ReleaseCreateEvent"
+RELEASE_STATE_CHANGE = "ReleaseStateChangeEvent"
+PROJECT_SITE_STATE_CHANGE = "ProjectSiteStateChangeEvent"
 
 #: The writer for this component's outbox table (validated table name).
 _writer = OutboxWriter(OUTBOX_TABLE)
+
+#: The shared post-commit publish tail bound to this component's outbox
+#: (galaxy_common.outbox — ADR-0032).
+OUTBOX = OutboxBinding(table=OUTBOX_TABLE, publisher=deps.get_publisher)
 
 
 # --------------------------------------------------------------------------
@@ -487,22 +521,85 @@ def project_checklist_state_change_spec(
     )
 
 
+def _first_present(row: dict[str, Any], *keys: str) -> Any:
+    """The first non-None value among ``keys`` (legacy-column fallback for the
+    lazy backfilled date columns)."""
+    for key in keys:
+        value = row.get(key)
+        if value is not None:
+            return value
+    return None
+
+
 def milestone_state_change_spec(
     *, row: dict[str, Any], order_id: str | None
 ) -> EventSpec:
     """``MilestoneStateChangeEvent`` — the milestone id and its changed fields
     (contract › MilestoneStateChangeEventBody). ``subject`` = the milestone
-    id; ``orderid`` = the milestone's order (D10)."""
+    id; ``orderid`` = the milestone's order (D10).
+
+    add-four-date-model (task 4.2): the body carries the four dates
+    (``requestedDate``, ``committedDate``, ``forecastDate`` — the effective
+    forecast, an active override replacing the computed one — and
+    ``actualDate``), the SLA basis date and source, the ``derivedStatus`` and
+    the ``forecastOverridden`` flag. The override ``reason`` (untrusted free
+    text) is **never** included. Legacy/lazy rows fall back to the retained
+    ``due_date`` (requested) and ``achieved_at`` (actual) columns."""
     body: dict[str, Any] = {"id": str(row["id"]), "state": row["state"]}
     if row.get("jeopardy") is not None:
         body["jeopardy"] = row["jeopardy"]
     if row.get("jeopardy_reason") is not None:
         body["jeopardyReason"] = row["jeopardy_reason"]
+    override_date = row.get("forecast_override_date")
+    body["requestedDate"] = domain.iso(
+        _first_present(row, "requested_date", "due_date")
+    )
+    body["committedDate"] = domain.iso(row.get("committed_date"))
+    body["forecastDate"] = domain.iso(
+        override_date
+        if override_date is not None
+        else row.get("computed_forecast_date")
+    )
+    body["actualDate"] = domain.iso(_first_present(row, "actual_date", "achieved_at"))
+    body["slaBasisDate"] = domain.iso(row.get("sla_basis_date"))
+    body["slaBasisSource"] = row.get("sla_basis_source")
+    body["derivedStatus"] = row.get("derived_status")
+    body["forecastOverridden"] = override_date is not None
     return EventSpec(
         component=COMPONENT,
         event_type=MILESTONE_STATE_CHANGE,
         subject=str(row["id"]),
         event={"milestone": body},
+        order_id=order_id,
+    )
+
+
+def site_state_change_spec(*, row: dict[str, Any], order_id: str | None) -> EventSpec:
+    """``SiteStateChangeEvent`` (add-four-date-model, task 4.2) — the project
+    site id, its four dates, SLA basis date and source, site lead time,
+    derived status and rolled-up status (contract ›
+    SiteStateChangeEventBody). ``subject`` = the site id; ``orderid`` where
+    the transition is tied to an order."""
+    site: dict[str, Any] = {
+        "id": str(row["id"]),
+        "requestedDate": domain.iso(row.get("requested_date")),
+        "committedDate": domain.iso(row.get("committed_date")),
+        "forecastDate": domain.iso(row.get("computed_forecast_date")),
+        "actualDate": domain.iso(row.get("actual_date")),
+        "slaBasisDate": domain.iso(row.get("sla_basis_date")),
+        "slaBasisSource": row.get("sla_basis_source"),
+        "siteLeadTimeDays": row.get("site_lead_time_days"),
+        "derivedStatus": row.get("derived_status"),
+    }
+    if row.get("customer_project_id") is not None:
+        site["customerProjectId"] = str(row["customer_project_id"])
+    if row.get("rolled_up_status") is not None:
+        site["rolledUpStatus"] = row["rolled_up_status"]
+    return EventSpec(
+        component=COMPONENT,
+        event_type=SITE_STATE_CHANGE,
+        subject=str(row["id"]),
+        event={"site": site},
         order_id=order_id,
     )
 
@@ -555,6 +652,221 @@ def appointment_state_change_spec(*, row: dict[str, Any]) -> EventSpec:
         event_type=APPOINTMENT_STATE_CHANGE,
         subject=str(row["id"]),
         event={"appointment": {"id": str(row["id"]), "status": row["status"]}},
+        order_id=None,
+    )
+
+
+# --------------------------------------------------------------------------
+# add-project-hierarchy-model — rollout-group resources and events (task 2.1;
+# design › Contracts › events; contracts/asyncapi/project-management.yaml
+# 1.3.0). Shared by the read handlers and the event bodies (one definition, no
+# drift). Not order-tied — no ``orderid`` extension.
+# --------------------------------------------------------------------------
+
+
+def rollout_group_member_site_to_resource(row: dict[str, Any]) -> dict[str, Any]:
+    """One member site of a rollout group (contract ›
+    ``RolloutGroupMemberSite``): the site id, code and optional name/release
+    state. Shared by the read handlers and both event bodies."""
+    return domain.without_none(
+        {
+            "id": str(row["id"]),
+            "siteCode": row["site_code"],
+            "siteName": row.get("site_name"),
+            "releaseState": row.get("release_state"),
+        }
+    )
+
+
+def rollout_group_to_resource(
+    row: dict[str, Any], member_site_rows: list[dict[str, Any]], base_path: str
+) -> dict[str, Any]:
+    """The ``RolloutGroup`` resource (contract › RolloutGroup). A group without
+    an own PM is governed by the project's PM, so ``ownProjectManagerUserId``
+    is always present (``null`` when unmanaged — a meaningful value, like the
+    project's ``ownerUserId``); ``memberSites`` is always present (``[]`` when
+    the group has no sites)."""
+    resource_id = str(row["id"])
+    resource = domain.without_none(
+        {
+            "id": resource_id,
+            "href": f"{base_path}/rolloutGroup/{resource_id}",
+            "@type": "RolloutGroup",
+            "customerProjectId": str(row["customer_project_id"]),
+            "customerExternalId": row["customer_external_id"],
+            "name": row["name"],
+            "memberSites": [
+                rollout_group_member_site_to_resource(member_site)
+                for member_site in member_site_rows
+            ],
+            "createdDate": domain.iso(row.get("created_at")),
+            "lastUpdated": domain.iso(row.get("updated_at")),
+        }
+    )
+    resource["ownProjectManagerUserId"] = row.get("own_pm_user_id")
+    return resource
+
+
+def rollout_group_create_spec(
+    *,
+    row: dict[str, Any],
+    member_site_rows: list[dict[str, Any]],
+    base_path: str,
+) -> EventSpec:
+    """``RolloutGroupCreateEvent`` — the **full** created ``rolloutGroup``
+    resource (contract › ``RolloutGroupCreateEventBody``). ``subject`` = the
+    group id; no ``orderid`` (not order-tied)."""
+    return EventSpec(
+        component=COMPONENT,
+        event_type=ROLLOUT_GROUP_CREATE,
+        subject=str(row["id"]),
+        event={
+            "rolloutGroup": rollout_group_to_resource(row, member_site_rows, base_path)
+        },
+        order_id=None,
+    )
+
+
+def rollout_group_state_change_spec(
+    *,
+    group_id: str,
+    name: str | None = None,
+    own_pm_user_id: str | None = None,
+    set_own_pm: bool = False,
+    member_site_rows: list[dict[str, Any]] | None = None,
+) -> EventSpec:
+    """``RolloutGroupStateChangeEvent`` — the group id and its changed fields
+    (contract › ``RolloutGroupStateChangeEventBody``): ``name`` on a rename,
+    ``ownProjectManagerUserId`` (present with ``null`` when cleared) on an
+    own-PM assign/clear, ``memberSites`` on a site membership change.
+    ``subject`` = the group id; no ``orderid``."""
+    body: dict[str, Any] = {"id": group_id}
+    if name is not None:
+        body["name"] = name
+    if set_own_pm:
+        # Always present on an assign/clear — null means "governed by the
+        # project's PM".
+        body["ownProjectManagerUserId"] = own_pm_user_id
+    if member_site_rows is not None:
+        body["memberSites"] = [
+            rollout_group_member_site_to_resource(member_site)
+            for member_site in member_site_rows
+        ]
+    return EventSpec(
+        component=COMPONENT,
+        event_type=ROLLOUT_GROUP_STATE_CHANGE,
+        subject=group_id,
+        event={"rolloutGroup": body},
+        order_id=None,
+    )
+
+
+# --------------------------------------------------------------------------
+# add-project-hierarchy-model — release resources and events (task 2.2; design
+# › Contracts › events; contracts/asyncapi/project-management.yaml 1.3.0).
+# Shared by the read handlers and the event bodies (one definition, no drift).
+# Not order-tied — no ``orderid`` extension.
+# --------------------------------------------------------------------------
+
+
+def release_member_site_to_resource(row: dict[str, Any]) -> dict[str, Any]:
+    """One member site of a release (contract › ``ReleaseMemberSite``) — the
+    same shape as ``RolloutGroupMemberSite`` (id, code, optional name and
+    release state); one mapper keeps the two bodies identical."""
+    return rollout_group_member_site_to_resource(row)
+
+
+def release_to_resource(
+    row: dict[str, Any], member_site_rows: list[dict[str, Any]], base_path: str
+) -> dict[str, Any]:
+    """The ``Release`` resource (contract › Release). ``releasedDate`` is always
+    present (``null`` while ``pending`` — a meaningful value, like the group's
+    ``ownProjectManagerUserId``); ``sites`` is always present."""
+    resource_id = str(row["id"])
+    resource = domain.without_none(
+        {
+            "id": resource_id,
+            "href": f"{base_path}/release/{resource_id}",
+            "@type": "Release",
+            "rolloutGroupId": str(row["rollout_group_id"]),
+            "customerProjectId": str(row["customer_project_id"]),
+            "state": row["state"],
+            "sites": [
+                release_member_site_to_resource(member_site)
+                for member_site in member_site_rows
+            ],
+            "createdDate": domain.iso(row.get("created_at")),
+            "lastUpdated": domain.iso(row.get("updated_at")),
+        }
+    )
+    resource["releasedDate"] = domain.iso(row.get("released_at"))
+    return resource
+
+
+def release_create_spec(
+    *,
+    row: dict[str, Any],
+    member_site_rows: list[dict[str, Any]],
+    base_path: str,
+) -> EventSpec:
+    """``ReleaseCreateEvent`` — the **full** created ``release`` resource
+    (contract › ``ReleaseCreateEventBody``). ``subject`` = the release id; no
+    ``orderid``."""
+    return EventSpec(
+        component=COMPONENT,
+        event_type=RELEASE_CREATE,
+        subject=str(row["id"]),
+        event={"release": release_to_resource(row, member_site_rows, base_path)},
+        order_id=None,
+    )
+
+
+def release_state_change_spec(
+    *, row: dict[str, Any], member_site_rows: list[dict[str, Any]]
+) -> EventSpec:
+    """``ReleaseStateChangeEvent`` — the release id, its state and membership
+    (contract › ``ReleaseStateChangeEventBody``): one on a release (state
+    ``released``) and one on a pending-release membership change.
+    ``subject`` = the release id; no ``orderid``."""
+    return EventSpec(
+        component=COMPONENT,
+        event_type=RELEASE_STATE_CHANGE,
+        subject=str(row["id"]),
+        event={
+            "release": {
+                "id": str(row["id"]),
+                "state": row["state"],
+                "sites": [
+                    release_member_site_to_resource(member_site)
+                    for member_site in member_site_rows
+                ],
+            }
+        },
+        order_id=None,
+    )
+
+
+def project_site_state_change_spec(
+    *,
+    site_id: str,
+    release_state: str,
+    previous_release_state: str,
+) -> EventSpec:
+    """``ProjectSiteStateChangeEvent`` — one site's release-state transition
+    (contract › ``ProjectSiteStateChangeEventBody``). ``subject`` = the site
+    id; no ``orderid``; the backfill migration emits none (a data migration,
+    not a state change)."""
+    return EventSpec(
+        component=COMPONENT,
+        event_type=PROJECT_SITE_STATE_CHANGE,
+        subject=site_id,
+        event={
+            "projectSite": {
+                "id": site_id,
+                "releaseState": release_state,
+                "previousReleaseState": previous_release_state,
+            }
+        },
         order_id=None,
     )
 
@@ -704,6 +1016,20 @@ def write_milestone_state_change_event(
     )
 
 
+def write_site_state_change_event(
+    conn: Executor, *, row: dict[str, Any], order_id: str | None
+) -> OutboxRow:
+    """Write the ``SiteStateChangeEvent`` outbox row **inside the caller's
+    transaction** (one per site date / derived-status transition;
+    add-four-date-model, task 4.2). ``subject`` is the site id; ``orderid``
+    rides where the transition is tied to an order."""
+    return _writer.write(
+        conn,
+        site_state_change_spec(row=row, order_id=order_id),
+        correlation_id=_correlation_id(),
+    )
+
+
 def write_ra_item_state_change_event(
     conn: Executor, *, row: dict[str, Any]
 ) -> OutboxRow:
@@ -754,6 +1080,109 @@ def write_appointment_state_change_event(
     )
 
 
+def write_rollout_group_create_event(
+    conn: Executor,
+    *,
+    row: dict[str, Any],
+    member_site_rows: list[dict[str, Any]],
+    base_path: str,
+) -> OutboxRow:
+    """Write the ``RolloutGroupCreateEvent`` outbox row **inside the caller's
+    transaction** (same connection as the group insert — task 2.1). A rejected
+    create never reaches this call; a duplicate under the same key replays
+    without re-executing, so exactly one event is written per created group."""
+    return _writer.write(
+        conn,
+        rollout_group_create_spec(
+            row=row, member_site_rows=member_site_rows, base_path=base_path
+        ),
+        correlation_id=_correlation_id(),
+    )
+
+
+def write_rollout_group_state_change_event(
+    conn: Executor,
+    *,
+    group_id: str,
+    name: str | None = None,
+    own_pm_user_id: str | None = None,
+    set_own_pm: bool = False,
+    member_site_rows: list[dict[str, Any]] | None = None,
+) -> OutboxRow:
+    """Write the ``RolloutGroupStateChangeEvent`` outbox row **inside the
+    caller's transaction** — one per rename / own-PM assign-clear / site
+    membership change. A rejected command rolls back and writes no row."""
+    return _writer.write(
+        conn,
+        rollout_group_state_change_spec(
+            group_id=group_id,
+            name=name,
+            own_pm_user_id=own_pm_user_id,
+            set_own_pm=set_own_pm,
+            member_site_rows=member_site_rows,
+        ),
+        correlation_id=_correlation_id(),
+    )
+
+
+def write_release_create_event(
+    conn: Executor,
+    *,
+    row: dict[str, Any],
+    member_site_rows: list[dict[str, Any]],
+    base_path: str,
+) -> OutboxRow:
+    """Write the ``ReleaseCreateEvent`` outbox row **inside the caller's
+    transaction** (same connection as the release insert — task 2.2). A
+    rejected create never reaches this call; a duplicate under the same key
+    replays without re-executing, so exactly one event is written per release."""
+    return _writer.write(
+        conn,
+        release_create_spec(
+            row=row, member_site_rows=member_site_rows, base_path=base_path
+        ),
+        correlation_id=_correlation_id(),
+    )
+
+
+def write_release_state_change_event(
+    conn: Executor,
+    *,
+    row: dict[str, Any],
+    member_site_rows: list[dict[str, Any]],
+) -> OutboxRow:
+    """Write the ``ReleaseStateChangeEvent`` outbox row **inside the caller's
+    transaction** — one on the release command and one on a pending-release
+    membership change. A rejected command rolls back and writes no row."""
+    return _writer.write(
+        conn,
+        release_state_change_spec(row=row, member_site_rows=member_site_rows),
+        correlation_id=_correlation_id(),
+    )
+
+
+def write_project_site_state_change_event(
+    conn: Executor,
+    *,
+    site_id: str,
+    release_state: str,
+    previous_release_state: str,
+) -> OutboxRow:
+    """Write one ``ProjectSiteStateChangeEvent`` outbox row **inside the
+    caller's transaction** — one per site whose release state changed on a
+    release commit (``unreleased → released``). A refused release rolls back
+    and writes none."""
+    return _writer.write(
+        conn,
+        project_site_state_change_spec(
+            site_id=site_id,
+            release_state=release_state,
+            previous_release_state=previous_release_state,
+        ),
+        correlation_id=_correlation_id(),
+    )
+
+
 # --------------------------------------------------------------------------
 # Post-commit publish ordering (failure absorbed — the sweeper recovers)
 # --------------------------------------------------------------------------
@@ -768,37 +1197,9 @@ def publish_rows(
     ``UPDATE ... WHERE published_at IS NULL`` (publisher/sweeper races are
     effect-free). On ``HubPublishError`` — or a marking failure — the row
     stays unpublished and the hub sweeper recovers it; the change is
-    unaffected (it already committed)."""
-    publisher = deps.get_publisher()
-    for row in rows:
-        try:
-            publisher.publish(row.envelope)
-        except HubPublishError as exc:
-            _logger.warning(
-                "hub publish failed; the outbox sweeper will recover the row",
-                extra={"eventId": row.id, "status": exc.status},
-            )
-            _metrics.add_metric("PublishFailures", "Count", 1)
-            continue
-        except Exception as exc:  # noqa: BLE001 — a publish failure is never fatal
-            _logger.warning(
-                "hub publish errored; the outbox sweeper will recover the row",
-                extra={"eventId": row.id, "error_type": type(exc).__name__},
-            )
-            _metrics.add_metric("PublishFailures", "Count", 1)
-            continue
-
-        def work(conn: Executor, row_id: str = row.id) -> None:
-            repository.mark_outbox_published(conn, row_id)
-
-        try:
-            db.transaction(work, provider=provider)
-        except Exception as exc:  # noqa: BLE001 — marking is best-effort
-            _logger.warning(
-                "outbox publish marking failed; the sweeper will republish "
-                "(consumers dedupe on eventId)",
-                extra={"eventId": row.id, "error_type": type(exc).__name__},
-            )
+    unaffected (it already committed). Delegates to the shared tail
+    (:class:`galaxy_common.outbox.OutboxBinding`)."""
+    OUTBOX.publish(rows, provider=provider)
 
 
 # --------------------------------------------------------------------------

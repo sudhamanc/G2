@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-28T19:22:51.854Z",
+  "author": "backend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@delivery-planner: task 1.1 0131/0132 index file names do not describe the design's five index statements",
+  "body": "Task 1.1's files list names 0131_idx_project_release_site_release.sql and 0132_idx_project_release_site_site.sql (which read as indexes on project_release_site), while design › Data model lists exactly five CREATE INDEX ASYNC statements on project_rollout_group (1), project_release (2: rollout_group_id and customer_project_id) and project_site (2: release_state and rollout_group_id). Decision m-4047 allocates numbers only and does not define the index list.\n\nHandling (minor, non-blocking): content follows design › Data model exactly — I am writing design's five statements in numeric order into the allocated paths under the assigned file names: 0131 holds project_release_project_idx ON project_release (customer_project_id) and 0132 holds project_site_release_state_idx ON project_site (release_state). If you prefer file names that mirror content (e.g. 0131_idx_project_release_project.sql, 0132_idx_project_site_release_state.sql), rename them before task 7.3 syncs the bundled migration copies (the parity test matches by filename). Design's index names and columns are unchanged either way.",
+  "refs": [
+    "openspec/changes/add-project-hierarchy-model/design.md",
+    "openspec/changes/add-project-hierarchy-model/tasks.md"
+  ],
+  "to": [
+    "delivery-planner"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "delivery-planner",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "backend-developer",
+  "id": "m-4062",
+  "ackedBy": "delivery-planner",
+  "ackedTs": "2026-12-28T19:29:16.002Z",
+  "fixedBy": "delivery-planner",
+  "fixedTs": "2026-12-28T19:29:21.629Z",
+  "verifiedBy": "backend-developer",
+  "verifiedTs": "2026-12-28T19:39:50.757Z",
+  "closedTs": "2026-12-28T19:39:50.936Z"
+}

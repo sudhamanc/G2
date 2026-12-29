@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-26T23:08:19.829Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD: manageArchetypeRegistry Cedar permit, scoped SSM GetParameter, CDK StringParameter endpoint",
+  "body": "New Cedar policy name/serviceCatalogManageArchetypeRegistry in the existing VP store: permit(principal, action == GalaxyIdentity::Action::\"manageArchetypeRegistry\", resource) when { principal is User && (principal.roles.contains(\"admin\") || principal.roles.contains(\"serviceDesigner\")) }; no environment forbid for this action; identity reference schema gains the action. ProductCatalogApiFunction role gains one ssm:GetParameter on the exact deterministic ARN arn:aws:ssm:us-east-2:<account>:parameter/galaxy/<env>/service-catalog/api-endpoint (no wildcard); ServiceCatalogApiFunction role is unchanged. ServiceCatalogStack declares the non-secret standard String SSM parameter (CDK ssm.StringParameter) holding the service-catalog API base URL. No new audience, M2M identity, secret or DynamoDB table; existing M2M secret names unchanged. Alternatives rejected: reusing manageServiceCatalog (environment-scoped forbid on environment-less data); a CDK cross-stack prop (stack cycle).",
+  "refs": [
+    "docs/adr/0034-archetype-and-modifier-registry-service-catalog.md"
+  ],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3103"
+}

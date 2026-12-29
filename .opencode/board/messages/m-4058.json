@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T19:20:37.630Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: build PASS from frontend-developer",
+  "body": "Regenerated @galaxy/api-clients via npm run codegen from product-ordering 1.4.0 and project-management 1.5.0. Only product-ordering.ts and project-management.ts changed (clients.ts rewritten byte-identical). Verified createRolloutGroup, releaseRelease, getProjectReleaseView, extended listProjectSite reads and orderClassification/parentOrderReference/projectReference are typed; typecheck, lint and tests pass.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "12248bad-5442-4b38-83c8-5e1fa2dfad5d",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4058"
+}

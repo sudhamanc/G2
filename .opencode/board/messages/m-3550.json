@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:09:22.588Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from backend-developer",
+  "body": "Task 3.8: complete-item now records actual_date=now (clock read inside the step) and forecast_date=actual_date, recomputes a null SLA basis from the plan snapshot, sets derived_status=complete, clears at_risk/overdue and the four jeopardy source flags plus effective jeopardy, writes PlanItemStateChangeEvent(completed), PlanMilestoneReachedEvent (named), PlanItemDateChangeEvent, PlanItemAtRiskClearedEvent (reason completed when was At-Risk) and PlanJeopardyClearedEvent (reason completed-within-due-date when now<=basis else completed on effective flip), and keeps the stateChange/jeopardyCleared audits; step result carries status + actualDate only; replay of the checkpointed step returns the recorded result without double writes. Focused workflow suite (37 passed), ruff and mypy --strict src pass; full package suite has 4 failures only in sibling 3.4 plan_builder path. Residual risk: legacy plans without a snapshot use the shipped 14-day default for a null basis until the sweeper backfills the snapshot.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "976ab689-62f4-4b8a-adf4-0aaeedceb245",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3550"
+}

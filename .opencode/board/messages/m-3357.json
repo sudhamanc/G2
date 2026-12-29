@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T22:29:58.921Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-factory-command-center: Stage 2a blocked on missing independent intent; human will author and confirm docs/requirements/factory-command-center.md",
+  "body": "Blocked at Stage 2a: validation check reports Missing spec validation and no independent intent document exists. Human decision: human will author docs/requirements/factory-command-center.md and confirm it with intake confirm in their own terminal. Verified by intake check <path> (confirmed true required) before resuming.\n\nRemaining work list once the confirmed source appears:\n1. validate-spec: validation digest with the confirmed source, dispatch spec-validator (assigned n/a), require PASS and validation check.\n2. plan: delivery-planner reconciles tasks.md - add literal [files: ...] targets and verify clauses to every task (the 18/19 current tasks lack [files:] and fail validateTasks), keep 6.2 open.\n3. test: test-engineer on task 6.2 plus m-2367 relocation of openspec/changes/add-factory-command-center/factory/security-regression.test.mjs into tests/board/; fresh test-report.md with traceability and coverage; new test receipt.\n4. review-code and review-security in parallel against the new test receipt and digest. Security review must replace the CHANGES_REQUESTED verdict after the SEC-1 (loopback bind) and SEC-2 (message-id race) fixes; code review has not run.\n5. docs: confirm task 5.1 artifacts (docs/runbooks/factory-command-center.md and demo) remain current after fixes.\n6. archive: evidence check, neutral sync, archive the change.\n\nCoordinator blocker: add-factory-command-center has no roadmap row, so task assignment fails in featureWrites and dispatch --verify cannot run; dispatch --check reports the active change in no roadmap blocks every feature. Add a roadmap row with Writes and capability factory-command-center, or park the change.",
+  "refs": [],
+  "to": [],
+  "change": "add-factory-command-center",
+  "run": null,
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3357"
+}

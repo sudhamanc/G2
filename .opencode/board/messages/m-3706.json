@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:39:05.850Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: dispatched docs to tech-writer",
+  "body": "Assigned: 5.1,5.2",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "876eede9-cc77-4b53-8bb5-25fd65889cb2",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3706"
+}

@@ -6,12 +6,13 @@ text.
 
 from __future__ import annotations
 
-import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import psycopg
 import pytest
 from fakedb import FakeDSQL
+from galaxy_common.db import column_list
 
 from billing_bridge import repository
 
@@ -537,21 +538,61 @@ def test_fallout_insert_resolve_load_list(db_conn: FakeDSQL) -> None:
 
 
 # --------------------------------------------------------------------------
-# outbox marking
+# Shared outbox publish tail (task 2.7, design §D row 6)
 # --------------------------------------------------------------------------
 
 
-def test_mark_outbox_published_is_conditional(db_conn: FakeDSQL) -> None:
-    row_id = str(uuid.uuid4())
+class _RecordingPublisher:
+    """Records published envelope ids; optionally runs a hook per publish."""
+
+    def __init__(self, published: list[str], on_publish: Any = None) -> None:
+        self.published = published
+        self.on_publish = on_publish
+
+    def publish(self, envelope: dict[str, Any]) -> None:
+        self.published.append(str(envelope["id"]))
+        if self.on_publish is not None:
+            self.on_publish()
+
+
+def test_publish_rows_resolves_publisher_per_row(
+    db_conn: FakeDSQL, provider: Any
+) -> None:
+    """``events.publish_rows`` delegates to the shared ``OutboxBinding`` tail
+    (py-common › The ten shared-tail emitters use the same publish-tail
+    contract): the publisher factory is resolved **per row**, so the ``deps``
+    swap between rows is honoured (the local loop resolved it once per call).
+    """
+    from galaxy_common.events import OutboxRow
+
+    from billing_bridge import deps, events
+
+    first_ids: list[str] = []
+    second_ids: list[str] = []
+    second = _RecordingPublisher(second_ids)
+    first = _RecordingPublisher(
+        first_ids, on_publish=lambda: deps.set_publisher(second)
+    )
+    deps.set_publisher(first)
     db_conn.seed(
         "billing_bridge_outbox",
-        [{"id": row_id, "published_at": None, "payload": {}}],
+        [
+            {"id": "evt-1", "published_at": None, "payload": {}},
+            {"id": "evt-2", "published_at": None, "payload": {}},
+        ],
     )
-    repository.mark_outbox_published(db_conn, row_id)
-    rows = db_conn.tables["billing_bridge_outbox"]
-    assert rows[0]["published_at"] is not None
-    # A second marking is effect-free (the conditional update matches nothing).
-    repository.mark_outbox_published(db_conn, row_id)
+    rows = [
+        OutboxRow(id="evt-1", envelope={"id": "evt-1"}),
+        OutboxRow(id="evt-2", envelope={"id": "evt-2"}),
+    ]
+
+    assert events.publish_rows(rows, provider=provider) is None
+
+    assert first_ids == ["evt-1"]
+    assert second_ids == ["evt-2"]
+    by_id = {row["id"]: row for row in db_conn.tables["billing_bridge_outbox"]}
+    assert by_id["evt-1"]["published_at"] is not None
+    assert by_id["evt-2"]["published_at"] is not None
 
 
 # --------------------------------------------------------------------------
@@ -583,3 +624,275 @@ def test_filter_and_id_values_are_bound_parameters_never_interpolated(
     for sql, params in db_conn.executed:
         assert hostile not in sql
     assert db_conn.executed[-1][1] == (hostile,)
+
+
+# --------------------------------------------------------------------------
+# composed-statement goldens (task 3.6, design §E.1 / §E.3)
+# --------------------------------------------------------------------------
+
+#: Legacy statement texts captured from billing-bridge ``repository.py`` before
+#: the Phase C SQL migration (2026-12-26). Every statement is now composed
+#: through the ``galaxy_common.db`` helpers; these goldens prove the generated
+#: SQL is byte-identical to the pre-migration text and pin it as a regression
+#: net.
+
+_INSTRUCTION_COLUMN_LIST = (
+    "id, idempotency_key, kind, state, order_id, order_item_id, "
+    "product_specification_id, billing_account_id, charge_start_date, "
+    "system_id, external_charge_ref, attempts, last_error, confirmation_id, "
+    "created_at, updated_at, sent_at, confirmed_at, cancelled_at, confirm_by"
+)
+_STATE_COLUMN_LIST = (
+    "id, order_id, order_item_id, billing_account_id, state, "
+    "last_transition_at, external_charge_ref, in_flight_instruction_id, "
+    "in_flight_instruction_kind, created_at, updated_at"
+)
+_FALLOUT_COLUMN_LIST = (
+    "id, instruction_id, order_id, order_item_id, system_id, reason, state, "
+    "created_at, resolved_at"
+)
+
+_INSTRUCTION_COLUMN_TUPLE = (
+    "id",
+    "idempotency_key",
+    "kind",
+    "state",
+    "order_id",
+    "order_item_id",
+    "product_specification_id",
+    "billing_account_id",
+    "charge_start_date",
+    "system_id",
+    "external_charge_ref",
+    "attempts",
+    "last_error",
+    "confirmation_id",
+    "created_at",
+    "updated_at",
+    "sent_at",
+    "confirmed_at",
+    "cancelled_at",
+    "confirm_by",
+)
+_STATE_COLUMN_TUPLE = (
+    "id",
+    "order_id",
+    "order_item_id",
+    "billing_account_id",
+    "state",
+    "last_transition_at",
+    "external_charge_ref",
+    "in_flight_instruction_id",
+    "in_flight_instruction_kind",
+    "created_at",
+    "updated_at",
+)
+_FALLOUT_COLUMN_TUPLE = (
+    "id",
+    "instruction_id",
+    "order_id",
+    "order_item_id",
+    "system_id",
+    "reason",
+    "state",
+    "created_at",
+    "resolved_at",
+)
+
+
+def test_column_constants_are_identifier_tuples() -> None:
+    """The three ``_*_COLUMNS`` constants are tuples of SQL identifiers — the
+    Phase C target shape that feeds ``select_from`` (design §E.1(a)), and
+    ``column_list`` over them reproduces the legacy comma-joined text."""
+    assert repository._INSTRUCTION_COLUMNS == _INSTRUCTION_COLUMN_TUPLE
+    assert repository._STATE_COLUMNS == _STATE_COLUMN_TUPLE
+    assert repository._FALLOUT_COLUMNS == _FALLOUT_COLUMN_TUPLE
+    assert column_list(*repository._INSTRUCTION_COLUMNS) == _INSTRUCTION_COLUMN_LIST
+    assert column_list(*repository._STATE_COLUMNS) == _STATE_COLUMN_LIST
+    assert column_list(*repository._FALLOUT_COLUMNS) == _FALLOUT_COLUMN_LIST
+
+
+@pytest.mark.parametrize(
+    ("constant", "expected"),
+    [
+        (
+            "_SELECT_INSTRUCTION_BY_ID",
+            f"SELECT {_INSTRUCTION_COLUMN_LIST} FROM billing_instruction WHERE id = %s",
+        ),
+        (
+            "_SELECT_INSTRUCTION_BY_KEY",
+            (
+                f"SELECT {_INSTRUCTION_COLUMN_LIST} FROM billing_instruction "
+                "WHERE idempotency_key = %s"
+            ),
+        ),
+        (
+            "_SELECT_INSTRUCTION_BY_EXTERNAL_REF",
+            (
+                f"SELECT {_INSTRUCTION_COLUMN_LIST} FROM billing_instruction "
+                "WHERE external_charge_ref = %s ORDER BY created_at ASC"
+            ),
+        ),
+        (
+            "_SELECT_DUE",
+            (
+                f"SELECT {_INSTRUCTION_COLUMN_LIST} FROM billing_instruction "
+                "WHERE state = ANY(%s) AND confirm_by <= %s ORDER BY confirm_by "
+                "LIMIT %s"
+            ),
+        ),
+        (
+            "_SELECT_STATE_BY_ID",
+            f"SELECT {_STATE_COLUMN_LIST} FROM billing_state WHERE id = %s",
+        ),
+        (
+            "_SELECT_STATE_BY_GRAIN",
+            (
+                f"SELECT {_STATE_COLUMN_LIST} FROM billing_state "
+                "WHERE order_id = %s AND order_item_id = %s"
+            ),
+        ),
+        (
+            "_SELECT_FALLOUT_BY_ID",
+            f"SELECT {_FALLOUT_COLUMN_LIST} FROM billing_fallout WHERE id = %s",
+        ),
+    ],
+)
+def test_composed_select_goldens_byte_identical(constant: str, expected: str) -> None:
+    assert getattr(repository, constant) == expected
+
+
+def _executed_pair(db_conn: FakeDSQL, call: Any) -> tuple[str, str]:
+    """Clear the fake's log, run one paged read, return (count SQL, page SQL)."""
+    db_conn.executed.clear()
+    call()
+    assert len(db_conn.executed) == 2
+    return db_conn.executed[0][0], db_conn.executed[1][0]
+
+
+def test_composed_paged_instruction_goldens_byte_identical(
+    db_conn: FakeDSQL,
+) -> None:
+    count_sql, page_sql = _executed_pair(
+        db_conn,
+        lambda: repository.list_instructions(
+            db_conn,
+            state=None,
+            kind=None,
+            order_id=None,
+            order_item_id=None,
+            billing_account_id=None,
+            offset=0,
+            limit=10,
+        ),
+    )
+    assert count_sql == "SELECT COUNT(*) FROM billing_instruction"
+    assert page_sql == (
+        f"SELECT {_INSTRUCTION_COLUMN_LIST} FROM billing_instruction "
+        "ORDER BY created_at DESC LIMIT %s OFFSET %s"
+    )
+    count_sql, page_sql = _executed_pair(
+        db_conn,
+        lambda: repository.list_instructions(
+            db_conn,
+            state="failed",
+            kind="charge-stop",
+            order_id="po-77",
+            order_item_id="oi-9",
+            billing_account_id="ba-77",
+            offset=0,
+            limit=10,
+        ),
+    )
+    assert count_sql == (
+        "SELECT COUNT(*) FROM billing_instruction WHERE state = %s AND "
+        "kind = %s AND order_id = %s AND order_item_id = %s "
+        "AND billing_account_id = %s"
+    )
+    assert page_sql == (
+        f"SELECT {_INSTRUCTION_COLUMN_LIST} FROM billing_instruction "
+        "WHERE state = %s AND kind = %s AND order_id = %s AND order_item_id = %s "
+        "AND billing_account_id = %s ORDER BY created_at DESC LIMIT %s OFFSET %s"
+    )
+
+
+def test_composed_paged_state_goldens_byte_identical(db_conn: FakeDSQL) -> None:
+    count_sql, page_sql = _executed_pair(
+        db_conn,
+        lambda: repository.list_states(
+            db_conn,
+            order_id=None,
+            order_item_id=None,
+            billing_account_id=None,
+            state=None,
+            offset=0,
+            limit=10,
+        ),
+    )
+    assert count_sql == "SELECT COUNT(*) FROM billing_state"
+    assert page_sql == (
+        f"SELECT {_STATE_COLUMN_LIST} FROM billing_state "
+        "ORDER BY order_item_id ASC LIMIT %s OFFSET %s"
+    )
+    count_sql, page_sql = _executed_pair(
+        db_conn,
+        lambda: repository.list_states(
+            db_conn,
+            order_id="po-77",
+            order_item_id="oi-9",
+            billing_account_id="ba-77",
+            state="active",
+            offset=0,
+            limit=10,
+        ),
+    )
+    assert count_sql == (
+        "SELECT COUNT(*) FROM billing_state WHERE order_id = %s AND "
+        "order_item_id = %s AND billing_account_id = %s AND state = %s"
+    )
+    assert page_sql == (
+        f"SELECT {_STATE_COLUMN_LIST} FROM billing_state WHERE order_id = %s AND "
+        "order_item_id = %s AND billing_account_id = %s AND state = %s "
+        "ORDER BY order_item_id ASC LIMIT %s OFFSET %s"
+    )
+
+
+def test_composed_paged_fallout_goldens_byte_identical(db_conn: FakeDSQL) -> None:
+    count_sql, page_sql = _executed_pair(
+        db_conn,
+        lambda: repository.list_fallout(
+            db_conn,
+            state=None,
+            order_id=None,
+            order_item_id=None,
+            instruction_id=None,
+            offset=0,
+            limit=10,
+        ),
+    )
+    assert count_sql == "SELECT COUNT(*) FROM billing_fallout"
+    assert page_sql == (
+        f"SELECT {_FALLOUT_COLUMN_LIST} FROM billing_fallout "
+        "ORDER BY created_at DESC LIMIT %s OFFSET %s"
+    )
+    count_sql, page_sql = _executed_pair(
+        db_conn,
+        lambda: repository.list_fallout(
+            db_conn,
+            state="resolved",
+            order_id="po-77",
+            order_item_id="oi-10",
+            instruction_id="instr-1",
+            offset=0,
+            limit=10,
+        ),
+    )
+    assert count_sql == (
+        "SELECT COUNT(*) FROM billing_fallout WHERE state = %s AND "
+        "order_id = %s AND order_item_id = %s AND instruction_id = %s"
+    )
+    assert page_sql == (
+        f"SELECT {_FALLOUT_COLUMN_LIST} FROM billing_fallout WHERE state = %s AND "
+        "order_id = %s AND order_item_id = %s AND instruction_id = %s "
+        "ORDER BY created_at DESC LIMIT %s OFFSET %s"
+    )

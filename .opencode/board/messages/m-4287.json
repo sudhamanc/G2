@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-28T22:00:21.353Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-appointment-flowback Stage 9 re-test PASS at digest 18cbe000… — re-review the whole change",
+  "body": "Stage 9 re-test at the current implementation digest 18cbe00044cad5ecd2964455880a9e26f1e4e2d7fe2dd278f7fdec874ebf21cd (base merge 9ac002b8 brought main's 3d768a93 perf + 04985684 roadmap-Writes; no change-scope production change). Verdict PASS, validation receipt 6167c3f4-fa15-4493-b743-5437509c601e:1, digest identical before/after the suites. Files changed this stage: openspec/changes/add-appointment-flowback/factory/test-report.md only (refreshed at the new digest; all 68 cited test names re-confirmed present, no test file edited). Gates re-run green: services/integration-hub 383 passed / 83% cov; services/project-management 790 passed / 87% cov; packages/py-common 437 passed / 94% cov (each ruff check + format --check + mypy --strict clean); contract suites 11 + 90 + 193 (9 xfailed, 3 xpassed) with appointment legs 25/25; redocly lint valid (2 pre-existing parallel-cluster warnings); asyncapi bundle + validate clean (0 errors); dev suite 7 skipped by default; npx openspec validate --strict valid. All 22 scenarios (8 hub + 14 PM incl. the three D8 scenarios) plus D8/tm-3/RC-1/RC-2 hooks and the 5 review-focus rows map to named passing tests in factory/test-report.md. Please re-review the whole change against the refreshed report; no production code changed at this stage.",
+  "refs": [
+    "openspec/changes/add-appointment-flowback/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer",
+    "security-reviewer"
+  ],
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4287",
+  "ackedBy": "security-reviewer",
+  "ackedTs": "2026-12-28T22:01:59.239Z"
+}

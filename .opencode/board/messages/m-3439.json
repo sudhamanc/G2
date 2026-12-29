@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:09:42.119Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from devops-engineer",
+  "body": "Extend orchestration migration runner: _is_async_ddl matches ALTER TABLE ASYNC; _wait_for_async_jobs calls sys.wait_for_job before recording 0028/0030/0032; added tests for the three waits, ordering and failed-job propagation. pytest 13 passed; ruff check/format and mypy src clean. Synth skipped: Lambda source only, no stack change. Residual: 10 pre-existing mypy test errors; no live DSQL run. Board m-3404 fixed; m-3434 review-request.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "f2db3221-ae14-4e48-895f-2591a13586cb",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3439"
+}

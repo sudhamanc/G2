@@ -787,6 +787,13 @@ def test_g_duplicate_event_redelivery_effect_free() -> None:
             "messageId": message_id,
             "body": json.dumps(envelope),
             "attributes": {"approximateReceiveCount": "1"},
+            # add-four-date-model (advisory A-4): the consumer selects its
+            # branch from the consuming queue's component; the product-ordering
+            # registration delivers on galaxy-eventhub-project-management.
+            "eventSourceARN": (
+                "arn:aws:sqs:us-east-2:123456789012:"
+                "galaxy-eventhub-project-management"
+            ),
         }
 
     first = consumer.handler({"Records": [record("m-1")]}, None)

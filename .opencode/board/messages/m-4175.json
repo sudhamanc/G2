@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-28T20:38:30.392Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 2.6: project-management MCP hierarchy tool surface + eval cases",
+  "body": "Files: services/project-management/mcp/tool-manifest.json, services/project-management/mcp/validate_manifest.py, services/project-management/mcp/evals/project-status.eval.json, services/project-management/tests/test_mcp_manifest.py. The manifest gains 11 tools named after the contract operationIds: 9 rolloutGroup/release commands (all sideEffecting + requiresUserConfirmation) and 2 release-aware site reads (getProjectSite, listProjectSite with releaseState/rolloutGroupId/releaseId filters); authMode stays callerToken; all outputs untrusted-render-only. validate_manifest.py DESIGN_TABLE now matches the design table 1:1 (23 rows), checks closed input schemas (additionalProperties false) and contract operationIds. project-status.eval.json gains 5 cases (2 hierarchy reads, 3 new rejection reasons: 409 SiteReleased, 409 SiteAlreadyReleased, 400 InvalidInput blank name). Risky spots to check: tool input schemas against RolloutGroup*/Release* contract bodies (id path param flattened; userId nullable; siteIds minItems 1); per-tool optional inputs so customerProjectId/rolloutGroupId stay required in create commands; eval case expected tool names/args match manifest schemas. Execution of the new eval cases is deferred until the ai-agents runtime lands (no agents/ directory in the tree; board m-1732/m-4048). Checks: uv run pytest tests/test_mcp_manifest.py -q -> 10 passed; full PM suite 891 passed; ruff check + format clean; mypy --strict src mcp/validate_manifest.py tests/test_mcp_manifest.py clean.",
+  "refs": [
+    "services/project-management/mcp/tool-manifest.json"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4175",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-29T00:26:33.771Z"
+}

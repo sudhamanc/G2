@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T20:53:52.811Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from devops-engineer",
+  "body": "Task 5.1: added Cedar action setProductOrderCommitmentDate (User/ProductOrder) and CfnPolicy setProductOrderCommitmentDateAccess granting orderOperations per ADR-0036; admin rides adminFullAccess blanket, no other permit changed. Tests, typecheck, lint and offline IdentityStack cdk-nag synth pass. Risk: only Identity stack synthesised offline, not full app; schema validation stays OFF (reference-only) as delivered.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "f3e9753f-f3e4-4055-8b9f-6c92c6e9de78",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3278"
+}

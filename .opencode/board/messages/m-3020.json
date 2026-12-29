@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T22:37:54.025Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-1954",
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in the current checkout (a56c4409 + working tree, digest ca022b82): both modules now use _LIST_ORDER_BY = ' ORDER BY created_at, id' (services/product-catalog/src/product_catalog/reference_data.py:184, services/service-catalog/src/service_catalog/reference_data.py:178). The tied-row paging test exists in both service suites (reverse-inserted equal created_at rows; asserts id-sorted pages, no duplicates) and passes (353 / 692 green). The first fix-run escalation (m-2911: fakes only accepted one sort column) was a blocked item, not an exemption; m-2926 completed it with the fakes taught two-column ORDER BY. Root cause cited (reference_data.py:184) holds. Closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3020"
+}

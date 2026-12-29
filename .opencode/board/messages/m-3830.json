@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T02:44:56.890Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: dispatched review-security to security-reviewer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "93a4642e-f159-4171-9cee-6d2a195b7440",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3830"
+}

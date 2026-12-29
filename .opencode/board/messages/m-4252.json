@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T21:13:48.751Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-3973",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verdict stands after base merge: PASS at refreshed digest 2784f46d5862f77df00db4bc8d078ae967edb28e87e167a75a164256a2b5b946, testRun 02d12952-113e-447f-8628-7288b4171f96:1. Report: openspec/changes/add-capability-registry/factory/review-security.md. Merged base verified not to alter security posture; all checks re-run green. S-1 remains the only minor advisory. Raiser to verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4252"
+}

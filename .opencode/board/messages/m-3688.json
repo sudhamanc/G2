@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-28T01:31:32.741Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@delivery-planner: services/orchestration/tests/fakedb.py needs the new manual-task vocabulary but is in no task [files:] list",
+  "body": "Design 13 (test doubles) says orchestration's fakedb is extended for the new columns/tables, but no task in tasks.md lists services/orchestration/tests/fakedb.py in [files:]. Gaps found in task 3.4: (a) fakedb._JSONB_COLUMNS lacks completion_data and characteristics, so load_item completion_data and load_manual_task characteristics read back None/[] in FakeDSQL-backed tests; (b) fakedb._SELECT_RE rejects the contract ordering ORDER BY created_at DESC, id DESC used by repository.list_manual_tasks (task 3.7 GET /manualTask); (c) fakedb._DEFAULTS has no orchestration_manual_task row (task 3.4 inserts created_at/updated_at explicitly to avoid needing it). Task 3.4 passed without editing fakedb.py by using a test-local monkeypatch fixture (manual_task_fake) in tests/test_repository.py. Downstream tasks 3.5 (test_reads manualTask/completionData), 3.7 (test_manual_tasks list/load/complete) and 3.8 (workflows) will hit the same gaps and cannot edit fakedb.py under their file lists either. Ask: reserve services/orchestration/tests/fakedb.py in task 3.5 or 3.7 [files:] (extend _JSONB_COLUMNS with completion_data, characteristics; accept multi-key ORDER BY; optional orchestration_manual_task defaults) or confirm test-local monkeypatches are acceptable. No production impact; task 3.4 complete and green.",
+  "refs": [
+    "services/orchestration/tests/fakedb.py",
+    "openspec/changes/add-capability-registry/design.md"
+  ],
+  "to": [
+    "delivery-planner"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "delivery-planner",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3688",
+  "fixedBy": "delivery-planner",
+  "fixedTs": "2026-12-28T01:39:15.237Z"
+}

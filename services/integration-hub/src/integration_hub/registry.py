@@ -333,9 +333,17 @@ def _check_queue_destination(destination: str, *, queue_type: str) -> None:
             )
 
 
-def _check_mapping_ref(ref: str | None, *, system_id: str, where: str) -> None:
+def _check_mapping_ref(
+    ref: str | None, *, system_id: str, where: str, require_prefix: bool = False
+) -> None:
     """A mapping ref is a bare mapping id or ``<systemId>/<mappingId>``; the
-    systemId part (when present) must be this entry's id."""
+    systemId part (when present) must be this entry's id.
+
+    An inbound notification declaration (``require_prefix=True``, RC-2 /
+    m-2204) MUST use the prefixed form: ``hub_mapping.id`` is globally unique,
+    so a bare forward-looking ref could later resolve another system's mapping
+    (delivery-time resolution matches by mapping id alone). Operation refs
+    keep accepting a bare id as delivered."""
     if ref is None:
         return
     if "/" in ref:
@@ -344,6 +352,12 @@ def _check_mapping_ref(ref: str | None, *, system_id: str, where: str) -> None:
             raise _invalid(
                 where, "mapping ref must be <systemId>/<mappingId> of this system"
             )
+    elif require_prefix:
+        raise _invalid(
+            where,
+            "mapping ref must use the prefixed form "
+            f"'{system_id}/<mappingId>' (a bare mapping id is not allowed)",
+        )
     elif not _MAPPING_REF_RE.match(ref):
         raise _invalid(where, "mapping ref must be a kebab-case mapping id")
 
@@ -602,7 +616,9 @@ def validate_entry_payload(
             where=f"operations.{operation.name}.responseMapping",
         )
     # The inbound declaration's mapping ref (add-appointment-flowback, D2):
-    # the delivered ref-format rule; the direction/existence check runs in the
+    # the prefixed ``<systemId>/<mappingId>`` form is required (RC-2 / m-2204
+    # — a bare forward-looking ref could later resolve another system's
+    # globally-unique mapping id); the direction/existence check runs in the
     # mutation transaction (:func:`_check_inbound_mapping` — it needs the
     # mapping row).
     if entry.inbound is not None:
@@ -610,6 +626,7 @@ def validate_entry_payload(
             entry.inbound.notification.mapping,
             system_id=system_id,
             where="inbound.notification.mapping",
+            require_prefix=True,
         )
     return entry
 
@@ -619,6 +636,10 @@ def _check_inbound_mapping(conn: Any, *, system_id: str, ref: str) -> None:
     InboundNotificationConfig): when the referenced mapping **exists**, it
     must be a mapping of this system whose ``direction`` is ``notification`` —
     else ``400 InvalidInput``.
+
+    The ref is always prefixed ``<systemId>/<mappingId>`` (enforced by
+    :func:`_check_mapping_ref` with ``require_prefix=True``, RC-2 / m-2204),
+    so the resolved mapping id cannot later belong to another system.
 
     A mapping that does not exist yet is accepted: a mapping can only be
     created **after** its system exists (``create_mapping`` requires a live

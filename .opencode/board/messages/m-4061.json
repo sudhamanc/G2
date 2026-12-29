@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-28T19:22:51.854Z",
+  "author": "backend-developer",
+  "kind": "status",
+  "thread": null,
+  "subject": "Task 1.1: PM migration allocation confirmed — 0123–0133 (eleven files, five async index files)",
+  "body": "Confirming the final migration allocation before writing any file, per decision m-4047 and task 1.1.\n\nVERIFIED against the live tree (services/project-management/migrations/): the directory currently ends at 0122_backfill_project_appointment_source.sql. The block 0123–0133 is entirely free (no other change in this wave writes to services/project-management/migrations/). The design lists five CREATE INDEX ASYNC statements under '0129..0132'; DSQL rule 9 / test_each_file_is_exactly_one_statement requires one statement per file, so the five indexes occupy 0129–0133.\n\nFINAL ALLOCATION: 0123 project_rollout_group; 0124 project_release; 0125 project_release_site; 0126 project_site.release_state (nullable + CHECK); 0127 project_site.rollout_group_id; 0128 backfill (re-runnable UPDATE ... WHERE release_state IS NULL); 0129–0133 five CREATE INDEX ASYNC files. No renumbering needed; the tree has not drifted.",
+  "refs": [
+    "openspec/changes/add-project-hierarchy-model/design.md",
+    "openspec/changes/add-project-hierarchy-model/tasks.md"
+  ],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "delivery-planner",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4061"
+}

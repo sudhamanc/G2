@@ -555,6 +555,169 @@ describe('IntegrationHubStack — orchestration additive entries (add-orchestrat
       expect(doc).not.toContain('SendDurableExecutionCallback');
     }
   });
+
+  // ---- add-capability-registry task 1.8: the additive named-Client Cedar
+  // policy `name/orchestrationCapabilityResolution` (design › §10.2). Emitted
+  // ONLY when props.orchestrationM2mClientId is set; the literal client id is
+  // a stack prop (no cross-stack token, no CFN cycle — board m-1333).
+
+  /** Cedar statements of every verifiedpermissions CfnPolicy, keyed by policy name. */
+  function namedPolicyStatements(template: Template): Record<string, string> {
+    const result: Record<string, string> = {};
+    for (const policy of Object.values(
+      template.findResources('AWS::VerifiedPermissions::Policy'),
+    )) {
+      const props = policy.Properties as {
+        Name?: string;
+        Definition?: { Static?: { Statement?: string } };
+      };
+      if (props.Name !== undefined) {
+        result[props.Name] = props.Definition?.Static?.Statement ?? '';
+      }
+    }
+    return result;
+  }
+
+  /** Resource-type counts across a template (the additive-only check). */
+  function resourceTypeCounts(template: Template): Record<string, number> {
+    const counts: Record<string, number> = {};
+    const resources = (template.toJSON().Resources ?? {}) as Record<string, { Type?: string }>;
+    for (const resource of Object.values(resources)) {
+      const type = resource.Type ?? '';
+      counts[type] = (counts[type] ?? 0) + 1;
+    }
+    return counts;
+  }
+
+  /** Every Fn::ImportValue target in a template (CFN cross-stack edges). */
+  function importValues(template: Template): string[] {
+    const imports: string[] = [];
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) {
+        node.forEach(walk);
+        return;
+      }
+      if (node !== null && typeof node === 'object') {
+        for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+          if (key === 'Fn::ImportValue') {
+            imports.push(String(value));
+          }
+          walk(value);
+        }
+      }
+    };
+    walk(template.toJSON());
+    return imports;
+  }
+
+  test('task 1.8: the named-Client policy name/orchestrationCapabilityResolution pins orchestration M2M to resolveCapability', () => {
+    const policies = synthWithOrchestration().findResources('AWS::VerifiedPermissions::Policy');
+    const matches = Object.entries(policies).filter(
+      ([, p]) =>
+        (p.Properties as { Name?: string }).Name === 'name/orchestrationCapabilityResolution',
+    );
+    expect(matches).toHaveLength(1);
+    const policy = matches[0][1];
+    const props = policy.Properties as {
+      PolicyStoreId?: string;
+      Definition?: { Static?: { Statement?: string } };
+    };
+    // Additive policy in the EXISTING policy store (no new store).
+    expect(props.PolicyStoreId).toBe('policy-store-id-1234');
+    // Exact Cedar text (design › §10.2; task 1.8): a named-Client permit only.
+    expect(props.Definition?.Static?.Statement).toBe(
+      'permit(principal == Client::"orchestration-m2m-id-5678", ' +
+        'action == GalaxyIdentity::Action::"resolveCapability", resource);',
+    );
+    // No blanket principal, no User permit, no other M2M client id.
+    expect(props.Definition?.Static?.Statement).not.toContain('principal is Client');
+    expect(props.Definition?.Static?.Statement).not.toContain('principal is User');
+    expect(props.Definition?.Static?.Statement).not.toContain('inventory-sync-m2m-id-1234');
+    expect(props.Definition?.Static?.Statement).not.toContain('integration-hub-m2m-id-3456');
+    // The policy consumes the stack prop verbatim (a literal in this test), so
+    // it adds no cross-stack token/import of its own — no CFN cycle edge
+    // (board m-1333).
+    expect(JSON.stringify(policy)).not.toContain('Fn::ImportValue');
+  });
+
+  test('task 1.8: the prop-absent synth emits NO orchestrationCapabilityResolution policy', () => {
+    const statements = namedPolicyStatements(synthIntegrationHub());
+    // Only the delivered publish binding exists when the prop is absent; no
+    // policy mentions resolveCapability or the orchestration client id.
+    expect(Object.keys(statements)).toEqual(['name/integrationHubPublishBinding']);
+    for (const statement of Object.values(statements)) {
+      expect(statement).not.toContain('resolveCapability');
+      expect(statement).not.toContain('orchestration-m2m-id-5678');
+    }
+  });
+
+  test('task 1.8: only that one named-Client policy is added — no other Client/User permit, IAM grant, secret or resource', () => {
+    const absentStatements = namedPolicyStatements(synthIntegrationHub());
+    const orchestrationStatements = namedPolicyStatements(synthWithOrchestration());
+    expect(Object.keys(orchestrationStatements).sort()).toEqual([
+      'name/integrationHubPublishBinding',
+      'name/orchestrationCapabilityResolution',
+    ]);
+    // The delivered publish binding is unchanged.
+    expect(orchestrationStatements['name/integrationHubPublishBinding']).toBe(
+      absentStatements['name/integrationHubPublishBinding'],
+    );
+    // Exactly one statement names resolveCapability, and only the named-Client
+    // policy does; no policy gains a blanket principal or User permit.
+    for (const [name, statement] of Object.entries(orchestrationStatements)) {
+      if (statement.includes('resolveCapability')) {
+        expect(name).toBe('name/orchestrationCapabilityResolution');
+      }
+      expect(statement).not.toContain('principal is Client');
+      expect(statement).not.toContain('principal is User');
+    }
+    // The resource-type delta is the delivered add-orchestration seed entries
+    // (task 7.1: 2 IAM policies, 2 IAM roles, 2 Lambdas, 1 log group, 1 custom
+    // resource) PLUS exactly the one new Verified Permissions policy — no new
+    // IAM grant, secret, store or other resource from task 1.8.
+    const absentCounts = resourceTypeCounts(synthIntegrationHub());
+    const orchestrationCounts = resourceTypeCounts(synthWithOrchestration());
+    const delta: Record<string, number> = {};
+    for (const type of new Set([
+      ...Object.keys(absentCounts),
+      ...Object.keys(orchestrationCounts),
+    ])) {
+      const diff = (orchestrationCounts[type] ?? 0) - (absentCounts[type] ?? 0);
+      if (diff !== 0) {
+        delta[type] = diff;
+      }
+    }
+    expect(delta).toEqual({
+      'AWS::IAM::Policy': 2,
+      'AWS::IAM::Role': 2,
+      'AWS::Lambda::Function': 2,
+      'AWS::Logs::LogGroup': 1,
+      'Custom::GalaxyOrchestrationHubCallerSeed': 1,
+      'AWS::VerifiedPermissions::Policy': 1,
+    });
+    expect(orchestrationCounts['AWS::SecretsManager::Secret'] ?? 0).toBe(
+      absentCounts['AWS::SecretsManager::Secret'] ?? 0,
+    );
+    expect(orchestrationCounts['AWS::VerifiedPermissions::PolicyStore'] ?? 0).toBe(0);
+    // No IAM grant is added: the verifiedpermissions grant set is unchanged
+    // and no IAM policy document grants resolveCapability.
+    const iamDocs = (template: Template): string[] =>
+      Object.values(template.findResources('AWS::IAM::Policy')).map((policy) =>
+        JSON.stringify((policy.Properties as { PolicyDocument?: unknown }).PolicyDocument ?? {}),
+      );
+    const absentIamDocs = iamDocs(synthIntegrationHub());
+    const orchestrationIamDocs = iamDocs(synthWithOrchestration());
+    expect(
+      orchestrationIamDocs.filter((d) => d.includes('verifiedpermissions:')).length,
+    ).toBe(absentIamDocs.filter((d) => d.includes('verifiedpermissions:')).length);
+    for (const doc of orchestrationIamDocs) {
+      expect(doc).not.toContain('resolveCapability');
+    }
+    // No CFN cycle edge: no Fn::ImportValue of an Orchestration or
+    // ComponentIdentities export is introduced.
+    const imports = importValues(synthWithOrchestration());
+    expect(imports.filter((i) => i.includes('ComponentIdentities') || i.includes('Orchestration'))).toEqual([]);
+  });
 });
 
 describe('IntegrationHubStack — appointment-flowback additive entries (add-appointment-flowback 8.1/8.3)', () => {

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T21:14:36.574Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-1756",
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Added the ADDED requirement 'Native mutations of externally sourced appointments are refused' to openspec/changes/add-appointment-flowback/specs/project-management/spec.md (under ## ADDED Requirements, after the external-lifecycle event requirement), additive-only (no MODIFIED or REMOVED sections). Behavior stated: native mutation of an externally sourced appointment in any state, including cancellation as a status patch, answers 409 with a TMF Error carrying code 409, reason StateConflict and a message naming the external system id and reference; record unchanged; no appointment event published; native appointments keep the delivered rules. Three scenarios: (a) native PATCH of an externally sourced appointment -> 409 StateConflict with record unchanged and no event; (b) native cancellation (status patch to cancelled) of an externally sourced appointment -> 409 StateConflict with record unchanged and no event; (c) control case: same time-window PATCH on a natively sourced appointment in initialized -> 200, new window, state unchanged. 'npx openspec validate add-appointment-flowback --strict' -> Change 'add-appointment-flowback' is valid. Cited design D8 / Handlers 4 (code 409, reason StateConflict, message naming system id + external reference) and threat-model tm-1. Please verify and close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2879"
+}

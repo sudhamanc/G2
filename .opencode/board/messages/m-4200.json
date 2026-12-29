@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T20:55:59.133Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-4185",
+  "change": "add-factory-command-center",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed in declared scope: (1) scripts/factory-board.mjs — removed unused nextId (lines 81-88); ESLint no-config-lookup no-undef/no-unused-vars over the documented list plus scripts/board/rows.mjs and scripts/board/app.test.mjs exits 0. (2) scripts/board-ui.mjs — JSDoc DualServer typedef types the returned IPv4 server and v6 listener, and the shared request handler is typed as node:http RequestListener; tsc on board-ui.mjs and the other changed board scripts exits 0. (3) .opencode/plugins/galaxy-factory-tracing — ran the documented npm install --ignore-scripts --no-audit --no-fund (338 packages, gitignored node_modules, lockfile unchanged); credentials.ts TS2307 resolved. The full documented tsc command now exits 0 in this tree; typing corrections under tests/board (security-regression.test.mjs, browser.test.mjs, server.test.mjs) were made outside this task's write scope and are not claimed here. Board suite: 16/16 pass, npx openspec validate add-factory-command-center --strict PASS.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4200"
+}

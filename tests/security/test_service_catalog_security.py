@@ -471,3 +471,200 @@ def test_e_secret_shaped_value_under_an_innocuous_key_is_still_caught() -> None:
     assert refused.status == 400
     assert refused.body["reason"] == "InvalidPattern"
     assert "AKIAIOSFODNN7EXAMPLE" not in json.dumps(refused.body)
+
+
+# ===========================================================================
+# (f) add-archetype-registry — the new registry routes (V-2 / V-5 / V-7 / V-8)
+# ===========================================================================
+
+REG_ARCHETYPES = f"{BASE}/archetype"
+REG_MODIFIERS = f"{BASE}/modifier"
+REG_RESOLUTION = f"{BASE}/archetypeResolution"
+REG_IDS = harness.registry_ids()
+
+
+def _reg_archetype_body() -> dict[str, Any]:
+    return {
+        "code": "ship-and-bill",
+        "name": "Ship & Bill",
+        "pattern": {"id": str(harness.PATTERN_DELIVERY_ID)},
+        "ponrMilestone": "Delivery confirmed",
+        "applicableModifiers": ["billingModel"],
+    }
+
+
+def _reg_modifier_body(**overrides: Any) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "code": "warrantyCoverage",
+        "name": "Warranty coverage",
+        "effect": "Adds warranty coverage",
+        "valueType": "enumerated",
+        "allowedValues": ["none", "standard", "extended"],
+    }
+    body.update(overrides)
+    return body
+
+
+def test_f_registry_policy_force_fail_503_on_every_mutation_and_reads_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """(f) V-5: ``GALAXY_POLICY_FORCE_FAIL=true`` → 503 PolicyServiceUnavailable
+    on every archetype/modifier mutation; reads stay available; nothing stored,
+    audited, written to the outbox or published."""
+    monkeypatch.setenv("GALAXY_POLICY_FORCE_FAIL", "true")
+    pure_id = REG_IDS["archetype_pure_service"]
+    install_id = REG_IDS["modifier_install"]
+    mutating = [
+        ("POST", REG_ARCHETYPES, _reg_archetype_body(), "key-reg-force-create"),
+        (
+            "PATCH",
+            f"{REG_ARCHETYPES}/{pure_id}",
+            {"description": "x"},
+            None,
+        ),
+        ("POST", REG_MODIFIERS, _reg_modifier_body(), "key-reg-force-create-md"),
+        ("PATCH", f"{REG_MODIFIERS}/{install_id}", {"name": "x"}, None),
+    ]
+    for method, path, body, key in mutating:
+        headers: dict[str, str] = {}
+        if key is not None:
+            headers["Idempotency-Key"] = key
+        result = harness.call(
+            method,
+            path,
+            headers=headers,
+            json_body=body,
+            content_type="application/merge-patch+json" if method == "PATCH" else "application/json",
+        )
+        assert result.status == 503, f"{method} {path}: {result.body}"
+        assert result.body["reason"] == "PolicyServiceUnavailable"
+    assert harness.call("GET", REG_ARCHETYPES).status == 200
+    assert harness.call("GET", REG_MODIFIERS).status == 200
+    assert harness.call("GET", REG_ARCHETYPES).headers["x-total-count"] == "6"
+    assert harness.call("GET", REG_MODIFIERS).headers["x-total-count"] == "8"
+    assert harness.audit_rows() == []
+    assert harness.published_envelopes() == []
+    assert harness.reference_dsql().outbox == []
+
+
+def test_f_registry_negative_routes_404_and_write_nothing() -> None:
+    """(f) V-2: DELETE/PUT on archetype/modifier and non-GET resolution methods
+    answer TMF 404; no handler runs and nothing is stored/audited/published."""
+    archetype_id = REG_IDS["archetype_pure_service"]
+    modifier_id = REG_IDS["modifier_install"]
+    targets = [
+        ("DELETE", f"{REG_ARCHETYPES}/{archetype_id}"),
+        ("PUT", f"{REG_ARCHETYPES}/{archetype_id}"),
+        ("DELETE", REG_ARCHETYPES),
+        ("PUT", REG_ARCHETYPES),
+        ("DELETE", f"{REG_MODIFIERS}/{modifier_id}"),
+        ("PUT", f"{REG_MODIFIERS}/{modifier_id}"),
+        ("DELETE", REG_MODIFIERS),
+        ("PUT", REG_MODIFIERS),
+        ("POST", f"{REG_RESOLUTION}?productSpecificationVersionId={harness.PSV_ID}"),
+        ("PUT", f"{REG_RESOLUTION}?productSpecificationVersionId={harness.PSV_ID}"),
+        ("PATCH", f"{REG_RESOLUTION}?productSpecificationVersionId={harness.PSV_ID}"),
+        ("DELETE", f"{REG_RESOLUTION}?productSpecificationVersionId={harness.PSV_ID}"),
+    ]
+    for method, path in targets:
+        refused = harness.call(
+            method,
+            path,
+            headers={"Idempotency-Key": "key-reg-negative"},
+            json_body={"code": "x", "name": "x"},
+        )
+        assert refused.status == 404, f"{method} {path}: {refused.body}"
+        assert refused.body.get("code") and refused.body.get("reason")
+    assert harness.call("GET", REG_ARCHETYPES).headers["x-total-count"] == "6"
+    assert harness.call("GET", REG_MODIFIERS).headers["x-total-count"] == "8"
+    assert harness.audit_rows() == []
+    assert harness.published_envelopes() == []
+    assert harness.reference_dsql().outbox == []
+
+
+def test_f_registry_forwarded_bearer_redacted_on_guarded_peer_failure(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """(f) V-8 / TM-SC-3: the caller's bearer token is absent from logs, error
+    bodies, audit, outbox and events on a guarded registry peer failure
+    (archetype retirement) and on a resolution peer failure."""
+    caplog.set_level(logging.DEBUG)
+    harness.set_product_error(
+        TmfApiError(
+            TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+            reason="UpstreamUnavailable",
+            message="product-catalog is unavailable (timed out)",
+        )
+    )
+    pure_id = REG_IDS["archetype_pure_service"]
+    refused = harness.call(
+        "PATCH",
+        f"{REG_ARCHETYPES}/{pure_id}",
+        headers={
+            "Authorization": SENTINEL_HEADER,
+            "X-Correlation-Id": "corr-reg-redact",
+        },
+        json_body={"status": "retired"},
+        content_type="application/merge-patch+json",
+    )
+    assert refused.status == 503, refused.body
+    assert refused.body["reason"] == "UpstreamUnavailable"
+    assert "product-catalog" in refused.body["message"].lower()
+    _assert_no_sentinel(json.dumps(refused.body), "the TMF error body")
+    _assert_no_sentinel(caplog.text, "the captured logs")
+    for record in caplog.records:
+        _assert_no_sentinel(record.getMessage(), "a log record")
+        _assert_no_sentinel(repr(record.__dict__), "a log record dict")
+    assert harness.call("GET", f"{REG_ARCHETYPES}/{pure_id}").body["status"] == "active"
+    assert harness.audit_rows() == []
+    assert harness.published_envelopes() == []
+    assert harness.reference_dsql().outbox == []
+
+    # Resolution single-GET failure redacts the token too.
+    resolved = harness.call(
+        "GET",
+        f"{REG_RESOLUTION}?productSpecificationVersionId={harness.PSV_ID}",
+        headers={"Authorization": SENTINEL_HEADER},
+    )
+    assert resolved.status == 503, resolved.body
+    assert resolved.body["reason"] == "UpstreamUnavailable"
+    assert "product-catalog" in resolved.body["message"].lower()
+    _assert_no_sentinel(json.dumps(resolved.body), "the resolution error body")
+    _assert_no_sentinel(caplog.text, "the captured logs")
+    assert harness.published_envelopes() == []
+    assert harness.reference_dsql().outbox == []
+
+
+def test_f_registry_secret_shaped_value_fails_closed_before_audit_or_outbox(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """(f) V-7 / I-4: ``assert_no_secrets`` runs before the registry audit and
+    outbox writes — a secret-shaped definition value fails closed (contained
+    500), writes no audit record or outbox row, publishes nothing, is never
+    echoed and does not consume its Idempotency-Key."""
+    caplog.set_level(logging.DEBUG)
+    leaked = harness.call(
+        "POST",
+        REG_MODIFIERS,
+        headers={"Idempotency-Key": "key-reg-secret-leak"},
+        json_body=_reg_modifier_body(
+            code="leakProbe", name="AKIAIOSFODNN7EXAMPLE"
+        ),
+    )
+    assert leaked.status == 500, leaked.body
+    assert leaked.body["reason"] == "InternalServerError"
+    assert "AKIAIOSFODNN7EXAMPLE" not in json.dumps(leaked.body)
+    assert harness.audit_rows() == [], "no audit record on a secret-shaped write"
+    assert harness.reference_dsql().outbox == [], "no outbox row"
+    assert harness.published_envelopes() == []
+
+    # The failed command did not consume the key: a clean retry succeeds.
+    retried = harness.call(
+        "POST",
+        REG_MODIFIERS,
+        headers={"Idempotency-Key": "key-reg-secret-leak"},
+        json_body=_reg_modifier_body(code="cleanCoverage", name="Clean coverage"),
+    )
+    assert retried.status == 201, retried.body
+    assert len(harness.published_envelopes()) == 1
+    assert len(harness.reference_dsql().outbox) == 1

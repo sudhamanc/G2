@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T21:08:25.069Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: build PASS from frontend-developer",
+  "body": "Fixed subscribe_error per LLD-D8: transport.ts now removes only the refused subscription id, keeps socket open and session connected, and ignores missing/unknown ids; rewrote liveTransport and liveEventsProvider tests. All ui-kit checks pass (122 tests). Thread m-3250 answered (m-3317); board fix reported it already fixed.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "0e9ba728-d1e7-4882-bbec-4fcb6b84ce32",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3321"
+}

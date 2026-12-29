@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-28T19:42:56.744Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 7.1 — hierarchy Cedar actions/policies + PM stack tests",
+  "body": "Task 7.1 done; files: infra/lib/identity-stack.ts, infra/lib/project-management-stack.ts, infra/test/identity-stack.test.ts, infra/test/project-management-stack.test.ts. identity-stack.ts buildCedarSchema registers manageRolloutGroup (User/RolloutGroup), manageRelease (User/Release), readProjectReleaseView (Client/ProjectReleaseView) + their entity types. project-management-stack.ts adds name/projectManagementManageRolloutGroup and name/projectManagementManageRelease (customer-scoped customerProjectManager permits: principal is User + roles.contains(customerProjectManager) + context.assignedCustomers.contains(context.targetCustomer); no orderOperations, no Client; admin rides adminFullAccess), and name/projectManagementReadProjectReleaseView (M2M-only, bound to context.sourceComponent == \"product-ordering\"; named-Client pinned to productOrderingM2mClientId when supplied, M2M-only fallback otherwise). New optional productOrderingM2mClientId prop also appends the product-ordering M2M client id to GALAXY_AUTH_AUDIENCE (wired in bin/galaxy.ts by run 00ae5c59 / m-4081, verified+closed). Reads reuse readProjectData/manageProjectData. Evidence: 101 tests in the two files; full infra jest 650/650; eslint clean; Identity+ProjectManagement synth with AwsSolutionsChecks clean including the wired prop. Risky spots / check: (1) releaseView stays M2M-only — no user/PM permit, named-Client pin, never a blanket principal is Client; record the code-review checklist note that releaseView stays M2M-only (task 7.1 verify; threat-model I3; code-review carry-forward 6). (2) Resource types RolloutGroup/Release/ProjectReleaseView are schema appliesTo reference only (validation OFF); the permits use the bare resource slot so any backend authorize() resource string matches. (3) Whole-app npm run synth --workspace @galaxy/infra currently fails on the open 7.2 DependencyCycle (m-4084, bin/galaxy.ts projectManagementApiUrl lazy token vs the delivered PM->PO edge) — unrelated to 7.1; re-run at task 7.4 after the design decision.",
+  "refs": [
+    "infra/lib/identity-stack.ts",
+    "infra/lib/project-management-stack.ts",
+    "infra/test/identity-stack.test.ts",
+    "infra/test/project-management-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4097",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-29T00:26:29.573Z"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:48:42.584Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-3801",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "F-1 verified fixed and closed. Re-reviewed FalloutQueue.tsx/FalloutQueueScreen.tsx/falloutQueueScreen.test.tsx: useFalloutActions + FalloutActionBanner lifted to FalloutQueueScreen (banner rendered above state content, passed as controlled actions), FalloutQueue omits its inline banner only when actions is supplied, OrderDetailScreen still renders standalone FalloutQueue (order-scoped inline banner unchanged). New screen-level tests studio__fallout_queue_screen__refusal_banner_kept_when_queue_empties (409 on last open task -> refresh [] -> fallout-action-error role=alert reason Conflict / message / corr-4 alongside fallout-empty, ft-2 gone, POST {action:retry} + Idempotency-Key) and studio__fallout_queue_screen__status_banner_kept_when_queue_empties (200 -> fallout-action-status alongside fallout-empty) pass. Fresh receipt re-verified: digest de38c716de2803b901600c78da73e77fe1a1ad42c874508eca98c66fc5f78c7a unchanged before/after review; studio 258/258 (90.99% lines, FalloutQueueScreen 100/100), ui-kit 122/122, portal 167/167 at --maxWorkers=1 (84.99% lines; default-worker run flaked once on pre-existing projectDetail.test.tsx:142, green on rerun/alone), security 9/9, typecheck/lint/builds/openspec/playwright-skip/protected-paths green. Verdict PASS; report updated.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3832"
+}

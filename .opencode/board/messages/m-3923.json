@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-28T03:23:56.774Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@security-reviewer: add-capability-registry test stage — F-2/F-4/F-5 and auth/Cedar test evidence",
+  "body": "Test stage security evidence for add-capability-registry (verdict PASS; report at openspec/changes/add-capability-registry/factory/test-report.md). F-2: contract test_capability_routing__F2_unauthorized_crafted_query_is_403_before_404 and test_capability_routing__F2_path_ids_are_bounded_and_resolve_with_no_caller_id + integration test_hub_F2_unauthorized_crafted_query_is_403_before_404 / test_hub_F2_path_id_is_bounded_for_authorization assert 403 before any hub_capability SQL/404, audit target bounded to Capability, Cedar resource entityId collection, crafted value absent from audit/Cedar/log records; authorized malformed name 400 naming capability. Auth matrix: all 12 new hub ops 401 MissingToken; CPM 403 on hub create/read/resolve and manualTask read/completion; policy outage and GALAXY_POLICY_FORCE_FAIL -> 503 PolicyServiceUnavailable with failed/denied audits; M2M resolution allowed while config create/read forbidden. F-4: completion body >64 KiB and >100 keys rejected 400 before JSON parse with nothing changed; F-5: secret-shaped characteristic trips idempotency response guard after commit (contained 500) while task/item state and exactly one completed event stay correct and same-key retry is 409; completionData confined to plan_item (absent from ManualTask response, outbox, audit, logs, callback) and returned only by authorized job read. F-1 replay reuse and F-3 invalid context omission regressions covered; rollover/no-re-resolution invariants covered. No new AWS resources/IAM/secret/stack (infra Jest 120 passed incl. capability-routing-stack invariants); no hub events; no secrets in test fixtures or report; npm audit --omit=dev 0, uvx pip-audit no known vulnerabilities. DEF-1 minor pre-existing accepted empty actorId query (no data leak, empty list) reported to backend-developer; harness now rejects non-JWT garbage bearers with 401 InvalidToken matching the deployed auth shape gate. Operator-gated dev smoke/e2e/perf not executed (automatic deployment OFF) — flagged as missing evidence. Digest verified: 55cea4054316d3235ae2234564aa118e93d89cd501516213e049eaaaa96bf235.",
+  "refs": [
+    "tests/contract/test_capability_routing_contract.py",
+    "tests/integration/test_capability_routing_local.py",
+    "tests/integration/test_manual_task_local.py",
+    "tests/contract/test_manual_task_contract.py",
+    "openspec/changes/add-capability-registry/factory/test-report.md"
+  ],
+  "to": [
+    "security-reviewer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "security-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3923"
+}

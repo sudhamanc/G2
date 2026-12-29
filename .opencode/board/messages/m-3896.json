@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-28T03:16:13.873Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "advisory: SEC-A2 (nit) modifier list paging and extra GET on rollback fail path",
+  "body": "Advisory nit only, owner backend-developer. (a) services/product-catalog/src/product_catalog/service_catalog_client.py:269-285 — ServiceCatalogClient.list_active_modifiers reads limit=1000 without paging; if the active-modifier collection ever exceeded 1000 rows the client would see a subset and declaration validation would fail closed (400 naming an unknown modifier), not fail open; seed volume is 8. (b) services/product-catalog/src/product_catalog/promotions.py:1250-1293 — _revalidate_restored_declaration calls list_active_modifiers even when get_archetype returns None (rule 1 would already refuse), adding one bounded GET on the fail path. No action required at showcase volume; optional fix: page the modifier list and skip the second GET when the archetype view is None. Evidence: security review openspec/changes/add-archetype-registry/factory/review-security.md SEC-A2. Advisory allows PASS.",
+  "refs": [
+    "services/product-catalog/src/product_catalog/service_catalog_client.py",
+    "services/product-catalog/src/product_catalog/promotions.py"
+  ],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3896"
+}

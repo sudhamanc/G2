@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-28T01:19:32.284Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: add-archetype-registry task 5.5 modifier handlers",
+  "body": "Files changed: services/service-catalog/src/service_catalog/modifiers.py, services/service-catalog/tests/test_modifiers.py. Risky spots to check: (1) peer read trigger list — only allowedValues/minimum/maximum and retirement call list_active_product_specs(archetype=None, ...) outside the write transaction; content-only edits skip it; (2) local guards run inside the OCC-retried write transaction after the shared registry-guard upsert: retirement vs active archetype applicableModifiers, F-3 enumerated allowedValues edit vs active archetype variant conditions, then candidate-vs-active-declaration 409 naming the spec version; (3) audit written on all successful edits/retirements (updated/lifecycleTransition) and outbox only on create/retirement; (4) projection keeps identity + required fields plus valueType-conditional allowedValues/minimum/maximum; (5) parcel verification: focused suite 113 passed, 98% module coverage; full service-catalog suite currently blocked by sibling tests/test_archetypes.py missing service_catalog.archetypes (task 5.4) and earlier test_concurrency ct3 guard-upsert gap from task 5.8.",
+  "refs": [
+    "services/service-catalog/src/service_catalog/modifiers.py",
+    "services/service-catalog/tests/test_modifiers.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3666",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:20:51.108Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-28T03:08:58.119Z"
+}

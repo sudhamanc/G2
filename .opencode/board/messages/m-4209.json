@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:01:03.798Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-factory-command-center: build PASS from devops-engineer",
+  "body": "Fixed test-1 by adding a pure scripts/board/rows.mjs helper (stateOf/statePill, threadRow, runRow, changeLink) and rendering the change state pill in Threads, Agents and Insights rows of scripts/board/app.mjs; added rows.mjs to the board-ui assets allowlist. Fixed test-3 by deleting unused nextId in scripts/factory-board.mjs. Finished test-2 scope: JSDoc typing for serve()'s IPv6 listener/v6 property in scripts/board-ui.mjs and installed the tracing plugin's documented dependencies (gitignored plugin node_modules). All board tests, ESLint, the documented tsc command, and strict OpenSpec validation pass. Remaining risk: typing fixes under tests/board are the concurrent test-engineer sibling's; live Langfuse/AWS retest still needs aws login.",
+  "refs": [],
+  "to": [],
+  "change": "add-factory-command-center",
+  "run": "abd131a8-b9c7-4c28-a9f5-71fafe63631f",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4209"
+}

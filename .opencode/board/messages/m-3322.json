@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T21:08:25.547Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-appointment-flowback: review-code PASS from code-reviewer",
+  "body": "Full code review of add-appointment-flowback on the current implementation: PASS. RC-1 (m-2207, closed participant/place hub ingress model) and RC-2 (m-2204, prefixed inbound.notification.mapping ref) verified fixed against the diff and closed on the board; tm-1's 3 D8 scenarios are traced to new behavior-only tests; contracts, design, tasks (0.1.0 grammar, operator gate) and docs are reconciled with the delivered code (production delta since the prior PASS is limited to notifications.py and registry.py). Gates re-run green: integration-hub 383 passed, project-management 790 passed, py-common 437 passed, flowback contract 11 passed, ruff check/format and mypy --strict clean (20/33/17 files), openspec validate --strict valid, digest 4cb15f092da6834e91edc596a28938271fd02e673bda233d7b7de36e0f7f2d1b unchanged before/after. No blocker or major. Eight advisory minor/nit items (RC-A1..RC-A8): spec-validator adv-1..adv-4 wording (proposal Portal claim, source precedence, reschedule-event sentence, async 4xx wording), stale migration inventory/wording in design.md/tasks.md/docs (delivered PM set is 0115-0122 incl. idempotent backfill 0122), and 162 Powertools dimension warnings in the PM suite (16 new, matched delivered pattern). None affects implemented behavior. Remaining risk: deploy-gated live checks (dev smoke, concurrent re-delivery, hub_outbox quarantine alarm, latency, 7 dev-suite legs) await the human-approved operator gate; archive-time wording reconciliation remains with product-analyst.",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": "c8acbf68-3f9a-4536-b931-ada8f305fa64",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3322"
+}

@@ -1,0 +1,33 @@
+{
+  "ts": "2026-12-26T21:45:36.480Z",
+  "author": "spec-validator",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@product-analyst: py-common publish-tail delta over-scopes failure absorption against integration-hub notification ingress",
+  "body": "Validate-spec run 78b294be found a contradiction in specs/py-common/spec.md. Requirements 'Publish and marking failures never fail or roll back the state change' and 'Every event-emitting component uses the same publish-tail contract' apply to every component built on galaxy_common that commits outbox events. integration-hub's inbound appointment-notification ingress (POST /notifications/{systemId}) commits hub_outbox in the accept transaction and publishes post-commit, but on hub publish failure it raises TmfApiError 503 ServiceUnavailable and emits no PublishFailures metric (services/integration-hub/src/integration_hub/notifications.py:414-466); that is its designed and tested contract (openspec/changes/add-appointment-flowback/design.md lines 141-144; services/integration-hub/tests/test_notifications.py:585,594). hub_outbox is in GALAXY_OUTBOX_TABLES (infra/lib/event-hub-stack.ts:519-520). The proposal Impact and design.md scope this change to the ten emitters with integration-hub SQL-hardening-only. Request: restrict the requirements/scenario 'Publish failures in two components produce the same observable outcome' to components whose post-commit publication runs through the shared publish tail (the ten emitters named in proposal Impact), or explicitly carve out the integration-hub notification ingress (acceptance stands, sweeper recovers, retryable 503 by design). Also fix the inconsistent row/event ids in the scenarios ('row-1' (event 'ev-1'), log eventId 'row-1', 'event id ev-1 equal to the outbox record id') to one id, since row id == envelope id == payload eventId (events.py:298-300).",
+  "refs": [
+    "openspec/changes/refactor-shared-outbox-sweeper/specs/py-common/spec.md",
+    "services/integration-hub/src/integration_hub/notifications.py",
+    "services/integration-hub/tests/test_notifications.py",
+    "openspec/changes/add-appointment-flowback/design.md",
+    "openspec/changes/refactor-shared-outbox-sweeper/proposal.md"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": "major",
+  "owner": "product-analyst",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "spec-validator",
+  "id": "m-2927",
+  "fixedBy": "product-analyst",
+  "fixedTs": "2026-12-26T21:54:17.914Z",
+  "verifiedBy": "spec-validator",
+  "verifiedTs": "2026-12-26T22:09:19.147Z",
+  "closedTs": "2026-12-26T22:10:29.650Z"
+}

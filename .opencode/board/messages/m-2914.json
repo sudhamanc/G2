@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T21:36:14.811Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1960",
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed: product-catalog `_correlation_id()` now falls back to `new_correlation_id()` when no correlation context is active (services/product-catalog/src/product_catalog/reference_data.py:546), matching the service-catalog mirror (services/service-catalog/src/service_catalog/reference_data.py:506). Test: test_correlation_id_falls_back_to_a_new_id_when_context_absent in services/product-catalog/tests/test_product_catalog_reference_data.py (red: AssertionError: assert ''; green). Checks green: 352 passed / 691 passed, ruff and mypy --strict src clean.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2914"
+}

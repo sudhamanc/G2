@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:54:37.272Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: requirements PASS from product-analyst",
+  "body": "VS-4 fixed: new fulfillment-patterns requirement 'Patterns referenced by archetypes are not retired' (3 scenarios) rejects retirement of a published pattern referenced as base or variant by any archetype with a TMF-shaped 409 naming the archetype, pattern stays published, no FulfillmentPatternStateChangeEvent; guard is global and covers retired archetypes. VS-5 fixed: new product-catalog requirement 'Promotion rollback revalidates the restored declaration' (3 scenarios) revalidates the rollback point against the current registry before restoring it to active, refuses a stale rollback point with a TMF-shaped 409 naming the item (promotion stays promoted, versions unchanged, no event or audit record), fails closed with a 503 naming the registry when unreachable, and keeps the valid rollback path. Proposal What Changes, Capabilities, Assumptions and Alternatives rejected updated. 32 requirements / 119 scenarios; validate --strict PASS; only the four allowed files modified. Remaining risk: backfill of already-deployed active rows remains a stated proposal assumption, not a spec requirement.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "fe261355-df9a-49b2-ac10-dee8ecea180c",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2947"
+}

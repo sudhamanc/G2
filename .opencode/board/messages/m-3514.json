@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-27T23:51:06.914Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review add-capability-registry task 3.3 (plan builder capability resolution)",
+  "body": "Task 3.3 done on branch change/add-capability-registry; files: services/orchestration/src/orchestration/plan_builder.py, services/orchestration/tests/test_plan_builder.py. Risky spots to check: (1) pre-check load_plan_by_service_order returns an existing plan before any read/resolution/publish; (2) one resolution_instant = now(UTC) captured per build, passed as instant to every hub call and pinned as resolved_at; (3) dedupe key (capability, canonical context JSON) — fan-out instances call once; (4) F-3: order_context omits absent and invalid (empty/non-string/>256) values for all four attributes; (5) hub 404 UnknownCapability raises 400 naming the capability before the transaction (no plan/outbox/event); (6) automated outcome missing completionMode -> 400 UnknownReference; (7) pinning boundary: capability items pass capability_name/adapter_kind/adapter_id/routing_rule_id/resolved_system_id/resolved_operation/resolved_completion_mode/resolved_at kwargs to repository.insert_item; fixed-system items omit them (NULL columns, delivered behavior unchanged). Manual capability items pin resolved_at with ids/completion_mode NULL per design §5.2 'every capability item'. Task 3.4 (queued) must extend repository.insert_item to accept/persist the eight pinned columns; capability tests wrap insert_item in a spy until then. Verify: uv run pytest tests/test_plan_builder.py -q (39 passed), ruff check/format, mypy --strict src clean.",
+  "refs": [
+    "services/orchestration/src/orchestration/plan_builder.py",
+    "services/orchestration/tests/test_plan_builder.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3514"
+}

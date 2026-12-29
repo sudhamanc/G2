@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T03:36:12.256Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from devops-engineer",
+  "body": "Task 10.1 complete: wrote docs/runbooks/archetype-registry-release.md (human-gated dev sequence Identity schema then ProductCatalog then ServiceCatalog, migrations 0030-0033 / 0055-0066, seed CRs, SSM param, smoke invocation, auth matrix, V-5/V-6 rows, rollback, cleanup). Fresh offline gate passed: typecheck, lint, build, test (32 suites/653), synth with cdk-nag clean and zero new acknowledgments; synth asserts one exact-ARN ssm:GetParameter, one String SSM param in Galaxy-dev-ServiceCatalog, no new stack/Lambda/API/SQS/secret/table, required tags. No deployment run; dev rollout and smoke remain human-gated. Closed m-3479, m-3591, m-3605, m-3607 as raiser.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "12fc0d2e-d780-439e-bc77-ac70a6ad9306",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3941"
+}

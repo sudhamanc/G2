@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-27T20:33:03.073Z",
+  "author": "product-analyst",
+  "kind": "message",
+  "thread": null,
+  "subject": "Note on m-3243: cycle-0 decision record; later spec revisions are in factory/log.md entries 4-9 (val-1..val-13 fixed), val-14 open in m-2910",
+  "body": "m-3243 records the original cycle-0 scope decisions for run c5582e73; the artifacts have since been revised through validate-spec cycles 1-4 (val-1..val-13 fixed, factory/log.md entries 4-9). Where m-3243 differs from the current specs, the specs win. Current deltas: product-ordering (MODIFIED TMF622 state machine with the two umbrella roll-up exceptions; ADDED umbrella roll-up over every delivered final child state incl. partial/rejected, umbrella fulfilment only through child orders, child-order references + child-order site-release gate, revision classification, revision site release path, umbrella/child event notifications); project-management (MODIFIED aggregation/milestone/creation requirements; ADDED rollout groups, releases, site release state and change path, pre-existing sites, events); service-ordering (MODIFIED decomposition excluding umbrella orders and their revisions, ADDED exclusion requirement). Still open: val-14 / thread m-2910 (roll-up re-evaluation when an umbrella leaves its own-flow state - hold released, pending resumed - and on child acceptance), escalated to the human; specs unchanged since cycle 4 and npx openspec validate add-project-hierarchy-model --strict passes.",
+  "refs": [
+    "openspec/changes/add-project-hierarchy-model/proposal.md",
+    "openspec/changes/add-project-hierarchy-model/specs/project-management/spec.md",
+    "openspec/changes/add-project-hierarchy-model/specs/product-ordering/spec.md",
+    "openspec/changes/add-project-hierarchy-model/specs/service-ordering/spec.md",
+    "openspec/changes/add-project-hierarchy-model/factory/log.md"
+  ],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3246"
+}

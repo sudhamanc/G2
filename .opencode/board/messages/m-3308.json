@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-27T21:04:16.840Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "advisory RC-A3 (non-blocking): 'each applied external change publishes one event' vs reschedules publish nothing (spec-validator adv-3)",
+  "body": "Code review add-appointment-flowback PASS advisory. spec.md:66 opens 'Each applied external appointment change SHALL publish exactly one event' while design D9, test_applied_reschedule_publishes_nothing and the demo state that an applied external reschedule publishes nothing (delivered semantics: a reschedule is not a state change). The implementation matches D9 and the requirement's own create/state-change enumeration. Suggested: tighten the sentence to create and state-change applications and state explicitly that applied reschedules publish no event; no code change.",
+  "refs": [
+    "openspec/changes/add-appointment-flowback/specs/project-management/spec.md"
+  ],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "product-analyst",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3308"
+}

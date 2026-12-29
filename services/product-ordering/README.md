@@ -32,15 +32,33 @@ the assigned source of truth through [inventory-sync](../inventory-sync/README.m
 at intake, on both entries over the one idempotent handler — see
 [Lifecycle installed-base validation](#lifecycle-installed-base-validation-add-installed-base-read-and-adopt).
 
+Change `add-four-date-model` adds the **committed (FOC) completion date**:
+`expectedCompletionDate` on the ProductOrder (merge-patchable while
+`acknowledged` or `inProgress`, exposed on every read), the
+`ProductOrderAttributeValueChangeEvent` published once per date-changing patch,
+and the dedicated Cedar action `setProductOrderCommitmentDate` for order
+operations — see
+[The four-date model: committed date and attribute-change event](#the-four-date-model-committed-date-and-attribute-change-event-add-four-date-model).
+
+Change `add-project-hierarchy-model` adds the **release-driven project
+hierarchy**: every order is classified at intake (`orderClassification`), an
+agreement-path order with no parent/project reference is the project's
+**umbrella** order whose state **rolls up from its child orders** (two
+internal-only transitions on the TMF622 state machine), and **child orders**
+carry the agreement, parent-order and project references and target only
+**released** sites of their project — see
+[Project hierarchy model](#project-hierarchy-model-add-project-hierarchy-model).
+
 Contracts: [`contracts/openapi/product-ordering.yaml`](../../contracts/openapi/product-ordering.yaml)
-1.3.0 (the API) and [`contracts/asyncapi/product-ordering.yaml`](../../contracts/asyncapi/product-ordering.yaml)
-(the four event types). Spec deltas:
+1.4.0 (the API) and [`contracts/asyncapi/product-ordering.yaml`](../../contracts/asyncapi/product-ordering.yaml)
+1.1.0 (the five event types — the parent roll-up rides the existing
+`ProductOrderStateChangeEvent`; no new event type). Spec deltas:
 [`openspec/changes/archive/2026-12-06-add-product-ordering/specs/product-ordering/spec.md`](../../openspec/changes/archive/2026-12-06-add-product-ordering/specs/product-ordering/spec.md)
 (12 requirements / 36 scenarios; delivered behavior now in
 [`openspec/specs/product-ordering/spec.md`](../../openspec/specs/product-ordering/spec.md)) and
-[`openspec/changes/add-intake-routing-and-agreement/specs/product-ordering/spec.md`](../../openspec/changes/add-intake-routing-and-agreement/specs/product-ordering/spec.md).
+[`openspec/changes/archive/2026-12-13-add-intake-routing-and-agreement/specs/product-ordering/spec.md`](../../openspec/changes/archive/2026-12-13-add-intake-routing-and-agreement/specs/product-ordering/spec.md).
 Design: [`openspec/changes/archive/2026-12-06-add-product-ordering/design.md`](../../openspec/changes/archive/2026-12-06-add-product-ordering/design.md)
-and [`openspec/changes/add-intake-routing-and-agreement/design.md`](../../openspec/changes/add-intake-routing-and-agreement/design.md).
+and [`openspec/changes/archive/2026-12-13-add-intake-routing-and-agreement/design.md`](../../openspec/changes/archive/2026-12-13-add-intake-routing-and-agreement/design.md).
 
 ## Resources — the 20-operation API surface
 
@@ -54,7 +72,7 @@ marked.
 | `listProductOrder` | `GET /productOrder` (`offset`/`limit`, `fields=`, filter `state`; `X-Total-Count`/`X-Result-Count`) | n/a (read) | auth-only |
 | `createProductOrder` | `POST /productOrder` → `201` + `Location` (the sync entry; the async SQS entry runs the same accept module) | **required** | `manageProductOrder` |
 | `getProductOrder` | `GET /productOrder/{id}` | n/a (read) | auth-only |
-| `updateProductOrder` | `PATCH /productOrder/{id}` (`application/merge-patch+json`, closed patchable allowlist) | optional | `manageProductOrder` |
+| `updateProductOrder` | `PATCH /productOrder/{id}` (`application/merge-patch+json`, closed patchable allowlist) | optional | field-scoped: `setProductOrderCommitmentDate` when the patch carries `expectedCompletionDate`; `manageProductOrder` for any other patchable field (a mixed patch needs both) |
 | `reportFulfillmentStatus` | `POST /productOrder/{id}/fulfillmentStatusReport` (**Galaxy extension**) | **required** | `manageProductOrder` |
 | `holdProductOrder` | `POST /productOrder/{id}/hold` (**Galaxy extension**) | optional | `manageProductOrder` |
 | `unholdProductOrder` | `POST /productOrder/{id}/unhold` (**Galaxy extension**) | optional | `manageProductOrder` |
@@ -83,23 +101,34 @@ declared).
 **Closed payloads** (threat-model T-5/T-6): the create payload is closed
 (`additionalProperties: false`) against `{externalId, description, category,
 priority, requestedStartDate, requestedCompletionDate, productOrderItem,
-place, relatedParty, billingAccount, orderRelationship, agreementReference}`
+place, relatedParty, billingAccount, orderRelationship, agreementReference,
+parentOrderReference, projectReference}`
 + the optional `@type` — `state`, `id`, `href`, `creationDate`, `intakePath`,
-`contractedValueValidation` or any other key → 400 naming the key. The PATCH
+`contractedValueValidation`, `orderClassification` (server-assigned at
+acceptance) or any other key → 400 naming the key. The PATCH
 payload is closed against the patchable allowlist `{description,
-category, priority, requestedStartDate, requestedCompletionDate, place,
-relatedParty, billingAccount}` (`null` → 400) — `agreementReference`,
-`intakePath` and `contractedValueValidation` are **not** patchable. The cancel
-payload is closed against `{productOrder, cancellationReason, requestedCancellationDate}`.
+category, priority, requestedStartDate, requestedCompletionDate,
+expectedCompletionDate, place, relatedParty, billingAccount}` (`null` → 400) —
+`agreementReference`, `intakePath`, `contractedValueValidation`,
+`orderClassification` and the hierarchy references are **not** patchable. The
+cancel payload is closed against
+`{productOrder, cancellationReason, requestedCancellationDate}`.
 
 ## Domain model
 
-- **State machine** (design › D5): one `ALLOWED_TRANSITIONS` map over the full
+- **State machine** (design › D5; extended by `add-project-hierarchy-model`):
+  one `ALLOWED_TRANSITIONS` map over the full
   11-state set (`pending`, `held`, `acknowledged`, `inProgress`,
   `assessingCancellation`, `pendingCancellation`, `partial`, `completed`,
   `failed`, `rejected`, `cancelled`); every state mutation goes through it, a
   disallowed transition is a TMF `409` (`StateConflict`) with state unchanged
-  and **no event**. Final states (`partial`, `completed`, `failed`, `rejected`,
+  and **no event**. The umbrella roll-up adds exactly two **internal-only**
+  transitions — `acknowledged → failed` and `inProgress → cancelled`
+  (`ALLOWED_ROLLUP_TRANSITIONS`, design › Workflows › roll-up applier): a
+  roll-up may apply them without a 409, but a **command-driven** transition to
+  either target still rejects `409 StateConflict` (the exceptions are never
+  command-settable; the roll-up state is never settable through an update).
+  Final states (`partial`, `completed`, `failed`, `rejected`,
   `cancelled`) have no outgoing edges. **No aging, TTL or closure logic exists
   anywhere** — the order tables carry no TTL and no component computes age, so
   an order open for more than 12 months stays valid by construction (the
@@ -358,6 +387,228 @@ from the assigned source of truth** at intake and validates it against reality
   [`docs/demo/add-installed-base-read-and-adopt.md`](../../docs/demo/add-installed-base-read-and-adopt.md);
   dev e2e: `tests/integration/test_installed_base_dev.py`.
 
+## The four-date model: committed date and attribute-change event (add-four-date-model)
+
+The `add-four-date-model` change makes the order the source of truth for the
+**committed completion date** (the firm order commitment, FOC) and announces
+date changes so orchestration and project-management refresh their projections
+without a rebuild. Design: `openspec/changes/add-four-date-model/design.md`;
+ADRs [0034](../../docs/adr/0039-shared-scheduling-defaults-ssm-parameter.md)
+(the shared scheduling defaults), [0035](../../docs/adr/0040-shared-four-date-derivation-rules.md)
+(the shared derivation rules), [0036](../../docs/adr/0041-dedicated-cedar-action-for-committed-date.md)
+(the dedicated Cedar action), [0037](../../docs/adr/0042-per-component-scheduled-derived-date-evaluation.md)
+and [0038](../../docs/adr/0043-jeopardy-as-or-of-reason-sources.md).
+
+- **`expectedCompletionDate`** — the ProductOrder's committed (FOC) date, a
+  nullable RFC 3339 `date-time` on the resource (exposed on `listProductOrder`
+  and `getProductOrder`, `null` when unset). Accepted in a merge-patch while
+  the order is `acknowledged` or `inProgress`; any other state (including
+  `held` and every final state) is a `409 StateConflict` — order unchanged, no
+  event. A bare date (e.g. `2027-02-20`), a naive timestamp or a malformed
+  value is a `400 InvalidInput` naming the field; an offset timestamp is
+  accepted and normalised to a UTC instant. The date is never settable through
+  create (the create payload stays closed) and has no other write path.
+- **`ProductOrderAttributeValueChangeEvent`** — the fifth order-scoped event
+  (`type = galaxy.product-ordering.ProductOrderAttributeValueChangeEvent`,
+  `subject` = the order id, `orderid` and `correlationid` populated). A
+  merge-patch that **changes** `expectedCompletionDate` or
+  `requestedCompletionDate` writes **one** outbox row in the same DSQL
+  transaction as the update; the payload is
+  `{"productOrder": {"id", "expectedCompletionDate", "requestedCompletionDate",
+  "changedFields"}}`. A patch that changes no date (e.g. `description` only),
+  a rejected patch (`400`/`409`) and an `Idempotency-Key` replay publish
+  nothing; the event is at-least-once and consumers dedupe on `eventId`.
+  Orchestration's coordinator and project-management's projection consume it
+  and re-read the current order (ADR-0015 — the event is a trigger, not a data
+  source).
+- **Field-scoped authorization (ADR-0041, fail closed)** — setting
+  `expectedCompletionDate` is authorized by the new Cedar action
+  **`setProductOrderCommitmentDate`**, permitted to `User` principals holding
+  the `orderOperations` role (admins ride the delivered `adminFullAccess`
+  blanket; the schema entry is reference-only). Field presence is read from
+  the raw request body before the order load: a body carrying
+  `expectedCompletionDate` decides `setProductOrderCommitmentDate`; a body
+  carrying any **other** patchable field, carrying no `expectedCompletionDate`,
+  or not being a JSON object also decides `manageProductOrder`. A mixed patch
+  therefore needs **both** decisions (no escalation through a mixed payload);
+  `requestedCompletionDate` stays under `manageProductOrder`. Check order:
+  authenticate (`401`) → `fields=` (`400`) → field-scoped authorization
+  (`403`/`503`) → load (`404`) → state guard (`409`) → closed-payload
+  validation (`400`) → apply + audit + outbox (`200`). Deny → `403`,
+  policy service unavailable/timeout → `503`, no token → `401`, each a TMF
+  `Error` with no change and no event.
+- **Audit** — the existing `update` audit entry records the actor, old and new
+  dates and the correlation id; a rejected patch writes no `update` entry.
+- **Data** — `product_order.expected_completion_date timestamptz` (migration
+  `0026`) and `CREATE INDEX ASYNC product_order_expected_completion_date_idx`
+  (migration `0027`) — the migration range **0026–0027** used by
+  `add-four-date-model`. Nullable, no `DEFAULT`, no new table
+  or `CHECK`; legacy orders read `null`. The outbox and idempotency tables are
+  unchanged.
+- **No new surface:** no new route, no new secret, no agent/MCP, UI or
+  simulator change; `packages/api-clients` is regenerated from contract 1.4.0.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant OPS as Order operations
+    participant PO as product-ordering router
+    participant VP as Verified Permissions
+    participant DB as product-ordering DSQL
+    participant HUB as event-hub
+    participant C as orchestration coordinator
+    participant PM as project-management consumer
+    OPS->>PO: PATCH /productOrder/{id} {expectedCompletionDate}
+    PO->>VP: IsAuthorized setProductOrderCommitmentDate
+    VP-->>PO: allow
+    PO->>DB: one transaction — state guard, update, audit, outbox row
+    PO-->>OPS: 200 ProductOrder (expectedCompletionDate)
+    PO->>HUB: publish ProductOrderAttributeValueChangeEvent (failure absorbed)
+    HUB--)C: event (orchestration-po queue) → refresh committed/requested dates
+    HUB--)PM: event (component=product-ordering queue) → refresh site/milestone dates
+```
+
+The orchestration and project-management sides are documented in
+`services/orchestration/README.md` and
+`services/project-management/README.md`.
+
+## Project hierarchy model (add-project-hierarchy-model)
+
+The release-driven hierarchy: orders are classified at intake, an umbrella
+order rolls up its status from child orders, child orders reference the
+agreement, parent order and project and target only released sites, and
+revisions follow the site release lifecycle path. Design › Contracts /
+Workflows; ADR-0044/0045 (revision); spec delta
+[`openspec/changes/add-project-hierarchy-model/specs/product-ordering/spec.md`](../../openspec/changes/add-project-hierarchy-model/specs/product-ordering/spec.md).
+
+### Order classification and hierarchy references
+
+- **`orderClassification`** — a declared Galaxy extension on `ProductOrder`,
+  **server-assigned at acceptance**, never accepted on a create payload and
+  never patchable (the closed `ProductOrderCreate`/`ProductOrderUpdate`
+  allowlists reject it → 400). Six values: `umbrella | umbrellaRevision |
+  child | childRevision | transactional | transactionalRevision`.
+- **Classification (pure, no I/O):** a `supplements` relationship ⇒ revision
+  classified by the order it supplements (never a new umbrella); else a
+  `parentOrderReference` or `projectReference` ⇒ **child**; else
+  agreement-path ⇒ **umbrella**; else **transactional**. A `projectReference`
+  without a `parentOrderReference` is an **incomplete child**, not an umbrella
+  (rejected for the missing parent-order reference).
+- **Hierarchy references** (declared extensions; TMF622 v5 has no native
+  parent/child field): `parentOrderReference` (`ParentOrderReference` —
+  `{id, href, @type: ProductOrderRef}`) and `projectReference`
+  (`ProjectReference` — `{id, href, @type: CustomerProjectRef}`, the id being
+  the project-management `customerProject.id`). Both are present on child
+  orders and child-order revisions only, accepted on the create payload, and
+  **retrievable** on the accepted order (`GET /productOrder/{id}`, `fields=`
+  allow-list extended with the three new field names) and carried on its
+  `ProductOrderCreateEvent`. The agreement reference stays the delivered
+  `agreementReference`; a child order carries the **parent's** agreement.
+
+### Umbrella roll-up
+
+An **umbrella order** is an agreement-path order with neither a parent-order
+nor a project reference and not a revision. It is **not fulfilled itself** —
+service-ordering excludes it and its revisions from decomposition (no service
+orders, no orchestration plan), so its scope is fulfilled only through its
+child orders. Its state is the **roll-up** of its child orders (orders
+referencing it as parent that are not revisions):
+
+- **Mapping (pure `map_rollup`):** zero children ⇒ never a completion
+  outcome; any non-final child ⇒ `inProgress`; an umbrella still
+  `acknowledged` reports `acknowledged` while it has no child or every child
+  is `acknowledged`; all final ⇒ `completed` (all `completed`), `cancelled`
+  (all `cancelled`), `failed` (no `completed`/`partial`, ≥ 1 `failed` or
+  `rejected`), else `partial`.
+- **Two internal-only transitions:** `acknowledged → failed` and
+  `inProgress → cancelled` — the roll-up applies them without a 409; a
+  command-driven transition to either target still rejects `409
+  StateConflict`. The roll-up never moves `inProgress` back to `acknowledged`.
+- **Guards:** the umbrella's own TMF622 flow states (`pending`, `held`, the
+  cancellation states, `cancelled`, `rejected`) and the final roll-up states
+  (`completed`, `failed`, `partial`) are **never overwritten**; accepting a
+  child order while the umbrella is `held` or `pending` moves nothing and
+  publishes no parent event.
+- **Re-evaluation triggers** (`rollup.py` `apply_rollup` /
+  `apply_child_rollup`, applied synchronously inside the triggering
+  transaction): each child order state change, each child order acceptance,
+  and immediately after the umbrella leaves an own-flow state to `inProgress`
+  (hold released, `informationProvided`) — the delivered transition applies
+  first, then a differing mapped state follows with one event. A non-changing
+  roll-up, a redelivered child change and a rejected command publish nothing.
+- **Parent event:** every roll-up change publishes exactly one parent
+  `ProductOrderStateChangeEvent` (umbrella id as `subject`/`orderid`,
+  populated `correlationid`) committed in the **same** transaction as the
+  child's own event — see [Events](#events).
+
+### Child-order intake: references and the released-site gate
+
+Both entries (sync REST + async SQS) run the same idempotent accept core:
+
+1. **Reference validation** (local reads + one bounded `ProjectClient` read):
+   the parent exists, is an umbrella (not a child/revision), **belongs to the
+   order's customer** (the parent's `relatedParty` `role: customer` ids
+   compared with the child's — a local read; mismatch ⇒ `400 InvalidReference`
+   naming the parent), its roll-up is not final (local read ⇒ `409
+   ParentRollupFinal` naming the parent and its state), the agreement is the
+   parent's (`400`), the project exists / belongs to the customer / `active`
+   (PM read ⇒ `400`), and a `projectReference` without a `parentOrderReference`
+   is an incomplete child (`400`).
+2. **Released-site gate:** a child order MUST name at least one site and every
+   `place` MUST be a site of the referenced project in release state
+   `released` (one bounded `ProjectClient` release-view read) — a place that is
+   not a site of the project rejects with a TMF-shaped `400` naming the site;
+   a site that is not `released` rejects with a TMF-shaped `409 SiteNotReleased`
+   naming the site and its release state; a child order with no place rejects
+   `400` naming the missing site. A rejected submission creates no order and
+   publishes nothing.
+3. **Fail closed:** an unavailable reference lookup (or a missing/unreadable
+   SSM base-URL parameter — see [Configuration](#configuration)) fails intake
+   cleanly with `503 ProjectManagementUnavailable`, nothing stored, and a retry
+   under the same `Idempotency-Key` creates exactly one order.
+
+### Revision classification and the umbrella-revision path check
+
+A revision (`supplements`) is classified by the order it supplements and is
+never a new umbrella. A child-order revision **inherits** the original child's
+parent-order, agreement and project references (a different parent, agreement
+or project ⇒ `400` naming the reference) and is excluded from every roll-up.
+Only **umbrella-order revisions** read site release state (from the PM release
+view): the order-level item digest and the `place[].code` set of the original
+and the revision determine each site's ordered scope; for each changed-scope
+site — `unreleased` ⇒ accepted **in place**; `released` (not live) ⇒ `409
+SiteChangePathRequired` naming the site, its state and `inFlightChange`; live
+⇒ `409` naming `changeOrder` (the first offending site, sorted by site code, is
+named). A revision adding a brand-new place that is not yet a project site is
+treated as unreleased scope and accepted in place. Child/transactional
+revisions keep the delivered rules and make no PM call.
+
+### The `ProjectClient` (SSM config seam)
+
+`project_client.py` reads
+`GET {endpoint}/tmf-api/projectManagement/v5/customerProject/{id}/releaseView`
+with the component's **own** M2M client-credentials token (the delivered
+secret is reused — no new secret). The base URL is resolved **at invocation**
+from the SSM parameter named by `PROJECT_MANAGEMENT_BASE_URL_PARAM`
+(`/galaxy/<env>/project-management/api-endpoint`) via the platform's
+**Parameters mechanism** (a cached boto3 `GetParameter` read) — **base URL
+cached per execution environment, response never cached** (site release state
+is read fresh at every intake; ADR-0045). Connect 2 s / read 3 s, **no retries
+in the request path** (the caller's idempotent retry is the retry layer). The
+project id is canonicalised and percent-encoded; the referenced project's
+`href` is never fetched (no SSRF surface — the parameter is
+infrastructure-written configuration, never request- or event-derived). Error
+mapping: a missing/unreadable parameter, connection error, timeout, 5xx or any
+unexpected status ⇒ `503 ProjectManagementUnavailable` (fail closed, nothing
+stored); a PM `404` for the named project is a **permanent** validation
+failure ⇒ `400 InvalidReference` (never a retry).
+
+- Demo:
+  [`docs/demo/add-project-hierarchy-model.md`](../../docs/demo/add-project-hierarchy-model.md);
+  unit tests: `tests/test_rollup.py`, `tests/test_child_intake.py`,
+  `tests/test_site_gate.py`, `tests/test_umbrella_revisions.py`,
+  `tests/test_project_client.py`, `tests/test_order_hierarchy_retrieval.py`.
+
 ## Dual-entry idempotency model (design › D3)
 
 One accept module (`accept.py`) serves both entries; a duplicate on either
@@ -387,27 +638,40 @@ Studio redrive picks them up.
 
 ## Events
 
-Four **order-scoped** event types (CloudEvents 1.0, contract
-`contracts/asyncapi/product-ordering.yaml`):
+Five **order-scoped** event types (CloudEvents 1.0, contract
+`contracts/asyncapi/product-ordering.yaml` 1.1.0):
 
 | Event | `data.event` body | Written when |
 |---|---|---|
 | `galaxy.product-ordering.ProductOrderCreateEvent` | `{"productOrder": <full accepted resource>}` | acceptance (either entry), exactly one per acceptance |
-| `galaxy.product-ordering.ProductOrderStateChangeEvent` | `{"productOrder": {"id", "state"}}` | every successful state change |
+| `galaxy.product-ordering.ProductOrderStateChangeEvent` | `{"productOrder": {"id", "state"}}` | every successful state change — **and** on each umbrella roll-up change (the parent roll-up emission, `add-project-hierarchy-model`: a child state change that moves the umbrella publishes one additional event of this existing type with the **umbrella's** id as `subject`/`orderid`, committed in the same transaction; no new event type) |
 | `galaxy.product-ordering.CancelProductOrderCreateEvent` | `{"cancelProductOrder": {"id", "state", "productOrder": {"id"}, "creationDate"}}` | cancellation acceptance |
 | `galaxy.product-ordering.CancelProductOrderStateChangeEvent` | `{"cancelProductOrder": {"id", "state", "productOrder": {"id"}}}` | every cancellation state change (incl. `done`) |
+| `galaxy.product-ordering.ProductOrderAttributeValueChangeEvent` | `{"productOrder": {"id", "expectedCompletionDate", "requestedCompletionDate", "changedFields"}}` | a merge-patch that **changes** `expectedCompletionDate` or `requestedCompletionDate` — one per patch (add-four-date-model) |
+
+The attribute-value-change event is written in the same transaction as the
+update and carries only the order id, the two post-change dates and
+`changedFields` (`["expectedCompletionDate"]`, `["requestedCompletionDate"]`
+or both); a patch that changes no date, a rejected patch and an idempotency
+replay write no row. It is a trigger, not a data source: consumers re-read the
+order (ADR-0015).
 
 Envelope invariants (enforced at the hub boundary, ADR-0001; hub ruling
-m-0025): `subject` = the **order** id (including both cancellation events),
-`orderid` and `correlationid` extensions required and preserved end to end,
-`source = urn:galaxy:product-ordering`, `data.eventId` == envelope `id`
-(consumers dedupe on it). Exactly one event per successful state change, zero
-for rejected transitions (the 409 path writes nothing). **Rejected orders emit
+m-0025): `subject` = the **order** id (including both cancellation events, and
+the parent roll-up event — the umbrella's id), `orderid` and `correlationid`
+extensions required and preserved end to end, `source =
+urn:galaxy:product-ordering`, `data.eventId` == envelope `id` (consumers
+dedupe on it). Exactly one event per successful state change, zero for
+rejected transitions (the 409 path writes nothing). **Rejected orders emit
 no event** (a routing / agreement / contracted-value rejection is observable
 in the TMF-shaped 400 and in the CPQ simulator's submission record); for
 agreement-path orders the `ProductOrderCreateEvent` payload (the ProductOrder
 resource) carries `agreementReference`, `intakePath` and
-`contractedValueValidation` — no new event type (D6).
+`contractedValueValidation` — no new event type (D6). For **child orders** the
+`ProductOrderCreateEvent` additionally carries `orderClassification`,
+`parentOrderReference` and `projectReference` (`add-project-hierarchy-model`);
+a child-order revision is excluded from every roll-up and publishes no parent
+event.
 
 The outbox row (`product_ordering_outbox`) is written in the **same DSQL
 transaction** as the state change (`OutboxWriter`, `assert_no_secrets` before
@@ -432,11 +696,17 @@ M2M client id (auth is at the handler, not the gateway, so 401s keep the TMF
 `Error` body).
 
 **Authorization — Cedar via Verified Permissions, fail closed.** Every command
-makes one `galaxy_common.policy.authorize` decision (`manageProductOrder`, or
-`manageIntakeRules` for the intake-routing / contracted-value rule commands)
-before any work: deny → TMF `403` + `denied` audit entry; policy service
-unavailable → TMF `503` `PolicyServiceUnavailable` + `failed` audit entry
-(never allow). `manageIntakeRules` is granted to the `catalogManager` role
+makes `galaxy_common.policy.authorize` decisions before any work —
+`manageProductOrder`, `manageIntakeRules` for the intake-routing /
+contracted-value rule commands, or the field-scoped
+`setProductOrderCommitmentDate` decision on `PATCH /productOrder/{id}` (ADR-0041;
+see [The four-date model](#the-four-date-model-committed-date-and-attribute-change-event-add-four-date-model)):
+deny → TMF `403` + `denied` audit entry; policy service unavailable → TMF `503`
+`PolicyServiceUnavailable` + `failed` audit entry (never allow).
+`setProductOrderCommitmentDate` is granted to User principals holding the
+`orderOperations` role only (admins ride the `adminFullAccess` blanket); a
+patch carrying `expectedCompletionDate` plus another patchable field needs both
+this action and `manageProductOrder`. `manageIntakeRules` is granted to the `catalogManager` role
 (product ops) and admins (`catalogManagerManageIntakeRules` policy); rule
 **reads** are auth-only. The CPQ simulator's M2M client is granted the action by the
 `name/orderIntakeProductOrder` policy pinning its client id (the
@@ -454,7 +724,7 @@ Eight tables in the shared DSQL cluster (Foundation stack), all owned by
 
 | Table | Contents |
 |---|---|
-| `product_order` | one row per order; `external_id` **UNIQUE** (the cross-entry natural-key guard, nullable); typed `state` column + CHECK enum; `order_payload` jsonb (never filtered on); **no TTL, no expiry column anywhere**; agreement-path additions: `agreement_reference_id` / `agreement_reference_href` (typed), `intake_path` (text + CHECK enum), `contracted_value_validation` (jsonb results blob — never filtered on) |
+| `product_order` | one row per order; `external_id` **UNIQUE** (the cross-entry natural-key guard, nullable); typed `state` column + CHECK enum; `order_payload` jsonb (never filtered on); **no TTL, no expiry column anywhere**; agreement-path additions: `agreement_reference_id` / `agreement_reference_href` (typed), `intake_path` (text + CHECK enum), `contracted_value_validation` (jsonb results blob — never filtered on); `expected_completion_date timestamptz` (nullable, async-indexed — the committed date, add-four-date-model); hierarchy additions (`add-project-hierarchy-model`): `order_classification` (text + CHECK over the six-value enum), `parent_order_id` (uuid — the roll-up key, same-component FK to `product_order(id)`, **never a cross-component FK**), `project_external_id` (text — carries project-management's `customerProject.id`, never an FK); two async indexes (`product_order_parent_idx` on `(parent_order_id, order_classification)` — the roll-up child load; `product_order_classification_idx`) |
 | `product_order_item` | typed spec-ref columns (validation + usage registration); `item_key` unique per order; item payload jsonb |
 | `product_order_item_relationship` | same-order constraint enforced in the domain layer; self-reference CHECK |
 | `product_order_revision` | original↔revision link, retrievable from both orders |
@@ -463,11 +733,16 @@ Eight tables in the shared DSQL cluster (Foundation stack), all owned by
 | `intake_routing_rule` | the intake routing rules — `condition` jsonb (opaque predicate list, never filtered), `target_path` text+CHECK, `enabled` + `priority` typed (the evaluation read), `condition_version`, `seeded` |
 | `contracted_value_validation_rule` | the contracted-value validation rules — `ordered_value` / `contracted_value` selector jsonb, `comparison` text+CHECK, `enabled` + `priority`, `seeded` |
 
-`migrations/0001..0025` (the tables + async indexes; `0013..0019` the
+`migrations/0001..0036` (the tables + async indexes; `0013..0019` the
 intake-routing/agreement additions — both rule tables, the `product_order`
 columns, the `intake_path` CHECK added `NOT VALID` then validated
 asynchronously; `0020..0023` the four nullable installed-base columns on
-`product_order_item`; `0024..0025` the audit trail) and `outbox/0001..0002`
+`product_order_item`; `0024..0025` the audit trail; `0026..0027` the
+`expected_completion_date` column and its async index; `0028..0036` the
+project-hierarchy additions — plain `ADD COLUMN` for the three new columns,
+each constraint added `NOT VALID` then validated asynchronously per the DSQL
+conformant pattern, two `CREATE INDEX ASYNC`; next free `0037`; 13 async
+indexes in total) and `outbox/0001..0002`
 hold one DDL statement per file, applied by the
 `Galaxy-dev-ProductOrdering`
 stack's migration custom resource (byte-identical bundled copies, parity
@@ -479,14 +754,19 @@ No new DynamoDB tables: idempotency uses the shared `galaxy-idempotency` table.
 | Failure | Status | `reason` |
 |---|---|---|
 | Missing / invalid / expired token, wrong audience | 401 | `MissingToken`, `InvalidToken`, `ExpiredToken`, `InvalidTokenType`, `InvalidAudience` |
-| Cedar deny on a command (no `manageProductOrder`) | 403 | `Forbidden` (+ `denied` audit) |
+| Cedar deny on a command (no `manageProductOrder`; on a merge-patch carrying `expectedCompletionDate`, no `setProductOrderCommitmentDate`, or a mixed patch missing either decision) | 403 | `Forbidden` (+ `denied` audit) — no change, no event |
 | VP unavailable on a command | 503 | `PolicyServiceUnavailable` (+ `failed` audit — fail closed) |
 | Unknown order / cancellation id | 404 | `NotFound` |
 | Invalid payload (closed-payload key, missing required field, bad `action`, `null` in a merge-patch, unknown `fields=` attribute, unknown `signal`, duplicate `item_key`, non-`supplements` `orderRelationship`, async message missing the `externalId` attribute or attribute/body mismatch, catalog-validation violation — each names the offending field/item/characteristic) | 400 | `InvalidInput` |
+| Malformed `expectedCompletionDate` / `requestedCompletionDate` in a merge-patch — a bare date (`2027-02-20`), a naive timestamp or a non-date-time value (an offset timestamp is accepted and normalised to UTC) — nothing changed, no event | 400 | `InvalidInput` (message names the field) |
 | Retired new-sales reference — an `add`/`noChange` item cites a `retired` version; the message names the item, the version id, the state `retired` and the reason *"retired versions are not available for new sales"* (the action-aware rule accepts `retired` for `modify`/`delete` items only) | 400 | `InvalidInput` |
 | Rule save-time validation (unknown condition field, `op` outside the operator set, value type mismatched to field/operator, `targetPath` outside `{transactional, agreement}`, invalid validation-rule selector/pairing/`comparison`, closed-payload key on a rule) — each names the field; the rule set is unchanged | 400 | `InvalidInput` |
 | Command without `Idempotency-Key` (create, report, cancel, relationship, rule create) | 400 | `MissingIdempotencyKey` |
-| Invalid state transition (final state, disallowed report, any state-changing report while `held`, patch outside `acknowledged`/`inProgress`), cancellation on a final-state order or with an active cancellation, revision of a final-state original, `pastPONR` without an active cancellation | 409 | `StateConflict` — state unchanged, no event |
+| Child-order hierarchy reference missing/invalid (missing or invalid parent, agreement or project reference; **a parent order belonging to another customer** — the parent's customer ids are compared with the child's, a local read; a place that is not a site of the referenced project; a child order with no place; a revision naming a different parent/agreement/project) — message names the reference and the reason | 400 | `InvalidReference` |
+| Invalid state transition (final state, disallowed report, any state-changing report while `held`, patch outside `acknowledged`/`inProgress`), cancellation on a final-state order or with an active cancellation, revision of a final-state original, `pastPONR` without an active cancellation, **a command-driven transition to a roll-up exception target** (the two umbrella roll-up transitions `acknowledged → failed` / `inProgress → cancelled` are internal-only) | 409 | `StateConflict` — state unchanged, no event |
+| Child order naming an umbrella whose roll-up state is `completed`/`failed`/`partial` — message names the parent order and its state | 409 | `ParentRollupFinal` |
+| Child order targeting a site in release state `unreleased` — message names the site and its release state | 409 | `SiteNotReleased` |
+| Umbrella revision changing a released/live site's ordered scope — message names the site, its release state and the required path (`inFlightChange`, or `changeOrder` for a live site) | 409 | `SiteChangePathRequired` |
 | Duplicate item relationship (same pair + type) | 409 | `AlreadyProcessed` |
 | Catalog unreachable / 5xx / timeout / own-token error at acceptance | 503 | `CatalogUnavailable` — **nothing stored**, sender retries with the same key |
 | Mis-routed transactional order (a rule requiring the agreement path fired, no `agreementReference`) — message names the fired rule; sync re-submission with the same key replays the original rejection (D11) | 400 | `IntakeRoutingRejected` |
@@ -495,6 +775,7 @@ No new DynamoDB tables: idempotency uses the shared `galaxy-idempotency` table.
 | Lifecycle installed-base validation failure (`action: modify\|delete` item with no `installedBaseReference`, referencing an unknown entry, or referencing an entry not in state `active` — message names the item, the entry and (for a non-active entry) its state; **the whole order**, no order created, the key not consumed — a same-key re-submission replays the original rejection) | 400 | `InstalledBaseValidationFailed` |
 | Installed-base read unavailable (inventory-sync 503 / its `NoSourceOfTruthAssigned` config fault / transport failure / malformed entry) — **nothing stored, idempotency key not consumed** (a retry after recovery creates exactly one order) | 503 | `InstalledBaseUnavailable` |
 | Agreement system unavailable (unreachable/timeout/5xx, malformed agreement payload, registry/configuration fault incl. `missing-path-param`) — **nothing stored, idempotency key not consumed** (a retry creates exactly one order) | 503 | `AgreementSystemUnavailable` |
+| Project-management reference-lookup / release-view read unavailable (connection error, timeout, 5xx, unexpected status) **or the SSM base-URL parameter (`/galaxy/<env>/project-management/api-endpoint`) missing/unreadable** — fail closed, **nothing stored**, idempotent retry (a same-key retry after recovery creates exactly one order) | 503 | `ProjectManagementUnavailable` |
 | OCC retries exhausted | 503 | `ServiceUnavailable` |
 | Concurrent duplicate command still in progress | 503 | `CommandInProgress` |
 | Any unexpected failure | 500 | `InternalServerError` — contained, no internal detail |
@@ -587,8 +868,10 @@ secret-guarded by the shared `galaxy_common.audit` library (see
 
 ## Configuration
 
-Environment variables (set by the `Galaxy-dev-ProductOrdering` stack; no SSM
-parameters, no secret values in config — design › §10):
+Environment variables (set by the `Galaxy-dev-ProductOrdering` stack; no secret
+values in config — design › §10; `add-project-hierarchy-model` adds one
+**read-only** SSM consumer — the parameter below is written by the
+project-management stack, this component only reads it):
 
 | Variable | API function | Consumer function | Purpose |
 |---|---|---|---|
@@ -605,7 +888,19 @@ parameters, no secret values in config — design › §10):
 | `GALAXY_M2M_CLIENT_ID` | ✓ | ✓ | the dedicated publisher/catalog client (consumed from ComponentIdentities, ADR-0004) |
 | `GALAXY_AUTH_TOKEN_ENDPOINT` | ✓ | ✓ | client-credentials token exchange |
 | `GALAXY_ASYNC_INTAKE_SYSTEM_ID` | — | ✓ | the async intake consumer's actor identity for `create` entries (the CPQ simulator's registered system identity, demo `cpq-sim`; a deploy-time constant — fallback when unset is the component id, never anonymous). *Pending:* wired by the held group-7 infra task; until then the consumer falls back to the component id |
+| `PROJECT_MANAGEMENT_BASE_URL_PARAM` | ✓ | ✓ | **the name** (not the URL) of the SSM parameter `/galaxy/<env>/project-management/api-endpoint` — the project-management API base URL the `ProjectClient` resolves **at invocation** via the platform's Parameters mechanism (base URL cached per execution environment, response never cached; ADR-0045 revision). The project-management stack is the **sole writer**; this component holds a read-only `ssm:GetParameter` grant scoped to the parameter ARN constructed from account/region context. A missing/unreadable parameter fails closed with `503 ProjectManagementUnavailable` |
 | `GALAXY_POLICY_FORCE_FAIL` | never | never | **test-only** fail-closed toggle |
+
+**The SSM config seam (board m-4084, ADR-0045 revision):** there is **no
+stack-level PO → PM reference** — no CDK import of the project-management
+stack, no `cdk.Lazy`, no `Fn.importValue`/`exportValue` — which breaks the CDK
+`DependencyCycle` the delivered project-management → product-ordering edge
+(`PRODUCT_ORDERING_BASE_URL`) would otherwise close. The stack deploy order is
+**unchanged** (ProductOrdering before ProjectManagement); the SSM seam removes
+the reverse edge instead of reordering the stacks. Until the project-management
+stack has deployed and written the parameter, child-order intake fails closed
+with `503 ProjectManagementUnavailable` (operator gate:
+[`docs/runbooks/deploy-dev.md`](../../docs/runbooks/deploy-dev.md) › §3t).
 
 The consumer retains the M2M/token/hub/catalog vars because the shared accept
 module reads the M2M secret for catalog validation and post-commit hub publish
@@ -627,8 +922,11 @@ uv run mypy --strict src
 ```
 
 Or from the repo root: `npm run test` (runs this workspace's pytest among all
-workspaces). The contract suite (Schemathesis against
-`contracts/openapi/product-ordering.yaml`), the security suite and the
+workspaces). The `add-four-date-model` units are
+`tests/test_product_ordering_committed_date.py`,
+`tests/test_product_ordering_events.py` and
+`tests/test_product_ordering_migrations.py`. The contract suite (Schemathesis
+against `contracts/openapi/product-ordering.yaml`), the security suite and the
 real-AWS integration suites (`GALAXY_RUN_CLOUD_TESTS=1`, run **after deploy** —
 `tests/integration/test_product_ordering_dev.py`, incl. the routing /
 agreement-path scenarios, `tests/integration/test_retired_versions_dev.py`,
@@ -636,11 +934,12 @@ the action-aware retired-version rule, and the lifecycle installed-base legs of
 `tests/integration/test_installed_base_dev.py`) live under `tests/contract/`,
 `tests/security/` and `tests/integration/` at the repo root.
 
-Deploy/teardown procedure: `docs/runbooks/deploy-dev.md` (§3i, §5).
+Deploy/teardown procedure: `docs/runbooks/deploy-dev.md` (§3i, §3t, §5).
 Rule-configuration / agreement-system runbook:
 `docs/runbooks/intake-routing-and-agreement.md`.
 Demo notes: `docs/demo/add-product-ordering.md`,
-`docs/demo/add-intake-routing-and-agreement.md`.
+`docs/demo/add-intake-routing-and-agreement.md`,
+`docs/demo/add-project-hierarchy-model.md`.
 
 ## Seams for later changes (not built here)
 
@@ -666,23 +965,33 @@ Demo notes: `docs/demo/add-product-ordering.md`,
 
 ## Links
 
-- Contracts: `contracts/openapi/product-ordering.yaml` (1.3.0 — includes the
-  read-only `auditRecord` collection and the `installedBaseReference` extension
-  on order items),
-  `contracts/asyncapi/product-ordering.yaml`
+- Contracts: `contracts/openapi/product-ordering.yaml` (1.4.0 — includes
+  `expectedCompletionDate`, the field-scoped PATCH authorization, the read-only
+  `auditRecord` collection, the `installedBaseReference` extension on order
+  items, and the `orderClassification` / `parentOrderReference` /
+  `projectReference` hierarchy extensions),
+  `contracts/asyncapi/product-ordering.yaml` (1.1.0 — includes
+  `ProductOrderAttributeValueChangeEvent`; the parent roll-up emission is
+  documented on the existing `ProductOrderStateChangeEvent`)
 - Spec deltas: `openspec/changes/archive/2026-12-06-add-product-ordering/specs/product-ordering/spec.md`,
-  `openspec/changes/add-intake-routing-and-agreement/specs/product-ordering/spec.md`,
+  `openspec/changes/archive/2026-12-13-add-intake-routing-and-agreement/specs/product-ordering/spec.md`,
   `openspec/changes/allow-retired-versions-for-lifecycle-orders/specs/product-ordering/spec.md`,
-  `openspec/changes/add-entity-audit-trail/specs/product-ordering/spec.md`,
-  `openspec/changes/add-installed-base-read-and-adopt/specs/product-ordering/spec.md`
+  `openspec/changes/archive/2026-12-23-add-entity-audit-trail/specs/product-ordering/spec.md`,
+  `openspec/changes/add-installed-base-read-and-adopt/specs/product-ordering/spec.md`,
+  `openspec/changes/add-project-hierarchy-model/specs/product-ordering/spec.md`,
+  `openspec/changes/add-four-date-model/specs/product-ordering/spec.md`
 - Changes: `openspec/changes/archive/2026-12-06-add-product-ordering/`,
-  `openspec/changes/add-intake-routing-and-agreement/` (proposal, design, tasks,
+  `openspec/changes/archive/2026-12-13-add-intake-routing-and-agreement/` (proposal, design, tasks,
   `factory/threat-model.md`),
   `openspec/changes/allow-retired-versions-for-lifecycle-orders/` (the
   action-aware version-state rule),
-  `openspec/changes/add-entity-audit-trail/` (the entity audit trail),
+  `openspec/changes/archive/2026-12-23-add-entity-audit-trail/` (the entity audit trail),
   `openspec/changes/add-installed-base-read-and-adopt/` (lifecycle intake
-  validation)
+  validation),
+  `openspec/changes/add-four-date-model/` (committed date, date-change event,
+  Cedar action),
+  `openspec/changes/add-project-hierarchy-model/` (the release-driven project
+  hierarchy: roll-up, child-order intake, revision paths)
 - ADRs: `docs/adr/0003-per-component-m2m-publisher-identity.md` (the dedicated
   publisher identity), `docs/adr/0004-component-identities-registry.md` (the
   registry that provisions it), `docs/adr/0001-hub-boundary-publish-api.md`
@@ -694,7 +1003,26 @@ Demo notes: `docs/demo/add-product-ordering.md`,
   `docs/adr/0019-intake-routing-rule-conditions.md` (the routing condition
   vocabulary),
   `docs/adr/0021-per-component-transactional-audit-trail.md` (the audit
-  trail's per-component transactional store)
+  trail's per-component transactional store),
+  `docs/adr/0044-umbrella-rollup-synchronous-internal-transitions.md` (the
+  umbrella roll-up's synchronous application and its two internal-only
+  transitions),
+  `docs/adr/0045-intake-hierarchy-reference-lookup-sync-project-management.md`
+  (the child-order reference lookup and the SSM config seam / fail-closed
+  semantics, as amended by this change),
+  `docs/adr/0039-shared-scheduling-defaults-ssm-parameter.md`,
+  `docs/adr/0040-shared-four-date-derivation-rules.md`,
+  `docs/adr/0041-dedicated-cedar-action-for-committed-date.md`,
+  `docs/adr/0042-per-component-scheduled-derived-date-evaluation.md`,
+  `docs/adr/0043-jeopardy-as-or-of-reason-sources.md` (the four-date model
+  decisions)
+- Contracts touched by `add-four-date-model`:
+  `contracts/openapi/product-ordering.yaml` (1.4.0),
+  `contracts/asyncapi/product-ordering.yaml` (1.1.0),
+  `contracts/openapi/orchestration.yaml` (1.2.0),
+  `contracts/asyncapi/orchestration.yaml` (1.1.0),
+  `contracts/openapi/project-management.yaml` (1.5.0),
+  `contracts/asyncapi/project-management.yaml` (1.3.0)
 - Deploy/teardown runbook: `docs/runbooks/deploy-dev.md`
 - Rule-configuration / agreement-system runbook:
   `docs/runbooks/intake-routing-and-agreement.md`
@@ -702,4 +1030,5 @@ Demo notes: `docs/demo/add-product-ordering.md`,
   `docs/demo/add-intake-routing-and-agreement.md`,
   `docs/demo/add-entity-audit-trail.md`,
   `docs/demo/allow-retired-versions-for-lifecycle-orders.md`,
-  `docs/demo/add-installed-base-read-and-adopt.md`
+  `docs/demo/add-installed-base-read-and-adopt.md`,
+  `docs/demo/add-project-hierarchy-model.md`

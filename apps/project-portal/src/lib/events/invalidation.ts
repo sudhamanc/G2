@@ -5,6 +5,8 @@
  *   ['queue']                     unassigned queue
  *   ['followUps', userId]         a user's follow-up aggregate
  *   ['project', projectId]        project detail (gate indication refetches)
+ *   ['projectSites', projectId]   a project's site/service roll-up status
+ *   ['projectMilestones', projectId]  a project's milestones
  *   ['projectTasks', projectId]   a project's task list
  *   ['checklists', projectId]     a project's checklist panels
  *   ['overdue']                   overdue tasks (caller-scoped)
@@ -14,6 +16,23 @@
  *   ['documentVersions', docId]   a document's version history
  *   ['docRequirementStatus', projectId, site]  required-document status
  *   ['notes', projectId, site, order]         notes for one target
+ *   ['hierarchyGroups', projectId]            rollout groups of a project
+ *   ['hierarchyReleases', projectId]          releases of a project
+ *   ['projectSites', projectId]               sites (release state, change path, services, roll-up)
+ *   ['umbrellaRollup', projectId]             umbrella order(s) + child orders
+ *
+ * The hierarchy events (change add-project-hierarchy-model, task 6.2) invalidate
+ * the hierarchy projections: the two rollout-group events → groups; the two
+ * release events → releases (a release state change also → sites, because the
+ * release command moves its sites unreleased → released); `ProjectSiteStateChangeEvent`
+ * → sites, releases and groups (their member-site badges show the release
+ * state); and the umbrella roll-up — emitted on the existing
+ * `galaxy.product-ordering.ProductOrderStateChangeEvent` type (no new type) —
+ * invalidates the umbrella roll-up, the sites and the project projection. The
+ * group/release/site *state-change* payloads carry no `customerProjectId`, so
+ * they invalidate by key-family prefix; the create events carry the full
+ * resource (`customerProjectId`) and scope the key to its project. The ≤30 s
+ * fallback poll stays the backstop for anything not covered.
  *
  * The four document/note events (change add-project-documents-and-notes,
  * task 6.6) PATCH the cache directly — `DocumentCreateEvent` appends to the
@@ -22,23 +41,32 @@
  * `NoteCreateEvent`/`NoteDeleteEvent` patch the matching notes panel by
  * target — so a second viewer sees the change without a reload; the required-
  * document status (computed from documents) invalidates alongside.
+ *
+ * The project-ordering and milestone events (change add-vertical-slice-ui,
+ * task 3.3) are invalidation triggers only — the projection re-read is
+ * authoritative (LLD-D3), so they have no `patchEventCache` case. Their keys
+ * are scoped by `ctx.projectId` (the `/projects/{projectId}` subscription);
+ * when the event arrives on the user follow-ups channel no project id is
+ * known and they map to no keys (threat-model T4, T6, I2).
  */
 import type { QueryClient } from '@tanstack/react-query';
 import type { components } from '@galaxy/api-clients/generated/project-management';
+import { FALLBACK_POLL_MS } from '@galaxy/ui-kit';
 import type { LiveEvent } from './transport';
 
 type Document = components['schemas']['Document'];
 type Note = components['schemas']['Note'];
 
 /**
- * Fallback poll interval — NEVER faster than 30 s (galaxy-ui skill; task
- * 10.1/10.6). Build note O-1 (threat-model §7): the view makes NO
- * event-only-liveness claim for the whole queue — a viewer who does not cover
- * a project's customer cannot receive that project's channel events, so
- * third-party queue removals for such rows ride this fallback poll (and the
- * follow-ups channel).
+ * Fallback poll interval — imported and re-exported from the shared ui-kit
+ * live module so this path keeps exporting it (LLD-D3; never faster than
+ * 30 s — galaxy-ui skill; task 10.1/10.6). Build note O-1 (threat-model §7):
+ * the view makes NO event-only-liveness claim for the whole queue — a viewer
+ * who does not cover a project's customer cannot receive that project's
+ * channel events, so third-party queue removals for such rows ride this
+ * fallback poll (and the follow-ups channel).
  */
-export const FALLBACK_POLL_MS = 30_000;
+export { FALLBACK_POLL_MS };
 
 export const EVENT_TYPES = {
   projectAssignmentChange: 'galaxy.project-management.CustomerProjectAssignmentChangeEvent',
@@ -50,11 +78,25 @@ export const EVENT_TYPES = {
   documentVersionCreate: 'galaxy.project-management.DocumentVersionCreateEvent',
   noteCreate: 'galaxy.project-management.NoteCreateEvent',
   noteDelete: 'galaxy.project-management.NoteDeleteEvent',
+  // Release-driven hierarchy (add-project-hierarchy-model, task 6.2).
+  rolloutGroupCreate: 'galaxy.project-management.RolloutGroupCreateEvent',
+  rolloutGroupStateChange: 'galaxy.project-management.RolloutGroupStateChangeEvent',
+  releaseCreate: 'galaxy.project-management.ReleaseCreateEvent',
+  releaseStateChange: 'galaxy.project-management.ReleaseStateChangeEvent',
+  projectSiteStateChange: 'galaxy.project-management.ProjectSiteStateChangeEvent',
+  // The umbrella roll-up rides the existing product-ordering state-change type
+  // (no new event type — contracts/asyncapi/product-ordering.yaml 1.1.0).
+  productOrderStateChange: 'galaxy.product-ordering.ProductOrderStateChangeEvent',
+  cancelProductOrderStateChange: 'galaxy.product-ordering.CancelProductOrderStateChangeEvent',
+  milestoneStateChange: 'galaxy.project-management.MilestoneStateChangeEvent',
 } as const;
 
 export interface InvalidationContext {
   /** The signed-in caller's sub (their own follow-ups channel/query). */
   userId: string;
+  /** The `/projects/{projectId}` subscription's project id; absent (or null)
+   *  on the user follow-ups channel. */
+  projectId?: string | null;
 }
 
 function str(value: unknown): string | null {
@@ -114,11 +156,43 @@ export function queryKeysForEvent(event: LiveEvent, ctx: InvalidationContext): s
     }
     case EVENT_TYPES.projectCreate:
     case EVENT_TYPES.projectStateChange: {
-      // Delivered project events keep the queue/oversight/project views live.
+      // Delivered project events keep the queue/oversight/project views live;
+      // when the event names its project, that project's site/milestone
+      // projections ride along too.
       push(['queue']);
       push(['oversight']);
       const projectId = str(data.customerProjectId) ?? event.subject;
-      if (projectId) push(['project', projectId]);
+      if (projectId) {
+        push(['project', projectId]);
+        push(['projectSites', projectId]);
+        push(['projectMilestones', projectId]);
+      }
+      break;
+    }
+    case EVENT_TYPES.productOrderStateChange:
+    case EVENT_TYPES.cancelProductOrderStateChange: {
+      // Order state/cancellation changes roll up to the subscription's
+      // project's sites, milestones and gate indication. Only the trusted
+      // subscription context supplies the project id (threat-model T4); the
+      // user follow-ups channel has none and maps to no keys.
+      const projectId = str(ctx.projectId);
+      if (projectId) {
+        push(['projectSites', projectId]);
+        push(['projectMilestones', projectId]);
+        push(['project', projectId]);
+        // An umbrella order's state rolls up from its child orders, so any
+        // order change can move the umbrella roll-up and an order-keyed read.
+        push(['umbrellaRollup', projectId]);
+        const orderId = event.orderId ?? event.subject;
+        if (orderId) push(['productOrder', orderId]);
+      }
+      break;
+    }
+    case EVENT_TYPES.milestoneStateChange: {
+      // A milestone state/jeopardy transition only moves that project's
+      // milestone list; the subscription context scopes the key.
+      const projectId = str(ctx.projectId);
+      if (projectId) push(['projectMilestones', projectId]);
       break;
     }
     case EVENT_TYPES.documentCreate: {
@@ -147,6 +221,45 @@ export function queryKeysForEvent(event: LiveEvent, ctx: InvalidationContext): s
     case EVENT_TYPES.noteDelete: {
       // Notes panels are PATCHED by target (patchEventCache); nothing else
       // depends on notes.
+      break;
+    }
+    case EVENT_TYPES.rolloutGroupCreate: {
+      // Carries the full rolloutGroup resource — scope the invalidation to its
+      // project; fall back to the family when the payload omits the id.
+      const group = data.rolloutGroup as Record<string, unknown> | undefined;
+      const projectId = str(group?.customerProjectId);
+      if (projectId) push(['hierarchyGroups', projectId]);
+      else push(['hierarchyGroups']);
+      break;
+    }
+    case EVENT_TYPES.rolloutGroupStateChange: {
+      // Carries only the group id + changed fields (no customerProjectId) →
+      // invalidate the rollout-group key family.
+      push(['hierarchyGroups']);
+      break;
+    }
+    case EVENT_TYPES.releaseCreate: {
+      // Carries the full release resource (customerProjectId) → scoped key.
+      const release = data.release as Record<string, unknown> | undefined;
+      const projectId = str(release?.customerProjectId);
+      if (projectId) push(['hierarchyReleases', projectId]);
+      else push(['hierarchyReleases']);
+      break;
+    }
+    case EVENT_TYPES.releaseStateChange: {
+      // Release released (or a pending release's membership change): the
+      // release row changes and a released site's state moves unreleased →
+      // released. No customerProjectId in the payload → family keys.
+      push(['hierarchyReleases']);
+      push(['projectSites']);
+      break;
+    }
+    case EVENT_TYPES.projectSiteStateChange: {
+      // One site's release state changed: the site table, the releases that
+      // hold it, and the rollout groups whose member-site badges show it.
+      push(['projectSites']);
+      push(['hierarchyReleases']);
+      push(['hierarchyGroups']);
       break;
     }
     default:

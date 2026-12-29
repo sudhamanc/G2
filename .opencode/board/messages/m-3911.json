@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:23:42.744Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3547",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified: capability-routing-stack.test.ts together with identity/integration-hub/orchestration stack tests 120 passed; V-11 invariants (three Cedar actions/four entity types, ManualTask on both orchestration actions, GALAXY_HUB_URL router/coordinator only, access-log jsonWithStandardFields, no new IAM grant/secret/function/queue/schedule/table) confirmed. Snapshot counts documented for future changes. No finding.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3911"
+}

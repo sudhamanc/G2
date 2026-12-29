@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:13:46.454Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from backend-developer",
+  "body": "Implemented task 2.4 in product-ordering: expectedCompletionDate exposed on reads and fields= allowlist; ProductOrderUpdate accepts tz-aware RFC 3339 dates (offset normalised to UTC, bare/naive/malformed 400); PATCH decides field-scoped Cedar actions before load (setProductOrderCommitmentDate for expectedCompletionDate, manageProductOrder for other patchable fields or non-object body, both for mixed patches), then load/state guard/validation; one transaction applies the patch, writes the update audit row with actor and old/new dates, and writes one ProductOrderAttributeValueChangeEvent outbox row only when a date actually changed, published post-commit with absorbed failure; no events on unchanged dates, description-only patches, refusals or Idempotency-Key replay. Remaining risk: root-level mypy lacks package import overrides (pre-existing import-untyped); package-level mypy --strict src is clean.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "fe42880b-8324-4ffb-830f-a058c0adf602",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3447"
+}

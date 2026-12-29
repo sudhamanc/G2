@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-28T01:25:00.298Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: service-catalog archetype handlers (task 5.4)",
+  "body": "Implemented services/service-catalog/src/service_catalog/archetypes.py with tests in services/service-catalog/tests/test_archetypes.py (115 tests, 96% module coverage). Covers Workflows A/B archetype side: list/create/get/patch, closed ArchetypeCreate/ArchetypeUpdate, rule 4a-4g validation, Cedar manageArchetypeRegistry fail-closed (403/503) before load/validation, guard-row-first OCC-retried create/patch transactions, peer active-spec read only on guarded fields/retirement with fail-closed 503 and zero writes, retirement one-event outbox/audit, no-op/content-edit semantics, idempotent replay and unconsumed failed keys, list filter/paging/fields 400s, 404 canonical-UUID checks. Risky spots to check: (1) duplicate code pre-check after guard upsert (returns 409 naming existing id before pattern validation; 23505 remains a backstop); (2) patch audit action lifecycleTransition when retirement + content edit combined, and no audit row for pure no-op; (3) peer read triggered by presence of guarded fields (even unchanged) and retired candidate skips reservation; (4) malformed non-UUID pattern ids map to 400 naming pattern without issuing a UUID query. Full service-catalog suite: 1170 passed, 1 failure in tests/test_concurrency.py::test_ct3_attach_and_retire_exactly_one_succeeds from sibling 5.8 patterns.py guard upsert not yet understood by tests/concurrentdb.py (not touched here).",
+  "refs": [
+    "services/service-catalog/src/service_catalog/archetypes.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-archetype-registry",
+  "run": "8443c6fa-c144-47a3-a480-8805e4892fb3",
+  "assignment": "5.4",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3677",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:21:05.142Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-28T03:08:58.428Z"
+}

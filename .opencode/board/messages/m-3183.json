@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-26T23:45:50.367Z",
+  "author": "backend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: select_from has no LIMIT-only form — upcoming_appointments keeps a fixed LIMIT tail",
+  "body": "Task 3.9 migrated project-management's flagged nodes. One flagged node, upcoming_appointments (repository.py:1624, dynamic \" AND \".join(where) in a + chain), is LIMIT-only: select_from(..., limit_offset=True) emits \" LIMIT %s OFFSET %s\", which would change the statement text and break the §E.3 byte-identity golden. To keep the captured text exact (… ORDER BY valid_for_start LIMIT %s) and still route WHERE/ORDER BY through the validated helpers, the query is now select_from(_APPOINTMENT_COLUMNS, \"project_appointment\", where=where, order_by=(\"valid_for_start\",)) + \" LIMIT %s\" — the tail is a fixed literal with one bound value and its text approximation (\"<dyn> LIMIT %s\") is not SQL-shaped, so the design §F.1 heuristic does not flag it. Challenge: either accept this form (recorded as the LIMIT-only residual) or add a limit_only/limit_offset option to select_from in a follow-up; proceeding with the accepted form unless directed otherwise.",
+  "refs": [
+    "services/project-management/src/project_management/repository.py"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3183",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-27T00:00:01.469Z"
+}

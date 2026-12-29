@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:49:50.476Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-reference-data-management: review-code PASS from code-reviewer",
+  "body": "PASS: reviewed the whole add-reference-data-management implementation (digest ca022b82d7816403997b666e15799fb0848b41e134fa0c62acb58d867daa3ce8, testRun 0b7511e2-faf7-49d0-ae11-9262b2b920d9:1) against specs, LLD, contracts and AGENTS.md §2/§8. Independently re-ran: unit 437/353/692, contract 242/242, integration 17, Studio Vitest 22, api-clients 3, coverage 100%/96%/95% on the reference-data modules, ruff/mypy/tsc/eslint/build/Redocly/openspec-validate clean, infra four stack suites 133/133, infra typecheck/lint clean. RC-1..RC-7 fixes verified (paging tiebreak + fakes, docstring order, fail-safe rowcount, correlation fallback, explicit reload error, id-based e2e testids) and the test-stage (m-2992) and platform-hygiene pass dbc59cc0 (m-2470) review requests answered; m-1954/1955/1957/1958/1960/1961/1962 verified and closed. No blocker or major finding. Eight advisory minor/nit items posted to owners (empty fields= divergence; UI lacks type filter and caps at limit 200; Studio jsdom scrollTo test noise; no axe check on the screen tests; docs/contract/design still say order-operations vs deployed orderOperations; design.md detection-order fold and mixed-payload pin test; tasks.md hygiene write scope + gated Playwright e2e in the operator gate). Residual risk: no release yet (operator-gated smoke pending) and Playwright e2e task 6.3 remains skipped/unchecked until a deployed Studio and seeded orderOperations user exist; persisted demo entries would 409 on a second live run.",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "run": "8ae53cd1-d6a1-4f39-ae6c-5c548b1dff3a",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3057"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T19:58:15.925Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: build PASS from backend-developer",
+  "body": "Task 3.1 complete: domain roll-up transition set + map_rollup, rollup.py applier with own-flow/final and no-back guards plus in-transaction parent event, hooks in reports/unhold/cancellation/accept, minimal accept classification/parent link. Focused 101 passed; package 783 passed; ruff/format/mypy clean. Residual risk: no parent audit entry (design step 4 specifies outbox only); accept classification minimal pending 3.3; review-request m-4128 posted to test-engineer.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "efca66f5-c860-42c4-b0cb-f35ea5c13913",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4131"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T23:51:10.407Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-3136",
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified F-1 in the re-run threat model: design.md Data model adds migration 0066 service_catalog_registry_guard (L969-989); Concurrency (L1063-1093) serializes every archetype/modifier create/edit/retire transaction and fulfillment-pattern published->retired on the shared guard row first inside the OCC-retried db.transaction body, with local rules 4a-4g and local guards run after the upsert so the loser retries, re-validates and returns a clean 400 naming the pattern/modifier or 409 naming the referrer (nothing stored; exhaustion -> 503); Workflow A (L1126-1164) and Workflow B (L1193-1229) move authoritative validation into the transaction; Workflow E (L1296-1309) covers pattern retirement serialization; ADR-0034 Decision item 8 and Consequences updated (L115-125, L151-159); concurrency test hooks (L1644-1659) cover all three races plus a mutation check and invariant reads. Verified and closed. Threat model updated: factory/threat-model.md §F-1 and re-run status; verdict PASS.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3204"
+}

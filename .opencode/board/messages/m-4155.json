@@ -1,0 +1,31 @@
+{
+  "ts": "2026-12-28T20:22:10.801Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 3.3 child-order classification + reference validation build ready",
+  "body": "Task 3.3 build complete. Source changed: services/product-ordering/src/product_ordering/{accept,validation,routing,events}.py; tests: services/product-ordering/tests/test_child_intake.py (new, 29 tests) and services/product-ordering/tests/test_rollup.py (the 4 child-acceptance tests from 3.1 now supply the required agreement/customer references and a fake project-management release-view client because 3.3 validation rejects child bodies without all three references). Design: routing.classify_order (pure: revision via supplemented order; parent/project ref -> child; agreement path -> umbrella; else transactional; revision stamping; legacy NULL-classification original fallback); validation child checks (presence incl. project-without-parent incomplete child; parent exists/umbrella/customer-overlap TM-01/roll-up final 409 ParentRollupFinal/agreement match; one bounded PM read for project active/customer match) run before catalog/agreement/PM side effects; accept stamps orderClassification, parent_order_id and project_external_id for child, includes orderClassification + refs on 201 and ProductOrderCreateEvent; revision classification stamped. Risky spots: (1) project-customer match compares releaseView.customerExternalId with the order's relatedParty role:customer ids (no party-account lookup exists in product-ordering; confirm this is the intended key); (2) PM client seam is validation.get_project_management_client (consults deps.get_project_management_client if present, else lazy ProjectClient) since deps.py is outside 3.3 files; tests inject a fake on that function; (3) validation runs before catalog validation, so missing/invalid references reject without catalog/agreement/PM calls; (4) GET /productOrder/{id} still omits orderClassification/parentOrderReference/projectReference because orders.py/repository.py are not in task 3.3 scope - raised as red-flag m-4154 to delivery-planner; 201 and create event carry them; (5) async entry covered via accept.accept_async rejection/acceptance and consumer.handler permanent/transient classification. Checks: test_child_intake.py 29 passed; full product-ordering 837 passed; ruff check + format check clean; mypy --strict src/product_ordering clean (25 files); package line coverage 89% (validation 80%).",
+  "refs": [
+    "services/product-ordering/src/product_ordering/accept.py",
+    "services/product-ordering/src/product_ordering/validation.py",
+    "services/product-ordering/src/product_ordering/routing.py",
+    "services/product-ordering/src/product_ordering/events.py",
+    "services/product-ordering/tests/test_child_intake.py",
+    "services/product-ordering/tests/test_rollup.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4155",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-29T00:26:32.154Z"
+}

@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-28T00:32:28.481Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 2.3: integration-hub capability routing router dispatch + handlers (F-2)",
+  "body": "Implemented rtask 2.3: GET/POST /capability, GET /capability/{id}, GET/POST /capabilityAdapter, GET /capabilityAdapter/{id}, GET/POST /capabilityRoute, GET/PATCH /capabilityRoute/{id}, GET /capabilityRoute/{id}/versions and GET /capabilityResolution in services/integration-hub/src/integration_hub/router.py. Handler-side JWT auth (401), fail-closed Cedar via manageCapabilityRouting/viewCapabilityRouting/resolveCapability against Capability/CapabilityAdapter/CapabilityRoute (CPM 403), Idempotency-Key required on the three creates (principal-scoped replay), closed bodies, paging headers, fields= allow-lists, no DELETE/PATCH on capability/adapter, no hub outbox/events. F-2: resolution is authorized with resource_id=None and the capability query is validated after the allow (malformed name 400); path ids passed to Cedar are bounded to the UUID pattern. Tests: services/integration-hub/tests/test_capability_api.py (new) and test_router.py; checks from services/integration-hub: uv run pytest -q (605 passed), uv run ruff check . (clean), uv run ruff format --check . (clean), uv run mypy --strict src (clean). Risky spots to check: F-2 audit-target bounding (resolution + item path ids), principal-scoped idempotency replay in the create handlers, negative method/route matrix and absence of delete/update SQL for capability/adapter, and the Cedar action/resource string mapping.",
+  "refs": [
+    "services/integration-hub/src/integration_hub/router.py",
+    "services/integration-hub/tests/test_capability_api.py",
+    "services/integration-hub/tests/test_router.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3584"
+}

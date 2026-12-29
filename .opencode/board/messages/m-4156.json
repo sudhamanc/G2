@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-28T20:23:01.660Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review task 2.5: async command entry for rolloutGroup/release commands",
+  "body": "Task 2.5 implemented and verified locally.\n\nFiles changed:\n- services/project-management/src/project_management/commands.py\n- services/project-management/tests/test_commands_hierarchy.py\n\nWhat changed: the nine new rolloutGroup/release commands are registered in _COMMAND_HANDLERS with handler names identical to the REST router (rolloutGroup.create/update/assignManager/assignSite/removeSite, release.create/addSite/removeSite/release), so sync and async share one principal-scoped record per command while keys stay isolated per command. Envelope payload body is validated by the same closed REST body models (RolloutGroupCreate, RolloutGroupPatch, RolloutGroupManagerCommand, RolloutGroupSiteCommand, ReleaseCreate, ReleaseSiteCommand); path-addressed commands carry the resource id in the envelope payload alongside the body (patchAppointment convention, UUID-validated); releaseRelease accepts only id. command_consumer.py is unchanged.\n\nRisky spots to check:\n- Path-addressed payload shape (id + body) and closed-model validation for every new command;\n- Cross-command key isolation (group-create key replayed against POST /release creates the release, not the group result);\n- Same Cedar decision on every async message (manageRolloutGroup / manageRelease) and permanent-ack vs transient redelivery (policy outage -> batchItemFailures);\n- Async->REST and REST->async duplicate replay returns original status/body and repeats no side effect.\n\nChecks run (from services/project-management): uv run ruff check . PASS; uv run ruff format --check . PASS; uv run mypy --strict src PASS; uv run pytest -q PASS (863 passed); uv run pytest tests/test_commands_hierarchy.py -q PASS (25 passed). Coverage of project_management.commands: 95%.",
+  "refs": [
+    "services/project-management/src/project_management/commands.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4156",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-29T00:26:32.478Z"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T21:13:46.299Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-4232",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Checks re-run green: hub 302, orchestration 262, integration 32, dsl 199, sc patterns 117, contracts 62, infra Jest 120, synth exit 0 with 0 nag, npm audit 0, pip-audit clean, secret grep 0, migrations 62/62 identical, CR-M1 validator unchanged. S-1 remains the only minor advisory (m-3937/m-3987); R-1/R-2 accepted; dev deploy/smoke/e2e/perf gap recorded. Raiser to verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4250"
+}

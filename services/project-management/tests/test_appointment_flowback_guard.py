@@ -29,6 +29,8 @@ from project_management.config import BASE_PATH
 
 START = "2027-02-10T09:00:00Z"
 END = "2027-02-10T11:00:00Z"
+NEW_START = "2027-02-12T09:00:00Z"
+NEW_END = "2027-02-12T11:00:00Z"
 
 
 def _patch(
@@ -145,6 +147,115 @@ def test_native_patch_on_a_native_record_is_unchanged(
     body = json.loads(response["body"])
     assert body["status"] == "confirmed"
     assert body["source"] == "native"
+
+
+# --------------------------------------------------------------------------
+# D8 requirement — "Native mutations of externally sourced appointments
+# are refused": the three landed spec scenarios (add-appointment-flowback,
+# project-management delta, 2026-12-26)
+# --------------------------------------------------------------------------
+
+
+def test_d8_external_confirmed_patch_window_is_refused_409(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, native_project: Any
+) -> None:
+    """Scenario "Native PATCH of an externally sourced appointment is
+    refused": an external appointment in state ``confirmed`` patched with a
+    new time window → 409 TMF Error (``code`` ``409``, ``reason``
+    ``StateConflict``, message naming ``ext-sched`` and ``ext-appt-1``);
+    the record's window, state and source attribution are unchanged and no
+    appointment event is published."""
+    as_caller(PM)
+    row = _seed_appointment(
+        dsql,
+        str(native_project["id"]),
+        source="external",
+        system_id="ext-sched",
+        external_ref="ext-appt-1",
+        status="confirmed",
+    )
+    response = _patch(
+        appointments.patch_appointment_handler,
+        f"{BASE_PATH}/appointment/{row['id']}",
+        {"validFor": {"start": NEW_START, "end": NEW_END}},
+    )
+    assert response["statusCode"] == 409
+    body = json.loads(response["body"])
+    assert body["code"] == "409"
+    assert body["reason"] == "StateConflict"
+    assert "ext-sched" in body["message"]
+    assert "ext-appt-1" in body["message"]
+    stored = next(r for r in dsql.tables["project_appointment"] if r["id"] == row["id"])
+    assert stored["valid_for_start"] == START
+    assert stored["valid_for_end"] == END
+    assert stored["status"] == "confirmed"
+    assert stored["source"] == "external"
+    assert stored["source_system_id"] == "ext-sched"
+    assert stored["source_external_ref"] == "ext-appt-1"
+    assert not publisher.published
+    assert not dsql.tables.get("project_outbox", [])
+
+
+def test_d8_external_confirmed_status_cancel_is_refused_409(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, native_project: Any
+) -> None:
+    """Scenario "Native cancellation of an externally sourced appointment
+    is refused": patching the external ``confirmed`` appointment to state
+    ``cancelled`` → 409 TMF Error (``code`` ``409``, ``reason``
+    ``StateConflict``); the appointment remains ``confirmed`` with no
+    cancellation timestamp and no appointment event is published."""
+    as_caller(PM)
+    row = _seed_appointment(
+        dsql,
+        str(native_project["id"]),
+        source="external",
+        system_id="ext-sched",
+        external_ref="ext-appt-1",
+        status="confirmed",
+    )
+    response = _patch(
+        appointments.patch_appointment_handler,
+        f"{BASE_PATH}/appointment/{row['id']}",
+        {"status": "cancelled"},
+    )
+    assert response["statusCode"] == 409
+    body = json.loads(response["body"])
+    assert body["code"] == "409"
+    assert body["reason"] == "StateConflict"
+    stored = next(r for r in dsql.tables["project_appointment"] if r["id"] == row["id"])
+    assert stored["status"] == "confirmed"
+    assert stored["cancelled_at"] is None
+    assert stored["source"] == "external"
+    assert stored["source_system_id"] == "ext-sched"
+    assert stored["source_external_ref"] == "ext-appt-1"
+    assert not publisher.published
+    assert not dsql.tables.get("project_outbox", [])
+
+
+def test_d8_native_initialized_patch_window_succeeds_200(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, native_project: Any
+) -> None:
+    """Scenario "Same native mutation on a natively sourced appointment
+    succeeds": a native appointment in state ``initialized`` patched with a
+    new time window → 200 with the new window and state unchanged
+    (``initialized``); a reschedule publishes no event."""
+    as_caller(PM)
+    row = _seed_appointment(dsql, str(native_project["id"]), source="native")
+    response = _patch(
+        appointments.patch_appointment_handler,
+        f"{BASE_PATH}/appointment/{row['id']}",
+        {"validFor": {"start": NEW_START, "end": NEW_END}},
+    )
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert body["status"] == "initialized"
+    assert body["validFor"]["start"] == "2027-02-12T09:00:00+00:00"
+    assert body["validFor"]["end"] == "2027-02-12T11:00:00+00:00"
+    assert body["source"] == "native"
+    stored = next(r for r in dsql.tables["project_appointment"] if r["id"] == row["id"])
+    assert stored["status"] == "initialized"
+    assert not publisher.published
+    assert not dsql.tables.get("project_outbox", [])
 
 
 # --------------------------------------------------------------------------

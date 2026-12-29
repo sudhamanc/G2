@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T14:07:23.047Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: dispatched validate-spec to spec-validator",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "3a5db874-d2e2-47ea-9c72-61d415f45334",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2853"
+}

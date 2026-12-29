@@ -10,13 +10,17 @@ retire-never-delete (no DELETE route, no DELETE statement — T-4/V-1).
 
 from __future__ import annotations
 
+import contextvars
 import json
 import uuid
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
+from galaxy_common.observability import CORRELATION_ID_RE
 from galaxy_common.testing import make_api_event
+from product_catalog_fakedb import FakeDSQL
 from product_catalog_principals import ADMIN, PM
 
 from product_catalog import reference_data, router
@@ -636,6 +640,55 @@ def test_list_fields_projection_and_unknown_attribute(
     assert result["statusCode"] == 400
 
 
+def test_list_paging_is_deterministic_when_created_at_ties(
+    as_caller: Any, dsql: Any
+) -> None:
+    # RC-1 (m-1954): rows created in one transaction share now() as
+    # created_at; the collection must order by (created_at, id) so offset/limit
+    # paging is stable — no skipped or duplicated entries at a page boundary.
+    as_caller(PM)
+    older_stamp = "2026-12-14T08:00:00+00:00"
+    tie_stamp = "2026-12-14T09:00:00+00:00"
+    older_id = str(uuid.uuid4())
+    tie_ids = sorted(str(uuid.uuid4()) for _ in range(3))
+
+    def row(entry_id: str, code: str, name: str, stamp: str) -> dict[str, Any]:
+        return {
+            "id": entry_id,
+            "type": "reasonCode",
+            "code": code,
+            "name": name,
+            "description": None,
+            "status": "active",
+            "attributes": {},
+            "created_by": "cm-sub",
+            "created_at": stamp,
+            "updated_at": stamp,
+        }
+
+    rows = [row(older_id, "OLDER", "Older", older_stamp)]
+    # Insert the tied rows in REVERSE id order: only the secondary id sort
+    # yields the deterministic page sequence expected below.
+    for idx, entry_id in enumerate(reversed(tie_ids)):
+        rows.append(row(entry_id, f"TIE-{idx}", f"Tie {idx}", tie_stamp))
+    dsql.seed(TABLE, rows)
+
+    first = router.handler(
+        make_api_event(method="GET", path=COLLECTION, query_string="limit=2&offset=0"),
+        None,
+    )
+    second = router.handler(
+        make_api_event(method="GET", path=COLLECTION, query_string="limit=2&offset=2"),
+        None,
+    )
+    assert first["statusCode"] == second["statusCode"] == 200
+    assert first["headers"]["x-total-count"] == "4"
+    ids = [item["id"] for item in _body(first)]
+    ids += [item["id"] for item in _body(second)]
+    assert ids == [older_id, *tie_ids]
+    assert len(set(ids)) == 4  # no duplicates across the page boundary
+
+
 def test_get_item_returns_the_entry_and_404s(
     as_caller: Any, dsql: Any, vp: Any
 ) -> None:
@@ -1042,3 +1095,243 @@ def test_unmatched_reference_data_subpath_is_404(as_caller: Any) -> None:
         make_api_event(method="GET", path=f"{COLLECTION}/a/b"), None
     )
     assert result["statusCode"] == 404
+
+
+# --------------------------------------------------------------------------
+# Composed-statement goldens (task 8.2, design §E.1(a)/(b), §E.3)
+# --------------------------------------------------------------------------
+# Captured before the migration from the pre-migration constants and executed
+# SQL; exact string equality is the byte-identity proof and the regression pin
+# that the helper composition regenerates the same text. Values stay %s-bound.
+
+_REF_SELECT_BY_ID_SQL = (
+    "SELECT id, type, code, name, description, status, attributes, created_by, "
+    "created_at, updated_at FROM product_catalog_reference_data WHERE id = %s"
+)
+_REF_SELECT_BY_TYPE_CODE_SQL = (
+    "SELECT id, type, code, name, description, status, attributes, created_by, "
+    "created_at, updated_at FROM product_catalog_reference_data "
+    "WHERE type = %s AND code = %s"
+)
+_REF_COUNT_NO_FILTER_SQL = "SELECT COUNT(*) FROM product_catalog_reference_data"
+_REF_COUNT_TYPE_SQL = (
+    "SELECT COUNT(*) FROM product_catalog_reference_data WHERE type = %s"
+)
+_REF_COUNT_STATUS_SQL = (
+    "SELECT COUNT(*) FROM product_catalog_reference_data WHERE status = %s"
+)
+_REF_COUNT_ALL_SQL = (
+    "SELECT COUNT(*) FROM product_catalog_reference_data "
+    "WHERE type = %s AND status = %s"
+)
+_REF_LIST_NO_FILTER_SQL = (
+    "SELECT id, type, code, name, description, status, attributes, created_by, "
+    "created_at, updated_at FROM product_catalog_reference_data "
+    "ORDER BY created_at, id LIMIT %s OFFSET %s"
+)
+_REF_LIST_TYPE_SQL = (
+    "SELECT id, type, code, name, description, status, attributes, created_by, "
+    "created_at, updated_at FROM product_catalog_reference_data "
+    "WHERE type = %s ORDER BY created_at, id LIMIT %s OFFSET %s"
+)
+_REF_LIST_STATUS_SQL = (
+    "SELECT id, type, code, name, description, status, attributes, created_by, "
+    "created_at, updated_at FROM product_catalog_reference_data "
+    "WHERE status = %s ORDER BY created_at, id LIMIT %s OFFSET %s"
+)
+_REF_LIST_ALL_SQL = (
+    "SELECT id, type, code, name, description, status, attributes, created_by, "
+    "created_at, updated_at FROM product_catalog_reference_data "
+    "WHERE type = %s AND status = %s "
+    "ORDER BY created_at, id LIMIT %s OFFSET %s"
+)
+
+
+def test_entry_columns_and_select_constants_goldens() -> None:
+    assert reference_data._ENTRY_COLUMNS == (
+        "id",
+        "type",
+        "code",
+        "name",
+        "description",
+        "status",
+        "attributes",
+        "created_by",
+        "created_at",
+        "updated_at",
+    )
+    assert reference_data._SELECT_ENTRY_BY_ID == _REF_SELECT_BY_ID_SQL
+    assert reference_data._SELECT_ENTRY_BY_TYPE_CODE == _REF_SELECT_BY_TYPE_CODE_SQL
+
+
+def test_list_entries_paged_sql_goldens() -> None:
+    conn = FakeDSQL()
+    reference_data.list_entries(conn, type_=None, status=None, offset=5, limit=20)
+    assert [sql for sql, _params in conn.executed] == [
+        _REF_COUNT_NO_FILTER_SQL,
+        _REF_LIST_NO_FILTER_SQL,
+    ]
+    assert conn.executed[0][1] == ()
+    assert conn.executed[1][1] == (20, 5)
+
+    conn = FakeDSQL()
+    reference_data.list_entries(conn, type_="vendor", status=None, offset=5, limit=20)
+    assert [sql for sql, _params in conn.executed] == [
+        _REF_COUNT_TYPE_SQL,
+        _REF_LIST_TYPE_SQL,
+    ]
+    assert conn.executed[0][1] == ("vendor",)
+    assert conn.executed[1][1] == ("vendor", 20, 5)
+
+    conn = FakeDSQL()
+    reference_data.list_entries(conn, type_=None, status="active", offset=5, limit=20)
+    assert [sql for sql, _params in conn.executed] == [
+        _REF_COUNT_STATUS_SQL,
+        _REF_LIST_STATUS_SQL,
+    ]
+    assert conn.executed[0][1] == ("active",)
+    assert conn.executed[1][1] == ("active", 20, 5)
+
+    conn = FakeDSQL()
+    reference_data.list_entries(
+        conn, type_="vendor", status="active", offset=5, limit=20
+    )
+    assert [sql for sql, _params in conn.executed] == [
+        _REF_COUNT_ALL_SQL,
+        _REF_LIST_ALL_SQL,
+    ]
+    assert conn.executed[0][1] == ("vendor", "active")
+    assert conn.executed[1][1] == ("vendor", "active", 20, 5)
+
+
+def test_reference_data_composes_sql_through_validated_helpers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Task 8.2 (design §E.1(a)/(b) / ADR-0033): the migrated SELECTs and the
+    paged list query are composed by the validated ``galaxy_common.db`` helpers
+    with the fixed ``type``/``status`` condition fragments, in order — no
+    hand-built f-string/concatenation SQL reaches the executor."""
+    real_select = getattr(reference_data, "select_from", None)
+    real_count = getattr(reference_data, "count_from", None)
+    assert callable(real_select), "reference_data does not compose via select_from"
+    assert callable(real_count), "reference_data does not compose via count_from"
+
+    select_calls: list[
+        tuple[
+            tuple[str, ...],
+            str,
+            tuple[str, ...],
+            tuple[str, ...],
+            bool,
+        ]
+    ] = []
+    count_calls: list[tuple[str, tuple[str, ...]]] = []
+
+    def spy_select(
+        columns: Sequence[str],
+        table: str,
+        *,
+        where: Sequence[str] | None = None,
+        order_by: Sequence[str] | None = None,
+        limit_offset: bool = False,
+    ) -> str:
+        select_calls.append(
+            (
+                tuple(columns),
+                table,
+                tuple(where or ()),
+                tuple(order_by or ()),
+                limit_offset,
+            )
+        )
+        return real_select(
+            columns,
+            table,
+            where=where,
+            order_by=order_by,
+            limit_offset=limit_offset,
+        )
+
+    def spy_count(table: str, *, where: Sequence[str] | None = None) -> str:
+        count_calls.append((table, tuple(where or ())))
+        return real_count(table, where=where)
+
+    monkeypatch.setattr(reference_data, "select_from", spy_select)
+    monkeypatch.setattr(reference_data, "count_from", spy_count)
+
+    conn = FakeDSQL()
+    reference_data.list_entries(
+        conn, type_="vendor", status="active", offset=0, limit=10
+    )
+
+    assert count_calls == [
+        ("product_catalog_reference_data", ("type = %s", "status = %s")),
+    ]
+    assert select_calls == [
+        (
+            tuple(reference_data._ENTRY_COLUMNS),
+            "product_catalog_reference_data",
+            ("type = %s", "status = %s"),
+            ("created_at", "id"),
+            True,
+        ),
+    ]
+
+
+# ==========================================================================
+# Review follow-ups (RC-4 / RC-5 / RC-6 — add-reference-data-management)
+# ==========================================================================
+
+
+class _NoRowcountResult:
+    """An executor result that exposes no ``rowcount`` attribute (RC-4)."""
+
+    def fetchall(self) -> list[tuple[Any, ...]]:
+        return []
+
+
+class _NoRowcountConn:
+    """Minimal Executor whose results lack ``rowcount`` (RC-4)."""
+
+    def execute(self, sql: str, params: Any = None) -> _NoRowcountResult:
+        return _NoRowcountResult()
+
+    def transaction(self) -> Any:
+        return None
+
+
+def test_retire_entry_without_rowcount_never_claims_success() -> None:
+    # RC-4: a result lacking ``rowcount`` must not be optimistically assumed
+    # to have retired the entry (that would write an outbox event for an
+    # update that may not have applied). Raising aborts the transaction.
+    with pytest.raises(AttributeError):
+        reference_data.retire_entry(_NoRowcountConn(), str(uuid.uuid4()))
+
+
+def test_correlation_id_falls_back_to_a_new_id_when_context_absent() -> None:
+    # RC-5: with no active correlation context the helper must fall back to a
+    # fresh valid id (mirrors service-catalog) — never the empty string.
+    generated = contextvars.Context().run(reference_data._correlation_id)
+    assert generated
+    assert CORRELATION_ID_RE.match(generated) is not None
+
+
+def test_create_entry_raises_explicit_error_when_reload_misses(
+    dsql: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # RC-6: the post-INSERT reload cannot miss in the same transaction; if it
+    # ever does, raise an explicit internal error instead of returning an
+    # empty dict that surfaces as a diagnostic-free KeyError 500.
+    monkeypatch.setattr(reference_data, "load_entry", lambda conn, id_: None)
+    with pytest.raises(RuntimeError, match="not found after INSERT"):
+        reference_data.create_entry(
+            dsql,
+            entry_id=str(uuid.uuid4()),
+            type_="reasonCode",
+            code="RELOAD-MISS",
+            name="Reload miss",
+            description=None,
+            attributes={},
+            created_by="admin-sub",
+            correlation_id="corr-rc6",
+        )

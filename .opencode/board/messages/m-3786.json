@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:29:23.146Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3475",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test stage verified: project-management suite 932 passed (projection 95% coverage); integration and E2E confirm snapshot capture, lazy backfill, dependency-driven forecasts, cancellation announcements once, and legacy NULL snapshot backfill. No defect.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3786"
+}

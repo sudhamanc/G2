@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T18:52:55.799Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: validate-spec PASS from spec-validator",
+  "body": "Re-validation PASS. Digests unchanged before and after review and equal to the assignment; intake confirmed true, stale false. val-15, val-16 and val-18 are verified fixed by the human-approved minimal amendment; val-1..val-14 remain fixed; no new contradiction found. Most consequential counterexample (multi-release late child after the umbrella rolls up final) is now rejected 409 by the new 'Child orders cannot extend an umbrella whose roll-up is final' requirement; the residual workflow limitation is the human-approved design-time decision. Remaining risks: child orders against an umbrella in own-flow final states cancelled/rejected are not explicitly rejected; val-17 roadmap wording remains outside this checkout's write scope. Board thread m-2910 verified and closed.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "f6828b61-48cc-4b66-bea8-465da2cdea13",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4019"
+}

@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-26T22:49:58.209Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD key choice: shared live-events module in packages/ui-kit — protocol-correct codec, provider dedupe/reconnect, identifier-scoped invalidation maps",
+  "body": "LLD key choices for the shared live-events layer (design.md › Key LLD choices LLD-D1/D2/D3 and UI › Shared live-events module):\n\n- One generic provider in packages/ui-kit/src/live/ (types.ts, channels.ts, transport.ts, cache.ts, LiveEvents.tsx) owning connect/reconnect/backoff (1000 ms doubling capped at 30 s, ±20% jitter), keep-alive watchdog, subscription re-registration after reconnect, and the per-session bounded seen-id set (SeenEventIds, FIFO max 500) applied before event mapping. Portal and Studio keep thin wrappers with their delivered/sibling APIs (subscribeProject; subscribeOrder + subscribeFallout); per-app cache maps stay in the apps. @tanstack/react-query ^5.108.9 becomes a ui-kit peerDependency (typed QueryClient in the cache helper; provider itself imports no React Query API).\n- Transport codec corrected to the current AppSync Events Event API WebSocket protocol (subprotocol header-<base64url({host, Authorization})> + aws-appsync-event-ws, connection_init -> connection_ack, subscribe{id,channel,authorization}, data{event:[json]}, ka watchdog). Portal transport.ts and LiveStatus.tsx become re-export shims; the old handshake test is rewritten (challenge m-3046 to solution-architect for the HLD/ADR wording).\n- Invalidation is the only cache action: events invalidate keys derived from the event's own identifiers (orderid extension, planItem.planId, subject; portal projectId from the subscription path), never bare ['orderPlan']/['orderStatus'] prefixes, so another order/project's event touches no key of the open view. Dedupe on envelope id in the provider; no new cache patching. Every new query sets refetchInterval: FALLBACK_POLL_MS (30 000 ms); the Studio plan list has no live subscription (no unscoped plan-list channel in ADR-0034) and converges on the 30 s poll. StaleBanner keeps live-stale-banner and adds data-reason=not-configured|disconnected; shown from first load when no endpoint is configured.\n\nRejected: duplicating the transport/provider per app (drift on a security-sensitive path); event-sourced client state or payload-only cache mutation (redelivery/out-of-order regressions); a new package outside packages/ui-kit.\n",
+  "refs": [
+    "openspec/changes/add-vertical-slice-ui/design.md",
+    "packages/ui-kit/src/index.ts"
+  ],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3058"
+}

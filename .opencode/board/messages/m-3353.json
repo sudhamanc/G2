@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-27T22:19:39.049Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review add-four-date-model 5.2 — scheduling-defaults seed CR, SSM grants and env",
+  "body": "Task 5.2 build complete. Changed: infra/lib/orchestration-stack.ts, infra/test/orchestration-stack.test.ts, infra/lambda/orchestration-scheduling-defaults-seed/{pyproject.toml,uv.lock,src/galaxy_orchestration_scheduling_defaults_seed/__init__.py,src/galaxy_orchestration_scheduling_defaults_seed/handler.py,tests/test_handler.py}. Risky spots: (1) seed-once CR handler (GetParameter guard, PutParameter without Overwrite, Update no-op, DeleteParameter tolerance) — behaviour covered by infra/lambda/orchestration-scheduling-defaults-seed/tests/test_handler.py; (2) exact-ARN ssm:GetParameter on coordinator and sweeper roles and the A-2 assertion that ONLY the seed CR role holds ssm:PutParameter; (3) sweeper PRODUCT_ORDERING_BASE_URL env vs existing deps.py reading GALAXY_PRODUCT_ORDERING_API_URL — flagged in m-3347 to backend-developer for task 3.9; (4) parameter name hard-codes /galaxy/dev/platform/scheduling-defaults (document-policy precedent). Check: cd infra/lambda/orchestration-scheduling-defaults-seed && uv run pytest -q (8 passed); npm test --workspace infra -- orchestration-stack (39 passed); npm run synth --workspace infra (exit 0, cdk-nag clean).",
+  "refs": [
+    "infra/lib/orchestration-stack.ts",
+    "infra/test/orchestration-stack.test.ts",
+    "infra/lambda/orchestration-scheduling-defaults-seed/src/galaxy_orchestration_scheduling_defaults_seed/handler.py",
+    "infra/lambda/orchestration-scheduling-defaults-seed/tests/test_handler.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3353",
+  "closedTs": "2026-12-28T02:29:21.119Z"
+}

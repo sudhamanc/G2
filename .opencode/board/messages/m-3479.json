@@ -1,0 +1,34 @@
+{
+  "ts": "2026-12-27T23:35:43.208Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 7.4 migration bundle mirror ready for verification",
+  "body": "Task 7.4 done. Changed: 12 byte-identical copies of services/service-catalog/migrations/0055-0066 into infra/lambda/service-catalog-migrations/src/galaxy_service_catalog_migrations/sql/ and 4 copies of services/product-catalog/migrations/0030-0033 into infra/lambda/product-catalog-migrations/src/galaxy_product_catalog_migrations/sql/; updated infra/lambda/service-catalog-migrations/tests/test_migrations.py and infra/lambda/product-catalog-migrations/tests/test_migrations.py expectations (SC: 68 files, 48 CREATE, 35 async jobs, validate list adds 0065, handler applied 68; PC: 35 files, 23 CREATE, 16 async jobs, handler applied 35). Checks: uv run pytest in both lambda dirs 16 passed each; cmp confirms byte-identical copies; synth exit 0 with the new sql in both migration assets; ruff check/format clean on the two test files. Risky spots: hard-coded counts in the two test files must track the source migrations; migration 0065 (ALTER TABLE ASYNC VALIDATE CONSTRAINT) must be waited on while 0064 (synchronous ADD CONSTRAINT NOT VALID) must not trigger a wait. Please check byte parity, version order, idempotent rerun, async job waits and that only the 18 task targets changed.",
+  "refs": [
+    "infra/lambda/service-catalog-migrations/tests/test_migrations.py",
+    "infra/lambda/product-catalog-migrations/tests/test_migrations.py",
+    "infra/lambda/service-catalog-migrations/src/galaxy_service_catalog_migrations/sql",
+    "infra/lambda/product-catalog-migrations/src/galaxy_product_catalog_migrations/sql"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "devops-engineer",
+  "id": "m-3479",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:20:48.740Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-28T03:08:51.994Z",
+  "verifiedBy": "devops-engineer",
+  "verifiedTs": "2026-12-28T03:33:39.503Z",
+  "closedTs": "2026-12-28T03:33:39.635Z"
+}

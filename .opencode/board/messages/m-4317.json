@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-28T23:01:08.458Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: advisory F-13 new 409 intake rejections are not audited as reject entries",
+  "body": "Advisory minor (F-13, factory/review-code.md). New 409 intake rejections (ParentRollupFinal, SiteNotReleased, SiteChangePathRequired) raise STATE_CONFLICT and are not recorded by _accept (only VALIDATION kind is audited), while the delivered audit requirement says every rejection with its reason is in the trail. Reconcile with the design/audit requirement: audit them as reject entries or document the exemption.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/accept.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4317"
+}

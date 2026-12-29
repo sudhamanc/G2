@@ -1,4 +1,4 @@
-"""Migration tests for the product-catalog tables (task 2.1).
+"""Migration tests for the product-catalog tables (tasks 2.1, 3.1).
 
 Two layers, per the task's verify criterion:
 
@@ -12,16 +12,26 @@ Two layers, per the task's verify criterion:
 Plus the ``product_catalog_outbox`` parity: the ``outbox/`` files are derived
 from py-common's ``OUTBOX_DDL`` (table renamed per the m-0027/D9 resolution),
 statement for statement — the migration custom resource bundles them.
+
+And the add-archetype-registry task 3.1 checks: migrations 0030–0033
+(nullable declaration columns, idempotent seed-row backfill, async index) and
+the parity of the 0032 literals with ``product_catalog.seed.seed_ids()`` and
+the ``product_catalog.seed_declarations`` constants (design › Data model ›
+product-catalog migrations; › Seed catalogue; threat-model V-4/R-3).
 """
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
+from typing import Any
 
 from galaxy_common.db import migrate
 from galaxy_common.events import OUTBOX_DDL
 from galaxy_common.testing import FakeExecutor
+
+from product_catalog import seed
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 OUTBOX_DIR = Path(__file__).resolve().parent.parent / "outbox"
@@ -43,8 +53,9 @@ EXPECTED_TABLES = {
 
 #: The async index statements in ``migrations/`` (design §2 + the reference-data
 #: ``type``/``status`` indexes + the effective-dates/promotion/audit indexes of
-#: add-catalog-effective-dates-and-promotion).
-EXPECTED_ASYNC_INDEXES = 12
+#: add-catalog-effective-dates-and-promotion + the add-archetype-registry
+#: ``idx_product_spec_archetype`` on ``archetype_code``).
+EXPECTED_ASYNC_INDEXES = 13
 
 
 def _migration_files() -> list[Path]:
@@ -446,6 +457,212 @@ def test_promotion_and_audit_indexes_are_async() -> None:
         assert "old_values" not in stmt.lower()
         assert "new_values" not in stmt.lower()
         assert "context" not in stmt.lower()
+
+
+# --------------------------------------------------------------------------
+# add-archetype-registry — task 3.1: product_specification declaration
+# --------------------------------------------------------------------------
+
+_DECLARATION_MIGRATIONS = [
+    "0030_product_spec_archetype_column.sql",
+    "0031_product_spec_modifiers_column.sql",
+    "0032_product_spec_declaration_backfill.sql",
+    "0033_idx_product_spec_archetype.sql",
+]
+
+
+def _backfill_sql() -> str:
+    return _strip_comments(
+        (MIGRATIONS_DIR / "0032_product_spec_declaration_backfill.sql").read_text(
+            encoding="utf-8"
+        )
+    )
+
+
+def _backfill_parts() -> tuple[dict[str, str], dict[str, str], list[str]]:
+    """Extract the two CASE maps and the WHERE id list from migration 0032."""
+    sql = _backfill_sql()
+    archetype_case = re.search(
+        r"archetype_code\s*=\s*CASE\s+id\s+(?P<body>.*?)\s+END\s*,",
+        sql,
+        re.IGNORECASE | re.DOTALL,
+    )
+    modifiers_case = re.search(
+        r"modifiers\s*=\s*CASE\s+id\s+(?P<body>.*?)\s+END\s+WHERE",
+        sql,
+        re.IGNORECASE | re.DOTALL,
+    )
+    where_clause = re.search(
+        r"WHERE\s+id\s+IN\s*\((?P<ids>[^)]*)\)\s+AND\s+archetype_code\s+IS\s+NULL\s*;",
+        sql,
+        re.IGNORECASE | re.DOTALL,
+    )
+    assert archetype_case is not None, "0032: archetype_code CASE not found"
+    assert modifiers_case is not None, "0032: modifiers CASE not found"
+    assert where_clause is not None, "0032: idempotent WHERE clause not found"
+
+    def _when_map(block: str, suffix: str = "") -> dict[str, str]:
+        pattern = r"WHEN\s+'([^']+)'\s+THEN\s+'([^']+)'" + (
+            re.escape(suffix) if suffix else ""
+        )
+        pairs = re.findall(pattern, block, re.IGNORECASE)
+        ids = [pair[0] for pair in pairs]
+        assert len(ids) == len(set(ids)), "0032: duplicate WHEN id in CASE"
+        return dict(pairs)
+
+    archetype_map = _when_map(archetype_case.group("body"))
+    modifiers_map = _when_map(modifiers_case.group("body"), suffix="::jsonb")
+    where_ids = re.findall(r"'([^']+)'", where_clause.group("ids"))
+    return archetype_map, modifiers_map, where_ids
+
+
+def test_declaration_migrations_land_after_0029_in_order() -> None:
+    """0030–0033 are contiguous after the delivered 0029, in the fixed order
+    of design › Data model › product-catalog migrations."""
+    names = [path.name for path in _migration_files()]
+    assert names[29:] == _DECLARATION_MIGRATIONS
+    assert [int(name[:4]) for name in names] == list(range(1, len(names) + 1))
+
+
+def test_archetype_and_modifiers_columns_are_added_nullable_without_default() -> None:
+    """0030/0031: DSQL does not support DEFAULT on ADD COLUMN and the columns
+    stay nullable — no NOT NULL / VALIDATE (VS-ADV-1 residual, task 3.1)."""
+    sql = [_norm(stmt) for stmt in _statements()]
+    assert "alter table product_specification add column archetype_code text;" in sql
+    assert "alter table product_specification add column modifiers jsonb;" in sql
+    for stmt in sql:
+        if "archetype_code" in stmt or "modifiers" in stmt:
+            assert "default" not in stmt, "DSQL: no DEFAULT on ADD COLUMN"
+            assert "not null" not in stmt, "columns stay nullable (VS-ADV-1)"
+            assert "validate constraint" not in stmt, "no VALIDATE (VS-ADV-1)"
+
+
+def test_declaration_backfill_is_idempotent_dml_for_exactly_the_seed_rows() -> None:
+    """0032: DML-only UPDATE guarded by ``archetype_code IS NULL``; only the
+    five deterministic seed rows are listed in the CASE maps and the WHERE, so
+    a row outside the seed set is untouched and a re-run changes nothing."""
+    sql = _backfill_sql()
+    assert _norm(sql).startswith("update product_specification set ")
+    assert "insert" not in sql.lower()
+    assert sql.endswith(";")
+    archetype_map, modifiers_map, where_ids = _backfill_parts()
+
+    seed_ids = {
+        seed.seed_ids()[key]
+        for key in ("spec", "lifecycle_spec", "edev_v1", "edev_v2", "etest_v1")
+    }
+    assert len(where_ids) == 5
+    assert set(where_ids) == seed_ids
+    assert set(archetype_map) == seed_ids
+    assert set(modifiers_map) == seed_ids
+    assert not (set(archetype_map) - set(where_ids)), "every CASE row is in the WHERE"
+
+    # Each jsonb literal is a normalised declaration array (sorted by code).
+    for raw in modifiers_map.values():
+        declarations = json.loads(raw)
+        codes = [item["modifier"] for item in declarations]
+        assert codes == sorted(codes), "declarations must be sorted by modifier code"
+        assert len(codes) == len(set(codes))
+
+    # Emulate the idempotent statement: only rows whose archetype_code is NULL
+    # and whose id is in the list are updated; a second run selects nothing.
+    rows: dict[str, dict[str, Any]] = {
+        row_id: {"archetype_code": None, "modifiers": None} for row_id in where_ids
+    }
+    non_seed = "00000000-0000-4000-8000-000000000000"
+    rows[non_seed] = {"archetype_code": None, "modifiers": None}
+    where_set = set(where_ids)
+
+    def _apply(table: dict[str, dict[str, Any]]) -> int:
+        changed = 0
+        for row_id, row in table.items():
+            if row_id in where_set and row["archetype_code"] is None:
+                row["archetype_code"] = archetype_map[row_id]
+                row["modifiers"] = json.loads(modifiers_map[row_id])
+                changed += 1
+        return changed
+
+    assert _apply(rows) == 5
+    assert rows[non_seed] == {"archetype_code": None, "modifiers": None}
+    after_first = {row_id: dict(row) for row_id, row in rows.items()}
+    assert _apply(rows) == 0
+    assert rows == after_first
+
+
+def test_declaration_backfill_parity_with_seed_ids_and_seed_declarations() -> None:
+    """0032 literals equal ``product_catalog.seed.seed_ids()`` and the
+    declarations equal the ``product_catalog.seed_declarations`` constants."""
+    from product_catalog import seed_declarations
+
+    archetype_map, modifiers_map, where_ids = _backfill_parts()
+    ids = seed.seed_ids()
+    expected: dict[str, dict[str, Any]] = {
+        ids["spec"]: seed_declarations.AGREEMENT_DEMO_DECLARATION,
+        ids["lifecycle_spec"]: seed_declarations.LIFECYCLE_DEMO_DECLARATION,
+        ids["edev_v1"]: seed_declarations.EFFECTIVE_DATES_DEMO_DECLARATION,
+        ids["edev_v2"]: seed_declarations.EFFECTIVE_DATES_DEMO_DECLARATION,
+        ids["etest_v1"]: seed_declarations.EFFECTIVE_DATES_DEMO_DECLARATION,
+    }
+    assert set(where_ids) == set(expected)
+    assert set(archetype_map) == set(expected)
+    assert set(modifiers_map) == set(expected)
+    for seed_id, declaration in expected.items():
+        assert archetype_map[seed_id] == declaration["archetype"]
+        assert json.loads(modifiers_map[seed_id]) == declaration["modifiers"]
+
+
+def test_seed_declaration_constants_are_normalised_and_match_the_seed_catalogue() -> (
+    None
+):
+    """The three constants carry the design › Seed catalogue declarations,
+    normalised (sorted by modifier code)."""
+    from product_catalog import seed_declarations
+
+    assert seed_declarations.AGREEMENT_DEMO_DECLARATION == {
+        "archetype": "managed-hardware-service",
+        "modifiers": [
+            {"modifier": "billingModel", "value": "flatRecurring"},
+            {"modifier": "buildRequired", "value": "no"},
+            {"modifier": "delivery", "value": "onNet"},
+            {"modifier": "equipmentOwnership", "value": "rental"},
+            {"modifier": "highAvailability", "value": "no"},
+            {"modifier": "install", "value": "self"},
+            {"modifier": "quantitySeat", "minimum": 1, "maximum": 50},
+            {"modifier": "siteBound", "value": "yes"},
+        ],
+    }
+    assert seed_declarations.LIFECYCLE_DEMO_DECLARATION == {
+        "archetype": "dedicated-connectivity",
+        "modifiers": [
+            {"modifier": "billingModel", "value": "flatRecurring"},
+            {"modifier": "buildRequired", "value": "no"},
+            {"modifier": "delivery", "value": "onNet"},
+            {"modifier": "highAvailability", "value": "no"},
+            {"modifier": "install", "value": "pro"},
+            {"modifier": "siteBound", "value": "yes"},
+        ],
+    }
+    assert seed_declarations.EFFECTIVE_DATES_DEMO_DECLARATION == {
+        "archetype": "pure-service",
+        "modifiers": [
+            {"modifier": "billingModel", "value": "usage"},
+            {"modifier": "highAvailability", "value": "no"},
+            {"modifier": "quantitySeat", "minimum": 1, "maximum": 10},
+        ],
+    }
+
+
+def test_async_index_on_archetype_code_and_never_on_modifiers() -> None:
+    """0033: one ASYNC index on ``archetype_code``; the jsonb ``modifiers``
+    column is never indexed (DSQL rule 5)."""
+    sql = [_norm(stmt) for stmt in _statements()]
+    assert (
+        "create index async idx_product_spec_archetype on "
+        "product_specification (archetype_code);" in sql
+    )
+    for stmt in sql:
+        if stmt.startswith(("create index", "create unique index")):
+            assert "modifiers" not in stmt, "jsonb modifiers must never be indexed"
 
 
 # --------------------------------------------------------------------------

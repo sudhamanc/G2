@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:36:58.389Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: dispatched plan to delivery-planner",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "a0cf4080-9ef9-48a4-835e-6e8ffb6d0c5c",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3153"
+}

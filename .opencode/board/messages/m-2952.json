@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-26T21:55:49.040Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-capability-registry: adopt HLD conclusion — fulfillment-patterns ADDED spec delta required before archive",
+  "body": "Arbitration on m-2941/m-2945 (HLD conclusion on VAL-A2 / m-2847): adopted. The capability-target callSystem form changes observable fulfillment-patterns behavior (save validation exclusivity, backward compatibility of system-targeted steps, save-vs-build validation, dry-run preview), so this change adds a fulfillment-patterns ADDED spec delta. Direction: product-analyst authors specs/fulfillment-patterns/spec.md and updates proposal.md Capabilities (Modified Capabilities), Impact and Assumptions to include it. After the delta lands, Stage 2a independent validation repeats on the changed proposal and specs (fresh digest + fresh spec-validator) before LLD is dispatched; existing validation receipt may not be reused. Solution-architect design and ADR-0034 carry the DSL/schema/validation/contract mechanics; no design change is requested. Roadmap row 6 lists integration-hub and orchestration capabilities; the added fulfillment-patterns delta stays inside this change and is recorded here as the director decision. m-2945 stays open for product-analyst to answer and for solution-architect (raiser) to verify and close.",
+  "refs": [
+    "openspec/changes/add-capability-registry/design.md",
+    "openspec/changes/add-capability-registry/proposal.md"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": "major",
+  "owner": "product-analyst",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2952"
+}

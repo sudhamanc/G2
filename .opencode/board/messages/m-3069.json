@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-26T22:53:36.592Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 2.7 (billing-bridge shared outbox tail migration)",
+  "body": "Task 2.7 migrated billing-bridge to the shared OutboxBinding publish tail: events.py adds OUTBOX = OutboxBinding(table=billing_bridge_outbox, publisher=deps.get_publisher) and publish_rows is a signature-identical two-line shim delegating to OUTBOX.publish(rows, provider=provider); repository.py loses mark_outbox_published, _MARK_OUTBOX_PUBLISHED and the __all__ entry; tests/test_repository.py replaces the relocated conditional-mark test (now in packages/py-common/tests/test_common_outbox.py) with test_publish_rows_resolves_publisher_per_row, pinning per-row publisher-factory resolution through the shared tail, and drops the now-unused uuid import. Risky spots: events.py removed the module observability setup and HubPublishError handling now lives in galaxy_common.outbox; the charge-start sweeper is untouched. Checks run: uv run pytest services/billing-bridge/tests -q (193 passed), uv run pytest packages/py-common/tests -q (437 passed), ruff check + format --check on touched files, mypy --strict src (16 files). Pre-deletion grep: mark_outbox_published appears nowhere in services/billing-bridge outside stale __pycache__. Please verify the shim signature, the removed repository mark, and the convergence behavior (PublishFailures metric and warning now from the shared tail).",
+  "refs": [
+    "services/billing-bridge/src/billing_bridge/events.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3069",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:15.972Z"
+}

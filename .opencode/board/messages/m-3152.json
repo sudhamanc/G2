@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:36:58.218Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: threat-model PASS from security-reviewer",
+  "body": "Threat model written at openspec/changes/add-four-date-model/factory/threat-model.md: assets/data classification, nine trust boundaries, attacker capabilities, STRIDE table (36 threats), Galaxy-specific checks, code-stage checklist C-1..C-14. Every required mitigation for the committed-date PATCH and Cedar action, the PM forecast override, consumer branches and the new component=orchestration registration, the scheduled evaluator/sweeper, the SSM scheduling-defaults parameter and derived-field mass assignment is present in the design or the delivered baseline it reuses. No blocker or major finding; four minor advisories posted (A-1..A-4). Residual risk accepted: stored derived status/filter/announcements trail a time boundary by up to one 5-minute sweep; widened at-risk window causes a bounded transition-event burst; per-product lead time deferred to roadmap #2.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "ea232e14-e1e5-4767-a994-35d5ae747c32",
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3152"
+}

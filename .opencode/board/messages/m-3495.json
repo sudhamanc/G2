@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:43:19.696Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: build PASS from frontend-developer",
+  "body": "Task 2.2 delivered: Studio LiveEventsProvider wrapper over the ui-kit provider (enabled=Boolean(userId), onEvent=applyStudioEventToCache, context {connectionState,lastEventAt,subscribeOrder,subscribeFallout,transport}, orderChannel null skipped, OPS_FALLOUT_CHANNEL registered, no follow-ups), identifier-scoped Studio invalidation map for all seven orchestration event types with cached orderStatus planId fallback and no bare prefixes/patches, and test/studioRender.tsx helpers (fakeTransport, renderStudioProviders, renderStudioRoute). All four files only; tests/typecheck/lint/build green. Residual risk: LiveEvent.data is envelope.data.event per transport, so both data.planItem and data.event.planItem shapes are accepted; renderStudioRoute triggers standard TanStack Router act/jsdom scrollTo warnings like the Portal helper.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "1f94bc6a-2fe6-4081-8722-f0ad47d43485",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3495"
+}

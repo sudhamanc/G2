@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T02:50:29.442Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: review-code CHANGES_REQUESTED from code-reviewer",
+  "body": "Reviewed the full add-four-date-model implementation (76 modified + 97 untracked paths), specs, ADRs, contracts and claims. Most of the change is solid (shared derivation module, in-transaction outbox/transition events, DSQL-safe migrations, Cedar grant, SSM seed/reader, PM override). Three defects block PASS: (1) blocker devops CR-1 - orchestration router/API Lambda lacks GALAXY_PRODUCT_ORDERING_API_URL and ssm:GetParameter/SCHEDULING_DEFAULTS_* so sync planBuildingTrigger 500s and API reads/commands fall back to shipped scheduling defaults; (2) major backend CR-2 - revision-added plan items get no requested/committed dates until the next sweeper pass and evaluate against the fallback basis; (3) major backend CR-3 - items built At-Risk never publish PlanItemAtRiskRaisedEvent, so the enabled at-risk notification rule never fires and later clears have no matching raise. 6 advisory minors/nits posted. Implementation digest unchanged since the test receipt.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "5b9e5031-7d50-4470-bb31-b62a79c11a18",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3847"
+}

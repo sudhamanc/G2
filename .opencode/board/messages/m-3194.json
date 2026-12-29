@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-26T23:48:39.191Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 3.12 reviewed: identity-access audit_entries SQL migration",
+  "body": "Migrated audit_entries.py's 3 dynamic sites (ICA-09 audit paging: count + list + where builder) onto galaxy_common.db count_from/select_from with _AUDIT_CONDITIONS fixed literals; values stay %s-bound. Ordered SELECT now composed via select_from(_AUDIT_COLUMNS, _AUDIT_TABLE, order_by=(\"created_at DESC\",), limit_offset=True); _SELECT_AUDIT/_SELECT_AUDIT_BY_ID also composed via select_from (column tuple is single source; avoids a Call-based concat that the Phase D guard would flag). Tests added in test_audit_entries.py: pre-captured SQL goldens (no filter, actor+outcome, full filter set with fixed condition order) and a fail-closed composition case (hostile fragment -> ValueError before any query). Verify: uv run pytest services/identity-access/tests -q = 138 passed; ruff check/format clean on both files; cd services/identity-access && uv run mypy --strict src clean; uv run pytest packages/py-common/tests -q = 437 passed.",
+  "refs": [
+    "services/identity-access/src/identity_access/audit_entries.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3194",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:18.423Z"
+}

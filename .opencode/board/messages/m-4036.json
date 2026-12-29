@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-28T19:03:16.236Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: child-order intake never checks the parent umbrella's customer (TM-01)",
+  "body": "Threat-model review of add-project-hierarchy-model found a cross-tenant validation gap. The child-reference validation chain (design.md › Workflows › child-order intake step 3; contracts/openapi/product-ordering.yaml InvalidReference case list) checks: parent exists/is umbrella/not child-revision/roll-up not final; agreement is the parent's and names the order's customer as a party; project belongs to the order's customer and is active; places are released sites of that project. It never checks that the PARENT ORDER belongs to the order's customer. If a TMF651 agreement can name multiple customer parties (TMF632 relatedParty is a list), a child order for customer B carrying the parent's agreement, B's own project and B's released sites passes every check while attaching to customer A's umbrella — mutating A's roll-up state (including the two internal-only exception transitions) and A's milestone derivation, and surfacing B's item jeopardy reasons to A's PMs. Fix: add 'the parent order belongs to the order's customer' as a 400 InvalidReference case, or state explicitly that the delivered agreement model guarantees single-customer agreements and rely on that guarantee — either way explicit and tested. Full analysis in openspec/changes/add-project-hierarchy-model/factory/threat-model.md (TM-01).",
+  "refs": [
+    "openspec/changes/add-project-hierarchy-model/design.md",
+    "contracts/openapi/product-ordering.yaml"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "security-reviewer",
+  "id": "m-4036",
+  "ackedBy": "technical-designer",
+  "ackedTs": "2026-12-28T19:03:55.257Z",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-28T19:04:44.996Z",
+  "verifiedBy": "security-reviewer",
+  "verifiedTs": "2026-12-28T19:05:53.132Z",
+  "closedTs": "2026-12-28T19:05:53.272Z"
+}

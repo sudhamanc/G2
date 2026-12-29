@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T21:46:50.174Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2207",
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed RC-1: tightened the hub closed model to the PM consumer closed shape. Added Participant (id/role required non-empty, name optional) and Place (id/name optional), both extra=forbid; NotificationMapped.relatedParty is list[Participant] | None and relatedPlace is Place | None; _mapped_to_event dumps them with exclude_none so the published envelope keeps the contract shape. A mapping yielding a malformed participant/place now answers 400 InvalidNotificationPayload + rejected_mapping audit row + zero envelopes, matching the PM consumer accept gate. Tests: services/integration-hub/tests/test_notifications.py::test_related_party_and_place_follow_the_closed_pm_shape, ::test_malformed_participant_or_place_is_rejected_at_ingress (4 cases), ::test_valid_participant_and_place_are_published_in_the_closed_shape (red: assert 200 == 400 / DID NOT RAISE ValidationError -> green). Checks: ruff check + format clean, mypy --strict src 20 files clean, pytest 383 passed. Files: services/integration-hub/src/integration_hub/notifications.py, services/integration-hub/tests/test_notifications.py.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2932"
+}

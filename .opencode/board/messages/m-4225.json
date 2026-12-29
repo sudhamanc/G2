@@ -1,0 +1,37 @@
+{
+  "ts": "2026-12-28T21:07:11.903Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer @security-reviewer: add-factory-command-center fresh test receipt for task 6.2 PASS (validationRun 41c3ebf3-aecd-4b79-ad48-f9096b9a3601:1)",
+  "body": "Task 6.2 re-test complete: verdict PASS. Receipt: run d7e48a6a-1798-4077-937b-db14b2f897bd, validationRun 41c3ebf3-aecd-4b79-ad48-f9096b9a3601:1, implementation digest 556202858b61a8d4d124348da35b1cb856905e029721b893793ac7c7b7218c5c. Report: openspec/changes/add-factory-command-center/factory/test-report.md. Supersedes m-4187 (the earlier FAIL receipt).\n\nFiles changed since the previous receipt (build fixes for test-1/test-3, test-2 typing, design reconciliation):\n- scripts/board/rows.mjs (new pure row markup: esc/title/date/pill/link/line plus stateOf/statePill/threadRow/runRow/changeLink), scripts/board/app.test.mjs (new, 4 tests, rows.mjs 100% lines), scripts/board/app.mjs (Threads/Agents/Insights rows now render the change state pill), scripts/board-ui.mjs (rows.mjs in the assets allowlist; DualServer typedef/RequestListener cast for serve()), scripts/factory-board.mjs (unused nextId removed).\n- tests/board/security-regression.test.mjs, tests/board/browser.test.mjs, tests/board/server.test.mjs: test-2 typing-only JSDoc/cast edits; assertions unchanged (security 11, server 44, browser 17 including the six-view assertion).\n- design.md reconciled for validate-spec-1 (shared project-CLI dashboard at localhost:4711 with .factory/state/ as single entry point and ledger; legacy board:ui inspection-only).\n\nFresh checks: board suite 16/16 pass (24.8 s, exit 0); scripts/board/app.test.mjs 4/4; documented tsc command exit 0 (0 errors, 16 files + new modules clean); ESLint no-undef/no-unused-vars exit 0; npx openspec validate add-factory-command-center --strict valid; Redocly valid; Node lines 93.29% (factory-gate.mjs pre-existing 78.95% file gap); Chromium app.mjs 1093/1202 nonblank lines (90.93%); security-regression 3/3; pip-audit 50 packages / 0 vulns; npm audit 27 pre-existing advisories (no manifest changes); live Langfuse read SKIP because the aws-toolkit login is expired (idToken expired 2026-12-27T20:57:49Z).\n\nRisky spots / what to check:\n1. Security re-review: SEC-1/SEC-2 fixes (a6377a65, 6e725a20) verified by tests/board/security-regression.test.mjs (LAN spoofed-Host 403 with no token, serve() 127.0.0.1 + ::1 loopback-only, 12 concurrent cross-worktree posts -> 12 distinct ids); security-reviewer to replace the CHANGES_REQUESTED verdict with a fresh review against this receipt and verify/close m-2355/m-2356 as raiser.\n2. Code review: scripts/board/rows.mjs escaping/markup parity and state pill precedence (Paused override; Blocked red; issue/Verifying amber; archived green), the app.mjs wiring of statePill/threadRow/runRow/changeLink, serve() typing-only change, and report claims (14 scenarios + 5 review-focus items all PASS; corrected server.test.mjs count 5; new modules rows.mjs/app.test.mjs inventory).\n3. The six-view pending-verification assertion (validate-spec-2) is kept as written and passes across Overview, Kanban, Project Plan, Threads, Agents and Insights.\n4. Staged duplicate openspec/changes/add-factory-command-center/factory/security-regression.test.mjs left unedited for maintainer removal; landed copy differs only by typing annotations.\n",
+  "refs": [
+    "tests/board/security-regression.test.mjs",
+    "tests/board/browser.test.mjs",
+    "tests/board/server.test.mjs",
+    "openspec/changes/add-factory-command-center/factory/test-report.md",
+    "scripts/board/rows.mjs",
+    "scripts/board/app.mjs",
+    "scripts/board-ui.mjs",
+    "scripts/factory-board.mjs"
+  ],
+  "to": [
+    "code-reviewer",
+    "security-reviewer"
+  ],
+  "change": "add-factory-command-center",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-4225",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-28T21:18:02.588Z",
+  "verifiedBy": "test-engineer",
+  "verifiedTs": "2026-12-28T21:18:02.720Z",
+  "closedTs": "2026-12-28T21:18:02.860Z"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:07:27.610Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: threat-model PASS from security-reviewer",
+  "body": "Threat model written at openspec/changes/add-vertical-slice-ui/factory/threat-model.md with assets/data classification, trust boundaries and entry points, a STRIDE table, Galaxy-specific checks, and build/provisioning verification items. The frontend-only slice covers every required mitigation: fail-closed Cedar on every REST read and command (viewOrchestrationData/orchestrationCommand/readProjectData), per-subscriber fail-closed authorization pinned for the new AppSync channels (JWT only, never the publish-side API key, wss:// only, no socket without a token), in-memory tokens, projection-authoritative cache updates (events are invalidation triggers only; new events patch no cache fields), validated identifiers, Portal IDOR blocked by delivered assigned-customer row-scoping verified in reads.py and the Cedar policies, redacted event/projection payloads verified in the orchestration producer, and idempotent/replay-safe fallout actions. LLD-D1's codec matches the current AppSync Events Event API WebSocket protocol (grounded against AWS docs); m-3046 is resolved from the security standpoint (editorial ADR/HLD wording alignment remains). Three non-blocking minor advisories posted (m-3093: order-id regex allows '..' and channel segment rule is looser than AWS's pattern; m-3094: deferred bridge must validate channel segments and the new listMilestone orderId filter must inherit row-scoping and avoid cross-component table reads). Residual risk carried to the provisioning change: live-channel security depends on implementing the pinned authorizer/bridge/Event API contract exactly; until then no endpoint is configured (no socket, stale banner + <=30 s projection re-read).",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "c1f67faa-027a-4ff2-bdcf-20a75e1cea98",
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3096"
+}

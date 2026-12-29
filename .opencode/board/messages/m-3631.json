@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-28T00:57:41.052Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 3.4 Portal query hooks ready for review",
+  "body": "Task 3.4 (Portal query hooks) ready for review. Files changed: apps/project-portal/src/hooks/queries.ts, apps/project-portal/src/test/portalQueries.test.tsx (only these two). What changed: added `useProjectSites(projectId, enabled)` and `useProjectMilestones(projectId, enabled)` over the generated project-management client — exact paths `/tmf-api/projectManagement/v5/projectSite` and `/tmf-api/projectManagement/v5/milestone`, query `{ customerProjectId, limit: 100 }`, keys `['projectSites', projectId]` and `['projectMilestones', projectId]`, `refetchInterval: FALLBACK_POLL_MS`, `enabled: Boolean(projectId) && enabled`; rows preserved in API order and `totalCount` surfaced from raw `X-Total-Count` (null when absent/malformed) on `ProjectionListResult<T>` for the \"Showing the first 100 …\" footer; `ApiError` rethrown unchanged (status/reason/correlationId) for 403/404/503. Updated existing `useProject(projectId)` to rethrow the `ApiError` unchanged instead of a generic Error; key `['project', projectId]` and 30 s poll unchanged. Risky spots to check: (1) `enabled` gating — project 403 leaves `project.isSuccess` false and zero site/milestone reads; (2) 404 semantics for `useProject` (hook surfaces 404 as ApiError, not null — design line 598/task 3.4 contradiction raised as m-3630 to technical-designer); (3) `totalCount` contract consumed by task 3.5's footer; (4) exact query/keys/limits and no head-built URLs. Checks run: `npm run test -w apps/project-portal -- src/test/portalQueries.test.tsx` 25/25 pass; `npm run test -w apps/project-portal` 141/141 pass (one earlier full run flaked on existing oversightOverdue timing, passed alone and on rerun); `npm run typecheck -w apps/project-portal`, `npm run lint -w apps/project-portal`, `npm run build -w apps/project-portal` pass.",
+  "refs": [
+    "apps/project-portal/src/hooks/queries.ts",
+    "apps/project-portal/src/test/portalQueries.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3631",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:17:26.150Z"
+}

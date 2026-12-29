@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:29:22.837Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3465",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test stage verified: orchestration suite 680 passed; job reads expose four dates/basis/source/derivedStatus/atRisk/overdue/jeopardySources and process flow acceptanceDate/leadTimeDays; boundary read at 2027-02-21 00:00Z reports overdue without writing; security PM-role 403 and unauthenticated 401 with no data. No defect.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3785"
+}

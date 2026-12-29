@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-28T23:01:08.389Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: advisory F-12 child intake final-rollup/site checks are outside the acceptance transaction",
+  "body": "Advisory minor (F-12, factory/review-code.md). Parent final-rollup and PM release-view checks run in earlier transactions than the acceptance insert; a concurrent child completion can roll the umbrella final between check and commit and accept a child against a final umbrella (roll-up guard then silently ignores). Re-check parent state inside the acceptance transaction.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/accept.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4316"
+}

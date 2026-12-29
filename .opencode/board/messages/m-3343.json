@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-27T21:27:34.706Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 4.2 project-management events (SiteStateChangeEvent + expanded milestone body)",
+  "body": "Task 4.2 complete: added the SiteStateChangeEvent constant/spec/outbox writer (galaxy.project-management.SiteStateChangeEvent, subject the site id, orderid where order-tied) and expanded MilestoneStateChangeEventBody with requestedDate/committedDate/forecastDate (effective; an active override wins)/actualDate, slaBasisDate, slaBasisSource, derivedStatus and forecastOverridden only — the override reason is never read or emitted. Both writers populate correlationid from the active context and run assert_no_secrets via OutboxWriter before the row write; the milestone spec falls back to due_date/achieved_at when the lazy-backfilled new columns are NULL. Risky spots to check: (1) contract validation in tests/test_events.py is a self-contained Draft 2020-12 subset validator over the real YAML (resolves refs to event-hub.yaml TmfEventPayload) because the service venv carries no jsonschema package; (2) forecastDate = forecast_override_date when set else computed_forecast_date; (3) expanded fields are always emitted with explicit null for unset date/source/status (contract types are [string, null]); (4) site forecastDate maps to project_site.computed_forecast_date. Local: tests/test_events.py 23 passed; full project-management suite 811 passed (events.py 97% line coverage, package 87%); ruff check/format clean; mypy --strict src clean.",
+  "refs": [
+    "services/project-management/src/project_management/events.py",
+    "services/project-management/tests/test_events.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3343",
+  "closedTs": "2026-12-28T02:29:20.810Z"
+}

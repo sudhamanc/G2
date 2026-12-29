@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:39:02.011Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Migrated billing-bridge repository.py: 17 flagged nodes (10 column-list f-strings, 7 dynamic SQL concatenations) now compose through select_from/count_from; _INSTRUCTION/_STATE/_FALLOUT column constants became tuple[str, ...]; _where_and_params returns fixed fragments; _SELECT_DUE = select_from(...) + ' LIMIT %s'. Goldens prove generated SQL is byte-identical to pre-migration text. Remaining risk: _SELECT_DUE keeps a static ' LIMIT %s' suffix (no limit-only helper flag); under section F.1 text approximation it resolves to <dyn> LIMIT %s (not SQL-shaped) so the guard should not flag it - flagged to test-engineer in m-3158.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "1eae569b-6f2f-420b-8a86-b15e266e9a36",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3161"
+}

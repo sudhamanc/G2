@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T21:07:11.443Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4187",
+  "change": "add-factory-command-center",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Superseded: the FAIL receipt this request cited (digest 28612a2d, 15/16) was replaced after the test-1..test-4 fixes. Fresh test receipt: run d7e48a6a-1798-4077-937b-db14b2f897bd, validationRun 41c3ebf3-aecd-4b79-ad48-f9096b9a3601:1, implementation digest 556202858b61a8d4d124348da35b1cb856905e029721b893793ac7c7b7218c5c, report openspec/changes/add-factory-command-center/factory/test-report.md — verdict PASS (board suite 16/16, six-view assertion green, security-regression 3/3, app.test.mjs 4/4, tsc and ESLint exit 0, openspec --strict and Redocly valid, Node lines 93.29%, app.mjs 90.93%, rows.mjs 100%). A fresh review-request is posted to code-reviewer and security-reviewer for this receipt. Closing this earlier request as superseded by the raiser.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4224"
+}

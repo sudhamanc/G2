@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:08:56.395Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-appointment-flowback: dispatched requirements to product-analyst",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": "70167845-5314-4c41-a817-ebce93c50938",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2869"
+}

@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-28T03:11:45.666Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: re-review add-four-date-model test stage after CR-1/CR-2/CR-3 fixes",
+  "body": "Post-review re-test complete on implementation digest 8ef800d30d00a9fc8aee2c790537ec231ac3d1789c2ff35cf1ab8167f8c4855d (validation ce759496-784e-4eac-8b20-47a4fe518f76:1). Changed in this attempt: tests/integration/test_four_date_model_local.py (added tests/integration::test_build_time_at_risk_item_publishes_one_raise_event_and_no_duplicate for CR-3 and ::test_revision_added_items_carry_the_order_four_dates_immediately for CR-2) and factory/test-report.md (new digest, counts, CR-1/CR-2/CR-3 regression table, CR-6 warning notes). CR-1 verified by infra stack test 149 passed (sync planBuildingTrigger router env/role wiring) and contract trigger 73 passed; CR-2/CR-3 by independent integration tests plus 42 command/24 plan-builder tests. Full suites: py-common 573, product-ordering 658, orchestration 686 (92% cov), project-management 932 (89% cov), contract base 37/2 skip + schemathesis 42 + three modules 138, integration local 13, e2e 1, security 55 (new+secret gate) and 159 (with affected delivered suites), infra lambdas 49, infra stacks 149, api-clients 3 + tsc clean, openspec strict valid, redocly 0 errors, npm/pip audits clean. Risky spots to check: the CR-2 test drives the real amendment command path against harness fakes and asserts the inserted row has requested/committed/basis/forecast/onTrack with no premature date/At-Risk event; the CR-3 test captures the plan-build publisher envelopes before setup clears them and asserts exactly one PlanItemAtRiskRaisedEvent and none on the first sweeper pass; CR-1 is infra-level only (no Python harness env); document is updated with current counts.",
+  "refs": [
+    "tests/integration/test_four_date_model_local.py",
+    "openspec/changes/add-four-date-model/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3891",
+  "closedTs": "2026-12-28T21:05:16.349Z"
+}

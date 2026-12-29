@@ -347,7 +347,10 @@ def test_project_management_vocabularies_match_the_ddl_check_enums() -> None:
 
 
 def test_orchestration_vocabularies_match_the_ddl_check_enums() -> None:
-    assert ORCHESTRATION_ENTITY_TYPES == frozenset({"plan", "planItem"})
+    # add-capability-registry: the entity_type vocabulary widened with
+    # ``manualTask`` (orchestration audit CHECK 0032 and the contract
+    # ``AuditEntityType`` enum stay in lock-step); actions are unchanged.
+    assert ORCHESTRATION_ENTITY_TYPES == frozenset({"plan", "planItem", "manualTask"})
     # The 12-value action vocabulary INCLUDING cancel (the LLD refinement).
     assert ORCHESTRATION_ACTIONS == frozenset(
         {
@@ -366,6 +369,51 @@ def test_orchestration_vocabularies_match_the_ddl_check_enums() -> None:
         }
     )
     assert len(ORCHESTRATION_ACTIONS) == 12
+
+
+def test_orchestration_writer_accepts_manual_task_state_change() -> None:
+    """add-capability-registry: a ``manualTask`` ``stateChange`` entry validates
+    against the orchestration vocabulary (the entity_type was widened; the
+    action vocabulary is unchanged)."""
+    writer = AuditWriter(
+        "orchestration_audit_record",
+        entity_types=ORCHESTRATION_ENTITY_TYPES,
+        actions=ORCHESTRATION_ACTIONS,
+    )
+    conn = FakeExecutor()
+    writer.write(
+        conn,
+        _entry(
+            entity_type="manualTask",
+            entity_id="mt-1",
+            action="stateChange",
+            order_id="ord-1",
+            new_values={"state": "open"},
+        ),
+    )
+    assert len(conn.executed) == 1
+    sql, params = conn.executed[0]
+    assert sql.startswith("INSERT INTO orchestration_audit_record (")
+    assert params is not None
+    assert params[0] == "manualTask"
+    assert params[1] == "mt-1"
+    assert params[2] == "ord-1"
+    assert params[3] == "stateChange"
+    assert json.loads(str(params[8])) == {"state": "open"}
+
+
+def test_orchestration_writer_rejects_unknown_entity_type() -> None:
+    """The widened vocabulary is still closed: an unknown entity type raises
+    before any SQL."""
+    writer = AuditWriter(
+        "orchestration_audit_record",
+        entity_types=ORCHESTRATION_ENTITY_TYPES,
+        actions=ORCHESTRATION_ACTIONS,
+    )
+    conn = FakeExecutor()
+    with pytest.raises(ValueError):
+        writer.write(conn, _entry(entity_type="unknownEntity", action="stateChange"))
+    assert conn.executed == []
 
 
 def test_actor_type_vocabulary() -> None:
@@ -614,7 +662,13 @@ def test_catalog_vocabularies_match_the_ddl_checks() -> None:
         {"productSpecification", "promotionRequest"}
     )
     assert SERVICE_CATALOG_ENTITY_TYPES == frozenset(
-        {"serviceSpecification", "decompositionRule", "promotionRequest"}
+        {
+            "serviceSpecification",
+            "decompositionRule",
+            "promotionRequest",
+            "archetype",
+            "modifier",
+        }
     )
     assert CATALOG_ENVIRONMENTS == frozenset({"dev", "test", "prod"})
 
@@ -750,3 +804,174 @@ def test_catalog_write_if_absent_uses_environment_shape() -> None:
         "ps-1001",
         "promotionCancelled",
     )
+
+
+# --------------------------------------------------------------------------
+# Composed-statement goldens (task 8.1 — design §E.0.5 / §E.3)
+# --------------------------------------------------------------------------
+
+#: Captured pre-migration order-shape INSERT (``AuditWriter._ORDER_COLUMNS``).
+_ORDER_WRITE_SQL = (
+    "INSERT INTO audit_record (entity_type, entity_id, order_id, action, "
+    "actor_id, actor_type, correlation_id, old_values, new_values, context) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+)
+#: Captured pre-migration catalog-shape INSERT (``AuditWriter._CATALOG_COLUMNS``).
+_CATALOG_WRITE_SQL = (
+    "INSERT INTO product_catalog_audit_record (entity_type, entity_id, "
+    "environment, action, actor_id, actor_type, correlation_id, old_values, "
+    "new_values, context) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+)
+#: Captured pre-migration order-shape conditional INSERT.
+_ORDER_FOLD_INSERT_SQL = (
+    "INSERT INTO audit_record (entity_type, entity_id, order_id, action, "
+    "actor_id, actor_type, correlation_id, old_values, new_values, context) "
+    "SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s, %s WHERE NOT EXISTS ("
+    "SELECT 1 FROM audit_record WHERE entity_type = %s AND entity_id = %s "
+    "AND action = %s AND context->>'reasonCode' = %s)"
+)
+#: The catalog fold subquery (a caller-provided SELECT 1 subquery).
+_CATALOG_FOLD_QUERY = (
+    "SELECT 1 FROM product_catalog_audit_record "
+    "WHERE entity_type = %s AND entity_id = %s AND action = %s"
+)
+#: Captured pre-migration catalog-shape conditional INSERT.
+_CATALOG_FOLD_INSERT_SQL = (
+    "INSERT INTO product_catalog_audit_record (entity_type, entity_id, "
+    "environment, action, actor_id, actor_type, correlation_id, old_values, "
+    "new_values, context) SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s, %s "
+    "WHERE NOT EXISTS (SELECT 1 FROM product_catalog_audit_record "
+    "WHERE entity_type = %s AND entity_id = %s AND action = %s)"
+)
+
+
+def test_golden_write_sql_order_shape_is_byte_identical() -> None:
+    conn = FakeExecutor()
+    _writer().write(conn, _entry())
+    sql, _params = conn.executed[0]
+    assert sql == _ORDER_WRITE_SQL
+
+
+def test_golden_write_sql_catalog_shape_is_byte_identical() -> None:
+    conn = FakeExecutor()
+    _catalog_writer().write(conn, _catalog_entry())
+    sql, _params = conn.executed[0]
+    assert sql == _CATALOG_WRITE_SQL
+
+
+def test_golden_write_if_absent_sql_order_shape_is_byte_identical() -> None:
+    conn = FakeExecutor()
+    _writer().write_if_absent(
+        conn,
+        _entry(action="reject", order_id=None, context={"reasonCode": "InvalidInput"}),
+        fold_sql=_FOLD_SQL,
+        fold_params=_FOLD_PARAMS,
+    )
+    sql, _params = conn.executed[0]
+    assert sql == _ORDER_FOLD_INSERT_SQL
+
+
+def test_golden_write_if_absent_sql_catalog_shape_is_byte_identical() -> None:
+    conn = FakeExecutor()
+    _catalog_writer().write_if_absent(
+        conn,
+        _catalog_entry(action="promotionCancelled", context={"reason": "r"}),
+        fold_sql=_CATALOG_FOLD_QUERY,
+        fold_params=("productSpecification", "ps-1001", "promotionCancelled"),
+    )
+    sql, _params = conn.executed[0]
+    assert sql == _CATALOG_FOLD_INSERT_SQL
+
+
+@pytest.mark.parametrize(
+    "forbidden",
+    [
+        "x; DROP TABLE audit_record",
+        "x -- comment",
+        "x /* comment",
+    ],
+)
+def test_write_if_absent_rejects_hostile_fold_fragment_before_any_sql(
+    forbidden: str,
+) -> None:
+    """Task 8.1: the conditional composer validates ``fold_sql`` as a clause
+    fragment — a hostile fold rejects with ``ValueError`` before any SQL is
+    executed, and the rejected value is never echoed."""
+    conn = FakeExecutor()
+    fold_sql = f"SELECT 1 FROM audit_record WHERE entity_id = %s {forbidden}"
+    with pytest.raises(ValueError) as exc_info:
+        _writer().write_if_absent(
+            conn,
+            _entry(action="reject", order_id=None),
+            fold_sql=fold_sql,
+            fold_params=("po-1001",),
+        )
+    assert fold_sql not in str(exc_info.value)
+    assert conn.executed == []
+
+
+# --------------------------------------------------------------------------
+# Registry vocabulary extension (add-archetype-registry task 2.2): the
+# service-catalog audit vocabulary gains archetype and modifier additively.
+# --------------------------------------------------------------------------
+
+
+def test_service_catalog_entity_types_include_archetype_and_modifier() -> None:
+    """The service-catalog entity-type vocabulary gains archetype and modifier;
+    the existing three types stay and the catalog action/environment
+    vocabularies are unchanged."""
+    assert SERVICE_CATALOG_ENTITY_TYPES == frozenset(
+        {
+            "serviceSpecification",
+            "decompositionRule",
+            "promotionRequest",
+            "archetype",
+            "modifier",
+        }
+    )
+    # Registry definitions reuse the delivered catalog actions (no new action).
+    assert {"created", "updated", "lifecycleTransition"} <= CATALOG_ACTIONS
+    # ... and carry the catalog environment vocabulary ('dev').
+    assert "dev" in CATALOG_ENVIRONMENTS
+
+
+def test_service_catalog_writer_accepts_archetype_and_modifier_entries() -> None:
+    """The shared writer validates against the extended vocabulary: archetype
+    and modifier entries for created/updated/lifecycleTransition in environment
+    'dev' insert; an unknown entity type still raises before any SQL."""
+    writer = AuditWriter(
+        "service_catalog_audit_record",
+        entity_types=SERVICE_CATALOG_ENTITY_TYPES,
+        actions=CATALOG_ACTIONS,
+        environments=CATALOG_ENVIRONMENTS,
+    )
+    for entity_type, action in (
+        ("archetype", "created"),
+        ("archetype", "updated"),
+        ("archetype", "lifecycleTransition"),
+        ("modifier", "created"),
+        ("modifier", "updated"),
+        ("modifier", "lifecycleTransition"),
+    ):
+        conn = FakeExecutor()
+        writer.write(
+            conn,
+            _catalog_entry(
+                entity_type=entity_type,
+                entity_id="def-1",
+                action=action,
+            ),
+        )
+        assert len(conn.executed) == 1
+        sql, params = conn.executed[0]
+        assert sql.startswith("INSERT INTO service_catalog_audit_record (")
+        assert params is not None
+        assert params[0] == entity_type
+        assert params[2] == "dev"
+        assert params[3] == action
+        assert "def-1" not in sql
+
+    conn = FakeExecutor()
+    with pytest.raises(ValueError):
+        writer.write(conn, _catalog_entry(entity_type="archetypeVariant"))
+    assert conn.executed == []

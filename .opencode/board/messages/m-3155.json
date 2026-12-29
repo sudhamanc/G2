@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:37:01.711Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: plan PASS from delivery-planner",
+  "body": "Wrote openspec/changes/add-vertical-slice-ui/tasks.md with Global constraints (binding values: projections-only reads, limit 100, FALLBACK_POLL_MS = 30_000 never faster, dedupe 500, order-id regex ^[A-Za-z0-9_-]{1,128}$, channel segment regex ^[A-Za-z0-9](?:[A-Za-z0-9-]{0,48}[A-Za-z0-9])?$ (1-50 chars), in-memory tokens only, no AppSync API key in frontend, WSS/AppSync Event API codec, 403 precedence/error model, WCAG 2.2 AA, 37 scenarios, 80% coverage, no deploy tasks), 5 Review focus items (each pinned: hostile order id -> 2.5/2.10; missing/loading fallout plan-item projection -> 2.4; stale/duplicate fallout confirmation -> 2.4/4.1; invalid channel segment or other order/project event -> 1.1/2.9/3.6; unknown status/missing dates/non-UTC-midnight due date -> 1.4/3.5), and 5 dependency-ordered groups with 27 tasks. Owner counts: frontend-developer 21 (groups 1-3), test-engineer 4 (group 4: 37-scenario traceability matrix in factory/test-report.md, two gated Playwright e2e specs, tests/security UI source assertions), tech-writer 2 (group 5: docs/demo/add-vertical-slice-ui.md and app READMEs). No deploy task (stages.deploy false; operator release gate recorded in Workflow follow-up). Parallelism: group 1 is sequential from 1.1 (1.2 and 1.4 parallel after 1.1; 1.3 after 1.2; 1.5 after 1.3/1.4); groups 2 (Studio) and 3 (Portal) are marked (parallel) and run disjointly after 1.5; inside Studio 2.2/2.3 can run in parallel after 2.1, and 2.4/2.5 in parallel after 2.3; inside Portal 3.1 -> 3.2 -> 3.3 -> 3.4 -> 3.5 -> 3.6 runs sequentially alongside Studio; test-engineer and tech-writer groups follow. Longest dependent chain: 1.1 -> 1.2 -> 1.3 -> 1.5 -> 2.1 -> 2.2 -> 2.4 -> 2.6 -> 2.8 -> 2.9 (10 tasks); Portal chain 1.1 -> 1.3 -> 1.5 -> 3.1 -> 3.2 -> 3.3 -> 3.4 -> 3.5 -> 3.6 (9 tasks). Every threat-model mitigation is cited inline in task reqs (S1-S6, T1-T6, R1-R2, I1-I7, D1-D2, E1-E3, ADV-1/ADV-3, §6) and traced by 4.1/4.4; ADV-2 and the deferred AppSync/bridge/authorizer provisioning are carried in Workflow follow-up. Residual risk: live delivery is unprovisioned (ADR-0034 / row 9), so the dev/demo leg is the no-live stale banner from first load + <=30 s projection re-read; Playwright live legs are gated and skip without VITE_APPSYNC_EVENTS_URL; milestone jeopardy is display-only over the seeded forward-seam signal.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "bd3c14eb-d08e-4287-b9a2-ab541682413b",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3155"
+}

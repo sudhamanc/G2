@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-26T23:41:49.186Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 3.2 product-ordering SQL migration ready for verification",
+  "body": "Task 3.2 (Phase C, product-ordering SQL-hardening) is implemented in services/product-ordering/src/product_ordering/repository.py with goldens in services/product-ordering/tests/test_product_ordering_repository.py.\n\nChanged: column-list f-string SELECTs -> select_from (order/routing-rule/contracted-value-rule/audit columns now tuple[str, ...]); list helpers (_select_rules/_list_rules/list_orders/list_audit_records) -> count_from + select_from(..., where=..., order_by=..., limit_offset=True); the three dynamic patch-UPDATE builders (update_order_content, update_routing_rule, update_contracted_value_rule) -> update_from with the fixed _*_PATCHABLE dicts unchanged. Statically-constant concatenation (e.g. _SELECT_ITEMS/_SELECT_RELATIONSHIPS) left untouched per design section E.1(f); deleted _LIST_LIMIT_OFFSET/_COUNT_*/_SELECT_*_BASE/_UPDATE_ORDER_CONTENT and the _*_ORDER_BY strings. No SQL reached the guard heuristic (prototype of section F.1 flags zero nodes in the file).\n\nGolden proof: captured the pre-migration fakedb executed SQL for every path (both filter shapes, all three patch-UPDATE shapes incl. empty patch, audit all/none, load order by id/external id) and diffed after migration: byte-identical. Goldens now pin them in the new '# composed-statement goldens' section. TDD red->green test: test_call_time_statements_are_composed_through_the_validated_helpers (failed DID NOT RAISE ValueError pre-migration; passes post).\n\nRisky spots to check: (1) _list_rules now returns rows via _select_rules with identical params order (limit, offset); (2) update_routing_rule/update_contracted_value_rule pass set_fragments=sets with the updated_at/updated_by fragments appended in place, preserving param order; (3) list_item_relationships paged branch now concatenates the literal LIMIT/OFFSET (static, unflagged) instead of _LIST_LIMIT_OFFSET.\n\nChecks run fresh: uv run pytest services/product-ordering/tests -q (635 passed); uv run pytest packages/py-common/tests -q (437 passed); ruff check + ruff format --check on both files (clean); cd services/product-ordering && uv run mypy --strict src (Success, 23 files).",
+  "refs": [
+    "services/product-ordering/src/product_ordering/repository.py",
+    "services/product-ordering/tests/test_product_ordering_repository.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3172",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:17.741Z"
+}

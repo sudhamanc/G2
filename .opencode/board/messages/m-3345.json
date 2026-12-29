@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T21:44:25.919Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: dispatched requirements to product-analyst",
+  "body": "Assigned: val-14",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "9843c195-f2d1-4a08-987f-46b3173a5ec7",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3345"
+}

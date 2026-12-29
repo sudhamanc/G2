@@ -15,9 +15,11 @@ from galaxy_common.handler import TmfRequest, parse_request
 from galaxy_common.policy import authorize
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
-from identity_access.audit_entries import list_audit_entry
 from identity_access_fakedb import FakeDSQL, FakeDSQLProvider
 from identity_access_principals import ADMIN, PM
+
+from identity_access import audit_entries
+from identity_access.audit_entries import list_audit_entry
 
 
 def _request(method: str, path: str, *, query_string: str = "") -> TmfRequest:
@@ -201,3 +203,111 @@ def test_list_audit_pushes_filters_and_paging_into_sql(
         if "identity_audit_entry" in sql and "WHERE" not in sql and "COUNT" not in sql
     ]
     assert full_scan == []
+
+
+# --------------------------------------------------------------------------
+# Composed-statement goldens (task 3.12, design §E.1(b)/(f), §E.3)
+# --------------------------------------------------------------------------
+# Captured from the pre-migration statements (2026-12-26). Every statement
+# the audit handler composes through the validated ``galaxy_common.db``
+# helpers must render the exact same SQL text; values stay ``%s``-bound.
+
+_AUDIT_COLUMN_LIST = (
+    "id, actor, actor_kind, action, target, outcome, correlation_id, created_at"
+)
+_AUDIT_SELECT_BY_ID_SQL = (
+    f"SELECT {_AUDIT_COLUMN_LIST} FROM identity_audit_entry WHERE id = %s"
+)
+_AUDIT_COUNT_NO_FILTER_SQL = "SELECT COUNT(*) FROM identity_audit_entry"
+_AUDIT_LIST_NO_FILTER_SQL = (
+    f"SELECT {_AUDIT_COLUMN_LIST} FROM identity_audit_entry "
+    "ORDER BY created_at DESC LIMIT %s OFFSET %s"
+)
+_AUDIT_COUNT_ACTOR_OUTCOME_SQL = (
+    "SELECT COUNT(*) FROM identity_audit_entry WHERE actor = %s AND outcome = %s"
+)
+_AUDIT_LIST_ACTOR_OUTCOME_SQL = (
+    f"SELECT {_AUDIT_COLUMN_LIST} FROM identity_audit_entry "
+    "WHERE actor = %s AND outcome = %s "
+    "ORDER BY created_at DESC LIMIT %s OFFSET %s"
+)
+_AUDIT_ALL_CONDITIONS_SQL = (
+    "actor = %s AND action = %s AND outcome = %s "
+    "AND created_at >= %s AND created_at <= %s"
+)
+_AUDIT_COUNT_ALL_FILTERS_SQL = (
+    f"SELECT COUNT(*) FROM identity_audit_entry WHERE {_AUDIT_ALL_CONDITIONS_SQL}"
+)
+_AUDIT_LIST_ALL_FILTERS_SQL = (
+    f"SELECT {_AUDIT_COLUMN_LIST} FROM identity_audit_entry "
+    f"WHERE {_AUDIT_ALL_CONDITIONS_SQL} "
+    "ORDER BY created_at DESC LIMIT %s OFFSET %s"
+)
+
+
+def test_audit_select_constants_are_byte_identical() -> None:
+    """The select constants render the exact pre-migration text."""
+    assert audit_entries._SELECT_AUDIT == (
+        f"SELECT {_AUDIT_COLUMN_LIST} FROM identity_audit_entry"
+    )
+    assert audit_entries._SELECT_AUDIT_BY_ID == _AUDIT_SELECT_BY_ID_SQL
+
+
+def test_list_audit_sql_goldens_are_byte_identical(
+    dsql: FakeDSQL, cognito: Any, vp: Any
+) -> None:
+    with use_caller(ADMIN):
+        list_audit_entry(_request("GET", "/auditEntry"))
+    assert dsql.sql_for(_AUDIT_COUNT_NO_FILTER_SQL)
+    assert dsql.executed[-1] == (_AUDIT_LIST_NO_FILTER_SQL, (50, 0))
+
+    dsql.executed.clear()
+    with use_caller(ADMIN):
+        list_audit_entry(
+            _request(
+                "GET",
+                "/auditEntry",
+                query_string="actor=pm-sub&outcome=denied&limit=10&offset=0",
+            )
+        )
+    assert _AUDIT_COUNT_ACTOR_OUTCOME_SQL in [sql for sql, _ in dsql.executed]
+    assert dsql.executed[-1] == (
+        _AUDIT_LIST_ACTOR_OUTCOME_SQL,
+        ("pm-sub", "denied", 10, 0),
+    )
+
+    dsql.executed.clear()
+    with use_caller(ADMIN):
+        list_audit_entry(
+            _request(
+                "GET",
+                "/auditEntry",
+                query_string=(
+                    "actor=a&action=b&outcome=denied"
+                    "&createdFrom=2026-12-04T10:00:00%2B00:00"
+                    "&createdTo=2026-12-04T12:00:00%2B00:00"
+                ),
+            )
+        )
+    assert _AUDIT_COUNT_ALL_FILTERS_SQL in [sql for sql, _ in dsql.executed]
+    list_sql, list_params = dsql.executed[-1]
+    assert list_sql == _AUDIT_LIST_ALL_FILTERS_SQL
+    assert list_params[:2] == ("a", "b")
+    assert list_params[-2:] == (50, 0)
+
+
+def test_list_audit_fragments_are_composed_by_validated_helpers(
+    monkeypatch: pytest.MonkeyPatch, dsql: FakeDSQL, cognito: Any, vp: Any
+) -> None:
+    """Task 3.12 (design §E.1(b)): the count/select statements compose through
+    ``count_from`` / ``select_from``, so a clause fragment carrying a statement
+    terminator is rejected with ``ValueError`` before any SQL text exists (no
+    query reaches the connection)."""
+    monkeypatch.setattr(
+        audit_entries,
+        "_AUDIT_CONDITIONS",
+        {"actor": "actor = %s; DROP TABLE identity_audit_entry"},
+    )
+    with use_caller(ADMIN), pytest.raises(ValueError):
+        list_audit_entry(_request("GET", "/auditEntry", query_string="actor=x"))
+    assert dsql.sql_for("identity_audit_entry") == []

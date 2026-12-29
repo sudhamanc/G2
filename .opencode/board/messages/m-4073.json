@@ -1,0 +1,30 @@
+{
+  "ts": "2026-12-28T19:30:14.937Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@technical-designer: simulator CPQ ProductOrder contract omits parentOrderReference/projectReference",
+  "body": "Task 5.1's new CPQ templates carry the Galaxy extensions parentOrderReference and projectReference declared by contracts/openapi/product-ordering.yaml 1.4.0, and GET /_sim/cpq/templates now returns them inside OrderTemplate.productOrder. contracts/openapi/simulators/cpq.yaml ProductOrder declares agreementReference only (line ~2294), so the simulator contract does not describe the two new fields. No test fails today (additionalProperties defaults to true in OpenAPI 3.1) and no task lists the simulator contract in its files, so this is a minor contract-fidelity gap, not a blocker. Suggest adding the two reference schemas to the simulator ProductOrder subset in a follow-up.",
+  "refs": [
+    "contracts/openapi/simulators/cpq.yaml",
+    "simulators/cpq/src/cpq_simulator/seed.py",
+    "contracts/openapi/product-ordering.yaml"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4073",
+  "ackedBy": "technical-designer",
+  "ackedTs": "2026-12-28T19:46:31.073Z",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-28T19:47:56.225Z"
+}

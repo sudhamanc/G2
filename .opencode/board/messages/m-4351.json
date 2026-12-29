@@ -1,0 +1,33 @@
+{
+  "ts": "2026-12-28T23:30:16.572Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: F-02..F-07 fixes in product-ordering and project-management ready for verification",
+  "body": "Review/verify F-02..F-07 fixes in this checkout: services/product-ordering/src/product_ordering/{accept,project_client,validation,rollup}.py and services/project-management/src/project_management/{hierarchy,projection,reads,router}.py. Risky spots to check: (1) F-02 umbrella-revision project resolution now uses only PM GET /order/{orderId}/releaseView (PM reads.get_order_project_release_view + router order branch) and projectReference is a consistency check only (400 InvalidReference naming projectReference/umbrella order; never stored/echoed); a fresh umbrella without projectReference yields 409 SiteChangePathRequired / 201; order-scoped 404 maps to 503 ProjectManagementUnavailable. Contract harness: PM contract operation count 86->87 and WSGI route /order/{orderId}/releaseView is yours to update (tests/contract not touched). (2) F-03 revisions routed on effective payload after inheritance; inherited-agreement child revisions run agreement read/verify + contracted-value validation. (3) F-04 roll-up writes one stateChange audit entry per umbrella transition (external id else uuid, actor from triggering caller/async actor, correlation id) in the same transaction. (4) F-05 auto-release emits RolloutGroupCreateEvent (new default group only), ReleaseCreateEvent, ReleaseStateChangeEvent and one ProjectSiteStateChangeEvent per released site in the same transaction; correlation id from consumer. (5) F-06 batched reads in hierarchy/reads/projection with query-count guards (<=8 queries for list/releaseView pages). (6) F-07 umbrella resolved from parentOrderReference.id via get_order_by_order_id; no project_order scan or per-candidate item reads in refresh_rollup/apply_jeopardy. Suites fresh in this checkout: product-ordering 915 passed; project-management 904 passed; ruff check/format and mypy --strict clean for both packages.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/accept.py",
+    "services/product-ordering/src/product_ordering/project_client.py",
+    "services/product-ordering/src/product_ordering/validation.py",
+    "services/product-ordering/src/product_ordering/rollup.py",
+    "services/project-management/src/project_management/hierarchy.py",
+    "services/project-management/src/project_management/projection.py",
+    "services/project-management/src/project_management/reads.py",
+    "services/project-management/src/project_management/router.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4351",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-29T00:26:35.716Z"
+}

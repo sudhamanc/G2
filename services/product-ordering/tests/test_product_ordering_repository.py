@@ -17,9 +17,10 @@ from typing import Any
 
 import psycopg
 import pytest
+from galaxy_common.outbox import OutboxBinding, mark_outbox_published
 from product_ordering_fakedb import FakeDSQL
 
-from product_ordering import repository
+from product_ordering import deps, events, repository
 
 ORDER_ID = "11111111-1111-4111-8111-111111111111"
 OTHER_ORDER_ID = "22222222-2222-4222-8222-222222222222"
@@ -78,6 +79,31 @@ def test_load_order_by_external_id_resolves_the_original() -> None:
     assert loaded is not None
     assert loaded["id"] == order_id
     assert repository.load_order_by_external_id(conn, "ext-unknown") is None
+
+
+def test_insert_order_round_trips_expected_completion_date() -> None:
+    """add-four-date-model task 2.3: the committed (FOC) date is a typed
+    column on every read path — insert, by-id/external-id and list — and its
+    value travels as a bound parameter, never in the SQL text (T-7)."""
+    conn = FakeDSQL()
+    when = datetime(2027, 2, 20, tzinfo=UTC)
+    order_id = _insert_order(conn, expected_completion_date=when)
+    insert_sql, insert_params = conn.sql_for("INSERT INTO product_order")[0]
+    assert "expected_completion_date" in insert_sql
+    assert insert_params is not None and when in insert_params
+    assert when.isoformat() not in insert_sql
+
+    loaded = repository.load_order(conn, order_id)
+    assert loaded is not None
+    assert loaded["expected_completion_date"] == when.isoformat()
+
+    loaded_by_external = repository.load_order_by_external_id(conn, "ext-1")
+    assert loaded_by_external is not None
+    assert loaded_by_external["expected_completion_date"] == when.isoformat()
+
+    total, page = repository.list_orders(conn, state=None, offset=0, limit=50)
+    assert total == 1
+    assert page[0]["expected_completion_date"] == when.isoformat()
 
 
 def test_unique_violation_on_external_id_propagates() -> None:
@@ -385,6 +411,33 @@ def test_update_order_content_typed_fields() -> None:
     assert loaded["requested_completion_date"] is not None
 
 
+def test_update_order_content_round_trips_expected_completion_date() -> None:
+    """add-four-date-model task 2.3: insert → select → update round-trips the
+    committed (FOC) date through the typed patch allowlist, and the value
+    stays a bound parameter in the SET clause (T-7)."""
+    conn = FakeDSQL()
+    order_id = _insert_order(conn)
+    loaded = repository.load_order(conn, order_id)
+    assert loaded is not None
+    assert loaded["expected_completion_date"] is None
+    when = datetime(2027, 2, 20, tzinfo=UTC)
+    repository.update_order_content(
+        conn,
+        order_id,
+        typed={"expectedCompletionDate": when},
+        payload=None,
+    )
+    loaded = repository.load_order(conn, order_id)
+    assert loaded is not None
+    assert loaded["expected_completion_date"] == when.isoformat()
+    updates = conn.sql_for("UPDATE product_order")
+    assert len(updates) == 1
+    sql, params = updates[0]
+    assert "expected_completion_date = %s" in sql
+    assert when.isoformat() not in sql
+    assert params is not None and when in params
+
+
 def test_update_order_content_payload_replacement() -> None:
     conn = FakeDSQL()
     order_id = _insert_order(conn, order_payload=_payload(place=[{"name": "A"}]))
@@ -455,11 +508,67 @@ def test_path_id_values_are_bound_parameters() -> None:
 
 
 # --------------------------------------------------------------------------
-# outbox publish marking
+# Outbox publish tail: shared binding + shared conditional mark (task 2.1)
 # --------------------------------------------------------------------------
 
 
-def test_mark_outbox_published_is_conditional() -> None:
+def test_outbox_binding_wires_the_product_ordering_registry_table() -> None:
+    """The service's tail is the shared :class:`OutboxBinding`, bound to its
+    registry table and the injectable ``deps.get_publisher`` factory (design
+    §D / ADR-0032)."""
+    binding = getattr(events, "OUTBOX", None)
+    assert isinstance(binding, OutboxBinding)
+    assert binding.table == events.OUTBOX_TABLE
+    assert binding.table == "product_ordering_outbox"
+    assert binding.publisher is deps.get_publisher
+
+
+class _NoopPublisher:
+    def publish(self, envelope: dict[str, Any]) -> None:
+        pass
+
+
+class _ConnProvider:
+    def __init__(self, conn: FakeDSQL) -> None:
+        self.conn = conn
+
+    def connect(self) -> FakeDSQL:
+        return self.conn
+
+    def invalidate(self, conn: Any) -> None:
+        pass
+
+
+def test_publish_rows_delegates_to_the_shared_outbox_binding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``publish_rows`` is a signature-identical shim: the shared binding's
+    ``publish`` receives the rows in write order and the explicit provider."""
+    conn = FakeDSQL()
+    row = events.write_state_change_event(
+        conn, order_id=ORDER_ID, state="inProgress", correlation_id="corr-1"
+    )
+    calls: list[tuple[list[str], Any]] = []
+
+    class _RecordingBinding:
+        table = events.OUTBOX_TABLE
+
+        def publish(self, rows: list[Any], *, provider: Any = None) -> None:
+            calls.append(([r.id for r in rows], provider))
+
+    deps.set_publisher(_NoopPublisher())
+    monkeypatch.setattr(events, "OUTBOX", _RecordingBinding(), raising=False)
+    provider = _ConnProvider(conn)
+    events.publish_rows([row], provider=provider)
+    assert calls == [([row.id], provider)]
+
+
+def test_shared_conditional_mark_is_the_product_ordering_mark() -> None:
+    """The duplicated repository mark is deleted; the shared conditional mark
+    runs against product-ordering's registry table with the row id bound and
+    leaves an already-published row untouched (scenario preserved in
+    py-common since task 1.6)."""
+    assert not hasattr(repository, "mark_outbox_published")
     conn = FakeDSQL()
     conn.seed(
         "product_ordering_outbox",
@@ -468,14 +577,16 @@ def test_mark_outbox_published_is_conditional() -> None:
             {"id": "row-2", "published_at": "2026-12-06T00:00:00+00:00"},
         ],
     )
-    repository.mark_outbox_published(conn, "row-1")
-    repository.mark_outbox_published(conn, "row-2")
+    mark_outbox_published(conn, "row-1", events.OUTBOX_TABLE)
+    mark_outbox_published(conn, "row-2", events.OUTBOX_TABLE)
     rows = {str(row["id"]): row for row in conn.tables["product_ordering_outbox"]}
     assert rows["row-1"]["published_at"] is not None
     # row-2 was already published — the conditional update leaves it (idempotent).
     assert rows["row-2"]["published_at"] == "2026-12-06T00:00:00+00:00"
-    sql = conn.sql_for("UPDATE product_ordering_outbox")[0][0]
+    sql, params = conn.sql_for("UPDATE product_ordering_outbox")[0]
+    assert "published_at = now()" in sql
     assert "published_at IS NULL" in sql
+    assert params == ("row-1",)
 
 
 # --------------------------------------------------------------------------
@@ -561,3 +672,351 @@ def test_active_contracted_value_read_returns_enabled_rules_without_a_count() ->
     # RC-IA-6: a single SELECT — no COUNT(*) against the rule table.
     assert conn.sql_for("COUNT(*) FROM contracted_value_validation_rule") == []
     assert conn.sql_for("FROM contracted_value_validation_rule") != []
+
+
+# --------------------------------------------------------------------------
+# Phase C — repository SQL composed through the validated galaxy_common.db
+# helpers (design §E.1(a)/(b)/(c), ADR-0033)
+# --------------------------------------------------------------------------
+
+
+def test_call_time_statements_are_composed_through_the_validated_helpers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The migrated statements are composed via ``galaxy_common.db`` at call
+    time, so identifier validation runs before any SQL text exists: an
+    identifier failure raises ``ValueError`` and no statement executes."""
+    from galaxy_common import db as db_module
+
+    def _reject(_name: str) -> str:
+        raise ValueError("invalid SQL identifier (must match SQL_IDENTIFIER_RE)")
+
+    monkeypatch.setattr(db_module, "safe_identifier", _reject)
+
+    # Pattern (b): the paged list helper (count_from + select_from).
+    conn = FakeDSQL()
+    with pytest.raises(ValueError):
+        repository.list_orders(conn, state=None, offset=0, limit=10)
+    assert conn.executed == []
+
+    # Pattern (c): the dynamic patch-UPDATE builder (update_from).
+    conn = FakeDSQL()
+    with pytest.raises(ValueError):
+        repository.update_order_content(
+            conn, ORDER_ID, typed={"description": "x"}, payload=None
+        )
+    assert conn.executed == []
+
+
+# --------------------------------------------------------------------------
+# composed-statement goldens (task 3.2 / design §E.3)
+# The Phase C migration regenerates the exact pre-migration SQL text —
+# captured from the fakedb ``executed`` list before the helpers replaced the
+# hand-built statements (byte-identity proof + regression pin).
+# --------------------------------------------------------------------------
+
+_ORDER_COLUMN_TEXT = (
+    "id, external_id, state, category, description, priority, "
+    "requested_start_date, requested_completion_date, "
+    "expected_completion_date, order_payload, "
+    "agreement_reference_id, agreement_reference_href, intake_path, "
+    "contracted_value_validation, created_at, updated_at, "
+    "order_classification, parent_order_id, project_external_id"
+)
+_ROUTING_RULE_COLUMN_TEXT = (
+    "id, name, description, condition, target_path, enabled, priority, "
+    "condition_version, seeded, created_at, updated_at, created_by, updated_by"
+)
+_CONTRACTED_VALUE_RULE_COLUMN_TEXT = (
+    "id, name, description, ordered_value, contracted_value, comparison, "
+    "enabled, priority, seeded, created_at, updated_at, created_by, updated_by"
+)
+_AUDIT_COLUMN_TEXT = (
+    "id, entity_type, entity_id, order_id, action, actor_id, actor_type, "
+    "correlation_id, old_values, new_values, context, recorded_at"
+)
+
+
+def test_composed_column_tuples_match_the_captured_column_lists() -> None:
+    assert repository._ORDER_COLUMNS == tuple(_ORDER_COLUMN_TEXT.split(", "))
+    assert repository._ROUTING_RULE_COLUMNS == tuple(
+        _ROUTING_RULE_COLUMN_TEXT.split(", ")
+    )
+    assert repository._CONTRACTED_VALUE_RULE_COLUMNS == tuple(
+        _CONTRACTED_VALUE_RULE_COLUMN_TEXT.split(", ")
+    )
+    assert repository._AUDIT_COLUMNS == tuple(_AUDIT_COLUMN_TEXT.split(", "))
+
+
+def test_composed_select_constants_are_byte_identical() -> None:
+    assert repository._SELECT_ORDER_BY_ID == (
+        f"SELECT {_ORDER_COLUMN_TEXT} FROM product_order WHERE id = %s"
+    )
+    assert repository._SELECT_ORDER_BY_EXTERNAL_ID == (
+        f"SELECT {_ORDER_COLUMN_TEXT} FROM product_order WHERE external_id = %s"
+    )
+    assert repository._SELECT_ROUTING_RULE_BY_ID == (
+        f"SELECT {_ROUTING_RULE_COLUMN_TEXT} FROM intake_routing_rule WHERE id = %s"
+    )
+    assert repository._SELECT_CONTRACTED_VALUE_RULE_BY_ID == (
+        f"SELECT {_CONTRACTED_VALUE_RULE_COLUMN_TEXT} "
+        "FROM contracted_value_validation_rule WHERE id = %s"
+    )
+
+
+def test_composed_load_order_selects_are_byte_identical() -> None:
+    conn = FakeDSQL()
+    repository.load_order(conn, ORDER_ID)
+    assert conn.executed[0][0] == (
+        f"SELECT {_ORDER_COLUMN_TEXT} FROM product_order WHERE id = %s"
+    )
+
+    conn = FakeDSQL()
+    repository.load_order_by_external_id(conn, "ext-1")
+    assert conn.executed[0][0] == (
+        f"SELECT {_ORDER_COLUMN_TEXT} FROM product_order WHERE external_id = %s"
+    )
+
+
+def test_composed_paged_list_sql_is_byte_identical() -> None:
+    conn = FakeDSQL()
+    repository.list_orders(conn, state="inProgress", offset=0, limit=50)
+    assert conn.executed[0] == (
+        "SELECT COUNT(*) FROM product_order WHERE state = %s",
+        ("inProgress",),
+    )
+    assert conn.executed[1] == (
+        (
+            f"SELECT {_ORDER_COLUMN_TEXT} FROM product_order WHERE state = %s "
+            "ORDER BY created_at DESC LIMIT %s OFFSET %s"
+        ),
+        ("inProgress", 50, 0),
+    )
+
+    conn = FakeDSQL()
+    repository.list_orders(conn, state=None, offset=1, limit=20)
+    assert conn.executed[0] == ("SELECT COUNT(*) FROM product_order", ())
+    assert conn.executed[1] == (
+        (
+            f"SELECT {_ORDER_COLUMN_TEXT} FROM product_order "
+            "ORDER BY created_at DESC LIMIT %s OFFSET %s"
+        ),
+        (20, 1),
+    )
+
+    conn = FakeDSQL()
+    repository.list_item_relationships(
+        conn, ORDER_ID, item_key=None, offset=0, limit=50
+    )
+    assert conn.executed[1] == (
+        (
+            "SELECT id, order_id, item_id, related_item_id, relationship_type, "
+            "created_at FROM product_order_item_relationship "
+            "WHERE order_id = %s ORDER BY created_at LIMIT %s OFFSET %s"
+        ),
+        (ORDER_ID, 50, 0),
+    )
+
+
+def test_composed_rule_list_sql_is_byte_identical() -> None:
+    conn = FakeDSQL()
+    repository.list_routing_rules(
+        conn, enabled=True, target_path="agreement", offset=0, limit=10
+    )
+    assert conn.executed[0] == (
+        (
+            "SELECT COUNT(*) FROM intake_routing_rule "
+            "WHERE enabled = %s AND target_path = %s"
+        ),
+        (True, "agreement"),
+    )
+    assert conn.executed[1] == (
+        (
+            f"SELECT {_ROUTING_RULE_COLUMN_TEXT} FROM intake_routing_rule "
+            "WHERE enabled = %s AND target_path = %s "
+            "ORDER BY priority ASC, created_at ASC LIMIT %s OFFSET %s"
+        ),
+        (True, "agreement", 10, 0),
+    )
+
+    conn = FakeDSQL()
+    repository.list_routing_rules(
+        conn, enabled=None, target_path=None, offset=0, limit=10
+    )
+    assert conn.executed[0] == ("SELECT COUNT(*) FROM intake_routing_rule", ())
+    assert conn.executed[1] == (
+        (
+            f"SELECT {_ROUTING_RULE_COLUMN_TEXT} FROM intake_routing_rule "
+            "ORDER BY priority ASC, created_at ASC LIMIT %s OFFSET %s"
+        ),
+        (10, 0),
+    )
+
+    conn = FakeDSQL()
+    repository.list_active_routing_rules(conn)
+    assert conn.executed[0] == (
+        (
+            f"SELECT {_ROUTING_RULE_COLUMN_TEXT} FROM intake_routing_rule "
+            "WHERE enabled = %s ORDER BY priority ASC, created_at ASC"
+        ),
+        (True,),
+    )
+
+    conn = FakeDSQL()
+    repository.list_contracted_value_rules(conn, enabled=True, offset=0, limit=10)
+    assert conn.executed[0] == (
+        "SELECT COUNT(*) FROM contracted_value_validation_rule WHERE enabled = %s",
+        (True,),
+    )
+    assert conn.executed[1] == (
+        (
+            f"SELECT {_CONTRACTED_VALUE_RULE_COLUMN_TEXT} "
+            "FROM contracted_value_validation_rule WHERE enabled = %s "
+            "ORDER BY priority ASC, created_at ASC LIMIT %s OFFSET %s"
+        ),
+        (True, 10, 0),
+    )
+
+    conn = FakeDSQL()
+    repository.list_active_contracted_value_rules(conn)
+    assert conn.executed[0] == (
+        (
+            f"SELECT {_CONTRACTED_VALUE_RULE_COLUMN_TEXT} "
+            "FROM contracted_value_validation_rule WHERE enabled = %s "
+            "ORDER BY priority ASC, created_at ASC"
+        ),
+        (True,),
+    )
+
+
+def test_composed_patch_update_sql_is_byte_identical() -> None:
+    when = datetime(2027, 2, 1, tzinfo=UTC)
+    conn = FakeDSQL()
+    repository.update_order_content(
+        conn,
+        ORDER_ID,
+        typed={
+            "description": "d",
+            "category": "c",
+            "priority": "p",
+            "requestedStartDate": when,
+            "requestedCompletionDate": when,
+        },
+        payload={"a": 1},
+    )
+    assert conn.executed[0][0] == (
+        "UPDATE product_order SET description = %s, category = %s, priority = %s, "
+        "requested_start_date = %s, requested_completion_date = %s, "
+        "order_payload = %s, updated_at = now() WHERE id = %s"
+    )
+
+    conn = FakeDSQL()
+    repository.update_order_content(conn, ORDER_ID, typed=None, payload={"a": 1})
+    assert conn.executed[0][0] == (
+        "UPDATE product_order SET order_payload = %s, updated_at = now() WHERE id = %s"
+    )
+
+    conn = FakeDSQL()
+    repository.update_order_content(conn, ORDER_ID, typed=None, payload=None)
+    assert conn.executed[0][0] == (
+        "UPDATE product_order SET updated_at = now() WHERE id = %s"
+    )
+
+    conn = FakeDSQL()
+    repository.update_routing_rule(
+        conn,
+        "r-1",
+        typed={
+            "name": "n",
+            "description": "d",
+            "condition": [],
+            "target_path": "t",
+            "enabled": True,
+            "priority": 3,
+        },
+        updated_by="u",
+    )
+    assert conn.executed[0][0] == (
+        "UPDATE intake_routing_rule SET name = %s, description = %s, "
+        "condition = %s, target_path = %s, enabled = %s, priority = %s, "
+        "updated_at = %s, updated_by = %s WHERE id = %s"
+    )
+
+    conn = FakeDSQL()
+    repository.update_routing_rule(conn, "r-1", typed={}, updated_by=None)
+    assert conn.executed[0][0] == (
+        "UPDATE intake_routing_rule SET updated_at = %s, updated_by = %s WHERE id = %s"
+    )
+
+    conn = FakeDSQL()
+    repository.update_contracted_value_rule(
+        conn,
+        "cv-1",
+        typed={
+            "name": "n",
+            "description": "d",
+            "ordered_value": {"a": 1},
+            "contracted_value": {"b": 2},
+            "comparison": "lte",
+            "enabled": True,
+            "priority": 3,
+        },
+        updated_by="u",
+    )
+    assert conn.executed[0][0] == (
+        "UPDATE contracted_value_validation_rule SET name = %s, "
+        "description = %s, ordered_value = %s, contracted_value = %s, "
+        "comparison = %s, enabled = %s, priority = %s, updated_at = %s, "
+        "updated_by = %s WHERE id = %s"
+    )
+
+    conn = FakeDSQL()
+    repository.update_contracted_value_rule(conn, "cv-1", typed={}, updated_by=None)
+    assert conn.executed[0][0] == (
+        "UPDATE contracted_value_validation_rule SET updated_at = %s, "
+        "updated_by = %s WHERE id = %s"
+    )
+
+
+def test_composed_audit_list_sql_is_byte_identical() -> None:
+    when = datetime(2027, 2, 1, tzinfo=UTC)
+    conn = FakeDSQL()
+    repository.list_audit_records(
+        conn,
+        entity_id="e1",
+        entity_type="et",
+        action="a",
+        actor_id="aid",
+        actor_type="at",
+        created_from=when,
+        created_to=when,
+        offset=0,
+        limit=10,
+    )
+    where = (
+        "WHERE entity_id = %s AND entity_type = %s AND action = %s "
+        "AND actor_id = %s AND actor_type = %s "
+        "AND recorded_at >= %s AND recorded_at <= %s"
+    )
+    assert conn.executed[0] == (
+        f"SELECT COUNT(*) FROM audit_record {where}",
+        ("e1", "et", "a", "aid", "at", when, when),
+    )
+    assert conn.executed[1] == (
+        (
+            f"SELECT {_AUDIT_COLUMN_TEXT} FROM audit_record {where} "
+            "ORDER BY recorded_at DESC LIMIT %s OFFSET %s"
+        ),
+        ("e1", "et", "a", "aid", "at", when, when, 10, 0),
+    )
+
+    conn = FakeDSQL()
+    repository.list_audit_records(conn)
+    assert conn.executed[0] == ("SELECT COUNT(*) FROM audit_record", ())
+    assert conn.executed[1] == (
+        (
+            f"SELECT {_AUDIT_COLUMN_TEXT} FROM audit_record "
+            "ORDER BY recorded_at DESC LIMIT %s OFFSET %s"
+        ),
+        (50, 0),
+    )

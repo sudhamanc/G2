@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T23:43:16.633Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-3137",
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed F-3 in design.md: Workflow B step 4d local guards evaluate every active archetype patternVariants[].condition against the candidate modifier definition on an enumerated allowedValues edit; any condition whose modifier is the edited modifier and whose value is not in candidate allowedValues returns 409 StateConflict naming the archetype, nothing stored (integer modifiers cannot appear in conditions). Guard and validation rules item 6 updated. Test design hooks add the F-3 case: active archetype condition install=pro, no active spec declares pro, remove pro from install.allowedValues -> 409 naming archetype, domain unchanged; removing an unused value still 200.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3176"
+}

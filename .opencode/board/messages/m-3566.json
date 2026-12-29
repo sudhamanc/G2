@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:13:04.786Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from backend-developer",
+  "body": "Task 4.5 built: consumer selects the branch by the consuming queue's component (eventSourceARN -> product-ordering/orchestration, unknown/missing permanent ack), handles ProductOrderAttributeValueChangeEvent via refresh_order_dates, validates source urn:galaxy:orchestration + the eight known orchestration types, maps by (orderid, productOrderItemId) only (unlinked order transient via projection, unknown item permanent), dispatches date/state/jeopardy/at-risk/fallout/plan-cancelled branches with reasons normalized through domain._normalize_jeopardy_reason, retains the legacy non-prefixed jeopardy fallback, and keeps the claim after commit. Risk: branch selection depends on the queue names fixed by task 5.3 (galaxy-eventhub-project-management and -orch); sibling-modified files untouched.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "2f5f652d-4876-4fef-98d8-fa44a2bce2ea",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3566"
+}

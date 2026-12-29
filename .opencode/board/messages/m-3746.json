@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:17:25.121Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3572",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in the test stage: portal liveEvents.test.tsx (30 tests) passes in the Portal suite (167/167) - protocol conformance through the shim, LLD-D8 subscribe_error scoped + refused channel re-subscribed only on the next socket after a genuine close, wrapper subscriptions and projectId context, projectIdFromPaths, no-API-key source assertion, invalidation map and FALLBACK_POLL_MS >= 30_000. The helpers' fakeTransport emitState/onStateChange/failNextConnect and site/milestone/liveEvent fixtures are used by projectStatusLive (7/7) and liveDocuments (10/10). No findings.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3746"
+}

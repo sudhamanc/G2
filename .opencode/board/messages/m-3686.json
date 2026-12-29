@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T01:30:03.264Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-3615",
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Code review complete: verdict CHANGES_REQUESTED. One major finding R-1 (thread m-3684 to backend-developer): factory/test-report.md:204-208 records Phase A build tasks 1.1–1.4 as a test-first exemption with no observed red/green, contradicting the claim that all 34 backend build tasks carried a red→green tdd entry with no exemptions; they add new production library behavior so the exemption is disallowed. Test-stage deliverables verified good: tests/repo 8 passed, tests/integration/test_shared_outbox_tail_contract.py 7 passed; all 14 touched package suites green (py-common 475; services 4829 across 13 workspaces); 14/14 mypy --strict src clean; ruff clean (identity-access 11 I001 pre-existing at HEAD); openspec validate --strict valid; guard tree zero violations, allow-list exactly two entries; integration-hub notifications ingress untouched. Digest 4fba2e8c… and testRun 67e101fa-0c44-41fe-98ae-ece55c71bcaa:1 verified before/after review. Advisory non-actionable: AD-1 docs staleness (m-3683, tech-writer), AD-2 outbox 'never raises' wording (m-3682, backend-developer). Report: openspec/changes/refactor-shared-outbox-sweeper/factory/review-code.md",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3686"
+}

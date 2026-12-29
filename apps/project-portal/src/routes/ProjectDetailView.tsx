@@ -16,7 +16,7 @@
  *
  * Stored-XSS check (threat-model S15): checklist labels, evidence refs, task
  * titles and bypass reasons render as React text nodes — escaped by
- * construction; no `dangerouslySetInnerHTML` prop assignment in this view.
+ * construction; no raw HTML injection in this view.
  */
 import { useEffect, useState } from 'react';
 import { ConfirmAction, DataTable, EmptyState, ErrorState, Skeleton, StatusBadge, type ColumnDef } from '@galaxy/ui-kit';
@@ -40,6 +40,8 @@ import { ApiError, errorMessage } from '@/lib/api/errors';
 import { readOnlyHidden } from '@/lib/readOnlyHidden';
 import { AgentChatPanel } from '@galaxy/ui-kit';
 import { NotesPanel } from '@/components/notes/NotesPanel';
+import { HierarchyPanel, UmbrellaRollupPanel } from '@/components/hierarchy/HierarchyPanel';
+import { ProjectSitesPanel } from '@/components/hierarchy/SiteReleaseColumns';
 
 function formatTimestamp(value?: string | null): string {
   if (!value) return '—';
@@ -418,14 +420,24 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
           <StatusBadge status={proj.executionReadiness ?? 'pending'} label={proj.executionReadiness === 'ready' ? 'Ready' : 'Not ready'} testId="project-readiness" />
         </div>
         <GateBanners readiness={proj.executionReadiness} state={proj.state} />
-        <Link
-          to="/projects/$projectId/documents"
-          params={{ projectId }}
-          className="text-sm font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          data-testid="project-documents-link"
-        >
-          Documents →
-        </Link>
+        <div className="flex flex-wrap items-center gap-4">
+          <Link
+            to="/projects/$projectId/documents"
+            params={{ projectId }}
+            className="text-sm font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            data-testid="project-documents-link"
+          >
+            Documents →
+          </Link>
+          <Link
+            to="/projects/$projectId/status"
+            params={{ projectId }}
+            className="text-sm font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            data-testid="project-status-link"
+          >
+            Project status →
+          </Link>
+        </div>
       </header>
 
       {/* Gate actions — ready-for-execution and close; a refusal names the open items. */}
@@ -483,6 +495,12 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
           {gateBusy ? <p className="text-xs text-muted-foreground" role="status">Working…</p> : null}
         </div>
       ) : null}
+
+      {/* Project hierarchy: rollout groups and releases, site release state
+          and change path, umbrella roll-up (task 6.2). */}
+      <HierarchyPanel projectId={projectId} />
+      <ProjectSitesPanel projectId={projectId} />
+      <UmbrellaRollupPanel projectId={projectId} />
 
       {/* Checklist panels. */}
       <div className="grid gap-6 md:grid-cols-2">

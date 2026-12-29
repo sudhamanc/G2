@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T02:25:28.668Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: review-security PASS from security-reviewer",
+  "body": "PASS: 0 blocker, 0 major. All in-scope threat-model mitigations (S1-S6, T1-T6, R1-R2, I1-I7, D1-D2, E1-E3) verified in code against the threat model and design; ADV-1 and ADV-3 resolved; ADV-2 and the deferred AppSync Events authorizer/bridge/Event API controls (S3, E3, D2 residual, CSP connect-src) confined as pinned, non-implemented, carried to wire-walking-skeleton-demo row 9. Two advisory findings only: SEC-1 minor (OrderDetailScreen route param not re-validated; low impact, same-origin/own-token, subscription already guarded) and SEC-2 nit (['orderPlans'] prefix collateral authorized re-read). Test-stage defects DEF-1/DEF-2 confirmed non-security-relevant and pre-existing. Dependency audits clean (0 vulnerabilities in ui-kit, studio, portal); no Python changed. Residual risk: live-channel security depends on the provisioning change implementing the pinned authorizer/bridge/Event API contract and ADV-2 carry-forwards.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "c08a4395-3fe5-4e3c-ad12-fe3d7972a304",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3767"
+}

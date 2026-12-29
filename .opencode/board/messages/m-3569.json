@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-28T00:17:43.280Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review fix m-3499 (stale plan-build test seeds)",
+  "body": "Changed only services/orchestration/tests/test_audit.py and services/orchestration/tests/test_router.py: added _product_order() helper matching test_commands._product_order() and seeded product_ordering.orders[PRODUCT_ORDER_ID] (creationDate 2027-01-15, requestedCompletionDate 2027-03-31, productOrderItem [{\"id\":\"1\"}]) in test_plan_build_records_a_state_change_entry and test_router_reaches_the_command_handler, requesting the product_ordering fixture. Risky spot: the seeded shape must mirror the LLD task 3.4 product-order read; tests are unmodified in their assertions. Run: cd services/orchestration && uv run pytest tests/test_audit.py tests/test_router.py -q (71 passed) and full package pytest (652 passed).",
+  "refs": [
+    "services/orchestration/tests/test_audit.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3569",
+  "closedTs": "2026-12-28T02:29:24.873Z"
+}

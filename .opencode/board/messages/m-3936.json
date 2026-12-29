@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T03:28:59.510Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: dispatched build to devops-engineer",
+  "body": "Assigned: 10.2",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "257dbcf8-302b-4224-8f90-c54458f080ca",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3936"
+}

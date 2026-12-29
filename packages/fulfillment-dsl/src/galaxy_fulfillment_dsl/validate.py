@@ -44,9 +44,11 @@ type Doc = dict[str, Any]
 _STEP_ADAPTER: TypeAdapter[Any] = TypeAdapter(Step)
 _ENVELOPE_KEYS = frozenset({"dslVersion", "steps"})
 
-#: Required fields per kind, in the order errors are reported.
+#: Required fields per kind, in the order errors are reported. A ``callSystem``
+#: step has two target forms (system or capability); its completeness is handled
+#: by :func:`_check_step_completeness` (ADR-0036).
 _REQUIRED: dict[str, tuple[str, ...]] = {
-    "callSystem": ("system", "operation", "completionMode"),
+    "callSystem": (),
     "waitForEvent": ("eventType",),
     "fanOut": ("repeats",),
     "manualTask": ("assigneeRole", "taskType"),
@@ -328,17 +330,39 @@ def _check_step_completeness(step: Doc) -> list[ValidationIssue]:
                 )
             )
     if kind == "callSystem":
-        if step.get("completionMode") == "poll" and "pollInterval" not in step:
-            out.append(
-                _issue(
-                    "MissingField",
-                    f"Step {sid}: pollInterval is required when completionMode is poll",
-                    step,
-                    "pollInterval",
+        if "capability" in step:
+            for field in ("system", "operation", "completionMode", "pollInterval"):
+                if field in step:
+                    out.append(
+                        _issue(
+                            "ConflictingTarget",
+                            f"Step {sid}: '{field}' must not be declared with 'capability'",
+                            step,
+                            field,
+                        )
+                    )
+        else:
+            for field in ("system", "operation", "completionMode"):
+                if field not in step:
+                    out.append(
+                        _issue(
+                            "MissingField",
+                            f"Step {sid} ({kind}) requires '{field}'",
+                            step,
+                            field,
+                        )
+                    )
+            if step.get("completionMode") == "poll" and "pollInterval" not in step:
+                out.append(
+                    _issue(
+                        "MissingField",
+                        f"Step {sid}: pollInterval is required when completionMode is poll",
+                        step,
+                        "pollInterval",
+                    )
                 )
-            )
-        if step.get("pollInterval") is not None:
-            _duration(step, "pollInterval", step["pollInterval"], out)
+            if step.get("pollInterval") is not None:
+                _duration(step, "pollInterval", step["pollInterval"], out)
     if kind == "timer" and "duration" in step:
         _duration(step, "duration", step["duration"], out)
     if kind == "compensation":

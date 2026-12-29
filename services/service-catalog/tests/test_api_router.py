@@ -12,9 +12,14 @@ from galaxy_common.testing import make_api_event
 from service_catalog_principals import CATALOG_MANAGER, M2M, PM, SERVICE_DESIGNER
 
 from service_catalog import (
+    archetypes,
+    audit,
     config,
     deps,
+    events,
+    modifiers,
     pattern_handlers,
+    resolution,
     router,
     rule_handlers,
     spec_handlers,
@@ -61,6 +66,15 @@ ROUTES = [
     ("PATCH", f"decompositionRule/{SID}", rule_handlers, "item_handler"),
     ("DELETE", f"decompositionRule/{SID}", rule_handlers, "item_handler"),
     ("POST", "decompositionEvaluation", rule_handlers, "evaluation_handler"),
+    ("GET", "archetype", archetypes, "list_handler"),
+    ("POST", "archetype", archetypes, "create_handler"),
+    ("GET", f"archetype/{SID}", archetypes, "item_handler"),
+    ("PATCH", f"archetype/{SID}", archetypes, "item_handler"),
+    ("GET", "modifier", modifiers, "list_handler"),
+    ("POST", "modifier", modifiers, "create_handler"),
+    ("GET", f"modifier/{SID}", modifiers, "item_handler"),
+    ("PATCH", f"modifier/{SID}", modifiers, "item_handler"),
+    ("GET", "archetypeResolution", resolution, "resolve_handler"),
 ]
 
 
@@ -86,6 +100,13 @@ def test_every_route_reaches_its_handler(
         ("GET", f"fulfillmentPattern/{SID}/extra/more"),
         ("DELETE", "decompositionEvaluation"),
         ("PATCH", "decompositionRule"),
+        # V-2 (threat-model T-3): no DELETE/PUT route exists for the registry
+        # definitions and archetypeResolution is GET only.
+        ("DELETE", f"archetype/{SID}"),
+        ("PUT", f"archetype/{SID}"),
+        ("DELETE", f"modifier/{SID}"),
+        ("PUT", f"modifier/{SID}"),
+        ("POST", "archetypeResolution"),
     ],
 )
 def test_unknown_route_is_a_tmf_404_carrying_the_correlation_id(
@@ -96,6 +117,101 @@ def test_unknown_route_is_a_tmf_404_carrying_the_correlation_id(
     )
     assert status == 404 and body["code"] == "404" and body["reason"] == "NotFound"
     assert headers["x-correlation-id"] == "corr-xyz"
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("DELETE", f"archetype/{SID}"),
+        ("PUT", f"archetype/{SID}"),
+        ("DELETE", "archetype"),
+        ("PUT", "archetype"),
+        ("DELETE", f"modifier/{SID}"),
+        ("PUT", f"modifier/{SID}"),
+        ("DELETE", "modifier"),
+        ("PUT", "modifier"),
+        ("POST", "archetypeResolution"),
+        ("PUT", "archetypeResolution"),
+        ("PATCH", "archetypeResolution"),
+        ("DELETE", "archetypeResolution"),
+    ],
+)
+def test_negative_registry_routes_match_no_handler(
+    monkeypatch: pytest.MonkeyPatch, method: str, path: str
+) -> None:
+    # V-2 (threat-model T-3): retire-never-delete is structural — the router
+    # matches no handler and answers the delivered TMF 404.
+    called: list[str] = []
+    for module in (archetypes, modifiers, resolution):
+        for attribute in (
+            "list_handler",
+            "create_handler",
+            "item_handler",
+            "resolve_handler",
+        ):
+            if hasattr(module, attribute):
+                monkeypatch.setattr(module, attribute, _spy(attribute, called))
+    result = router.handler(
+        make_api_event(
+            method=method, path=f"{BASE}/{path}", headers={"Idempotency-Key": "k"}
+        ),
+        None,
+    )
+    body = json.loads(result["body"])
+    assert result["statusCode"] == 404
+    assert body["code"] == "404" and body["reason"] == "NotFound"
+    assert called == []
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("DELETE", f"archetype/{SID}"),
+        ("PUT", f"archetype/{SID}"),
+        ("DELETE", f"modifier/{SID}"),
+        ("PUT", f"modifier/{SID}"),
+        ("POST", "archetypeResolution"),
+    ],
+)
+def test_negative_registry_routes_write_nothing(
+    api: Api, monkeypatch: pytest.MonkeyPatch, method: str, path: str
+) -> None:
+    # Seed one definition of each kind so a smuggled delete or update would show.
+    api.store.archetypes[SID] = {"id": SID, "code": "ship-and-bill", "status": "active"}
+    api.store.modifiers[SID] = {"id": SID, "code": "install", "status": "active"}
+    before = api.store.snapshot()
+    audit_calls: list[str] = []
+    outbox_calls: list[str] = []
+
+    def _record(bucket: list[str], label: str) -> Any:
+        def spy(*_args: Any, **_kwargs: Any) -> None:
+            bucket.append(label)
+
+        return spy
+
+    monkeypatch.setattr(audit, "write", _record(audit_calls, "audit"))
+    monkeypatch.setattr(
+        events,
+        "write_archetype_state_change_event",
+        _record(outbox_calls, "archetype-event"),
+    )
+    monkeypatch.setattr(
+        events,
+        "write_modifier_state_change_event",
+        _record(outbox_calls, "modifier-event"),
+    )
+    status, body, headers = api.call(
+        method,
+        path,
+        {"status": "retired"},
+        headers={"Idempotency-Key": "neg-1", "X-Correlation-Id": "corr-neg"},
+    )
+    assert status == 404 and body["code"] == "404" and body["reason"] == "NotFound"
+    assert headers["x-correlation-id"] == "corr-neg"
+    assert api.store.snapshot() == before
+    assert api.store.writes == [] and api.sink.events == []
+    assert api.vp.calls == []
+    assert audit_calls == [] and outbox_calls == []
 
 
 def test_invalid_correlation_id_is_replaced_not_echoed(api: Api) -> None:

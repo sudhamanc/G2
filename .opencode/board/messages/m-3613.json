@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:45:36.570Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from devops-engineer",
+  "body": "Task 7.2 done: ProductCatalogApiFunction now gets GALAXY_SERVICE_CATALOG_ENDPOINT_PARAMETER=/galaxy/<env>/service-catalog/api-endpoint and one ssm:GetParameter grant on the exact parameter ARN; ProductCatalogStack stays cdk-nag clean with zero new acknowledgments and only 8 Lambdas/no secret/no SSM parameter resource. Residual risk: the parameter is created by sibling task 7.1 in ServiceCatalogStack (runtime fail-closed 503 until that stack exists). Board m-3479 (7.4) remains open for test-engineer verification.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "3d238ea7-6235-4f23-a51e-f1a0bfe75906",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3613"
+}

@@ -451,6 +451,47 @@ def test_list_fields_projection_and_unknown_attribute(rd: Any) -> None:
     assert result[0] == 400
 
 
+def test_list_paging_is_deterministic_when_created_at_ties(rd: Any) -> None:
+    # RC-1 (m-1954): rows created in one transaction share now() as
+    # created_at; the collection must order by (created_at, id) so offset/limit
+    # paging is stable — no skipped or duplicated entries at a page boundary.
+    api, fake = rd
+    api.as_caller(PM)
+    older_stamp = "2026-12-14T08:00:00+00:00"
+    tie_stamp = "2026-12-14T09:00:00+00:00"
+    older_id = str(uuid.uuid4())
+    tie_ids = sorted(str(uuid.uuid4()) for _ in range(3))
+
+    def row(entry_id: str, code: str, name: str, stamp: str) -> dict[str, Any]:
+        return {
+            "id": entry_id,
+            "type": "jeopardyCode",
+            "code": code,
+            "name": name,
+            "description": None,
+            "status": "active",
+            "attributes": {},
+            "created_by": "oo-sub",
+            "created_at": stamp,
+            "updated_at": stamp,
+        }
+
+    fake.entries.append(row(older_id, "OLDER", "Older", older_stamp))
+    # Insert the tied rows in REVERSE id order: only the secondary id sort
+    # yields the deterministic page sequence expected below.
+    for idx, entry_id in enumerate(reversed(tie_ids)):
+        fake.entries.append(row(entry_id, f"TIE-{idx}", f"Tie {idx}", tie_stamp))
+
+    first = api.call("GET", COLLECTION, query="limit=2&offset=0")
+    second = api.call("GET", COLLECTION, query="limit=2&offset=2")
+    assert first[0] == second[0] == 200
+    assert first[2]["x-total-count"] == "4"
+    ids = [item["id"] for item in _body(first)]
+    ids += [item["id"] for item in _body(second)]
+    assert ids == [older_id, *tie_ids]
+    assert len(set(ids)) == 4  # no duplicates across the page boundary
+
+
 def test_get_item_returns_the_entry_and_404s(rd: Any) -> None:
     api, fake = rd
     api.as_caller(PM)
@@ -763,3 +804,191 @@ def test_unmatched_reference_data_subpath_is_404(rd: Any) -> None:
     api.as_caller(ADMIN)
     result = api.call("GET", f"{COLLECTION}/a/b")
     assert result[0] == 404
+
+
+# ==========================================================================
+# Composed-statement goldens (design §E.3; task 8.4)
+# ==========================================================================
+
+_ENTRY_COLUMNS_TEXT = (
+    "id, type, code, name, description, status, attributes, "
+    "created_by, created_at, updated_at"
+)
+
+
+def test_composed_statement_column_constant_is_a_tuple_with_legacy_text() -> None:
+    """Task 8.4 (design §E.1(a) / §E.3): ``_ENTRY_COLUMNS`` is a tuple of
+    column names whose ``", "`` join is byte-identical to the legacy text, and
+    the hand-built list SQL constants are gone."""
+    assert reference_data._ENTRY_COLUMNS == tuple(_ENTRY_COLUMNS_TEXT.split(", "))
+    for deleted in (
+        "_COUNT_BASE",
+        "_SELECT_LIST_BASE",
+        "_LIST_ORDER_BY",
+        "_LIST_LIMIT_OFFSET",
+    ):
+        assert not hasattr(reference_data, deleted)
+
+
+def test_composed_statement_select_constants_are_byte_identical() -> None:
+    """Task 8.4 (design §E.3): the migrated SELECT constants equal the text
+    captured before the migration."""
+    assert reference_data._SELECT_ENTRY_BY_ID == (
+        f"SELECT {_ENTRY_COLUMNS_TEXT} FROM service_catalog_reference_data "
+        "WHERE id = %s"
+    )
+    assert reference_data._SELECT_ENTRY_BY_TYPE_CODE == (
+        f"SELECT {_ENTRY_COLUMNS_TEXT} FROM service_catalog_reference_data "
+        "WHERE type = %s AND code = %s"
+    )
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected"),
+    [
+        pytest.param(
+            {"type_": None, "status": None, "offset": 5, "limit": 2},
+            [
+                ("SELECT COUNT(*) FROM service_catalog_reference_data", ()),
+                (
+                    (
+                        f"SELECT {_ENTRY_COLUMNS_TEXT} "
+                        "FROM service_catalog_reference_data "
+                        "ORDER BY created_at, id LIMIT %s OFFSET %s"
+                    ),
+                    (2, 5),
+                ),
+            ],
+            id="zero-filters",
+        ),
+        pytest.param(
+            {"type_": "jeopardyCode", "status": None, "offset": 0, "limit": 10},
+            [
+                (
+                    (
+                        "SELECT COUNT(*) FROM service_catalog_reference_data "
+                        "WHERE type = %s"
+                    ),
+                    ("jeopardyCode",),
+                ),
+                (
+                    (
+                        f"SELECT {_ENTRY_COLUMNS_TEXT} "
+                        "FROM service_catalog_reference_data "
+                        "WHERE type = %s "
+                        "ORDER BY created_at, id LIMIT %s OFFSET %s"
+                    ),
+                    ("jeopardyCode", 10, 0),
+                ),
+            ],
+            id="type-filter",
+        ),
+        pytest.param(
+            {"type_": None, "status": "retired", "offset": 1, "limit": 5},
+            [
+                (
+                    (
+                        "SELECT COUNT(*) FROM service_catalog_reference_data "
+                        "WHERE status = %s"
+                    ),
+                    ("retired",),
+                ),
+                (
+                    (
+                        f"SELECT {_ENTRY_COLUMNS_TEXT} "
+                        "FROM service_catalog_reference_data "
+                        "WHERE status = %s "
+                        "ORDER BY created_at, id LIMIT %s OFFSET %s"
+                    ),
+                    ("retired", 5, 1),
+                ),
+            ],
+            id="status-filter",
+        ),
+        pytest.param(
+            {"type_": "milestoneCode", "status": "active", "offset": 0, "limit": 50},
+            [
+                (
+                    (
+                        "SELECT COUNT(*) FROM service_catalog_reference_data "
+                        "WHERE type = %s AND status = %s"
+                    ),
+                    ("milestoneCode", "active"),
+                ),
+                (
+                    (
+                        f"SELECT {_ENTRY_COLUMNS_TEXT} "
+                        "FROM service_catalog_reference_data "
+                        "WHERE type = %s AND status = %s "
+                        "ORDER BY created_at, id LIMIT %s OFFSET %s"
+                    ),
+                    ("milestoneCode", "active", 50, 0),
+                ),
+            ],
+            id="all-filters",
+        ),
+    ],
+)
+def test_composed_statement_list_entries_are_byte_identical(
+    kwargs: dict[str, Any], expected: list[tuple[str, tuple[Any, ...] | None]]
+) -> None:
+    """Task 8.4 (design §E.1(b) / §E.3): the count and page statements composed
+    by ``count_from`` + ``select_from(..., limit_offset=True)`` equal the text
+    captured before the migration, with every filter value bound."""
+    fake = ReferenceDSQL()
+    total, entries = reference_data.list_entries(fake, **kwargs)
+    assert total == 0
+    assert entries == []
+    assert fake.executed == expected
+
+
+# ==========================================================================
+# Review follow-ups (RC-4 / RC-6 — add-reference-data-management)
+# ==========================================================================
+
+
+class _NoRowcountResult:
+    """An executor result that exposes no ``rowcount`` attribute (RC-4)."""
+
+    def fetchall(self) -> list[tuple[Any, ...]]:
+        return []
+
+
+class _NoRowcountConn:
+    """Minimal Executor whose results lack ``rowcount`` (RC-4)."""
+
+    def execute(self, sql: str, params: Any = None) -> _NoRowcountResult:
+        return _NoRowcountResult()
+
+    def transaction(self) -> Any:
+        return None
+
+
+def test_retire_entry_without_rowcount_never_claims_success() -> None:
+    # RC-4: a result lacking ``rowcount`` must not be optimistically assumed
+    # to have retired the entry (that would write an outbox event for an
+    # update that may not have applied). Raising aborts the transaction.
+    with pytest.raises(AttributeError):
+        reference_data.retire_entry(_NoRowcountConn(), str(uuid.uuid4()))
+
+
+def test_create_entry_raises_explicit_error_when_reload_misses(
+    rd: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # RC-6: the post-INSERT reload cannot miss in the same transaction; if it
+    # ever does, raise an explicit internal error instead of returning an
+    # empty dict that surfaces as a diagnostic-free KeyError 500.
+    _, fake = rd
+    monkeypatch.setattr(reference_data, "load_entry", lambda conn, id_: None)
+    with pytest.raises(RuntimeError, match="not found after INSERT"):
+        reference_data.create_entry(
+            fake,
+            entry_id=str(uuid.uuid4()),
+            type_="jeopardyCode",
+            code="RELOAD-MISS",
+            name="Reload miss",
+            description=None,
+            attributes={},
+            created_by="oo-sub",
+            correlation_id="corr-rc6",
+        )

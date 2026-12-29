@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T22:40:11.861Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: test PASS from test-engineer",
+  "body": "Test stage complete: factory/test-report.md carries the full 138-scenario traceability matrix (all PASS) plus the 5 review-focus rows; per-package coverage PO 89.8% / PM 88.0% / SO 92.6%. Added tests/integration/test_project_hierarchy_dev.py (7 passed), 6 deterministic child-order contract tests in product-ordering, 2 umbrella-exclusion contract tests in service-ordering, and the project-management release-view fake in product_ordering_wsgi. Suites: PO 885, PM 891, SO 399 unit passed; contract 400 passed; integration 7 passed; portal 90 (--no-file-parallelism), studio 36; openspec validate and redocly lint valid; ruff/format/typecheck clean. Digest before/after equal 06be5cd9cc2906f08ae16b3d62679a8c7c4b835f6583e57eccdb4f837c8eabf6. Playwright e2e and cloud integration skipped (deployment disabled).",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "ef84d4a8-8a35-4ef9-ba05-381841cb9b47",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4298"
+}

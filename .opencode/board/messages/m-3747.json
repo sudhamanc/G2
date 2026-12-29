@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:17:25.401Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3587",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in the test stage: ordersScreen.test.tsx (32 tests) passes in the Studio suite (256/256) - list po-1/po-2 with plan state + jeopardy labels/icons, open link navigating to the order route, open-by-identifier keyboard, role refusal with zero reads, loading/empty/error+Retry/403 refused/footer states, zero live subscriptions, axe clean. The hostile order-id cases (14 rejected with zero new calls) and accepted po-1/UUID reaching params.path/query are covered in orderOperationsSecurity.test.tsx; the new gated Playwright spec selects the order via order-plan-open-* and asserts the design testids. No findings.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3747"
+}

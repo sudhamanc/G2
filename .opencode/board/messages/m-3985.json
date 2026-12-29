@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T03:57:51.088Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: review-code PASS from code-reviewer",
+  "body": "Re-review on digest aee2fc8c after tasks 10.1/10.2 added only docs/runbooks/archetype-registry-release.md and scripts/smoke_archetype_registry.py; no source/contract/spec/test changed. Both new files verified: smoke script request shapes match delivered contracts/handlers, py_compile OK, --list-checks C01-C12 exit 0, no automated test references it, no embedded endpoint/secret; runbook gate and synth assertions reproduced (28 stacks, synth exit 0, no nag findings). Fresh re-runs match the refreshed test report: 1228/572/439 unit (coverage 96/93/94), contract 358 (+bare 17/27 skipped), integration 71, security 51, dev collect 15, infra full 32 suites/653 tests, migration lambdas 16+16, api-clients 3, ruff/format/mypy src, openspec --strict valid, Redocly 0 errors, AsyncAPI 0 errors, traceability 119+5 rows. Residual risk: accepted residuals R-1..R-10; deploy/smoke human-gated and not run. Advisory items RC-1..RC-5 carried; new RC-6..RC-10 (runbook build emits 132 untracked .js/.d.ts — artifacts cleaned by reviewer; smoke URL allowlist parity; MessageAction SUPPRESS; residual smoke rows; script lint/format). No blocker or major.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "6a842154-b618-4480-8b78-bee9cfab05e2",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3985"
+}

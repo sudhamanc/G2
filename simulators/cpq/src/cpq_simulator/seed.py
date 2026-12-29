@@ -11,6 +11,11 @@ The walking-skeleton template set is the "OTT Security + DIA bundle"
 and the revision shape (``action: modify`` + an ``orderRelationship`` carrying
 ``{{relatedOrderId}}``). Cancellation needs no template (built in code from
 ``relatedOrderId``, design §3.4).
+
+The project-hierarchy templates (``tpl-umbrella-order`` and ``tpl-child-order``,
+``add-project-hierarchy-model`` task 5.1) are demonstration data for the
+release-driven hierarchy — baseline §0: the requirement is the platform's
+behaviour.
 """
 
 from __future__ import annotations
@@ -332,6 +337,105 @@ def _engaged_party() -> list[dict[str, Any]]:
             "@referredType": "Organization",
         }
     ]
+
+
+# -- project-hierarchy order templates (add-project-hierarchy-model, task 5.1) --
+# Demonstration mechanism only (baseline §0 — the requirement is the platform's
+# behaviour): ``tpl-umbrella-order`` is an agreement-path umbrella order
+# carrying the TMF651 agreement reference only (no parent-order or project
+# reference, three sites); ``tpl-child-order`` carries the parent-order,
+# agreement and project references and names the released site ``site-a``.
+
+#: The umbrella-order template id (agreement path, agreement reference only,
+#: multi-site — accepted as the project's umbrella order).
+HIERARCHY_UMBRELLA_TEMPLATE_ID = "tpl-umbrella-order"
+
+#: The child-order template id (parent + agreement + project references,
+#: naming the released site ``site-a``).
+HIERARCHY_CHILD_TEMPLATE_ID = "tpl-child-order"
+
+#: The fixed demo project id the child template names. The project is created
+#: when the umbrella order is accepted (project-management generates its id),
+#: so a demo or test points this at the project it created (the template-row
+#: update precedent, board m-0281).
+HIERARCHY_DEMO_PROJECT_ID = "b1c2d3e4-0000-4000-8000-000000000001"
+
+#: The demo site the child template names — one of the umbrella template's
+#: sites; it must be released before the child order is accepted.
+HIERARCHY_DEMO_SITE_CODE = "site-a"
+
+
+def _hierarchy_order(
+    template_id: str,
+    name: str,
+    description: str,
+    *,
+    places: list[dict[str, Any]],
+    quantity: int,
+    parent_order_id: str | None = None,
+    project_id: str | None = None,
+) -> dict[str, Any]:
+    """One project-hierarchy demo template: the delivered agreement-path shape
+    (``{{externalId}}``, agreement ``agr-1`` for the demo customer ``cust-1``,
+    the seeded demo product spec, ``ba-acme``) with the given ``places``; a
+    child template adds the parent-order and project references (the parent id
+    is the builder's ``{{relatedOrderId}}`` placeholder — the umbrella order
+    the trigger names)."""
+    order: dict[str, Any] = {
+        "@type": "ProductOrder",
+        "category": "enterprise",
+        "externalId": [
+            {
+                "@type": "ExternalIdentifier",
+                "owner": "cpq-simulator",
+                "externalIdentifierType": "ProductOrder",
+                "id": "{{externalId}}",
+            }
+        ],
+        "agreementReference": _agreement_reference("agr-1"),
+        "productOrderItem": [
+            {
+                "id": "1",
+                "action": "add",
+                "quantity": quantity,
+                "product": _product(
+                    "OTT Security + DIA bundle",
+                    AGREEMENT_DEMO_PRODUCT_SPEC_ID,
+                    1000,
+                ),
+            }
+        ],
+        "place": places,
+        "relatedParty": [
+            {
+                "role": "customer",
+                "partyOrPartyRole": {
+                    "@type": "PartyRef",
+                    "id": AGREEMENT_DEMO_CUSTOMER_ID,
+                    "name": "Acme Enterprises",
+                },
+            }
+        ],
+        "billingAccount": {"@type": "BillingAccountRef", "id": "ba-acme"},
+        "requestedStartDate": "2027-05-15T00:00:00Z",
+        "requestedCompletionDate": "2027-06-15T00:00:00Z",
+    }
+    if parent_order_id is not None:
+        order["parentOrderReference"] = {
+            "@type": "ProductOrderRef",
+            "id": parent_order_id,
+        }
+    if project_id is not None:
+        order["projectReference"] = {
+            "@type": "CustomerProjectRef",
+            "id": project_id,
+        }
+    return {
+        "id": template_id,
+        "name": name,
+        "description": description,
+        "productOrder": order,
+    }
 
 
 #: The three seeded templates (design §4). ``{{externalId}}`` and
@@ -708,6 +812,39 @@ SEED_TEMPLATES: dict[str, dict[str, Any]] = {
         ),
         "adoptionBatch": _migration_adoption_payload(50),
     },
+    # -- project-hierarchy templates (add-project-hierarchy-model, task 5.1) --
+    # ``tpl-umbrella-order``: agreement-path umbrella order — the TMF651
+    # agreement reference only (no parent-order or project reference), three
+    # sites, quantity within agr-1's contracted value; accepted as the project's
+    # umbrella order (its sites register unreleased).
+    # ``tpl-child-order``: child order naming the released site ``site-a`` with
+    # the parent-order reference (the trigger's ``{{relatedOrderId}}``), the
+    # parent's agreement ``agr-1`` and the project reference.
+    HIERARCHY_UMBRELLA_TEMPLATE_ID: _hierarchy_order(
+        HIERARCHY_UMBRELLA_TEMPLATE_ID,
+        "Project hierarchy — umbrella order (agreement path, three sites)",
+        "Agreement-path umbrella order for agr-1: TMF651 agreement reference only "
+        "(no parent-order or project reference), three sites — accepted as the "
+        "project's umbrella order; its sites register unreleased.",
+        places=[
+            _place("Site A", "site-a"),
+            _place("Site B", "site-b"),
+            _place("Site C", "site-c"),
+        ],
+        quantity=3,
+    ),
+    HIERARCHY_CHILD_TEMPLATE_ID: _hierarchy_order(
+        HIERARCHY_CHILD_TEMPLATE_ID,
+        "Project hierarchy — child order (parent, agreement and project references)",
+        "Child order naming the released site site-a: carries the parent-order "
+        "reference (the umbrella order supplied as relatedOrderId), the parent's "
+        "agreement agr-1 and the project reference — validated against the parent, "
+        "the project and the site's release state at intake.",
+        places=[_place("Site A", HIERARCHY_DEMO_SITE_CODE)],
+        quantity=1,
+        parent_order_id="{{relatedOrderId}}",
+        project_id=HIERARCHY_DEMO_PROJECT_ID,
+    ),
 }
 
 

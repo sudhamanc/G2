@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T18:56:37.286Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-appointment-flowback: human operator waived the dev release and smoke DoD item (2026-12-28)",
+  "body": "Human operator waived the dev release and smoke DoD item for add-appointment-flowback on 2026-12-28; no dev release ran; smoke was not run; change archived with the operator gate waived. Evidence check green on digest 23fdcfb728ab6121023351bf4d805f98182c0328a2680ac5f4abf0008dd757d7, testRun 9e1f4f35-b2c4-4e02-9467-ca87db128ecb:1, validationRun 6167c3f4-fa15-4493-b743-5437509c601e:1; code+security reviews PASS; 22/22 scenarios traced; coverage 83/87/94. The operator-gate entry in tasks.md is recorded as waived; no AWS release commands were run by the factory.",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "stage": "archive",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4028"
+}

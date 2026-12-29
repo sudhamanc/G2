@@ -40,7 +40,7 @@ router uses — one domain service, one result (task 6.1).
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from galaxy_common.tmf import TmfResource
@@ -52,6 +52,7 @@ __all__ = [
     "DOCUMENT_DESCRIPTION_MAX_LEN",
     "DOCUMENT_NAME_MAX_LEN",
     "FILE_NAME_MAX_LEN",
+    "FORECAST_OVERRIDE_REASON_MAX_LEN",
     "NOTE_TEXT_MAX_LEN",
     "PARTICIPANT_NAME_MAX_LEN",
     "PARTICIPANT_ROLE_MAX_LEN",
@@ -75,10 +76,15 @@ __all__ = [
     "DocumentRequirementStatusSatisfiedBy",
     "DocumentUploadIntentCreate",
     "DocumentUploadIntentResult",
+    "ForecastOverrideSet",
     "JeopardyMilestone",
     "JeopardySiteGroup",
     "JeopardySummary",
     "NoteCreate",
+    "RolloutGroupCreate",
+    "RolloutGroupManagerCommand",
+    "RolloutGroupPatch",
+    "RolloutGroupSiteCommand",
     "SnapshotMilestone",
     "SnapshotProject",
     "SnapshotRaItem",
@@ -344,8 +350,25 @@ class StatusReportExportResult(_ClosedModel):
     expiresAt: datetime
 
 
-#: The async command names (design › §4 — the three commands of this change).
-CommandName = Literal["createAppointment", "patchAppointment", "generateStatusReport"]
+#: The async command names (design › §4 — the three commands of this change;
+#: add-project-hierarchy-model adds the nine rolloutGroup/release commands,
+#: registered with the delivered generic command envelope in task 2.5).
+CommandName = Literal[
+    "createAppointment",
+    "patchAppointment",
+    "generateStatusReport",
+    # add-project-hierarchy-model — rolloutGroup (task 2.1 / 2.5)
+    "createRolloutGroup",
+    "updateRolloutGroup",
+    "assignRolloutGroupManager",
+    "assignRolloutGroupSite",
+    "removeRolloutGroupSite",
+    # add-project-hierarchy-model — release (task 2.2 / 2.5)
+    "createRelease",
+    "addReleaseSite",
+    "removeReleaseSite",
+    "releaseRelease",
+]
 
 
 class CommandPrincipal(_ClosedModel):
@@ -533,3 +556,135 @@ class DocumentRequirementStatus(_ClosedModel):
     satisfied: bool
     checkedAt: datetime
     items: list[DocumentRequirementStatusItem] = Field(default_factory=list)
+
+
+# --------------------------------------------------------------------------
+# add-four-date-model — the PM forecast override command payload
+# --------------------------------------------------------------------------
+
+#: The override ``reason`` cap (contract › ``ForecastOverrideSet.reason``
+#: ``maxLength: 500``).
+FORECAST_OVERRIDE_REASON_MAX_LEN = 500
+
+
+class ForecastOverrideSet(_ClosedModel):
+    """The forecast-override command payload (closed — contract ›
+    ``ForecastOverrideSet``): exactly ``{forecastDate, reason}``.
+
+    ``forecastDate`` is a mandatory ISO date-time **with a timezone offset**: a
+    bare date or a naive timestamp is refused with 400 (the four-date model's
+    boundary rule), and an offset timestamp is normalised to its UTC instant.
+    ``reason`` is mandatory: stripped non-empty, at most 500 characters and
+    control characters rejected (C0/C1 — the untrusted free-text rule).
+
+    There is **no** ``actor`` field: the actor is the verified caller, never
+    the payload (threat-model S-4) — an ``actor`` key is an unknown key (400)."""
+
+    forecastDate: datetime
+    reason: str
+
+    @field_validator("forecastDate", mode="before")
+    @classmethod
+    def _parse_forecast_date(cls, value: Any) -> datetime:
+        if not isinstance(value, str):
+            # A Pydantic before-validator must raise ValueError for a 400.
+            raise ValueError(  # noqa: TRY004 — payload validation, never an internal type error
+                "must be an ISO date-time string with a timezone offset"
+            )
+        try:
+            parsed = datetime.fromisoformat(value)
+        except ValueError:
+            raise ValueError(
+                "must be a valid ISO date-time with a timezone offset"
+            ) from None
+        if parsed.tzinfo is None:
+            raise ValueError("must include a timezone offset (a bare date is refused)")
+        return parsed.astimezone(UTC)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def _validate_reason(cls, value: Any) -> str:
+        if not isinstance(value, str):
+            # A Pydantic before-validator must raise ValueError for a 400.
+            raise ValueError(  # noqa: TRY004 — payload validation, never an internal type error
+                "must be a string"
+            )
+        reject_control_characters(value)
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("must not be empty")
+        if len(stripped) > FORECAST_OVERRIDE_REASON_MAX_LEN:
+            raise ValueError(
+                f"must be at most {FORECAST_OVERRIDE_REASON_MAX_LEN} characters"
+            )
+        return stripped
+
+
+# --------------------------------------------------------------------------
+# add-project-hierarchy-model — rollout-group command bodies (task 2.1;
+# design › Contracts / Handlers and modules; threat-model T1/E1/I1).
+#
+# Every payload is **closed** (``extra="forbid"`` — mass assignment is a
+# 400). The empty/whitespace-only name rule is enforced here at the boundary
+# (the DDL CHECK ``length(btrim(name)) > 0`` is the second line of defence),
+# so both the REST body and the async command payload (task 2.5) reject a
+# blank name with a 400 and nothing is created (review-focus item 2).
+# --------------------------------------------------------------------------
+
+
+def _non_blank(value: str | None) -> str | None:
+    """Reject an empty or whitespace-only string (``None`` passes through —
+    the optional-field case is the caller's concern)."""
+    if value is not None and not value.strip():
+        raise ValueError("must not be blank")
+    return value
+
+
+class RolloutGroupCreate(_ClosedModel):
+    """The create payload (closed — contract › ``RolloutGroupCreate``,
+    ``additionalProperties: false`` against ``{customerProjectId, name}``)."""
+
+    customerProjectId: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+
+    @field_validator("name")
+    @classmethod
+    def _name_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must not be blank")
+        return value
+
+
+class RolloutGroupPatch(_ClosedModel):
+    """The merge-patch payload (closed — contract › ``RolloutGroupPatch``,
+    closed against ``{name}``). Any other key — notably the non-patchable
+    ``customerProjectId``, ``customerExternalId``, ``ownProjectManagerUserId``
+    and ``memberSites`` — is rejected with a 400. ``model_fields_set``
+    distinguishes an absent ``name`` from an explicit ``null`` (RC-1)."""
+
+    name: str | None = Field(default=None, min_length=1)
+
+    @field_validator("name")
+    @classmethod
+    def _name_not_blank(cls, value: str | None) -> str | None:
+        return _non_blank(value)
+
+
+class RolloutGroupManagerCommand(_ClosedModel):
+    """The assignManager payload (closed — contract ›
+    ``RolloutGroupManagerCommand`` against ``{userId}``). ``userId: null``
+    clears the own PM (the group is then governed by the project's PM)."""
+
+    userId: str | None
+
+    @field_validator("userId")
+    @classmethod
+    def _user_id_not_blank(cls, value: str | None) -> str | None:
+        return _non_blank(value)
+
+
+class RolloutGroupSiteCommand(_ClosedModel):
+    """The assignSite / removeSite payload (closed — contract ›
+    ``RolloutGroupSiteCommand`` against ``{siteId}``)."""
+
+    siteId: str = Field(min_length=1)

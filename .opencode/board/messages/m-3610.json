@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:45:06.471Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: build PASS from frontend-developer",
+  "body": "Implemented reusable FalloutQueue (tasks, jobs Map or plan.job[] array, jobsPending): columns order/item/step/reason(+failureCode)/attempts/actions, Compensate only when job?.pastPONR === false (fail closed on missing/pending/undefined), Loading step… while jobs pending then —, ConfirmAction copy/test hooks, one Idempotency-Key per dialog instance reused across resubmits and rotated for the next confirmation, 200 status banner, 409/403/404/400/5xx ApiError banner with reason/message/correlation id + dialog close + onSettled queue refresh, network banner without correlation id, keyboard operable and axe clean with dialog open. Consumers 2.6/2.7 pass tasks/jobs/jobsPending and own loading/empty/error/refusal states.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "fff5b6f3-9acc-4143-b4d3-ec64cb86fa41",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3610"
+}

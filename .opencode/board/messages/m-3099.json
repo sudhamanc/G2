@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-26T23:08:19.828Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD: fail-closed peer reads immediately before the write transaction; 409 StaleDeclaration reason; 503 UpstreamUnavailable",
+  "body": "Guard/validation order is authn -> authz -> closed parse -> immutability/state -> local existence+reference checks -> peer read (only for guarded fields: archetype applicableModifiers/ponrMilestone/pattern/patternVariants edits and retirement; modifier domain edits and retirement; resolution single-version read) -> candidate guard evaluation -> one OCC-retried DSQL transaction (change + outbox + audit) -> post-commit publish. Peer reads occur immediately before the transaction, not inside the retry loop (bounded: <=2 GETs per product-catalog mutation, <=2 collection pages per guard, 1 GET per resolution); the sub-second cross-database write-skew window is the accepted ADR-0035 residual. Reason codes: 409 StaleDeclaration for stale declarations on transition/promotion rollback/resolution; 409 StateConflict otherwise; 503 UpstreamUnavailable naming product-catalog (service-catalog side) or the archetype and modifier registry (product-catalog side).",
+  "refs": [
+    "contracts/openapi/service-catalog.yaml"
+  ],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3099"
+}

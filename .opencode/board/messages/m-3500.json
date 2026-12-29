@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-27T23:44:44.579Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 3.7 orchestration command jeopardy evaluation ready for review",
+  "body": "Implemented task 3.7 in services/orchestration/src/orchestration/commands.py with tests in tests/test_commands.py. Each mutation transaction now evaluates plan-item jeopardy sources with the new state (ADR-0038): hold/unhold set the hold source and raise/clear on an effective-flag flip (order-held / hold-released); fallout actions evaluate the item state (fallout while remaining in fallout; recovered on retry/skip); cancellation marks cancelled items notApplicable, clears atRisk/overdue and time sources, emits one PlanItemAtRiskClearedEvent reason not-applicable on a flip and clears jeopardy once. Risky spots: (1) pending non-final items also receive hold jeopardy per LLD hold = plan state hold and item not completed (updated delivered test_a_hold_freezes_progress); (2) time sources stepTimer/slippage clear when the item is overdue via the shared scheduling module; (3) saga actions leave the item in fallout so an unflagged fallout item raises once with reason fallout; (4) task 3.7 also updated tests/test_commands.py plan-building trigger tests to seed the product-ordering fake because task 3.4 now reads the product order. Verify: cd services/orchestration && uv run pytest tests/test_commands.py -q (38 passed); ruff check/format clean; mypy --strict src clean (pre-existing conftest test typing errors untouched).",
+  "refs": [
+    "services/orchestration/src/orchestration/commands.py",
+    "services/orchestration/tests/test_commands.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3500",
+  "closedTs": "2026-12-28T02:29:23.946Z"
+}

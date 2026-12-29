@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-26T22:49:58.285Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD key choice: Studio routes/queries and fallout confirmation semantics (plan resolution, order-scoped + global queue, key per confirmation, PONR fail-closed)",
+  "body": "LLD key choices for Galaxy Studio order operations (design.md › UI › Routes and screens, Queries/cache keys and fallback, Fallout actions):\n\n- Routes: /operations/orders (plan list from listProcessFlow{limit:100} + open-by-order-identifier form validated as ^[A-Za-z0-9._-]{1,128}$ with inline error and no request on invalid input), /operations/orders/$orderId (order status + plan graph + order-scoped open-fallout panel), /operations/fallout (global queue). Role gate orderOperations|admin (ACCESS-refused and zero reads on a miss; server 403 renders AccessRefused with reason + correlation id). Nav links hidden for other roles; LiveIndicator/StaleBanner in RootLayout; StudioEnv gains VITE_ORCHESTRATION_API_BASE_URL and optional VITE_APPSYNC_EVENTS_URL; createGalaxyStudioClients gains createOrchestrationClient with the /tmf-api/processFlowManagement/v4 base.\n- Query keys: ['orderPlans'], ['orderPlans','order',orderId], ['orderStatus',orderId], ['orderPlan',planId], ['falloutTasks','open'] / ['falloutTasks','open',orderId], ['planJobs',planId]; retrieveOrderStatus/retrieveProcessFlow 404 treated as null; not-found = empty plan lookup + null order status; plan resolved from orderStatus.planId else first plan (selector only when >1 plan); order detail subscribes /orders/{orderId}, global queue /ops/fallout.\n- Fallout actions: one Idempotency-Key per confirmation dialog instance sent with POST /falloutTask/{id}/actions; step name from Job.stepName and PONR from Job.pastPONR of the plan-item projection (order page: plan.job[]; global queue: useJobsByPlan per distinct plan), compensate offered only when pastPONR === false (fail closed when the job is unknown); 409/403/404/5xx set a page banner with TMF reason/message/correlation id, close the dialog and invalidate falloutTasks + order/plan keys; no cancel action.\n\nRejected: offering compensate from client-side inference without the projection; patching the queue from event payloads; per-submit idempotency keys (the same confirmation must resend the same key).\n",
+  "refs": [
+    "openspec/changes/add-vertical-slice-ui/design.md",
+    "apps/studio/src/lib/api/clients.tsx",
+    "apps/studio/src/lib/roles.ts"
+  ],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3059"
+}

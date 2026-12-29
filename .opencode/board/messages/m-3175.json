@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:42:43.832Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Task 3.2 done: product-ordering repository SQL migrated per design section E.1(a)/(b)/(c) - column-list f-string SELECTs to select_from (column constants now tuple[str, ...]), list helpers to count_from + select_from(..., limit_offset=True), and the three dynamic patch-UPDATE builders to update_from with the fixed patchable dicts unchanged; statically-constant concatenation left per section E.1(f). Pre-migration executed SQL captured and diffed post-migration: byte-identical; goldens pin it. Only the two declared files edited (pre-existing events.py change is Phase B task 2.1). Residual risk: Phase D guard (4.1) not yet built; a section F.1 prototype reports zero flagged nodes in repository.py.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "b2eddd66-c981-4d5d-9a9b-fc30e59f6c69",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3175"
+}

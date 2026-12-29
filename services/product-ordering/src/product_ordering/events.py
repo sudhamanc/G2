@@ -15,7 +15,7 @@ AGENTS.md §2.4). Consumers dedupe on ``eventId`` (== envelope ``id`` ==
 outbox row id).
 
 Envelope invariants (contracts/asyncapi/product-ordering.yaml; hub ruling
-m-0025): all four types are **order-scoped** — ``subject`` = the order id,
+m-0025): all five types are **order-scoped** — ``subject`` = the order id,
 ``orderid`` and ``correlationid`` extensions required, ``source`` =
 ``urn:galaxy:product-ordering``, ``data.eventId`` == envelope ``id``.
 """
@@ -25,26 +25,27 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from galaxy_common import db
 from galaxy_common.db import ConnectionProvider, Executor
 from galaxy_common.events import (
     EventSpec,
-    HubPublishError,
     OutboxRow,
     OutboxWriter,
 )
 from galaxy_common.observability import setup_observability
+from galaxy_common.outbox import OutboxBinding
 
-from product_ordering import deps, repository
+from product_ordering import deps
 
 __all__ = [
     "COMPONENT",
     "OUTBOX_TABLE",
+    "attribute_value_change_spec",
     "cancel_create_spec",
     "cancel_state_change_spec",
     "create_event_spec",
     "publish_rows",
     "state_change_spec",
+    "write_attribute_value_change_event",
     "write_cancel_create_event",
     "write_cancel_state_change_event",
     "write_create_event",
@@ -62,11 +63,17 @@ COMPONENT = "product-ordering"
 #: hub sweeper's ``GALAXY_OUTBOX_TABLES`` registry).
 OUTBOX_TABLE = "product_ordering_outbox"
 
-#: The four event types (contracts/asyncapi/product-ordering.yaml).
+#: The shared post-commit publish tail bound to this component's registry
+#: table; the publisher factory (``deps.get_publisher``) is resolved per call
+#: (design §A.1 / §D, ADR-0032).
+OUTBOX = OutboxBinding(table=OUTBOX_TABLE, publisher=deps.get_publisher)
+
+#: The five event types (contracts/asyncapi/product-ordering.yaml).
 PRODUCT_ORDER_CREATE = "ProductOrderCreateEvent"
 PRODUCT_ORDER_STATE_CHANGE = "ProductOrderStateChangeEvent"
 CANCEL_PRODUCT_ORDER_CREATE = "CancelProductOrderCreateEvent"
 CANCEL_PRODUCT_ORDER_STATE_CHANGE = "CancelProductOrderStateChangeEvent"
+PRODUCT_ORDER_ATTRIBUTE_VALUE_CHANGE = "ProductOrderAttributeValueChangeEvent"
 
 
 # --------------------------------------------------------------------------
@@ -76,7 +83,11 @@ CANCEL_PRODUCT_ORDER_STATE_CHANGE = "CancelProductOrderStateChangeEvent"
 
 def create_event_spec(*, order_id: str, resource: dict[str, Any]) -> EventSpec:
     """``ProductOrderCreateEvent`` — the **full** accepted order resource
-    (so change 5's service-ordering can decompose without a read-back hop)."""
+    (so change 5's service-ordering can decompose without a read-back hop).
+    The resource carries the server-assigned ``orderClassification`` and, for
+    a child order, its ``parentOrderReference`` / ``projectReference`` /
+    ``agreementReference`` extensions (design › Workflows › child-order intake
+    step 6; task 3.3)."""
     return EventSpec(
         component=COMPONENT,
         event_type=PRODUCT_ORDER_CREATE,
@@ -137,6 +148,35 @@ def cancel_state_change_spec(
     )
 
 
+def attribute_value_change_spec(
+    *,
+    order_id: str,
+    expected_completion_date: str | None,
+    requested_completion_date: str | None,
+    changed_fields: Sequence[str],
+) -> EventSpec:
+    """``ProductOrderAttributeValueChangeEvent`` — the order id, the two
+    post-change date values (``None`` when unset) and the date fields the
+    merge-patch changed (contract › ProductOrderAttributeValueChangeEventBody).
+
+    Order-scoped: ``subject`` = the order id, ``orderid`` extension populated.
+    """
+    return EventSpec(
+        component=COMPONENT,
+        event_type=PRODUCT_ORDER_ATTRIBUTE_VALUE_CHANGE,
+        subject=order_id,
+        event={
+            "productOrder": {
+                "id": order_id,
+                "expectedCompletionDate": expected_completion_date,
+                "requestedCompletionDate": requested_completion_date,
+                "changedFields": list(changed_fields),
+            }
+        },
+        order_id=order_id,
+    )
+
+
 # --------------------------------------------------------------------------
 # In-transaction outbox writes
 # --------------------------------------------------------------------------
@@ -157,8 +197,32 @@ def write_state_change_event(
     conn: Executor, *, order_id: str, state: str, correlation_id: str
 ) -> OutboxRow:
     """Write the ``ProductOrderStateChangeEvent`` row **inside the caller's
-    transaction** — every successful state change."""
+    transaction** — every successful state change, including an umbrella's
+    parent roll-up emission (the same event type; design › Events produced)."""
     spec = state_change_spec(order_id=order_id, state=state)
+    return OutboxWriter(table=OUTBOX_TABLE).write(
+        conn, spec, correlation_id=correlation_id
+    )
+
+
+def write_attribute_value_change_event(
+    conn: Executor,
+    *,
+    order_id: str,
+    expected_completion_date: str | None,
+    requested_completion_date: str | None,
+    changed_fields: Sequence[str],
+    correlation_id: str,
+) -> OutboxRow:
+    """Write the ``ProductOrderAttributeValueChangeEvent`` row **inside the
+    caller's transaction** — one per merge-patch that changed
+    ``expectedCompletionDate`` or ``requestedCompletionDate``."""
+    spec = attribute_value_change_spec(
+        order_id=order_id,
+        expected_completion_date=expected_completion_date,
+        requested_completion_date=requested_completion_date,
+        changed_fields=changed_fields,
+    )
     return OutboxWriter(table=OUTBOX_TABLE).write(
         conn, spec, correlation_id=correlation_id
     )
@@ -216,33 +280,4 @@ def publish_rows(
     stays unpublished and the hub sweeper recovers it; the API response is
     unaffected (the state change already committed).
     """
-    publisher = deps.get_publisher()
-    for row in rows:
-        try:
-            publisher.publish(row.envelope)
-        except HubPublishError as exc:
-            _logger.warning(
-                "hub publish failed; the outbox sweeper will recover the row",
-                extra={"eventId": row.id, "status": exc.status},
-            )
-            _metrics.add_metric("PublishFailures", "Count", 1)
-            continue
-        except Exception as exc:  # noqa: BLE001 — a publish failure is never fatal
-            _logger.warning(
-                "hub publish errored; the outbox sweeper will recover the row",
-                extra={"eventId": row.id, "error_type": type(exc).__name__},
-            )
-            _metrics.add_metric("PublishFailures", "Count", 1)
-            continue
-
-        def work(conn: Executor, row_id: str = row.id) -> None:
-            repository.mark_outbox_published(conn, row_id)
-
-        try:
-            db.transaction(work, provider=provider)
-        except Exception as exc:  # noqa: BLE001 — marking is best-effort
-            _logger.warning(
-                "outbox publish marking failed; the sweeper will republish "
-                "(consumers dedupe on eventId)",
-                extra={"eventId": row.id, "error_type": type(exc).__name__},
-            )
+    OUTBOX.publish(rows, provider=provider)

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:23:44.278Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3815",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Reviewed docs at test stage: capability/adapter/route/resolution endpoints/fields, manualTask read/completion shapes, Job capability fields and completionData confinement match the contract/integration tests and the demo/e2e script; documented example patterns validate through DSL/service-catalog tests. Advisory TW-ADV-1 (router docstring 17 vs 18 operations) remains routed to code-reviewer. No test finding.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3920"
+}

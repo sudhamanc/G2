@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T22:40:15.775Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: dispatched review-code to code-reviewer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "dc1f8754-a20f-47c3-ba6e-7d14b3ceb581",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4299"
+}

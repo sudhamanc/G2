@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:29:03.163Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: dispatched lld to technical-designer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "775a500a-323c-43a3-b65c-fac6f35c7c82",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3005"
+}

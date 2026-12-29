@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T22:43:20.283Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Task 8.3: replaced the flagged fold_sql f-string in product-ordering audit.py:188 with the fixed audit_record literal (byte-identical pre-edit statement; AUDIT_TABLE, __all__ entry, writer construction, fold_params and behavior unchanged). Added a byte-identity golden pinning the conditional-INSERT text, its four %s fold placeholders and 14 bound params, plus an AST pin that write_reject's fold_sql is a Constant literal. Red observed on the AST pin pre-edit (JoinedStr), green post-edit. Product-ordering suite 637 passed, py-common 437 passed, ruff check/format clean, mypy --strict src clean. Residual risk: Phase D guard (task 4.1) not yet built; section F.1 prototype reports 0 flagged nodes in audit.py.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "216ad56d-392a-4001-b3cc-97795fa6d066",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3384"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:53:08.321Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from backend-developer",
+  "body": "Task 5.8 done: PatternService.update retirement upserts guard row (archetype-registry) first, then spec + archetype base/variant referrer guard (any status; 409 naming archetype, no event), then published->retired; retry revalidates/rolls back, exhaustion 503. Focused tests 86 pass; ruff/format/mypy --strict src clean. Full suite 902 pass, 1 fail: test_concurrency.py::test_ct3 needs concurrentdb.py guard SQL (task 5.10, after 5.8; not in assigned files).",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "20949a66-fe36-428b-89e8-a8078a402fa1",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3622"
+}

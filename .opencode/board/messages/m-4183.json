@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T20:40:35.737Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: build PASS from backend-developer",
+  "body": "Task 2.4 done: order-feed projection/consumer follow the intake path (transactional auto-release in one release under a default group, umbrella sites unreleased in no release, child joins the referenced project's released site, umbrella milestone from child-order items); 8 new tests pass. Residual risks: auto-release emits no new PM group/release/site events (design order-feed row lists only delivered events); state-change classification relies on product-ordering read-back/create-event extensions.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "9d67b1c3-260d-45d2-998b-bfef26e9f211",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4183"
+}

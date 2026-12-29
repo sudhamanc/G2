@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:29:21.586Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3382",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test stage verified: product-ordering suite 658 passed; expected_completion_date insert/select/update round-trip and nullable legacy rows confirmed; parameterized SQL only. No defect.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3781"
+}

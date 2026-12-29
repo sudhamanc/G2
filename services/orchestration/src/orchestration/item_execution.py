@@ -29,7 +29,9 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
+import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -64,6 +66,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from galaxy_common import db
 from galaxy_common.secrets import assert_no_secrets
 from orchestration import audit, deps, domain, events, plan_builder, repository
+from orchestration.item_completion import record_completion
 
 __all__ = ["handler"]
 
@@ -76,6 +79,23 @@ DEFAULT_MARGIN_DAYS = 7
 #: The two wait phases a control callback can land in (the domain's constants).
 WAIT_FOR_COMPLETION = domain.WAIT_FOR_COMPLETION
 WAIT_FOR_OPERATOR = domain.WAIT_FOR_OPERATOR
+
+#: Manual-path guarded item transitions (design §3.4/§7.2 — add-capability-
+#: registry). Every manual-path write is a conditional UPDATE on the expected
+#: state; rowcount 0 is the caller's no-op (never a blind overwrite). The
+#: literals are fixed and parameterized (AGENTS.md §8.4); the repository owns
+#: the shared manual-task SQL, and these transitions live here because only
+#: the durable execution issues them.
+_GUARDED_ITEM_STATE = (
+    "UPDATE orchestration_plan_item "
+    "SET state = %s, state_changed_at = now(), updated_at = now() "
+    "WHERE id = %s AND state = %s"
+)
+_GUARDED_ITEM_FALLOUT = (
+    "UPDATE orchestration_plan_item "
+    "SET state = %s, last_error = %s, state_changed_at = now(), updated_at = now() "
+    "WHERE id = %s AND state = %s"
+)
 
 
 class RetryableInvokeError(Exception):
@@ -133,11 +153,15 @@ class InvokePayload(BaseModel):
 
 
 class ResultCallback(BaseModel):
-    """The hub's durable completion (``{kind:"result", …}``)."""
+    """The hub's durable completion (``{kind:"result", …}``) or the data-free
+    manual-task completion signal (``{kind:"result", source:"manualTask",
+    manualTaskId}`` — design §8.3; no completion data)."""
 
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["result"]
+    source: Literal["manualTask"] | None = None
+    manualTaskId: str | None = None
     externalRef: str | None = None
     confirmationId: str | None = None
     data: dict[str, Any] | None = None
@@ -284,6 +308,14 @@ def handler(event: Any, context: DurableContext) -> dict[str, Any]:
     if ctx.get("item_state") in domain.ITEM_TERMINAL_STATES:
         return {"status": "noop", "itemState": ctx.get("item_state")}
 
+    if ctx.get("manual"):
+        return _run_manual(
+            context,
+            ctx,
+            attempt=attempt,
+            reentry=0,
+            resume=ctx.get("manual_resume"),
+        )
     if ctx["completion_mode"] == "sync":
         return _run_sync(context, ctx)
     return _invoke_and_wait(context, ctx, attempt=attempt, reentry=0)
@@ -316,11 +348,12 @@ def _make_load_context(
             plan = repository.load_plan(conn, str(item["plan_id"]))
             if plan is None:
                 return None
+            was_rolled_over = item["state"] == "rolled_over"
             # A rollover resume: the g+1 execution's load-context transitions
             # ``rolled_over → running`` (a normal start event; the coordinator
             # no-ops on it via the state guard) and continues from
             # ``resume_state`` (ADR-0020 decision 4).
-            if item["state"] == "rolled_over":
+            if was_rolled_over:
                 repository.update_item_state(conn, item_id, state="running")
                 item = repository.load_item(conn, item_id)
                 assert item is not None
@@ -343,13 +376,14 @@ def _make_load_context(
                 execution_arn=execution_arn,
                 execution_name=execution_name,
             )
-            return {"item": item, "plan": plan}
+            return {"item": item, "plan": plan, "was_rolled_over": was_rolled_over}
 
         loaded = db.transaction(work, provider=deps.get_provider())
         if loaded is None:
             # The item (or its plan) is gone — a no-op context.
             return {"item_state": "missing"}
         item = loaded["item"]
+        was_rolled_over = bool(loaded.get("was_rolled_over"))
 
         # Resolve the pattern at the stamped version (an in-flight plan keeps
         # its version — D1) and fetch this item's step.
@@ -417,7 +451,41 @@ def _make_load_context(
         # steps — here, this step's compensation).
         compensations = _compensations_for(steps, str(item["step_id"]), step)
 
-        completion_mode = str(step.get("completionMode", "callback"))
+        # The target resolves from the pinned columns (design §7.1,
+        # add-capability-registry): an automated capability item takes the
+        # pinned system/operation/completion-mode (the pattern step fields are
+        # ignored); a manual item makes no external call; a NULL adapter_kind
+        # (fixed-system or pre-existing row) keeps the delivered pattern-step
+        # fallback. No resolution call ever happens here.
+        adapter_kind = item.get("adapter_kind")
+        capability_name = item.get("capability_name")
+        manual = False
+        if adapter_kind == "automated":
+            raw_system = item.get("resolved_system_id")
+            raw_operation = item.get("resolved_operation")
+            raw_mode = item.get("resolved_completion_mode")
+            if not raw_system or not raw_operation or not raw_mode:
+                raise RuntimeError(
+                    f"automated capability item '{item_id}' is missing its "
+                    "pinned routing columns"
+                )
+            system = str(raw_system)
+            operation = str(raw_operation)
+            completion_mode: str | None = str(raw_mode)
+        elif adapter_kind == "manual":
+            system = ""
+            operation = ""
+            completion_mode = None
+            manual = True
+        elif adapter_kind is None:
+            system = str(step.get("system", ""))
+            operation = str(step.get("operation", ""))
+            completion_mode = str(step.get("completionMode", "callback"))
+        else:
+            raise RuntimeError(
+                f"item '{item_id}' has unknown adapter_kind {adapter_kind!r}"
+            )
+
         timeout_seconds = _parse_duration_seconds(step.get("timeout")) or 86400.0
         jeopardy_after = _parse_duration_seconds(step.get("jeopardyAfter"))
         wait_seconds = jeopardy_after if jeopardy_after is not None else timeout_seconds
@@ -432,6 +500,9 @@ def _make_load_context(
         phase = WAIT_FOR_COMPLETION
         if item.get("state") == "rolled_over" and isinstance(resume_state, dict):
             phase = str(resume_state.get("phase", WAIT_FOR_COMPLETION))
+        manual_resume = (
+            resume_state if was_rolled_over and isinstance(resume_state, dict) else None
+        )
 
         return {
             "item_id": item_id,
@@ -445,9 +516,14 @@ def _make_load_context(
             "step_id": str(item["step_id"]),
             "step_name": item.get("step_name"),
             "site_id": item.get("site_id"),
-            "system": str(step.get("system", "")),
-            "operation": str(step.get("operation", "")),
+            "system": system,
+            "operation": operation,
             "completion_mode": completion_mode,
+            "capability": capability_name,
+            "adapter_kind": adapter_kind,
+            "manual": manual,
+            "manual_task_id": item.get("manual_task_id"),
+            "manual_resume": manual_resume,
             "poll_interval": poll_interval,
             "timeout_seconds": timeout_seconds,
             "jeopardy_after_seconds": jeopardy_after,
@@ -813,7 +889,941 @@ def _run_retry(
     context.step(
         _make_retry_item(ctx, new_attempt), name=f"retry-item{_suffix(next_reentry)}"
     )
+    if ctx.get("manual"):
+        return _run_manual(
+            context, ctx, attempt=new_attempt, reentry=next_reentry, resume=None
+        )
     return _invoke_and_wait(context, ctx, attempt=new_attempt, reentry=next_reentry)
+
+
+# --------------------------------------------------------------------------
+# The manual-task path (add-capability-registry — design §7.2)
+# --------------------------------------------------------------------------
+
+#: The timeout fallout reason (the spec's "timeout as its failure reason").
+MANUAL_TIMEOUT_REASON = "manual task timeout (step timeout)"
+
+
+def _run_manual(
+    context: DurableContext,
+    ctx: dict[str, Any],
+    *,
+    attempt: int,
+    reentry: int,
+    resume: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """``adapter_kind: manual`` — create (or reuse) the open manual task, wait
+    on the durable callback primitive (no polling), and choreograph jeopardy,
+    timeout fallout, cancellation, skip, amend and the rollover guard.
+
+    Every step carries the delivered re-entry suffix ``-r<reentry>``; the
+    reuse branch of ``create-manual-task`` is evaluated before the
+    running-only skip (F-1 replay fix)."""
+    suffix = _suffix(reentry)
+    created = context.step(
+        _make_create_manual_task(ctx), name=f"create-manual-task{suffix}"
+    )
+    if created.get("skipped"):
+        return {"status": "noop", "itemState": created.get("item_state")}
+    task_id = str(created["task_id"])
+    wait_started_at = str(created["wait_started_at"])
+    jeopardy_raised = bool(created.get("jeopardy_raised"))
+    if isinstance(resume, dict) and resume.get("jeopardyRaised"):
+        jeopardy_raised = True
+    return _wait_manual(
+        context,
+        ctx,
+        attempt=attempt,
+        reentry=reentry,
+        task_id=task_id,
+        wait_started_at=wait_started_at,
+        jeopardy_raised=jeopardy_raised,
+    )
+
+
+def _make_create_manual_task(
+    ctx: dict[str, Any],
+) -> Callable[[StepContext], dict[str, Any]]:
+    """The ``create-manual-task`` step (one OCC-guarded transaction): the
+    reuse branch (open task referenced by ``manual_task_id`` for state
+    ``running`` or ``waiting`` — F-1 fix, evaluated BEFORE the running-only
+    skip) returns the existing task and its ``created_at``; otherwise the
+    guarded ``running → waiting`` transition, the open-task insert, two audits
+    and exactly one waiting outbox row (published by the event-hub sweeper —
+    never in-step)."""
+
+    def create_manual_task(step_ctx: StepContext) -> dict[str, Any]:
+        item_id = str(ctx["item_id"])
+        correlation_id = str(ctx["correlation_id"])
+        order_id = str(ctx["product_order_id"])
+        fallback_capability = str(ctx.get("capability") or "")
+
+        def work(conn: Any) -> dict[str, Any]:
+            item = repository.load_item(conn, item_id)
+            if item is None:
+                return {"skipped": True, "item_state": "missing"}
+            state = str(item["state"])
+            existing_task_id = item.get("manual_task_id")
+            existing_task: dict[str, Any] | None = None
+            if existing_task_id is not None:
+                existing_task = repository.load_manual_task(conn, str(existing_task_id))
+            # F-1 replay fix: a replay after a commit-before-checkpoint crash
+            # sees the item already waiting with the open task. Evaluate reuse
+            # whenever the pointer's task is open for running or waiting,
+            # BEFORE the running-only skip.
+            if (
+                existing_task is not None
+                and existing_task.get("state") == "open"
+                and state in ("running", "waiting")
+            ):
+                task_id = str(existing_task["id"])
+                if state == "running":
+                    # Rollover-resumed (load-context moved rolled_over ->
+                    # running): restore the waiting state without a new task,
+                    # audit or event.
+                    repository.transition_item_to_waiting_manual(conn, item_id, task_id)
+                item = repository.load_item(conn, item_id)
+                assert item is not None
+                return {
+                    "task_id": task_id,
+                    "wait_started_at": str(existing_task["created_at"]),
+                    "jeopardy_raised": bool(item.get("jeopardy")),
+                    "created": False,
+                    "skipped": False,
+                }
+            if state in domain.ITEM_TERMINAL_STATES or state != "running":
+                return {"skipped": True, "item_state": state}
+            new_task_id = str(uuid.uuid4())
+            if not repository.transition_item_to_waiting_manual(
+                conn, item_id, new_task_id
+            ):
+                return {"skipped": True, "item_state": state}
+            characteristics = list(ctx["payload"].get("serviceCharacteristic") or [])
+            assert_no_secrets(
+                {"characteristics": characteristics},
+                context="manual task characteristics",
+            )
+            capability = str(item.get("capability_name") or fallback_capability)
+            repository.insert_manual_task(
+                conn,
+                task_id=new_task_id,
+                plan_item_id=item_id,
+                plan_id=str(ctx["plan_id"]),
+                product_order_id=order_id,
+                service_order_id=str(ctx["service_order_id"]),
+                service_order_item_id=str(ctx["service_order_item_id"]),
+                site_id=ctx.get("site_id"),
+                capability=capability,
+                characteristics=characteristics,
+            )
+            task = repository.load_manual_task(conn, new_task_id)
+            assert task is not None
+            audit.write(
+                conn,
+                entity_type="manualTask",
+                entity_id=new_task_id,
+                action="stateChange",
+                actor=audit.system_actor(),
+                correlation_id=correlation_id,
+                order_id=order_id,
+                old_values={},
+                new_values={"state": "open"},
+                context={"capability": capability, "planItemId": item_id},
+            )
+            audit.write(
+                conn,
+                entity_type="planItem",
+                entity_id=item_id,
+                action="stateChange",
+                actor=audit.system_actor(),
+                correlation_id=correlation_id,
+                order_id=order_id,
+                old_values={"state": "running"},
+                new_values={"state": "waiting"},
+                context={
+                    "capability": capability,
+                    "adapterKind": "manual",
+                    "manualTaskId": new_task_id,
+                },
+            )
+            item = repository.load_item(conn, item_id)
+            assert item is not None
+            events.write_outbox(
+                conn,
+                events.item_state_change_spec(item, previous_state="running"),
+                correlation_id=correlation_id,
+            )
+            return {
+                "task_id": new_task_id,
+                "wait_started_at": str(task["created_at"]),
+                "jeopardy_raised": False,
+                "created": True,
+                "skipped": False,
+            }
+
+        return db.transaction(work, provider=deps.get_provider())
+
+    return create_manual_task
+
+
+def _make_rollover_guard_manual(
+    ctx: dict[str, Any], wait_started_at: str, jeopardy_raised: bool
+) -> Callable[[StepContext], dict[str, Any]]:
+    """The manual rollover guard (before every wait): elapsed is measured from
+    the task's ``created_at`` (so the wall-clock budget survives rollover) and
+    the cap is the delivered ``365d − elapsed − margin`` formula."""
+
+    def guard(step_ctx: StepContext) -> dict[str, Any]:
+        now = _now()
+        started_at = _parse_iso(ctx.get("execution_started_at")) or now
+        wait_started = _parse_iso(wait_started_at) or now
+        elapsed_timeout = (now - wait_started).total_seconds()
+        timeout_seconds = float(ctx["timeout_seconds"])
+        jeopardy_after = ctx.get("jeopardy_after_seconds")
+        if not jeopardy_raised and jeopardy_after is not None:
+            needed = float(jeopardy_after) - elapsed_timeout
+        else:
+            needed = timeout_seconds - elapsed_timeout
+        elapsed = (now - started_at).total_seconds()
+        cap = DURABLE_LIMIT_DAYS * 86400.0 - elapsed - _margin_days() * 86400.0
+        rollover = needed > cap or cap <= 0
+        capped = min(max(needed, 0.0), cap) if cap > 0 else 0.0
+        return {
+            "rollover": rollover,
+            "capped_wait": capped,
+            "needed": needed,
+            "expired": needed <= 0,
+        }
+
+    return guard
+
+
+def _manual_phase_threshold(
+    context: DurableContext,
+    ctx: dict[str, Any],
+    *,
+    reentry: int,
+    iteration: int,
+    suffix: str,
+    jeopardy_raised: bool,
+) -> tuple[bool, dict[str, Any] | None]:
+    """Handle an elapsed manual phase threshold (before a callback or after a
+    callback timeout). Pre-jeopardy raises jeopardy (guarded) and returns
+    ``(True, None)`` so the caller continues into the post-jeopardy phase;
+    post-jeopardy falls out and returns the terminal result. A guarded step
+    that sees a non-waiting item (completed/cancelled concurrently) produces no
+    spurious event and returns a terminal no-op."""
+    jeopardy_after = ctx.get("jeopardy_after_seconds")
+    if not jeopardy_raised and jeopardy_after is not None:
+        name = (
+            f"raise-jeopardy{suffix}"
+            if iteration == 1
+            else f"raise-jeopardy{suffix}-{iteration}"
+        )
+        raised = context.step(_make_raise_jeopardy_manual(ctx), name=name)
+        if raised.get("item_state") != "waiting":
+            return False, {
+                "status": "noop",
+                "itemState": raised.get("item_state"),
+            }
+        return True, None
+    return jeopardy_raised, _handle_manual_fallout(
+        context, ctx, reason=MANUAL_TIMEOUT_REASON, reentry=reentry
+    )
+
+
+def _handle_manual_fallout(
+    context: DurableContext,
+    ctx: dict[str, Any],
+    *,
+    reason: str,
+    reentry: int,
+) -> dict[str, Any]:
+    """The guarded manual fallout step, then the delivered operator wait."""
+    result = context.step(
+        _make_manual_fallout(ctx, reason), name=f"fallout{_suffix(reentry)}"
+    )
+    if result.get("skipped"):
+        return {"status": "noop", "itemState": result.get("item_state")}
+    return _wait_for_operator(context, ctx, reentry)
+
+
+def _wait_manual(
+    context: DurableContext,
+    ctx: dict[str, Any],
+    *,
+    attempt: int,
+    reentry: int,
+    task_id: str,
+    wait_started_at: str,
+    jeopardy_raised: bool,
+) -> dict[str, Any]:
+    """The manual wait loop: rollover guard, callback wait (no polling), the
+    jeopardy threshold, timeout fallout, and the control/result handling. The
+    completion callback is the data-free ``{kind:"result", source:"manualTask"}``
+    signal handled by the read-only ``finalize-manual-result`` step."""
+    suffix = _suffix(reentry)
+    iteration = 0
+    while True:
+        iteration += 1
+        guard_name = (
+            f"rollover-guard-manual{suffix}"
+            if iteration == 1
+            else f"rollover-guard-manual{suffix}-{iteration}"
+        )
+        guard = context.step(
+            _make_rollover_guard_manual(ctx, wait_started_at, jeopardy_raised),
+            name=guard_name,
+        )
+        needed = float(guard.get("needed", 0.0))
+        capped = float(guard.get("capped_wait", 0.0))
+        if guard.get("expired"):
+            jeopardy_raised, terminal = _manual_phase_threshold(
+                context,
+                ctx,
+                reentry=reentry,
+                iteration=iteration,
+                suffix=suffix,
+                jeopardy_raised=jeopardy_raised,
+            )
+            if terminal is not None:
+                return terminal
+            continue
+        if guard.get("rollover"):
+            return _run_rollover_manual(
+                context, ctx, reentry=reentry, jeopardy_raised=jeopardy_raised
+            )
+
+        callback_name = (
+            f"wait-for-manual-task{suffix}"
+            if iteration == 1
+            else f"wait-for-manual-task{suffix}-{iteration}"
+        )
+        refresh_name = (
+            f"refresh-callback{suffix}"
+            if iteration == 1
+            else f"refresh-callback{suffix}-{iteration}"
+        )
+        callback = context.create_callback(
+            name=callback_name,
+            config=CallbackConfig(
+                timeout=Duration.from_seconds(math.ceil(max(1.0, capped)))
+            ),
+        )
+        context.step(
+            _make_update_callback(ctx, callback.callback_id), name=refresh_name
+        )
+        try:
+            raw = callback.result()
+        except CallbackTimeoutError:
+            # The 1-year cap truncated the wait -> rollover, not a threshold
+            # action; otherwise the phase threshold truly elapsed.
+            if capped < needed - 1e-6:
+                return _run_rollover_manual(
+                    context, ctx, reentry=reentry, jeopardy_raised=jeopardy_raised
+                )
+            jeopardy_raised, terminal = _manual_phase_threshold(
+                context,
+                ctx,
+                reentry=reentry,
+                iteration=iteration,
+                suffix=suffix,
+                jeopardy_raised=jeopardy_raised,
+            )
+            if terminal is not None:
+                return terminal
+            continue
+        except CallbackExternalError:
+            return _handle_manual_fallout(
+                context,
+                ctx,
+                reason="callback failed externally",
+                reentry=reentry,
+            )
+
+        payload = _parse_callback_payload(raw)
+        assert_no_secrets(payload.model_dump(), context="callback payload")
+        logger.info(
+            "manual callback received",
+            extra={"kind": payload.kind, "itemId": ctx["item_id"]},
+        )
+
+        if payload.kind == "control":
+            decision = domain.validate_control(
+                payload.command,
+                WAIT_FOR_COMPLETION,
+                ctx["ponr_position"],
+                False,
+            )
+            if not decision.accepted:
+                logger.warning(
+                    "invalid control command during manual wait (no-op + audit)",
+                    extra={
+                        "command": payload.command,
+                        "reason": decision.reason,
+                        "itemId": ctx["item_id"],
+                    },
+                )
+                continue
+            return _act_on_control_manual(
+                context,
+                ctx,
+                payload.command,
+                attempt=attempt,
+                reentry=reentry,
+                task_id=task_id,
+                wait_started_at=wait_started_at,
+                jeopardy_raised=jeopardy_raised,
+            )
+
+        # kind == "result": the data-free manual completion signal. The
+        # command owns the completed transition and its single event; the
+        # execution only re-reads the item state (read-only finalize).
+        final = context.step(
+            _make_finalize_manual_result(ctx), name=f"finalize-manual-result{suffix}"
+        )
+        if final.get("status") == "completed":
+            return {"status": "completed"}
+        return {"status": "noop", "itemState": final.get("item_state")}
+
+
+def _act_on_control_manual(
+    context: DurableContext,
+    ctx: dict[str, Any],
+    command: str,
+    *,
+    attempt: int,
+    reentry: int,
+    task_id: str,
+    wait_started_at: str,
+    jeopardy_raised: bool,
+) -> dict[str, Any]:
+    """Act on an accepted control command during the manual wait (the rule
+    table already validated it against the execution's phase + PONR position)."""
+    if command in ("cancel", "compensate"):
+        return _run_compensation_manual(context, ctx, command=command, reentry=reentry)
+    if command == "skip":
+        return _run_skip_manual(context, ctx, reentry=reentry)
+    if command == "amend":
+        return _run_amend_manual(
+            context,
+            ctx,
+            attempt=attempt,
+            reentry=reentry,
+            task_id=task_id,
+            wait_started_at=wait_started_at,
+            jeopardy_raised=jeopardy_raised,
+        )
+    return {"status": "noop"}
+
+
+def _make_raise_jeopardy_manual(
+    ctx: dict[str, Any],
+) -> Callable[[StepContext], dict[str, Any]]:
+    """Guarded manual jeopardy raise: only a still-waiting item not already in
+    jeopardy gets the flag, the PlanJeopardyRaisedEvent outbox row and the
+    ``jeopardyRaised`` audit (actor system, timer context)."""
+
+    def raise_jeopardy(step_ctx: StepContext) -> dict[str, Any]:
+        item_id = str(ctx["item_id"])
+        correlation_id = str(ctx["correlation_id"])
+        order_id = str(ctx["product_order_id"])
+
+        def work(conn: Any) -> dict[str, Any]:
+            item = repository.load_item(conn, item_id)
+            if item is None:
+                return {"raised": False, "jeopardy": False, "item_state": "missing"}
+            state = str(item["state"])
+            already = bool(item.get("jeopardy"))
+            if state != "waiting" or already:
+                return {"raised": False, "jeopardy": already, "item_state": state}
+            repository.set_item_jeopardy(conn, item_id, jeopardy=True, raised_at=_now())
+            item = repository.load_item(conn, item_id)
+            assert item is not None
+            events.write_outbox(
+                conn,
+                events.jeopardy_raised_spec(item, reason="wait-timeout"),
+                correlation_id=correlation_id,
+            )
+            audit.write(
+                conn,
+                entity_type="planItem",
+                entity_id=item_id,
+                action="jeopardyRaised",
+                actor=audit.system_actor(),
+                correlation_id=correlation_id,
+                order_id=order_id,
+                old_values={"jeopardy": False},
+                new_values={"jeopardy": True},
+                context={
+                    "reason": "wait-timeout",
+                    "stepId": str(ctx["step_id"]),
+                    "waitSeconds": ctx["wait_seconds"],
+                },
+            )
+            return {"raised": True, "jeopardy": True, "item_state": state}
+
+        return db.transaction(work, provider=deps.get_provider())
+
+    return raise_jeopardy
+
+
+def _make_manual_fallout(
+    ctx: dict[str, Any], reason: str
+) -> Callable[[StepContext], dict[str, Any]]:
+    """Guarded manual fallout (one transaction): cancel the open manual task +
+    ``manualTask`` audit, item ``waiting → fallout`` (``last_error`` redacted),
+    the delivered fallout task, ``PlanItemFalloutEvent`` and the ``planItem``
+    audit. A concurrent completion wins: rowstate != waiting is a no-op."""
+    redacted = _redact(reason)
+
+    def fallout(step_ctx: StepContext) -> dict[str, Any]:
+        item_id = str(ctx["item_id"])
+        correlation_id = str(ctx["correlation_id"])
+        order_id = str(ctx["product_order_id"])
+
+        def work(conn: Any) -> dict[str, Any]:
+            item = repository.load_item(conn, item_id)
+            if item is None:
+                return {"skipped": True, "item_state": "missing"}
+            state = str(item["state"])
+            if state != "waiting":
+                return {"skipped": True, "item_state": state}
+            cursor = conn.execute(
+                _GUARDED_ITEM_FALLOUT, ("fallout", redacted, item_id, "waiting")
+            )
+            if getattr(cursor, "rowcount", 0) == 0:
+                item = repository.load_item(conn, item_id)
+                return {
+                    "skipped": True,
+                    "item_state": str(item["state"]) if item is not None else "missing",
+                }
+            manual_task_id = item.get("manual_task_id")
+            cancelled = repository.cancel_open_manual_task_for_item(conn, item_id)
+            if cancelled and manual_task_id:
+                audit.write(
+                    conn,
+                    entity_type="manualTask",
+                    entity_id=str(manual_task_id),
+                    action="stateChange",
+                    actor=audit.system_actor(),
+                    correlation_id=correlation_id,
+                    order_id=order_id,
+                    old_values={"state": "open"},
+                    new_values={"state": "cancelled"},
+                    context={
+                        "reason": "timeout",
+                        "planItemId": item_id,
+                        "capability": item.get("capability_name"),
+                    },
+                )
+            item = repository.load_item(conn, item_id)
+            assert item is not None
+            task_payload: dict[str, Any] = {
+                "stepId": str(ctx["step_id"]),
+                "reason": redacted,
+            }
+            if item.get("capability_name"):
+                task_payload["capability"] = str(item["capability_name"])
+            if manual_task_id:
+                task_payload["manualTaskId"] = str(manual_task_id)
+            assert_no_secrets(task_payload, context="fallout payload")
+            task_id = repository.insert_fallout_task(
+                conn,
+                plan_id=str(ctx["plan_id"]),
+                item_id=item_id,
+                product_order_id=order_id,
+                service_order_id=str(ctx["service_order_id"]),
+                failure_reason=redacted,
+                failure_code=None,
+                attempts=int(ctx["attempt"]),
+                payload=task_payload,
+            )
+            task = repository.load_fallout_task(conn, task_id)
+            assert task is not None
+            events.write_outbox(
+                conn,
+                events.item_fallout_spec(item, task),
+                correlation_id=correlation_id,
+            )
+            audit.write(
+                conn,
+                entity_type="planItem",
+                entity_id=item_id,
+                action="stateChange",
+                actor=audit.system_actor(),
+                correlation_id=correlation_id,
+                order_id=order_id,
+                old_values={"state": "waiting"},
+                new_values={"state": "fallout"},
+                context={"failureReason": redacted},
+            )
+            return {"skipped": False, "task_id": task_id}
+
+        return db.transaction(work, provider=deps.get_provider())
+
+    return fallout
+
+
+def _make_finalize_manual_result(
+    ctx: dict[str, Any],
+) -> Callable[[StepContext], dict[str, Any]]:
+    """Read-only finalize: reads the item state and returns completed/noop
+    without any write, event or audit (the completion command owns the
+    transition and its single event — design §7.2/§8.2)."""
+
+    def finalize(step_ctx: StepContext) -> dict[str, Any]:
+        def work(conn: Any) -> dict[str, Any]:
+            item = repository.load_item(conn, str(ctx["item_id"]))
+            state = str(item["state"]) if item is not None else "missing"
+            return {
+                "status": "completed" if state == "completed" else "noop",
+                "item_state": state,
+            }
+
+        return db.transaction(work, provider=deps.get_provider())
+
+    return finalize
+
+
+def _make_skip_manual(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str, Any]]:
+    """Guarded manual skip: conditional ``waiting → skipped``, cancel the open
+    manual task + ``manualTask`` audit, item audit and one outbox event. With
+    no open task (already completed/cancelled) the cancel is a guarded no-op."""
+
+    def skip(step_ctx: StepContext) -> dict[str, Any]:
+        item_id = str(ctx["item_id"])
+        correlation_id = str(ctx["correlation_id"])
+        order_id = str(ctx["product_order_id"])
+
+        def work(conn: Any) -> dict[str, Any]:
+            item = repository.load_item(conn, item_id)
+            if item is None:
+                return {"skipped": True, "item_state": "missing"}
+            state = str(item["state"])
+            if state != "waiting":
+                return {"skipped": True, "item_state": state}
+            cursor = conn.execute(_GUARDED_ITEM_STATE, ("skipped", item_id, "waiting"))
+            if getattr(cursor, "rowcount", 0) == 0:
+                item = repository.load_item(conn, item_id)
+                return {
+                    "skipped": True,
+                    "item_state": str(item["state"]) if item is not None else "missing",
+                }
+            manual_task_id = item.get("manual_task_id")
+            cancelled = repository.cancel_open_manual_task_for_item(conn, item_id)
+            if cancelled and manual_task_id:
+                audit.write(
+                    conn,
+                    entity_type="manualTask",
+                    entity_id=str(manual_task_id),
+                    action="stateChange",
+                    actor=audit.system_actor(),
+                    correlation_id=correlation_id,
+                    order_id=order_id,
+                    old_values={"state": "open"},
+                    new_values={"state": "cancelled"},
+                    context={
+                        "reason": "skip",
+                        "planItemId": item_id,
+                        "capability": item.get("capability_name"),
+                    },
+                )
+            item = repository.load_item(conn, item_id)
+            assert item is not None
+            events.write_outbox(
+                conn,
+                events.item_state_change_spec(item, previous_state="waiting"),
+                correlation_id=correlation_id,
+            )
+            audit.write(
+                conn,
+                entity_type="planItem",
+                entity_id=item_id,
+                action="stateChange",
+                actor=audit.system_actor(),
+                correlation_id=correlation_id,
+                order_id=order_id,
+                old_values={"state": "waiting"},
+                new_values={"state": "skipped"},
+            )
+            return {"skipped": False, "status": "skipped"}
+
+        return db.transaction(work, provider=deps.get_provider())
+
+    return skip
+
+
+def _run_skip_manual(
+    context: DurableContext, ctx: dict[str, Any], *, reentry: int
+) -> dict[str, Any]:
+    result = context.step(_make_skip_manual(ctx), name=f"skip{_suffix(reentry)}")
+    if result.get("skipped"):
+        return {"status": "noop", "itemState": result.get("item_state")}
+    return {"status": "skipped"}
+
+
+def _run_compensation_manual(
+    context: DurableContext,
+    ctx: dict[str, Any],
+    *,
+    command: str,
+    reentry: int,
+) -> dict[str, Any]:
+    """Pre-PONR cancel/compensate for a manual item: the delivered compensation
+    steps in reverse order, then ``compensate-finalize{suffix}`` which in one
+    transaction cancels the open manual task and moves the item
+    ``waiting → compensated|cancelled`` (guarded: an already-terminal item is
+    a no-op with no event/audit)."""
+    suffix = _suffix(reentry)
+    compensations = list(ctx.get("compensations") or [])
+    ran = False
+    for comp in reversed(compensations):
+        context.step(
+            _make_compensate_step(ctx, comp), name=f"compensate-{comp['step_id']}"
+        )
+        ran = True
+    result = context.step(
+        _make_compensation_finalize_manual(ctx, ran, command=command),
+        name=f"compensate-finalize{suffix}",
+    )
+    if result.get("finalized"):
+        return {"status": str(result.get("status"))}
+    return {"status": "noop", "itemState": result.get("item_state")}
+
+
+def _make_compensation_finalize_manual(
+    ctx: dict[str, Any], ran: bool, command: str
+) -> Callable[[StepContext], dict[str, Any]]:
+    def finalize(step_ctx: StepContext) -> dict[str, Any]:
+        item_id = str(ctx["item_id"])
+        correlation_id = str(ctx["correlation_id"])
+        order_id = str(ctx["product_order_id"])
+        target = "compensated" if ran else "cancelled"
+
+        def work(conn: Any) -> dict[str, Any]:
+            item = repository.load_item(conn, item_id)
+            if item is None:
+                return {"finalized": False, "item_state": "missing"}
+            state = str(item["state"])
+            if state != "waiting":
+                return {"finalized": False, "item_state": state}
+            cursor = conn.execute(_GUARDED_ITEM_STATE, (target, item_id, "waiting"))
+            if getattr(cursor, "rowcount", 0) == 0:
+                item = repository.load_item(conn, item_id)
+                return {
+                    "finalized": False,
+                    "item_state": str(item["state"]) if item is not None else "missing",
+                }
+            manual_task_id = item.get("manual_task_id")
+            cancelled = repository.cancel_open_manual_task_for_item(conn, item_id)
+            if cancelled and manual_task_id:
+                audit.write(
+                    conn,
+                    entity_type="manualTask",
+                    entity_id=str(manual_task_id),
+                    action="stateChange",
+                    actor=audit.system_actor(),
+                    correlation_id=correlation_id,
+                    order_id=order_id,
+                    old_values={"state": "open"},
+                    new_values={"state": "cancelled"},
+                    context={"reason": command, "planItemId": item_id},
+                )
+            item = repository.load_item(conn, item_id)
+            assert item is not None
+            events.write_outbox(
+                conn,
+                events.item_state_change_spec(item, previous_state="waiting"),
+                correlation_id=correlation_id,
+            )
+            audit.write(
+                conn,
+                entity_type="planItem",
+                entity_id=item_id,
+                action="stateChange",
+                actor=audit.system_actor(),
+                correlation_id=correlation_id,
+                order_id=order_id,
+                old_values={"state": "waiting"},
+                new_values={"state": target},
+            )
+            return {"finalized": True, "status": target}
+
+        return db.transaction(work, provider=deps.get_provider())
+
+    return finalize
+
+
+def _make_refresh_manual_task(
+    ctx: dict[str, Any],
+) -> Callable[[StepContext], dict[str, Any]]:
+    """The amend re-entry's characteristics refresh on the open manual task
+    (assert_no_secrets before the write; no new task, no event; rowcount 0 is
+    a no-op when there is no open task)."""
+
+    def refresh(step_ctx: StepContext) -> dict[str, Any]:
+        characteristics = list(ctx["payload"].get("serviceCharacteristic") or [])
+        assert_no_secrets(
+            {"characteristics": characteristics},
+            context="manual task characteristics",
+        )
+
+        def work(conn: Any) -> dict[str, Any]:
+            updated = repository.update_open_manual_task_characteristics(
+                conn,
+                str(ctx["item_id"]),
+                characteristics=characteristics,
+            )
+            return {"updated": updated}
+
+        return db.transaction(work, provider=deps.get_provider())
+
+    return refresh
+
+
+def _run_amend_manual(
+    context: DurableContext,
+    ctx: dict[str, Any],
+    *,
+    attempt: int,
+    reentry: int,
+    task_id: str,
+    wait_started_at: str,
+    jeopardy_raised: bool,
+) -> dict[str, Any]:
+    """Amend while waiting: re-run ``load-context`` against the amended plan
+    (pinned routing kept, fresh payload/characteristics), refresh the
+    fingerprint/input values as delivered, refresh the open task's
+    characteristics, then re-enter the wait with ``reentry+1`` (same task,
+    same ``wait_started_at``, same jeopardy flag)."""
+    next_reentry = reentry + 1
+    suffix = _suffix(next_reentry)
+    fresh = context.step(
+        _make_load_context(
+            str(ctx["item_id"]),
+            int(ctx["execution_generation"]),
+            attempt,
+            str(ctx["execution_name"]),
+            str(ctx["execution_arn"]),
+        ),
+        name=f"load-context-amend{suffix}",
+    )
+    if fresh.get("item_state") in domain.ITEM_TERMINAL_STATES:
+        return {"status": "noop", "itemState": fresh.get("item_state")}
+    fingerprint = fresh.get("current_fingerprint")
+    input_values = fresh.get("current_input_values")
+    if isinstance(fingerprint, str) and fingerprint:
+        context.step(
+            _make_update_input_fingerprint(fresh, fingerprint, input_values),
+            name=f"refresh-input-fingerprint{suffix}",
+        )
+    context.step(_make_refresh_manual_task(fresh), name=f"refresh-manual-task{suffix}")
+    return _wait_manual(
+        context,
+        fresh,
+        attempt=attempt,
+        reentry=next_reentry,
+        task_id=task_id,
+        wait_started_at=wait_started_at,
+        jeopardy_raised=jeopardy_raised,
+    )
+
+
+def _run_rollover_manual(
+    context: DurableContext,
+    ctx: dict[str, Any],
+    *,
+    reentry: int,
+    jeopardy_raised: bool,
+) -> dict[str, Any]:
+    """``rollover-manual``: persist the manual resume state, bump the
+    generation, self-invoke g+1 and finish ``rolled_over`` (the open manual
+    task is reused on resume — no second task or waiting event)."""
+    result = context.step(
+        _make_rollover_manual(ctx, jeopardy_raised),
+        name=f"rollover-manual{_suffix(reentry)}",
+    )
+    return {"status": "rolled_over", "next_generation": result.get("next_generation")}
+
+
+def _make_rollover_manual(
+    ctx: dict[str, Any], jeopardy_raised: bool
+) -> Callable[[StepContext], dict[str, Any]]:
+    def rollover(step_ctx: StepContext) -> dict[str, Any]:
+        item_id = str(ctx["item_id"])
+        correlation_id = str(ctx["correlation_id"])
+        order_id = str(ctx["product_order_id"])
+        new_generation = int(ctx["execution_generation"]) + 1
+        attempt = int(ctx["attempt"])
+        resume_state: dict[str, Any] = {
+            "phase": "wait-for-manual-task",
+            "stepId": str(ctx["step_id"]),
+            "savedAt": _now().isoformat(),
+            "jeopardyRaised": bool(jeopardy_raised),
+        }
+
+        def work(conn: Any) -> dict[str, Any]:
+            before = repository.load_item(conn, item_id)
+            previous = str(before["state"]) if before is not None else "waiting"
+            repository.update_item_rollover(
+                conn,
+                item_id,
+                resume_state=resume_state,
+                execution_generation=new_generation,
+                started_execution_generation=new_generation,
+            )
+            repository.update_item_state(conn, item_id, state="rolled_over")
+            item = repository.load_item(conn, item_id)
+            assert item is not None
+            events.write_outbox(
+                conn,
+                events.item_state_change_spec(item, previous_state=previous),
+                correlation_id=correlation_id,
+            )
+            audit.write(
+                conn,
+                entity_type="planItem",
+                entity_id=item_id,
+                action="stateChange",
+                actor=audit.system_actor(),
+                correlation_id=correlation_id,
+                order_id=order_id,
+                old_values={"state": previous},
+                new_values={"state": "rolled_over"},
+            )
+            return {"next_generation": new_generation}
+
+        db.transaction(work, provider=deps.get_provider())
+
+        # Self-invoke at the qualified alias with the fresh execution name (the
+        # execution role holds lambda:InvokeFunction on itself). A lost
+        # self-invoke is absorbed — the sweeper reconciles it.
+        arn = deps.plan_item_function_arn()
+        execution_name = f"{item_id}-g{new_generation}-a{attempt}"
+        payload = json.dumps(
+            {
+                "planItemId": item_id,
+                "executionGeneration": new_generation,
+                "attempt": attempt,
+            }
+        ).encode("utf-8")
+        try:
+            deps.get_lambda_client().invoke(
+                FunctionName=arn,
+                InvocationType="Event",
+                DurableExecutionName=execution_name,
+                Payload=payload,
+            )
+        except Exception as exc:  # noqa: BLE001 — the sweeper reconciles a
+            # lost self-invoke (the state guard + execution name make it safe).
+            logger.warning(
+                "manual rollover self-invoke failed; absorbed (the sweeper reconciles)",
+                extra={"itemId": item_id, "failure": type(exc).__name__},
+            )
+        return {"next_generation": new_generation}
+
+    return rollover
 
 
 # --------------------------------------------------------------------------
@@ -1119,21 +2129,43 @@ def _wait_for_operator(
 
 
 def _make_complete_item(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str, Any]]:
+    """The ``complete-item`` step (add-four-date-model, task 3.8): inside the
+    named step and one DSQL transaction it records ``actual_date = now`` (the
+    clock is read inside the step), ``forecast_date = actual_date``, the SLA
+    basis (recomputed when null), ``derived_status = 'complete'``, clears the
+    At-Risk/Overdue/jeopardy flags, and writes the outbox rows —
+    ``PlanItemStateChangeEvent(completed)`` (unchanged),
+    ``PlanMilestoneReachedEvent`` for a named step (unchanged),
+    ``PlanItemDateChangeEvent`` (always on completion),
+    ``PlanItemAtRiskClearedEvent`` (reason ``completed``) when the item was
+    At-Risk and ``PlanJeopardyClearedEvent`` when the effective jeopardy flag
+    flipped. The whole write is inside the checkpointed named step, so a
+    replay returns the recorded result and writes nothing twice; the step
+    result carries the actual date only."""
+
     def complete_item(step_ctx: StepContext) -> dict[str, Any]:
         crossed = bool(ctx["ponr"])
 
-        def work(conn: Any) -> None:
+        def work(conn: Any) -> dict[str, Any]:
+            now = _now()  # the clock is read INSIDE the step (replay-safe)
+            item_id = str(ctx["item_id"])
+            correlation_id = str(ctx["correlation_id"])
+            before = repository.load_item(conn, item_id)
+            assert before is not None
+
             repository.update_item_state(
-                conn, str(ctx["item_id"]), state="completed", past_ponr=crossed
+                conn, item_id, state="completed", past_ponr=crossed
             )
-            item = repository.load_item(conn, str(ctx["item_id"]))
+            facts = record_completion(conn, before, now=now)
+            item = repository.load_item(conn, item_id)
             assert item is not None
+
             events.write_outbox(
                 conn,
                 events.item_state_change_spec(
                     item, previous_state="running", past_ponr=crossed
                 ),
-                correlation_id=str(ctx["correlation_id"]),
+                correlation_id=correlation_id,
             )
             # add-entity-audit-trail (design › Workflows 1 / hook table): the
             # item's running → completed transition — the spec scenario "An
@@ -1144,10 +2176,10 @@ def _make_complete_item(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str
             audit.write(
                 conn,
                 entity_type="planItem",
-                entity_id=str(ctx["item_id"]),
+                entity_id=item_id,
                 action="stateChange",
                 actor=audit.system_actor(),
-                correlation_id=str(ctx["correlation_id"]),
+                correlation_id=correlation_id,
                 order_id=str(ctx["product_order_id"]),
                 old_values={"state": "running"},
                 new_values={"state": "completed"},
@@ -1155,28 +2187,33 @@ def _make_complete_item(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str
             # The milestone rule (D13/m-1104): a named step publishes exactly
             # one PlanMilestoneReachedEvent naming the milestone.
             for spec in events.milestone_specs_for_completion(item):
+                events.write_outbox(conn, spec, correlation_id=correlation_id)
+            # add-four-date-model: completion always changes the actual and
+            # forecast dates (forecast_date = actual_date), so one
+            # PlanItemDateChangeEvent carries the post-change dates.
+            events.write_outbox(
+                conn,
+                events.item_date_change_spec(item),
+                correlation_id=correlation_id,
+            )
+            if facts.was_at_risk:
                 events.write_outbox(
-                    conn, spec, correlation_id=str(ctx["correlation_id"])
+                    conn,
+                    events.item_at_risk_cleared_spec(item, reason="completed"),
+                    correlation_id=correlation_id,
                 )
             # RC-3 (m-1210): clear jeopardy on recovery — an item that was in
             # jeopardy and now completes is recovered, so its flag clears (with
-            # a PlanJeopardyClearedEvent). The coordinator's roll-up then drops
-            # the plan + order-status jeopardy flags naturally (they derive from
-            # the item rows). Spec: "Jeopardy clears on recovery".
-            if item.get("jeopardy"):
-                repository.set_item_jeopardy(
-                    conn, str(ctx["item_id"]), jeopardy=False, raised_at=None
-                )
-                due = _parse_iso(item.get("due_date"))
-                reason = (
-                    "completed-within-due-date"
-                    if due is None or _now() <= due
-                    else "completed"
-                )
+            # a PlanJeopardyClearedEvent) only when the effective flag flipped.
+            # The coordinator's roll-up then drops the plan + order-status
+            # jeopardy flags naturally (they derive from the item rows). Spec:
+            # "Jeopardy clears on recovery".
+            if facts.was_in_jeopardy:
+                reason = facts.jeopardy_clear_reason
                 events.write_outbox(
                     conn,
                     events.jeopardy_cleared_spec(item, reason=reason),
-                    correlation_id=str(ctx["correlation_id"]),
+                    correlation_id=correlation_id,
                 )
                 # add-entity-audit-trail: the recovery clears the jeopardy flag
                 # — a jeopardy change, so it produces an entry (actor =
@@ -1184,18 +2221,18 @@ def _make_complete_item(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str
                 audit.write(
                     conn,
                     entity_type="planItem",
-                    entity_id=str(ctx["item_id"]),
+                    entity_id=item_id,
                     action="jeopardyCleared",
                     actor=audit.system_actor(),
-                    correlation_id=str(ctx["correlation_id"]),
+                    correlation_id=correlation_id,
                     order_id=str(ctx["product_order_id"]),
                     old_values={"jeopardy": True},
                     new_values={"jeopardy": False},
                     context={"reason": reason},
                 )
+            return {"status": "completed", "actualDate": now.isoformat()}
 
-        db.transaction(work, provider=deps.get_provider())
-        return {"status": "completed"}
+        return db.transaction(work, provider=deps.get_provider())
 
     return complete_item
 

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T23:59:39.206Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-3173",
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified with the same §F.1 prototype over baseline a56c4409: services/service-catalog/src/service_catalog/reference_data.py has 6 flagged nodes (134/138/169 f-string SELECTs interpolating _ENTRY_COLUMNS; 283 where builder; 285 _COUNT_BASE + where; 289 _SELECT_LIST_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET) and promotions.py has 4 (198 _SELECT_BASE f-string interpolating _PROMOTION_COLUMNS; 420/422/426 paging chain); repository.py has 20 nodes at baseline, so service-catalog is 30 total, not 15. Corrected openspec/changes/refactor-shared-outbox-sweeper/design.md §E: E.0.3 inventory now lists repository.py 20 + reference_data.py 6 + promotions.py 4, E.0.5 records this gap (m-3173) with node lines and target migration patterns — (a) _ENTRY_COLUMNS/_PROMOTION_COLUMNS to tuples + select_from for the SELECT constants, (b) list_entries/list_promotion_requests to count_from + select_from(..., order_by=..., limit_offset=True) with the fixed _LIST_CONDITIONS fragments (promotions carries state/targetEnvironment/sourceType/familyKey) and deletion of the hand-built base/order/limit constants; statically-constant concat sites stay per pattern (f) — plus E.1(a)/(b), E.2 group 7 file scope (repository.py + reference_data.py + promotions.py = 30), E.3 goldens, J.6 and the Migration-plan deltas. Design only; no code, tasks, proposal or specs edited.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3231"
+}

@@ -1,10 +1,13 @@
 """Parameterized SQL work functions for :func:`galaxy_common.db.transaction`
 (design §2 — task 2.3).
 
-Every value is a bound parameter — no f-string/concatenation SQL anywhere
-(threat-model T4). The fixed SQL vocabulary the in-memory fake understands:
-INSERT / SELECT with WHERE (``= %s``, ``= ANY(%s)``, ``IS [NOT] NULL``) /
-ORDER BY / LIMIT / OFFSET / COUNT / UPDATE with ``now()`` literals.
+Every value is a bound parameter — no f-string SQL anywhere (threat-model T4).
+Dynamically composed statements (paged collections, inserts, dynamic patches)
+go through the validated ``galaxy_common.db`` helpers (ADR-0033); the remaining
+``+`` forms are statically-constant concatenation (§E.1(f)). The fixed SQL
+vocabulary the in-memory fake understands: INSERT / SELECT with WHERE
+(``= %s``, ``= ANY(%s)``, ``IS [NOT] NULL``) / ORDER BY / LIMIT / OFFSET /
+COUNT / UPDATE with ``now()`` literals.
 
 Concurrency (design §2 OCC table):
 
@@ -31,7 +34,14 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from galaxy_common.db import Executor, _rows_of
+from galaxy_common.db import (
+    Executor,
+    _rows_of,
+    count_from,
+    insert_into,
+    select_from,
+    update_from,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +51,23 @@ logger = logging.getLogger(__name__)
 #: observable.
 _AUDIT_ROW_FILTER_CAP = 10000
 
+#: The closed project-management derived-status vocabulary (add-four-date-model
+#: / ADR-0042; the 0129/0134/0139 CHECK constraint). The milestone list's
+#: ``derived_status`` filter accepts only these values.
+PROJECT_DERIVED_STATUSES: frozenset[str] = frozenset(
+    {
+        "complete",
+        "cancelled",
+        "rejected",
+        "jeopardyHeld",
+        "overdue",
+        "atRisk",
+        "onTrack",
+    }
+)
+
 __all__ = [
+    "PROJECT_DERIVED_STATUSES",
     "audit_entity_exists",
     "audit_entity_ids_under_projects",
     "audit_entity_project_customer",
@@ -107,7 +133,6 @@ __all__ = [
     "list_sites",
     "list_status_reports",
     "list_tasks",
-    "mark_outbox_published",
     "order_ids_for_site",
     "order_rows_for_site",
     "patch_appointment",
@@ -118,11 +143,18 @@ __all__ = [
     "transition_appointment",
     "upcoming_appointments",
     "update_milestone_achieved",
+    "update_milestone_forecast_override",
+    "update_milestone_four_dates",
     "update_milestone_jeopardy",
+    "update_order_dates",
+    "update_order_item_forecast_override",
+    "update_order_item_four_dates",
     "update_order_item_states",
+    "update_order_snapshot",
     "update_order_state",
     "update_project",
     "update_ra_item",
+    "update_site_four_dates",
     "update_site_rollup",
     "update_task",
 ]
@@ -170,12 +202,25 @@ _SITE_COLUMNS = (
     "site_name",
     "place_ref",
     "rolled_up_status",
+    # add-four-date-model (task 4.3): the site-level four dates, SLA basis,
+    # site lead time and derived status (0136) — nullable, no DEFAULT; legacy
+    # rows read NULL.
+    "requested_date",
+    "committed_date",
+    "computed_forecast_date",
+    "actual_date",
+    "sla_basis_date",
+    "sla_basis_source",
+    "site_lead_time_days",
+    "derived_status",
     "created_at",
     "updated_at",
 )
 _SELECT_SITE = (
     "SELECT id, customer_project_id, site_code, site_name, place_ref, "
-    "rolled_up_status, created_at, updated_at FROM project_site"
+    "rolled_up_status, requested_date, committed_date, computed_forecast_date, "
+    "actual_date, sla_basis_date, sla_basis_source, site_lead_time_days, "
+    "derived_status, created_at, updated_at FROM project_site"
 )
 
 _ORDER_COLUMNS = (
@@ -184,13 +229,40 @@ _ORDER_COLUMNS = (
     "order_id",
     "order_state",
     "requested_completion_date",
+    # add-four-date-model (task 4.3): the order snapshot columns (0123) —
+    # nullable, no DEFAULT; legacy rows read NULL.
+    "acceptance_date",
+    "lead_time_days",
+    "expected_completion_date",
+    "product_dependencies",
     "created_at",
     "updated_at",
 )
 _SELECT_ORDER = (
     "SELECT id, customer_project_id, order_id, order_state, "
-    "requested_completion_date, created_at, updated_at FROM project_order"
+    "requested_completion_date, acceptance_date, lead_time_days, "
+    "expected_completion_date, product_dependencies, created_at, updated_at "
+    "FROM project_order"
 )
+
+
+def _decode_jsonb(value: Any) -> Any:
+    """The jsonb read tolerance for test doubles: psycopg returns parsed
+    jsonb objects, while an in-memory fake may hand back the JSON text for a
+    column it does not know as jsonb. ``None`` stays ``None``."""
+    if isinstance(value, str):
+        return json.loads(value)
+    return value
+
+
+def _order_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
+    """Map a ``project_order`` row; ``product_dependencies`` is the opaque
+    jsonb edge snapshot (a list of ``{itemId, dependsOnItemId,
+    relationshipType}``) and never filtered in SQL."""
+    mapped = _row_to_dict(_ORDER_COLUMNS, row)
+    mapped["product_dependencies"] = _decode_jsonb(mapped["product_dependencies"])
+    return mapped
+
 
 _ORDER_ITEM_COLUMNS = (
     "id",
@@ -199,12 +271,29 @@ _ORDER_ITEM_COLUMNS = (
     "state",
     "jeopardy",
     "jeopardy_reason",
+    # add-four-date-model (task 4.3): the site-service four dates, SLA basis,
+    # derived status and the four PM forecast-override columns (0126) —
+    # nullable, no DEFAULT; legacy rows read NULL.
+    "requested_date",
+    "committed_date",
+    "computed_forecast_date",
+    "actual_date",
+    "sla_basis_date",
+    "sla_basis_source",
+    "derived_status",
+    "forecast_override_date",
+    "forecast_override_reason",
+    "forecast_override_actor",
+    "forecast_override_at",
     "created_at",
     "updated_at",
 )
 _SELECT_ORDER_ITEM = (
     "SELECT id, order_project_id, order_item_id, state, jeopardy, "
-    "jeopardy_reason, created_at, updated_at FROM project_order_item"
+    "jeopardy_reason, requested_date, committed_date, computed_forecast_date, "
+    "actual_date, sla_basis_date, sla_basis_source, derived_status, "
+    "forecast_override_date, forecast_override_reason, forecast_override_actor, "
+    "forecast_override_at, created_at, updated_at FROM project_order_item"
 )
 
 _MILESTONE_COLUMNS = (
@@ -217,12 +306,30 @@ _MILESTONE_COLUMNS = (
     "jeopardy",
     "jeopardy_reason",
     "achieved_at",
+    # add-four-date-model (task 4.3): the same four-date/derived-status/
+    # override set as project_order_item (0131) — nullable, no DEFAULT;
+    # legacy rows read NULL. ``due_date`` stays the requested-date alias and
+    # ``achieved_at`` the actual-date alias.
+    "requested_date",
+    "committed_date",
+    "computed_forecast_date",
+    "actual_date",
+    "sla_basis_date",
+    "sla_basis_source",
+    "derived_status",
+    "forecast_override_date",
+    "forecast_override_reason",
+    "forecast_override_actor",
+    "forecast_override_at",
     "created_at",
     "updated_at",
 )
 _SELECT_MILESTONE = (
     "SELECT id, customer_project_id, order_project_id, name, due_date, state, "
-    "jeopardy, jeopardy_reason, achieved_at, created_at, updated_at "
+    "jeopardy, jeopardy_reason, achieved_at, requested_date, committed_date, "
+    "computed_forecast_date, actual_date, sla_basis_date, sla_basis_source, "
+    "derived_status, forecast_override_date, forecast_override_reason, "
+    "forecast_override_actor, forecast_override_at, created_at, updated_at "
     "FROM project_milestone"
 )
 
@@ -271,20 +378,26 @@ _SELECT_TASK = (
 def _paged_query(
     conn: Executor,
     *,
-    select_sql: str,
+    table: str,
     columns: tuple[str, ...],
-    count_sql: str,
-    where: list[str],
-    params: list[Any],
-    order_by: str,
+    where: Sequence[str],
+    params: Sequence[Any],
+    order_by: Sequence[str],
     offset: int,
     limit: int,
 ) -> tuple[int, list[dict[str, Any]]]:
-    """The shared paged collection query (count + page, parameterized)."""
-    where_sql = (" WHERE " + " AND ".join(where)) if where else ""
-    count_rows = _rows_of(conn.execute(count_sql + where_sql, tuple(params)))
+    """The shared paged collection query (count + page, parameterized).
+
+    Both statements are composed through the validated ``galaxy_common.db``
+    helpers (ADR-0033) before anything executes: identifiers fail closed and
+    each ``order_by`` term passes ``order_by_clause`` at composition time
+    (threat-model E-1) — a dynamic term can never compose."""
+    page_sql = select_from(
+        columns, table, where=where, order_by=order_by, limit_offset=True
+    )
+    count_sql = count_from(table, where=where)
+    count_rows = _rows_of(conn.execute(count_sql, tuple(params)))
     total = int(count_rows[0][0]) if count_rows else 0
-    page_sql = f"{select_sql}{where_sql} ORDER BY {order_by} LIMIT %s OFFSET %s"
     rows = _rows_of(conn.execute(page_sql, (*params, limit, offset)))
     return total, [_row_to_dict(columns, row) for row in rows]
 
@@ -443,12 +556,11 @@ def list_projects(
         params.append(row_filter)
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_PROJECT,
+        table="project_customer_project",
         columns=_PROJECT_COLUMNS,
-        count_sql="SELECT COUNT(*) FROM project_customer_project",
         where=where,
         params=params,
-        order_by="created_at",
+        order_by=("created_at",),
         offset=offset,
         limit=limit,
     )
@@ -530,6 +642,48 @@ def update_site_rollup(conn: Executor, *, site_id: str, rolled_up_status: str) -
     conn.execute(_UPDATE_SITE_ROLLUP, (rolled_up_status, site_id))
 
 
+_UPDATE_SITE_FOUR_DATES = (
+    "UPDATE project_site SET requested_date = %s, committed_date = %s, "
+    "computed_forecast_date = %s, actual_date = %s, sla_basis_date = %s, "
+    "sla_basis_source = %s, site_lead_time_days = %s, derived_status = %s, "
+    "updated_at = now() WHERE id = %s"
+)
+
+
+def update_site_four_dates(
+    conn: Executor,
+    *,
+    site_id: str,
+    requested_date: datetime | None,
+    committed_date: datetime | None,
+    computed_forecast_date: datetime | None,
+    actual_date: datetime | None,
+    sla_basis_date: datetime | None,
+    sla_basis_source: str | None,
+    site_lead_time_days: int | None,
+    derived_status: str | None,
+) -> None:
+    """Write one site's derived date/status column set (add-four-date-model,
+    design › D9): the four dates, SLA basis + source, site lead time and
+    derived status. The caller diffs the computed values against the stored
+    row and calls this only when a value changed; every value is a bound
+    parameter."""
+    conn.execute(
+        _UPDATE_SITE_FOUR_DATES,
+        (
+            requested_date,
+            committed_date,
+            computed_forecast_date,
+            actual_date,
+            sla_basis_date,
+            sla_basis_source,
+            site_lead_time_days,
+            derived_status,
+            site_id,
+        ),
+    )
+
+
 def update_site_fields(
     conn: Executor,
     *,
@@ -557,7 +711,11 @@ def update_site_fields(
         params.append(rolled_up_status)
     if not sets:
         return
-    sql = f"UPDATE project_site SET {', '.join(sets)}, updated_at = now() WHERE id = %s"
+    sql = update_from(
+        "project_site",
+        set_fragments=(*sets, "updated_at = now()"),
+        where=("id = %s",),
+    )
     params.append(site_id)
     conn.execute(sql, tuple(params))
 
@@ -583,12 +741,11 @@ def list_sites(
         params.append(list(project_ids))
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_SITE,
+        table="project_site",
         columns=_SITE_COLUMNS,
-        count_sql="SELECT COUNT(*) FROM project_site",
         where=where,
         params=params,
-        order_by="created_at",
+        order_by=("created_at",),
         offset=offset,
         limit=limit,
     )
@@ -664,27 +821,27 @@ def find_or_create_order(
     transaction boundary → bounded retry re-reads the winner."""
     existing = _rows_of(conn.execute(_SELECT_ORDER_BY_ORDER_ID, (order_id,)))
     if existing:
-        row = _row_to_dict(_ORDER_COLUMNS, existing[0])
+        row = _order_from_row(existing[0])
         conn.execute(
             _UPDATE_ORDER_STATE,
             (order_state, requested_completion_date, str(row["id"])),
         )
         rows = _rows_of(conn.execute(_SELECT_ORDER_BY_ORDER_ID, (order_id,)))
-        return _row_to_dict(_ORDER_COLUMNS, rows[0]), False
+        return _order_from_row(rows[0]), False
     new_id = str(uuid.uuid4())
     conn.execute(
         _INSERT_ORDER,
         (new_id, project_id, order_id, order_state, requested_completion_date),
     )
     rows = _rows_of(conn.execute(_SELECT_ORDER_BY_ORDER_ID, (order_id,)))
-    return _row_to_dict(_ORDER_COLUMNS, rows[0]), True
+    return _order_from_row(rows[0]), True
 
 
 def get_order_by_order_id(conn: Executor, order_id: str) -> dict[str, Any] | None:
     rows = _rows_of(conn.execute(_SELECT_ORDER_BY_ORDER_ID, (order_id,)))
     if not rows:
         return None
-    return _row_to_dict(_ORDER_COLUMNS, rows[0])
+    return _order_from_row(rows[0])
 
 
 _SELECT_ORDER_BY_ROW_ID = _SELECT_ORDER + " WHERE id = %s"
@@ -696,7 +853,7 @@ def get_order_id_by_row(conn: Executor, order_project_id: str) -> str | None:
     rows = _rows_of(conn.execute(_SELECT_ORDER_BY_ROW_ID, (order_project_id,)))
     if not rows:
         return None
-    return str(_row_to_dict(_ORDER_COLUMNS, rows[0])["order_id"])
+    return str(_order_from_row(rows[0])["order_id"])
 
 
 def order_rows_for_site(conn: Executor, site_id: str) -> list[dict[str, Any]]:
@@ -708,7 +865,7 @@ def order_rows_for_site(conn: Executor, site_id: str) -> list[dict[str, Any]]:
             conn.execute(_SELECT_ORDER_BY_ROW_ID, (order_project_id,))
         )
         if order_rows:
-            rows.append(_row_to_dict(_ORDER_COLUMNS, order_rows[0]))
+            rows.append(_order_from_row(order_rows[0]))
     return rows
 
 
@@ -722,6 +879,65 @@ def update_order_state(
     conn.execute(
         _UPDATE_ORDER_STATE,
         (order_state, requested_completion_date, order_project_id),
+    )
+
+
+_UPDATE_ORDER_DATES = (
+    "UPDATE project_order SET requested_completion_date = %s, "
+    "expected_completion_date = %s, updated_at = now() WHERE id = %s"
+)
+
+
+def update_order_dates(
+    conn: Executor,
+    *,
+    order_project_id: str,
+    requested_completion_date: datetime | None,
+    expected_completion_date: datetime | None,
+) -> None:
+    """Refresh the order's requested and committed dates from the current
+    order read (add-four-date-model, D4). Values are bound parameters; the
+    row's ``id`` is the only WHERE key."""
+    conn.execute(
+        _UPDATE_ORDER_DATES,
+        (requested_completion_date, expected_completion_date, order_project_id),
+    )
+
+
+_UPDATE_ORDER_SNAPSHOT = (
+    "UPDATE project_order SET acceptance_date = %s, lead_time_days = %s, "
+    "expected_completion_date = %s, product_dependencies = %s, "
+    "updated_at = now() WHERE id = %s"
+)
+
+
+def update_order_snapshot(
+    conn: Executor,
+    *,
+    order_project_id: str,
+    acceptance_date: datetime | None,
+    lead_time_days: int | None,
+    expected_completion_date: datetime | None,
+    product_dependencies: list[dict[str, Any]] | None,
+) -> None:
+    """Write the order snapshot captured at project ensure / lazy backfill
+    (add-four-date-model, D9): ``acceptance_date`` from the order creation
+    date, ``lead_time_days`` the snapshotted resolved lead time,
+    ``expected_completion_date`` the committed date and
+    ``product_dependencies`` the opaque jsonb edge snapshot. ``None`` values
+    are written as NULL (nullable columns, no DEFAULT)."""
+    dependencies = (
+        json.dumps(product_dependencies) if product_dependencies is not None else None
+    )
+    conn.execute(
+        _UPDATE_ORDER_SNAPSHOT,
+        (
+            acceptance_date,
+            lead_time_days,
+            expected_completion_date,
+            dependencies,
+            order_project_id,
+        ),
     )
 
 
@@ -843,6 +1059,78 @@ def set_order_item_jeopardy(
     )
 
 
+_UPDATE_ORDER_ITEM_FOUR_DATES = (
+    "UPDATE project_order_item SET requested_date = %s, committed_date = %s, "
+    "computed_forecast_date = %s, actual_date = %s, sla_basis_date = %s, "
+    "sla_basis_source = %s, derived_status = %s, updated_at = now() "
+    "WHERE id = %s"
+)
+
+
+def update_order_item_four_dates(
+    conn: Executor,
+    *,
+    item_id: str,
+    requested_date: datetime | None,
+    committed_date: datetime | None,
+    computed_forecast_date: datetime | None,
+    actual_date: datetime | None,
+    sla_basis_date: datetime | None,
+    sla_basis_source: str | None,
+    derived_status: str | None,
+) -> None:
+    """Write one site-service row's derived date/status column set
+    (add-four-date-model, design › D9; ``item_id`` is the
+    ``project_order_item.id`` primary key — the site service id). The caller
+    diffs the computed values against the stored row and calls this only when
+    a value changed; every value is a bound parameter."""
+    conn.execute(
+        _UPDATE_ORDER_ITEM_FOUR_DATES,
+        (
+            requested_date,
+            committed_date,
+            computed_forecast_date,
+            actual_date,
+            sla_basis_date,
+            sla_basis_source,
+            derived_status,
+            item_id,
+        ),
+    )
+
+
+_UPDATE_ORDER_ITEM_FORECAST_OVERRIDE = (
+    "UPDATE project_order_item SET forecast_override_date = %s, "
+    "forecast_override_reason = %s, forecast_override_actor = %s, "
+    "forecast_override_at = %s, updated_at = now() WHERE id = %s"
+)
+
+
+def update_order_item_forecast_override(
+    conn: Executor,
+    *,
+    item_id: str,
+    forecast_override_date: datetime | None,
+    forecast_override_reason: str | None,
+    forecast_override_actor: str | None,
+    forecast_override_at: datetime | None,
+) -> None:
+    """Set (or clear — all four values ``None``) a site service's PM forecast
+    override columns (0126; ``item_id`` is the ``project_order_item.id``
+    primary key). The stored ``computed_forecast_date`` is never touched
+    here."""
+    conn.execute(
+        _UPDATE_ORDER_ITEM_FORECAST_OVERRIDE,
+        (
+            forecast_override_date,
+            forecast_override_reason,
+            forecast_override_actor,
+            forecast_override_at,
+            item_id,
+        ),
+    )
+
+
 # --------------------------------------------------------------------------
 # project_milestone
 # --------------------------------------------------------------------------
@@ -851,8 +1139,8 @@ def set_order_item_jeopardy(
 _SELECT_MILESTONE_BY_ORDER = _SELECT_MILESTONE + " WHERE order_project_id = %s"
 _INSERT_MILESTONE = (
     "INSERT INTO project_milestone "
-    "(id, customer_project_id, order_project_id, name, due_date, state, jeopardy) "
-    "VALUES (%s, %s, %s, %s, %s, %s, %s)"
+    "(id, customer_project_id, order_project_id, name, due_date, requested_date, "
+    "state, jeopardy) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
 )
 
 
@@ -877,6 +1165,7 @@ def find_or_create_milestone(
             project_id,
             order_project_id,
             name,
+            due_date,
             due_date,
             "pending",
             False,
@@ -904,7 +1193,7 @@ def get_milestone_by_id(conn: Executor, milestone_id: str) -> dict[str, Any] | N
 
 _UPDATE_MILESTONE_ACHIEVED = (
     "UPDATE project_milestone SET state = 'achieved', achieved_at = %s, "
-    "updated_at = now() WHERE id = %s AND state = 'pending'"
+    "actual_date = %s, updated_at = now() WHERE id = %s AND state = 'pending'"
 )
 
 
@@ -912,8 +1201,11 @@ def update_milestone_achieved(
     conn: Executor, *, milestone_id: str, achieved_at: datetime
 ) -> bool:
     """Achieve a pending milestone (guarded — an achieved milestone is never
-    re-achieved; returns False when the guard matched no row)."""
-    result = conn.execute(_UPDATE_MILESTONE_ACHIEVED, (achieved_at, milestone_id))
+    re-achieved; returns False when the guard matched no row). ``achieved_at``
+    stays the actual-date alias: ``actual_date`` is written in lockstep."""
+    result = conn.execute(
+        _UPDATE_MILESTONE_ACHIEVED, (achieved_at, achieved_at, milestone_id)
+    )
     if _rowcount_of(result) > 0:
         return True
     row = get_milestone_by_id(conn, milestone_id)
@@ -921,7 +1213,8 @@ def update_milestone_achieved(
 
 
 _UPDATE_MILESTONE_DUE = (
-    "UPDATE project_milestone SET due_date = %s, updated_at = now() WHERE id = %s"
+    "UPDATE project_milestone SET due_date = %s, requested_date = %s, "
+    "updated_at = now() WHERE id = %s"
 )
 
 
@@ -930,8 +1223,10 @@ def update_milestone_due_date(
 ) -> bool:
     """Sync the milestone's due date to the order's current requested
     completion date (add-entity-audit-trail, design › Workflows 7 — a revision
-    that moves the completion date). Returns False when no row matched."""
-    result = conn.execute(_UPDATE_MILESTONE_DUE, (due_date, milestone_id))
+    that moves the completion date). ``due_date`` stays the requested-date
+    alias: ``requested_date`` is written in lockstep. Returns False when no row
+    matched."""
+    result = conn.execute(_UPDATE_MILESTONE_DUE, (due_date, due_date, milestone_id))
     return _rowcount_of(result) > 0
 
 
@@ -947,6 +1242,79 @@ def update_milestone_jeopardy(
     conn.execute(_UPDATE_MILESTONE_JEOPARDY, (jeopardy, reason, milestone_id))
 
 
+_UPDATE_MILESTONE_FOUR_DATES = (
+    "UPDATE project_milestone SET due_date = %s, requested_date = %s, "
+    "committed_date = %s, computed_forecast_date = %s, actual_date = %s, "
+    "achieved_at = %s, sla_basis_date = %s, sla_basis_source = %s, "
+    "derived_status = %s, updated_at = now() WHERE id = %s"
+)
+
+
+def update_milestone_four_dates(
+    conn: Executor,
+    *,
+    milestone_id: str,
+    requested_date: datetime | None,
+    committed_date: datetime | None,
+    computed_forecast_date: datetime | None,
+    actual_date: datetime | None,
+    sla_basis_date: datetime | None,
+    sla_basis_source: str | None,
+    derived_status: str | None,
+) -> None:
+    """Write one milestone's derived date/status column set (add-four-date-model,
+    design › D9). The milestone keeps its aliases in lockstep: ``due_date`` is
+    written with ``requested_date`` and ``achieved_at`` with ``actual_date``.
+    The caller diffs the computed values against the stored row and calls this
+    only when a value changed; every value is a bound parameter."""
+    conn.execute(
+        _UPDATE_MILESTONE_FOUR_DATES,
+        (
+            requested_date,
+            requested_date,
+            committed_date,
+            computed_forecast_date,
+            actual_date,
+            actual_date,
+            sla_basis_date,
+            sla_basis_source,
+            derived_status,
+            milestone_id,
+        ),
+    )
+
+
+_UPDATE_MILESTONE_FORECAST_OVERRIDE = (
+    "UPDATE project_milestone SET forecast_override_date = %s, "
+    "forecast_override_reason = %s, forecast_override_actor = %s, "
+    "forecast_override_at = %s, updated_at = now() WHERE id = %s"
+)
+
+
+def update_milestone_forecast_override(
+    conn: Executor,
+    *,
+    milestone_id: str,
+    forecast_override_date: datetime | None,
+    forecast_override_reason: str | None,
+    forecast_override_actor: str | None,
+    forecast_override_at: datetime | None,
+) -> None:
+    """Set (or clear — all four values ``None``) a milestone's PM forecast
+    override columns (0131). The stored ``computed_forecast_date`` is never
+    touched here."""
+    conn.execute(
+        _UPDATE_MILESTONE_FORECAST_OVERRIDE,
+        (
+            forecast_override_date,
+            forecast_override_reason,
+            forecast_override_actor,
+            forecast_override_at,
+            milestone_id,
+        ),
+    )
+
+
 def list_milestones(
     conn: Executor,
     *,
@@ -955,8 +1323,12 @@ def list_milestones(
     customer_project_id: str | None = None,
     state: str | None = None,
     jeopardy: bool | None = None,
+    derived_status: str | None = None,
     project_ids: Sequence[str] | None = None,
 ) -> tuple[int, list[dict[str, Any]]]:
+    """The milestone collection. ``derived_status`` is the closed-enum filter
+    (``PROJECT_DERIVED_STATUSES``) and is always a bound parameter; an unknown
+    value is refused before any SQL runs (threat-model T-7)."""
     where: list[str] = []
     params: list[Any] = []
     if customer_project_id is not None:
@@ -968,17 +1340,24 @@ def list_milestones(
     if jeopardy is not None:
         where.append("jeopardy = %s")
         params.append(jeopardy)
+    if derived_status is not None:
+        if derived_status not in PROJECT_DERIVED_STATUSES:
+            raise ValueError(
+                f"unsupported derived_status filter {derived_status!r} "
+                "(expected one of PROJECT_DERIVED_STATUSES)"
+            )
+        where.append("derived_status = %s")
+        params.append(derived_status)
     if project_ids is not None:
         where.append("customer_project_id = ANY(%s)")
         params.append(list(project_ids))
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_MILESTONE,
+        table="project_milestone",
         columns=_MILESTONE_COLUMNS,
-        count_sql="SELECT COUNT(*) FROM project_milestone",
         where=where,
         params=params,
-        order_by="due_date",
+        order_by=("due_date",),
         offset=offset,
         limit=limit,
     )
@@ -990,16 +1369,11 @@ def list_milestones(
 # --------------------------------------------------------------------------
 
 
-_RA_INSERT_COLUMNS = (
-    "(id, customer_project_id, site_id, ra_type, title, description, owner, "
-    "status, due_date, transitions, created_by)"
-)
-_RA_INSERT_VALUES = "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
-_TASK_INSERT_COLUMNS = (
-    "(id, customer_project_id, site_id, title, description, owner, status, "
-    "due_date, transitions, created_by)"
-)
-_TASK_INSERT_VALUES = "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+#: The INSERT column list is the row-projection tuple minus its two trailing
+#: server-side timestamp columns (``created_at`` / ``updated_at``, filled by the
+#: DDL default) — the existing tuple stays the single source (§E.1(e)).
+_INSERT_RA_ITEM = insert_into("project_ra_item", _RA_ITEM_COLUMNS[:-2])
+_INSERT_TASK = insert_into("project_task", _TASK_COLUMNS[:-2])
 
 
 def insert_ra_item(
@@ -1018,7 +1392,7 @@ def insert_ra_item(
     created_by: str,
 ) -> dict[str, Any]:
     conn.execute(
-        f"INSERT INTO project_ra_item {_RA_INSERT_COLUMNS} VALUES {_RA_INSERT_VALUES}",
+        _INSERT_RA_ITEM,
         (
             item_id,
             project_id,
@@ -1052,7 +1426,7 @@ def insert_task(
     created_by: str,
 ) -> dict[str, Any]:
     conn.execute(
-        f"INSERT INTO project_task {_TASK_INSERT_COLUMNS} VALUES {_TASK_INSERT_VALUES}",
+        _INSERT_TASK,
         (
             item_id,
             project_id,
@@ -1194,12 +1568,11 @@ def list_ra_items(
         params.append(list(project_ids))
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_RA_ITEM,
+        table="project_ra_item",
         columns=_RA_ITEM_COLUMNS,
-        count_sql="SELECT COUNT(*) FROM project_ra_item",
         where=where,
         params=params,
-        order_by="created_at",
+        order_by=("created_at",),
         offset=offset,
         limit=limit,
     )
@@ -1236,12 +1609,11 @@ def list_tasks(
         params.append(list(project_ids))
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_TASK,
+        table="project_task",
         columns=_TASK_COLUMNS,
-        count_sql="SELECT COUNT(*) FROM project_task",
         where=where,
         params=params,
-        order_by="created_at",
+        order_by=("created_at",),
         offset=offset,
         limit=limit,
     )
@@ -1621,11 +1993,17 @@ def upcoming_appointments(
         params.append(site_id)
     where.append("valid_for_end >= %s")
     params.append(now)
+    # ``select_from`` carries the validated WHERE fragments and ORDER BY term;
+    # the LIMIT-only tail stays a fixed literal (``limit_offset=True`` emits
+    # LIMIT+OFFSET — this query has no OFFSET; the bound value is the only input).
     sql = (
-        _SELECT_APPOINTMENT
-        + " WHERE "
-        + " AND ".join(where)
-        + " ORDER BY valid_for_start LIMIT %s"
+        select_from(
+            _APPOINTMENT_COLUMNS,
+            "project_appointment",
+            where=where,
+            order_by=("valid_for_start",),
+        )
+        + " LIMIT %s"
     )
     rows = _rows_of(conn.execute(sql, (*params, limit)))
     return [_row_to_dict(_APPOINTMENT_COLUMNS, row) for row in rows]
@@ -1662,12 +2040,11 @@ def list_appointments(
         params.append(list(project_ids))
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_APPOINTMENT,
+        table="project_appointment",
         columns=_APPOINTMENT_COLUMNS,
-        count_sql="SELECT COUNT(*) FROM project_appointment",
         where=where,
         params=params,
-        order_by="valid_for_start",
+        order_by=("valid_for_start",),
         offset=offset,
         limit=limit,
     )
@@ -1770,12 +2147,11 @@ def list_status_reports(
         params.append(list(project_ids))
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_REPORT,
+        table="project_status_report",
         columns=_REPORT_COLUMNS,
-        count_sql="SELECT COUNT(*) FROM project_status_report",
         where=where,
         params=params,
-        order_by="generated_at DESC",
+        order_by=("generated_at DESC",),
         offset=offset,
         limit=limit,
     )
@@ -1858,24 +2234,6 @@ def report_projection_rows(
 
 
 # --------------------------------------------------------------------------
-# outbox (the conditional publish mark — D10)
-# --------------------------------------------------------------------------
-
-
-def mark_outbox_published(conn: Executor, row_id: str) -> None:
-    """``UPDATE … WHERE id = %s AND published_at IS NULL`` — the conditional
-    publish mark (OCC-safe by construction: a concurrent publisher or the
-    sweeper marking the same row cannot double-publish — the second UPDATE
-    matches no row; and a double-publish is effect-free anyway, consumers
-    dedupe on ``eventId``)."""
-    conn.execute(
-        "UPDATE project_outbox SET published_at = now() "
-        "WHERE id = %s AND published_at IS NULL",
-        (row_id,),
-    )
-
-
-# --------------------------------------------------------------------------
 # Audit-history queries (add-entity-audit-trail — the read surface)
 # --------------------------------------------------------------------------
 # Fixed condition literals per filter (the values are always parameters);
@@ -1903,7 +2261,6 @@ _SELECT_AUDIT = (
     "correlation_id, old_values, new_values, context, recorded_at "
     "FROM project_audit_record"
 )
-_COUNT_AUDIT = "SELECT COUNT(*) FROM project_audit_record"
 _AUDIT_ORDER_BY = "recorded_at DESC"
 
 #: The entity tables the audit trail covers (entity_type → table), for the
@@ -1961,12 +2318,11 @@ def list_audit_records(
         params.append(list(entity_ids))
     return _paged_query(
         conn,
-        select_sql=_SELECT_AUDIT,
+        table="project_audit_record",
         columns=_AUDIT_COLUMNS,
-        count_sql=_COUNT_AUDIT,
         where=where,
         params=params,
-        order_by=_AUDIT_ORDER_BY,
+        order_by=(_AUDIT_ORDER_BY,),
         offset=offset,
         limit=limit,
     )
@@ -2232,12 +2588,11 @@ def list_documents(
         params.append(project_ids)
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_DOCUMENT,
+        table="project_document",
         columns=_DOCUMENT_COLUMNS,
-        count_sql="SELECT COUNT(*) FROM project_document",
         where=where,
         params=params,
-        order_by="created_at, id",
+        order_by=("created_at", "id"),
         offset=offset,
         limit=limit,
     )
@@ -2476,12 +2831,11 @@ def list_document_requirements(
         params.append(document_type)
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_REQUIREMENT,
+        table="project_document_requirement",
         columns=_REQUIREMENT_COLUMNS,
-        count_sql="SELECT COUNT(*) FROM project_document_requirement",
         where=where,
         params=params,
-        order_by="product_specification_ref, document_type",
+        order_by=("product_specification_ref", "document_type"),
         offset=offset,
         limit=limit,
     )
@@ -2602,12 +2956,11 @@ def list_notes(
         params.append(project_ids)
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_NOTE,
+        table="project_note",
         columns=_NOTE_COLUMNS,
-        count_sql="SELECT COUNT(*) FROM project_note",
         where=where,
         params=params,
-        order_by="created_at DESC, id DESC",
+        order_by=("created_at DESC", "id DESC"),
         offset=offset,
         limit=limit,
     )
@@ -2638,4 +2991,4 @@ def list_orders_for_project(
             (customer_project_id,),
         )
     )
-    return [_row_to_dict(_ORDER_COLUMNS, row) for row in rows]
+    return [_order_from_row(row) for row in rows]

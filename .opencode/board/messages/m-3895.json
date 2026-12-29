@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-28T03:16:02.893Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "advisory: SEC-A1",
+  "body": "x",
+  "refs": [
+    "services/product-catalog/src/product_catalog/specifications.py"
+  ],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3895"
+}

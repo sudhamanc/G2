@@ -23,7 +23,9 @@ Covers the task verify scenarios + the spec scenarios:
 
 from __future__ import annotations
 
+import ast
 import json
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
@@ -34,6 +36,7 @@ from product_ordering_principals import ORDER_OPERATIONS
 
 from product_ordering import (
     accept,
+    audit,
     cancellation,
     orders,
     router,
@@ -957,3 +960,71 @@ def test_fields_allow_list_and_vocabulary_filters(
         None,
     )
     assert bad_action["statusCode"] == 400
+
+
+# ==========================================================================
+# 8.3 — re-audit residual: the reject fold SQL is a fixed literal
+# (design §E.0.5, m-3234; task 8.3)
+# ==========================================================================
+
+#: The reject fold subquery — captured from the pre-edit fakedb ``executed``
+#: statement before the f-string was replaced (byte-identity proof +
+#: regression pin, design §E.3). Four ``%s`` placeholders, all values bound.
+_FOLD_SQL_TEXT = (
+    "SELECT 1 FROM audit_record WHERE entity_type = %s AND entity_id = %s "
+    "AND action = %s AND context->>'reasonCode' = %s"
+)
+_REJECT_INSERT_SQL_TEXT = (
+    "INSERT INTO audit_record (entity_type, entity_id, order_id, action, "
+    "actor_id, actor_type, correlation_id, old_values, new_values, context) "
+    "SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s, %s "
+    "WHERE NOT EXISTS (SELECT 1 FROM audit_record WHERE entity_type = %s "
+    "AND entity_id = %s AND action = %s AND context->>'reasonCode' = %s)"
+)
+
+
+def test_write_reject_fold_sql_golden_is_byte_identical(dsql: Any) -> None:
+    """Task 8.3 golden: the reject conditional INSERT is byte-identical to the
+    pre-edit captured statement and the fold subquery carries exactly its four
+    bound ``%s`` placeholders (no value interpolated into the SQL text)."""
+    audit.write_reject(
+        dsql,
+        entity_id="po-3003",
+        actor=("user-1", "human"),
+        correlation_id="corr-1",
+        reason_code="InvalidInput",
+    )
+    assert len(dsql.executed) == 1
+    sql, params = dsql.executed[0]
+    assert sql == _REJECT_INSERT_SQL_TEXT
+    assert _FOLD_SQL_TEXT in sql
+    assert _FOLD_SQL_TEXT.count("%s") == 4
+    assert params is not None
+    # 10 row values + the four fold params (productOrder, entity_id, reject,
+    # reason_code) in order.
+    assert len(params) == 14
+    assert params[10:] == ("productOrder", "po-3003", "reject", "InvalidInput")
+    assert "po-3003" not in sql
+    assert "InvalidInput" not in sql
+
+
+def _write_reject_fold_sql_node() -> ast.expr:
+    """The AST node of ``write_reject``'s ``fold_sql`` keyword argument."""
+    tree = ast.parse(Path(audit.__file__).read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == "write_reject":
+            for call in ast.walk(node):
+                if isinstance(call, ast.Call):
+                    for keyword in call.keywords:
+                        if keyword.arg == "fold_sql":
+                            return keyword.value
+    raise AssertionError("write_reject has no fold_sql keyword argument")
+
+
+def test_write_reject_fold_sql_is_a_fixed_literal_not_an_fstring() -> None:
+    """Task 8.3 / design §E.0.5: ``write_reject`` passes the fold subquery as
+    one fixed string literal (no f-string interpolation of ``AUDIT_TABLE``),
+    so the §F.1 repository guard reports zero flagged nodes in ``audit.py``."""
+    node = _write_reject_fold_sql_node()
+    assert isinstance(node, ast.Constant)
+    assert node.value == _FOLD_SQL_TEXT

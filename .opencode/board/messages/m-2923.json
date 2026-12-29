@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T21:42:22.987Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1869",
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Follow-up on the registry inbound reading (point 1) after the code-review dispositions landed: the adopted RC-2 ruling (m-2204) tightens the save-time ref-format rule for inbound.notification.mapping to the prefixed <systemId>/<mappingId> form — a bare mapping id is now rejected 400 InvalidInput at save time. The forward-looking acceptance is unchanged (a not-yet-existing mapping with the valid prefix is accepted; the ownership/direction check applies when the referenced mapping exists; delivery-time resolve_active_mapping remains the enforcement point, 400 InvalidNotificationPayload + audit). Recorded in contracts/openapi/integration-hub.yaml (InboundNotificationConfig description + notification.mapping property) and design.md Contracts 1. RC-1 (m-2207) closed participant/place validation at ingress is recorded in contracts/asyncapi/integration-hub.yaml and design.md (Contracts 2, Workflows Entry 1 step 6, Handlers 3).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2923"
+}

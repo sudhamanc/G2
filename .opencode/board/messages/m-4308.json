@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-28T23:01:00.048Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: F-04 umbrella roll-up state transitions are not audited",
+  "body": "Code review finding F-04 (major). services/product-ordering/src/product_ordering/rollup.py apply_rollup updates the umbrella state and writes the state-change outbox event but no audit.write entry. The delivered product-ordering audit requirement (unchanged) requires every order state transition in the immutable trail with action stateChange, old/new values, actor, correlation id and order id. Roll-up transitions (acknowledged->inProgress/failed, inProgress->completed/failed/partial/cancelled, post-resume roll-up) are missing from the trail; the Studio roll-up event trail also has no durable source. Add one stateChange audit entry per roll-up transition in the same transaction (entity id = umbrella external id or uuid per delivered convention, actor = triggering actor or system, correlation id), pass the actor from reports/cancellation/accept, and test (one entry per roll-up; none for no-op/rejected/redelivered). See factory/review-code.md F-04.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/rollup.py",
+    "services/product-ordering/src/product_ordering/reports.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-4308",
+  "ackedBy": "backend-developer",
+  "ackedTs": "2026-12-28T23:19:03.905Z",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-28T23:30:11.644Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-28T23:50:33.144Z",
+  "closedTs": "2026-12-28T23:50:33.280Z"
+}

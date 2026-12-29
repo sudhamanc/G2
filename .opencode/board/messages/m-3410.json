@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T22:57:41.023Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: build PASS from backend-developer",
+  "body": "Task 2.1 complete: added integration-hub migrations 0024-0029 (hub_capability, hub_capability_adapter, hub_capability_route, hub_capability_route_version and two CREATE INDEX ASYNC indexes) per design §3.1 and extended test_migrations.py with table/constraint/CHECK/unique/index/JSONB assertions; TDD red then green; ruff, mypy --strict src and full pytest (390 passed) clean. Remaining: task 4.1 must sync the bundled migration copies byte-identically.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "bdb6d7f7-4e96-48b8-a114-cbd247d8a42e",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3410"
+}

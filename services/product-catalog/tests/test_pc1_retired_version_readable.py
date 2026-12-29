@@ -32,10 +32,12 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import pytest
 from galaxy_common.testing import make_api_event
 from product_catalog_principals import CATALOG_MANAGER, M2M, PM
 
-from product_catalog import router, seed
+from product_catalog import deps, router, seed
+from product_catalog.service_catalog_client import ArchetypeView, ModifierView
 
 BASE = "/tmf-api/productCatalogManagement/v5"
 COLLECTION = f"{BASE}/productSpecification"
@@ -44,6 +46,74 @@ COLLECTION = f"{BASE}/productSpecification"
 #: retirement (``lifecycleStatus`` and the server-managed timestamps are the
 #: only fields allowed to differ from the pre-retirement read).
 _CONTENT_FIELDS = ("id", "href", "@type", "name", "description", "familyName")
+
+#: A valid declaration for the registry fake (add-archetype-registry task 6.5).
+ARCHETYPE_CODE = "managed-hardware-service"
+
+
+def _declaration() -> list[dict[str, Any]]:
+    return [
+        {"modifier": "delivery", "value": "onNet"},
+        {"modifier": "install", "value": "self"},
+    ]
+
+
+def _archetype_view() -> ArchetypeView:
+    return ArchetypeView(
+        code=ARCHETYPE_CODE,
+        status="active",
+        applicable_modifiers=("delivery", "install"),
+        ponr_milestone="Service activated",
+    )
+
+
+def _modifier_views() -> tuple[ModifierView, ...]:
+    return (
+        ModifierView(
+            code="delivery",
+            status="active",
+            value_type="enumerated",
+            allowed_values=("onNet", "offNet", "partner", "external"),
+        ),
+        ModifierView(
+            code="install",
+            status="active",
+            value_type="enumerated",
+            allowed_values=("self", "pro", "takeover", "none"),
+        ),
+    )
+
+
+class FakeRegistryClient:
+    """Registry fake supplying the views the declaration validation reads."""
+
+    def get_archetype(
+        self,
+        code: str,
+        *,
+        authorization: str,
+        correlation_id: str | None = None,
+        traceparent: str | None = None,
+    ) -> ArchetypeView | None:
+        if code == ARCHETYPE_CODE:
+            return _archetype_view()
+        return None
+
+    def list_active_modifiers(
+        self,
+        *,
+        authorization: str,
+        correlation_id: str | None = None,
+        traceparent: str | None = None,
+    ) -> tuple[ModifierView, ...]:
+        return _modifier_views()
+
+
+@pytest.fixture
+def registry() -> FakeRegistryClient:
+    client = FakeRegistryClient()
+    deps.set_service_catalog_client(client)
+    return client
 
 
 def _item(id_: str) -> str:
@@ -91,7 +161,12 @@ def _content_of(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_pc1__retired_version_remains_readable_with_its_state_exposed(
-    as_caller: Any, dsql: Any, vp: Any, publisher: Any, moto_table: Any
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    publisher: Any,
+    moto_table: Any,
+    registry: FakeRegistryClient,
 ) -> None:
     """Scenario: *A retired version remains readable with its state exposed*.
 
@@ -110,6 +185,8 @@ def test_pc1__retired_version_remains_readable_with_its_state_exposed(
                 "name": "PC-1 legacy circuit",
                 "familyName": "PC-1 family",
                 "description": "retirement readability pin",
+                "archetype": ARCHETYPE_CODE,
+                "modifiers": _declaration(),
                 "characteristics": [
                     {
                         "name": "bandwidthMbps",

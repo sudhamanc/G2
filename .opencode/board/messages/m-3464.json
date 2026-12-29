@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:28:15.558Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: build BLOCKED from devops-engineer",
+  "body": "Copied 0024-0029 byte-identically (cp + cmp clean) into bundled sql/; parity test passes. Full suite remains 3 failed / 9 passed because out-of-scope infra/lambda/integration-hub-migrations/tests/test_migrations.py hard-codes EXPECTED_MIGRATION_COUNT=23, EXPECTED_DDL_COUNT=16, EXPECTED_ASYNC_INDEX_COUNT=9 (must become 29/22/11). Scope excludes that test file, so 4.1 verify cannot pass as written.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "959e44d9-d870-4e76-a41b-58aad9ef6907",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3464"
+}

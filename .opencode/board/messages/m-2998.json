@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:20:12.184Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: dispatched validate-spec to spec-validator",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "e08c5d04-ac9b-4b14-9acf-b3899aec3f55",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2998"
+}

@@ -37,10 +37,22 @@ from .principals import ORDER_OPERATIONS, PM
 
 BASE = "/tmf-api/processFlowManagement/v4"
 TASK_ID = "c3d4e5f6-0000-4000-8000-00000000000d"
+MANUAL_TASK_ID = "c3d4e5f6-0000-4000-8000-0000000000e7"
 
 
 def _body(result: dict[str, Any]) -> Any:
     return json.loads(result["body"]) if result["body"] else None
+
+
+def _product_order() -> dict[str, Any]:
+    """A product-order read shape for plan building (task 3.4 reads the order
+    once for the acceptance anchor, requested date and dependency edges)."""
+    return {
+        "id": PRODUCT_ORDER_ID,
+        "creationDate": "2027-01-15T00:00:00+00:00",
+        "requestedCompletionDate": "2027-03-31T00:00:00+00:00",
+        "productOrderItem": [{"id": "1"}],
+    }
 
 
 # ==========================================================================
@@ -67,6 +79,10 @@ def _body(result: dict[str, Any]) -> Any:
         ("POST", f"{BASE}/processFlow/{PLAN_ID}/hold"),
         ("POST", f"{BASE}/processFlow/{PLAN_ID}/unhold"),
         ("POST", f"{BASE}/falloutTask/{TASK_ID}/actions"),
+        # The manual-task reads and completion command (add-capability-registry).
+        ("GET", f"{BASE}/manualTask"),
+        ("GET", f"{BASE}/manualTask/{MANUAL_TASK_ID}"),
+        ("POST", f"{BASE}/manualTask/{MANUAL_TASK_ID}/completion"),
     ],
 )
 def test_every_route_dispatches_to_a_handler(method: str, path: str) -> None:
@@ -89,6 +105,10 @@ def test_every_route_dispatches_to_a_handler(method: str, path: str) -> None:
         ("GET", f"{BASE}/orderStatus"),  # orderId is required
         ("POST", f"{BASE}/processFlow/{PLAN_ID}/bogusAction"),
         ("GET", f"{BASE}/processFlow/{PLAN_ID}/job/extra"),
+        ("POST", f"{BASE}/manualTask"),  # no direct create
+        ("DELETE", f"{BASE}/manualTask/{MANUAL_TASK_ID}"),  # read/complete only
+        ("GET", f"{BASE}/manualTask/{MANUAL_TASK_ID}/completion"),  # POST-only
+        ("POST", f"{BASE}/manualTask/{MANUAL_TASK_ID}/bogusAction"),
     ],
 )
 def test_unmatched_routes_have_no_handler(method: str, path: str) -> None:
@@ -140,12 +160,14 @@ def test_router_reaches_the_command_handler(
     dsql: Any,
     upstream: Any,
     catalog: Any,
+    product_ordering: Any,
     publisher: Any,
     moto_table: Any,
 ) -> None:
     as_caller(ORDER_OPERATIONS)
     catalog.spec_refs[SPEC_ID] = PATTERN_ID
     catalog.patterns[PATTERN_ID] = resolved_pattern(version=1, steps=default_steps())
+    product_ordering.orders[PRODUCT_ORDER_ID] = _product_order()
     upstream.orders[SERVICE_ORDER_ID] = service_order(
         items=[service_order_item(spec_id=SPEC_ID)]
     )
@@ -160,6 +182,125 @@ def test_router_reaches_the_command_handler(
     )
     assert result["statusCode"] == 200
     assert len(dsql.tables.get("orchestration_plan", [])) == 1
+
+
+def _seed_manual_task_row(
+    dsql: Any, *, task_id: str = MANUAL_TASK_ID, state: str = "open"
+) -> None:
+    dsql.seed(
+        "orchestration_manual_task",
+        [
+            {
+                "id": task_id,
+                "plan_item_id": ITEM_ID,
+                "plan_id": PLAN_ID,
+                "product_order_id": PRODUCT_ORDER_ID,
+                "service_order_id": SERVICE_ORDER_ID,
+                "service_order_item_id": "soi-1",
+                "site_id": "site-hq",
+                "capability": "provisionDevice",
+                "state": state,
+                "characteristics": [{"name": "model", "value": "X100"}],
+                "completed_at": None,
+                "completed_by": None,
+                "created_at": "2026-12-20T09:00:00+00:00",
+                "updated_at": "2026-12-20T09:00:00+00:00",
+            }
+        ],
+    )
+
+
+def _seed_manual_item_row(dsql: Any) -> None:
+    seed_item(dsql, state="waiting", callback_id="cb-1")
+    dsql.tables["orchestration_plan_item"][-1].update(
+        {
+            "capability_name": "provisionDevice",
+            "adapter_kind": "manual",
+            "manual_task_id": MANUAL_TASK_ID,
+        }
+    )
+
+
+def test_router_reaches_the_manual_task_read_handlers(
+    as_caller: Any, vp: Any, dsql: Any
+) -> None:
+    as_caller(ORDER_OPERATIONS)
+    seed_plan(dsql)
+    _seed_manual_task_row(dsql)
+    listed = router.handler(
+        make_api_event(method="GET", path=f"{BASE}/manualTask"), None
+    )
+    assert listed["statusCode"] == 200
+    body = _body(listed)
+    assert len(body) == 1
+    assert body[0]["id"] == MANUAL_TASK_ID
+    retrieved = router.handler(
+        make_api_event(method="GET", path=f"{BASE}/manualTask/{MANUAL_TASK_ID}"), None
+    )
+    assert retrieved["statusCode"] == 200
+    assert _body(retrieved)["id"] == MANUAL_TASK_ID
+
+
+def test_router_reaches_the_manual_task_completion_handler(
+    as_caller: Any,
+    vp: Any,
+    dsql: Any,
+    publisher: Any,
+    lambda_client: Any,
+    moto_table: Any,
+) -> None:
+    as_caller(ORDER_OPERATIONS)
+    seed_plan(dsql)
+    _seed_manual_item_row(dsql)
+    _seed_manual_task_row(dsql)
+    result = router.handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/manualTask/{MANUAL_TASK_ID}/completion",
+            headers={"Idempotency-Key": "key-7"},
+            body={"completionData": {"serialNumber": "SN-12345"}},
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+    assert _body(result)["state"] == "completed"
+    assert [r["event_type"] for r in dsql.tables.get("orchestration_outbox", [])] == [
+        "PlanItemStateChangeEvent",
+        "PlanItemDateChangeEvent",
+    ]
+
+
+def test_customer_project_manager_is_forbidden_on_manual_task_routes(
+    as_caller: Any,
+    vp: Any,
+    dsql: Any,
+    publisher: Any,
+    lambda_client: Any,
+    moto_table: Any,
+) -> None:
+    seed_plan(dsql)
+    _seed_manual_item_row(dsql)
+    _seed_manual_task_row(dsql)
+    vp.decision = "IMPLICIT_DENY"
+    as_caller(PM)
+    listed = router.handler(
+        make_api_event(method="GET", path=f"{BASE}/manualTask"), None
+    )
+    assert listed["statusCode"] == 403
+    completed = router.handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/manualTask/{MANUAL_TASK_ID}/completion",
+            headers={"Idempotency-Key": "key-7"},
+            body={"completionData": {"serialNumber": "SN-12345"}},
+        ),
+        None,
+    )
+    assert completed["statusCode"] == 403
+    assert dsql.tables["orchestration_manual_task"][0]["state"] == "open"
+    assert dsql.tables.get("orchestration_outbox", []) == []
+    assert publisher.published == []
+    assert lambda_client.callbacks == []
 
 
 # ==========================================================================
@@ -186,6 +327,9 @@ def raise_missing_token(monkeypatch: pytest.MonkeyPatch) -> None:
         ("POST", f"{BASE}/planBuildingTrigger"),
         ("POST", f"{BASE}/processFlow/{PLAN_ID}/hold"),
         ("POST", f"{BASE}/falloutTask/{TASK_ID}/actions"),
+        ("GET", f"{BASE}/manualTask"),
+        ("GET", f"{BASE}/manualTask/{MANUAL_TASK_ID}"),
+        ("POST", f"{BASE}/manualTask/{MANUAL_TASK_ID}/completion"),
     ],
 )
 def test_missing_token_is_401_tmf_shape_on_every_route(

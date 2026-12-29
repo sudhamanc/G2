@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-28T01:37:56.070Z",
+  "author": "frontend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: Studio other-order event test-hooks bullet vs ['falloutTasks'] prefix invalidation",
+  "body": "Design › Test design hooks line 869 says for the other-order event case to \"assert no new API calls for po-1/proj-1 keys and unchanged display\", while the Studio invalidation map (line 699) and task 2.2 (plus studioLiveInvalidation.test) map PlanItemStateChangeEvent/PlanItemFalloutEvent to the ['falloutTasks'] prefix (global queue + every order-scoped queue). With po-1's order screen open and a po-2 event emitted, the prefix invalidates ['falloutTasks','open','po-1'], so /falloutTask?orderId=po-1 refetches (same rows displayed). The studio spec scenario and task 2.9 only require the displayed fallout queue unchanged, so the 2.9 test asserts: invalidated keys contain no po-1/plan-po-1, no plan-po-1 or orderStatus po-1 refetch, and unchanged graph/status/queue display (it does not assert zero /falloutTask calls). Requesting clarification/correction of the test-hooks bullet for the 4.1 traceability matrix: either relax it to \"no po-1 plan/status key refetch and unchanged display\" or exclude the order-scoped fallout queue from the no-new-call expectation.\n",
+  "refs": [
+    "openspec/changes/add-vertical-slice-ui/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3703"
+}

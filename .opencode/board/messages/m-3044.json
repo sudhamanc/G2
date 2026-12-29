@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-26T22:47:53.459Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review 2.1 product-ordering shared outbox tail migration",
+  "body": "Task 2.1 migrated product-ordering onto galaxy_common.outbox.OutboxBinding. Changed: services/product-ordering/src/product_ordering/events.py (added OUTBOX = OutboxBinding(table=OUTBOX_TABLE, publisher=deps.get_publisher); publish_rows reduced to the signature-identical shim OUTBOX.publish(rows, provider=provider); unused imports dropped), services/product-ordering/src/product_ordering/repository.py (deleted mark_outbox_published, _MARK_OUTBOX_PUBLISHED, its __all__ entry and the marking section header), services/product-ordering/tests/test_product_ordering_repository.py (deleted the relocated duplicate conditional-mark test; added pins for the OUTBOX wiring, publish_rows delegation, repository duplicate removal, and the shared conditional mark against product_ordering_outbox). Risky spots: events.py keeps the now-unused _logger/_metrics module setup per design §D (remove only if the linter flags it; ruff is clean); tail log wording/metric/per-row mark now come from galaxy_common.outbox. Checks: uv run pytest services/product-ordering/tests -q 627 passed; uv run pytest packages/py-common/tests -q 437 passed; ruff check + ruff format --check clean in services/product-ordering; uv run mypy --strict src clean; grep confirms mark_outbox_published has no source hits left in product-ordering. Please check shim behavior parity and that no call sites or other services changed.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/events.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3044",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:15.428Z"
+}

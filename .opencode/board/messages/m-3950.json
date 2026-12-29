@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-28T03:41:35.806Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-A3 (backend-developer): completion handler duplicates py-common handler helpers",
+  "body": "Minor advisory from review-code (digest 55cea405). services/orchestration/src/orchestration/manual_tasks.py:642-708 re-implements private galaxy_common.handler helpers (request parse/shape/_proxy/_tmf_error_body/_shape) to defer JSON parse for F-4. Behaviour is tested and faithful, but duplicates shared py-common logic (maintainability — keep in sync). Suggested: expose reusable helpers or a defer_body_parse/raw-body hook in tmf_handler and keep only F-4 + completion validation in orchestration. Non-actionable.",
+  "refs": [
+    "services/orchestration/src/orchestration/manual_tasks.py",
+    "packages/py-common/src/galaxy_common/handler.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3950"
+}

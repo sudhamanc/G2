@@ -316,15 +316,15 @@ def _register_order(
     return order_id
 
 
-def _decompose(order_id: str = PO_ID, *, key: str | None = None, **body_extra) -> object:
+def _decompose(
+    order_id: str = PO_ID, *, key: str | None = None, **body_extra
+) -> object:
     headers = {"Idempotency-Key": key} if key else {}
     body = {"productOrderId": order_id, **body_extra}
     return call("POST", DECOMPOSITION, headers=headers, json_body=body)
 
 
-def _report(
-    order_id: str, signal: str, *, key: str | None = None, **extra
-) -> object:
+def _report(order_id: str, signal: str, *, key: str | None = None, **extra) -> object:
     headers = {"Idempotency-Key": key} if key else {}
     return call(
         "POST",
@@ -403,9 +403,7 @@ def test_service_ordering__decomposition__produces_traceable_service_orders() ->
     assert item["productOrderItemId"] == "1"
     assert item["decompositionRuleVersionId"]
     assert item["decompositionRuleVersionNumber"] == 1
-    assert (
-        item["service"]["serviceSpecification"]["id"] == FULFILLABLE_SPEC_ID
-    )
+    assert item["service"]["serviceSpecification"]["id"] == FULFILLABLE_SPEC_ID
     # The order is retrievable by id.
     read = call("GET", _item(body["id"]))
     assert read.status == 200
@@ -454,7 +452,9 @@ def test_service_ordering__multi_site__decomposes_per_site() -> None:
     assert len(cfs_items) == 3
     assert len(rfs_items) == 1
     sites = {
-        item["service"]["place"][0]["id"] for item in cfs_items if item["service"].get("place")
+        item["service"]["place"][0]["id"]
+        for item in cfs_items
+        if item["service"].get("place")
     }
     assert sites == {"site-a", "site-b", "site-c"}
 
@@ -491,12 +491,9 @@ def test_service_ordering__same_order_data__decomposes_identically() -> None:
             a["service"]["serviceSpecification"]["id"]
             == b["service"]["serviceSpecification"]["id"]
         )
+        assert a["decompositionRuleVersionId"] == b["decompositionRuleVersionId"]
         assert (
-            a["decompositionRuleVersionId"] == b["decompositionRuleVersionId"]
-        )
-        assert (
-            a["decompositionRuleVersionNumber"]
-            == b["decompositionRuleVersionNumber"]
+            a["decompositionRuleVersionNumber"] == b["decompositionRuleVersionNumber"]
         )
 
 
@@ -589,9 +586,10 @@ def test_service_ordering__condition_mismatch__fails_naming_item() -> None:
     before = _service_order_count()
     result = _decompose(key="key-no-match")
     _assert_tmf_error(result, 400)
-    assert "productOrderItem" in result.body["message"] or "item" in result.body[
-        "message"
-    ].lower()
+    assert (
+        "productOrderItem" in result.body["message"]
+        or "item" in result.body["message"].lower()
+    )
     assert _service_order_count() == before, "no service orders are stored"
 
 
@@ -1057,7 +1055,9 @@ def test_service_ordering__cancel_past_ponr__reported_not_cancelled() -> None:
     cancellation = call("GET", f"{CANCEL_COLLECTION}/{result.body['id']}")
     assert cancellation.status == 200
     assert cancellation.body["pastPonrReport"]["pastPONR"] is True
-    assert cancellation.body["pastPonrReport"]["items"][0]["serviceOrderItemId"] == item_id
+    assert (
+        cancellation.body["pastPonrReport"]["items"][0]["serviceOrderItemId"] == item_id
+    )
 
 
 def test_service_ordering__cancel__missing_idempotency_key_400() -> None:
@@ -1201,3 +1201,46 @@ def test_service_ordering__unknown_method_on_known_path__404() -> None:
     router's method gating — not the RFC 405 convention)."""
     result = call("DELETE", COLLECTION)
     _assert_tmf_error(result, 404)
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Umbrella orders and their revisions are excluded from
+# decomposition (add-project-hierarchy-model, task 8.2 — the sync trigger
+# refusal shape; the acceptance-event exclusion is test_decomposition_exclusion).
+# ---------------------------------------------------------------------------
+
+
+def test_service_ordering__umbrella__sync_trigger_refused_409_with_no_run() -> None:
+    """Scenario: A synchronous decomposition trigger for an umbrella order is
+    refused — TMF 409 DecompositionExcluded naming the reason and the order,
+    no service order exists and no decomposition run is recorded."""
+    product_orders().orders[PO_ID] = product_order(
+        PO_ID, orderClassification="umbrella"
+    )
+    refused = _decompose(PO_ID, key="key-umbrella-refused")
+    _assert_tmf_error(refused, 409)
+    assert refused.body["reason"] == "DecompositionExcluded"
+    assert PO_ID in refused.body["message"]
+    assert "umbrella" in refused.body["message"]
+    assert _service_order_count() == 0
+    run = call("GET", f"{DECOMPOSITION}/{PO_ID}")
+    assert run.status == 404, "no decomposition run is recorded"
+    assert _outbox_rows() == []
+
+
+def test_service_ordering__umbrella_revision__sync_trigger_refused_409_with_no_run() -> (
+    None
+):
+    """Scenario: A synchronous decomposition trigger for a revision of an
+    umbrella order is refused the same way (no service order, no run)."""
+    product_orders().orders[PO_ID] = product_order(
+        PO_ID, orderClassification="umbrellaRevision"
+    )
+    refused = _decompose(PO_ID, key="key-umbrella-rev-refused")
+    _assert_tmf_error(refused, 409)
+    assert refused.body["reason"] == "DecompositionExcluded"
+    assert PO_ID in refused.body["message"]
+    assert _service_order_count() == 0
+    run = call("GET", f"{DECOMPOSITION}/{PO_ID}")
+    assert run.status == 404, "no decomposition run is recorded"
+    assert _outbox_rows() == []

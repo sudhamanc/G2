@@ -57,6 +57,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -117,13 +118,20 @@ def _release_lock() -> None:
 
 def _read_open_tasks() -> list[dict[str, Any]]:
     """Step 2 — the paged open-task reads (both statuses), client-side
-    filtered for non-null ``dueDate``."""
+    filtered for non-null ``dueDate``. The two independent status reads run
+    concurrently; ``map`` preserves the status order for deterministic output."""
     client = deps.get_pm_client()
-    tasks: list[dict[str, Any]] = []
-    for status in _OPEN_STATUSES:
-        page = client.get_paged(
-            "/projectTask", params={"status": status, "fields": _TASK_FIELDS}
+    with ThreadPoolExecutor(max_workers=len(_OPEN_STATUSES)) as pool:
+        pages = list(
+            pool.map(
+                lambda status: client.get_paged(
+                    "/projectTask", params={"status": status, "fields": _TASK_FIELDS}
+                ),
+                _OPEN_STATUSES,
+            )
         )
+    tasks: list[dict[str, Any]] = []
+    for page in pages:
         tasks.extend(page)
     return [task for task in tasks if task.get("dueDate")]
 

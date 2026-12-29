@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T20:10:36.487Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: build PASS from backend-developer",
+  "body": "Implemented task 2.2: release create/list/get, addSite/removeSite (pending-only; released release 409 StateConflict; non-empty invariant), and atomic release (one transaction: ReleaseAlreadyReleased 409 under new key; SiteAlreadyReleased 409 naming site+state with release pending/no changes/no event; else release->released + released_at, sites unreleased->released, one ReleaseStateChangeEvent + one ProjectSiteStateChangeEvent per site + one projectSite stateChange audit per site), ReleaseCreateEvent on create, one ReleaseStateChangeEvent per pending membership change, manageRelease fail-closed, readProjectData-scoped reads, router wiring. Advisory m-4130 still open.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "18dca933-9910-47c0-a0d4-53ddfc3516d2",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4148"
+}

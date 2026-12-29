@@ -11,7 +11,7 @@ import { provider } from './board/telemetry.mjs';
 import { activityProvider } from './board/activity.mjs';
 
 const dir = join(import.meta.dirname, 'board');
-const assets = new Map(['app.mjs', 'plan.mjs', 'metrics.mjs', 'style.css'].map((f) => ['/' + f, f]));
+const assets = new Map(['app.mjs', 'plan.mjs', 'metrics.mjs', 'rows.mjs', 'style.css'].map((f) => ['/' + f, f]));
 const problem = (status, message) => Object.assign(Error(message), { status });
 // SEC-1: loopback peer addresses as Node reports them — 127.0.0.0/8, ::1, and
 // the ::ffff:127.0.0.1 IPv4-mapped form a dual-stack socket reports for IPv4
@@ -243,6 +243,9 @@ export function board(
 }
 
 /**
+ * @typedef {import('node:http').Server & { v6?: import('node:http').Server }} DualServer
+ */
+/**
  * SEC-1: production entry — binds LOOPBACK ONLY, one listener per address
  * family sharing the single request handler, so http://localhost works whether
  * the browser resolves localhost to 127.0.0.1 (IPv4) or ::1 (IPv6) first. The
@@ -253,8 +256,10 @@ export function board(
  * wildcard. Returns the IPv4 server; the IPv6 listener is attached as `.v6`.
  */
 export function serve(port = 4711, onListen, base) {
-  const server = board(base),
-    v6 = createServer(server.listeners('request')[0]);
+  /** @type {DualServer} */
+  const server = board(base);
+  const handler = /** @type {import('node:http').RequestListener} */ (server.listeners('request')[0]);
+  const v6 = createServer(handler);
   server.v6 = v6;
   server.on('close', () => v6.close());
   v6.on('error', (e) => console.error(`board-ui: IPv6 loopback listener failed (${e.message})`));

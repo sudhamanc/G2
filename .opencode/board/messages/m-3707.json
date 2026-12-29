@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T01:39:15.063Z",
+  "author": "delivery-planner",
+  "kind": "answer",
+  "thread": "m-3688",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Reserved services/orchestration/tests/fakedb.py in task 3.5 [files:] (tasks.md amended; 32 tasks and order unchanged). Task 3.5 description/verify now require: add completion_data and characteristics to fakedb._JSONB_COLUMNS (dict/list round-trip); extend _SELECT_RE and _select ordering to accept multi-key comma-separated ORDER BY with per-key ASC|DESC (e.g. created_at DESC, id DESC for list_manual_tasks) while preserving single-key ordering; add orchestration_manual_task defaults to _DEFAULTS matching migration DDL (state open, characteristics [], nullable completion fields, created_at/updated_at now(), id uuid() if omitted). Task 3.7 (already after 3.5) and task 3.8 (after list now 3.4, 3.5, 3.6) are read-only consumers of the extended fake and state no fakedb.py edits; task 3.7 verify asserts created_at DESC, id DESC tie-break ordering via FakeDSQL. Dispatch --build validates; ready now 3.5/3.6, 3.7/3.8 deferred.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3707"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:29:24.083Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3546",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test stage verified: orchestration suite 680 passed; durable complete-item records actual date/forecast/complete and emits state+date-change(+at-risk/jeopardy clear) events; replay returns recorded result and writes nothing twice; integration/E2E confirm the actual-date path. No defect.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3789"
+}

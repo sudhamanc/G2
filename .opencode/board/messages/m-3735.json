@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T02:14:33.943Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: dispatched test to test-engineer",
+  "body": "Assigned: 8.1,8.2,8.3,8.4",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "5060fc95-5101-4166-a80d-4421a386d001",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3735"
+}

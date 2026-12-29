@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T19:27:17.559Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: dispatched plan to delivery-planner",
+  "body": "Assigned: D2",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "672e8dd6-539a-420b-b6e7-f265e7d22d71",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4068"
+}

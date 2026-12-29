@@ -25,16 +25,18 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from galaxy_common.audit import ORCHESTRATION_ENTITY_TYPES
 from galaxy_common.db import migrate
 from galaxy_common.testing import FakeExecutor
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 OUTBOX_DIR = Path(__file__).resolve().parent.parent / "outbox"
 
-#: The six ``orchestration_``-prefixed tables the design's data model
-#: defines; the seventh (``orchestration_outbox``) lives in ``outbox/``.
-#: ``orchestration_audit_record`` is the add-entity-audit-trail trail (D1 /
-#: ADR-0021).
+#: The seven ``orchestration_``-prefixed tables the design's data model
+#: defines (the eighth delivered one — ``orchestration_manual_task`` — is
+#: added by add-capability-registry migration ``0026``); the outbox table
+#: (``orchestration_outbox``) lives in ``outbox/``. ``orchestration_audit_record``
+#: is the add-entity-audit-trail trail (D1 / ADR-0021).
 EXPECTED_TABLES = {
     "orchestration_plan",
     "orchestration_plan_item",
@@ -42,12 +44,18 @@ EXPECTED_TABLES = {
     "orchestration_plan_revision",
     "orchestration_order_status",
     "orchestration_audit_record",
+    "orchestration_manual_task",
 }
 
-#: The seventeen async index statements in ``migrations/`` (design › Data
-#: model: 13 plain + 2 unique, plus the two add-entity-audit-trail indexes —
-#: the entity+time index and the order-filtered index).
-EXPECTED_ASYNC_INDEXES = 17
+#: The twenty-four async index statements in ``migrations/`` (delivered 17:
+#: 13 plain + 2 unique, plus the two add-entity-audit-trail indexes — the
+#: entity+time index and the order-filtered index; add-capability-registry
+#: adds 4: the ``orchestration_manual_task_open_uk`` partial unique index and
+#: the three ``orchestration_manual_task`` lookups on ``state``,
+#: ``(product_order_id, created_at)`` and ``(capability, created_at)``;
+#: add-four-date-model adds 3 (0042–0044): the SLA-basis-date, derived-status
+#: and product-order-item indexes).
+EXPECTED_ASYNC_INDEXES = 24
 
 #: The twelve orchestration audit actions (design › D7 + the LLD's ``cancel``
 #: refinement) the ``action`` CHECK enum must cover.
@@ -91,6 +99,9 @@ EXPECTED_ITEM_STATES = (
     "cancelled",
     "rolled_over",
 )
+
+#: The three manual-task states (design › Detailed design §3.3).
+EXPECTED_MANUAL_TASK_STATES = ("open", "completed", "cancelled")
 
 
 def _migration_files() -> list[Path]:
@@ -327,17 +338,32 @@ def test_audit_record_table_shape_and_check_vocabularies() -> None:
 def test_audit_record_has_no_foreign_keys_in_any_migration() -> None:
     """The audit table is independently appendable — no migration adds an FK
     to it or from it (a reject entry references an order that was never
-    stored; DSQL FK violations are non-retryable)."""
-    # The audit table statement itself carries no REFERENCES (checked above);
-    # no other statement references the audit table either.
-    audit_references = [
-        stmt
-        for stmt in _statements()
-        if "orchestration_audit_record" in stmt.lower()
-        and not stmt.lower().startswith("create table")
-        and not stmt.lower().startswith("create index")
-    ]
-    assert audit_references == []
+    stored; DSQL FK violations are non-retryable). The only non-index
+    statements touching the audit table besides its CREATE TABLE are the
+    ``entity_type`` CHECK widening ALTERs (0031-0033), which carry no
+    REFERENCES / FOREIGN KEY."""
+    offending: list[str] = []
+    for stmt in _statements():
+        lowered = stmt.lower()
+        if "orchestration_audit_record" not in lowered:
+            continue
+        if lowered.startswith(
+            (
+                "create table",
+                "create index",
+                "create unique index",
+                "alter table orchestration_audit_record",
+                "alter table async orchestration_audit_record",
+            )
+        ):
+            if lowered.startswith("alter table"):
+                assert "references" not in lowered, (
+                    "an ALTER on the audit table must not add a foreign key"
+                )
+                assert "foreign key" not in lowered
+            continue
+        offending.append(stmt)
+    assert offending == []
 
 
 def test_plan_item_carries_the_nullable_input_values_column() -> None:
@@ -354,6 +380,7 @@ def test_plan_item_carries_the_nullable_input_values_column() -> None:
         stmt
         for stmt in _statements()
         if stmt.lower().startswith("alter table orchestration_plan_item")
+        and "add column input_values" in stmt.lower()
     )
     lowered = " ".join(alter.lower().split()).rstrip(";")
     assert (
@@ -380,7 +407,8 @@ def test_foreign_keys_are_plain_references_without_cascade() -> None:
 
 def test_every_index_is_async_never_desc_and_never_touches_jsonb() -> None:
     """m-0756: no ``DESC`` on index keys (an ascending B-tree serves
-    ``ORDER BY … DESC`` via backward scan); jsonb is never indexed."""
+    ``ORDER BY … DESC`` via backward scan); jsonb is never indexed and the
+    only partial index predicates are the typed ``state = 'open'`` ones."""
     index_statements = [
         stmt
         for stmt in _statements()
@@ -388,7 +416,7 @@ def test_every_index_is_async_never_desc_and_never_touches_jsonb() -> None:
     ]
     assert len(index_statements) == EXPECTED_ASYNC_INDEXES
     for stmt in index_statements:
-        lowered = " ".join(stmt.lower().split())
+        lowered = _normalized(stmt)
         assert lowered.startswith(
             ("create index async", "create unique index async")
         ), stmt
@@ -401,13 +429,22 @@ def test_every_index_is_async_never_desc_and_never_touches_jsonb() -> None:
             "payload",
             "diff",
             "rejection_report",
+            "input_values",
+            "characteristics",
+            "completion_data",
         ):
             assert jsonb_col not in lowered, f"{jsonb_col} must never be indexed"
+        if "where" in lowered:
+            assert lowered.endswith("where state = 'open'"), (
+                f"partial index predicate must be the typed open-state guard: {stmt}"
+            )
 
 
-def test_the_seventeen_async_indexes_match_the_design() -> None:
-    """design › Data model: the seventeen async indexes (one file each) —
-    the fifteen delivered plus the two add-entity-audit-trail indexes."""
+def test_the_twenty_four_async_indexes_match_the_design() -> None:
+    """design › Data model: the twenty-four async indexes (one file each) —
+    the seventeen delivered plus the four add-capability-registry
+    ``orchestration_manual_task`` indexes (design › Detailed design §3.3) and add-four-date-model's three
+    (0042–0044)."""
     indexed: set[tuple[str, str]] = set()
     for stmt in _statements():
         lowered = stmt.lower()
@@ -432,11 +469,235 @@ def test_the_seventeen_async_indexes_match_the_design() -> None:
         # add-entity-audit-trail (design › Data model / Q7).
         ("orchestration_audit_record", "entity_type,entity_id,recorded_at"),
         ("orchestration_audit_record", "order_id,recorded_at"),
+        # add-capability-registry (design › Detailed design §3.3).
+        ("orchestration_manual_task", "plan_item_id"),
+        ("orchestration_manual_task", "state"),
+        ("orchestration_manual_task", "product_order_id,created_at"),
+        ("orchestration_manual_task", "capability,created_at"),
+        # add-four-date-model (0042–0044).
+        ("orchestration_plan_item", "sla_basis_date"),
+        ("orchestration_plan_item", "derived_status"),
+        ("orchestration_plan_item", "product_order_item_id"),
     } | {
-        # The two unique indexes carry their own ON clauses.
+        # The delivered unique indexes carry their own ON clauses (the
+        # manual-task ``plan_item_id`` unique index is partial and already
+        # listed above).
         ("orchestration_fallout_task", "item_id"),
         ("orchestration_plan_revision", "plan_id,revision_ref"),
     }
+
+
+# --------------------------------------------------------------------------
+# 1b. add-capability-registry migrations 0025-0033 (design › Detailed
+#     design §3.3)
+# --------------------------------------------------------------------------
+
+#: The ten nullable plan-item columns added by migration 0025.
+CAPABILITY_ITEM_COLUMNS = (
+    "capability_name",
+    "adapter_kind",
+    "adapter_id",
+    "routing_rule_id",
+    "resolved_system_id",
+    "resolved_operation",
+    "resolved_completion_mode",
+    "resolved_at",
+    "manual_task_id",
+    "completion_data",
+)
+
+
+def _normalized(stmt: str) -> str:
+    return " ".join(stmt.lower().split()).rstrip(";")
+
+
+def test_plan_item_capability_columns_are_one_nullable_alter_without_backfill() -> None:
+    """design › Detailed design §3.3: migration 0025 is a single ALTER TABLE
+    adding the ten nullable capability/completion columns. No DEFAULT and no
+    NOT NULL anywhere: no backfill exists and existing rows read NULL (they
+    keep the delivered fixed-system behavior)."""
+    item = _normalized(_table_statement("orchestration_plan_item"))
+    alter = [
+        _normalized(stmt)
+        for stmt in _statements()
+        if stmt.lower().startswith("alter table orchestration_plan_item")
+        and "capability_name" in stmt.lower()
+    ]
+    assert len(alter) == 1, "expected exactly one capability ALTER on plan_item"
+    body = alter[0]
+    assert body.startswith(
+        "alter table orchestration_plan_item add column capability_name "
+    ), body
+    for fragment in (
+        "add column capability_name text",
+        ("add column adapter_kind text check (adapter_kind in ('automated','manual'))"),
+        "add column adapter_id uuid",
+        "add column routing_rule_id uuid",
+        "add column resolved_system_id text",
+        "add column resolved_operation text",
+        (
+            "add column resolved_completion_mode text "
+            "check (resolved_completion_mode in ('sync','callback','poll'))"
+        ),
+        "add column resolved_at timestamptz",
+        "add column manual_task_id uuid",
+        "add column completion_data jsonb",
+    ):
+        assert fragment in body, f"0025 missing: {fragment!r}"
+    # Nullable, no backfill: existing rows read NULL, fixed-system behavior.
+    assert "default" not in body, "0025 must not backfill with a DEFAULT"
+    assert "not null" not in body, "0025 columns must be nullable"
+    # Every added column is ADD COLUMN (all ten present as ADD COLUMN clauses).
+    assert body.count("add column ") == len(CAPABILITY_ITEM_COLUMNS)
+    # The columns are added by ALTER, not present in the delivered CREATE TABLE.
+    for column in CAPABILITY_ITEM_COLUMNS:
+        assert f"{column} " not in item, (
+            f"{column} is added by 0025 ALTER, not the CREATE TABLE"
+        )
+
+
+def test_manual_task_table_shape_and_state_check() -> None:
+    """design › Detailed design §3.3 (0026): ``orchestration_manual_task``
+    carries the typed refs, ``capability``, the three-value ``state`` CHECK
+    (``open|completed|cancelled``), the ``characteristics`` jsonb snapshot and
+    the completion actor/timestamps — and **no** ``completion_data`` column
+    (confinement: completion data lives only on the plan item)."""
+    task = _table_statement("orchestration_manual_task")
+    lowered = _normalized(task)
+    for column in (
+        "id uuid primary key default gen_random_uuid()",
+        "plan_item_id uuid not null references orchestration_plan_item (id)",
+        "plan_id uuid not null references orchestration_plan (id)",
+        "product_order_id text not null",
+        "service_order_id text not null",
+        "service_order_item_id text not null",
+        "site_id text",
+        "capability text not null",
+        "state text not null default 'open'",
+        "characteristics jsonb not null default '[]'",
+        "completed_at timestamptz",
+        "completed_by text",
+        "created_at timestamptz not null default now()",
+        "updated_at timestamptz not null default now()",
+    ):
+        assert column in lowered, (
+            f"column {column!r} missing from orchestration_manual_task"
+        )
+    assert "check (state in (" in lowered
+    for state in EXPECTED_MANUAL_TASK_STATES:
+        assert f"'{state}'" in task, f"state {state!r} missing from the CHECK enum"
+    # Confinement: no completion data column on the manual task.
+    assert "completion_data" not in lowered, (
+        "completion_data must exist only on orchestration_plan_item"
+    )
+
+
+def test_manual_task_one_open_task_partial_unique_index() -> None:
+    """design › Detailed design §3.3 (0027): the genuinely partial unique
+    index enforces at most one OPEN task per plan item (completed/cancelled
+    rows remain history so a fallout retry can open a fresh task)."""
+    partial = [
+        stmt
+        for stmt in _statements()
+        if stmt.lower().startswith("create unique index async")
+        and "orchestration_manual_task_open_uk" in stmt.lower()
+    ]
+    assert len(partial) == 1, "expected one manual_task open-task unique index"
+    lowered = _normalized(partial[0])
+    assert lowered.startswith("create unique index async ")
+    assert "on orchestration_manual_task (plan_item_id)" in lowered
+    assert lowered.endswith("where state = 'open'"), (
+        "partial unique index must be predicated on the typed state column"
+    )
+    assert "jsonb" not in lowered
+    assert "characteristics" not in lowered
+
+
+def test_manual_task_async_lookup_indexes() -> None:
+    """design › Detailed design §3.3 (0028-0030): async indexes on
+    ``(state)``, ``(product_order_id, created_at)`` and
+    ``(capability, created_at)`` — all typed, non-DESC, no jsonb."""
+    targets = {
+        _normalized(stmt).rstrip(";").split(" on ", 1)[1].split(" where ")[0]
+        for stmt in _statements()
+        if stmt.lower().startswith("create index async")
+        and "on orchestration_manual_task " in stmt.lower()
+    }
+    assert targets == {
+        "orchestration_manual_task (state)",
+        "orchestration_manual_task (product_order_id, created_at)",
+        "orchestration_manual_task (capability, created_at)",
+    }
+
+
+def test_audit_entity_type_check_widened_drop_add_not_valid_then_validate() -> None:
+    """design › Detailed design §3.3 (0031-0033): drop the inline CHECK,
+    add the widened ``('plan','planItem','manualTask')`` CHECK ``NOT VALID``,
+    then ``ALTER TABLE ASYNC … VALIDATE CONSTRAINT`` — the delivered
+    (0013-0015) widen-by-replace pattern. The widened vocabulary matches
+    ``galaxy_common.audit.ORCHESTRATION_ENTITY_TYPES`` in lock-step."""
+    statements = _statements()
+    drops = [
+        i
+        for i, stmt in enumerate(statements)
+        if _normalized(stmt)
+        == "alter table orchestration_audit_record drop constraint "
+        "orchestration_audit_record_entity_type_check"
+    ]
+    adds = [
+        i
+        for i, stmt in enumerate(statements)
+        if _normalized(stmt).startswith(
+            "alter table orchestration_audit_record add constraint "
+            "ck_orchestration_audit_record_entity_type check (entity_type in ("
+        )
+    ]
+    validates = [
+        i
+        for i, stmt in enumerate(statements)
+        if _normalized(stmt)
+        == "alter table async orchestration_audit_record validate constraint "
+        "ck_orchestration_audit_record_entity_type"
+    ]
+    assert len(drops) == 1, "expected one entity_type CHECK drop"
+    assert len(adds) == 1, "expected one entity_type CHECK add"
+    assert len(validates) == 1, "expected one entity_type CHECK validate"
+    assert drops[0] < adds[0] < validates[0], (
+        "order must be drop -> add NOT VALID -> validate"
+    )
+    add_raw = statements[adds[0]]
+    add = _normalized(add_raw)
+    assert add.endswith("not valid"), "the widened CHECK must be added NOT VALID"
+    match = re.search(r"entity_type IN \(([^)]*)\)", add_raw)
+    assert match, add_raw
+    values = {part.strip().strip("'") for part in match.group(1).split(",")}
+    assert values == set(ORCHESTRATION_ENTITY_TYPES), (
+        f"DDL entity_type enum {values} drifted from "
+        f"galaxy_common.audit.ORCHESTRATION_ENTITY_TYPES "
+        f"{set(ORCHESTRATION_ENTITY_TYPES)}"
+    )
+    assert {"plan", "planItem", "manualTask"} <= values
+
+
+def test_completion_data_exists_only_on_orchestration_plan_item() -> None:
+    """design › Detailed design §3.3: ``completion_data`` is confined to
+    ``orchestration_plan_item`` — absent from every CREATE TABLE (including
+    ``orchestration_manual_task``), absent from every other ALTER and every
+    index."""
+    for stmt in _statements():
+        lowered = _normalized(stmt)
+        if lowered.startswith("create table"):
+            assert "completion_data" not in lowered, (
+                "completion_data must not be in any CREATE TABLE statement"
+            )
+        if "completion_data" in lowered:
+            assert lowered.startswith("alter table orchestration_plan_item "), (
+                "completion_data may only be added by the plan_item ALTER: "
+                f"{stmt[:120]}"
+            )
+    # Exactly one statement mentions completion_data.
+    mentions = [stmt for stmt in _statements() if "completion_data" in stmt.lower()]
+    assert len(mentions) == 1, "completion_data must be defined exactly once"
 
 
 def test_dsql_unsupported_syntax_absent() -> None:
@@ -542,3 +803,193 @@ def test_migrations_are_applied_in_version_order() -> None:
     ]
     assert inserts == sorted(inserts), "versions must be recorded in file order"
     assert len(inserts) == len(_migration_files())
+
+
+# ---------------------------------------------------------------------------
+# add-four-date-model (task 3.1): the four-date column sets on
+# orchestration_plan and orchestration_plan_item, the NOT VALID CHECK enums
+# validated asynchronously, and the three date / derived-status /
+# product-order-item indexes (migrations 0034–0044, allocated range
+# 0034–0054, next free 0055).
+# ---------------------------------------------------------------------------
+
+FOUR_DATE_MIGRATIONS = [
+    "0034_alter_orchestration_plan_four_dates.sql",
+    "0035_alter_orchestration_plan_item_four_dates.sql",
+    "0036_ck_orchestration_plan_item_sla_basis_source.sql",
+    "0037_validate_ck_orchestration_plan_item_sla_basis_source.sql",
+    "0038_ck_orchestration_plan_item_derived_status.sql",
+    "0039_validate_ck_orchestration_plan_item_derived_status.sql",
+    "0040_ck_orchestration_plan_lead_time_days.sql",
+    "0041_validate_ck_orchestration_plan_lead_time_days.sql",
+    "0042_idx_orchestration_plan_item_sla_basis_date.sql",
+    "0043_idx_orchestration_plan_item_derived_status.sql",
+    "0044_idx_orchestration_plan_item_product_order_item.sql",
+]
+
+#: The fifteen columns added to ``orchestration_plan_item`` (0035): the
+#: product-order-item mapping, the four dates, SLA basis + source, at-risk /
+#: overdue flags, derived status, the four jeopardy source flags and the
+#: jeopardy reason. All nullable with no NOT NULL or DEFAULT (DSQL).
+ITEM_FOUR_DATE_COLUMNS = (
+    "add column product_order_item_id text",
+    "add column requested_date timestamptz",
+    "add column committed_date timestamptz",
+    "add column forecast_date timestamptz",
+    "add column actual_date timestamptz",
+    "add column sla_basis_date timestamptz",
+    "add column sla_basis_source text",
+    "add column at_risk boolean",
+    "add column overdue boolean",
+    "add column derived_status text",
+    "add column step_timer_jeopardy boolean",
+    "add column slippage_jeopardy boolean",
+    "add column hold_jeopardy boolean",
+    "add column fallout_jeopardy boolean",
+    "add column jeopardy_reason text",
+)
+
+#: The five-value orchestration derived-status vocabulary (ADR-0040 / 0042).
+ORCH_DERIVED_STATUS_VALUES = "('complete','notapplicable','overdue','atrisk','ontrack')"
+
+
+def _flattened_migration(name: str) -> str:
+    path = MIGRATIONS_DIR / name
+    if not path.exists():
+        return ""
+    body = _strip_comments(path.read_text(encoding="utf-8"))
+    return " ".join(body.lower().split()).removesuffix(";")
+
+
+def test_four_date_migrations_apply_in_order_within_the_allocated_range() -> None:
+    """Task 3.1 verify: the eleven files apply through the delivered runner in
+    version order, numbered inside the allocated range 0034–0054 (next free
+    0055), one DDL per file, no CREATE TYPE, no jsonb index and no TTL."""
+    files = sorted(
+        p.name for p in MIGRATIONS_DIR.glob("*.sql") if 34 <= int(p.name[:4]) <= 54
+    )
+    assert files == FOUR_DATE_MIGRATIONS
+    assert len(files) == 11
+    for name in FOUR_DATE_MIGRATIONS:
+        number = int(name[:4])
+        assert 34 <= number <= 54, f"{name} outside the 0034–0054 allocation"
+        stmt = _flattened_migration(name)
+        assert "create type" not in stmt
+        if stmt.startswith(("create index async", "create unique index async")):
+            assert "jsonb" not in stmt, f"{name}: jsonb must not be indexed"
+        assert "ttl" not in stmt, f"{name}: no TTL column may be added"
+
+
+def test_orchestration_plan_snapshot_columns_are_added_nullable() -> None:
+    """0034 / design › orchestration DDL: the plan snapshot columns —
+    acceptance date, lead-time snapshot and opaque product dependencies —
+    added nullable with no NOT NULL or DEFAULT (DSQL rejects both on ADD
+    COLUMN)."""
+    flat = _flattened_migration("0034_alter_orchestration_plan_four_dates.sql")
+    assert flat.startswith("alter table orchestration_plan")
+    for column in (
+        "add column acceptance_date timestamptz",
+        "add column lead_time_days integer",
+        "add column product_dependencies jsonb",
+    ):
+        assert column in flat, f"missing {column}"
+    assert "not null" not in flat
+    assert "default" not in flat
+
+
+def test_orchestration_plan_item_four_date_columns_are_added_nullable() -> None:
+    """0035 / design › orchestration DDL: the item's four dates, SLA basis +
+    source, at-risk/overdue flags, derived status, the four jeopardy source
+    flags, ``jeopardy_reason`` and ``product_order_item_id`` — added
+    nullable with no NOT NULL or DEFAULT (DSQL)."""
+    flat = _flattened_migration("0035_alter_orchestration_plan_item_four_dates.sql")
+    assert flat.startswith("alter table orchestration_plan_item")
+    for column in ITEM_FOUR_DATE_COLUMNS:
+        assert column in flat, f"missing {column}"
+    assert "not null" not in flat
+    assert "default" not in flat
+
+
+def test_orchestration_sla_basis_source_check_is_not_valid_then_validated() -> None:
+    """0036–0037: the two-value SLA-source CHECK
+    ``('committed','leadTimeFallback')`` is added NOT VALID and validated
+    asynchronously (NULL legacy rows pass the CHECK)."""
+    add = _flattened_migration("0036_ck_orchestration_plan_item_sla_basis_source.sql")
+    assert (
+        "alter table orchestration_plan_item add constraint "
+        "ck_orchestration_plan_item_sla_basis_source" in add
+    )
+    assert "check (sla_basis_source in ('committed','leadtimefallback'))" in add
+    assert "not valid" in add
+    validate = _flattened_migration(
+        "0037_validate_ck_orchestration_plan_item_sla_basis_source.sql"
+    )
+    assert validate == (
+        "alter table async orchestration_plan_item validate constraint "
+        "ck_orchestration_plan_item_sla_basis_source"
+    )
+
+
+def test_orchestration_derived_status_check_uses_the_five_value_vocabulary() -> None:
+    """0038–0039: the five-value derived-status CHECK
+    (``complete, notApplicable, overdue, atRisk, onTrack``) is added NOT
+    VALID and validated asynchronously (NULL legacy rows pass the CHECK)."""
+    add = _flattened_migration("0038_ck_orchestration_plan_item_derived_status.sql")
+    assert (
+        "alter table orchestration_plan_item add constraint "
+        "ck_orchestration_plan_item_derived_status" in add
+    )
+    assert f"check (derived_status in {ORCH_DERIVED_STATUS_VALUES})" in add
+    assert "not valid" in add
+    validate = _flattened_migration(
+        "0039_validate_ck_orchestration_plan_item_derived_status.sql"
+    )
+    assert validate == (
+        "alter table async orchestration_plan_item validate constraint "
+        "ck_orchestration_plan_item_derived_status"
+    )
+
+
+def test_orchestration_lead_time_days_check_is_bounded_and_nullable() -> None:
+    """0040–0041: the lead-time bounds CHECK (1..365, NULL allowed for legacy
+    rows) is added NOT VALID and validated asynchronously."""
+    add = _flattened_migration("0040_ck_orchestration_plan_lead_time_days.sql")
+    assert (
+        "alter table orchestration_plan add constraint "
+        "ck_orchestration_plan_lead_time_days" in add
+    )
+    assert (
+        "check (lead_time_days is null or "
+        "(lead_time_days >= 1 and lead_time_days <= 365))" in add
+    )
+    assert "not valid" in add
+    validate = _flattened_migration(
+        "0041_validate_ck_orchestration_plan_lead_time_days.sql"
+    )
+    assert validate == (
+        "alter table async orchestration_plan validate constraint "
+        "ck_orchestration_plan_lead_time_days"
+    )
+
+
+def test_four_date_indexes_are_async_and_cover_basis_status_and_order_item() -> None:
+    """0042–0044: the SLA-basis-date, derived-status and product-order-item
+    indexes, each ``CREATE INDEX ASYNC`` on a typed column (never jsonb)."""
+    assert _flattened_migration(
+        "0042_idx_orchestration_plan_item_sla_basis_date.sql"
+    ) == (
+        "create index async orchestration_plan_item_sla_basis_date_idx "
+        "on orchestration_plan_item (sla_basis_date)"
+    )
+    assert _flattened_migration(
+        "0043_idx_orchestration_plan_item_derived_status.sql"
+    ) == (
+        "create index async orchestration_plan_item_derived_status_idx "
+        "on orchestration_plan_item (derived_status)"
+    )
+    assert _flattened_migration(
+        "0044_idx_orchestration_plan_item_product_order_item.sql"
+    ) == (
+        "create index async orchestration_plan_item_product_order_item_idx "
+        "on orchestration_plan_item (product_order_item_id)"
+    )

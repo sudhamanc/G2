@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:29:19.583Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3326",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test stage verified: packages/py-common suite 573 passed; scheduling.py 97% line coverage (370 stmts, 9 miss), shared scheduling_cases fixture loads via galaxy_common.testing.scheduling_cases() and is consumed by both service suites. No defect.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3775"
+}

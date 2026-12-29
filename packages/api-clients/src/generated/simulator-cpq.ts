@@ -643,6 +643,10 @@ export interface components {
             orderRelationship?: components["schemas"]["OrderRelationship"][];
             /** @description **Galaxy extension** (declared via `@schemaLocation`): the TMF651 Agreement reference (id + href) carried by an agreement-path order. The agreement-path and mis-routed templates carry or omit it; a recorded submission's request body validates against the published TMF622 schema with this declared extension. */
             agreementReference?: components["schemas"]["AgreementReference"];
+            /** @description **Galaxy extension** (declared via `@schemaLocation`): the umbrella (parent) order reference (id + href) carried by a **child** order — the CPQ child-order template carries it (with the parent's `agreementReference` and a `projectReference`). Absent on umbrella, transactional and mis-routed templates. Mirrors the declared extension in `contracts/openapi/product-ordering.yaml` (v1.4.0). */
+            parentOrderReference?: components["schemas"]["ParentOrderReference"];
+            /** @description **Galaxy extension** (declared via `@schemaLocation`): the customer project reference (id + href) carried by a **child** order — the CPQ child-order template carries it (the project-management `customerProject.id` whose released sites the child targets). Absent on umbrella, transactional and mis-routed templates. Mirrors the declared extension in `contracts/openapi/product-ordering.yaml` (v1.4.0). */
+            projectReference?: components["schemas"]["ProjectReference"];
         };
         /**
          * @description The TMF622 v5 `ProductOrder` state.
@@ -818,6 +822,24 @@ export interface components {
             /** @description The TMF651 Agreement href (the agreement system's URI for the agreement). */
             href?: string;
             /** @description The referenced resource's type, `AgreementRef`. */
+            "@type"?: string;
+        };
+        /** @description **Galaxy extension** — a reference to the umbrella (parent) product order a child order references (TMF622 v5 has no native parent field). Mirrors the declared extension in `contracts/openapi/product-ordering.yaml` (v1.4.0). Carried by the CPQ child-order template. */
+        ParentOrderReference: {
+            /** @description The umbrella (parent) order's id. */
+            id: string;
+            /** @description The parent order's href. */
+            href?: string;
+            /** @description The referenced resource's type, `ProductOrderRef`. */
+            "@type"?: string;
+        };
+        /** @description **Galaxy extension** — a reference to the customer project a child order references (project-management's `customerProject` resource; TMF622 v5 has no native project field). Mirrors the declared extension in `contracts/openapi/product-ordering.yaml` (v1.4.0). Carried by the CPQ child-order template. */
+        ProjectReference: {
+            /** @description The customer project's id (project-management `customerProject.id`). */
+            id: string;
+            /** @description The customer project's href. */
+            href?: string;
+            /** @description The referenced resource's type, `CustomerProjectRef`. */
             "@type"?: string;
         };
         /** @description A TMF651 `Agreement` — the resource the platform reads at order intake (through the integration hub's invoke seam). `status` is the agreement's state (the spec's "state"); the platform requires `active`. */

@@ -1,0 +1,40 @@
+{
+  "ts": "2026-12-27T22:44:18.371Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: Review task 2.1 — service-catalog migrations 0055–0066 and migration tests",
+  "body": "Task 2.1 complete (run 560b9fcd-a93b-45ab-98d2-5ed518710351, attempt 1). Changed paths: services/service-catalog/migrations/0055_service_catalog_archetype.sql, 0056_service_catalog_archetype_variant.sql, 0057_service_catalog_modifier.sql, 0058_idx_sc_archetype_status.sql, 0059_idx_sc_archetype_pattern.sql, 0060_idx_sc_variant_archetype.sql, 0061_idx_sc_variant_pattern.sql, 0062_idx_sc_modifier_status.sql, 0063_sc_audit_entity_type_check_drop.sql, 0064_sc_audit_entity_type_check_add.sql, 0065_sc_audit_entity_type_check_validate.sql, 0066_service_catalog_registry_guard.sql, services/service-catalog/tests/test_service_catalog_migrations.py. Check: 0055–0057 + guard 0066 match design › Data model; 0058–0062 five CREATE INDEX ASYNC on typed guard columns only (no jsonb); 0063 drops the auto-named entity_type check, 0064 re-adds ck_sc_audit_entity_type with archetype/modifier NOT VALID, 0065 ALTER TABLE ASYNC VALIDATE; one statement per file; no CREATE TYPE/FK/TRUNCATE; no guard seed row; no DELETE for definition rows. Risky spots: sibling 2.2's vocabulary parity test reads 0064 CHECK list ('serviceSpecification','decompositionRule','promotionRequest','archetype','modifier'); confirm the dropped inline check auto-name is service_catalog_audit_record_entity_type_check and the 0063/0064/0065 order matches NOT VALID + async VALIDATE. Checks: uv run pytest tests/test_service_catalog_migrations.py -q -> 29 passed; full services/service-catalog suite 702 passed; ruff check + format --check clean; mypy --strict src clean (23 files).",
+  "refs": [
+    "services/service-catalog/migrations/0055_service_catalog_archetype.sql",
+    "services/service-catalog/migrations/0056_service_catalog_archetype_variant.sql",
+    "services/service-catalog/migrations/0057_service_catalog_modifier.sql",
+    "services/service-catalog/migrations/0058_idx_sc_archetype_status.sql",
+    "services/service-catalog/migrations/0059_idx_sc_archetype_pattern.sql",
+    "services/service-catalog/migrations/0060_idx_sc_variant_archetype.sql",
+    "services/service-catalog/migrations/0061_idx_sc_variant_pattern.sql",
+    "services/service-catalog/migrations/0062_idx_sc_modifier_status.sql",
+    "services/service-catalog/migrations/0063_sc_audit_entity_type_check_drop.sql",
+    "services/service-catalog/migrations/0064_sc_audit_entity_type_check_add.sql",
+    "services/service-catalog/migrations/0065_sc_audit_entity_type_check_validate.sql",
+    "services/service-catalog/migrations/0066_service_catalog_registry_guard.sql",
+    "services/service-catalog/tests/test_service_catalog_migrations.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": "2.1",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3388",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:20:47.976Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-28T03:08:48.805Z"
+}

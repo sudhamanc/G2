@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T02:15:09.053Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: build PASS from backend-developer",
+  "body": "Task 3.7 done in manual_tasks.py + router dispatch + tests. GET /manualTask (created_at DESC, id DESC, filters, paging, fields), GET /manualTask/{id}, POST completion (auth 401 -> Cedar 403/503 -> key 400 -> F-4 raw/Content-Length pre-parse 400 -> body 400 -> 404 -> 409 -> one OCC Tx with guarded updates, state-only audits, one completed event + milestone/jeopardy clear, absorbed publish/data-free callback, principal-scoped replay, F-5 guard test). Completion handler uses library primitives to defer JSON parse past F-4; full pytest only fails in sibling 3.8 workflow test file.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "cd58d316-eaed-4a7a-8925-c4d8c179af02",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3736"
+}

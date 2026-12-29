@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-28T00:30:18.904Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review add-capability-registry task 3.9 (coordinator async plan-build classification)",
+  "body": "Task 3.9 done on branch change/add-capability-registry. Files changed: services/orchestration/src/orchestration/coordinator.py (permanent-rejection outcome log now carries the TMF Error body as tmf_error {code, reason, bounded message, status} for a TmfApiError; delivered 400/403/404/409 permanent and 503/OCC transient classification unchanged), services/orchestration/tests/test_coordinator.py (9 new tests). Pins: async unregistered capability (400 UnknownCapability) logs a TMF-shaped rejection naming teleportCustomer and acks (claim kept, no plan/outbox/event, one hub call); transient hub 503/timeout and exhausted OCC (OccExhaustedError) release the dedupe claim and report a batch item failure with no plan/outbox/event; duplicate trigger (same eventId and distinct eventId) returns the original plan with zero extra hub calls and one plan-create event; sync and async entries pin the identical target (capability/adapter/rule/system/operation/completionMode/resolved_at) with zero extra hub call; advance, cancellation and sweeper branches make zero resolution calls. Risky spots: tmf_error logs the bounded TmfApiError.message (internal ids/capability only, no vendor/region/customer context values or secrets); capability tests wrap repository.insert_item in a RecordingInsertItem spy while task 3.4's pinned-column signature is in flight (same adapter as test_plan_builder); for a non-TmfApiError PermanentReject tmf_error is null. Verify: cd services/orchestration && uv run pytest tests/test_coordinator.py -q (36 passed); uv run pytest -q (637 passed); uv run ruff check .; uv run ruff format --check .; uv run mypy --strict src; TDD red FAIL 'AssertionError: permanent rejection must log a TMF-shaped error' -> green PASS.",
+  "refs": [
+    "services/orchestration/src/orchestration/coordinator.py",
+    "services/orchestration/tests/test_coordinator.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3577"
+}

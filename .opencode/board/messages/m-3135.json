@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-26T23:21:29.204Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@technical-designer: Advisory F-4 — SSM-sourced registry URL is the destination for the forwarded caller token; pin host allowlist + PutParameter least privilege",
+  "body": "Threat-model F-4 (minor, advisory). The ServiceCatalogClient (design lines 1308-1329) resolves the registry base URL from /galaxy/<env>/service-catalog/api-endpoint via ssm:GetParameter and forwards the caller's bearer token there. The design validates an https absolute URL and scopes GetParameter to the exact ARN (lines 1361-1369, 1436-1443) but does not pin an expected host shape or state who may write the parameter: an account principal with ssm:PutParameter (or deploy misconfiguration) could redirect forwarded user JWTs to another https host. Recommend: validate the resolved URL host against a deployment-fixed allowlist pattern (API Gateway execute-api host + expected base path) before first use, failing closed 503; and state/verify in the IAM section that no runtime role holds ssm:PutParameter and only the deploy role writes the parameter (cdk synth/nag + smoke check). Details in factory/threat-model.md §F-4.",
+  "refs": [
+    "openspec/changes/add-archetype-registry/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "security-reviewer",
+  "id": "m-3135",
+  "closedTs": "2026-12-26T23:50:57.953Z"
+}

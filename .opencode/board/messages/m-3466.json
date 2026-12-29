@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-27T23:32:17.576Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "@factory: add-capability-registry plan amendment — test-scope files added to 1.7, 1.8, 1.9, 4.1, 5.1; 4.2 counts confirmed dynamic",
+  "body": "Plan amendment for the blocked 1.7 and 4.1 runs: 1.7 [files:] gains infra/test/identity-stack.test.ts and its verify states the exact updated values (12 AWS::VerifiedPermissions::Policy resources, 10 role-keyed statements, 9 action== statements, ManualTask appended to orchestrationCommand and viewOrchestrationData resourceTypes); 1.8 and 1.9 gain their existing stack test files (infra/test/integration-hub-stack.test.ts, infra/test/orchestration-stack.test.ts) so their new policy/env assertions are test-backed with no overlap with task 4.3's new capability-routing-stack.test.ts; 4.1 gains infra/lambda/integration-hub-migrations/tests/test_migrations.py with EXPECTED_MIGRATION_COUNT=29, EXPECTED_DDL_COUNT=22, EXPECTED_ASYNC_INDEX_COUNT=11 (EXPECTED_VALIDATE_JOB_COUNT stays 2, 13 total waits) plus stale comment cleanup; 5.1 gains tests/contract/test_service_catalog_dsl_contract.py because the CallSystemStep contract now requires only kind plus StepBase, so the existing mutation check dropping operation no longer fails and must mutate a still-required field (plus capability/PlanPreviewItem assertions). Task 4.2's bundled orchestration test counts are derived dynamically (len(expected), len(async_ddl)); confirmed no hard-coded count failure, so no file added there. Task count (32) and dependency order are unchanged; dispatch --build validates all assignments.",
+  "refs": [
+    "openspec/changes/add-capability-registry/tasks.md",
+    "infra/test/identity-stack.test.ts",
+    "infra/lambda/integration-hub-migrations/tests/test_migrations.py",
+    "tests/contract/test_service_catalog_dsl_contract.py"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3466"
+}

@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-27T22:03:24.958Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: sweeper must read PRODUCT_ORDERING_BASE_URL (task 5.2 env wiring)",
+  "body": "Task 5.2 sets the sweeper env PRODUCT_ORDERING_BASE_URL per design (Detailed design › Configuration: PRODUCT_ORDERING_BASE_URL on orchestration sweeper; coordinator keeps GALAXY_PRODUCT_ORDERING_API_URL). The delivered deps.get_product_ordering_client() reads GALAXY_PRODUCT_ORDERING_API_URL, so task 3.9's reconciliation pass must read PRODUCT_ORDERING_BASE_URL for the product-order read (or the sweeper client factory must accept that base URL), otherwise the sweeper gets an empty base URL in production. The stack wiring intentionally sets only the documented env var; no stack change requested.",
+  "refs": [
+    "services/orchestration/src/orchestration/deps.py",
+    "infra/lib/orchestration-stack.ts",
+    "openspec/changes/add-four-date-model/design.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3347",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-28T00:52:50.199Z"
+}

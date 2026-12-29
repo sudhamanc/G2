@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-27T22:52:40.886Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: task 8.4 service-catalog SQL composition migration",
+  "body": "Task 8.4 (design §E.0.5 / §E.1(a)/(b), m-3173) migrated the 10 flagged SQL nodes in services/service-catalog/src/service_catalog/reference_data.py (6) and promotions.py (4) onto galaxy_common.db composers. reference_data: _ENTRY_COLUMNS is tuple[str,...]; _SELECT_ENTRY_BY_ID/_SELECT_ENTRY_BY_TYPE_CODE via select_from; list_entries uses count_from + select_from(where=fragments, order_by=('created_at',), limit_offset=True); deleted _COUNT_BASE/_SELECT_LIST_BASE/_LIST_ORDER_BY/_LIST_LIMIT_OFFSET. promotions: _PROMOTION_COLUMNS tuple; _SELECT_PROMOTION_BY_ID via select_from; list_promotion_requests uses count_from + select_from(where=fragments, order_by=('created_at DESC',), limit_offset=True); deleted _COUNT_BASE/_SELECT_BASE/_LIST_ORDER_BY/_LIST_LIMIT_OFFSET. Risky spots: byte-identity of generated SQL (goldens captured pre-edit in both test modules: each SELECT constant plus list count/page for zero, one and all filter combinations); _SELECT_BASE/_SELECT_LIST_BASE were deleted rather than kept as constants because list_* composes inline and an unused constant would be dead code; filter parameter order preserved (referenceData type,status; promotions state,targetEnvironment,sourceType,familyKey). Checks: service-catalog 710 passed; py-common 475 passed; ruff check/format clean on the four files; mypy --strict src clean (23 files); §F.1 prototype reports [] in both files. Files: services/service-catalog/src/service_catalog/reference_data.py, services/service-catalog/src/service_catalog/promotions.py, services/service-catalog/tests/test_service_catalog_reference_data.py, services/service-catalog/tests/test_sc_promotions.py. What to check: golden tests and filter/paging suites stay green; no SQL-shape flagged node remains; ReferenceDSQL/sc_fakedb regexes still match.",
+  "refs": [
+    "services/service-catalog/src/service_catalog/reference_data.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3402",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:18.962Z"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T21:13:51.669Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4231",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Re-reviewed the whole change on the merged base at digest 2784f46d5862f77df00db4bc8d078ae967edb28e87e167a75a164256a2b5b946 with testRun 02d12952-113e-447f-8628-7288b4171f96:1 — verdict PASS, report openspec/changes/add-capability-registry/factory/review-code.md (digest verified identical before/after). Merged base verified not to alter this change: git diff 0c3ca143..a9f05b8b touches exactly one feature-scope file (test_item_execution.py, 22x poll_interval=0.01 runner speed-up only); 3d768a93 touches no contracts and only health.py in feature-scope production (order-preserving bounded parallelism, zip strict=True; +4 covered statements -> hub 86%); conftest changes keep per-test isolation (tables/buckets recreated per test); 04985684 is roadmap docs + board messages only. CR-M1 fix re-verified at runtime (null matrix rejected InvalidStep naming step+field with 'null'; capability:null+system target names capability not ConflictingTarget; canonical raises; golden hashes b18ab41f/f5ff7146 unchanged). All checks re-run green: py-common 439/94%, fulfillment-dsl 199/98%, service-catalog 730/95%, integration-hub 605/86%, orchestration 781/92%, contract 240, integration 32, bundles 12+11, infra Jest 120 + typecheck/lint, api-clients typecheck/lint, ruff+mypy --strict x5, openspec validate --strict, Redocly/AsyncAPI lint, npm audit 0, pip-audit clean, bundle parity, traceability 176 refs/87 scenarios/25 headings, review-focus F-1..F-5 code present. Advisories CR-A1..CR-A7, DEF-1, S-1 re-confirmed present/addressed, none contradicting a spec; no new blocker/major/minor/nit. e2e SKIP operator-gated (recorded reason). No new board challenges.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4254"
+}

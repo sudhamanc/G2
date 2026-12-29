@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-27T21:04:17.160Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "advisory RC-A8 (nit, non-blocking): Powertools dimension warnings in PM suite (16 from new flowback consumer tests)",
+  "body": "Code review add-appointment-flowback PASS advisory nit. PM pytest emits 162 warnings, 16 from tests/test_flowback_consumer.py: 'PowertoolsUserWarning: Dimension outcome/entry has already been added' because the module-level Metrics instance re-adds dimensions per message/invocation (flowback_consumer.py:706,744,761,776) - the same pattern as the delivered consumer.py (test_consumer.py warns too); behavior is unaffected (last value wins). Suggested: clear dimensions per handler invocation or record the noise in the test report. Not behavior-affecting.",
+  "refs": [
+    "services/project-management/src/project_management/flowback_consumer.py"
+  ],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3313"
+}

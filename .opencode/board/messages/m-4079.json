@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T19:34:58.138Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: build PASS from backend-developer",
+  "body": "Task 1.2 done per amended design > Data model: 9 product-ordering migrations 0026-0034 (plain ADD COLUMN, CHECK/FK added NOT VALID, ALTER TABLE ASYNC VALIDATE CONSTRAINT, two CREATE INDEX ASYNC) and updated migration tests. One statement per file, DSQL-conformant, no cross-component FK. 35 migration tests and 682 package tests pass; ruff and mypy clean. Review-request m-4078 posted; blocker thread m-4063 verified and closed.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "b83999b5-84c5-4bf0-b757-aba373be93fa",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4079"
+}

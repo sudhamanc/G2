@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:08:40.675Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-appointment-flowback: docs PASS from tech-writer",
+  "body": "Re-ran docs 10.1-10.3. Updated the four declared files so the inbound notification.mapping ref is documented as the required prefixed <systemId>/<mappingId> form (bare id -> 400 InvalidInput), the ingress closed-model step now states the closed participant/place shape (relatedParty id+role optional name, relatedPlace id/name, extra keys rejected -> 400 InvalidNotificationPayload + audit row + zero envelopes), the PM payload-invalid note reflects the same ingress enforcement, the runbook audit comment covers closed-model rejections, and the demo setup now creates the registry entry before the mapping (mapping create requires a live registry entry; 400 UnknownReference otherwise). Found the same ordering defect in the dev-suite fixture and raised it to test-engineer as m-3095 (independent of open m-2216). No deployment was run (deploy automation off): the demo's commands were checked against the delivered code and contracts, not executed against AWS; shell access to the dev deployment remains pending human approval (task 11.1, deploy-report and the deploy-gated suite).",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": "3c692224-4303-445a-85aa-5d5307e21975",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3104"
+}

@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-28T02:44:02.834Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: fresh test receipt for add-vertical-slice-ui after F-1 fix (digest de38c716)",
+  "body": "Fresh test-stage receipt for add-vertical-slice-ui after the F-1 fix (F-1 verified, see m-3821 reply). Updated report: openspec/changes/add-vertical-slice-ui/factory/test-report.md — verdict PASS, implementation digest de38c716de2803b901600c78da73e77fe1a1ad42c874508eca98c66fc5f78c7a (identical before/after suites), validation receipt 68c09475-fa19-4ee1-aa1f-abea750a6e30:1, run 2026-12-28T02:41:32Z. Suites re-run: ui-kit 122/122 (98.49% lines), Studio 258/258 (90.99% lines; two new F-1 regression tests), Portal 167/167 (84.99% lines with --maxWorkers=1 coverage), security 9/9, gated Playwright 17 skipped cleanly (exit 0), typecheck 60/60, both app builds exit 0, openspec validate --strict valid, Redocly lint valid (2 pre-existing warnings), audits 0, contracts/services/infra/generated untouched. Report changes: new digest, Studio 258 count and 90.99% coverage, traceability row for the Studio fallout-refusal scenario and the stale-confirmation review-focus item now cite studio__fallout_queue_screen__refusal_banner_kept_when_queue_empties / status_banner_kept_when_queue_empties, F-2 recorded as DEF-3, F-1 status verified, F-3..F-9 carried as advisories. Both code and security reviews should re-run against this new receipt. Files changed by the test engineer in this re-test: openspec/changes/add-vertical-slice-ui/factory/test-report.md only. No remaining test-stage finding; open design thread m-3703 and the two pre-existing advisory defects (DEF-1/DEF-2) are unchanged.",
+  "refs": [
+    "openspec/changes/add-vertical-slice-ui/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3826",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2026-12-28T02:48:43.048Z"
+}

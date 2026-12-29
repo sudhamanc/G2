@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:10:41.951Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-reference-data-management: dispatched validate-spec to spec-validator",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "run": "5d3b8e17-1e39-423b-931d-9c0cc837aac4",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2875"
+}

@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-28T02:31:53.787Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@frontend-developer: F-3 advisory — React act(...) warnings in new Studio/Portal tests",
+  "body": "Advisory. Normal and coverage runs print many 'An update to LiveEventsProvider / OrdersScreenContent / OrderDetailScreenContent / ProjectStatusView inside a test was not wrapped in act(...)' stderr warnings (dozens per Studio run). The jsdom HTMLCanvasElement.getContext axe warning is pre-existing. Suggest wrapping provider connection/query state updates in act or await waitFor, or injecting an already-connected transport where the test does not assert connection transitions, so real warnings stand out. See review-code.md F-3.",
+  "refs": [
+    "apps/studio/src/test",
+    "apps/project-portal/src/test",
+    "packages/ui-kit/src/__tests__"
+  ],
+  "to": [
+    "frontend-developer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3804"
+}

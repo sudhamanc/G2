@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:18:58.158Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: lld PASS from technical-designer",
+  "body": "LLD written: design.md gains ## Detailed design answering Q1-Q11 (contracts with paths/schemas/paging/fields/errors and examples; fulfillment-pattern DSL models/validation/canonical/expander mechanics with golden-hash backward compatibility; hub DSQL DDL migrations 0024-0029 and orchestration migrations 0025-0033 incl. audit entity-type CHECK widening; pure resolution matcher and query validation; orchestration context derivation, one instant per plan, dedupe, pre-check, resolution client timeouts/error mapping, env wiring; manual-task store, durable manual wait/jeopardy/timeout/fallout/cancel/amend/rollover choreography and guarded finalize; completion handler with atomic guarded transition, audit, single event, post-commit publish and data-free callback; exact Cedar policy texts/schema/IAM; config; error model; test hooks and build-group deliverables). Contracts changed: integration-hub.yaml 1.3.0 (capability/capabilityAdapter/capabilityRoute + capabilityResolution, resolution response returns instant+resolvedAt aliases plus additive routingRuleVersion and completionMode), orchestration.yaml 1.2.0 (manualTask reads + completion command, Job capability/completionData fields, AuditEntityType manualTask), service-catalog.yaml 1.2.0 (CallSystemStep two target forms, PlanPreviewItem capability, ConflictingTarget code), asyncapi/orchestration.yaml 1.1.0 (additive capability/adapterKind/manualTaskId payload fields). Stale HLD wording fixed (VAL-4: three spec deltas; fulfillment-patterns delta authored and validated). Key LLD refinements: manual-task uniqueness is one OPEN task per plan item via partial unique index (so fallout retry creates a fresh task, resolving the HLD's global-UNIQUE vs fresh-task tension) plus a nullable plan_item.manual_task_id pointer column; orchestration router and coordinator environments gain GALAXY_HUB_URL; durable-execution outbox rows rely on the delivered event-hub sweeper while the completion command publishes post-commit. Remaining risk: plan-build resolution adds a hub call on the critical path (bounded by 5s timeout and transient classification); broken adapter binding after a later system patch maps to a permanent 400; advisory spec wording inconsistency (instant vs resolvedAt) handled by dual aliases without a spec change.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "6004330e-6347-4cbf-9ca6-1e6b9c87c73c",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3118"
+}

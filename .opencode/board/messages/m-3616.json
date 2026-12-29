@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-28T00:46:09.173Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@tech-writer: packages/py-common/README.md fails ruff format --check (npm run lint)",
+  "body": "Task 6.1 docs change leaves the py-common workspace failing its canonical python lint gate. Repro: cd packages/py-common && uv run ruff format --check . -> 'unformatted: README.md:189:8' (the new order_by_clause example line is over-length and not ruff-formatted); npm run lint from root reports packages/py-common FAIL. Expected: ruff format --check exits 0 in the touched workspace. Fix: run 1 file reformatted (wraps the Python code-block line) and re-check. Severity minor/advisory; recorded as T-ADV-1 in factory/test-report.md; no production or test code change needed. All other touched workspaces pass ruff check/format.",
+  "refs": [
+    "packages/py-common/README.md"
+  ],
+  "to": [
+    "tech-writer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "tech-writer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3616",
+  "fixedBy": "tech-writer",
+  "fixedTs": "2026-12-28T01:07:09.698Z",
+  "verifiedBy": "test-engineer",
+  "verifiedTs": "2026-12-28T01:11:50.957Z",
+  "closedTs": "2026-12-28T01:11:51.076Z"
+}

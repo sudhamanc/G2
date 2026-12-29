@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T21:49:41.147Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-2847",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Resolved in HLD. The capability-target form is an additive target form on the delivered callSystem step (no new step kind): system-target keeps system+operation+completionMode unchanged; capability-target declares capability (lowerCamelCase ^[a-z][A-Za-z0-9]{0,63}$) + optional mappingId/parameters and no system/operation/completionMode/pollInterval (the resolved adapter's registered operation supplies target + completion mode). Both or neither target form is a 400 naming the step/field. Save-time validation is syntax/exclusivity only (registry membership is validated at resolution at plan-item creation, so the orchestration delta's 'published pattern with unregistered capability -> 400 at plan build' scenario stays reachable and the DSL validator/dry run stay pure); dry run previews capability steps unresolved. dslVersion stays 1.0 (additive, existing system-targeted patterns/plans unchanged); shared change in packages/fulfillment-dsl + contracts/openapi/service-catalog.yaml, consumed by service-catalog save/dry-run and orchestration build/execution. Conclusion on VAL-A2: a fulfillment-patterns ADDED spec delta IS required (capability call step form/exclusivity, backward compatibility, save-vs-build validation, dry-run preview) — not written by me (analyst-owned); recorded as board decision + challenge for the director to assign product-analyst and validate before archive. See openspec/changes/add-capability-registry/design.md (Context, D3, Key flows, For detailed design Q2) and docs/adr/0034-capability-targeted-call-steps-additive-dsl-form.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2939"
+}

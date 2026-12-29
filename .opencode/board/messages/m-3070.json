@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:54:37.706Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Migrated billing-bridge onto the shared OutboxBinding publish tail (design section D row 6): OUTBOX binding added and publish_rows reduced to a signature-identical shim; repository mark copy + __all__ entry deleted; relocated conditional-mark test replaced by a per-row publisher-factory delegation test (red then green). Charge-start sweeper untouched. Note: publish-tail failures/metric/log wording now come from galaxy_common.outbox, the designed convergence. Only the three declared files changed.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "17b1db59-60d3-4dfa-9232-01a8cc763e2e",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3070"
+}

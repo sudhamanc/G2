@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-28T20:25:38.917Z",
+  "author": "backend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: releaseView handler supplies sourceComponent as a constant; fallback Cedar permit would match any Client",
+  "body": "releaseView authorize() passes extra_context.sourceComponent='product-ordering' because Caller carries only kind/subject/roles/email and the PM API function env has no product-ordering client id. With productOrderingM2mClientId wired the permit pins the named Client, so only product-ordering passes. Without that prop the stack's fallback permit (principal is Client && context.sourceComponent=='product-ordering') would allow any Client in the API audience (PM's own M2M or notifications M2M) since the handler asserts the component itself. Confirm the prop is always wired in deployment or whether the handler should derive/verify the caller component via an env-bound client id.",
+  "refs": [
+    "services/project-management/src/project_management/reads.py",
+    "infra/lib/project-management-stack.ts"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4161",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-28T23:12:21.238Z"
+}

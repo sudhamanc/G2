@@ -64,7 +64,19 @@ _IDENTITY_FIELDS = ("id", "href", "@type")
 #: (contract › ProductSpecification.required) — a ``fields=`` selection still
 #: returns every one, so the projection can never produce a schema-violating
 #: body.
-_REQUIRED_FIELDS = ("name", "lifecycleStatus", "version", "familyName")
+_REQUIRED_FIELDS = (
+    "name",
+    "lifecycleStatus",
+    "version",
+    "familyName",
+    "archetype",
+    "modifiers",
+)
+
+#: Declaration fields (task 6.2 — Workflow D): content fields editable only
+#: while draft/test and immutable once active/retired.
+_DECLARATION_FIELDS = frozenset({"archetype", "modifiers"})
+_CONTENT_FIELDS = domain.CONTENT_FIELDS | _DECLARATION_FIELDS
 
 #: The ``fields=`` allow-list: every attribute of the ``ProductSpecification``
 #: schema, including the nested ``characteristics`` and ``serviceLinks``
@@ -87,6 +99,8 @@ _ALLOWED_FIELDS = frozenset(
         "validTo",
         "characteristics",
         "serviceLinks",
+        "archetype",
+        "modifiers",
         "createdAt",
         "updatedAt",
         # nested characteristic members
@@ -234,6 +248,12 @@ def spec_to_resource(spec: dict[str, Any], *, include_children: bool) -> dict[st
         # environment is always present (defaults dev; immutable after creation).
         "environment": spec.get("environment") or "dev",
     }
+    # The archetype/modifier declaration (task 6.2). A legacy row without a
+    # declaration (VS-ADV-1) reads without these keys.
+    archetype = spec.get("archetype")
+    if archetype is not None:
+        body["archetype"] = archetype
+        body["modifiers"] = spec.get("modifiers", [])
     if spec.get("description") is not None:
         body["description"] = spec["description"]
     # Effective dates: absent = unbounded (omitted from the body when unset).
@@ -265,9 +285,12 @@ class ProductSpecificationCreate(BaseModel):
 
     ``extra="forbid"`` mirrors the contract's ``additionalProperties: false``:
     any key outside ``{name, description, familyName, version, environment,
-    validFrom, validTo, characteristics, serviceLinks}`` — including
-    ``lifecycleStatus`` — is rejected with a TMF 400 naming the key.
+    validFrom, validTo, archetype, modifiers, characteristics, serviceLinks}``
+    — including ``lifecycleStatus`` — is rejected with a TMF 400 naming the
+    key.
 
+    ``archetype`` and ``modifiers`` are required (task 6.2 — the declaration is
+    validated against the registry after the delivered validation order).
     ``environment`` defaults to ``dev`` (direct authoring is dev-only; naming
     ``test``/``prod`` is a 403 via the dev-only Cedar forbid). ``validFrom``/
     ``validTo`` are the optional effective dates (absent = unbounded); a
@@ -277,6 +300,8 @@ class ProductSpecificationCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1)
+    archetype: str = Field(min_length=1)
+    modifiers: list[dict[str, Any]] = Field(min_length=1, max_length=20)
     description: str | None = None
     familyName: str | None = Field(default=None, min_length=1)
     version: int | None = Field(default=None, ge=1)
@@ -291,17 +316,22 @@ class ProductSpecificationUpdate(BaseModel):
     """The closed merge-patch payload (contract › ProductSpecificationUpdate).
 
     ``extra="forbid"`` against the mutable-field allowlist
-    ``{name, description, validFrom, validTo, characteristics, serviceLinks,
-    lifecycleStatus}``: any other key — including the immutable-after-creation
-    ``familyName``, ``version``, ``environment``, ``id``, ``href``, ``createdAt``,
-    ``updatedAt`` — is rejected with a TMF 400 naming the key, in every
-    lifecycle state. The effective dates are editable only while the version is
-    ``draft``/``test`` (a change on ``active``/``retired`` is a 409).
+    ``{name, description, validFrom, validTo, archetype, modifiers,
+    characteristics, serviceLinks, lifecycleStatus}``: any other key — including
+    the immutable-after-creation ``familyName``, ``version``, ``environment``,
+    ``id``, ``href``, ``createdAt``, ``updatedAt`` — is rejected with a TMF 400
+    naming the key, in every lifecycle state. The effective dates and the
+    declaration are editable only while the version is ``draft``/``test`` (a
+    change on ``active``/``retired`` is a 409).
     """
 
     model_config = ConfigDict(extra="forbid")
 
     name: str | None = Field(default=None, min_length=1)
+    archetype: str | None = Field(default=None, min_length=1)
+    modifiers: list[dict[str, Any]] | None = Field(
+        default=None, min_length=1, max_length=20
+    )
     description: str | None = None
     validFrom: datetime | None = None
     validTo: datetime | None = None
@@ -389,6 +419,61 @@ def _load_spec(request: TmfRequest) -> tuple[str, dict[str, Any]]:
     return spec_id, spec
 
 
+def _registry_validate_declaration(
+    request: TmfRequest,
+    archetype: Any,
+    modifiers: Any,
+    *,
+    stale_is_conflict: bool,
+) -> list[dict[str, Any]]:
+    """Validate a declaration against the registry (at most two bounded GETs).
+
+    The caller's own bearer token, the effective correlation id and the
+    ``traceparent`` header are forwarded to :func:`deps.get_service_catalog_client`
+    (ADR-0035). The archetype code pattern is checked before any registry call,
+    so a malformed code is a 400 naming ``archetype`` with no outbound request.
+    Peer failures propagate as the client's fixed 503 ``UpstreamUnavailable``
+    naming the archetype and modifier registry. Declaration problems are a 400
+    ``InvalidInput`` on create/patch, or a 409 ``StaleDeclaration`` naming the
+    item when ``stale_is_conflict`` is set (lifecycle transition revalidation).
+    """
+    try:
+        domain.validate_archetype_code(archetype)
+        assert isinstance(archetype, str)
+        authorization = request.headers.get("authorization", "")
+        correlation = get_correlation()
+        correlation_id = correlation.correlation_id if correlation else ""
+        traceparent = request.headers.get("traceparent")
+        client = deps.get_service_catalog_client()
+        archetype_definition = client.get_archetype(
+            archetype,
+            authorization=authorization,
+            correlation_id=correlation_id,
+            traceparent=traceparent,
+        )
+        modifier_definitions: tuple[Any, ...] = ()
+        if archetype_definition is not None and archetype_definition.status == "active":
+            modifier_definitions = client.list_active_modifiers(
+                authorization=authorization,
+                correlation_id=correlation_id,
+                traceparent=traceparent,
+            )
+        return domain.validate_declaration(
+            archetype,
+            modifiers,
+            archetype_definition=archetype_definition,
+            modifier_definitions=modifier_definitions,
+        )
+    except TmfApiError as exc:
+        if stale_is_conflict and exc.kind == TmfErrorKind.VALIDATION:
+            raise TmfApiError(
+                TmfErrorKind.STATE_CONFLICT,
+                reason="StaleDeclaration",
+                message=exc.message or "declaration is stale",
+            ) from None
+        raise
+
+
 # --------------------------------------------------------------------------
 # Read handlers (design §4.2 — auth-only, no Cedar call)
 # --------------------------------------------------------------------------
@@ -425,6 +510,11 @@ def list_specifications(request: TmfRequest) -> TmfResponse:
             reason="InvalidInput",
             message="environment filter must be one of dev, test, prod",
         )
+    # Contract validation: the archetype filter is a non-empty archetype code
+    # matching the pinned pattern (a schema violation → 400 naming the parameter).
+    archetype_filter = request.query.get("archetype")
+    if "archetype" in request.query:
+        domain.validate_archetype_code(archetype_filter)
     fields = parse_fields(request)
     total, specs = db.transaction(
         lambda conn: repository.list_specifications(
@@ -432,6 +522,7 @@ def list_specifications(request: TmfRequest) -> TmfResponse:
             lifecycle_status=request.query.get("lifecycleStatus"),
             name=request.query.get("name"),
             environment=environment,
+            archetype=archetype_filter,
             offset=offset,
             limit=limit,
         ),
@@ -480,6 +571,14 @@ def create_specification(request: TmfRequest) -> TmfResponse:
     domain.validate_characteristics(body.characteristics)
     domain.validate_service_links(body.serviceLinks)
 
+    # Declaration validation (Workflow D): the registry peer read happens after
+    # the delivered validation order and before the write transaction; any
+    # problem is a 400 naming the item, any peer failure the fixed 503 naming
+    # the archetype and modifier registry, storing nothing.
+    normalised_modifiers = _registry_validate_declaration(
+        request, body.archetype, body.modifiers, stale_is_conflict=False
+    )
+
     family_name = body.familyName if body.familyName is not None else body.name
     family_key = domain.derive_family_key(family_name)
 
@@ -500,6 +599,8 @@ def create_specification(request: TmfRequest) -> TmfResponse:
             environment=body.environment,
             valid_from=body.validFrom,
             valid_to=body.validTo,
+            archetype_code=body.archetype,
+            modifiers=normalised_modifiers,
         )
         # Same-transaction audit row (design D8): a rejected/failed create
         # writes nothing — this runs only on the committing path.
@@ -516,6 +617,8 @@ def create_specification(request: TmfRequest) -> TmfResponse:
                 "version": spec["version"],
                 "environment": spec["environment"],
                 "lifecycleStatus": spec["lifecycle_status"],
+                "archetype": spec["archetype"],
+                "modifiers": spec["modifiers"],
             },
         )
         return spec
@@ -606,7 +709,7 @@ def update_specification(request: TmfRequest) -> TmfResponse:
 
     # Content/date-edit permission (409): content fields AND the effective dates
     # are editable only on draft/test; on active/retired the version is immutable.
-    content_present = present & domain.CONTENT_FIELDS
+    content_present = present & _CONTENT_FIELDS
     if content_present and spec["lifecycle_status"] in ("active", "retired"):
         raise TmfApiError(
             TmfErrorKind.STATE_CONFLICT,
@@ -619,6 +722,38 @@ def update_specification(request: TmfRequest) -> TmfResponse:
         domain.validate_characteristics(body.characteristics or [])
     if "serviceLinks" in present:
         domain.validate_service_links(body.serviceLinks or [])
+
+    # Declaration validation (Workflow D): a patch touching the declaration is
+    # validated against the effective declaration (stored + patch, array
+    # replaced wholesale) via a registry peer read immediately before the write
+    # transaction; a transition to test/active revalidates the stored declaration
+    # (stale → 409 StaleDeclaration naming the item). Active/retired immutability
+    # returned 409 above; a peer failure is the fixed 503 naming the registry.
+    declaration_present = present & _DECLARATION_FIELDS
+    validated_modifiers: list[dict[str, Any]] | None = None
+    if declaration_present or new_status in ("test", "active"):
+        if declaration_present:
+            patch_archetype = body.archetype if "archetype" in present else None
+            patch_modifiers = body.modifiers if "modifiers" in present else None
+            candidate_archetype, candidate_modifiers = domain.apply_declaration_patch(
+                stored_archetype=spec.get("archetype"),
+                stored_modifiers=spec.get("modifiers", []),
+                patch_archetype=patch_archetype,
+                patch_modifiers=patch_modifiers,
+            )
+            validated_modifiers = _registry_validate_declaration(
+                request,
+                candidate_archetype,
+                candidate_modifiers,
+                stale_is_conflict=False,
+            )
+        else:
+            validated_modifiers = _registry_validate_declaration(
+                request,
+                spec.get("archetype"),
+                spec.get("modifiers", []),
+                stale_is_conflict=True,
+            )
 
     correlation = get_correlation()
     correlation_id = correlation.correlation_id if correlation else ""
@@ -647,6 +782,12 @@ def update_specification(request: TmfRequest) -> TmfResponse:
     if "serviceLinks" in present:
         old_values["serviceLinks"] = spec.get("service_links", [])
         new_values["serviceLinks"] = body.serviceLinks
+    if "archetype" in present:
+        old_values["archetype"] = spec.get("archetype")
+        new_values["archetype"] = body.archetype
+    if "modifiers" in present:
+        old_values["modifiers"] = spec.get("modifiers", [])
+        new_values["modifiers"] = validated_modifiers
     if new_status is not None:
         old_values["lifecycleStatus"] = spec["lifecycle_status"]
         new_values["lifecycleStatus"] = new_status
@@ -654,7 +795,14 @@ def update_specification(request: TmfRequest) -> TmfResponse:
 
     def work(conn: Any) -> OutboxRow | None:
         outbox_row: OutboxRow | None = None
-        if present & {"name", "description", "characteristics", "serviceLinks"}:
+        if present & {
+            "name",
+            "description",
+            "characteristics",
+            "serviceLinks",
+            "archetype",
+            "modifiers",
+        }:
             repository.update_specification_content(
                 conn,
                 spec_id,
@@ -666,6 +814,8 @@ def update_specification(request: TmfRequest) -> TmfResponse:
                 service_links=(
                     body.serviceLinks if "serviceLinks" in present else None
                 ),
+                archetype_code=(body.archetype if "archetype" in present else None),
+                modifiers=(validated_modifiers if "modifiers" in present else None),
             )
         if dates_present:
             repository.update_spec_effective_dates(

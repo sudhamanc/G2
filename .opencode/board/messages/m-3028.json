@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T22:42:11.954Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2470",
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Hygiene-pass review verdict: PASS. Verified commit dbc59cc0 in this checkout. The functional delta is exactly the six Cedar statement strings across four stacks, all now using camelCase orderOperations; remaining changes are comments and prose. No Cedar statement anywhere in infra/lib still uses a hyphenated role name; the identity stack declares groupName orderOperations. The four stack tests are re-pinned to orderOperations and would fail on a revert. Re-ran the four stack test suites: 133 passed; infra typecheck and lint clean. Deploy note accepted: task 8.1 must wait for dbc59cc0 to be deployed. One advisory outside this commit: prose in contracts, design, READMEs, runbook, demo and Studio still says order-operations - logged in review-code.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3028"
+}

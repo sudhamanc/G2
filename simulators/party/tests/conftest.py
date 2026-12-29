@@ -27,38 +27,52 @@ os.environ.setdefault("IDEMPOTENCY_TABLE_NAME", "galaxy-idempotency-test")
 TABLE = "party-simulator-state-test"
 
 
-@pytest.fixture
-def store() -> Any:
-    """A moto-backed ``PartySimulatorStore`` on a fresh table."""
-    import boto3
+@pytest.fixture(scope="session")
+def _moto_aws() -> Any:
+    """One moto backend for the whole suite (a fresh ``mock_aws`` context per
+    test costs ~50ms and dominated store-fixture runtime)."""
     from moto import mock_aws
+
+    with mock_aws():
+        yield
+
+
+@pytest.fixture
+def store(_moto_aws: Any) -> Any:
+    """A moto-backed ``PartySimulatorStore`` on a fresh table (the moto
+    backend is session-scoped; the table is recreated per test)."""
+    import boto3
 
     from party_simulator.store import PartySimulatorStore
 
-    with mock_aws():
-        dynamodb = boto3.resource("dynamodb", region_name="us-east-2")
-        dynamodb.create_table(
-            TableName=TABLE,
-            KeySchema=[
-                {"AttributeName": "pk", "KeyType": "HASH"},
-                {"AttributeName": "sk", "KeyType": "RANGE"},
-            ],
-            AttributeDefinitions=[
-                {"AttributeName": "pk", "AttributeType": "S"},
-                {"AttributeName": "sk", "AttributeType": "S"},
-                {"AttributeName": "entity", "AttributeType": "S"},
-                {"AttributeName": "created_at", "AttributeType": "N"},
-            ],
-            GlobalSecondaryIndexes=[
-                {
-                    "IndexName": "gsi1",
-                    "KeySchema": [
-                        {"AttributeName": "entity", "KeyType": "HASH"},
-                        {"AttributeName": "created_at", "KeyType": "RANGE"},
-                    ],
-                    "Projection": {"ProjectionType": "ALL"},
-                }
-            ],
-            BillingMode="PAY_PER_REQUEST",
-        )
-        yield PartySimulatorStore(TABLE)
+    dynamodb = boto3.resource("dynamodb", region_name="us-east-2")
+    client = dynamodb.meta.client
+    try:
+        client.delete_table(TableName=TABLE)
+    except client.exceptions.ResourceNotFoundException:
+        pass
+    dynamodb.create_table(
+        TableName=TABLE,
+        KeySchema=[
+            {"AttributeName": "pk", "KeyType": "HASH"},
+            {"AttributeName": "sk", "KeyType": "RANGE"},
+        ],
+        AttributeDefinitions=[
+            {"AttributeName": "pk", "AttributeType": "S"},
+            {"AttributeName": "sk", "AttributeType": "S"},
+            {"AttributeName": "entity", "AttributeType": "S"},
+            {"AttributeName": "created_at", "AttributeType": "N"},
+        ],
+        GlobalSecondaryIndexes=[
+            {
+                "IndexName": "gsi1",
+                "KeySchema": [
+                    {"AttributeName": "entity", "KeyType": "HASH"},
+                    {"AttributeName": "created_at", "KeyType": "RANGE"},
+                ],
+                "Projection": {"ProjectionType": "ALL"},
+            }
+        ],
+        BillingMode="PAY_PER_REQUEST",
+    )
+    yield PartySimulatorStore(TABLE)

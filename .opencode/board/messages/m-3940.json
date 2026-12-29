@@ -1,0 +1,34 @@
+{
+  "ts": "2026-12-28T03:35:46.338Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 10.1 release runbook + final infra verification gate ready for review",
+  "body": "Task 10.1 done (run 12fc0d2e-d780-439e-bc77-ac70a6ad9306, attempt 1). Changed: docs/runbooks/archetype-registry-release.md only (new untracked file; build-emitted tsc outputs were removed so no extra files remain). Checks run fresh in this checkout: npm run typecheck/lint/build -w @galaxy/infra exit 0; npm run test -w @galaxy/infra exit 0 (32 suites, 653 tests); AWS_PROFILE=aws-toolkit npm run synth -w @galaxy/infra exit 0 with cdk-nag clean and zero new acknowledgments; uv run pytest 16 passed in each migration lambda dir and byte-identical SQL mirrors confirmed (16+4 files). Synth template audit: ProductCatalog API role has exactly one ssm:GetParameter on the exact ARN arn:aws:ssm:us-east-2:<account>:parameter/galaxy/dev/service-catalog/api-endpoint; zero ssm:PutParameter in ProductCatalog/ServiceCatalog/Identity (the only app-wide ssm:PutParameter is the pre-existing unchanged ProjectManagement DocumentPolicySeedFunction role); one SSM String parameter /galaxy/dev/service-catalog/api-endpoint in Galaxy-dev-ServiceCatalog (value Join ApiEndpoint + /tmf-api/serviceCatalogManagement/v5, tags project=galaxy/env=dev/component=service-catalog); ServiceCatalog Cedar policy count 5 to 6 with the exact manageArchetypeRegistry permit and no forbid; Identity schema entry present with no Identity permit; 28 stacks unchanged; ProductCatalog 8 Lambdas/1 API/0 SQS/0 secret/0 DDB/0 SSM param; ServiceCatalog 8 Lambdas/1 API/0 SQS/0 secret/0 DDB/1 SSM param. The runbook contains the human-gated release sequence (Identity additive schema, then Galaxy-dev-ProductCatalog then Galaxy-dev-ServiceCatalog in dev; migrations 0030-0033 / 0055-0066; seed CRs; SSM parameter), the operator smoke invocation (AWS_PROFILE=aws-toolkit python3 scripts/smoke_archetype_registry.py [--list-checks]), the authorization matrix, V-5/V-6 rows, rollback notes and the human cleanup decision. No rollout, teardown or mutating aws call was run. Please check the runbook against task 10.1 and design Security/IAM, Configuration, Migration Plan step 4, smoke sequence and threat-model V-5/V-6; stack naming/order and smoke invocation should match scripts/smoke_archetype_registry.py (sibling 10.2).",
+  "refs": [
+    "docs/runbooks/archetype-registry-release.md",
+    "infra/lib/service-catalog-stack.ts",
+    "infra/lib/product-catalog-stack.ts",
+    "infra/lib/identity-stack.ts",
+    "infra/test/service-catalog-stack.test.ts",
+    "infra/test/product-catalog-stack.test.ts",
+    "infra/test/identity-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3940",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T03:41:51.900Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-28T03:45:12.773Z"
+}

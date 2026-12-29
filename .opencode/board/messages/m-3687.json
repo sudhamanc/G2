@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-28T01:31:21.631Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review add-capability-registry task 3.4 (amendment-add resolution + repository manual-task SQL)",
+  "body": "Task 3.4 done on branch change/add-capability-registry. Files changed: services/orchestration/src/orchestration/commands.py, services/orchestration/src/orchestration/repository.py, services/orchestration/tests/test_commands.py, services/orchestration/tests/test_repository.py. commands.py: apply_amendment resolves ONLY diff.added capability items (after expand, before the revision transaction): one product-order read when an added item is a capability step, one amendment instant (datetime.now(UTC)), dedupe by (capability, context) via plan_builder.resolve_capability_outcome, pinned kwargs passed to repository.insert_item; fixed-system additions omit pinned kwargs (NULL columns); existing/amended-in-place/removed items keep pinned routing; past-PONR rejection returns before resolution; duplicate/already-applied ref returns before any read/resolution; hub 404 -> 400 UnknownCapability, outage -> 503, nothing stored/published. repository.py: ten new columns appended to _ITEM_COLUMNS/_INSERT_ITEM/_item_from_row (indices 32-41); insert_item accepts the 8 pinned kwargs and writes manual_task_id/completion_data NULL; manual-task helpers insert_manual_task (optional pre-generated task_id), load_manual_task, list_manual_tasks, count_manual_tasks, complete_manual_task_row, cancel_open_manual_task_for_item, update_open_manual_task_characteristics, transition_item_to_waiting_manual, complete_item_from_manual; state predicates bound as parameters; completion_data only on orchestration_plan_item; no jsonb in WHERE/ORDER BY; load_manual_task is the entity-exists probe reads._audit_entity_exists consumes (task 3.5 wiring). Risky spots: (1) complete_item_from_manual reads the item ponr in the same Tx then binds it (past_ponr = past_ponr OR %s — semantically identical to LLD column reference and honest with the fake); (2) insert_manual_task supplies created_at/updated_at explicitly via datetime.now(UTC); (3) concurrent duplicate amendment still resolves before compare-and-set (design 5.2 order); (4) list_manual_tasks orders created_at DESC, id DESC; (5) test_repository uses a test-local manual_task_fake fixture monkeypatching fakedb._JSONB_COLUMNS (completion_data, characteristics) and _SELECT_RE (multi-key ORDER BY) since fakedb.py is outside task 3.4 [files:] (red-flag raised). Verify from services/orchestration: uv run pytest -q (663 passed); uv run ruff check . clean; uv run ruff format --check . (40 files); uv run mypy --strict src (18 files clean). TDD red: test_repository 16 failed (TypeError insert_item unexpected keyword capability_name; AttributeError insert_manual_task); test_commands 8 failed (AssertionError assert 0 == 1 amendment_clock.now_calls) -> green.",
+  "refs": [
+    "services/orchestration/src/orchestration/commands.py",
+    "services/orchestration/src/orchestration/repository.py",
+    "services/orchestration/tests/test_commands.py",
+    "services/orchestration/tests/test_repository.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3687"
+}

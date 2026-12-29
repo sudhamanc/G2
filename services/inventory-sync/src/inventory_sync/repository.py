@@ -1,10 +1,14 @@
 """Parameterized SQL work functions for :func:`galaxy_common.db.transaction`.
 
-Every statement is a fixed literal with ``%s`` placeholders — values are
-always parameters, never interpolated into the statement text (AGENTS.md
-§8.4; threat-model T-7). The ``fields=`` selection is a **post-query
-projection** applied in the handler modules — it never reaches the SQL text;
-the ``state``/``orderId``/``orderItemId``/``inventoryType`` filters and the
+Statements that interpolate identifiers (column lists, tables) are composed
+through the validated ``galaxy_common.db`` helpers (``select_from``,
+``count_from`` — design §E.1(a)/(b), ADR-0033): identifiers are checked
+fail-closed before SQL text exists and clause fragments stay fixed literals.
+Every statement carries ``%s`` placeholders — values are always parameters,
+never interpolated into the statement text (AGENTS.md §8.4; threat-model
+T-7). The ``fields=`` selection is a **post-query projection** applied in the
+handler modules — it never reaches the SQL text; the
+``state``/``orderId``/``orderItemId``/``inventoryType`` filters and the
 ``{id}`` path values are bound parameters; the jsonb ``payload`` is never
 filtered on.
 
@@ -27,7 +31,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from galaxy_common.db import Executor
+from galaxy_common.db import Executor, count_from, select_from
 
 __all__ = [
     "cancel_accepted",
@@ -70,7 +74,6 @@ __all__ = [
     "mark_adoption_entry_dispatched",
     "mark_adoption_entry_failed",
     "mark_failed",
-    "mark_outbox_published",
     "mark_sent",
     "record_adoption_entry_retryable_failure",
     "record_retryable_failure",
@@ -90,11 +93,28 @@ __all__ = [
 # SQL statement literals (fixed; values are always parameters)
 # --------------------------------------------------------------------------
 
-_UPDATE_COLUMNS = (
-    "id, idempotency_key, inventory_type, action, order_id, order_item_id, "
-    "site_id, inventory_item_id, payload, state, attempts, assigned_system_id, "
-    "external_ref, last_error, confirmation_id, created_at, updated_at, "
-    "sent_at, confirmed_at, cancelled_at, confirm_by"
+_UPDATE_COLUMNS: tuple[str, ...] = (
+    "id",
+    "idempotency_key",
+    "inventory_type",
+    "action",
+    "order_id",
+    "order_item_id",
+    "site_id",
+    "inventory_item_id",
+    "payload",
+    "state",
+    "attempts",
+    "assigned_system_id",
+    "external_ref",
+    "last_error",
+    "confirmation_id",
+    "created_at",
+    "updated_at",
+    "sent_at",
+    "confirmed_at",
+    "cancelled_at",
+    "confirm_by",
 )
 
 _INSERT_UPDATE = (
@@ -105,16 +125,16 @@ _INSERT_UPDATE = (
     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
 )
 
-_SELECT_UPDATE_BY_ID = f"SELECT {_UPDATE_COLUMNS} FROM inventory_update WHERE id = %s"
-_SELECT_UPDATE_BY_KEY = (
-    f"SELECT {_UPDATE_COLUMNS} FROM inventory_update WHERE idempotency_key = %s"
+_SELECT_UPDATE_BY_ID = select_from(
+    _UPDATE_COLUMNS, "inventory_update", where=("id = %s",)
 )
-_SELECT_UPDATE_BY_EXTERNAL_REF = (
-    f"SELECT {_UPDATE_COLUMNS} FROM inventory_update WHERE external_ref = %s"
+_SELECT_UPDATE_BY_KEY = select_from(
+    _UPDATE_COLUMNS, "inventory_update", where=("idempotency_key = %s",)
+)
+_SELECT_UPDATE_BY_EXTERNAL_REF = select_from(
+    _UPDATE_COLUMNS, "inventory_update", where=("external_ref = %s",)
 )
 
-_COUNT_UPDATES = "SELECT COUNT(*) FROM inventory_update"
-_SELECT_UPDATES_BASE = f"SELECT {_UPDATE_COLUMNS} FROM inventory_update"
 #: Fixed condition literals for the collection filters (values are parameters).
 _UPDATE_CONDITIONS: dict[str, str] = {
     "state": "state = %s",
@@ -128,8 +148,8 @@ _UPDATE_CONDITION_ORDER: tuple[str, ...] = (
     "order_item_id",
     "inventory_type",
 )
-_LIST_ORDER_BY = " ORDER BY created_at DESC"
-_LIST_LIMIT_OFFSET = " LIMIT %s OFFSET %s"
+#: ORDER BY terms shared by every paged collection (joined inside select_from).
+_LIST_ORDER_BY: tuple[str, ...] = ("created_at DESC",)
 
 #: The guarded state transitions (design §3.1) — each is one atomic UPDATE
 #: with the expected current state in the WHERE clause (a bound parameter,
@@ -191,15 +211,31 @@ _EXTEND_DEADLINE = (
     "WHERE id = %s AND state = %s"
 )
 
-#: The sweeper's bounded-page scan (design §7).
+#: The sweeper's bounded-page scan (design §7). ``select_from`` composes the
+#: validated SELECT/WHERE/ORDER BY; the LIMIT-only tail stays a fixed literal
+#: because ``limit_offset=True`` emits ``LIMIT %s OFFSET %s`` and this scan
+#: has no OFFSET (design §E.1(b)).
 _SELECT_DUE = (
-    f"SELECT {_UPDATE_COLUMNS} FROM inventory_update "
-    "WHERE state = ANY(%s) AND confirm_by < %s ORDER BY confirm_by LIMIT %s"
+    select_from(
+        _UPDATE_COLUMNS,
+        "inventory_update",
+        where=("state = ANY(%s)", "confirm_by < %s"),
+        order_by=("confirm_by",),
+    )
+    + " LIMIT %s"
 )
 
-_PROJECTION_COLUMNS = (
-    "id, order_id, order_item_id, site_id, inventory_type, state, "
-    "last_confirmed_at, in_flight_update_id, created_at, updated_at"
+_PROJECTION_COLUMNS: tuple[str, ...] = (
+    "id",
+    "order_id",
+    "order_item_id",
+    "site_id",
+    "inventory_type",
+    "state",
+    "last_confirmed_at",
+    "in_flight_update_id",
+    "created_at",
+    "updated_at",
 )
 _INSERT_PROJECTION = (
     "INSERT INTO inventory_projection "
@@ -207,13 +243,18 @@ _INSERT_PROJECTION = (
     "in_flight_update_id) "
     "VALUES (%s, %s, %s, %s, %s, %s, %s)"
 )
-_SELECT_PROJECTION_BY_ID = (
-    f"SELECT {_PROJECTION_COLUMNS} FROM inventory_projection WHERE id = %s"
+_SELECT_PROJECTION_BY_ID = select_from(
+    _PROJECTION_COLUMNS, "inventory_projection", where=("id = %s",)
 )
-_SELECT_PROJECTION_BY_GRAIN = (
-    f"SELECT {_PROJECTION_COLUMNS} FROM inventory_projection "
-    "WHERE order_id = %s AND order_item_id = %s AND site_id = %s "
-    "AND inventory_type = %s"
+_SELECT_PROJECTION_BY_GRAIN = select_from(
+    _PROJECTION_COLUMNS,
+    "inventory_projection",
+    where=(
+        "order_id = %s",
+        "order_item_id = %s",
+        "site_id = %s",
+        "inventory_type = %s",
+    ),
 )
 _UPDATE_PROJECTION_IN_FLIGHT = (
     "UPDATE inventory_projection SET in_flight_update_id = %s, updated_at = now() "
@@ -230,8 +271,6 @@ _CLEAR_PROJECTION_IN_FLIGHT = (
     "UPDATE inventory_projection SET in_flight_update_id = NULL, updated_at = now() "
     "WHERE in_flight_update_id = %s"
 )
-_COUNT_PROJECTIONS = "SELECT COUNT(*) FROM inventory_projection"
-_SELECT_PROJECTIONS_BASE = f"SELECT {_PROJECTION_COLUMNS} FROM inventory_projection"
 _PROJECTION_CONDITIONS: dict[str, str] = {
     "order_id": "order_id = %s",
     "order_item_id": "order_item_id = %s",
@@ -245,19 +284,33 @@ _PROJECTION_CONDITION_ORDER: tuple[str, ...] = (
     "inventory_type",
 )
 
-_ASSIGNMENT_COLUMNS = "inventory_type, system_id, updated_at, updated_by"
-_SELECT_ASSIGNMENT = (
-    f"SELECT {_ASSIGNMENT_COLUMNS} FROM inventory_assignment WHERE inventory_type = %s"
+_ASSIGNMENT_COLUMNS: tuple[str, ...] = (
+    "inventory_type",
+    "system_id",
+    "updated_at",
+    "updated_by",
 )
-_SELECT_ALL_ASSIGNMENTS = f"SELECT {_ASSIGNMENT_COLUMNS} FROM inventory_assignment"
+_SELECT_ASSIGNMENT = select_from(
+    _ASSIGNMENT_COLUMNS, "inventory_assignment", where=("inventory_type = %s",)
+)
+_SELECT_ALL_ASSIGNMENTS = select_from(_ASSIGNMENT_COLUMNS, "inventory_assignment")
 _REPLACE_ASSIGNMENT = (
     "UPDATE inventory_assignment SET system_id = %s, updated_at = now(), "
     "updated_by = %s WHERE inventory_type = %s"
 )
 
-_FALLOUT_COLUMNS = (
-    "id, update_id, order_id, order_item_id, system_id, reason, state, "
-    "created_at, resolved_at, adoption_entry_id, batch_id"
+_FALLOUT_COLUMNS: tuple[str, ...] = (
+    "id",
+    "update_id",
+    "order_id",
+    "order_item_id",
+    "system_id",
+    "reason",
+    "state",
+    "created_at",
+    "resolved_at",
+    "adoption_entry_id",
+    "batch_id",
 )
 _INSERT_FALLOUT = (
     "INSERT INTO inventory_fallout "
@@ -265,15 +318,13 @@ _INSERT_FALLOUT = (
     "adoption_entry_id, batch_id) "
     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
 )
-_SELECT_FALLOUT_BY_ID = (
-    f"SELECT {_FALLOUT_COLUMNS} FROM inventory_fallout WHERE id = %s"
+_SELECT_FALLOUT_BY_ID = select_from(
+    _FALLOUT_COLUMNS, "inventory_fallout", where=("id = %s",)
 )
 _RESOLVE_OPEN_FALLOUT = (
     "UPDATE inventory_fallout SET state = 'resolved', resolved_at = now() "
     "WHERE update_id = %s AND state = 'open'"
 )
-_COUNT_FALLOUT = "SELECT COUNT(*) FROM inventory_fallout"
-_SELECT_FALLOUT_BASE = f"SELECT {_FALLOUT_COLUMNS} FROM inventory_fallout"
 _FALLOUT_CONDITIONS: dict[str, str] = {
     "state": "state = %s",
     "order_id": "order_id = %s",
@@ -285,11 +336,6 @@ _FALLOUT_CONDITION_ORDER: tuple[str, ...] = (
     "order_id",
     "order_item_id",
     "system_id",
-)
-
-_MARK_OUTBOX_PUBLISHED = (
-    "UPDATE inventory_sync_outbox SET published_at = now() "
-    "WHERE id = %s AND published_at IS NULL"
 )
 
 
@@ -390,17 +436,21 @@ def _fallout_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
     }
 
 
-def _where_and_params(
+def _where_clauses(
     conditions: dict[str, str],
     order: tuple[str, ...],
     values: dict[str, Any],
-) -> tuple[str, tuple[Any, ...]]:
-    """Build the AND-joined WHERE clause from the fixed condition literals."""
-    active = {key: values[key] for key in order if values.get(key) is not None}
-    clauses = [conditions[key] for key in order if key in active]
-    params: tuple[Any, ...] = tuple(active[key] for key in order if key in active)
-    where = " WHERE " + " AND ".join(clauses) if clauses else ""
-    return where, params
+) -> tuple[tuple[str, ...], tuple[Any, ...]]:
+    """Active condition literals (in ``order``) and their bound parameters.
+
+    The fragments are the fixed ``"column = %s"`` literals from ``conditions``;
+    joining them with ``AND`` happens inside ``count_from`` / ``select_from``
+    (design §E.1(b), ADR-0033).
+    """
+    keys = [key for key in order if values.get(key) is not None]
+    clauses = tuple(conditions[key] for key in keys)
+    params: tuple[Any, ...] = tuple(values[key] for key in keys)
+    return clauses, params
 
 
 # --------------------------------------------------------------------------
@@ -489,7 +539,7 @@ def list_updates(
     ``fields=`` is **not** applied here — it is a post-query projection in
     the handler and never reaches the SQL text.
     """
-    where, params = _where_and_params(
+    clauses, params = _where_clauses(
         _UPDATE_CONDITIONS,
         _UPDATE_CONDITION_ORDER,
         {
@@ -499,11 +549,19 @@ def list_updates(
             "inventory_type": inventory_type,
         },
     )
-    count_rows = _rows_of(conn.execute(_COUNT_UPDATES + where, params))
+    count_rows = _rows_of(
+        conn.execute(count_from("inventory_update", where=clauses), params)
+    )
     total = int(count_rows[0][0]) if count_rows else 0
     rows = _rows_of(
         conn.execute(
-            _SELECT_UPDATES_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET,
+            select_from(
+                _UPDATE_COLUMNS,
+                "inventory_update",
+                where=clauses,
+                order_by=_LIST_ORDER_BY,
+                limit_offset=True,
+            ),
             params + (limit, offset),
         )
     )
@@ -767,7 +825,7 @@ def list_projections(
     offset: int,
     limit: int,
 ) -> tuple[int, list[dict[str, Any]]]:
-    where, params = _where_and_params(
+    clauses, params = _where_clauses(
         _PROJECTION_CONDITIONS,
         _PROJECTION_CONDITION_ORDER,
         {
@@ -777,11 +835,19 @@ def list_projections(
             "inventory_type": inventory_type,
         },
     )
-    count_rows = _rows_of(conn.execute(_COUNT_PROJECTIONS + where, params))
+    count_rows = _rows_of(
+        conn.execute(count_from("inventory_projection", where=clauses), params)
+    )
     total = int(count_rows[0][0]) if count_rows else 0
     rows = _rows_of(
         conn.execute(
-            _SELECT_PROJECTIONS_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET,
+            select_from(
+                _PROJECTION_COLUMNS,
+                "inventory_projection",
+                where=clauses,
+                order_by=_LIST_ORDER_BY,
+                limit_offset=True,
+            ),
             params + (limit, offset),
         )
     )
@@ -871,7 +937,7 @@ def list_fallout(
     offset: int,
     limit: int,
 ) -> tuple[int, list[dict[str, Any]]]:
-    where, params = _where_and_params(
+    clauses, params = _where_clauses(
         _FALLOUT_CONDITIONS,
         _FALLOUT_CONDITION_ORDER,
         {
@@ -881,27 +947,23 @@ def list_fallout(
             "system_id": system_id,
         },
     )
-    count_rows = _rows_of(conn.execute(_COUNT_FALLOUT + where, params))
+    count_rows = _rows_of(
+        conn.execute(count_from("inventory_fallout", where=clauses), params)
+    )
     total = int(count_rows[0][0]) if count_rows else 0
     rows = _rows_of(
         conn.execute(
-            _SELECT_FALLOUT_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET,
+            select_from(
+                _FALLOUT_COLUMNS,
+                "inventory_fallout",
+                where=clauses,
+                order_by=_LIST_ORDER_BY,
+                limit_offset=True,
+            ),
             params + (limit, offset),
         )
     )
     return total, [_fallout_from_row(row) for row in rows]
-
-
-# --------------------------------------------------------------------------
-# Outbox publish marking (design §8)
-# --------------------------------------------------------------------------
-
-
-def mark_outbox_published(conn: Executor, row_id: str) -> None:
-    """Conditional ``published_at`` update — publisher/sweeper races are
-    effect-free (a no-op means the other side won; consumers dedupe on
-    ``eventId``)."""
-    conn.execute(_MARK_OUTBOX_PUBLISHED, (row_id,))
 
 
 # --------------------------------------------------------------------------
@@ -910,9 +972,18 @@ def mark_outbox_published(conn: Executor, row_id: str) -> None:
 # values are always parameters, guarded transitions check ``rowcount``.
 # --------------------------------------------------------------------------
 
-_BATCH_COLUMNS = (
-    "id, idempotency_key, state, entry_count, adopted_count, rejected_count, "
-    "failed_count, dispatched_at, cancelled_at, created_at, updated_at"
+_BATCH_COLUMNS: tuple[str, ...] = (
+    "id",
+    "idempotency_key",
+    "state",
+    "entry_count",
+    "adopted_count",
+    "rejected_count",
+    "failed_count",
+    "dispatched_at",
+    "cancelled_at",
+    "created_at",
+    "updated_at",
 )
 _INSERT_BATCH = (
     "INSERT INTO adoption_batch "
@@ -920,12 +991,10 @@ _INSERT_BATCH = (
     "failed_count) "
     "VALUES (%s, %s, %s, %s, %s, %s, %s)"
 )
-_SELECT_BATCH_BY_ID = f"SELECT {_BATCH_COLUMNS} FROM adoption_batch WHERE id = %s"
-_SELECT_BATCH_BY_KEY = (
-    f"SELECT {_BATCH_COLUMNS} FROM adoption_batch WHERE idempotency_key = %s"
+_SELECT_BATCH_BY_ID = select_from(_BATCH_COLUMNS, "adoption_batch", where=("id = %s",))
+_SELECT_BATCH_BY_KEY = select_from(
+    _BATCH_COLUMNS, "adoption_batch", where=("idempotency_key = %s",)
 )
-_COUNT_BATCHES = "SELECT COUNT(*) FROM adoption_batch"
-_SELECT_BATCHES_BASE = f"SELECT {_BATCH_COLUMNS} FROM adoption_batch"
 _BATCH_CONDITIONS: dict[str, str] = {"state": "state = %s"}
 _BATCH_CONDITION_ORDER: tuple[str, ...] = ("state",)
 
@@ -954,11 +1023,27 @@ _STAMP_BATCH_DISPATCHED = (
     "WHERE id = %s AND dispatched_at IS NULL"
 )
 
-_ENTRY_COLUMNS = (
-    "id, batch_id, entry_index, idempotency_key, inventory_type, customer_id, "
-    "site_id, inventory_item_id, payload, state, attempts, assigned_system_id, "
-    "external_ref, last_error, confirmation_id, created_at, updated_at, "
-    "dispatched_at, confirmed_at, confirm_by"
+_ENTRY_COLUMNS: tuple[str, ...] = (
+    "id",
+    "batch_id",
+    "entry_index",
+    "idempotency_key",
+    "inventory_type",
+    "customer_id",
+    "site_id",
+    "inventory_item_id",
+    "payload",
+    "state",
+    "attempts",
+    "assigned_system_id",
+    "external_ref",
+    "last_error",
+    "confirmation_id",
+    "created_at",
+    "updated_at",
+    "dispatched_at",
+    "confirmed_at",
+    "confirm_by",
 )
 _INSERT_ENTRY = (
     "INSERT INTO adoption_entry "
@@ -967,16 +1052,16 @@ _INSERT_ENTRY = (
     "last_error, confirm_by) "
     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
 )
-_SELECT_ENTRY_BY_ID = f"SELECT {_ENTRY_COLUMNS} FROM adoption_entry WHERE id = %s"
-_SELECT_ENTRY_BY_KEY = (
-    f"SELECT {_ENTRY_COLUMNS} FROM adoption_entry WHERE idempotency_key = %s"
+_SELECT_ENTRY_BY_ID = select_from(_ENTRY_COLUMNS, "adoption_entry", where=("id = %s",))
+_SELECT_ENTRY_BY_KEY = select_from(
+    _ENTRY_COLUMNS, "adoption_entry", where=("idempotency_key = %s",)
 )
-_SELECT_ENTRY_BY_EXTERNAL_REF = (
-    f"SELECT {_ENTRY_COLUMNS} FROM adoption_entry "
-    "WHERE external_ref = %s AND state = 'dispatched'"
+_SELECT_ENTRY_BY_EXTERNAL_REF = select_from(
+    _ENTRY_COLUMNS,
+    "adoption_entry",
+    where=("external_ref = %s", "state = 'dispatched'"),
 )
 _COUNT_ENTRIES = "SELECT COUNT(*) FROM adoption_entry"
-_SELECT_ENTRIES_BASE = f"SELECT {_ENTRY_COLUMNS} FROM adoption_entry"
 _ENTRY_CONDITIONS: dict[str, str] = {
     "batch_id": "batch_id = %s",
     "state": "state = %s",
@@ -1024,9 +1109,16 @@ _SELECT_DUE_ENTRIES = (
     "WHERE b.state = 'inProgress' AND e.state = ANY(%s) AND e.confirm_by < %s "
     "ORDER BY e.confirm_by LIMIT %s"
 )
+#: The rollup scan's bounded page of ``inProgress`` batches (LIMIT-only tail
+#: fixed literal — ``limit_offset=True`` would add an OFFSET).
 _SELECT_IN_PROGRESS_BATCHES = (
-    f"SELECT {_BATCH_COLUMNS} FROM adoption_batch "
-    "WHERE state = 'inProgress' ORDER BY created_at LIMIT %s"
+    select_from(
+        _BATCH_COLUMNS,
+        "adoption_batch",
+        where=("state = 'inProgress'",),
+        order_by=("created_at",),
+    )
+    + " LIMIT %s"
 )
 #: The stuck-``accepted`` recovery scan (RC-IB-4): a batch whose dispatch-gate
 #: transaction failed (OCC exhaustion / transient DSQL error) stays ``accepted``
@@ -1035,8 +1127,13 @@ _SELECT_IN_PROGRESS_BATCHES = (
 #: ``accepted`` batches and recovers the ones whose entries' grace period
 #: (``confirm_by``) has passed.
 _SELECT_ACCEPTED_BATCHES = (
-    f"SELECT {_BATCH_COLUMNS} FROM adoption_batch "
-    "WHERE state = 'accepted' ORDER BY created_at LIMIT %s"
+    select_from(
+        _BATCH_COLUMNS,
+        "adoption_batch",
+        where=("state = 'accepted'",),
+        order_by=("created_at",),
+    )
+    + " LIMIT %s"
 )
 _RESOLVE_OPEN_FALLOUT_FOR_ENTRY = (
     "UPDATE inventory_fallout SET state = 'resolved', resolved_at = now() "
@@ -1137,14 +1234,22 @@ def list_adoption_batches(
     limit: int,
 ) -> tuple[int, list[dict[str, Any]]]:
     """One page of the batch collection (newest first) plus the total count."""
-    where, params = _where_and_params(
+    clauses, params = _where_clauses(
         _BATCH_CONDITIONS, _BATCH_CONDITION_ORDER, {"state": state}
     )
-    count_rows = _rows_of(conn.execute(_COUNT_BATCHES + where, params))
+    count_rows = _rows_of(
+        conn.execute(count_from("adoption_batch", where=clauses), params)
+    )
     total = int(count_rows[0][0]) if count_rows else 0
     rows = _rows_of(
         conn.execute(
-            _SELECT_BATCHES_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET,
+            select_from(
+                _BATCH_COLUMNS,
+                "adoption_batch",
+                where=clauses,
+                order_by=_LIST_ORDER_BY,
+                limit_offset=True,
+            ),
             params + (limit, offset),
         )
     )
@@ -1285,16 +1390,24 @@ def list_adoption_entries(
     offset: int,
     limit: int,
 ) -> tuple[int, list[dict[str, Any]]]:
-    where, params = _where_and_params(
+    clauses, params = _where_clauses(
         _ENTRY_CONDITIONS,
         _ENTRY_CONDITION_ORDER,
         {"batch_id": batch_id, "state": result, "inventory_type": inventory_type},
     )
-    count_rows = _rows_of(conn.execute(_COUNT_ENTRIES + where, params))
+    count_rows = _rows_of(
+        conn.execute(count_from("adoption_entry", where=clauses), params)
+    )
     total = int(count_rows[0][0]) if count_rows else 0
     rows = _rows_of(
         conn.execute(
-            _SELECT_ENTRIES_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET,
+            select_from(
+                _ENTRY_COLUMNS,
+                "adoption_entry",
+                where=clauses,
+                order_by=_LIST_ORDER_BY,
+                limit_offset=True,
+            ),
             params + (limit, offset),
         )
     )
@@ -1307,7 +1420,10 @@ def list_adoption_entries_for_batch(
     """All entries of one batch (the rollup's input; bounded by the batch
     ceiling)."""
     rows = _rows_of(
-        conn.execute(_SELECT_ENTRIES_BASE + " WHERE batch_id = %s", (batch_id,))
+        conn.execute(
+            select_from(_ENTRY_COLUMNS, "adoption_entry", where=("batch_id = %s",)),
+            (batch_id,),
+        )
     )
     return [_entry_from_row(row) for row in rows]
 

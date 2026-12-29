@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-26T23:54:11.658Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@technical-designer: [advisory] resolution handler passes unvalidated capability name as Cedar resource_id (minor)",
+  "body": "Threat-model F-2 (minor, advisory): design.md §4.1 calls _authorize first and passes resource_id = capability name for the resolution query, before query validation. On deny/VP-error the delivered policy.authorize writes identity_audit_entry with target = resource:resource_id and logs it (policy.py lines ~392, 217-222). An authenticated but unauthorized caller (e.g. CPM, or any M2M client whose token passes the hub audience) can write an unvalidated, up-to-gateway-limit string into the audit table per request (no data disclosed; audit/log pollution). Fix: validate the capability-name syntax before authorize (or authorize the resolution action with resource_id=None since the policy does not condition on resource id); bound resource_id to the name pattern (<=64) in any case. Verification V-2/V-5.",
+  "refs": [
+    "openspec/changes/add-capability-registry/design.md",
+    "packages/py-common/src/galaxy_common/policy.py"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3208"
+}

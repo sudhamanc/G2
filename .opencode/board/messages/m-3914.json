@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:23:43.262Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3628",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Reviewed at test stage: python3 -m py_compile exit 0 and --help exit 0 (legs 1-5 + perf budgets listed) verified; harness is operator-gated and not executed (infra/cdk-outputs.dev.json absent). My Playwright API e2e mirrors the demo story and skips with an explicit reason. Live p50/p95/p99 remain missing evidence recorded in factory/test-report.md pending the operator run. No code finding.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3914"
+}

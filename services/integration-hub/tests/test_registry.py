@@ -16,7 +16,7 @@ import pytest
 from galaxy_common import TmfApiError, TmfErrorKind
 
 from integration_hub import registry
-from tests.conftest import ACCOUNT, FakeDSQL
+from tests.conftest import ACCOUNT, FakeDSQL, seed_mapping
 
 BASE = "https://cosmos-sim.test"
 
@@ -722,3 +722,112 @@ def test_operation_without_query_params_is_unchanged(provider: FakeDSQL) -> None
         _query_create(query_params=None), actor="engineer-1"
     )
     assert "queryParams" not in resource["operations"][0]
+
+
+# ---------------------------------------------------------------------------
+# RC-2 (m-2204) — inbound declaration mapping refs must be prefixed
+# ---------------------------------------------------------------------------
+
+
+def _with_inbound(payload: dict[str, Any], mapping_ref: str) -> dict[str, Any]:
+    return payload | {"inbound": {"notification": {"mapping": mapping_ref}}}
+
+
+def test_inbound_bare_mapping_ref_is_rejected_at_save(provider: FakeDSQL) -> None:
+    """RC-2 (m-2204): an inbound notification declaration must use the
+    prefixed ``<systemId>/<mappingId>`` form — a bare mapping id is rejected
+    with 400 InvalidInput naming the required form; nothing is stored."""
+    payload = _with_inbound(_create_with_id("ext-sched"), "appointment-notification")
+    with pytest.raises(TmfApiError) as excinfo:
+        registry.create_system(payload, actor="engineer-1")
+    assert excinfo.value.kind == TmfErrorKind.VALIDATION
+    assert excinfo.value.reason == "InvalidInput"
+    message = excinfo.value.message or ""
+    assert "inbound.notification.mapping" in message
+    assert "prefixed" in message
+    assert "ext-sched/<mappingId>" in message
+    assert not provider.tables["hub_system"]
+
+
+def test_inbound_bare_mapping_ref_patch_is_rejected(provider: FakeDSQL) -> None:
+    """RC-2: the same rule applies to PATCH — the entry is left unchanged."""
+    registry.create_system(_create_with_id("ext-sched"), actor="engineer-1")
+    with pytest.raises(TmfApiError) as excinfo:
+        registry.patch_system(
+            "ext-sched",
+            {"inbound": {"notification": {"mapping": "appointment-notification"}}},
+            actor="engineer-1",
+        )
+    assert excinfo.value.kind == TmfErrorKind.VALIDATION
+    assert excinfo.value.reason == "InvalidInput"
+    assert "prefixed" in (excinfo.value.message or "")
+    resource = registry.get_system("ext-sched")
+    assert "inbound" not in resource
+    assert resource["version"] == 1
+
+
+def test_prefixed_forward_looking_inbound_mapping_is_accepted(
+    provider: FakeDSQL,
+) -> None:
+    """RC-2: a not-yet-existing prefixed declaration is still accepted as
+    forward-looking (the contract's own create example; delivery-time
+    resolution enforces it)."""
+    payload = _with_inbound(
+        _create_with_id("ext-sched"), "ext-sched/appointment-notification"
+    )
+    resource = registry.create_system(payload, actor="engineer-1")
+    assert resource["inbound"] == {
+        "notification": {"mapping": "ext-sched/appointment-notification"}
+    }
+
+
+def test_existing_inbound_mapping_must_be_notification_direction(
+    provider: FakeDSQL,
+) -> None:
+    """RC-2: the save-time direction check still fires for an existing mapping
+    — this system's request-direction mapping is rejected 400 InvalidInput."""
+    seed_mapping(
+        provider,
+        mapping_id="activate-req",
+        system_id="ext-sched",
+        direction="request",
+    )
+    payload = _with_inbound(_create_with_id("ext-sched"), "ext-sched/activate-req")
+    with pytest.raises(TmfApiError) as excinfo:
+        registry.create_system(payload, actor="engineer-1")
+    assert excinfo.value.kind == TmfErrorKind.VALIDATION
+    assert excinfo.value.reason == "InvalidInput"
+    assert not provider.tables["hub_system"]
+
+
+def test_existing_inbound_mapping_of_another_system_is_rejected(
+    provider: FakeDSQL,
+) -> None:
+    """RC-2: a mapping owned by a different system is rejected even when its
+    direction is notification."""
+    seed_mapping(
+        provider,
+        mapping_id="appointment-notification",
+        system_id="other-system",
+        direction="notification",
+    )
+    payload = _with_inbound(
+        _create_with_id("ext-sched"), "ext-sched/appointment-notification"
+    )
+    with pytest.raises(TmfApiError) as excinfo:
+        registry.create_system(payload, actor="engineer-1")
+    assert excinfo.value.kind == TmfErrorKind.VALIDATION
+    assert excinfo.value.reason == "InvalidInput"
+    assert not provider.tables["hub_system"]
+
+
+def test_operation_bare_mapping_refs_remain_accepted(provider: FakeDSQL) -> None:
+    """RC-2 scoping: only inbound declarations require the prefixed form;
+    operation requestMapping/responseMapping keep accepting a bare mapping id
+    as delivered."""
+    payload = _create_with_id("cosmos")
+    payload["operations"][0]["requestMapping"] = "activate-req"
+    payload["operations"][0]["responseMapping"] = "activate-resp"
+    resource = registry.create_system(payload, actor="engineer-1")
+    assert resource["operations"][0]["requestMapping"] == "activate-req"
+    assert resource["operations"][0]["responseMapping"] == "activate-resp"

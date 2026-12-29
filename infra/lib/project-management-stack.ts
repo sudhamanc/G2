@@ -4,6 +4,9 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
+import * as scheduler from 'aws-cdk-lib/aws-scheduler';
+import { LambdaInvoke } from 'aws-cdk-lib/aws-scheduler-targets';
+import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as cr from 'aws-cdk-lib/custom-resources';
 import * as verifiedpermissions from 'aws-cdk-lib/aws-verifiedpermissions';
 import { HttpMethod } from 'aws-cdk-lib/aws-apigatewayv2';
@@ -88,6 +91,42 @@ import type { Construct } from 'constructs';
  * corrected on every redeploy, reverting operator edits) + a read-only
  * `ssm:GetParameter` grant scoped to the exact ARN (design › Configuration /
  * D4 — ADR-0023). No new queue, bucket, table or hourly-charged service.
+ *
+ * **add-four-date-model (task 5.3) — additive:** the orchestration hub
+ * consumer channel — `galaxy-eventhub-project-management-orch` + `-dlq`
+ * (`maxReceiveCount` 5, standard, hub-derived name, NO `owner=event-hub`
+ * tag), the delivered queue-policy pattern (events.amazonaws.com principal,
+ * `aws:SourceAccount`, TLS-only allow + explicit TLS-only deny), a SECOND ESM
+ * on the delivered consumer function (batch 10, ReportBatchItemFailures) and
+ * a THIRD deploy-time hub-registration CR reusing the delivered registration
+ * function + provider with `{callback: "sqs:project-management-orch", query:
+ * "component=orchestration"}` (the existing `projectManagementRegisterHub`
+ * Cedar grant covers it — no new Cedar policy); the scheduled derived-date
+ * evaluator Lambda (`project_management.evaluator.handler`, Python 3.13
+ * arm64, timeout 60 s, memory 512 MB) on a 5-minute EventBridge Scheduler
+ * target with a least-privilege role (DSQL connect, scoped M2M secret read,
+ * exact-ARN `ssm:GetParameter`, hub publish over HTTPS; NO VP, SQS,
+ * idempotency table or dedupe grant); and exact-ARN `ssm:GetParameter` grants
+ * + `SCHEDULING_DEFAULTS_PARAMETER` / `SCHEDULING_DEFAULTS_TTL_SECONDS` env
+ * on the API function, consumer and evaluator (ADR-0039, ADR-0042). No new
+ * stack, no new secret, no new Cedar policy, no hourly-charged resource.
+ *
+ * **add-project-hierarchy-model (task 7.1) — additive:** the three
+ * release-driven-hierarchy Cedar policies in the EXISTING policy store — the
+ * customer-scoped `manageRolloutGroup` / `manageRelease` permits (assigned
+ * `customerProjectManager`; `context.assignedCustomers.contains(
+ * context.targetCustomer)`; admin rides the delivered `adminFullAccess`
+ * blanket) and the M2M-only `readProjectReleaseView` permit bound to
+ * `context.sourceComponent == "product-ordering"` (the internal `releaseView`
+ * read — never part of the PM user REST surface; pinned to the
+ * product-ordering M2M client id when that id is wired). The product-ordering
+ * M2M client id also joins the API's `GALAXY_AUTH_AUDIENCE` so the
+ * `releaseView` read's bearer passes audience validation (the m-1252
+ * per-caller-prop pattern; `productOrderingM2mClientId` prop). Reads of the
+ * new resources reuse the delivered `readProjectData` / `manageProjectData`
+ * scoping; every new command fails closed (an unavailable policy service is a
+ * 503 `PolicyServiceUnavailable`, never access). No new stack, queue, table,
+ * secret or hourly-charged service.
  */
 export interface ProjectManagementStackProps extends cdk.StackProps {
   /** DSQL cluster endpoint (Foundation) — `GALAXY_DSQL_HOST`. */
@@ -146,6 +185,23 @@ export interface ProjectManagementStackProps extends cdk.StackProps {
    * in Identity). Additive.
    */
   readonly notificationsM2mClientId: string;
+  /**
+   * The product-ordering M2M client id (add-project-hierarchy-model task 7.1;
+   * ComponentIdentities PUBLISHER_REGISTRY, ADR-0004) — the product-ordering
+   * component reads `GET /customerProject/{id}/releaseView` (ADR-0045) with its
+   * OWN dedicated M2M token, so this id is needed on two additive surfaces:
+   *  - `GALAXY_AUTH_AUDIENCE` on the API function (the read's bearer must pass
+   *    audience validation — the m-1252 per-caller-prop pattern); and
+   *  - the `name/projectManagementReadProjectReleaseView` Cedar permit pins
+   *    `principal == Client::"<this id>"` to
+   *    `context.sourceComponent == "product-ordering"` (M2M-only, named-Client
+   *    — the delivered T8 pattern). When absent, the permit falls back to the
+   *    M2M-only `principal is Client` + `sourceComponent` binding (still fail
+   *    closed; a user token never matches) and the audience entry is omitted.
+   * Additive (optional so the stack synthesizes before `bin/galaxy.ts` wires
+   * it).
+   */
+  readonly productOrderingM2mClientId?: string;
 }
 
 /** The contract base path (contracts/openapi/project-management.yaml). */
@@ -182,6 +238,23 @@ const HUB_QUERY = 'component=product-ordering';
 const FLOWBACK_QUEUE_NAME = 'galaxy-eventhub-project-management-flowback';
 const HUB_CALLBACK_FLOWBACK = 'sqs:project-management-flowback';
 const HUB_QUERY_FLOWBACK = 'component=integration-hub';
+/** The orchestration listener registration (add-four-date-model task 5.3;
+ * design › Integration › deploy-time listener registration): a THIRD CR
+ * reusing the delivered registration function/provider with the queue name
+ * the hub derives from the callback (`galaxy-eventhub-<consumerId>`), query
+ * `component=orchestration` (bus rule source prefix `urn:galaxy:orchestration`).
+ * The queue carries NO `owner=event-hub` tag. */
+const ORCH_QUEUE_NAME = 'galaxy-eventhub-project-management-orch';
+const HUB_CALLBACK_ORCH = 'sqs:project-management-orch';
+const HUB_QUERY_ORCH = 'component=orchestration';
+/** The platform scheduling-defaults SSM parameter (add-four-date-model task
+ * 5.3; ADR-0039, design › Configuration): one platform-level JSON parameter
+ * per environment, seeded create-once by the orchestration stack. SSM
+ * parameter ARNs carry no random suffix, so the grants are exact ARN strings
+ * — never a wildcard. */
+const SCHEDULING_DEFAULTS_PARAMETER = '/galaxy/dev/platform/scheduling-defaults';
+/** The in-memory scheduling-defaults cache TTL env (ADR-0039: ≤ 30 s). */
+const SCHEDULING_DEFAULTS_TTL_SECONDS = '30';
 /** The async command channel (add-project-reporting-and-appointments D6):
  * the standard queue carrying the closed command envelopes
  * (`command`/`payload`/`idempotencyKey`/`correlationId`/`principal`) to the
@@ -242,6 +315,13 @@ export class ProjectManagementStack extends cdk.Stack {
 
     const region = this.region;
     const account = this.account;
+
+    // The deterministic scheduling-defaults parameter ARN (add-four-date-model
+    // task 5.3; ADR-0039). SSM parameter ARNs carry no random suffix, so every
+    // grant below is an EXACT ARN string — never a wildcard. The parameter is
+    // seeded by the orchestration stack; this stack's execution roles hold
+    // read-only ssm:GetParameter on it.
+    const schedulingDefaultsParameterArn = `arn:aws:ssm:${region}:${account}:parameter${SCHEDULING_DEFAULTS_PARAMETER}`;
 
     // -------------------------------------------------------- Cedar policies
     // Additive policies in the EXISTING policy store (design › §5; the
@@ -409,6 +489,40 @@ export class ProjectManagementStack extends cdk.Stack {
       'action == GalaxyIdentity::Action::"publishEvent", resource) ' +
       'when { context.sourceComponent == "project-management" };';
 
+    // add-project-hierarchy-model task 7.1 (design › Security and IAM;
+    // threat-model S2/I1/E1/E2): the rollout-group command permit —
+    // `manageRolloutGroup` (group create, rename, assignManager, assignSite,
+    // removeSite) for an assigned customerProjectManager, customer-scoped via
+    // the delivered context.assignedCustomers.contains(context.targetCustomer)
+    // check (the projectManagementManageRecord shape). Admin rides the
+    // delivered adminFullAccess blanket; orderOperations is deliberately NOT
+    // granted the new command actions, and no Client is (implicit deny → 403;
+    // a VP outage → 503 PolicyServiceUnavailable, never access). Same ICA-08
+    // principal-type guard as the other role-keyed policies.
+    const manageRolloutGroupStatement =
+      'permit(principal, action == GalaxyIdentity::Action::"manageRolloutGroup", resource) ' +
+      'when { principal is User && principal.roles.contains("customerProjectManager") ' +
+      '&& context.assignedCustomers.contains(context.targetCustomer) };';
+
+    const manageReleaseStatement =
+      'permit(principal, action == GalaxyIdentity::Action::"manageRelease", resource) ' +
+      'when { principal is User && principal.roles.contains("customerProjectManager") ' +
+      '&& context.assignedCustomers.contains(context.targetCustomer) };';
+
+    // add-project-hierarchy-model task 7.1 (design › Security and IAM;
+    // threat-model S2/I3): the internal releaseView read — M2M-only and bound
+    // to product-ordering's sourceComponent (never a PM user read). With the
+    // product-ordering M2M client id wired it pins the named Client (the
+    // delivered T8 pattern — never a blanket `principal is Client`); without
+    // it the M2M-only sourceComponent binding still denies every user token
+    // (fail closed).
+    const readProjectReleaseViewStatement = props.productOrderingM2mClientId
+      ? `permit(principal == Client::"${props.productOrderingM2mClientId}", ` +
+        'action == GalaxyIdentity::Action::"readProjectReleaseView", resource) ' +
+        'when { context.sourceComponent == "product-ordering" };'
+      : 'permit(principal, action == GalaxyIdentity::Action::"readProjectReleaseView", resource) ' +
+        'when { principal is Client && context.sourceComponent == "product-ordering" };';
+
     const cedarPolicies: Record<string, string> = {
       ProjectManagementReadCollection: readCollectionStatement,
       ProjectManagementReadAssignedRecord: readAssignedRecordStatement,
@@ -419,6 +533,9 @@ export class ProjectManagementStack extends cdk.Stack {
       ProjectManagementAssignmentRuleRead: assignmentRuleReadStatement,
       ProjectManagementChecklistTemplateManage: checklistTemplateManageStatement,
       ProjectManagementInternalReadOnlyRead: internalReadOnlyReadStatement,
+      ProjectManagementManageRolloutGroup: manageRolloutGroupStatement,
+      ProjectManagementManageRelease: manageReleaseStatement,
+      ProjectManagementReadProjectReleaseView: readProjectReleaseViewStatement,
       ProjectManagementRegisterHub: registerHubStatement,
       ProjectManagementPublishBinding: publishBindingStatement,
     };
@@ -567,6 +684,29 @@ export class ProjectManagementStack extends cdk.Stack {
       },
     });
 
+    // ------------------- orchestration hub listener registration (CR, 5.3)
+    // add-four-date-model task 5.3 (design › Integration › deploy-time
+    // listener registration): the THIRD registration CR, reusing the delivered
+    // `HubRegistrationFunction` + provider. It registers the orchestration
+    // consumer channel with `{callback: "sqs:project-management-orch", query:
+    // "component=orchestration"}` — the hub derives the queue name
+    // (`galaxy-eventhub-project-management-orch`, pre-provisioned below) and
+    // the bus rule's source-prefix pattern (`urn:galaxy:orchestration`). No
+    // new Cedar policy: the delivered `projectManagementRegisterHub` grant
+    // already covers `registerHub` for this client; the handler derives a
+    // per-callback Idempotency-Key (the flowback CR precedent). The delivered
+    // product-ordering and integration-hub registrations are UNTOUCHED. The
+    // CR is ordered AFTER the pre-provisioned orchestration queue below (the
+    // hub verifies the queue's dead-letter policy at registration time).
+    const hubRegistrationOrchResource = new cdk.CustomResource(this, 'HubRegistrationOrch', {
+      serviceToken: hubRegistrationProvider.serviceToken,
+      resourceType: 'Custom::GalaxyProjectManagementHubRegistration',
+      properties: {
+        Callback: HUB_CALLBACK_ORCH,
+        Query: HUB_QUERY_ORCH,
+      },
+    });
+
     // ------------------------------------------------- documents bucket (D5)
     // The platform documents bucket (add-project-reporting-and-appointments
     // D5/§8): status-report PDFs under the server-generated
@@ -697,8 +837,16 @@ export class ProjectManagementStack extends cdk.Stack {
         // Allowed aud/client_id: the PKCE web client id (human users) + the
         // project-management M2M client id (design › §8 — the two accepted
         // caller kinds; both are Identity/ComponentIdentities tokens resolved
-        // at deploy).
-        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${props.m2mClientId},${props.notificationsM2mClientId}`,
+        // at deploy) + the notifications M2M client id (add-notification-service
+        // task 8.2) + — when wired — the product-ordering M2M client id
+        // (add-project-hierarchy-model task 7.1: the internal releaseView read
+        // bearer).
+        GALAXY_AUTH_AUDIENCE: [
+          props.webClientClientId,
+          props.m2mClientId,
+          props.notificationsM2mClientId,
+          ...(props.productOrderingM2mClientId ? [props.productOrderingM2mClientId] : []),
+        ].join(','),
         IDEMPOTENCY_TABLE_NAME: props.idempotencyTableName,
         // The hub publish boundary (ADR-0001): the only write path to the bus.
         GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,
@@ -718,6 +866,11 @@ export class ProjectManagementStack extends cdk.Stack {
         // object or the URL 403s — design › §7).
         DOCUMENTS_BUCKET_NAME: DOCUMENTS_BUCKET,
         REPORT_DOWNLOAD_TTL_SECONDS: REPORT_DOWNLOAD_TTL_SECONDS,
+        // Platform scheduling defaults (add-four-date-model 5.3; ADR-0039):
+        // the cached SSM read (≤ 30 s TTL) for the live at-risk window on
+        // reads and overrides; read-only on the exact parameter ARN.
+        SCHEDULING_DEFAULTS_PARAMETER: SCHEDULING_DEFAULTS_PARAMETER,
+        SCHEDULING_DEFAULTS_TTL_SECONDS: SCHEDULING_DEFAULTS_TTL_SECONDS,
         // GALAXY_POLICY_FORCE_FAIL is NEVER set here (test-only toggle).
       },
       policyStatements: [
@@ -813,6 +966,13 @@ export class ProjectManagementStack extends cdk.Stack {
         new iam.PolicyStatement({
           actions: ['ssm:GetParameter'],
           resources: [documentPolicyParameterArn],
+        }),
+        // Platform scheduling defaults (add-four-date-model 5.3; ADR-0039):
+        // read-only on the EXACT parameter ARN (no wildcard, no write/delete
+        // verb — all writes are operator IAM / the seed CR only, advisory A-2).
+        new iam.PolicyStatement({
+          actions: ['ssm:GetParameter'],
+          resources: [schedulingDefaultsParameterArn],
         }),
         // NO SQS grant (design › §7 — the API function never touches the
         // queue) and NO events:PutEvents grant: publication goes through the
@@ -920,6 +1080,11 @@ export class ProjectManagementStack extends cdk.Stack {
         // The shared event-dedupe table (dedupe on detail.data.eventId
         // BEFORE any side effect — design › §3).
         EVENT_DEDUPE_TABLE_NAME: props.dedupeTableName,
+        // Platform scheduling defaults (add-four-date-model 5.3; ADR-0039):
+        // the cached SSM read for the live at-risk window on recomputation;
+        // read-only on the exact parameter ARN.
+        SCHEDULING_DEFAULTS_PARAMETER: SCHEDULING_DEFAULTS_PARAMETER,
+        SCHEDULING_DEFAULTS_TTL_SECONDS: SCHEDULING_DEFAULTS_TTL_SECONDS,
         // DROPPED (the queue path has no JWT/Cedar/idempotency step):
         // GALAXY_AUTH_ISSUER, GALAXY_AUTH_JWKS_URL, GALAXY_AUTH_AUDIENCE,
         // GALAXY_VP_POLICY_STORE_ID, IDEMPOTENCY_TABLE_NAME.
@@ -950,6 +1115,13 @@ export class ProjectManagementStack extends cdk.Stack {
           resources: [
             `arn:aws:secretsmanager:${region}:${account}:secret:${M2M_SECRET_NAME}*`,
           ],
+        }),
+        // Platform scheduling defaults (add-four-date-model 5.3; ADR-0039):
+        // read-only on the EXACT parameter ARN (no wildcard, no write/delete
+        // verb — all writes are operator IAM / the seed CR only, advisory A-2).
+        new iam.PolicyStatement({
+          actions: ['ssm:GetParameter'],
+          resources: [schedulingDefaultsParameterArn],
         }),
       ],
     });
@@ -1291,6 +1463,190 @@ export class ProjectManagementStack extends cdk.Stack {
       reportBatchItemFailures: true,
     });
 
+    // --------------- orchestration queue + DLQ + ESM (add-four-date-model 5.3)
+    // The orchestration consumer channel (design › Workflows ›
+    // Project-management consumer; Integration › hub registrations): the hub's
+    // bus rule (registered by the `HubRegistrationOrch` CR above with
+    // `component=orchestration`) delivers the orchestration events
+    // (`PlanItemDateChangeEvent`, `PlanItemAtRisk*`, `PlanItemJeopardy*`, state
+    // and fallout events) to this queue. The name is the hub's derived
+    // `galaxy-eventhub-<consumerId>` for the callback
+    // `sqs:project-management-orch`; the queue carries NO `owner=event-hub`
+    // tag, so the hub never deletes it on unregister. Standard queue (not
+    // FIFO — no per-order ordering requirement; AGENTS.md §2.4).
+    const orchDlq = new sqs.Queue(this, 'ProjectOrchDlq', {
+      queueName: `${ORCH_QUEUE_NAME}-dlq`,
+      retentionPeriod: Duration.days(14),
+    });
+    const orchQueue = new sqs.Queue(this, 'ProjectOrchQueue', {
+      queueName: ORCH_QUEUE_NAME,
+      retentionPeriod: Duration.days(4),
+      // The ESM's visibility timeout must exceed the worst-case batch
+      // invocation: batch 10 × the consumer's 60 s timeout = 600 s ceiling;
+      // 300 s covers the realistic case (the orchestration branch recomputes
+      // bounded order rows) and a redelivered in-flight message is safe — the
+      // dedupe-on-eventId step is the complete redelivery guard (design › §3).
+      visibilityTimeout: Duration.seconds(300),
+      deadLetterQueue: { queue: orchDlq, maxReceiveCount: 5 },
+    });
+
+    // Order the orchestration registration CR AFTER the pre-provisioned queue
+    // (the CR's comment above carries the rationale): the hub verifies the
+    // queue's dead-letter policy at registration time, and a hub-created queue
+    // (the race loser) would collide with the CDK-managed one.
+    hubRegistrationOrchResource.node.addDependency(orchQueue);
+
+    // Queue policy (the delivered delivery-queue pattern; advisory A-4 asks
+    // for these CDK assertions): `SendMessage` ONLY from EventBridge (the
+    // hub's bus rule target; the hub creates the rule at registration time)
+    // from this account over TLS — plus the SSL-only enforcement
+    // (AwsSolutions-SQS4: an explicit Deny of any non-TLS request). The queue
+    // policy is the authorization boundary for the async entry (the consumer
+    // runs no Cedar step — AR-1).
+    orchQueue.addToResourcePolicy(
+      new iam.PolicyStatement({
+        principals: [new iam.ServicePrincipal('events.amazonaws.com')],
+        actions: ['sqs:SendMessage'],
+        resources: [orchQueue.queueArn],
+        conditions: {
+          StringEquals: { 'aws:SourceAccount': account },
+          Bool: { 'aws:SecureTransport': 'true' },
+        },
+      }),
+    );
+    // SSL-only enforcement (AwsSolutions-SQS4): deny any non-TLS request. The
+    // EventBridge delivery and the ESM both use HTTPS, so this never blocks a
+    // legitimate caller.
+    orchQueue.addToResourcePolicy(
+      new iam.PolicyStatement({
+        effect: iam.Effect.DENY,
+        principals: [new iam.AnyPrincipal()],
+        actions: ['sqs:*'],
+        resources: [orchQueue.queueArn],
+        conditions: { Bool: { 'aws:SecureTransport': 'false' } },
+      }),
+    );
+
+    // The consumer's ESM grants on the orchestration queue + DLQ ONLY
+    // (design › Security and IAM: new queue + DLQ policy allows EventBridge
+    // sqs:SendMessage and grantConsumeMessages to the consumer).
+    orchQueue.grantConsumeMessages(consumerFunction);
+    orchDlq.grantConsumeMessages(consumerFunction);
+
+    // The second event source mapping on the delivered consumer function
+    // (design › Workflows › Project-management consumer: two ESMs, existing
+    // batch 10, ReportBatchItemFailures; the branch is selected by the
+    // consuming queue's component). A transient failure raises a batch item
+    // failure → SQS redelivery → DLQ after 5.
+    new lambda.EventSourceMapping(this, 'ProjectManagementOrchConsumerEsm', {
+      eventSourceArn: orchQueue.queueArn,
+      target: consumerFunction,
+      batchSize: 10,
+      reportBatchItemFailures: true,
+    });
+
+    // -------------------- scheduled derived-date evaluator (5.3, ADR-0042)
+    // The new scheduled evaluator Lambda (design › Workflows › Project-management
+    // evaluator; ADR-0042): EventBridge Scheduler rate(5 min) invokes
+    // `project_management.evaluator.handler` (timeout 60 s, memory 512 MB).
+    // It ignores the scheduler payload, reads the scheduling defaults through
+    // the cached shared reader (TTL ≤ 30 s), walks the non-final `project_order`
+    // rows and evaluates each in one order-scoped transaction (diff/persist +
+    // outbox events, published post-commit). Least-privilege role: DSQL
+    // connect, the scoped M2M publisher secret read, exact-ARN
+    // `ssm:GetParameter`, hub publish over HTTPS (no VP, no SQS, no
+    // idempotency/dedupe table, no direct events, no S3).
+    const evaluatorFunction = new GalaxyPythonFunction(this, 'ProjectManagementEvaluatorFunction', {
+      component: 'project-management',
+      entry: path.join(__dirname, '..', '..', 'services', 'project-management'),
+      handler: 'project_management.evaluator.handler',
+      description: 'Galaxy project-management scheduled derived-date evaluator (add-four-date-model)',
+      timeout: Duration.seconds(60),
+      memorySize: 512,
+      environment: {
+        GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
+        GALAXY_DSQL_REGION: region,
+        GALAXY_DSQL_USER: 'admin',
+        // The delivered PM publisher identity (reused — announcements publish
+        // through the hub publish boundary with the component's own M2M token;
+        // the client SECRET stays in Secrets Manager, read at run time by
+        // m2m.py, never an env var).
+        GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,
+        GALAXY_M2M_CLIENT_ID: props.m2mClientId,
+        GALAXY_AUTH_TOKEN_ENDPOINT: props.authTokenEndpoint,
+        // Platform scheduling defaults (add-four-date-model 5.3; ADR-0039):
+        // the snapshot lead time for lazy backfill + the live at-risk window;
+        // read-only on the exact parameter ARN.
+        SCHEDULING_DEFAULTS_PARAMETER: SCHEDULING_DEFAULTS_PARAMETER,
+        SCHEDULING_DEFAULTS_TTL_SECONDS: SCHEDULING_DEFAULTS_TTL_SECONDS,
+        // DROPPED (the schedule path has no JWT/Cedar/idempotency/dedupe step
+        // — design › Security and IAM: the evaluator role gets no VP, SQS or
+        // idempotency-table grant): GALAXY_AUTH_ISSUER, GALAXY_AUTH_JWKS_URL,
+        // GALAXY_AUTH_AUDIENCE, GALAXY_VP_POLICY_STORE_ID,
+        // IDEMPOTENCY_TABLE_NAME, EVENT_DEDUPE_TABLE_NAME.
+        // GALAXY_POLICY_FORCE_FAIL is NEVER set here (test-only toggle).
+      },
+      policyStatements: [
+        // DSQL connect on the shared cluster (the delivered PM-function grant
+        // pattern — design › Security and IAM). ICA-12: the `admin` role
+        // requires DbConnectAdmin.
+        new iam.PolicyStatement({
+          actions: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
+          resources: [props.dsqlClusterArn],
+        }),
+        // The dedicated M2M client secret — the SAME scoped grant as the API +
+        // consumer roles (design › Security and IAM: evaluator gets the M2M
+        // secret read for its publisher). The wildcard is confined to the
+        // project-management secret path (Secrets Manager ARNs carry a random
+        // suffix).
+        new iam.PolicyStatement({
+          actions: ['secretsmanager:GetSecretValue'],
+          resources: [
+            `arn:aws:secretsmanager:${region}:${account}:secret:${M2M_SECRET_NAME}*`,
+          ],
+        }),
+        // Platform scheduling defaults (add-four-date-model 5.3; ADR-0039):
+        // read-only on the EXACT parameter ARN (no wildcard, no write/delete
+        // verb — all writes are operator IAM / the seed CR only, advisory A-2).
+        new iam.PolicyStatement({
+          actions: ['ssm:GetParameter'],
+          resources: [schedulingDefaultsParameterArn],
+        }),
+        // NO VP grant, NO SQS grant, NO idempotency/dedupe-table grant, NO S3
+        // grant and NO events:PutEvents grant: publication goes through the
+        // hub's HTTP publish boundary (ADR-0001), never direct IAM.
+      ],
+    });
+
+    // The 5-minute EventBridge Scheduler target: Scheduler is the ONLY
+    // invoker; its target role grants lambda:InvokeFunction on the evaluator.
+    const evaluatorTarget = new LambdaInvoke(evaluatorFunction);
+    new scheduler.Schedule(this, 'ProjectEvaluatorSchedule', {
+      schedule: scheduler.ScheduleExpression.rate(Duration.minutes(5)),
+      target: evaluatorTarget,
+    });
+
+    // -------------------------------------- ProjectClient SSM config seam (7.2)
+    // add-project-hierarchy-model task 7.2 (design › Configuration › SSM
+    // parameter; Security and IAM › SSM config seam; board m-4084; ADR-0045
+    // revision): the component-neutral SSM configuration seam for the
+    // product-ordering ProjectClient. THIS stack is the SOLE WRITER of the
+    // parameter, written from its OWN `ApiEndpoint` output — so
+    // product-ordering learns the base URL at invocation from the parameter
+    // NAME only, with NO stack-level PO → PM reference (breaks the CDK
+    // DependencyCycle while keeping the delivered deploy order
+    // ProductOrdering → ProjectManagement). Free-tier standard parameter;
+    // infrastructure-written configuration, never request- or event-derived
+    // (no SSRF surface).
+    const ssmEnv = this.node.tryGetContext('env') ?? 'dev';
+    new ssm.StringParameter(this, 'ProjectManagementApiEndpointParameter', {
+      parameterName: `/galaxy/${ssmEnv}/project-management/api-endpoint`,
+      stringValue: projectApi.api.apiEndpoint,
+      tier: ssm.ParameterTier.STANDARD,
+      description:
+        'Galaxy project-management HTTP API endpoint (the product-ordering ProjectClient base URL; SSM config seam, board m-4084)',
+    });
+
     // ---------------------------------------------------------------- outputs
     this.apiEndpoint = projectApi.api.apiEndpoint;
     new CfnOutput(this, 'ApiEndpoint', {
@@ -1372,6 +1728,18 @@ export class ProjectManagementStack extends cdk.Stack {
         'queue, the surface EventBridge writes to (add-appointment-flowback design › LLD Entry 2).',
     });
 
+    // SQS4 — the orchestration DLQ is internal too: only SQS's own redrive
+    // writes to it and only the consumer's ESM reads from it; there is no
+    // external principal. SSL-only enforcement is applied to the orchestration
+    // queue (the surface EventBridge writes to).
+    Validations.of(orchDlq).acknowledge({
+      id: 'AwsSolutions-SQS4',
+      reason:
+        'The orchestration DLQ is internal (only SQS redrive writes to it; no external principal ' +
+        'can reach it); SSL-only enforcement (aws:SecureTransport) is applied to the orchestration ' +
+        'queue, the surface EventBridge writes to (add-four-date-model 5.3).',
+    });
+
     // S1 — server access logs are off on the documents bucket. It holds
     // status-report PDFs for a dev showcase; the design (add-project-
     // reporting-and-appointments §7/§8) does not require access logs, and S3
@@ -1426,6 +1794,7 @@ export class ProjectManagementStack extends cdk.Stack {
       commandConsumerFunction,
       flowbackConsumerFunction,
       documentPolicySeedFunction,
+      evaluatorFunction,
     ]) {
       Validations.of(fn).acknowledge({ id: 'AwsSolutions-L1', reason: l1Reason });
       if (fn.role) {
@@ -1433,17 +1802,37 @@ export class ProjectManagementStack extends cdk.Stack {
       }
     }
     // IAM5 only where a wildcard grant exists (the API + consumer +
-    // command-consumer + flowback-consumer + hub-registration secret grants;
-    // the API role's project-reports/* prefix grant).
+    // command-consumer + flowback-consumer + evaluator + hub-registration
+    // secret grants; the API role's project-reports/* prefix grant).
     for (const fn of [
       apiFunction,
       consumerFunction,
       commandConsumerFunction,
       flowbackConsumerFunction,
+      evaluatorFunction,
       hubRegistrationFunction,
     ]) {
       if (fn.role) {
         Validations.of(fn.role).acknowledge({ id: 'AwsSolutions-IAM5', reason: iam5Reason });
+      }
+    }
+
+    // The EventBridge Scheduler target role (SchedulerRoleForTarget-<hash>)
+    // grants lambda:InvokeFunction on the evaluator function ARN with a
+    // version/alias suffix (:<name>:*) — the trailing wildcard is how Scheduler
+    // targets a function version, not an over-broad grant (aws-cdk-lib
+    // aws-scheduler-targets LambdaInvoke internal role).
+    for (const child of this.node.children) {
+      const leaf = child.node.path.split('/').pop() ?? '';
+      if (leaf.startsWith('SchedulerRoleForTarget')) {
+        Validations.of(child).acknowledge({
+          id: 'AwsSolutions-IAM5',
+          reason:
+            'EventBridge Scheduler invokes the evaluator via lambda:InvokeFunction on the ' +
+            'function ARN with the version/alias suffix (:<name>:*); the trailing wildcard ' +
+            'is how Scheduler targets a function version, not an over-broad grant ' +
+            '(aws-cdk-lib aws-scheduler-targets LambdaInvoke internal role).',
+        });
       }
     }
 

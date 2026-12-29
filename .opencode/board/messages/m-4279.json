@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:23:12.713Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-factory-command-center: dispatched review-code to code-reviewer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-factory-command-center",
+  "run": "09abe376-27c5-48e6-9405-420fd6e0db8e",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4279"
+}

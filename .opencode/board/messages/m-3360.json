@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T22:34:29.648Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from backend-developer",
+  "body": "Task 3.2: added item_date_change_spec, item_at_risk_raised_spec, item_at_risk_cleared_spec; extended jeopardy/state/fallout payloads with productOrderItemId and slaBasisDate and the grown reason vocabulary; tests validate all ten envelopes/bodies against contracts/asyncapi/orchestration.yaml with orderid/correlationid and assert_no_secrets. Remaining risk: package-wide ruff format --check fails only in sibling-owned src/orchestration/repository.py (SKIP); stale tests/contract/test_orchestration_asyncapi.py raised as red-flag m-3339 (route to test-engineer task 6.1).",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "6825cef4-71b2-4e1e-8a6a-b2df660e10e8",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3360"
+}

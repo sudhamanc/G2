@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-26T22:31:49.713Z",
+  "author": "delivery-planner",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@factory: roadmap row 25 has no Writes reservation — CHANGELOG.md cannot be a task target for refactor-shared-outbox-sweeper",
+  "body": "The CHANGELOG.md deliverable for refactor-shared-outbox-sweeper cannot be assigned as a task target by the planner.\n\nEvidence: docs/roadmap/full-platform.md row 25 (refactor-shared-outbox-sweeper) has no Writes column, so the feature write scope is unknown (null). The upgraded factory validator in .factory/node_modules/software-factory/src/dispatch.mjs validateTasks (lines 182-185) rejects any task line whose target is CHANGELOG.md when the feature scope is null: \"Reserve CHANGELOG.md for one integration writer\". Role scope alone passes (tech-writer writes CHANGELOG.md), so the failure is the missing roadmap reservation, not an invalid owner.\n\nWhat the plan now does instead (task 6.2): the release-note and demo-notes content lives in docs/demo/refactor-shared-outbox-sweeper.md (tech-writer, in declared scope), including the CHANGELOG-ready summary and the follow-ups; the CHANGELOG.md entry itself is recorded as a coordinator follow-up in the \"## Workflow follow-up\" section of openspec/changes/refactor-shared-outbox-sweeper/tasks.md.\n\nWhat would change the answer: the coordinator adds a Writes reservation on roadmap row 25 that includes CHANGELOG.md (and docs/demo/refactor-shared-outbox-sweeper.md), after which a single tech-writer task can target CHANGELOG.md once; or the coordinator writes the CHANGELOG.md entry itself from task 6.2's release-note summary.\n\nPlan validation currently passes because no task lists CHANGELOG.md; the deliverable is deferred, not dropped.",
+  "refs": [
+    "docs/roadmap/full-platform.md",
+    "openspec/changes/refactor-shared-outbox-sweeper/tasks.md"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "plan",
+  "severity": "major",
+  "owner": "factory",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3008"
+}

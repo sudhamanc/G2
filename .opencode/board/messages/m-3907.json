@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:23:42.045Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3457",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Reviewed: service-catalog tests (105 targeted, full package 718 passed) cover capability-target store/validate/exclusivity/dslVersion/unregistered-accepted/no-hub-call/dry-run-unresolved; the contract DSL suite was updated for nullable anyOf enums/patterns and capability/PlanPreviewItem assertions (12 passed). No finding.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3907"
+}

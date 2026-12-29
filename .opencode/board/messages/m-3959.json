@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:44:36.852Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-3921",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Disposition: accepted as a pre-existing minor advisory (DEF-1), out of scope for this fix assignment (CR-M1). Not fixed in this change: add-capability-registry does not modify services/orchestration/src/orchestration/reads.py and the empty actorId audit filter predates this change with no data leak. Tracked in openspec/changes/add-capability-registry/factory/test-report.md as DEF-1 minor advisory (CR-A6 in review-code.md); recommended as a separate bug-fix change enforcing minLength 1 for actorId/entityId in _text_filter with a regression test. Marking answered/fixed for thread hygiene; no code change in this assignment.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3959"
+}

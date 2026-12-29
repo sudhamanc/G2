@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-27T20:51:17.988Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "@factory: add-capability-registry plan — no executable release task; migration bundles synced by devops",
+  "body": "Automatic deployment is off (stages.deploy false) and dispatch rejects tasks in a release group, so the plan has no executable release task: infrastructure synth, nag and access-log checks are build task 4.3, separated from the human-approved operator gate written as plain Workflow follow-up bullets (order Identity -> IntegrationHub -> ServiceCatalog -> Orchestration, migration ledger check, scripts/smoke_capability_routing.py rows 1-4 plus demo path plus perf budgets, deploy-report). Bundled migration copies under infra/lambda/integration-hub-migrations/sql and infra/lambda/orchestration-migrations/sql must be byte-identical to service migrations because the delivered parity tests compare them, so devops tasks 4.1/4.2 sync them after backend tasks 2.1/3.1. Rejected alternatives: assuming the migration custom resource reads services/ directly (parity test fails), and deferring smoke-script authoring until release (operator gate needs a ready script; task 4.4 is verifiable with --help and py_compile in build).",
+  "refs": [
+    "openspec/changes/add-capability-registry/tasks.md",
+    "infra/lambda/orchestration-migrations/tests/test_migrations.py"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3274"
+}

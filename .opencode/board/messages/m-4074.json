@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T19:30:20.671Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: plan PASS from delivery-planner",
+  "body": "Fixed D2 (major) and board m-4062 (minor). Re-listed tasks.md to the amended design.md Data model (blocker D1 fix): task 1.1 lists all 15 project-management migrations 0123-0137; task 1.2 lists all 9 product-ordering migrations 0026-0034; task 7.3 bundle-parity files enumerate the matching 15 PM + 9 PO bundle files; global-constraints migration-number line, task 9.3's ledger check and the carried note updated (m-4047 superseded). Only tasks.md changed.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "672e8dd6-539a-420b-b6e7-f265e7d22d71",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4074"
+}

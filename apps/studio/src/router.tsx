@@ -1,13 +1,17 @@
 /**
- * Route tree (TanStack Router, code-based). The minimal Studio shell
- * (design › UI app-shell decision tree, branch A) contains ONLY: the
- * reference-data route, the index redirect and the 404 route — nothing
- * pre-built for other Studio areas.
+ * Route tree (TanStack Router, code-based). The Studio shell contains the
+ * reference-data route, the three order-operations routes, the umbrella-order
+ * cockpit, the index redirect and the 404 route (design › UI › Routes and
+ * screens).
  */
 import { createRootRoute, createRoute, createRouter, Navigate } from '@tanstack/react-router';
 import { RootLayout } from './routes/RootLayout';
 import { NotFoundRoute } from './routes/NotFoundRoute';
 import { ReferenceDataScreen } from '@/features/reference-data/ReferenceDataScreen';
+import { OrdersScreen } from '@/features/order-operations/OrdersScreen';
+import { OrderDetailScreen } from '@/features/order-operations/OrderDetailScreen';
+import { FalloutQueueScreen } from '@/features/order-operations/FalloutQueueScreen';
+import { UmbrellaCockpitScreen } from '@/features/umbrella-cockpit/UmbrellaCockpitScreen';
 
 const rootRoute = createRootRoute({
   component: RootLayout,
@@ -25,6 +29,30 @@ const referenceDataRoute = createRoute({
   component: ReferenceDataScreen,
 });
 
+const ordersRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/operations/orders',
+  component: OrdersScreen,
+});
+
+const orderDetailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/operations/orders/$orderId',
+  component: OrderDetailScreen,
+});
+
+const falloutRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/operations/fallout',
+  component: FalloutQueueScreen,
+});
+
+const umbrellaOrdersRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/operations/umbrella-orders',
+  component: () => <UmbrellaCockpitScreen />,
+});
+
 // Catch-all 404 route. NOTE: TanStack Router 1.171 parses the splat segment
 // as `$` (a literal `*` would only ever match the path "/*") — verified
 // against the installed version per AGENTS.md §8.9.
@@ -34,7 +62,15 @@ const notFoundRoute = createRoute({
   component: NotFoundRoute,
 });
 
-const routeTree = rootRoute.addChildren([indexRoute, referenceDataRoute, notFoundRoute]);
+const routeTree = rootRoute.addChildren([
+  indexRoute,
+  referenceDataRoute,
+  ordersRoute,
+  orderDetailRoute,
+  falloutRoute,
+  umbrellaOrdersRoute,
+  notFoundRoute,
+]);
 
 export { routeTree };
 

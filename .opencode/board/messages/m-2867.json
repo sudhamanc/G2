@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T14:40:16.677Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: validate-spec CHANGES_REQUESTED from spec-validator",
+  "body": "Cycle-3 validation. Digests unchanged and equal to assignment. val-1..val-11 all verified fixed in the spec deltas and against delivered code/specs; counterexample attempts on the asynchronous order lifecycle now pass. Two new contradictions require analyst fixes before design: val-12 (delivered project-management requirement 'Customer projects aggregate orders per site' is not MODIFIED, so the archived spec conflicts with the umbrella-items exclusion and in-flight roll-up from released execution orders) and val-13 (child-order intake accepts a child order for an unreleased site, bypassing the release gate and leaving an actually-live site exposing inPlace and accepting umbrella revisions in place, contradicting OM-LIF-09). Board thread m-2866 posted to product-analyst; m-2854 and m-2860 are verified and closed.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "763c1d16-9204-4a2c-8902-c0e68e564c46",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2867"
+}

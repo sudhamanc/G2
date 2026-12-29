@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:46:19.100Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from backend-developer",
+  "body": "Task 3.4 done: plan_builder reads the product order once for the snapshot (acceptance_date, requested/committed dates, product_dependencies filtered to present items, product_order_item_id), snapshots lead_time_days from the defaults reader, and computes forecast/SLA basis/initial derived status via galaxy_common.scheduling. test_plan_builder 22 pass, 95% coverage, ruff/format/mypy clean; full suite 638 pass, 4 stale plan-build tests fail outside task files (m-3499).",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "48d60f89-1745-4834-befb-e71ca9bedb07",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3505"
+}

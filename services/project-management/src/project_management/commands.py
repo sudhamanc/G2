@@ -34,6 +34,16 @@ restriction the consumer may rebuild the acting context from ``principal``;
 without it the assertion would be an impersonation vector. The consumer
 never trusts a principal it cannot trace to a trusted producer — and fails
 closed on anything malformed.
+
+**add-project-hierarchy-model (task 2.5 / TM-02).** The nine new
+rolloutGroup/release commands register in the same ``_COMMAND_HANDLERS``
+registry with their REST handler names (so a sync and an async submission of
+one command share a principal-scoped record, and a key is never shared across
+commands). Each envelope ``payload`` is validated by the **same** closed REST
+body model the router uses; a path-addressed command carries the resource
+``id`` alongside the body (the REST operation takes the id from the path, the
+``patchAppointment`` convention). ``releaseRelease`` takes no body — only
+``id``.
 """
 
 from __future__ import annotations
@@ -49,11 +59,18 @@ from galaxy_common.auth import Caller, use_caller
 from galaxy_common.idempotency import IdempotencyGateway, IdempotencySpec
 from galaxy_common.observability import resolve_correlation_value, use_correlation
 from galaxy_common.tmf import TmfApiError, TmfErrorKind, TmfResource
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
-from project_management import appointments, reports
+from project_management import appointments, hierarchy, reports
 from project_management.config import BASE_PATH
-from project_management.models import CommandEnvelope
+from project_management.hierarchy import ReleaseCreate, ReleaseSiteCommand
+from project_management.models import (
+    CommandEnvelope,
+    RolloutGroupCreate,
+    RolloutGroupManagerCommand,
+    RolloutGroupPatch,
+    RolloutGroupSiteCommand,
+)
 
 __all__ = [
     "TRUST_INVARIANT",
@@ -94,6 +111,83 @@ _COMMAND_HANDLERS: dict[str, tuple[str, Any, str]] = {
         reports.generate_status_report,
         "POST",
     ),
+    # add-project-hierarchy-model (task 2.5) — rolloutGroup commands.
+    "createRolloutGroup": (
+        "rolloutGroup.create",
+        hierarchy.create_rollout_group,
+        "POST",
+    ),
+    "updateRolloutGroup": (
+        "rolloutGroup.update",
+        hierarchy.update_rollout_group,
+        "PATCH",
+    ),
+    "assignRolloutGroupManager": (
+        "rolloutGroup.assignManager",
+        hierarchy.assign_rollout_group_manager,
+        "POST",
+    ),
+    "assignRolloutGroupSite": (
+        "rolloutGroup.assignSite",
+        hierarchy.assign_rollout_group_site,
+        "POST",
+    ),
+    "removeRolloutGroupSite": (
+        "rolloutGroup.removeSite",
+        hierarchy.remove_rollout_group_site,
+        "POST",
+    ),
+    # add-project-hierarchy-model (task 2.5) — release commands.
+    "createRelease": (
+        "release.create",
+        hierarchy.create_release,
+        "POST",
+    ),
+    "addReleaseSite": (
+        "release.addSite",
+        hierarchy.add_release_site,
+        "POST",
+    ),
+    "removeReleaseSite": (
+        "release.removeSite",
+        hierarchy.remove_release_site,
+        "POST",
+    ),
+    "releaseRelease": (
+        "release.release",
+        hierarchy.release_release,
+        "POST",
+    ),
+}
+
+#: The REST path template for each new hierarchy command (task 2.5). The
+#: ``{id}`` placeholder is filled from the envelope payload's ``id`` field
+#: (the REST operations address the resource by path id, like
+#: ``patchAppointment``).
+_HIERARCHY_PATHS: dict[str, str] = {
+    "createRolloutGroup": f"{BASE_PATH}/rolloutGroup",
+    "updateRolloutGroup": f"{BASE_PATH}/rolloutGroup/{{id}}",
+    "assignRolloutGroupManager": f"{BASE_PATH}/rolloutGroup/{{id}}/assignManager",
+    "assignRolloutGroupSite": f"{BASE_PATH}/rolloutGroup/{{id}}/assignSite",
+    "removeRolloutGroupSite": f"{BASE_PATH}/rolloutGroup/{{id}}/removeSite",
+    "createRelease": f"{BASE_PATH}/release",
+    "addReleaseSite": f"{BASE_PATH}/release/{{id}}/addSite",
+    "removeReleaseSite": f"{BASE_PATH}/release/{{id}}/removeSite",
+    "releaseRelease": f"{BASE_PATH}/release/{{id}}/release",
+}
+
+#: The closed REST body model that validates each new hierarchy command's
+#: envelope payload (the **same** model the router uses — one domain service,
+#: one result). ``releaseRelease`` takes no body.
+_HIERARCHY_BODY_MODELS: dict[str, type[BaseModel]] = {
+    "createRolloutGroup": RolloutGroupCreate,
+    "updateRolloutGroup": RolloutGroupPatch,
+    "assignRolloutGroupManager": RolloutGroupManagerCommand,
+    "assignRolloutGroupSite": RolloutGroupSiteCommand,
+    "removeRolloutGroupSite": RolloutGroupSiteCommand,
+    "createRelease": ReleaseCreate,
+    "addReleaseSite": ReleaseSiteCommand,
+    "removeReleaseSite": ReleaseSiteCommand,
 }
 
 
@@ -159,14 +253,54 @@ def _persistence() -> DynamoDBPersistenceLayer:
     return DynamoDBPersistenceLayer(table_name=table_name)
 
 
+def _payload_id(command: str, payload: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """Extract and UUID-validate the resource ``id`` from a path-addressed
+    command's envelope payload (the REST operation takes it from the path),
+    returning ``(id, body)`` with ``id`` stripped from the body."""
+    raw_id = payload.get("id")
+    if not isinstance(raw_id, str):
+        raise _permanent(f"{command} payload requires an 'id'")
+    try:
+        uuid.UUID(raw_id)
+    except ValueError:
+        raise _permanent(f"{command} 'id' must be a UUID") from None
+    body = {key: value for key, value in payload.items() if key != "id"}
+    return raw_id, body
+
+
+def _validated_body(command: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Validate an envelope payload body through the **same** closed REST body
+    model the router uses (add-project-hierarchy-model, task 2.5 / TM-02) — a
+    violation is a permanent 400 rejected before any handler runs."""
+    model = _HIERARCHY_BODY_MODELS.get(command)
+    if model is None:
+        # ``releaseRelease`` takes no REST body: only the path ``id`` is allowed.
+        if body:
+            raise _permanent(f"{command} payload takes no fields other than 'id'")
+        return {}
+    try:
+        model.model_validate(body)
+    except ValidationError as exc:
+        errors = exc.errors()
+        first: Any = errors[0] if errors else {}
+        location = ".".join(str(part) for part in first.get("loc", ()))
+        raise _permanent(
+            f"invalid {command} payload: {location or 'body'}: "
+            f"{first.get('msg', 'invalid request')}"
+        ) from exc
+    return body
+
+
 def _request_for(envelope: CommandEnvelope) -> TmfRequest:
     """The REST-equivalent :class:`TmfRequest` for one envelope — the same
     body the REST operation takes, with the envelope's idempotency key as
     the ``Idempotency-Key`` header.
 
-    ``patchAppointment`` carries the appointment ``id`` in the payload (the
-    REST operation takes it from the path); it is UUID-validated **here** —
-    a crafted id is a permanent 400, never executed (R6)."""
+    ``patchAppointment`` and the path-addressed rolloutGroup/release commands
+    carry the resource ``id`` in the payload (the REST operation takes it from
+    the path); it is UUID-validated **here** — a crafted id is a permanent 400,
+    never executed (R6). The hierarchy payload body is validated by the **same**
+    closed REST body models the router uses (task 2.5 / TM-02)."""
     command = envelope.command
     if command not in _COMMAND_HANDLERS:
         # Defensive: the closed CommandName literal rejects unknown commands
@@ -174,15 +308,17 @@ def _request_for(envelope: CommandEnvelope) -> TmfRequest:
         raise _permanent(f"unknown command '{command}'")
     payload = envelope.payload
     if command == "patchAppointment":
-        raw_id = payload.get("id")
-        if not isinstance(raw_id, str):
-            raise _permanent("patchAppointment payload requires an 'id'")
-        try:
-            uuid.UUID(raw_id)
-        except ValueError:
-            raise _permanent("patchAppointment 'id' must be a UUID") from None
-        body = {key: value for key, value in payload.items() if key != "id"}
+        raw_id, body = _payload_id("patchAppointment", payload)
         path = f"{BASE_PATH}/appointment/{raw_id}"
+    elif command in _HIERARCHY_PATHS:
+        template = _HIERARCHY_PATHS[command]
+        if "{id}" in template:
+            raw_id, raw_body = _payload_id(command, payload)
+            body = _validated_body(command, raw_body)
+            path = template.format(id=raw_id)
+        else:
+            body = _validated_body(command, payload)
+            path = template
     else:
         body = payload
         path = (

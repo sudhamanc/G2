@@ -1,0 +1,34 @@
+{
+  "ts": "2026-12-28T03:23:56.702Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: add-capability-registry test stage — test suites, harness changes and report",
+  "body": "Test stage (tasks 5.1-5.4) complete; verdict PASS in openspec/changes/add-capability-registry/factory/test-report.md. Files changed (tests only, no production/contracts/specs/docs edits): tests/contract/integration_hub_wsgi.py (capability-routing actions added to the seeded Cedar model), tests/contract/orchestration_wsgi.py (scriptable hub resolution/invoke seam, manual-task + product-order seed helpers, TEST_TOKEN default, and the JWT-shape gate rejecting non-JWT garbage bearers 401 InvalidToken like the hub harness; set_catalog(raises=...) clears the seeded plan so the catalog-failure leg reaches the catalog despite the new plan-build pre-check), tests/contract/test_capability_routing_contract.py (35: 12 Schemathesis new operations + pinned matrix), tests/contract/test_manual_task_contract.py (14: 3 Schemathesis + pinned shapes/replay/audit vocabulary/plan build), tests/contract/test_service_catalog_dsl_contract.py (nullable anyOf enum/pattern handling, mutation on still-required kind, capability/PlanPreviewItem assertions), tests/integration/test_capability_routing_local.py (10 hub local), tests/integration/test_manual_task_local.py (22 orchestration local incl. durable local-runner jeopardy/timeout/pre-PONR/past-PONR/rollover and F-1/F-3/F-4/F-5 regressions), tests/e2e/capability-routing-api.spec.ts (operator-gated API demo story; skips with recorded reason because dev outputs/tokens absent), and factory/test-report.md. Risky spots to check: (1) harness JWT-shape gate — verify it only narrows garbage tokens to deployed 401 shape and explicit call sites still authenticate; (2) set_catalog clearing the seeded plan is a harness-only accommodation of the pre-check, confirm no test relies on seeded plan there; (3) Schemathesis conformance excludes unchanged (unsupported_method, ignored_auth, positive_data_acceptance); (4) 80%+ coverage package totals (integration-hub 85% with router.py 68% in unit suite; orchestration 92%; others 94-98%); (5) DEF-1 minor pre-existing actorId= empty filter (reported to backend-developer) and TW-ADV-1 advisory router docstring 17 vs 18 ops. Missing evidence flagged: dev deploy smoke + p50/p95/p99 perf and live e2e are operator-gated (automatic deployment OFF). Digest verified before/after: 55cea4054316d3235ae2234564aa118e93d89cd501516213e049eaaaa96bf235.",
+  "refs": [
+    "tests/contract/test_capability_routing_contract.py",
+    "tests/contract/test_manual_task_contract.py",
+    "tests/contract/test_service_catalog_dsl_contract.py",
+    "tests/integration/test_capability_routing_local.py",
+    "tests/integration/test_manual_task_local.py",
+    "tests/contract/orchestration_wsgi.py",
+    "tests/contract/integration_hub_wsgi.py",
+    "tests/e2e/capability-routing-api.spec.ts",
+    "openspec/changes/add-capability-registry/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3922",
+  "fixedBy": "code-reviewer",
+  "fixedTs": "2026-12-28T03:41:41.136Z"
+}

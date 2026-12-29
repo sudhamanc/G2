@@ -45,7 +45,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from galaxy_common.auth import Caller, current_caller
-from galaxy_common.db import Executor
+from galaxy_common.db import Executor, insert_into, insert_select_if_absent
 from galaxy_common.observability import get_correlation, new_correlation_id
 from galaxy_common.secrets import assert_no_secrets
 
@@ -123,7 +123,14 @@ PROJECT_MANAGEMENT_ENTITY_TYPES: frozenset[str] = frozenset(
 PROJECT_MANAGEMENT_ACTIONS: frozenset[str] = frozenset(
     {"create", "update", "stateChange"}
 )
-ORCHESTRATION_ENTITY_TYPES: frozenset[str] = frozenset({"plan", "planItem"})
+# add-capability-registry (design › Detailed design §3.3, threat-model V-10):
+# entity_type widened with ``manualTask`` to match the orchestration audit
+# CHECK (migrations 0031-0033) and the contract ``AuditEntityType`` enum;
+# the action vocabulary is unchanged (manual-task transitions use
+# ``stateChange``).
+ORCHESTRATION_ENTITY_TYPES: frozenset[str] = frozenset(
+    {"plan", "planItem", "manualTask"}
+)
 ORCHESTRATION_ACTIONS: frozenset[str] = frozenset(
     {
         "stateChange",
@@ -165,7 +172,13 @@ PRODUCT_CATALOG_ENTITY_TYPES: frozenset[str] = frozenset(
     {"productSpecification", "promotionRequest"}
 )
 SERVICE_CATALOG_ENTITY_TYPES: frozenset[str] = frozenset(
-    {"serviceSpecification", "decompositionRule", "promotionRequest"}
+    {
+        "serviceSpecification",
+        "decompositionRule",
+        "promotionRequest",
+        "archetype",
+        "modifier",
+    }
 )
 CATALOG_ENVIRONMENTS: frozenset[str] = frozenset({"dev", "test", "prod"})
 
@@ -385,10 +398,7 @@ class AuditWriter:
         self._columns = (
             self._CATALOG_COLUMNS if environments is not None else self._ORDER_COLUMNS
         )
-        placeholders = ", ".join(["%s"] * len(self._columns))
-        self._insert_sql = (
-            f"INSERT INTO {table} ({', '.join(self._columns)}) VALUES ({placeholders})"
-        )
+        self._insert_sql = insert_into(table, self._columns)
 
     def write(self, conn: Executor, entry: AuditEntry) -> None:
         """Redact, guard and insert one audit entry on ``conn``.
@@ -426,12 +436,7 @@ class AuditWriter:
         no unique constraint (D4: a legitimate ``stateChange`` may repeat).
         """
         values = self._guarded_row(entry)
-        cols = ", ".join(self._columns)
-        placeholders = ", ".join(["%s"] * len(self._columns))
-        sql = (
-            f"INSERT INTO {self._table} ({cols}) SELECT {placeholders} "
-            f"WHERE NOT EXISTS ({fold_sql})"
-        )
+        sql = insert_select_if_absent(self._table, self._columns, fold_sql=fold_sql)
         conn.execute(sql, (*values, *fold_params))
 
     def _guarded_row(self, entry: AuditEntry) -> tuple[Any, ...]:

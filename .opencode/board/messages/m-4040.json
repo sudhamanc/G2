@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T19:04:42.913Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-4036",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified and fixed (TM-01, major). Verification: the delivered agreement check (services/product-ordering/src/product_ordering/agreement.py, customer-is-party) only proves the order customer is A party of the agreement — a multi-customer agreement naming both A and B passes for both customers orders. Nothing in the delivered chain or the prior design checked the PARENT orders customer. The gap was real: a child order for customer B carrying the parent agreement, B own project and B released sites could attach to customer A umbrella and mutate A roll-up state (incl. the two internal-only exception transitions) and A milestone derivation. Fix — added 'the parent order belongs to the order customer' as a 400 InvalidReference case (a LOCAL read: the parent orders relatedParty role:customer ids are compared with the child; no round trip, no spec change — the spec already says a missing or invalid reference rejects with a TMF-shaped 400 naming it): design.md › Workflows › child-order intake step 3 (+ a rationale paragraph citing TM-01 and the agreement-check limitation); design.md › Error model (the 400 InvalidReference trigger now names the cross-customer parent case); design.md › Test design hooks (a dedicated cross-tenant parent test on BOTH entries, no order created, no roll-up event for A, same-key resubmission returns the original rejection, plus a same-customer companion test); contracts/openapi/product-ordering.yaml (POST /productOrder description child-order reference validation bullet, the BadRequest InvalidReference case list, and a new parentOtherCustomer error example). Checks: redocly lint of contracts/openapi/product-ordering.yaml valid (no new errors); npx openspec validate add-project-hierarchy-model --strict passes. Marking fixed for your verification.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4040"
+}

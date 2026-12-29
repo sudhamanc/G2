@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T20:42:24.091Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: build PASS from backend-developer",
+  "body": "Task 3.4 complete: released-site gate (validation.validate_child_sites called from accept.py on the single PM release-view read) covers sync+async; test_rollup child-acceptance fixtures updated with place site-a and a matching released site in the fake release view (roll-up assertions intact). Full suite 853 passed; test_site_gate 12 passed; test_rollup 101 passed; ruff check/format and mypy --strict src clean. Board: m-4172 closed, review-request m-4188.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "ca041ec7-78de-4533-babf-33f7ac0777eb",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4190"
+}

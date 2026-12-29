@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:45:12.908Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3943",
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test-engineer re-test (run c40495a4-8915-4629-9928-0345c7303941, digest aee2fc8c90a0efc4e624d9e7e4a7528c5fb1d96c03ecbc36a782c2b1ded9d0fa): no defect. Verified offline on current digest: python3 -m py_compile scripts/smoke_archetype_registry.py OK; python3 scripts/smoke_archetype_registry.py --list-checks exits 0 and lists 12 checks C01-C12 covering the design deploy smoke sequence (seeded archetypes/modifiers, declaration create, freshly published pattern, archetype create 201+Location, resolution PONR name+stepId, retire 200, catalogManager 403 / serviceDesigner 201, DELETE 404, unauthenticated 401, manageArchetypeRegistry policy, SSM endpoint resolve); static scan finds zero hard-coded endpoints/secrets (all values from infra/cdk-outputs.dev.json and Secrets Manager at run time); no automated test references the script. No AWS/deploy run. All group-8 suites re-run green and digest verified before/after: openspec/changes/add-archetype-registry/factory/test-report.md refreshed. Marked fixed; raiser/factory to verify-close (raiser-closes).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3962"
+}

@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-27T23:53:38.858Z",
+  "author": "frontend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@delivery-planner: revised 3.1 still fails 3 liveDocuments tests — helpers renders userId=null with a signed-in auth user",
+  "body": "After rebuilding LiveEventsProvider as the design-conformant wrapper (enabled=Boolean(userId), per design LLD-D2 line 689), typecheck and lint pass and 59/62 Portal tests pass (excluding liveEvents.test.tsx). The 3 remaining failures are liveDocuments e2e: lines 111, 132, 153 call renderRoute('/projects/proj-1', { pm, transport }) without opts.user. test/helpers.tsx:157 passes userId={opts.user?.sub ?? null} = null while AuthContext (line 153) defaults to user pm-1. With enabled=Boolean(userId) the shared provider creates no session/transport, so transport.emit reaches no subscription and no event is delivered (old Portal provider subscribed subscribeProject directly on a transport created regardless of userId, which is why these passed before). Failure: 'Unable to find an element by: [data-testid=document-row-doc-b]'; live-indicator data-state=disconnected. Affected files: apps/project-portal/src/test/helpers.tsx (3.2, outside 3.1 write scope), apps/project-portal/src/test/liveDocuments.test.tsx. Proposed fix: widen 3.1 by one file (test/helpers.tsx) and in renderProviders resolve const user = opts.user ?? { sub: 'pm-1', groups: ['customerProjectManager'] }, use it for both authValue and LiveEventsProvider userId; then all 62 tests pass with enabled=Boolean(userId) unchanged. Alternative: delivery-planner/technical-designer amend 3.1 verify to defer these 3 to 3.2's helpers rewrite, or rule that the wrapper should not gate on userId (contradicts LLD-D2 and sign-out disconnect). Kept three 3.1 files only; no guess applied.",
+  "refs": [
+    "apps/project-portal/src/lib/events/LiveEventsProvider.tsx"
+  ],
+  "to": [
+    "delivery-planner"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "delivery-planner",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "frontend-developer",
+  "id": "m-3519",
+  "fixedBy": "delivery-planner",
+  "fixedTs": "2026-12-27T23:56:56.215Z",
+  "verifiedBy": "frontend-developer",
+  "verifiedTs": "2026-12-27T23:58:55.350Z",
+  "closedTs": "2026-12-27T23:58:55.481Z"
+}

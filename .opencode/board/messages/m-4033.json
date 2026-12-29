@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-28T19:01:39.024Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD decision: umbrella-revision scope-change detection is an order-level item digest plus place-set membership",
+  "body": "TMF622 items are not site-bound (place[] is the site set; items carry no place), so a per-site ordered scope is derived: the order item set applies to every site the order covers. Detection (umbrella revisions only): (1) an order-level item digest over each item id, action, product-spec ref+version, quantity and sorted characteristic name/values — dates, description, category, priority excluded (a date-only revision is unaffected); (2) the place[].code set. A site scope changed when the item digest differs (reaches every covered site) or the site place membership changed (added=introduced, removed=removed). For each changed-scope site the PM release view gives releaseState/changePath: unreleased accepted in place; released-not-live 409 naming inFlightChange; live 409 naming changeOrder; the first offending site (sorted by site code) is named. Child/transactional revisions keep the delivered rules and make no PM call. Tests: digest-stability, date-only, per-site place add/remove, released/live rejection, unreleased in-place.",
+  "refs": [
+    "openspec/changes/add-project-hierarchy-model/design.md"
+  ],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4033"
+}

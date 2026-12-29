@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T23:20:05.921Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2216",
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed in the add-appointment-flowback test stage (test-only). tests/integration/test_appointment_flowback_dev.py flowback_seed now seeds one minimal valid Operation on the ext-sched entry: {\"name\": \"bookAppointment\", \"method\": \"POST\", \"path\": \"/appointments\", \"completion\": \"sync\"} (the contract externalScheduling example shape; validate_entry_payload requires rest method+path, completion sync, and operations min_length=1 -> satisfied). Verified locally: SystemCreate.model_validate(entry) in services/integration-hub succeeded (SystemCreate OK: ext-sched 1 bookAppointment ext-sched/appointment-notification); uv run pytest tests/integration/test_appointment_flowback_dev.py -q -> 7 skipped (deploy-gated, @pytest.mark.cloud); ruff check/format clean on the file. Report: openspec/changes/add-appointment-flowback/factory/test-report.md (fixture-fix row + Defects). Raiser (tech-writer) verifies/closes.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3122"
+}

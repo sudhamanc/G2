@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-28T02:31:53.720Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@frontend-developer: F-2 advisory — pre-existing Portal flake oversightOverdue.test.tsx:48 (same class as DEF-1)",
+  "body": "Advisory, pre-existing, not introduced by this change. Fresh full run npm run test -w apps/project-portal -- --run: 166 passed / 1 failed at oversightOverdue.test.tsx:48 (getByTestId('oversight-row-proj-1') while the async query still renders); rerun 167/167 and the file alone 7/7. File is unchanged vs base a56c4409 and asserts synchronously after await renderRoute like DEF-1 (queue.test.tsx:50). Suggest await screen.findByTestId/waitFor in that pre-existing test and record it next to DEF-1 in factory/test-report.md so the suite is deterministic. See review-code.md F-2.",
+  "refs": [
+    "apps/project-portal/src/test/oversightOverdue.test.tsx",
+    "apps/project-portal/src/test/queue.test.tsx",
+    "openspec/changes/add-vertical-slice-ui/factory/test-report.md"
+  ],
+  "to": [
+    "frontend-developer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3803"
+}

@@ -1,9 +1,12 @@
 """Parameterized SQL work functions for :func:`galaxy_common.db.transaction`.
 
-Every statement is a fixed literal with ``%s`` placeholders — values are
-always parameters, never interpolated into the statement text (AGENTS.md
-§8.4; threat-model 7). The ``fields=`` selection is a **post-query projection**
-applied in the handler modules — it never reaches the SQL text; the
+Statements that interpolate identifiers (column lists, tables, ORDER BY terms)
+are composed through the validated ``galaxy_common.db`` helpers (``select_from``,
+``count_from``, ``column_list``) so every identifier is checked fail-closed
+before SQL text exists (AGENTS.md §8.4; ADR-0033). Values are always ``%s``-bound
+parameters, never interpolated into the statement text (threat-model 7). The
+``fields=`` selection is a **post-query projection** applied in the handler
+modules — it never reaches the SQL text; the
 ``state``/``kind``/``orderId``/``orderItemId``/``billingAccountId`` filters and
 the ``{id}`` path values are bound parameters.
 
@@ -25,7 +28,7 @@ import uuid
 from datetime import date, datetime
 from typing import Any
 
-from galaxy_common.db import Executor
+from galaxy_common.db import Executor, count_from, select_from
 
 __all__ = [
     "cancel_accepted",
@@ -47,7 +50,6 @@ __all__ = [
     "load_state",
     "load_state_by_grain",
     "mark_failed",
-    "mark_outbox_published",
     "mark_sent",
     "record_retryable_failure",
     "resolve_open_fallout",
@@ -61,11 +63,27 @@ __all__ = [
 # SQL statement literals (fixed; values are always parameters)
 # --------------------------------------------------------------------------
 
-_INSTRUCTION_COLUMNS = (
-    "id, idempotency_key, kind, state, order_id, order_item_id, "
-    "product_specification_id, billing_account_id, charge_start_date, "
-    "system_id, external_charge_ref, attempts, last_error, confirmation_id, "
-    "created_at, updated_at, sent_at, confirmed_at, cancelled_at, confirm_by"
+_INSTRUCTION_COLUMNS: tuple[str, ...] = (
+    "id",
+    "idempotency_key",
+    "kind",
+    "state",
+    "order_id",
+    "order_item_id",
+    "product_specification_id",
+    "billing_account_id",
+    "charge_start_date",
+    "system_id",
+    "external_charge_ref",
+    "attempts",
+    "last_error",
+    "confirmation_id",
+    "created_at",
+    "updated_at",
+    "sent_at",
+    "confirmed_at",
+    "cancelled_at",
+    "confirm_by",
 )
 
 #: ``state`` is omitted — the DDL default ``'accepted'`` applies (the accept
@@ -82,19 +100,19 @@ _INSERT_INSTRUCTION = (
     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
 )
 
-_SELECT_INSTRUCTION_BY_ID = (
-    f"SELECT {_INSTRUCTION_COLUMNS} FROM billing_instruction WHERE id = %s"
+_SELECT_INSTRUCTION_BY_ID = select_from(
+    _INSTRUCTION_COLUMNS, "billing_instruction", where=("id = %s",)
 )
-_SELECT_INSTRUCTION_BY_KEY = (
-    f"SELECT {_INSTRUCTION_COLUMNS} FROM billing_instruction WHERE idempotency_key = %s"
+_SELECT_INSTRUCTION_BY_KEY = select_from(
+    _INSTRUCTION_COLUMNS, "billing_instruction", where=("idempotency_key = %s",)
 )
-_SELECT_INSTRUCTION_BY_EXTERNAL_REF = (
-    f"SELECT {_INSTRUCTION_COLUMNS} FROM billing_instruction "
-    "WHERE external_charge_ref = %s ORDER BY created_at ASC"
+_SELECT_INSTRUCTION_BY_EXTERNAL_REF = select_from(
+    _INSTRUCTION_COLUMNS,
+    "billing_instruction",
+    where=("external_charge_ref = %s",),
+    order_by=("created_at ASC",),
 )
 
-_COUNT_INSTRUCTIONS = "SELECT COUNT(*) FROM billing_instruction"
-_SELECT_INSTRUCTIONS_BASE = f"SELECT {_INSTRUCTION_COLUMNS} FROM billing_instruction"
 #: Fixed condition literals for the collection filters (values are parameters).
 _INSTRUCTION_CONDITIONS: dict[str, str] = {
     "state": "state = %s",
@@ -110,8 +128,6 @@ _INSTRUCTION_CONDITION_ORDER: tuple[str, ...] = (
     "order_item_id",
     "billing_account_id",
 )
-_LIST_ORDER_BY = " ORDER BY created_at DESC"
-_LIST_LIMIT_OFFSET = " LIMIT %s OFFSET %s"
 
 #: The guarded state transitions (design §3.1) — each is one atomic UPDATE
 #: with the expected current state in the WHERE clause (a bound parameter,
@@ -161,14 +177,27 @@ _EXTEND_DEADLINE_WITH_REF = (
 
 #: The sweeper's bounded-page scan (design §7).
 _SELECT_DUE = (
-    f"SELECT {_INSTRUCTION_COLUMNS} FROM billing_instruction "
-    "WHERE state = ANY(%s) AND confirm_by <= %s ORDER BY confirm_by LIMIT %s"
+    select_from(
+        _INSTRUCTION_COLUMNS,
+        "billing_instruction",
+        where=("state = ANY(%s)", "confirm_by <= %s"),
+        order_by=("confirm_by",),
+    )
+    + " LIMIT %s"
 )
 
-_STATE_COLUMNS = (
-    "id, order_id, order_item_id, billing_account_id, state, "
-    "last_transition_at, external_charge_ref, in_flight_instruction_id, "
-    "in_flight_instruction_kind, created_at, updated_at"
+_STATE_COLUMNS: tuple[str, ...] = (
+    "id",
+    "order_id",
+    "order_item_id",
+    "billing_account_id",
+    "state",
+    "last_transition_at",
+    "external_charge_ref",
+    "in_flight_instruction_id",
+    "in_flight_instruction_kind",
+    "created_at",
+    "updated_at",
 )
 _INSERT_STATE = (
     "INSERT INTO billing_state "
@@ -176,10 +205,11 @@ _INSERT_STATE = (
     "last_transition_at, in_flight_instruction_id, in_flight_instruction_kind) "
     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
 )
-_SELECT_STATE_BY_ID = f"SELECT {_STATE_COLUMNS} FROM billing_state WHERE id = %s"
-_SELECT_STATE_BY_GRAIN = (
-    f"SELECT {_STATE_COLUMNS} FROM billing_state "
-    "WHERE order_id = %s AND order_item_id = %s"
+_SELECT_STATE_BY_ID = select_from(_STATE_COLUMNS, "billing_state", where=("id = %s",))
+_SELECT_STATE_BY_GRAIN = select_from(
+    _STATE_COLUMNS,
+    "billing_state",
+    where=("order_id = %s", "order_item_id = %s"),
 )
 _UPDATE_STATE_IN_FLIGHT = (
     "UPDATE billing_state SET in_flight_instruction_id = %s, "
@@ -208,8 +238,6 @@ _CLEAR_STATE_IN_FLIGHT = (
     "in_flight_instruction_kind = NULL, updated_at = now() "
     "WHERE in_flight_instruction_id = %s"
 )
-_COUNT_STATES = "SELECT COUNT(*) FROM billing_state"
-_SELECT_STATES_BASE = f"SELECT {_STATE_COLUMNS} FROM billing_state"
 _STATE_CONDITIONS: dict[str, str] = {
     "order_id": "order_id = %s",
     "order_item_id": "order_item_id = %s",
@@ -222,26 +250,29 @@ _STATE_CONDITION_ORDER: tuple[str, ...] = (
     "billing_account_id",
     "state",
 )
-#: The billing-state collection orders by order_item_id (contract ›
-#: listBillingState — stable paging).
-_STATE_LIST_ORDER_BY = " ORDER BY order_item_id ASC"
-
-_FALLOUT_COLUMNS = (
-    "id, instruction_id, order_id, order_item_id, system_id, reason, state, "
-    "created_at, resolved_at"
+_FALLOUT_COLUMNS: tuple[str, ...] = (
+    "id",
+    "instruction_id",
+    "order_id",
+    "order_item_id",
+    "system_id",
+    "reason",
+    "state",
+    "created_at",
+    "resolved_at",
 )
 _INSERT_FALLOUT = (
     "INSERT INTO billing_fallout "
     "(id, instruction_id, order_id, order_item_id, system_id, reason, state) "
     "VALUES (%s, %s, %s, %s, %s, %s, %s)"
 )
-_SELECT_FALLOUT_BY_ID = f"SELECT {_FALLOUT_COLUMNS} FROM billing_fallout WHERE id = %s"
+_SELECT_FALLOUT_BY_ID = select_from(
+    _FALLOUT_COLUMNS, "billing_fallout", where=("id = %s",)
+)
 _RESOLVE_OPEN_FALLOUT = (
     "UPDATE billing_fallout SET state = 'resolved', resolved_at = now() "
     "WHERE instruction_id = %s AND state = 'open'"
 )
-_COUNT_FALLOUT = "SELECT COUNT(*) FROM billing_fallout"
-_SELECT_FALLOUT_BASE = f"SELECT {_FALLOUT_COLUMNS} FROM billing_fallout"
 _FALLOUT_CONDITIONS: dict[str, str] = {
     "state": "state = %s",
     "order_id": "order_id = %s",
@@ -253,11 +284,6 @@ _FALLOUT_CONDITION_ORDER: tuple[str, ...] = (
     "order_id",
     "order_item_id",
     "instruction_id",
-)
-
-_MARK_OUTBOX_PUBLISHED = (
-    "UPDATE billing_bridge_outbox SET published_at = now() "
-    "WHERE id = %s AND published_at IS NULL"
 )
 
 
@@ -350,13 +376,13 @@ def _where_and_params(
     conditions: dict[str, str],
     order: tuple[str, ...],
     values: dict[str, Any],
-) -> tuple[str, tuple[Any, ...]]:
-    """Build the AND-joined WHERE clause from the fixed condition literals."""
+) -> tuple[tuple[str, ...], tuple[Any, ...]]:
+    """The active fixed WHERE-condition fragments (and bound values) in
+    evaluation order — the statement composers join them with ``AND``."""
     active = {key: values[key] for key in order if values.get(key) is not None}
-    clauses = [conditions[key] for key in order if key in active]
+    clauses = tuple(conditions[key] for key in order if key in active)
     params: tuple[Any, ...] = tuple(active[key] for key in order if key in active)
-    where = " WHERE " + " AND ".join(clauses) if clauses else ""
-    return where, params
+    return clauses, params
 
 
 # --------------------------------------------------------------------------
@@ -448,7 +474,7 @@ def list_instructions(
     threat-model 7); ``fields=`` is **not** applied here — it is a post-query
     projection in the handler and never reaches the SQL text.
     """
-    where, params = _where_and_params(
+    clauses, params = _where_and_params(
         _INSTRUCTION_CONDITIONS,
         _INSTRUCTION_CONDITION_ORDER,
         {
@@ -459,11 +485,19 @@ def list_instructions(
             "billing_account_id": billing_account_id,
         },
     )
-    count_rows = _rows_of(conn.execute(_COUNT_INSTRUCTIONS + where, params))
+    count_rows = _rows_of(
+        conn.execute(count_from("billing_instruction", where=clauses), params)
+    )
     total = int(count_rows[0][0]) if count_rows else 0
     rows = _rows_of(
         conn.execute(
-            _SELECT_INSTRUCTIONS_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET,
+            select_from(
+                _INSTRUCTION_COLUMNS,
+                "billing_instruction",
+                where=clauses,
+                order_by=("created_at DESC",),
+                limit_offset=True,
+            ),
             params + (limit, offset),
         )
     )
@@ -775,7 +809,7 @@ def list_states(
     offset: int,
     limit: int,
 ) -> tuple[int, list[dict[str, Any]]]:
-    where, params = _where_and_params(
+    clauses, params = _where_and_params(
         _STATE_CONDITIONS,
         _STATE_CONDITION_ORDER,
         {
@@ -785,11 +819,19 @@ def list_states(
             "state": state,
         },
     )
-    count_rows = _rows_of(conn.execute(_COUNT_STATES + where, params))
+    count_rows = _rows_of(
+        conn.execute(count_from("billing_state", where=clauses), params)
+    )
     total = int(count_rows[0][0]) if count_rows else 0
     rows = _rows_of(
         conn.execute(
-            _SELECT_STATES_BASE + where + _STATE_LIST_ORDER_BY + _LIST_LIMIT_OFFSET,
+            select_from(
+                _STATE_COLUMNS,
+                "billing_state",
+                where=clauses,
+                order_by=("order_item_id ASC",),
+                limit_offset=True,
+            ),
             params + (limit, offset),
         )
     )
@@ -849,7 +891,7 @@ def list_fallout(
     offset: int,
     limit: int,
 ) -> tuple[int, list[dict[str, Any]]]:
-    where, params = _where_and_params(
+    clauses, params = _where_and_params(
         _FALLOUT_CONDITIONS,
         _FALLOUT_CONDITION_ORDER,
         {
@@ -859,24 +901,20 @@ def list_fallout(
             "instruction_id": instruction_id,
         },
     )
-    count_rows = _rows_of(conn.execute(_COUNT_FALLOUT + where, params))
+    count_rows = _rows_of(
+        conn.execute(count_from("billing_fallout", where=clauses), params)
+    )
     total = int(count_rows[0][0]) if count_rows else 0
     rows = _rows_of(
         conn.execute(
-            _SELECT_FALLOUT_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET,
+            select_from(
+                _FALLOUT_COLUMNS,
+                "billing_fallout",
+                where=clauses,
+                order_by=("created_at DESC",),
+                limit_offset=True,
+            ),
             params + (limit, offset),
         )
     )
     return total, [_fallout_from_row(row) for row in rows]
-
-
-# --------------------------------------------------------------------------
-# Outbox publish marking (design §8)
-# --------------------------------------------------------------------------
-
-
-def mark_outbox_published(conn: Executor, row_id: str) -> None:
-    """Conditional ``published_at`` update — publisher/sweeper races are
-    effect-free (a no-op means the other side won; consumers dedupe on
-    ``eventId``)."""
-    conn.execute(_MARK_OUTBOX_PUBLISHED, (row_id,))

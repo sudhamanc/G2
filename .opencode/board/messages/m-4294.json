@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T22:04:38.674Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-appointment-flowback: review-code PASS from code-reviewer",
+  "body": "Fresh full re-review at digest 18cbe000…f21cd: PASS. Merge 9ac002b8 brought main-side changes only (3d768a93 perf, 04985684 roadmap Writes); the change's own artifacts are byte-identical between af57156a and HEAD (git diff af57156a..HEAD over scope paths lists only factory records + main-side perf/test-infra edits: health.py ThreadPoolExecutor, session-scoped-moto conftests — main's committed work, covered by the fresh gate runs). All gates re-run fresh and green: hub 383/83%, PM 790/87% (162 warnings = RC-A8), py-common 437/94%, flowback contract 11, hub contract 90, PM contract 193/9xf/3xp/0 failed, appointment legs 25/25, dev suite 7 skipped, ruff+format+mypy --strict clean, redocly valid (2 pre-existing warnings), asyncapi 0 errors, openspec --strict valid, digest identical before/after. No blocker or major; advisory RC-A1..RC-A8 re-verified still accurate (m-3306..m-3313 stand). Remaining risk: deploy-gated live checks await the human-approved operator gate; archive-time wording reconciliation with listed owners.",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": "afa3b431-09fe-477d-9478-3849464fb001",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4294"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:56:16.450Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Task 2.9 complete: product-catalog migrated to the shared OutboxBinding; publish_state_change is a signature-identical shim delegating to OUTBOX.publish([row], provider=provider); the repository mark copy, its SQL constant and __all__ entry are deleted; the relocated conditional-mark test was replaced with a binding/delegation test. Product-catalog (349) and py-common (437) suites green; ruff check/format and package mypy --strict src clean. Pre-existing mypy errors remain only in untouched tests/product_catalog_fakedb.py when tests are included. Board review-request m-3071 posted to test-engineer.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "5eab3640-44ac-4e7b-ae3d-7b634d92b071",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3073"
+}

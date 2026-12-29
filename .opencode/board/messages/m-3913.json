@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:23:43.086Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3584",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified: tests/contract/test_capability_routing_contract.py 35 passed (12 Schemathesis new operations + pinned 401/403/404/409/503 matrix, paging headers, fields allow-list, Idempotency-Key required/replay, F-2 403-before-404, bounded Cedar resource ids/audit target, no hub events) and tests/integration/test_capability_routing_local.py 10 passed; services/integration-hub 605 passed. No finding.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3913"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:17:17.041Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: test PASS from test-engineer",
+  "body": "Re-ran the test stage at merged base head da8bb4d4 (feature commit 1e834ea7 + main merges 3d768a93 perf and 04985684) and refreshed factory/test-report.md. Merge impact reviewed (git show 3d768a93 --stat, 64 files: parallel runner/run_all_pytest, session-scoped moto conftests, infra construct, notifications/product-ordering/integration-hub perf paths, simulators cpq): none of the fixtures or paths relied on by this change's tests changed; delivered test files unchanged; no adaptation to test files/service conftests/production code needed. Current implementation digest ac64e04a31f7667bcff7ccac85b307dff41c0d4ee2b7a0190c59b2cc83adbcee verified identical before and after the final digest-verified suite; validation receipt d96a55ef-f9a1-4dca-ac01-7d2b8c55c3e6:1 unchanged. Checks: tests/repo 8 passed; integration suite 7 passed; py-common outbox+SQL 151 passed; py-common 475 passed; all 14 touched package suites green; coverage per package 88-96% (min integration_hub 83%, galaxy_common 94%); npm run lint 60/60 workspaces PASS; npm run typecheck 60/60 PASS; mypy --strict src 14/14 touched PASS; tests/contract 17 passed/27 skipped; tests/integration+tests/repo 74 passed/270 skipped; npx openspec validate --strict valid. Task 4.3 negative demo re-run: scratch f-string SQL failed the guard naming services/product-ordering/src/product_ordering/_guard_demo_scratch.py:2 [f-string]; scratch removed from the checkout (shell rm/unlink refused by current agent profile, so moved to approved temp path /private/var/folders/2q/m9zz4csj0rs2lyfr3_09l1wc0000gn/T/opencode/guard_demo_scratch.py.outside-repo — needs external removal); git status no scratch in repo; tests/repo 8 passed again. 1.7 gate: py-common 475 passed; no service src/test file touched by test stage (only factory/test-report.md modified). Pre-existing findings updated and recorded (not introduced by this change): bare root uv run pytest 72 collection errors (duplicate module basenames; PRE-1); canonical run_all_pytest exit 1 only for packages/api-clients (empty target) and tests target 36 pre-existing failures (PRE-4/PRE-5; tests/security 575 passed/19 failed pre-existing); root uv run ruff check 198 errors in untouched trees (PRE-3); pip-audit pillow 13.0.0 CVE-2026-137940 and npm audit 27 dev-tooling vulnerabilities (0 production) (PRE-6). Report refreshed with current digest, merged-base re-run evidence, updated coverage/suite tables; full 5-requirement/16-scenario traceability matrix, review-focus pins, design/ADR contracts and R-1 retro red-green evidence kept intact.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "ff285b46-fe15-4ca3-b505-ecd52c5f0920",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4266"
+}

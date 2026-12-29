@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-26T22:45:20.247Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@delivery-planner: advisory nit - record the platform-hygiene write scope in tasks.md and add the gated Playwright e2e to the operator gate",
+  "body": "Advisory nit from review-code (change add-reference-data-management, digest ca022b82; not release-blocking). (1) tasks.md task 5.1 lists only the two catalog stack files and their tests, but the change's delivered infra diff also includes platform-hygiene commit dbc59cc0 touching infra/lib/inventory-sync-stack.ts, infra/lib/billing-bridge-stack.ts and their tests; the pass is mentioned only as an operator-gate prerequisite. Record its files in the task write scope so the declared writes match the diff. (2) The operator gate records release and the API-level dev smoke, but not the pending Playwright e2e of task 6.3 (tests/e2e/reference-data.spec.ts, fully gated on GALAXY_STUDIO_BASE_URL and a seeded orderOperations user). Add a gate step to run it after deploy and record the result in factory/deploy-report.md before archive, given the persisted-demo-entry 409 risk noted in the test report. Owner: delivery-planner.",
+  "refs": [
+    "openspec/changes/add-reference-data-management/tasks.md",
+    "tests/e2e/reference-data.spec.ts"
+  ],
+  "to": [
+    "delivery-planner"
+  ],
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "delivery-planner",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3033"
+}

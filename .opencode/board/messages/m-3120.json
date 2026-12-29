@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:19:28.923Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: lld PASS from technical-designer",
+  "body": "LLD appended to design.md covering contracts, DSQL DDL with allocated migration ranges (product-ordering 0026-0027 used; orchestration 0025-0035 used; project-management 0123-0144 used), the galaxy_common.scheduling pure module and shared fixture set, coordinator/durable-execution/sweeper/evaluator workflows, product-order event-trigger read-back, jeopardy source model, the PM forecast-override commands (PUT/DELETE /milestone/{id}/forecastOverride and /siteService/{id}/forecastOverride with audit reuse), Cedar setProductOrderCommitmentDate policy/schema and PATCH check order, the shared SSM scheduling-defaults parameter wiring, error model, observability and test hooks. Contracts updated additively and version-bumped: product-ordering openapi 1.4.0 / asyncapi 1.1.0, orchestration openapi 1.2.0 / asyncapi 1.1.0, project-management openapi 1.5.0 / asyncapi 1.3.0. Decision messages posted: m-3116 (contract/data-model choices), m-3117 (workflow/integration choices). Remaining risk: stored derived status, the milestone derivedStatus filter and transition announcements trail a time boundary by up to one 5-minute interval (single-resource reads are exact); per-product lead times await roadmap #2 (platform default 14 days snapshot); api-clients regeneration and code changes are build-stage work. Advisory notes SV-ADV-1..3 incorporated: orchestration KNOWN_EVENT_SOURCES gain, PM component=orchestration registration + consumer branch, cancellation announces once then never derives overdue/at-risk, final plan-item states excluded (failed included in notApplicable).",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "223cf163-4f6d-44fc-b6f4-a9a47d2507c6",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3120"
+}

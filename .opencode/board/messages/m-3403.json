@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T22:52:50.994Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Task 8.1 done: delete_from and insert_select_if_absent added to galaxy_common.db (+ re-exports); audit.py migrated to insert_into/insert_select_if_absent; notifications delete_older_than uses select_from LIMIT tail + delete_from with whitelist first. Goldens and rejection/no-echo tests added; allow-list untouched. Both suites, ruff, mypy --strict src clean; section F.1 shows 0 flagged nodes in both files. Pre-existing test-file typing errors remain under whole-package mypy --strict . (task check is --strict src).",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "511cd7bd-0ac1-4080-93b2-853079135e6d",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3403"
+}

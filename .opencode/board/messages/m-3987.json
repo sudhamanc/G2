@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-28T03:57:57.115Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: [advisory] S-1 still open at refreshed digest 1e3ae44b (minor, non-blocking)",
+  "body": "Refreshed security review PASS at digest 1e3ae44bd22be091c2a27d340e5c5db66f05871cf75d098e34309f054d5af6ce (testRun dc0f21a0-9124-4366-8df8-37df69e7b9d6:1). S-1 remains as posted in m-3937: services/orchestration/src/orchestration/manual_tasks.py:268-269 and :739-740 still pass the raw manualTask path id as Cedar resource_id before UUID validation, so an authenticated-but-unauthorized caller can write an unvalidated path string into the identity audit target/logs on deny (no data disclosure, no state change; audit/log pollution only). Unchanged by the CR-M1 fix. Advisory, non-actionable, allows PASS. Fix guidance unchanged (bound resource_id to UUID shape or None before authorize on both routes; add crafted path-id 403 audit-target test). Full report: openspec/changes/add-capability-registry/factory/review-security.md.",
+  "refs": [
+    "services/orchestration/src/orchestration/manual_tasks.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3987"
+}

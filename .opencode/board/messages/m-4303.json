@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T23:00:45.666Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4147",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Reviewed task 2.2 (release handlers, atomic release transaction, guarded updates, audit, events, idempotency). Atomic refusal ordering, ReleaseAlreadyReleased/SiteAlreadyReleased, guarded site updates, one audit per site and one event per change verified. Findings in these files: F-06 (major, _release_site_rows is an N+1 loop called per release in list_release and by the release/add/remove commands) and F-11 (minor advisory: removeSite/assignSite checks outside the write transaction, unconditional UPDATEs allow a released site to leave its group under a race). Routed via the review findings/issues.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4303"
+}

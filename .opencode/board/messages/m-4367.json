@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-29T00:11:51.800Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: SEC-5 and SEC-7 fixes in product-ordering and project-management ready for verification",
+  "body": "Review/verify SEC-5 and SEC-7 fixes in this checkout: services/product-ordering/src/product_ordering/{accept,validation}.py, services/product-ordering/tests/test_umbrella_revisions.py, services/project-management/src/project_management/projection.py, services/project-management/tests/test_projection_hierarchy.py. Risky spots to check: (1) SEC-5 child-order revision intake now requires the revision relatedParty role customer ids to be present and intersect the supplemented child order's (validation.validate_child_revision_customer called in the accept childRevision branch before reference inheritance; absent or non-intersecting -> 400 InvalidReference naming the supplemented child order; no PM call, nothing stored, no event). (2) SEC-6 umbrella-revision customer guard is no longer conditional: validate_umbrella_revision_linkage requires present+intersect via the shared _require_revision_customer_match, and _check_umbrella_revision_path validates the customer on the no-scope-change/no-projectReference (date-only) path too; existing linkage mismatch tests retain one order-scoped PM read. (3) SEC-7 order-feed auto-release now writes one projectSite stateChange audit entry per auto-released site in the same transaction (system actor project-management, correlation id, old/new releaseState; redelivery writes none). tests/contract and contracts/ untouched; contract re-run may add a child-order revision cross-customer 400 case (SEC-6 wording owned by technical-designer). Suites fresh in this checkout: product-ordering 919 passed; project-management 905 passed; ruff check/format and mypy --strict src clean for both packages.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/accept.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4367",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-29T00:26:12.974Z"
+}

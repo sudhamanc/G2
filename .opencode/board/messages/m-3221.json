@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:55:44.639Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: threat-model PASS from security-reviewer",
+  "body": "Threat-model re-run (cycle 1) for add-archetype-registry: F-1 (major), F-2, F-3 and F-4 verified fixed in the revised design.md and ADR-0034 and closed. F-1: migration 0066 service_catalog_registry_guard; every archetype/modifier write and fulfillment-pattern published->retired transaction upserts the shared guard row first inside the OCC-retried db.transaction body, runs local rules 4a-4g and local guards after the upsert, and the losing writer retries, re-validates against the winner and returns a clean 400/409 (exhaustion 503); Workflows A/B/E and concurrency test hooks including a mutation check and post-scenario invariant reads added. F-2: ProductCatalogClient requires present/consistent X-Total-Count/X-Result-Count, returns only when remaining == 0, and maps page-cap/deadline/inconsistent headers to 503 naming product-catalog (never a partial list). F-3: modifier enumerated allowedValues edits evaluate active archetypes' patternVariants[].condition against the candidate definition -> 409 naming the archetype. F-4: ServiceCatalogClient validates the SSM-resolved URL against the pinned API Gateway execute-api host/path allowlist before use and caching (fail-closed 503, rejected URL never cached); Security/IAM and Configuration state and require build verification that only deployment/CloudFormation writes the parameter and no runtime role holds ssm:PutParameter. All STRIDE, common and Galaxy-specific checks updated to covered; remaining risk is the recorded accepted residuals R-1..R-10. Board threads m-3136 (verified+closed), m-3135/m-3137/m-3138 (resolved) all closed by security-reviewer; no source files changed.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "646bf6b2-9d24-41fc-8469-283b631179b9",
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3221"
+}

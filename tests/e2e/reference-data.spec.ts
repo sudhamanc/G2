@@ -16,19 +16,25 @@
  *      vendor/accessProvider/reasonCode; service-catalog:
  *      milestoneCode/jeopardyCode).
  *
- * STATUS — PENDING FRONTEND (tasks 4.1/4.2): `apps/studio` does not exist
- * yet, so this suite is GATED: it skips unless `GALAXY_STUDIO_BASE_URL`
- * points at a running Studio (local `npm run dev` or the dev deploy) and
- * `GALAXY_E2E_USERNAME`/`GALAXY_E2E_PASSWORD` name an order-operations user
- * (no order-operations demo user is seeded today — the identity stack seeds
- * only the role row; the deploy stage must provide one, as the task 8.2
- * smoke requires). The `data-testid`s are the design › UI pinned
- * conventions; the login form field names and the dialog internals follow
- * the identity-signin spec's Cognito managed-login conventions and MUST be
- * re-verified against the delivered Studio app (recorded in
- * factory/test-report.md).
+ * TESTID CONVENTION (design › UI, m-1962 / m-2602): the design pins
+ * `reference-data-row-{id}`, `reference-data-status-{id}`,
+ * `reference-data-edit-{id}` and `reference-data-retire-{id}` on the TMF
+ * resource id (UUID) — never on the entry code. Code is NOT a safe row key:
+ * the spec accepts the same code under another type. The delivered Studio
+ * screen adds an additive `reference-data-code-{code}` hook on the code cell;
+ * this spec resolves each row deterministically from that hook (narrowed by
+ * the Type cell) to its entry id, then asserts the id-keyed testids.
  *
- * Run (once Studio exists):
+ * STATUS — GATED ON DEPLOY: `apps/studio` now exists (tasks 4.1/4.2 landed),
+ * but the suite still skips unless `GALAXY_STUDIO_BASE_URL` points at a
+ * running Studio (local `npm run dev` or the dev deploy) and
+ * `GALAXY_E2E_USERNAME`/`GALAXY_E2E_PASSWORD` name an order-operations user
+ * (task 8.2 must seed one — the identity stack seeds only the role row).
+ * The Cognito hosted-UI login field names are the identity-signin spec's
+ * convention and must be re-verified against the deployed user pool when the
+ * gated run happens.
+ *
+ * Run (once the dev deploy + order-operations user exist):
  *
  *     GALAXY_STUDIO_BASE_URL=http://localhost:5173 \
  *       GALAXY_E2E_USERNAME=galaxy-order-ops \
@@ -38,7 +44,7 @@
  *       npx playwright test tests/e2e/reference-data.spec.ts
  */
 
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
 const BASE_URL = process.env.GALAXY_STUDIO_BASE_URL;
 const USERNAME = process.env.GALAXY_E2E_USERNAME;
@@ -51,15 +57,15 @@ const SCREEN_PATH = "/operations/reference-data";
 test.skip(
   !BASE_URL || !USERNAME || !PASSWORD,
   "reference-data e2e needs GALAXY_STUDIO_BASE_URL + GALAXY_E2E_USERNAME + " +
-    "GALAXY_E2E_PASSWORD (apps/studio lands with tasks 4.1/4.2; no " +
-    "order-operations demo user is seeded yet)",
+    "GALAXY_E2E_PASSWORD against a deployed Studio with a seeded " +
+    "order-operations user (task 8.2)",
 );
 
 /** Sign in through the app's Cognito PKCE login redirect, then land on the
  * reference-data screen. The hosted-UI field names follow the Cognito
  * managed login page (the identity-signin spec's convention) — re-verify
- * against the delivered app. */
-async function signInAndOpen(page: import("@playwright/test").Page) {
+ * against the deployed user pool. */
+async function signInAndOpen(page: Page) {
   await page.goto(`${BASE_URL}${SCREEN_PATH}`);
   // The auth guard redirects unauthenticated visits to the Cognito hosted UI.
   if (page.url().includes("oauth2") || page.url().includes("login")) {
@@ -70,6 +76,37 @@ async function signInAndOpen(page: import("@playwright/test").Page) {
     await page.goto(`${BASE_URL}${SCREEN_PATH}`);
   }
   await expect(page.getByTestId("reference-data-screen")).toBeVisible();
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Resolve the TMF entry id for a (type, code) pair from the rendered list.
+ *
+ * The design pins row/status/edit/retire testids on the entry id (UUID); the
+ * additive `reference-data-code-{code}` cell hook is the human-readable
+ * handle. Because the same code may exist under another type, the row is
+ * narrowed by its Type cell too. Exactly one row must match (codes are unique
+ * within a type), and the id is read from the row's own `data-testid`.
+ */
+async function resolveEntryId(page: Page, type: string, code: string): Promise<string> {
+  const matchingRows = page
+    .locator('tr[data-testid^="reference-data-row-"]')
+    .filter({ has: page.locator(`[data-testid="reference-data-code-${code}"]`) })
+    .filter({
+      has: page.locator('td[data-testid^="reference-data-col-type-"]', {
+        hasText: new RegExp(`^${escapeRegex(type)}$`),
+      }),
+    });
+  await expect(matchingRows).toHaveCount(1, { timeout: 15_000 });
+  const rowTestId = await matchingRows.first().getAttribute("data-testid");
+  const prefix = "reference-data-row-";
+  if (!rowTestId || !rowTestId.startsWith(prefix)) {
+    throw new Error(`unexpected row test id: ${rowTestId ?? "<none>"}`);
+  }
+  return rowTestId.slice(prefix.length);
 }
 
 test.describe("reference-data screen (order-operations)", () => {
@@ -87,13 +124,14 @@ test.describe("reference-data screen (order-operations)", () => {
       .fill("Site access denied at the customer premises");
     await dialog.getByTestId("reference-data-submit").click();
 
-    // The entry appears in the list immediately (no deploy, no polling —
-    // TanStack Query invalidation after the mutation).
-    const row = page.getByTestId("reference-data-row-SITE_ACCESS_DENIED");
+    // Resolve the created row from the code cell hook to its entry id, then
+    // assert the design's id-keyed row/status testids.
+    const entryId = await resolveEntryId(page, "reasonCode", "SITE_ACCESS_DENIED");
+    const row = page.getByTestId(`reference-data-row-${entryId}`);
     await expect(row).toBeVisible({ timeout: 15_000 });
-    await expect(
-      page.getByTestId("reference-data-status-SITE_ACCESS_DENIED"),
-    ).toContainText(/active/i);
+    await expect(page.getByTestId(`reference-data-status-${entryId}`)).toContainText(
+      /active/i,
+    );
   });
 
   test("surfaces the server's catch-all rejection in the error banner", async ({
@@ -114,10 +152,8 @@ test.describe("reference-data screen (order-operations)", () => {
     const banner = page.getByTestId("reference-data-error-banner");
     await expect(banner).toBeVisible({ timeout: 15_000 });
     await expect(banner).toContainText(/Generic/i);
-    // Nothing was created: the list does not gain the entry.
-    await expect(
-      page.getByTestId("reference-data-row-ACME-FIBER"),
-    ).toHaveCount(0);
+    // Nothing was created: no row carries the ACME-FIBER code cell.
+    await expect(page.getByTestId("reference-data-code-ACME-FIBER")).toHaveCount(0);
   });
 
   test("retires an entry through the UI — excluded from the active view", async ({
@@ -125,23 +161,26 @@ test.describe("reference-data screen (order-operations)", () => {
   }) => {
     await signInAndOpen(page);
 
-    // Seed an entry through the API-free path: create it in the UI first.
+    // Create the entry through the UI first (no seed data).
     await page.getByTestId("reference-data-create-button").click();
     const dialog = page.getByTestId("reference-data-form-dialog");
     await dialog.getByTestId("reference-data-field-type").selectOption("reasonCode");
     await dialog.getByTestId("reference-data-field-code").fill("PERMIT_PENDING");
     await dialog.getByTestId("reference-data-field-name").fill("Permit pending");
     await dialog.getByTestId("reference-data-submit").click();
-    await expect(page.getByTestId("reference-data-row-PERMIT_PENDING")).toBeVisible({
+
+    const entryId = await resolveEntryId(page, "reasonCode", "PERMIT_PENDING");
+    await expect(page.getByTestId(`reference-data-row-${entryId}`)).toBeVisible({
       timeout: 15_000,
     });
 
     // Retire through the confirmation dialog (irreversibility wording).
-    await page.getByTestId("reference-data-retire-PERMIT_PENDING").click();
+    await page.getByTestId(`reference-data-retire-${entryId}`).click();
     await page.getByTestId("reference-data-confirm-retire").click();
-    await expect(
-      page.getByTestId("reference-data-status-PERMIT_PENDING"),
-    ).toContainText(/retired/i, { timeout: 15_000 });
+    await expect(page.getByTestId(`reference-data-status-${entryId}`)).toContainText(
+      /retired/i,
+      { timeout: 15_000 },
+    );
 
     // The active-only view no longer returns it; the unfiltered list does.
     // (The screen's status filter is the observable surface of the API's
@@ -149,9 +188,9 @@ test.describe("reference-data screen (order-operations)", () => {
     // integration suites.)
     const statusFilter = page.getByTestId("reference-data-status-filter");
     await statusFilter.selectOption("active");
-    await expect(page.getByTestId("reference-data-row-PERMIT_PENDING")).toHaveCount(0);
+    await expect(page.getByTestId(`reference-data-row-${entryId}`)).toHaveCount(0);
     await statusFilter.selectOption("");
-    await expect(page.getByTestId("reference-data-row-PERMIT_PENDING")).toBeVisible();
+    await expect(page.getByTestId(`reference-data-row-${entryId}`)).toBeVisible();
   });
 
   test("the component toggle switches the type set", async ({ page }) => {

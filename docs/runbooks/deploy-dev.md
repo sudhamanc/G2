@@ -2436,6 +2436,154 @@ entries via the hub management API (`PATCH
 /tmf-api/integrationHubManagement/v5/integrationSystem/inventory-simulator`,
 `application/merge-patch+json`) — a registry data change, no redeploy.
 
+## 3t. Project hierarchy model — operator gate (add-project-hierarchy-model)
+
+This change ships with **deployment disabled** (`stages.deploy: false`): there
+is no executable deployment task, and the dev release plus the smoke checks are
+a **human-run operator gate** performed before the change is considered
+delivered (AGENTS.md §4.4). This section records the required release order,
+the SSM config seam, the migration-ledger check, the infrastructure validation
+gate and the dev smoke checks. It adds **no `cdk deploy` command** — the
+per-stack deploys are the existing §3i / §3o / §3j sections; the order is the
+constraint this gate states.
+
+### Release order (unchanged)
+
+The stack deploy order is **unchanged from the delivered order**:
+**ProductOrdering before ProjectManagement** — the ProjectManagement stack
+consumes the ProductOrdering `ApiEndpoint` output as `PRODUCT_ORDERING_BASE_URL`
+(the order-feed consumer reads orders back with its own M2M token). The SSM
+config seam (below) removes the **reverse** stack-level edge
+(product-ordering → project-management) **instead of reordering the stacks** —
+there is no CDK import of the PM stack, no `cdk.Lazy`, no
+`Fn.importValue`/`exportValue` between the two, so the CDK `DependencyCycle` is
+broken without reordering (board m-4084, ADR-0045). Then **service-ordering**.
+
+Deploy in this order with the existing per-stack sections:
+`Galaxy-dev-ProductOrdering` (§3i) → `Galaxy-dev-ProjectManagement` (§3o) →
+`Galaxy-dev-ServiceOrdering` (§3j).
+
+### SSM config seam (the one new parameter)
+
+`/galaxy/dev/project-management/api-endpoint` — the project-management API base
+URL.
+
+- The **project-management stack is the sole writer**, writing the parameter
+  from its own `ApiEndpoint` output. It is infrastructure-written configuration
+  — never request- or event-derived — so the no-SSRF-surface property is
+  unchanged.
+- The **product-ordering functions are read-only consumers**: they receive only
+  the parameter **name** via `PROJECT_MANAGEMENT_BASE_URL_PARAM` (static stack
+  configuration) and resolve the base URL **at invocation** through the
+  platform's Parameters mechanism — the **base URL is cached per execution
+  environment, the response is never cached** (site release state is read fresh
+  at every intake). One least-privilege `ssm:GetParameter` grant on the two
+  product-ordering functions, scoped to the parameter ARN **constructed from
+  account/region context** (never imported from the PM stack).
+- **Fail closed:** until the ProjectManagement stack has deployed and written
+  the parameter, product-ordering **child-order intake fails closed with `503
+  ProjectManagementUnavailable`** — nothing stored, the idempotency record is
+  not consumed as a success, and a retry under the same `Idempotency-Key`
+  creates exactly one order once the parameter is readable.
+
+### Migration-ledger check
+
+The migration custom resources apply the new migrations and record them in the
+`schema_migrations` DSQL ledger (re-deploys are no-ops):
+
+- **project-management `0145`–`0159`** (15 files): the three hierarchy tables
+  (`project_rollout_group`, `project_release`, `project_release_site`), the two
+  `project_site` columns (`release_state`, `rollout_group_id`) with the
+  conformant `NOT VALID` → async-`VALIDATE` constraint pattern, the re-runnable
+  `released` backfill (`0154`), and the five `CREATE INDEX ASYNC` statements.
+- **product-ordering `0028`–`0036`** (9 files): the three reference columns
+  (`order_classification`, `parent_order_id`, `project_external_id`), the
+  classification CHECK + same-component parent FK with the same conformant
+  pattern, and the two `CREATE INDEX ASYNC` statements.
+
+Confirm both migration custom resources completed:
+
+```bash
+aws cloudformation describe-stack-events --stack-name Galaxy-dev-ProjectManagement \
+  --profile aws-toolkit --region us-east-2
+aws cloudformation describe-stack-events --stack-name Galaxy-dev-ProductOrdering \
+  --profile aws-toolkit --region us-east-2
+```
+
+**Expected:** the `Custom::GalaxyProjectManagementMigrations` /
+`Custom::GalaxyProductOrderingMigrations` resources are `CREATE_COMPLETE` /
+`UPDATE_COMPLETE`, and the `schema_migrations` ledger carries the PM `0145`–
+`0159` and PO `0028`–`0036` entries. The backfill (`0154`) is **re-runnable** —
+a second application is a no-op and produces **no** outbox rows and **no**
+audit entries.
+
+### Infrastructure validation gate
+
+Before the release, the app must synth clean with **no `DependencyCycle`**,
+cdk-nag must report zero findings beyond the delivered baseline, and the
+bundled-migration parity tests must pass:
+
+```bash
+npm run synth --workspace @galaxy/infra
+(cd infra/lambda/project-management-migrations && uv run pytest tests/test_migrations.py -q)
+(cd infra/lambda/product-ordering-migrations && uv run pytest tests/test_migrations.py -q)
+```
+
+**Expected:** synth completes — cdk-nag `AwsSolutionsChecks` runs as a synth
+plugin (zero findings beyond the baseline) and there is **no `DependencyCycle`**
+(the SSM seam keeps the ProductOrdering and ProjectManagement stacks acyclic).
+Each parity suite's `test_bundled_sql_is_byte_identical_to_service_migrations`
+passes — the bundled `sql/` copies are byte-identical to the service migrations
+(PM 15 files, PO 9 files).
+
+### Dev smoke checks (after both stacks)
+
+Run **after both** the ProductOrdering and ProjectManagement stacks have
+deployed — child-order intake succeeds only once the PM stack has written the
+SSM parameter. The full umbrella → groups → releases → child orders → roll-up
+walkthrough is `docs/demo/add-project-hierarchy-model.md`; the gate checks are:
+
+```bash
+PO_URL=<ProductOrdering ApiEndpoint output>
+PM_URL=<ProjectManagement ApiEndpoint output>
+PM_BASE="$PM_URL/tmf-api/projectManagement/v5"
+ADMIN_TOKEN=<galaxy-admin access token>
+
+# 1. releaseView is M2M-only — a user token is denied (Cedar
+#    readProjectReleaseView is bound to sourceComponent == "product-ordering").
+curl -si "$PM_BASE/customerProject/<project-id>/releaseView" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" | head -1
+```
+
+**Expected (each check):**
+
+1. **Umbrella accepted → sites unreleased.** The CPQ simulator's
+   `tpl-umbrella-order` template is accepted `201` with `orderClassification:
+   "umbrella"`; the project's sites report `releaseState: "unreleased"`,
+   `changePath: "inPlace"`; no service orders are created for the umbrella.
+2. **A rollout group + a release → sites released.** `createRolloutGroup` /
+   `assignRolloutGroupSite` / `createRelease` / `releaseRelease` succeed; the
+   release's sites move `unreleased → released` atomically.
+3. **A child order → roll-up event.** A child order naming a released site is
+   accepted `201`; as it progresses, the umbrella rolls up and publishes a
+   parent `ProductOrderStateChangeEvent` next to the child's own event.
+4. **`releaseView` is M2M-only.** The curl above returns **`403`** for a user
+   token (the read is bound to the product-ordering M2M `sourceComponent`).
+5. **Child-order intake fails closed before the parameter exists.** Before the
+   ProjectManagement deploy writes `/galaxy/dev/project-management/api-endpoint`,
+   a child order naming a project returns **`503
+   ProjectManagementUnavailable`** (nothing stored); after the PM deploy and
+   parameter write, the same submission succeeds.
+
+### Common failures
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| Child-order intake `503 ProjectManagementUnavailable` after both stacks deployed | The PM stack has not written the SSM parameter, or the PO functions' `ssm:GetParameter` grant is missing | Confirm `Galaxy-dev-ProjectManagement` completed (it writes the parameter from its `ApiEndpoint`); check the PO functions' `PROJECT_MANAGEMENT_BASE_URL_PARAM` and the read-only grant |
+| `DependencyCycle` on synth | A stack-level PO → PM reference was reintroduced | The SSM seam must stay: no CDK import, no `cdk.Lazy`, no `Fn.importValue`/`exportValue` between the two stacks |
+| Backfill appears to have run twice | Re-ran `0154` | It is a no-op by design (no events, no audit entries) — nothing to fix |
+| `releaseView` returns data for a user token | The Cedar `sourceComponent` binding is missing | The read is M2M-only; check the additive `readProjectReleaseView` permit binds `sourceComponent == "product-ordering"` |
+
 ## 4. Smoke test, then idempotency re-run
 
 From the repo root, run the smoke test (it reads the URL from

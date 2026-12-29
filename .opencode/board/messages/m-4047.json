@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-28T19:15:43.941Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Migration numbering: PM async indexes need 0129-0133 (five files), design says 0129..0132",
+  "body": "design.md › Data model lists five CREATE INDEX ASYNC statements under the heading '0129..0132', but DSQL rule 9 (one statement per migration file, enforced by services/project-management/tests/test_migrations.py::test_each_file_is_exactly_one_statement) requires five separate files. Task 1.1 therefore allocates 0129-0133 and instructs the backend-developer to confirm the final numbers on the board before writing (mirroring the add-pm-assignment-and-checklists task 1.1 board-confirmation pattern). This is mechanical numbering only — no scope, spec or design behavior changes. Alternatives rejected: combining two indexes into one file (violates the one-statement-per-file test); renumbering the backfill (0128 must stay before the indexes that reference the columns it touches).",
+  "refs": [
+    "openspec/changes/add-project-hierarchy-model/design.md",
+    "openspec/changes/add-project-hierarchy-model/tasks.md"
+  ],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "plan",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4047"
+}

@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-26T22:47:13.775Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "D7: scheduled derived-date evaluation per owning component (orchestration sweeper extended; new PM evaluator)",
+  "body": "Clock-driven transitions (basis date passing, window boundary, window config change) have no upstream event. Orchestration's existing 5-min sweeper gains a derived-date pass plus order-read reconciliation for active plans (repairs missed date-change events, lazy backfill for pre-existing plans); project-management adds a new 5-min scheduled evaluator Lambda with its own least-privilege role. Both are pure diffs, idempotent; reads recompute the same rules exactly at request time; persisted derived-status columns back collection filters and announcements (<=5 min staleness). Alternatives rejected: shared sweeper across components (ownership violation), per-item durable timers (wrong tool, forbidden order-level execution), read-only computation (no transition events), event-only (Overdue never derived). See docs/adr/0037.",
+  "refs": [
+    "docs/adr/0037-per-component-scheduled-derived-date-evaluation.md",
+    "openspec/changes/add-four-date-model/design.md"
+  ],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3041"
+}

@@ -311,6 +311,26 @@ export class IdentityStack extends cdk.Stack {
         '    GalaxyIdentity::Action::"viewMapping"\n' +
         '  ], resource)\n' +
         '  when { principal is User && principal.roles.contains("integrationEngineer") };',
+      // add-capability-registry (task 1.7; design › §10.2, D8 / threat-model
+      // V-2): the two additive integrationEngineer role policies for capability
+      // routing. `manageCapabilityRouting` covers capability/adapter/route
+      // mutations; `capabilityRoutingRead` covers the config reads and the
+      // resolution query. User principals only (ICA-08 `principal is User`
+      // guard so a Client never evaluates `principal.roles`); `admin` rides the
+      // delivered `adminFullAccess` blanket and `customerProjectManager` holds
+      // neither (implicit deny → 403, fail closed). The named-`Client` policy
+      // for orchestration's M2M `resolveCapability` call lives in the
+      // IntegrationHub stack (it pins the ComponentIdentities-issued client
+      // id, so a reference here would close a CFN cycle — board m-1143).
+      capabilityRoutingManage:
+        'permit(principal, action == GalaxyIdentity::Action::"manageCapabilityRouting", resource)\n' +
+        '  when { principal is User && principal.roles.contains("integrationEngineer") };',
+      capabilityRoutingRead:
+        'permit(principal, action in [\n' +
+        '    GalaxyIdentity::Action::"viewCapabilityRouting",\n' +
+        '    GalaxyIdentity::Action::"resolveCapability"\n' +
+        '  ], resource)\n' +
+        '  when { principal is User && principal.roles.contains("integrationEngineer") };',
       // add-model-registry (task 6.1; design › §10, D11/R3): the
       // any-authenticated read/resolution permit — profile/binding reads +
       // resolution for ANY authenticated User or Client (the narrowing
@@ -386,6 +406,21 @@ export class IdentityStack extends cdk.Stack {
         'permit(principal, action == GalaxyIdentity::Action::"viewProductOrderData", resource) ' +
         'when { principal is User && (principal.roles.contains("orderOperations") ' +
         '|| principal.roles.contains("integrationEngineer")) };',
+      // add-four-date-model (task 5.1; ADR-0041, design › Detailed design —
+      // Cedar setProductOrderCommitmentDate): the dedicated least-privilege
+      // action for setting a ProductOrder's `expectedCompletionDate` (the firm
+      // order commitment). orderOperations holds it; admins ride the delivered
+      // adminFullAccess blanket: `principal is User && principal.roles.contains
+      // ("admin")`. No other role and no Client principal is granted it
+      // (implicit deny → 403, fail closed). The PATCH handler decides this
+      // action when `expectedCompletionDate` is present and ALSO
+      // manageProductOrder when any other patchable field (or a non-object
+      // body) is present — a mixed patch needs both; `requestedCompletionDate`
+      // stays under manageProductOrder. Same ICA-08 principal-type guard as
+      // the other role-keyed policies.
+      setProductOrderCommitmentDateAccess:
+        'permit(principal, action == GalaxyIdentity::Action::"setProductOrderCommitmentDate", resource) ' +
+        'when { principal is User && principal.roles.contains("orderOperations") };',
     };
     for (const [name, statement] of Object.entries(cedarPolicies)) {
       new verifiedpermissions.CfnPolicy(this, name, {
@@ -997,7 +1032,10 @@ function buildCedarSchema(): Record<string, unknown> {
         orchestrationCommand: {
           appliesTo: {
             principalTypes: ['User'],
-            resourceTypes: ['ProcessFlow', 'PlanItem', 'FalloutTask'],
+            // add-capability-registry (task 1.7; design › §10.3): ManualTask
+            // joins orchestrationCommand so manual-task completion is gated by
+            // the delivered orchestrationCommand action (orderOperations only).
+            resourceTypes: ['ProcessFlow', 'PlanItem', 'FalloutTask', 'ManualTask'],
           },
         },
         // add-orchestration (task 7.1; design › D14, m-1129 / TM-ORCH-01):
@@ -1015,7 +1053,11 @@ function buildCedarSchema(): Record<string, unknown> {
         viewOrchestrationData: {
           appliesTo: {
             principalTypes: ['User'],
-            resourceTypes: ['ProcessFlow', 'PlanItem', 'FalloutTask', 'OrderStatus'],
+            // add-capability-registry (task 1.7; design › §10.3): ManualTask
+            // joins viewOrchestrationData so manual-task reads are gated by the
+            // delivered orchestration-read action (orderOperations +
+            // integrationEngineer; CPM denied).
+            resourceTypes: ['ProcessFlow', 'PlanItem', 'FalloutTask', 'OrderStatus', 'ManualTask'],
           },
         },
         // add-notification-service (task 8.2; design › Security and IAM): the
@@ -1061,6 +1103,19 @@ function buildCedarSchema(): Record<string, unknown> {
         viewProductOrderData: {
           appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['ProductOrderAudit'] },
         },
+        // add-four-date-model (task 5.1; ADR-0041, design › Detailed design —
+        // Cedar setProductOrderCommitmentDate): the dedicated committed-date
+        // action on resource `ProductOrder` (the delivered `resource=
+        // "ProductOrder"` authorize() string used by product-ordering). User
+        // principals only — the permit below grants it to orderOperations and
+        // admins traverse the delivered adminFullAccess blanket; no Client
+        // principal (including the CPQ intake client) is granted it. The
+        // schema registers it as a reference-only action (validation is OFF),
+        // like the other platform actions. Resource type `ProductOrder` is
+        // already declared under entityTypes.
+        setProductOrderCommitmentDate: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['ProductOrder'] },
+        },
         // add-installed-base-read-and-adopt (task 7.1; design › Security and
         // IAM): the four installed-base / adoption actions. `readInstalledBase`
         // gates the live installed-base reads (both principal kinds — the
@@ -1092,6 +1147,69 @@ function buildCedarSchema(): Record<string, unknown> {
             principalTypes: ['User'],
             resourceTypes: ['AdoptionBatch', 'AdoptionEntry'],
           },
+        },
+        // add-archetype-registry (task 7.3; design › Security and IAM › Cedar
+        // reference schema): the archetype/modifier registry mutation action —
+        // gated for User principals only (a Client principal has no `roles`
+        // and fails closed). The ONLY permit is
+        // `name/serviceCatalogManageArchetypeRegistry` in Galaxy-dev-
+        // ServiceCatalog (task 7.1) for `admin` or `serviceDesigner`; NO permit
+        // is added here (the delivered adminFullAccess blanket also covers
+        // admins). Registry reads and `archetypeResolution` are
+        // authentication-only (no Cedar call). Reference-only (validation is
+        // OFF); resource type matches the service's `resource=`
+        // `ArchetypeRegistryResource`.
+        manageArchetypeRegistry: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['ArchetypeRegistryResource'] },
+        },
+        // add-capability-registry (task 1.7; design › §10.3, D8 / threat-model
+        // V-2): the three additive capability-routing actions.
+        // `manageCapabilityRouting` and `viewCapabilityRouting` apply to User
+        // principals only (integrationEngineer via the two role policies above;
+        // admin via the delivered blanket; no Client permit). `resolveCapability`
+        // applies to [User, Client] — users via `capabilityRoutingRead` and the
+        // orchestration M2M client via the IntegrationHub stack's named-Client
+        // `orchestrationCapabilityResolution` permit. Reference-only (validation
+        // is OFF); resource types match the router's Cedar `resource=` strings.
+        manageCapabilityRouting: {
+          appliesTo: {
+            principalTypes: ['User'],
+            resourceTypes: ['Capability', 'CapabilityAdapter', 'CapabilityRoute'],
+          },
+        },
+        viewCapabilityRouting: {
+          appliesTo: {
+            principalTypes: ['User'],
+            resourceTypes: ['Capability', 'CapabilityAdapter', 'CapabilityRoute'],
+          },
+        },
+        resolveCapability: {
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['Capability'] },
+        },
+        // add-project-hierarchy-model (task 7.1; design › Security and IAM;
+        // threat-model S2/I1/I3/E2): the three release-driven-hierarchy
+        // actions. `manageRolloutGroup` (group create/rename/assignManager/
+        // assignSite/removeSite) and `manageRelease` (release create/addSite/
+        // removeSite/release) are customer-scoped command actions — User
+        // principals only (an assigned customerProjectManager, granted by the
+        // ProjectManagement stack's role-keyed permits; admin rides the
+        // delivered adminFullAccess blanket; a Client is denied). Fail closed:
+        // an unavailable policy service is 503 PolicyServiceUnavailable, never
+        // access. `readProjectReleaseView` is the internal M2M releaseView
+        // read — Client principals only, bound to
+        // `context.sourceComponent == "product-ordering"` by the additive
+        // ProjectManagement-stack permit (never part of the PM user REST
+        // surface). The resource types match the hierarchy decision resources
+        // (RolloutGroup / Release / ProjectReleaseView). Reference-only
+        // (validation is OFF).
+        manageRolloutGroup: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['RolloutGroup'] },
+        },
+        manageRelease: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['Release'] },
+        },
+        readProjectReleaseView: {
+          appliesTo: { principalTypes: ['Client'], resourceTypes: ['ProjectReleaseView'] },
         },
       },
       entityTypes: {
@@ -1210,6 +1328,28 @@ function buildCedarSchema(): Record<string, unknown> {
         NotificationDelivery: entityType(),
         NotificationUnresolvedResolution: entityType(),
         DeadlineSweep: entityType(),
+        // add-archetype-registry (task 7.3): the archetype/modifier registry
+        // decision resource referenced by the `manageArchetypeRegistry`
+        // action's appliesTo.
+        ArchetypeRegistryResource: entityType(),
+        // add-capability-registry (task 1.7; design › §10.3): the capability
+        // routing decisions resources and the manual-task decision resource.
+        // Empty attribute records like the delivered decision resources;
+        // reference-only (validation is OFF).
+        Capability: entityType(),
+        CapabilityAdapter: entityType(),
+        CapabilityRoute: entityType(),
+        ManualTask: entityType(),
+        // add-project-hierarchy-model (task 7.1; design › Security and IAM):
+        // the release-driven-hierarchy decision resources referenced by the
+        // three new actions' appliesTo above (the delivered project-management
+        // service passes resource="RolloutGroup" / "Release" for the new
+        // commands and "ProjectReleaseView" for the internal M2M releaseView
+        // read; the reference schema matches the code). Reference-only
+        // (validation is OFF).
+        RolloutGroup: entityType(),
+        Release: entityType(),
+        ProjectReleaseView: entityType(),
       },
     },
   };

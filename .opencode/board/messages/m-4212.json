@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T21:05:16.059Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3891",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Merged-tree re-test complete after main merge (HEAD 77481982, digest fb0bd1138c493c263101adf2f9e59939ed00a342467cdf003b59ae2400fc70b5, validation ce759496-784e-4eac-8b20-47a4fe518f76:1). All task verify suites green: contract 37/2-skip base + 42 with schemathesis (138 across three modules), integration 13, e2e 1, security 55, four package suites 573/658/686/932, infra lambdas 49, infra stacks 149; API clients 3 + tsc; openspec strict valid; Redocly 0 errors; npm/pip audits clean. Report refreshed at factory/test-report.md with new digest and merged-tree timings/counts; CR-1/2/3 mappings retained.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4212"
+}

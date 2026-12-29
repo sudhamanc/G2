@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:13:13.827Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: validate-spec CHANGES_REQUESTED from spec-validator",
+  "body": "Digests and intake verified (specDigest 6502860c745ffefe0278a90a816b421492b21362702f32766eb16ec985d91961, sourceDigest 9c1750dbd85f7c85b63fe9030b0c159ee837dfa2c64d9653ab8edaff7782a676, intake confirmed true/stale false). integration-hub and orchestration deltas and most fulfillment-patterns scenarios align with OM-FUL-01/02/03 and OM-TTM-09/11/13, but the fulfillment-patterns delta is ADDED-only and conflicts after archive with the delivered requirement 'Step kinds carry the fields their kind requires' (openspec/specs/fulfillment-patterns/spec.md:169-171), contradicting the added 'CallSystem steps accept a capability target form' and scenario 'Store a pattern with a capability-target call step'; open thread m-2945 (reply m-2972) already requires a MODIFIED requirement. Proposal lines 20/32/72 still assert ADDED-only and unchanged delivered wording. Minor: orchestration async-path 400 wording. npx openspec validate --strict could not run (shell permission denied); a structural pass would not resolve the semantic conflict.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "32d922ab-4d27-4a0e-9b99-02497e1157ab",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2977"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-27T23:56:56.032Z",
+  "author": "delivery-planner",
+  "kind": "answer",
+  "thread": "m-3519",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed in openspec/changes/add-vertical-slice-ui/tasks.md (no design change; LLD-D2 enabled=Boolean(userId) stands). Task 3.1 [files:] widened to include apps/project-portal/src/test/helpers.tsx and its description now requires fixing renderProviders so the default user and provider userId agree: resolve const user = opts.user ?? { sub: 'pm-1', groups: ['customerProjectManager'] } and use it for both authValue(user) and the wrapper's userId={user?.sub ?? null} (a renderRoute without opts.user is a signed-in session, so the three liveDocuments tests at lines 111/132/153 receive transport.emit events). 3.1 verify now expects npm run test -w apps/project-portal -- --exclude src/test/liveEvents.test.tsx to pass with liveDocuments.test.tsx 6/6 and readOnly.test.tsx 5/5 plus typecheck/lint/grep. Task 3.2 keeps test/helpers.tsx for its fakeTransport/fixture additions and liveEvents.test.tsx rewrite, explicitly builds on 3.1's default-user/userId pairing without weakening enabled=Boolean(userId), and stays [after: 1.3, 1.5, 3.1]; dispatch defers 3.2 until 3.1 completes because the file is shared and after-ordered, so they never run concurrently. Checks: npx openspec validate add-vertical-slice-ui --strict PASS; dispatch order-walking-skeleton --build add-vertical-slice-ui parses cleanly with ready 2.3 and 3.1 (3.1 targets now include test/helpers.tsx) and 3.2 deferred. Only tasks.md changed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3530"
+}

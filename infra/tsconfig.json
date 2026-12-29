@@ -18,7 +18,8 @@
     "inlineSourceMap": true,
     "inlineSources": true,
     "experimentalDecorators": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "isolatedModules": true
   },
   "include": ["bin/**/*.ts", "lib/**/*.ts", "test/**/*.ts"]
 }

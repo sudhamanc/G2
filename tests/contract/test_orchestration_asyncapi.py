@@ -1,4 +1,5 @@
-"""AsyncAPI envelope tests for the seven orchestration events (task 8.2).
+"""AsyncAPI envelope tests for the ten orchestration events (task 8.2; the
+three add-four-date-model types were added to the drift list for m-3339).
 
 Every produced message is validated against ``contracts/asyncapi/
 orchestration.yaml`` — ``type``, ``source = urn:galaxy:orchestration``,
@@ -55,7 +56,8 @@ EVENT_HUB_PATH = ROOT / "contracts" / "asyncapi" / "event-hub.yaml"
 COMPONENT = "orchestration"
 SOURCE = "urn:galaxy:orchestration"
 
-#: The seven produced event types (the contract's message names).
+#: The ten produced event types (the contract's message names) — the seven
+#: delivered types plus the three add-four-date-model types (m-3339).
 EVENT_TYPES = [
     "OrchestrationPlanCreateEvent",
     "OrchestrationPlanStateChangeEvent",
@@ -64,6 +66,9 @@ EVENT_TYPES = [
     "PlanJeopardyRaisedEvent",
     "PlanJeopardyClearedEvent",
     "PlanMilestoneReachedEvent",
+    "PlanItemDateChangeEvent",
+    "PlanItemAtRiskRaisedEvent",
+    "PlanItemAtRiskClearedEvent",
 ]
 
 
@@ -167,6 +172,15 @@ def _item_row(**overrides: Any) -> dict[str, Any]:
         "step_name": "Service live",
         "site_id": "site-a",
         "due_date": "2026-12-31T00:00:00+00:00",
+        # add-four-date-model columns (m-3339: the three new builders read them).
+        "product_order_item_id": "poi-1",
+        "requested_date": "2027-03-31T00:00:00+00:00",
+        "committed_date": "2027-02-20T00:00:00+00:00",
+        "forecast_date": "2027-02-25T00:00:00+00:00",
+        "actual_date": "2027-02-10T12:00:00+00:00",
+        "sla_basis_date": "2027-02-20T00:00:00+00:00",
+        "sla_basis_source": "committed",
+        "derived_status": "complete",
     }
     row.update(overrides)
     return row
@@ -210,6 +224,21 @@ def _specs() -> list[tuple[str, EventSpec]]:
             ),
         ),
         ("PlanMilestoneReachedEvent", events.milestone_reached_spec(_item_row())),
+        ("PlanItemDateChangeEvent", events.item_date_change_spec(_item_row())),
+        (
+            "PlanItemAtRiskRaisedEvent",
+            events.item_at_risk_raised_spec(
+                _item_row(state="waiting", derived_status="atRisk"),
+                reason="forecast-past-basis",
+            ),
+        ),
+        (
+            "PlanItemAtRiskClearedEvent",
+            events.item_at_risk_cleared_spec(
+                _item_row(state="waiting", derived_status="onTrack"),
+                reason="committed-date-extended",
+            ),
+        ),
     ]
 
 

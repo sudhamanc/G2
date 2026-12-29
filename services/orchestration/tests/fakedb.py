@@ -43,6 +43,11 @@ _JSONB_COLUMNS = frozenset(
         "new_values",
         "context",
         "input_values",
+        # add-capability-registry: the plan item's completion data (jsonb
+        # dict) and the manual task's characteristics snapshot (jsonb list);
+        # never filtered, indexed or sorted.
+        "completion_data",
+        "characteristics",
     }
 )
 
@@ -51,13 +56,24 @@ _INSERT_RE = re.compile(
     r"(?:\s*ON CONFLICT \((?P<conf>\w+)\) DO UPDATE SET (?P<sets>.+))?\s*$",
     re.IGNORECASE | re.DOTALL,
 )
+#: One ORDER BY key (``col`` or ``col ASC|DESC``) and a comma-separated
+#: multi-key clause (e.g. the manual-task list's ``created_at DESC, id DESC``).
+_ORDER_ITEM = r"\w+(?:\s+(?:ASC|DESC))?"
 _SELECT_RE = re.compile(
     r"SELECT\s+(?P<cols>.+?)\s+FROM\s+(?P<table>\w+)"
     r"(?:\s+WHERE\s+(?P<where>.+?))?"
-    r"(?:\s+ORDER\s+BY\s+(?P<order>\w+)(?:\s+(?P<dir>ASC|DESC))?)?"
+    rf"(?:\s+ORDER\s+BY\s+(?P<order>{_ORDER_ITEM}(?:\s*,\s*{_ORDER_ITEM})*))?"
     r"(?:\s+LIMIT\s+%s(?:\s+OFFSET\s+%s)?)?\s*$",
     re.IGNORECASE | re.DOTALL,
 )
+#: The ORDER BY clause of a SELECT body, with ``_select`` sorting by every key
+#: in priority order (per-key ``ASC|DESC``; the least-significant key sorts
+#: first so the stable sort preserves the earlier keys).
+_ORDER_BY_RE = re.compile(
+    r"\bORDER\s+BY\s+(?P<clause>.+?)(?=\s+LIMIT\s+%s|\s*$)",
+    re.IGNORECASE | re.DOTALL,
+)
+_ORDER_KEY_RE = re.compile(r"(?P<col>\w+)(?:\s+(?P<dir>ASC|DESC))?", re.IGNORECASE)
 _COUNT_RE = re.compile(
     r"SELECT\s+COUNT\(\*\)\s+FROM\s+(?P<table>\w+)"
     r"(?:\s+WHERE\s+(?P<where>.+?))?\s*$",
@@ -120,6 +136,30 @@ def _sort_key(value: Any) -> tuple[int, object]:
     if isinstance(parsed, datetime):
         return (1, parsed.timestamp())
     return (0, str(value))
+
+
+def _parse_order_by(sql: str) -> list[tuple[str, bool]]:
+    """The ``(column, descending)`` keys of a SELECT's ``ORDER BY`` clause, in
+    priority order. Accepts multi-key comma-separated clauses with a per-key
+    ``ASC|DESC`` (e.g. ``ORDER BY created_at DESC, id DESC``) and preserves
+    the single-key form."""
+    order_match = _ORDER_BY_RE.search(sql)
+    if not order_match:
+        return []
+    keys: list[tuple[str, bool]] = []
+    for part in order_match.group("clause").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        key_match = _ORDER_KEY_RE.fullmatch(part)
+        assert key_match, f"FakeDSQL: unsupported ORDER BY key {part!r}"
+        keys.append(
+            (
+                key_match.group("col"),
+                (key_match.group("dir") or "ASC").upper() == "DESC",
+            )
+        )
+    return keys
 
 
 def _apply_where(
@@ -208,6 +248,19 @@ _DEFAULTS: dict[str, dict[str, Any]] = {
         "last_action": None,
         "action_comment": None,
         "resolved_at": None,
+        "created_at": "now()",
+        "updated_at": "now()",
+    },
+    # add-capability-registry (migration 0026): mirrors the orchestration_
+    # manual_task DDL defaults for paths that omit DDL-defaulted columns —
+    # ``state`` open, ``characteristics`` [], nullable completion fields,
+    # server timestamps and a generated uuid id.
+    "orchestration_manual_task": {
+        "id": "uuid()",
+        "state": "open",
+        "characteristics": [],
+        "completed_at": None,
+        "completed_by": None,
         "created_at": "now()",
         "updated_at": "now()",
     },
@@ -399,10 +452,10 @@ class FakeDSQL:
         if where:
             rows, idx = _apply_where(rows, where, params)
 
-        order = match.group("order")
-        if order:
-            reverse = (match.group("dir") or "ASC").upper() == "DESC"
-            rows.sort(key=lambda row: _sort_key(row.get(order)), reverse=reverse)
+        # Multi-key ORDER BY: the least-significant key sorts first so the
+        # stable sort preserves the earlier keys' ordering.
+        for col, reverse in reversed(_parse_order_by(match.string)):
+            rows.sort(key=lambda row, c=col: _sort_key(row.get(c)), reverse=reverse)
 
         cols_raw = match.group("cols").strip()
         cols = _split_cols(cols_raw)

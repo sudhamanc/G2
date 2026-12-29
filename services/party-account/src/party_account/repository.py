@@ -16,10 +16,7 @@ honored throughout (AGENTS.md §8.4):
   happen inside the aborted transaction);
 - the PM row-filter is pushed into SQL on the typed columns
   (``WHERE external_id = ANY(%s)`` / ``WHERE customer_external_id = ANY(%s)``,
-  the delivered ICA-09 pattern) — the assigned keys are parameters;
-- the outbox publish mark is the conditional
-  ``UPDATE … WHERE id = %s AND published_at IS NULL`` (OCC-safe by
-  construction — the event-hub sweeper's pattern).
+  the delivered ICA-09 pattern) — the assigned keys are parameters.
 
 Rows are returned as plain dicts (the handlers map them to TMF resources);
 ``jsonb`` columns (``attributes``, ``counts``) come back parsed by psycopg.
@@ -32,7 +29,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from galaxy_common.db import Executor, _rows_of
+from galaxy_common.db import Executor, _rows_of, count_from, select_from
 
 __all__ = [
     "accounts_by_external_id",
@@ -49,7 +46,6 @@ __all__ = [
     "list_interactions",
     "list_party_roles",
     "list_sync_runs",
-    "mark_outbox_published",
     "party_roles_by_external_id",
     "party_roles_by_external_ids",
     "reconcile_stale_sync_runs",
@@ -408,21 +404,32 @@ def accounts_by_external_id(conn: Executor, external_id: str) -> list[dict[str, 
 def _paged_query(
     conn: Executor,
     *,
-    select_sql: str,
-    count_sql: str,
-    order_by: str,
+    table: str,
+    columns: tuple[str, ...],
+    order_by: tuple[str, ...],
     where: list[str],
     params: list[Any],
     offset: int,
     limit: int,
 ) -> tuple[int, list[tuple[Any, ...]]]:
-    """The shared paged collection query (filters + row-filter pushed into SQL)."""
-    clause = (" WHERE " + " AND ".join(where)) if where else ""
-    total_rows = _rows_of(conn.execute(count_sql + clause, params))
+    """The shared paged collection query (filters + row-filter pushed into SQL).
+
+    Statements are composed through ``count_from`` / ``select_from`` (design
+    §E.1(b)/(d)): identifying parts are validated fail-closed and the fixed
+    ``where`` fragment literals are joined inside the composers; values stay
+    ``%s``-bound.
+    """
+    total_rows = _rows_of(conn.execute(count_from(table, where=where), params))
     total = int(total_rows[0][0]) if total_rows else 0
     rows = _rows_of(
         conn.execute(
-            select_sql + clause + " ORDER BY " + order_by + " LIMIT %s OFFSET %s",
+            select_from(
+                columns,
+                table,
+                where=where,
+                order_by=order_by,
+                limit_offset=True,
+            ),
             [*params, limit, offset],
         )
     )
@@ -454,9 +461,9 @@ def list_customers(
         params.append(row_filter)
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_CUSTOMER,
-        order_by="created_at",
-        count_sql="SELECT COUNT(*) FROM party_customer",
+        table="party_customer",
+        columns=_CUSTOMER_COLUMNS,
+        order_by=("created_at",),
         where=where,
         params=params,
         offset=offset,
@@ -493,9 +500,9 @@ def list_party_roles(
         params.append(row_filter)
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_PARTY_ROLE,
-        order_by="created_at",
-        count_sql="SELECT COUNT(*) FROM party_role",
+        table="party_role",
+        columns=_PARTY_ROLE_COLUMNS,
+        order_by=("created_at",),
         where=where,
         params=params,
         offset=offset,
@@ -532,9 +539,9 @@ def list_accounts(
         params.append(row_filter)
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_ACCOUNT,
-        order_by="created_at",
-        count_sql="SELECT COUNT(*) FROM party_account",
+        table="party_account",
+        columns=_ACCOUNT_COLUMNS,
+        order_by=("created_at",),
         where=where,
         params=params,
         offset=offset,
@@ -562,16 +569,17 @@ def party_roles_by_external_ids(
     ``notFound`` (indistinguishable from unknown — no existence leak).
     """
     params: list[Any] = [external_ids]
-    where = "external_id = ANY(%s)"
+    where = ["external_id = ANY(%s)"]
     if row_filter is not None:
-        where += " AND customer_external_id = ANY(%s)"
+        where.append("customer_external_id = ANY(%s)")
         params.append(row_filter)
-    rows = _rows_of(
-        conn.execute(
-            _SELECT_PARTY_ROLE + " WHERE " + where + " ORDER BY created_at",
-            params,
-        )
+    sql = select_from(
+        _PARTY_ROLE_COLUMNS,
+        "party_role",
+        where=where,
+        order_by=("created_at",),
     )
+    rows = _rows_of(conn.execute(sql, params))
     return [_row_to_dict(_PARTY_ROLE_COLUMNS, row) for row in rows]
 
 
@@ -583,16 +591,17 @@ def accounts_by_external_ids(
 ) -> list[dict[str, Any]]:
     """The resolution read on ``party_account`` (same row-filter rule)."""
     params: list[Any] = [external_ids]
-    where = "external_id = ANY(%s)"
+    where = ["external_id = ANY(%s)"]
     if row_filter is not None:
-        where += " AND customer_external_id = ANY(%s)"
+        where.append("customer_external_id = ANY(%s)")
         params.append(row_filter)
-    rows = _rows_of(
-        conn.execute(
-            _SELECT_ACCOUNT + " WHERE " + where + " ORDER BY created_at",
-            params,
-        )
+    sql = select_from(
+        _ACCOUNT_COLUMNS,
+        "party_account",
+        where=where,
+        order_by=("created_at",),
     )
+    rows = _rows_of(conn.execute(sql, params))
     return [_row_to_dict(_ACCOUNT_COLUMNS, row) for row in rows]
 
 
@@ -682,9 +691,9 @@ def list_interactions(
         params.append(order_id)
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_INTERACTION,
-        order_by="created_at",
-        count_sql="SELECT COUNT(*) FROM party_interaction",
+        table="party_interaction",
+        columns=_INTERACTION_COLUMNS,
+        order_by=("created_at",),
         where=where,
         params=params,
         offset=offset,
@@ -773,30 +782,12 @@ def list_sync_runs(
         params.append(status)
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_SYNC_RUN,
-        order_by="started_at DESC, id DESC",
-        count_sql="SELECT COUNT(*) FROM party_sync_run",
+        table="party_sync_run",
+        columns=_SYNC_RUN_COLUMNS,
+        order_by=("started_at DESC", "id DESC"),
         where=where,
         params=params,
         offset=offset,
         limit=limit,
     )
     return total, [_row_to_dict(_SYNC_RUN_COLUMNS, row) for row in rows]
-
-
-# --------------------------------------------------------------------------
-# Outbox publish mark (conditional — OCC-safe by construction)
-# --------------------------------------------------------------------------
-
-
-def mark_outbox_published(conn: Executor, row_id: str) -> None:
-    """``UPDATE … WHERE id = %s AND published_at IS NULL`` — the conditional
-    publish mark (OCC-safe by construction: a concurrent publisher or the
-    sweeper marking the same row cannot double-publish — the second UPDATE
-    matches no row; and a double-publish is effect-free anyway, consumers
-    dedupe on ``eventId``)."""
-    conn.execute(
-        "UPDATE party_account_outbox SET published_at = now() "
-        "WHERE id = %s AND published_at IS NULL",
-        (row_id,),
-    )

@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-26T23:01:44.076Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review task 2.11: model-registry env-table preservation pin",
+  "body": "Task 2.11 done: only services/model-registry/tests/test_events.py changed. Added two pins for design §G.4 (production code untouched): (1) test_env_outbox_table_resolved_at_import_and_bound_to_outbox reloads model_registry.events with GALAXY_OUTBOX_TABLE=model_registry_outbox_envpin and asserts outbox_table() == OUTBOX_TABLE == OUTBOX.table == that value, and that a later env change does not move OUTBOX.table (binding holds the import-time constant); (2) test_invalid_env_outbox_table_fails_closed_at_binding_construction reloads with GALAXY_OUTBOX_TABLE='model_registry_outbox\\n' (passes OutboxWriter's regex, caught by OutboxBinding.safe_identifier) and asserts ValueError with 'invalid SQL identifier' and no echo of the rejected value. TDD: red observed against a drifted shadow copy of model_registry (OUTBOX_TABLE hardcoded to the default) in a temp dir outside the repo — both tests failed (env override not reflected; DID NOT RAISE); green on the real code with no production change. Checks: model-registry 202 passed, ruff check/format clean, mypy --strict src clean (13 files; tests have pre-existing unrelated mypy noise, none on the new lines). Risky spots: (a) the tests importlib.reload(model_registry.events) and restore env + reload in finally — verify suite ordering independence; (b) the invalid-value case targets the binding's safe_identifier (trailing newline), not OutboxWriter's pre-existing echo message. Files changed: services/model-registry/tests/test_events.py.",
+  "refs": [
+    "services/model-registry/tests/test_events.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3084",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:16.514Z"
+}

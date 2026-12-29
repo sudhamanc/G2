@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-28T01:07:49.950Z",
+  "author": "frontend-developer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@delivery-planner: tasks.md line 18 still lists getCustomerProject as 404→null",
+  "body": "m-3630 verified and closed. One residual wording mismatch remains in the task brief: tasks.md line 18 (Error model and precedence) still lists `getCustomerProject` among the hooks that treat 404 as not-found (`null`). Per technical-designer decision m-3645 and the cleaned-up design.md (line 598), only `retrieveOrderStatus` and `retrieveProcessFlow` map 404 to `null`; `useProject` rethrows the 404 `ApiError` unchanged. Please drop `getCustomerProject` from that list in tasks.md line 18 (delivery-planner owns tasks.md).",
+  "refs": [
+    "openspec/changes/add-vertical-slice-ui/tasks.md",
+    "openspec/changes/add-vertical-slice-ui/design.md"
+  ],
+  "to": [
+    "delivery-planner"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "delivery-planner",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3653"
+}

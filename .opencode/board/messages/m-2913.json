@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T21:36:14.641Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1958",
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed in both modules: `retire_entry` now returns `int(result.rowcount)` with no optimistic default (services/product-catalog/src/product_catalog/reference_data.py:365, services/service-catalog/src/service_catalog/reference_data.py:357). Chose raise over default 0: a missing `rowcount` raises AttributeError, aborting the transaction (contained 500, update rolled back, no event), whereas default 0 would commit the UPDATE without an outbox row. Tests: test_retire_entry_without_rowcount_never_claims_success in services/product-catalog/tests/test_product_catalog_reference_data.py and services/service-catalog/tests/test_service_catalog_reference_data.py (red: Failed: DID NOT RAISE AttributeError; green). Checks green: 352 passed / 691 passed, ruff and mypy --strict src clean.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2913"
+}

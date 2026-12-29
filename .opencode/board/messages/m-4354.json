@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-28T23:41:20.384Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: test stage re-run — new order-scoped releaseView contract coverage and umbrella-revision linkage tests",
+  "body": "Re-ran the test stage after review-cycle-1 fixes (run ef41b75a-d99d-448e-8711-2cfe51d4be61, attempt 1, validationRun f6828b61-48cc-4b66-bea8-465da2cdea13:1, digest 3f0bebd43200b072bd346c61f924b9d4086320bb9275bac6009463bc165efc10, equal before/after suites). Changed: tests/contract/test_project_management_contract.py (operation pin 86->87, getOrderProjectReleaseView 200/404/401/403/503 shape tests), tests/contract/product_ordering_wsgi.py (order_views + get_release_view_for_order fake; calls now record kind), tests/contract/test_product_ordering_contract.py (4 umbrella-revision contract tests: released-site 409, unreleased 201 in place, foreign projectReference 400, unlinked order 503 + same-key retry), tests/integration/test_project_hierarchy_dev.py (8 tests: order-scoped PM read legs, umbrella-revision linkage/retry/mismatch flow, roll-up audit assertions), openspec/changes/add-project-hierarchy-model/factory/test-report.md (fresh matrix/suites/coverage/digest). Risky spots to check: the PM contract test seeds a project_order row with a UUID order_id only in the 200 test (no global seed change); the PO fake returns DOWNSTREAM_UNAVAILABLE for an unseeded order view to mirror the order-scoped 404 -> 503 mapping; integration audit assertions filter entity_type productOrder + action stateChange + order_id umbrella and expect exactly [inProgress, completed]. Suites: PO 915, PM 904, SO 399, contract 411 passed (9 xfailed, 3 xpassed), integration 8, portal 90, studio 39, typechecks exit 0, openspec validate valid, redocly lint valid (2 pre-existing warnings); e2e/cloud SKIPPED (deployment disabled).",
+  "refs": [
+    "tests/contract/test_project_management_contract.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-4354",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2026-12-28T23:50:32.179Z",
+  "closedTs": "2026-12-29T00:27:01.551Z"
+}

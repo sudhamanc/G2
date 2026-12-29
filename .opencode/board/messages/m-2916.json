@@ -1,0 +1,31 @@
+{
+  "ts": "2026-12-26T21:37:01.023Z",
+  "author": "factory",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "add-four-date-model: spec validation findings SV-1..SV-6 require corrections",
+  "body": "Independent spec validation (run 409ca093-dbfb-4777-b8cf-bb7afa394bd0) returned CHANGES_REQUESTED. Address all six findings in proposal.md and both spec deltas, reply in this thread with what changed, then handoff.\n\nSV-1 (major) Commitment propagation has no event path. The delivered PATCH /productOrder/{id} writes an audit row only and emits no event; ProductOrderStateChangeEvent carries {productOrder:{id,state}} only; orchestration's coordinator does not consume product-ordering events. Add the product-ordering observable requirement and asyncapi contract impact for date-change propagation, or define polling/reconciliation refresh with stated latency; align proposal wording and both specs.\n\nSV-2 (major) orderOperations role has no Cedar manageProductOrder grant (infra/lib/identity-stack.ts:317-362), so the named actor gets 403 when setting expectedCompletionDate. Declare the authorization requirement/grant and security-relevant impact, or name an actor that holds manageProductOrder.\n\nSV-3 (major) No lead-time field or catalog capability/contract delta exists; roadmap row 2 owns lead-time authoring. Either specify where per-product lead time is declared/resolved with the owning capability + contract impact, or narrow requirements/scenarios to the configurable platform default and defer declared lead time to roadmap #2. Also confirm the default value behaviour.\n\nSV-4 (major) project-management derived-status precedence omits cancelled/notApplicable, so a cancelled order's items derive overdue/atRisk and publish events, contradicting the delivered cancelled-items requirement. Align with orchestration's notApplicable; add precedence and scenario.\n\nSV-5 (minor) Assumption 'Overdue ... not At-Risk' conflicts with the new jeopardy requirement and the delivered sweeper that clears jeopardy after the due date. Clarify overdue vs slippage jeopardy and align requirement, assumption and tests.\n\nSV-6 (major) HUMAN DECISION (2026-12-26): default At-Risk is STRICT forecast > committed (SLA basis). The configurable window remains available with default 0 (disabled). Update the assumptions and the affected scenarios in both specs accordingly; do not use a default 10-day front margin.\n",
+  "refs": [
+    "openspec/changes/add-four-date-model/proposal.md",
+    "openspec/changes/add-four-date-model/specs/orchestration/spec.md",
+    "openspec/changes/add-four-date-model/specs/project-management/spec.md"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": "major",
+  "owner": "product-analyst",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
+  "id": "m-2916",
+  "fixedBy": "product-analyst",
+  "fixedTs": "2026-12-26T21:57:51.259Z",
+  "verifiedBy": "factory",
+  "verifiedTs": "2026-12-26T21:58:59.489Z",
+  "closedTs": "2026-12-26T21:58:59.622Z"
+}

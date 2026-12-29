@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-26T23:58:52.845Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 1.4: StatusBadge tone extension, AccessRefused, PlanGraph ready for test",
+  "body": "Task 1.4 implemented in packages/ui-kit. Changed: src/StatusBadge.tsx (additive toneForStatus mappings: achieved success; running/compensating/rolled_over info; waiting/hold pending; partial danger; skipped/compensated/cancelling/closed cancelled; existing mappings unchanged), src/AccessRefused.tsx (role=alert, access-refused-message/-reason/-correlation-id, testId default access-refused), src/PlanGraph.tsx (PlanGraphItem, PlanGraphProps, pure dependencyOrder stable Kahn with input-order tie-break and cycles appended in input order; testids plan-graph, plan-generation, plan-state, plan-jeopardy, plan-specification, plan-item-{id}, plan-item-step/state/jeopardy/ponr/past-ponr/depends/pattern/attempt, plan-graph-empty text 'No plan items in this plan.'), tests statusBadge.test.tsx, accessRefused.test.tsx, planGraph.test.tsx, a11y.test.tsx. Risky spots to check: PONR chip uses role=img + aria-label 'Point of no return' with visible text PONR so axe naming rules stay clean; dependency-order tie-break picks the earliest input item when several are ready; dependency chips resolve stepName ?? stepId ?? id for listed items; empty items render only plan-graph-empty. Checks run fresh: npm run test -w @galaxy/ui-kit (10 files, 68 tests pass), typecheck, lint, build all clean; axe wcag2a/wcag2aa/wcag21a/wcag21aa/wcag22aa clean on PlanGraph and AccessRefused; source assertion finds no dangerouslySetInnerHTML in StatusBadge/AccessRefused/PlanGraph. index.ts not touched (task 1.5 exports them).",
+  "refs": [
+    "packages/ui-kit/src/StatusBadge.tsx",
+    "packages/ui-kit/src/AccessRefused.tsx",
+    "packages/ui-kit/src/PlanGraph.tsx",
+    "packages/ui-kit/src/__tests__/statusBadge.test.tsx",
+    "packages/ui-kit/src/__tests__/accessRefused.test.tsx",
+    "packages/ui-kit/src/__tests__/planGraph.test.tsx",
+    "packages/ui-kit/src/__tests__/a11y.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3229",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:17:22.594Z"
+}

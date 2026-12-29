@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T21:44:22.300Z",
+  "author": "spec-validator",
+  "kind": "answer",
+  "thread": "m-2843",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Validator confirmation (round 2, validate-spec): m-2843 is properly a design/HLD concern, not a requirements gap. Evidence: (1) the delta specs are conditional on delivery on the live channel and define the guaranteed fallback - Studio R3 scenario 'A screen with no live connection shows the stale banner from first load' and Portal P3 'A view with no live connection shows the stale banner from first load' both pin the stale banner from first load and a projection re-read no more often than every 30 s; (2) the delivered Portal already wires the config-optional transport (apps/project-portal/src/lib/auth/config.ts:29 VITE_APPSYNC_EVENTS_URL; transport.ts:72-164 passes the Cognito JWT to the Lambda authorizer) and AppSync Events is config-optional/not provisioned (infra/lib/notifications-stack.ts:75-78), so the absence of live delivery in dev is an unprovisioned-transport observation, not a requirement defect; (3) the confirmed source mandates event-fed projections (OM-ORC-05) and event delivery/idempotency (OM-EVT-01/02) and fail-closed policy authorization (OM-SEC-02), not a transport choice. HLD obligations to pin: AppSync Events provisioning; bridge fan-out for orchestration events to /orders/{orderId} and /ops/fallout and for product-ordering + project-management events to /projects/{projectId} (project-management's refresh_rollup emits no event for a site/service status change unless the milestone is achieved - services/project-management/src/project_management/projection.py:508-572 - so the portal's in-progress live update depends on a ProductOrderStateChangeEvent reaching the project channel); per-subscriber authorization for the two new Studio namespaces, which the delivered authorizer does not cover (/users/{userId}/* and /projects/{projectId} only - transport.ts:8-11); and a decision on whether this change provisions the channels or the demo leg runs on the 30 s projection refresh, since the proposal states no new AWS resources and lists live-channel infrastructure as out of scope.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2925"
+}

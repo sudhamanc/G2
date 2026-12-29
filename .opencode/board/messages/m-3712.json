@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-28T01:40:42.007Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: Review task 3.6 additive capability fields in orchestration events.py",
+  "body": "Task 3.6 complete. Changed: services/orchestration/src/orchestration/events.py and services/orchestration/tests/test_events.py. Added optional capability, adapterKind and manualTaskId to the planItem body of the PlanItemStateChangeEvent, PlanItemFalloutEvent, PlanJeopardyRaisedEvent and PlanJeopardyClearedEvent builders when the item row carries capability_name (manual items add manualTaskId; automated capability items add capability + adapterKind only; fixed-system items unchanged). Event type names unchanged; completion_data is never read by any builder; assert_no_secrets still runs on the full outbox envelope. Checks from services/orchestration: uv run pytest tests/test_events.py -q (40 passed), uv run pytest -q (676 passed), uv run ruff check ., uv run ruff format --check ., uv run mypy --strict src all clean. Risky spots to check: manual vs automated field presence matrix across all four builders; envelope orderid/correlationid extensions; exactly one outbox row per transition; completionData sentinel absent from every payload; secret-shaped capability value rejected before the row write.",
+  "refs": [
+    "services/orchestration/src/orchestration/events.py",
+    "services/orchestration/tests/test_events.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3712"
+}

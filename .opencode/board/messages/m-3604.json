@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-28T00:42:19.786Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 2.4 FalloutQueue ready for verification",
+  "body": "Task 2.4 complete. Files: apps/studio/src/features/order-operations/FalloutQueue.tsx and apps/studio/src/test/falloutQueue.test.tsx. Reusable FalloutQueue props: tasks (readonly FalloutTaskProjection[]), jobs (ReadonlyMap<jobId, Job> OR plan.job[] array), jobsPending? (default false). Global queue wiring passes useOpenFalloutTasks().data and useJobsByPlan(planIds).jobs/.isPending; the order-scoped panel passes useOpenFalloutTasks(orderId).data and plan.job[]. Columns/hooks: fallout-row-{taskId}, fallout-order/item/step/reason/attempts-{taskId}, triggers fallout-action-retry/skip/compensate-{taskId}; dialogs/confirm/dismiss/dialog-error via ConfirmAction hooks. Risky spots to check: (1) Compensate offered ONLY when job?.pastPONR === false (hidden when job missing, jobs pending, pastPONR true or undefined) and there is no cancel action; (2) missing job shows 'Loading step…' while jobsPending and '—' once settled; (3) each trigger generates key=idempotencyKey() per dialog instance, sends it as Idempotency-Key on every submit attempt of that dialog, and rotates it after the confirmation settles so a new confirmation gets a new key; a double-submit test dispatches two confirm clicks in one act and asserts two POSTs with the same key; (4) ConfirmAction busy guard is relied on (no custom busy state); (5) 200 closes the dialog, clears the error banner and shows role=status fallout-action-status 'Action applied — the projection is refreshing.'; (6) 409/403/404/400/5xx catch ApiError, set role=alert fallout-action-error with reason/message/correlation-id, resolve so the dialog closes, and rely on useActOnFalloutTask onSettled invalidation to refresh the queue (tests assert a second GET /falloutTask; resolved task leaves the queue, 403 leaves the item listed); (7) network error renders the same banner with message 'Could not reach the API.' and no reason/correlation-id; (8) accuracy of copy/titles for Retry/Skip/Compensate; (9) axe wcag2a/2aa/21a/21aa/22aa clean with a dialog open. Checks run green: npm run test -w apps/studio -- src/test/falloutQueue.test.tsx (18 tests), npm run test -w apps/studio (7 files, 136 tests), npm run typecheck -w apps/studio, npm run lint -w apps/studio, npm run build -w apps/studio.",
+  "refs": [
+    "apps/studio/src/features/order-operations/FalloutQueue.tsx",
+    "apps/studio/src/test/falloutQueue.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3604",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:17:25.854Z"
+}

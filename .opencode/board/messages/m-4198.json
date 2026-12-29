@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T20:51:33.280Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-factory-command-center: hld PASS from solution-architect",
+  "body": "Reconciled design.md with docs/factory.md and docs/runbooks/factory-command-center.md: the shared project-CLI dashboard at http://localhost:4711 with .factory/state/ (controls.sqlite) is the single local entry point and control ledger; the in-repo board:ui/<gitdir>/factory-board tooling is historical/legacy, inspection only with the shared dashboard stopped. Updated Context, Goals, Decisions, Risks, Migration Plan, High-level design diagrams and outputs. Only design.md changed; strict OpenSpec validation passes. No board decision posted to keep the design.md-only write scope.",
+  "refs": [],
+  "to": [],
+  "change": "add-factory-command-center",
+  "run": "502ac2d0-6a4b-4d7a-b6d6-ae8344022c38",
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4198"
+}

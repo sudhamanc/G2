@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime
 from types import TracebackType
 from typing import Any
 
@@ -43,7 +44,9 @@ _COUNT_RE = re.compile(
 _SELECT_PAGE_RE = re.compile(
     r"SELECT\s+(?P<cols>.+?)\s+FROM\s+service_catalog_reference_data"
     r"(?:\s+WHERE\s+(?P<where>.+?))?"
-    r"\s+ORDER\s+BY\s+created_at\s+LIMIT\s+%s\s+OFFSET\s+%s\s*$",
+    r"\s+ORDER\s+BY\s+(?P<order>\w+(?:\s+(?:ASC|DESC))?"
+    r"(?:\s*,\s*\w+(?:\s+(?:ASC|DESC))?)*)"
+    r"\s+LIMIT\s+%s\s+OFFSET\s+%s\s*$",
     re.IGNORECASE | re.DOTALL,
 )
 _INSERT_ENTRY_RE = re.compile(
@@ -72,6 +75,28 @@ _MARK_PUBLISHED_RE = re.compile(
     r"WHERE\s+id\s*=\s*%s\s+AND\s+published_at\s+IS\s+NULL\s*$",
     re.IGNORECASE | re.DOTALL,
 )
+
+
+def _sort_key(value: Any) -> tuple[int, object]:
+    """Timestamps (ISO strings) sort as datetimes; everything else as text."""
+    if isinstance(value, str):
+        try:
+            return (1, datetime.fromisoformat(value).timestamp())
+        except ValueError:
+            return (0, value)
+    return (0, str(value))
+
+
+def _parse_order_spec(spec: str) -> list[tuple[str, bool]]:
+    """``created_at, id`` / ``recorded_at DESC`` → ``[(col, reverse), ...]``."""
+    keys: list[tuple[str, bool]] = []
+    for part in spec.split(","):
+        tokens = part.split()
+        if not tokens:
+            continue
+        reverse = len(tokens) > 1 and tokens[1].upper() == "DESC"
+        keys.append((tokens[0], reverse))
+    return keys
 
 
 class _Result:
@@ -133,9 +158,17 @@ class ReferenceDSQL:
             idx = 0
             if where:
                 rows, idx = self._apply_filters(rows, where, params)
+            # Stable multi-pass sort, least-significant key first, so a
+            # two-column ``ORDER BY created_at, id`` is applied in order.
+            ordered = list(rows)
+            for col, reverse in reversed(_parse_order_spec(page.group("order"))):
+                ordered.sort(
+                    key=lambda row, c=col: _sort_key(row.get(c)),
+                    reverse=reverse,
+                )
             limit, offset = params[idx], params[idx + 1]
             cols = [c.strip() for c in page.group("cols").split(",")]
-            projected = [tuple(row.get(c) for c in cols) for row in rows]
+            projected = [tuple(row.get(c) for c in cols) for row in ordered]
             return _Result(projected[offset : offset + limit])
 
         insert = _INSERT_ENTRY_RE.match(body)

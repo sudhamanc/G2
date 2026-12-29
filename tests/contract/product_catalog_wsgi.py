@@ -93,6 +93,7 @@ from galaxy_common import auth as auth_module
 from galaxy_common.auth import Caller
 from galaxy_common.policy import IsAuthorizedResult
 from product_catalog import deps, router
+from product_catalog.service_catalog_client import ArchetypeView, ModifierView
 
 WSGIEnvironment = dict[str, Any]
 StartResponse = Callable[[str, Iterable[tuple[str, str]]], None]
@@ -103,14 +104,59 @@ CATALOG_MANAGER_CALLER = Caller(
     kind="user", subject="cm-contract-sub", roles=("catalogManager",)
 )
 
+#: A platform admin (approves promotions; not the catalogManager requester).
+ADMIN_CALLER = Caller(kind="user", subject="admin-contract-sub", roles=("admin",))
+
 # Fixed seed ids (stable across runs; the contract never asserts specific ids).
 SPEC_ACTIVE_ID = uuid.UUID("6b1c2d3e-0000-4000-8000-000000000001")
 SPEC_DRAFT_ID = uuid.UUID("6b1c2d3e-0000-4000-8000-000000000002")
 SPEC_TEST_ID = uuid.UUID("6b1c2d3e-0000-4000-8000-000000000003")
 SPEC_REFERENCED_ID = uuid.UUID("6b1c2d3e-0000-4000-8000-000000000004")
+SPEC_LEGACY_ID = uuid.UUID("6b1c2d3e-0000-4000-8000-000000000005")
 CHAR_ACTIVE_ID = uuid.UUID("4c7d8e9f-0000-4000-8000-000000000001")
 LINK_ACTIVE_ID = uuid.UUID("9d2e3f4a-0000-4000-8000-000000000001")
 SEED_TS = datetime(2026, 12, 5, 10, 0, 0, tzinfo=UTC)
+
+#: The declaration for archetype ``managed-hardware-service`` (all eight
+#: modifiers, normalised by modifier code — design › Seed catalogue).
+MANAGED_HARDWARE_DECLARATIONS: list[dict[str, Any]] = [
+    {"modifier": "billingModel", "value": "flatRecurring"},
+    {"modifier": "buildRequired", "value": "no"},
+    {"modifier": "delivery", "value": "onNet"},
+    {"modifier": "equipmentOwnership", "value": "rental"},
+    {"modifier": "highAvailability", "value": "no"},
+    {"modifier": "install", "value": "self"},
+    {"modifier": "quantitySeat", "minimum": 1, "maximum": 50},
+    {"modifier": "siteBound", "value": "yes"},
+]
+
+#: ``pure-service`` applies billingModel, quantitySeat and highAvailability.
+PURE_SERVICE_DECLARATIONS: list[dict[str, Any]] = [
+    {"modifier": "billingModel", "value": "usage"},
+    {"modifier": "highAvailability", "value": "no"},
+    {"modifier": "quantitySeat", "minimum": 1, "maximum": 10},
+]
+
+#: ``dedicated-connectivity`` applies six modifiers (install pro).
+DEDICATED_DECLARATIONS: list[dict[str, Any]] = [
+    {"modifier": "billingModel", "value": "flatRecurring"},
+    {"modifier": "buildRequired", "value": "no"},
+    {"modifier": "delivery", "value": "onNet"},
+    {"modifier": "highAvailability", "value": "no"},
+    {"modifier": "install", "value": "pro"},
+    {"modifier": "siteBound", "value": "yes"},
+]
+
+_ALL_MODIFIER_CODES = (
+    "siteBound",
+    "equipmentOwnership",
+    "delivery",
+    "buildRequired",
+    "billingModel",
+    "install",
+    "highAvailability",
+    "quantitySeat",
+)
 
 
 class _ScriptedPolicyClient:
@@ -165,6 +211,135 @@ class _FakeSecrets:
     """Sentinel Secrets Manager client (never reached — the publisher is faked)."""
 
 
+def _modifier_views() -> tuple[ModifierView, ...]:
+    """The eight active baseline modifier definitions (design › Seed catalogue)."""
+    return (
+        ModifierView(
+            code="siteBound", status="active", value_type="enumerated",
+            allowed_values=("yes", "no"),
+        ),
+        ModifierView(
+            code="equipmentOwnership", status="active", value_type="enumerated",
+            allowed_values=("rental", "byo", "purchase"),
+        ),
+        ModifierView(
+            code="delivery", status="active", value_type="enumerated",
+            allowed_values=("onNet", "offNet", "partner", "external"),
+        ),
+        ModifierView(
+            code="buildRequired", status="active", value_type="enumerated",
+            allowed_values=("yes", "no"),
+        ),
+        ModifierView(
+            code="billingModel", status="active", value_type="enumerated",
+            allowed_values=(
+                "flatRecurring", "tiered", "perSeat", "usage", "oneTime", "milestone",
+            ),
+        ),
+        ModifierView(
+            code="install", status="active", value_type="enumerated",
+            allowed_values=("self", "pro", "takeover", "none"),
+        ),
+        ModifierView(
+            code="highAvailability", status="active", value_type="enumerated",
+            allowed_values=("yes", "no"),
+        ),
+        ModifierView(
+            code="quantitySeat", status="active", value_type="integer",
+            minimum=1, maximum=10000,
+        ),
+    )  # fmt: skip
+
+
+class _FakeServiceCatalogClient:
+    """Fake archetype/modifier registry port (scriptable views and failures).
+
+    Records every call (forwarded headers are asserted by the contract tests)
+    and fails both methods with a scripted exception (→ 503 naming the
+    archetype and modifier registry). Tests may mutate ``archetypes`` /
+    ``modifiers`` to script a retired archetype/modifier view.
+    """
+
+    def __init__(self) -> None:
+        self.archetypes: dict[str, ArchetypeView] = {
+            "managed-hardware-service": ArchetypeView(
+                code="managed-hardware-service",
+                status="active",
+                applicable_modifiers=_ALL_MODIFIER_CODES,
+                ponr_milestone="Service activated",
+            ),
+            "pure-service": ArchetypeView(
+                code="pure-service",
+                status="active",
+                applicable_modifiers=("billingModel", "quantitySeat", "highAvailability"),
+                ponr_milestone="Service activated",
+            ),
+            "dedicated-connectivity": ArchetypeView(
+                code="dedicated-connectivity",
+                status="active",
+                applicable_modifiers=(
+                    "siteBound", "delivery", "buildRequired", "billingModel",
+                    "install", "highAvailability",
+                ),
+                ponr_milestone="Handoff complete",
+            ),
+        }
+        self.modifiers: tuple[ModifierView, ...] = _modifier_views()
+        self.error: Exception | None = None
+        self.archetype_calls: list[dict[str, Any]] = []
+        self.modifier_calls: list[dict[str, Any]] = []
+
+    def get_archetype(
+        self,
+        code: str,
+        *,
+        authorization: str,
+        correlation_id: str | None = None,
+        traceparent: str | None = None,
+    ) -> ArchetypeView | None:
+        self.archetype_calls.append(
+            {
+                "code": code,
+                "authorization": authorization,
+                "correlation_id": correlation_id,
+                "traceparent": traceparent,
+            }
+        )
+        if self.error is not None:
+            raise self.error
+        return self.archetypes.get(code)
+
+    def list_active_modifiers(
+        self,
+        *,
+        authorization: str,
+        correlation_id: str | None = None,
+        traceparent: str | None = None,
+    ) -> tuple[ModifierView, ...]:
+        self.modifier_calls.append(
+            {
+                "authorization": authorization,
+                "correlation_id": correlation_id,
+                "traceparent": traceparent,
+            }
+        )
+        if self.error is not None:
+            raise self.error
+        return self.modifiers
+
+    def set_error(self, error: Exception | None) -> None:
+        self.error = error
+
+    def set_archetype(self, view: ArchetypeView) -> None:
+        self.archetypes[view.code] = view
+
+    def set_modifier(self, view: ModifierView) -> None:
+        self.modifiers = tuple(
+            view if existing.code == view.code else existing
+            for existing in self.modifiers
+        )
+
+
 def _seed(conn: Any) -> None:
     """Seed the small inventory the handlers (and the contract examples) use.
 
@@ -189,6 +364,8 @@ def _seed(conn: Any) -> None:
                 "name": "OTT Security + DIA Bundle",
                 "description": "Enterprise bundle: OTT security cameras plus dedicated internet access.",
                 "lifecycle_status": "active",
+                "archetype_code": "managed-hardware-service",
+                "modifiers": MANAGED_HARDWARE_DECLARATIONS,
                 "created_at": SEED_TS,
                 "updated_at": SEED_TS,
             },
@@ -200,6 +377,8 @@ def _seed(conn: Any) -> None:
                 "name": "Connectivity DIA",
                 "description": "Dedicated internet access, single site.",
                 "lifecycle_status": "draft",
+                "archetype_code": "pure-service",
+                "modifiers": PURE_SERVICE_DECLARATIONS,
                 "created_at": SEED_TS,
                 "updated_at": SEED_TS,
             },
@@ -211,6 +390,8 @@ def _seed(conn: Any) -> None:
                 "name": "Connectivity DIA",
                 "description": "Dedicated internet access, multi-site.",
                 "lifecycle_status": "test",
+                "archetype_code": "pure-service",
+                "modifiers": PURE_SERVICE_DECLARATIONS,
                 "created_at": SEED_TS,
                 "updated_at": SEED_TS,
             },
@@ -222,6 +403,8 @@ def _seed(conn: Any) -> None:
                 "name": "Referenced Family Spec",
                 "description": "Referenced by an in-flight order.",
                 "lifecycle_status": "draft",
+                "archetype_code": "pure-service",
+                "modifiers": PURE_SERVICE_DECLARATIONS,
                 "created_at": SEED_TS,
                 "updated_at": SEED_TS,
             },
@@ -266,21 +449,24 @@ _conn: Any = None
 _policy: _ScriptedPolicyClient | None = None
 _publisher: _FakePublisher | None = None
 _caller: Caller = CATALOG_MANAGER_CALLER
+_registry: _FakeServiceCatalogClient | None = None
 
 
 def _install_fakes() -> None:
-    """Wire the in-memory DSQL, policy client, publisher and secrets into the
-    seams, and seed the inventory."""
-    global _conn, _policy, _publisher, _caller
+    """Wire the in-memory DSQL, policy client, publisher, secrets and the
+    fake archetype/modifier registry into the seams, and seed the inventory."""
+    global _conn, _policy, _publisher, _caller, _registry
     _conn = _fakedb.FakeDSQL()
     _seed(_conn)
     _policy = _ScriptedPolicyClient()
     _publisher = _FakePublisher()
     _caller = CATALOG_MANAGER_CALLER
+    _registry = _FakeServiceCatalogClient()
     deps.set_provider(_fakedb.FakeDSQLProvider(_conn))
     deps.set_vp_client(_policy)
     deps.set_publisher(_publisher)
     deps.set_secrets(_FakeSecrets())
+    deps.set_service_catalog_client(_registry)
 
 
 def reset_harness() -> None:
@@ -318,6 +504,64 @@ def dsql() -> Any:
     """The current in-memory DSQL connection (outbox-row assertions)."""
     assert _conn is not None
     return _conn
+
+
+def set_caller(caller: Caller | None) -> None:
+    """The verified caller every subsequent request runs as (shape tests)."""
+    global _caller
+    _caller = CATALOG_MANAGER_CALLER if caller is None else caller
+
+
+def registry() -> _FakeServiceCatalogClient:
+    """The current fake archetype/modifier registry (call log + scripting)."""
+    assert _registry is not None
+    return _registry
+
+
+def set_registry_error(error: Exception | None) -> None:
+    """Script a registry outage (both port calls raise → 503 naming it)."""
+    assert _registry is not None
+    _registry.set_error(error)
+
+
+def set_archetype_view(view: ArchetypeView) -> None:
+    """Script one archetype definition view (e.g. a retired archetype)."""
+    assert _registry is not None
+    _registry.set_archetype(view)
+
+
+def set_modifier_view(view: ModifierView) -> None:
+    """Script one modifier definition view (e.g. a retired modifier)."""
+    assert _registry is not None
+    _registry.set_modifier(view)
+
+
+def seed_legacy_spec() -> str:
+    """Seed an active legacy version *without* a declaration (VS-ADV-1 / R-3).
+
+    Not part of the default seed: it is used only by the legacy-row test, so
+    the Schemathesis conformance run never sees a schema-violating legacy row
+    (the contract declares ``archetype``/``modifiers`` required on read).
+    """
+    conn = dsql()
+    conn.seed(
+        "product_specification",
+        [
+            {
+                "id": str(SPEC_LEGACY_ID),
+                "family_key": "legacy-family",
+                "family_name": "Legacy Family",
+                "version_number": 1,
+                "name": "Legacy Spec",
+                "description": "An active version created before declarations.",
+                "lifecycle_status": "active",
+                "environment": "dev",
+                "created_at": SEED_TS,
+                "updated_at": SEED_TS,
+            }
+        ],
+    )
+    return str(SPEC_LEGACY_ID)
 
 
 def _inject_caller() -> None:

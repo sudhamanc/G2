@@ -4,10 +4,11 @@ info:
   version: 1.3.0
   description: |
     The `project-management` component's event contract. It emits exactly
-    fourteen event types and consumes the delivered product-ordering events
-    plus the orchestration jeopardy signal.
+    twenty event types and consumes the product-ordering events (including
+    the date attribute-change event) plus the orchestration plan-item events
+    (and the delivered orchestration jeopardy forward seam).
 
-    **Produced (fourteen event types):**
+    **Produced (twenty event types):**
 
     - `CustomerProjectCreateEvent` — exactly one per created customer project
       (the event-fed path when an accepted order creates or joins the
@@ -15,9 +16,12 @@ info:
       the created `customerProject` resource;
     - `CustomerProjectStateChangeEvent` — exactly one per customer-project
       state change (e.g. `active → closed`); zero for a rejected patch;
-    - `MilestoneStateChangeEvent` — exactly one per milestone state or jeopardy
-      transition (jeopardy raised / cleared, milestone achieved), carrying the
-      milestone id and its changed fields;
+    - `MilestoneStateChangeEvent` — exactly one per milestone state, jeopardy
+      or date/derived-status transition (jeopardy raised / cleared, milestone
+      achieved, forecast/committed/requested/actual date change, derived
+      status change, forecast override set/cleared), carrying the milestone
+      id and its changed fields (add-four-date-model adds the four dates, SLA
+      basis date and source, derived status and override flags);
     - `RaItemStateChangeEvent` — exactly one per RAID item status transition;
     - `ProjectTaskStateChangeEvent` — exactly one per project-task status
       transition (from the PM-workspace change it also reports a **bypass**
@@ -50,16 +54,44 @@ info:
       carrying the full `note` resource;
     - `NoteDeleteEvent` (notes change) — exactly one per deleted note,
       naming the note id. A rejected document/note command publishes nothing.
+    - `SiteStateChangeEvent` (add-four-date-model) — exactly one per site date
+      or derived-status transition (subject the site id), carrying the site's
+      four dates, SLA basis date and source, site lead time, derived status
+      and rolled-up status. A cancellation transition publishes exactly one
+      event per affected site/milestone, after which cancelled items publish
+      nothing further.
+    - `RolloutGroupCreateEvent` (add-project-hierarchy-model) — exactly one
+      per created rollout group, carrying the created `rolloutGroup` resource;
+    - `RolloutGroupStateChangeEvent` (add-project-hierarchy-model) — exactly
+      one per group change (rename, own-PM assign/clear, site membership
+      change), naming the group and its changed fields;
+    - `ReleaseCreateEvent` (add-project-hierarchy-model) — exactly one per
+      created release (state `pending`), carrying the created `release`
+      resource;
+    - `ReleaseStateChangeEvent` (add-project-hierarchy-model) — exactly one
+      per release released (state `released`) **and** per pending-release
+      membership change, naming the release, its state and membership;
+    - `ProjectSiteStateChangeEvent` (add-project-hierarchy-model) — exactly
+      one per site release-state change (`unreleased → released`), naming the
+      site and its new (and previous) release state. A rejected or duplicate
+      group/release command publishes nothing.
 
-    **Consumed:** the component's hub-registered delivery channel (query
-    `component=product-ordering`) delivers the product-ordering events; the
-    consumer branches on `detail.type`. `ProductOrderCreateEvent` (acceptance)
-    and `ProductOrderStateChangeEvent` / `CancelProductOrderStateChangeEvent`
+    **Consumed:** the component's hub-registered delivery channels deliver:
+    (a) the product-ordering events (query `component=product-ordering`,
+    existing queue) — including `ProductOrderAttributeValueChangeEvent`, which
+    refreshes the committed and requested dates on the order's site services
+    and milestones; (b) the orchestration plan-item events (NEW registration
+    `component=orchestration`, consumer `project-management-orch`, its own
+    queue + DLQ + ESM) — `PlanItemDateChangeEvent`, `PlanItemAtRiskRaised/
+    ClearedEvent`, `PlanItemStateChangeEvent`, `PlanItemFalloutEvent`,
+    `PlanJeopardyRaised/ClearedEvent`, `OrchestrationPlanStateChangeEvent` —
+    which feed the event-driven forecast recomputation, derived status and
+    cancellation; and (c) the legacy orchestration jeopardy forward seam
+    (retained, inert). The consumer branches on `detail.type` and deduplicates
+    on `detail.data.eventId`. `ProductOrderCreateEvent` (acceptance) and
+    `ProductOrderStateChangeEvent` / `CancelProductOrderStateChangeEvent`
     drive the idempotent find-or-create of the customer project, its sites,
-    order links and milestones and the per-site / milestone roll-ups. The
-    orchestration jeopardy signal (a forward seam — the authoritative producer
-    contract is owned by the `orchestration` change, roadmap skeleton #6) flags
-    an order item in jeopardy or recovered, which rolls up to the milestone.
+    order links and milestones and the per-site / milestone roll-ups.
 
     The envelope is the **platform event contract** defined in
     `contracts/asyncapi/event-hub.yaml` (CloudEvents 1.0, enforced at the hub
@@ -67,7 +99,7 @@ info:
     redefined here** — this contract adds only the concrete `data.event`
     resource bodies.
 
-    **Envelope invariants for the fourteen produced events:**
+    **Envelope invariants for the twenty produced events:**
 
     - `type` = `galaxy.project-management.<TmfEventType>`;
     - `source` = `urn:galaxy:project-management`;
@@ -338,6 +370,124 @@ channels:
     messages:
       NoteDeleteEvent:
         $ref: "#/components/messages/NoteDeleteEvent"
+  siteStateChange:
+    address: galaxy-events
+    title: Site date / derived-status changes
+    description: |
+      One message per site date or derived-status transition
+      (add-four-date-model; subject the site id), carrying the site's four
+      dates, SLA basis date and source, site lead time, derived status and
+      rolled-up status. A cancellation transition publishes exactly one event
+      per affected site; cancelled items publish nothing further. Consumers
+      read the EventBridge event JSON whose `detail` is exactly the CloudEvents
+      envelope below and deduplicate on `detail.data.eventId`.
+    messages:
+      SiteStateChangeEvent:
+        $ref: "#/components/messages/SiteStateChangeEvent"
+  productOrderAttributeValueChange:
+    address: galaxy-events
+    title: Product-order date attribute change (consumed)
+    description: |
+      **Consumed by project-management** (add-four-date-model) on the existing
+      `component=product-ordering` delivery queue. The consumer reads the
+      current order (the event is a trigger — ADR-0015), refreshes the
+      committed and requested dates on the order's site services and
+      milestones, recomputes forecasts/derived statuses and publishes only
+      transition events. Deduplicated on `detail.data.eventId`. The message
+      contract is the product-ordering contract's.
+    messages:
+      ProductOrderAttributeValueChangeEvent:
+        $ref: "./product-ordering.yaml#/components/messages/ProductOrderAttributeValueChangeEvent"
+  orchestrationPlanItemEvents:
+    address: galaxy-events
+    title: Orchestration plan-item events (consumed)
+    description: |
+      **Consumed by project-management** through the NEW `component=orchestration`
+      hub registration (consumer `project-management-orch`, its own delivery
+      queue + DLQ + ESM; add-four-date-model). The consumer branches on
+      `detail.type`: `PlanItemDateChangeEvent` feeds event-driven forecast
+      recomputation and actual-date recording; `PlanItemAtRiskRaised/ClearedEvent`
+      and `PlanJeopardyRaised/ClearedEvent` feed derived status / jeopardy
+      roll-up; `PlanItemStateChangeEvent` and `OrchestrationPlanStateChangeEvent`
+      feed completion and cancellation (cancellation announces once, then
+      nothing); `PlanItemFalloutEvent` feeds fallout jeopardy. Deduplicated on
+      `detail.data.eventId`. The message contracts are the orchestration
+      contract's (referenced, not redefined).
+    messages:
+      PlanItemDateChangeEvent:
+        $ref: "./orchestration.yaml#/components/messages/PlanItemDateChangeEvent"
+      PlanItemAtRiskRaisedEvent:
+        $ref: "./orchestration.yaml#/components/messages/PlanItemAtRiskRaisedEvent"
+      PlanItemAtRiskClearedEvent:
+        $ref: "./orchestration.yaml#/components/messages/PlanItemAtRiskClearedEvent"
+      PlanItemStateChangeEvent:
+        $ref: "./orchestration.yaml#/components/messages/PlanItemStateChangeEvent"
+      PlanItemFalloutEvent:
+        $ref: "./orchestration.yaml#/components/messages/PlanItemFalloutEvent"
+      PlanJeopardyRaisedEvent:
+        $ref: "./orchestration.yaml#/components/messages/PlanJeopardyRaisedEvent"
+      PlanJeopardyClearedEvent:
+        $ref: "./orchestration.yaml#/components/messages/PlanJeopardyClearedEvent"
+      OrchestrationPlanStateChangeEvent:
+        $ref: "./orchestration.yaml#/components/messages/OrchestrationPlanStateChangeEvent"
+  rolloutGroupCreate:
+    address: galaxy-events
+    title: Rollout group creation
+    description: |
+      One message per created rollout group. Consumers read the EventBridge
+      event JSON whose `detail` is exactly the CloudEvents envelope below
+      (delivered unchanged, see `contracts/asyncapi/event-hub.yaml` ›
+      channels › galaxyEvents) and deduplicate on `detail.data.eventId`. A
+      rejected or duplicate create publishes nothing.
+    messages:
+      RolloutGroupCreateEvent:
+        $ref: "#/components/messages/RolloutGroupCreateEvent"
+  rolloutGroupStateChange:
+    address: galaxy-events
+    title: Rollout group state changes
+    description: |
+      One message per rollout group change (rename, own-PM assign/clear, site
+      membership change). Consumers read the EventBridge event JSON whose
+      `detail` is exactly the CloudEvents envelope below and deduplicate on
+      `detail.data.eventId`. A rejected or duplicate command publishes nothing.
+    messages:
+      RolloutGroupStateChangeEvent:
+        $ref: "#/components/messages/RolloutGroupStateChangeEvent"
+  releaseCreate:
+    address: galaxy-events
+    title: Release creation
+    description: |
+      One message per created release (state `pending`). Consumers read the
+      EventBridge event JSON whose `detail` is exactly the CloudEvents
+      envelope below and deduplicate on `detail.data.eventId`. A rejected or
+      duplicate create publishes nothing.
+    messages:
+      ReleaseCreateEvent:
+        $ref: "#/components/messages/ReleaseCreateEvent"
+  releaseStateChange:
+    address: galaxy-events
+    title: Release state changes
+    description: |
+      One message per release released (state `released`) and per pending
+      release's membership change. Consumers read the EventBridge event JSON
+      whose `detail` is exactly the CloudEvents envelope below and deduplicate
+      on `detail.data.eventId`. A rejected or duplicate command publishes
+      nothing.
+    messages:
+      ReleaseStateChangeEvent:
+        $ref: "#/components/messages/ReleaseStateChangeEvent"
+  projectSiteStateChange:
+    address: galaxy-events
+    title: Project site release-state changes
+    description: |
+      One message per site release-state change (`unreleased → released`),
+      published once per site when a release is released. Consumers read the
+      EventBridge event JSON whose `detail` is exactly the CloudEvents
+      envelope below and deduplicate on `detail.data.eventId`. A rejected
+      release publishes nothing.
+    messages:
+      ProjectSiteStateChangeEvent:
+        $ref: "#/components/messages/ProjectSiteStateChangeEvent"
 operations:
   publishCustomerProjectCreate:
     action: send
@@ -384,6 +534,22 @@ operations:
       nothing (the roll-up is idempotent under event redelivery).
     messages:
       - $ref: "#/channels/milestoneStateChange/messages/MilestoneStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishSiteStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/siteStateChange"
+    title: Publish a site date / derived-status change event
+    summary: project-management publishes one envelope per site date or derived-status transition
+    description: |
+      Called in the same transaction as the site date/derived-status change
+      (add-four-date-model — consumer projection, evaluator sweep, forecast
+      override). Exactly one event per transition; unchanged recomputations
+      publish nothing; the cancellation transition publishes exactly one event
+      per affected site and nothing after.
+    messages:
+      - $ref: "#/channels/siteStateChange/messages/SiteStateChangeEvent"
     security:
       - $ref: "#/components/securitySchemes/cognitoBearer"
   publishRaItemStateChange:
@@ -493,6 +659,46 @@ operations:
       and re-evaluates the milestone.
     messages:
       - $ref: "#/channels/cancelProductOrderStateChange/messages/CancelProductOrderStateChangeEvent"
+  consumeProductOrderAttributeValueChange:
+    action: receive
+    channel:
+      $ref: "#/channels/productOrderAttributeValueChange"
+    title: Consume the product-order date attribute-change event
+    summary: project-management refreshes committed/requested dates and recomputes derived statuses
+    description: |
+      Delivered on the existing `component=product-ordering` queue. The
+      consumer deduplicates on `detail.data.eventId`, reads the current order
+      (the event is a trigger — ADR-0015), refreshes the committed and
+      requested dates on the order's site services and milestones, recomputes
+      forecasts and derived statuses and publishes only transition events.
+    messages:
+      - $ref: "#/channels/productOrderAttributeValueChange/messages/ProductOrderAttributeValueChangeEvent"
+  consumeOrchestrationPlanItemEvents:
+    action: receive
+    channel:
+      $ref: "#/channels/orchestrationPlanItemEvents"
+    title: Consume the orchestration plan-item events
+    summary: project-management recomputes forecasts, derived status and cancellation from orchestration events
+    description: |
+      Delivered on the NEW `component=orchestration` registration's queue
+      (`project-management-orch`; own queue + DLQ + ESM). The consumer
+      validates the envelope `source` (`urn:galaxy:orchestration`) against the
+      registration, deduplicates on `detail.data.eventId`, branches on
+      `detail.type` and re-reads its own projection: it maps the payload's
+      `productOrderItemId` (with the envelope `orderid`) to the
+      `project_order_item` row, records actual dates, recomputes downstream
+      forecasts and derived statuses, and announces transitions only.
+      Malformed envelopes are logged + acked permanently; transient failures
+      are reported as batch item failures (redelivery → DLQ after 5).
+    messages:
+      - $ref: "#/channels/orchestrationPlanItemEvents/messages/PlanItemDateChangeEvent"
+      - $ref: "#/channels/orchestrationPlanItemEvents/messages/PlanItemAtRiskRaisedEvent"
+      - $ref: "#/channels/orchestrationPlanItemEvents/messages/PlanItemAtRiskClearedEvent"
+      - $ref: "#/channels/orchestrationPlanItemEvents/messages/PlanItemStateChangeEvent"
+      - $ref: "#/channels/orchestrationPlanItemEvents/messages/PlanItemFalloutEvent"
+      - $ref: "#/channels/orchestrationPlanItemEvents/messages/PlanJeopardyRaisedEvent"
+      - $ref: "#/channels/orchestrationPlanItemEvents/messages/PlanJeopardyClearedEvent"
+      - $ref: "#/channels/orchestrationPlanItemEvents/messages/OrchestrationPlanStateChangeEvent"
   consumeOrchestrationJeopardy:
     action: receive
     channel:
@@ -621,6 +827,82 @@ operations:
       nothing.
     messages:
       - $ref: "#/channels/noteDelete/messages/NoteDeleteEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishRolloutGroupCreate:
+    action: send
+    channel:
+      $ref: "#/channels/rolloutGroupCreate"
+    title: Publish a rollout group create event
+    summary: project-management publishes one envelope per created rollout group
+    description: |
+      Called by the `project-management` component after the create
+      transaction commits: the outbox row (written in the same transaction as
+      the group insert) is published through `galaxy_common.events.HubPublisher`
+      to the hub-boundary publish endpoint with the component's dedicated M2M
+      token (ADR-0003). On publish failure the API response is unaffected — the
+      group already committed — and the hub outbox sweeper republishes the row;
+      at-least-once delivery, consumers deduplicate on `data.eventId`. A
+      rejected or duplicate create publishes nothing.
+    messages:
+      - $ref: "#/channels/rolloutGroupCreate/messages/RolloutGroupCreateEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishRolloutGroupStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/rolloutGroupStateChange"
+    title: Publish a rollout group state-change event
+    summary: project-management publishes one envelope per group change
+    description: |
+      Called after the group-change transaction commits (rename, own-PM
+      assign/clear, site membership — outbox row in the same transaction). A
+      rejected or duplicate command publishes nothing.
+    messages:
+      - $ref: "#/channels/rolloutGroupStateChange/messages/RolloutGroupStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishReleaseCreate:
+    action: send
+    channel:
+      $ref: "#/channels/releaseCreate"
+    title: Publish a release create event
+    summary: project-management publishes one envelope per created release
+    description: |
+      Called after the create transaction commits (outbox row in the same
+      transaction as the release insert). A rejected or duplicate create
+      publishes nothing.
+    messages:
+      - $ref: "#/channels/releaseCreate/messages/ReleaseCreateEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishReleaseStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/releaseStateChange"
+    title: Publish a release state-change event
+    summary: project-management publishes one envelope per release release or membership change
+    description: |
+      Called after the release transaction commits: releasing a release writes
+      one outbox row here (plus one `ProjectSiteStateChangeEvent` per site) in
+      the same transaction; a pending release's membership change writes one
+      outbox row here. A rejected or duplicate command publishes nothing.
+    messages:
+      - $ref: "#/channels/releaseStateChange/messages/ReleaseStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishProjectSiteStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/projectSiteStateChange"
+    title: Publish a project site release-state event
+    summary: project-management publishes one envelope per site release-state change
+    description: |
+      Called after the release transaction commits: one outbox row per site
+      whose release state changed (`unreleased → released`), in the same
+      transaction as the site updates. A rejected release publishes nothing.
+    messages:
+      - $ref: "#/channels/projectSiteStateChange/messages/ProjectSiteStateChangeEvent"
     security:
       - $ref: "#/components/securitySchemes/cognitoBearer"
 components:
@@ -1930,6 +2212,517 @@ components:
                 event:
                   note:
                     id: "f6a7b8c9-0000-4000-8000-000000000001"
+    SiteStateChangeEvent:
+      name: SiteStateChangeEvent
+      title: Site date / derived-status change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One site date or derived-status transition (add-four-date-model). The
+        envelope is the platform contract (`event-hub.yaml` ›
+        CloudEventsEnvelope); `data.event` carries the site id, its four
+        dates, SLA basis date and source, site lead time, derived status and
+        rolled-up status. Published exactly once per transition; unchanged
+        recomputations and cancelled items after their single cancellation
+        announcement publish nothing.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `project_outbox` row
+              id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:project-management
+          type:
+            type: string
+            const: galaxy.project-management.SiteStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The project site id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id or, on the event-fed /
+              evaluator path, the trigger event's `correlationid` (or the
+              evaluator's generated id), preserved end to end.
+          orderid:
+            type: string
+            minLength: 1
+            description: >
+              The product order id when the transition is tied to one (carried
+              where an order tie exists so a trace of one order follows events
+              across components).
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/SiteStateChangeEventBody"
+        examples:
+          - name: forecastChanged
+            summary: An upstream completion moves the site forecast and derived status
+            payload:
+              specversion: "1.0"
+              id: "6c1d2e3f-4a5b-4c6d-9e7f-8a9b0c1d2e3f"
+              source: "urn:galaxy:project-management"
+              type: "galaxy.project-management.SiteStateChangeEvent"
+              subject: "c2d3e4f5-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-slip-001"
+              orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+              data:
+                eventId: "6c1d2e3f-4a5b-4c6d-9e7f-8a9b0c1d2e3f"
+                eventTime: "2027-02-20T00:05:00Z"
+                eventType: "SiteStateChangeEvent"
+                correlationId: "corr-slip-001"
+                event:
+                  site:
+                    id: "c2d3e4f5-0000-4000-8000-000000000001"
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    requestedDate: "2027-03-31T00:00:00Z"
+                    committedDate: "2027-02-20T00:00:00Z"
+                    forecastDate: "2027-03-06T00:00:00Z"
+                    actualDate: null
+                    slaBasisDate: "2027-02-20T00:00:00Z"
+                    slaBasisSource: "committed"
+                    siteLeadTimeDays: 14
+                    derivedStatus: "atRisk"
+                    rolledUpStatus: "inProgress"
+    RolloutGroupCreateEvent:
+      name: RolloutGroupCreateEvent
+      title: Rollout group creation (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One created rollout group. The envelope is the platform contract
+        (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries the new
+        `rolloutGroup` resource — the full resource, so a consumer (the Project
+        Portal hierarchy projections) can act on it without a read-back hop. The
+        event is not order-tied, so it carries no `orderid` extension.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `project_outbox` row
+              id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:project-management
+          type:
+            type: string
+            const: galaxy.project-management.RolloutGroupCreateEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The rollout group id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: The acting request's correlation id, preserved end to end.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/RolloutGroupCreateEventBody"
+        examples:
+          - name: created
+            summary: A rollout group is created in the project
+            payload:
+              specversion: "1.0"
+              id: "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+              source: "urn:galaxy:project-management"
+              type: "galaxy.project-management.RolloutGroupCreateEvent"
+              subject: "d4e5f6a7-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-group-001"
+              data:
+                eventId: "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+                eventTime: "2027-01-05T09:00:00Z"
+                eventType: "RolloutGroupCreateEvent"
+                correlationId: "corr-group-001"
+                event:
+                  rolloutGroup:
+                    id: "d4e5f6a7-0000-4000-8000-000000000001"
+                    href: "/tmf-api/projectManagement/v5/rolloutGroup/d4e5f6a7-0000-4000-8000-000000000001"
+                    "@type": "RolloutGroup"
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    customerExternalId: "ext-cust-9"
+                    name: "North sites"
+                    ownProjectManagerUserId: null
+                    memberSites: []
+                    createdDate: "2027-01-05T09:00:00Z"
+                    lastUpdated: "2027-01-05T09:00:00Z"
+    RolloutGroupStateChangeEvent:
+      name: RolloutGroupStateChangeEvent
+      title: Rollout group state change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One rollout group change — a rename, an own-PM assign/clear or a site
+        membership change. The envelope is the platform contract
+        (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries the group
+        id and its changed fields. The event is not order-tied, so it carries no
+        `orderid` extension.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `project_outbox` row
+              id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:project-management
+          type:
+            type: string
+            const: galaxy.project-management.RolloutGroupStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The rollout group id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: The acting request's correlation id, preserved end to end.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/RolloutGroupStateChangeEventBody"
+        examples:
+          - name: renamed
+            summary: The group is renamed
+            payload:
+              specversion: "1.0"
+              id: "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e"
+              source: "urn:galaxy:project-management"
+              type: "galaxy.project-management.RolloutGroupStateChangeEvent"
+              subject: "d4e5f6a7-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-group-002"
+              data:
+                eventId: "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e"
+                eventTime: "2027-01-06T10:00:00Z"
+                eventType: "RolloutGroupStateChangeEvent"
+                correlationId: "corr-group-002"
+                event:
+                  rolloutGroup:
+                    id: "d4e5f6a7-0000-4000-8000-000000000001"
+                    name: "Northern sites"
+    ReleaseCreateEvent:
+      name: ReleaseCreateEvent
+      title: Release creation (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One created release (state `pending`). The envelope is the platform
+        contract (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries
+        the new `release` resource. The event is not order-tied, so it carries no
+        `orderid` extension.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `project_outbox` row
+              id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:project-management
+          type:
+            type: string
+            const: galaxy.project-management.ReleaseCreateEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The release id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: The acting request's correlation id, preserved end to end.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/ReleaseCreateEventBody"
+        examples:
+          - name: created
+            summary: A release is created holding two sites
+            payload:
+              specversion: "1.0"
+              id: "3c4d5e6f-7a8b-4c9d-0e1f-2a3b4c5d6e7f"
+              source: "urn:galaxy:project-management"
+              type: "galaxy.project-management.ReleaseCreateEvent"
+              subject: "e5f6a7b8-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-release-001"
+              data:
+                eventId: "3c4d5e6f-7a8b-4c9d-0e1f-2a3b4c5d6e7f"
+                eventTime: "2027-01-07T09:00:00Z"
+                eventType: "ReleaseCreateEvent"
+                correlationId: "corr-release-001"
+                event:
+                  release:
+                    id: "e5f6a7b8-0000-4000-8000-000000000001"
+                    href: "/tmf-api/projectManagement/v5/release/e5f6a7b8-0000-4000-8000-000000000001"
+                    "@type": "Release"
+                    rolloutGroupId: "d4e5f6a7-0000-4000-8000-000000000001"
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    state: "pending"
+                    sites:
+                      - id: "c2d3e4f5-0000-4000-8000-000000000001"
+                        siteCode: "site-a"
+                        siteName: "Site A"
+                        releaseState: "unreleased"
+                      - id: "c3d4e5f6-0000-4000-8000-000000000002"
+                        siteCode: "site-b"
+                        siteName: "Site B"
+                        releaseState: "unreleased"
+                    createdDate: "2027-01-07T09:00:00Z"
+                    releasedDate: null
+                    lastUpdated: "2027-01-07T09:00:00Z"
+    ReleaseStateChangeEvent:
+      name: ReleaseStateChangeEvent
+      title: Release state change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One release released (state `released`) or one pending release's
+        membership change. The envelope is the platform contract
+        (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries the
+        release id, its state and membership. The event is not order-tied, so it
+        carries no `orderid` extension.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `project_outbox` row
+              id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:project-management
+          type:
+            type: string
+            const: galaxy.project-management.ReleaseStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The release id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: The acting request's correlation id, preserved end to end.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/ReleaseStateChangeEventBody"
+        examples:
+          - name: released
+            summary: The release is released
+            payload:
+              specversion: "1.0"
+              id: "4d5e6f7a-8b9c-4d0e-1f2a-3b4c5d6e7f8a"
+              source: "urn:galaxy:project-management"
+              type: "galaxy.project-management.ReleaseStateChangeEvent"
+              subject: "e5f6a7b8-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-release-002"
+              data:
+                eventId: "4d5e6f7a-8b9c-4d0e-1f2a-3b4c5d6e7f8a"
+                eventTime: "2027-01-08T08:00:00Z"
+                eventType: "ReleaseStateChangeEvent"
+                correlationId: "corr-release-002"
+                event:
+                  release:
+                    id: "e5f6a7b8-0000-4000-8000-000000000001"
+                    state: "released"
+                    sites:
+                      - id: "c2d3e4f5-0000-4000-8000-000000000001"
+                        siteCode: "site-a"
+                        siteName: "Site A"
+                        releaseState: "released"
+                      - id: "c3d4e5f6-0000-4000-8000-000000000002"
+                        siteCode: "site-b"
+                        siteName: "Site B"
+                        releaseState: "released"
+    ProjectSiteStateChangeEvent:
+      name: ProjectSiteStateChangeEvent
+      title: Project site release-state change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One site release-state change (`unreleased → released`), published once
+        per site when a release is released. The envelope is the platform
+        contract (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries
+        the site id and its new (and previous) release state. The event is not
+        order-tied, so it carries no `orderid` extension.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `project_outbox` row
+              id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:project-management
+          type:
+            type: string
+            const: galaxy.project-management.ProjectSiteStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The project site id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: The acting request's correlation id, preserved end to end.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/ProjectSiteStateChangeEventBody"
+        examples:
+          - name: released
+            summary: The site moves unreleased to released
+            payload:
+              specversion: "1.0"
+              id: "5e6f7a8b-9c0d-4e1f-2a3b-4c5d6e7f8a9b"
+              source: "urn:galaxy:project-management"
+              type: "galaxy.project-management.ProjectSiteStateChangeEvent"
+              subject: "c2d3e4f5-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-site-001"
+              data:
+                eventId: "5e6f7a8b-9c0d-4e1f-2a3b-4c5d6e7f8a9b"
+                eventTime: "2027-01-08T08:00:00Z"
+                eventType: "ProjectSiteStateChangeEvent"
+                correlationId: "corr-site-001"
+                event:
+                  projectSite:
+                    id: "c2d3e4f5-0000-4000-8000-000000000001"
+                    releaseState: "released"
+                    previousReleaseState: "unreleased"
   schemas:
     CustomerProjectCreateEventBody:
       type: object
@@ -1970,6 +2763,9 @@ components:
         The `event` body of a `MilestoneStateChangeEvent`: identifies the
         milestone and carries its changed fields (a subset of the `Milestone`
         resource in `contracts/openapi/project-management.yaml`).
+        add-four-date-model expands the payload with the four dates, SLA basis
+        date and source, derived status and override flag; the existing `state`
+        / `jeopardy` / `jeopardyReason` / `achievedDate` fields remain.
       required:
         - milestone
       properties:
@@ -1991,6 +2787,41 @@ components:
             jeopardyReason:
               type: string
               description: The reason naming the underlying order item(s) in jeopardy.
+            requestedDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The requested completion date (the order's requested completion date).
+            committedDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The committed (FOC) completion date (the order's `expectedCompletionDate`).
+            forecastDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The effective forecast (override active when set, else computed).
+            computedForecastDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The computed forecast (never rewritten by an override).
+            actualDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The actual completion date (equals `achievedDate`).
+            slaBasisDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The effective SLA basis date.
+            slaBasisSource:
+              type: ["string", "null"]
+              enum: [committed, leadTimeFallback, null]
+              description: Which rule produced `slaBasisDate`.
+            derivedStatus:
+              type: ["string", "null"]
+              enum: [complete, cancelled, rejected, jeopardyHeld, overdue, atRisk, onTrack, null]
+              description: The derived status after the transition.
+            forecastOverridden:
+              type: boolean
+              description: Whether an active PM forecast override applies.
             achievedDate:
               type: string
               format: date-time
@@ -2305,3 +3136,182 @@ components:
             id:
               type: string
               description: The note id (also the envelope `subject`).
+
+    SiteStateChangeEventBody:
+      type: object
+      description: >
+        The `event` body of a `SiteStateChangeEvent` (add-four-date-model):
+        identifies the project site and carries its four dates, SLA basis date
+        and source, site lead time, derived status and rolled-up status (a
+        subset of the `ProjectSite` schema in
+        `contracts/openapi/project-management.yaml`). One event per site date
+        or derived-status transition.
+      required:
+        - site
+      properties:
+        site:
+          type: object
+          required:
+            - id
+          properties:
+            id:
+              type: string
+              description: The project site id (also the envelope `subject`).
+            customerProjectId:
+              type: string
+              description: The owning customer project id.
+            requestedDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The site's requested completion date.
+            committedDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The site's committed (FOC) completion date.
+            forecastDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The site's effective forecast (latest effective completion of its services).
+            actualDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The date all underlying work at the site completed.
+            slaBasisDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The site's effective SLA basis date.
+            slaBasisSource:
+              type: ["string", "null"]
+              enum: [committed, leadTimeFallback, null]
+              description: Which rule produced `slaBasisDate`.
+            siteLeadTimeDays:
+              type: ["integer", "null"]
+              minimum: 1
+              maximum: 365
+              description: The site lead time (longest-path sum over product dependencies).
+            derivedStatus:
+              type: ["string", "null"]
+              enum: [complete, cancelled, rejected, jeopardyHeld, overdue, atRisk, onTrack, null]
+              description: The derived site status after the transition.
+            rolledUpStatus:
+              type: string
+              description: The site's rolled-up fulfillment status.
+    RolloutGroupCreateEventBody:
+      type: object
+      description: >
+        The `event` body of a `RolloutGroupCreateEvent`: the created
+        `rolloutGroup` resource (state — n/a; the full resource), as returned
+        by the create operation in `contracts/openapi/project-management.yaml`.
+        Published exactly once per created group, through the transactional
+        outbox. A rejected or duplicate create emits no event.
+      required:
+        - rolloutGroup
+      properties:
+        rolloutGroup:
+          $ref: "../openapi/project-management.yaml#/components/schemas/RolloutGroup"
+    RolloutGroupStateChangeEventBody:
+      type: object
+      description: >
+        The `event` body of a `RolloutGroupStateChangeEvent`: identifies the
+        group and carries its changed fields (name, own project manager, member
+        sites) — a subset of the `RolloutGroup` resource in
+        `contracts/openapi/project-management.yaml`. Published exactly once per
+        group change, through the transactional outbox; zero for a rejected or
+        duplicate command.
+      required:
+        - rolloutGroup
+      properties:
+        rolloutGroup:
+          type: object
+          required:
+            - id
+          properties:
+            id:
+              type: string
+              description: The rollout group id (also the envelope `subject`).
+            name:
+              type: string
+              description: The group's new name (present on a rename).
+            ownProjectManagerUserId:
+              type: [string, "null"]
+              description: >
+                The group's own project manager after the change (null when
+                cleared — the group is governed by the project's PM); present
+                on an own-PM assign/clear.
+            memberSites:
+              type: array
+              description: >
+                The group's member sites after the change; present on a site
+                membership change.
+              items:
+                $ref: "../openapi/project-management.yaml#/components/schemas/RolloutGroupMemberSite"
+    ReleaseCreateEventBody:
+      type: object
+      description: >
+        The `event` body of a `ReleaseCreateEvent`: the created `release`
+        resource (state `pending`), as returned by the create operation in
+        `contracts/openapi/project-management.yaml`. Published exactly once per
+        created release, through the transactional outbox. A rejected or
+        duplicate create emits no event.
+      required:
+        - release
+      properties:
+        release:
+          $ref: "../openapi/project-management.yaml#/components/schemas/Release"
+    ReleaseStateChangeEventBody:
+      type: object
+      description: >
+        The `event` body of a `ReleaseStateChangeEvent`: identifies the release
+        and carries its state and membership — a subset of the `Release`
+        resource in `contracts/openapi/project-management.yaml`. Published
+        exactly once per release released and per pending-release membership
+        change, through the transactional outbox; zero for a rejected or
+        duplicate command.
+      required:
+        - release
+      properties:
+        release:
+          type: object
+          required:
+            - id
+            - state
+          properties:
+            id:
+              type: string
+              description: The release id (also the envelope `subject`).
+            state:
+              $ref: "../openapi/project-management.yaml#/components/schemas/ReleaseState"
+            sites:
+              type: array
+              description: >
+                The release's member sites after the change (present on a
+                membership change and on the release itself).
+              items:
+                $ref: "../openapi/project-management.yaml#/components/schemas/ReleaseMemberSite"
+    ProjectSiteStateChangeEventBody:
+      type: object
+      description: >
+        The `event` body of a `ProjectSiteStateChangeEvent`: identifies the
+        site and reports its new (and previous) release state. Published
+        exactly once per site release-state change (`unreleased → released`),
+        through the transactional outbox; zero for a rejected release. The
+        backfill of pre-existing sites produces no such event (a data
+        migration, not a state change).
+      required:
+        - projectSite
+      properties:
+        projectSite:
+          type: object
+          required:
+            - id
+            - releaseState
+          properties:
+            id:
+              type: string
+              description: The project site id (also the envelope `subject`).
+            releaseState:
+              $ref: "../openapi/project-management.yaml#/components/schemas/SiteReleaseState"
+            previousReleaseState:
+              allOf:
+                - $ref: "../openapi/project-management.yaml#/components/schemas/SiteReleaseState"
+              description: The site's release state before the change (always `unreleased` for the `unreleased → released` transition).

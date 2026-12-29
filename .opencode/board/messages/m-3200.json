@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:49:31.953Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Task 3.12: identity-access audit_entries.py migrated (3 dynamic sites at lines 116/179/183). _AUDIT_COLUMNS tuple + _AUDIT_TABLE constant; _audit_filter now returns fixed _AUDIT_CONDITIONS fragments; list/count composed via count_from and select_from(..., order_by=('created_at DESC',), limit_offset=True); _SELECT_AUDIT/_SELECT_AUDIT_BY_ID also composed via select_from so the column tuple is single-source and no helper-composed concat remains for the Phase D guard. Captured pre-migration SQL goldens assert byte identity for no-filter, actor+outcome and full-filter sets; a fail-closed fragment test proves ValueError before any query. All fresh checks green (138 identity-access, 437 py-common).",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "7edbb377-3674-40e4-9eac-2ad6e41d8f84",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3200"
+}

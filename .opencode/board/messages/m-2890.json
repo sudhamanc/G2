@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:26:14.544Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: validate-spec BLOCKED from spec-validator",
+  "body": "Digests verified before and after review (specDigest 7a21d5ab9a28c6be736285a8d85769d4cdae26a6eced7fdab73ce50ca2bf7b16, sourceDigest 9c1750dbd85f7c85b63fe9030b0c159ee837dfa2c64d9653ab8edaff7782a676); intake confirmed=true, stale=false. The studio and project-portal deltas are additive, coherent with openspec/specs/studio and openspec/specs/project-portal, and their reads/controls exist: orchestration projections and fallback actions (contracts/openapi/orchestration.yaml; commands.py:1040-1068 rejects resolved-task and post-PONR compensate with 409; Idempotency-Key required), project-management scoped reads (reads.py:304-317,449-576; identity-stack.ts:862-876), orderOperations Cedar grants (identity-stack.ts:305-328), pm role refused orchestration reads (orchestration.yaml:63-66), ui-kit components present. Assessment of m-2843: design/HLD concern, not a requirements-level gap — the specs are conditional on event delivery and pin the <=30 s projection refresh (portal FALLBACK_POLL_MS=30_000, invalidation.ts:41), which is reachable; the HLD must also pin per-subscriber authorization for the new Studio channels (/orders/{orderId}, /ops/fallout) because the delivered authorizer covers only /users/{userId}/* and /projects/{projectId} (transport.ts:8-11). BLOCKED on an unresolved delivered contract conflict: the orchestration->project-management milestone-jeopardy seam is not wired. Orchestration emits PlanJeopardyRaised/ClearedEvent with {planItem:{id,planId,jeopardy,reason,dueDate}} on component=orchestration (events.py:200-241); project-management subscribes only component=product-ordering and component=integration-hub (project-management-stack.ts:169-184) and its consumer branches on the pinned payload {orderId, orderItemId, jeopardy, reason, at} (consumer.py:187-193; contracts/asyncapi/project-management.yaml:1450-1464,2014-2040), whose producer contract it says orchestration 'must reconcile' — not reconciled; the delivered PM demo seeds the signal directly and still says 'producer is not delivered yet' (docs/demo/add-project-management-core.md:243-300,463). Consequence: milestone jeopardy cannot arise from a real order walk, so the proposal's demo story ('milestone's jeopardy appearing and then clearing') and the P2/P3 milestone-jeopardy GIVEN cannot be produced end to end without a seed, while the delta specs' own scenarios remain satisfiable at the projection/event boundary. A decision is needed because the proposal's out-of-scope list forbids contract/backend changes. Minor advisories on the delta text are listed in issues.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "6241abbc-50d7-43e2-8fa0-8135bce7f8b4",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2890"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:27:18.866Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: docs PASS from tech-writer",
+  "body": "Wrote docs/demo/add-four-date-model.md: demo narrative (four dates, SLA basis, strict forecast > committed At-Risk, derived Overdue, dependency-driven recomputation, PM forecast override and clear, ProductOrderAttributeValueChangeEvent via expectedCompletionDate, cancellation-once), no-deploy SSM commands to change defaultLeadTimeDays and atRiskWindowDays, the 5-minute sweeper/evaluator bound with exact single-resource reads, fixed-clock local test legs, and advisory A-3 forward constraints (portal escapes the override reason; future agent tools treat override reason and jeopardyReason as untrusted). Field, event and route names verified against contracts and design.md.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "27d1e260-89f2-423d-840a-e2747c1cf6a7",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3681"
+}

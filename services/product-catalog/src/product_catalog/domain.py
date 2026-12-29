@@ -26,27 +26,46 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
-from typing import Any
+from typing import Any, Protocol, Self
 
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    ValidationError,
+    model_validator,
+)
 
 __all__ = [
     "ALLOWED_TRANSITIONS",
+    "ARCHETYPE_CODE_PATTERN",
     "CONTENT_FIELDS",
     "DEFAULT_ENVIRONMENT",
     "EFFECTIVE_DATE_FIELDS",
     "ENVIRONMENTS",
     "IMMUTABLE_AFTER_CREATION",
     "LIFECYCLE_STATES",
+    "MODIFIER_VALUE_TYPES",
     "MUTABLE_FIELDS",
     "SERVICE_LINK_ROLES",
     "VALUE_TYPES",
+    "ArchetypeDeclaration",
+    "ArchetypeDefinitionView",
+    "ModifierDeclaration",
+    "ModifierDefinitionView",
+    "apply_declaration_patch",
     "derive_family_key",
     "is_content_edit",
     "next_version_number",
+    "normalise_modifiers",
     "slug",
+    "validate_archetype_code",
     "validate_characteristics",
+    "validate_declaration",
     "validate_effective_window",
     "validate_environment",
     "validate_lifecycle_transition",
@@ -509,3 +528,429 @@ def is_content_edit(patch_keys: set[str]) -> bool:
     on any state.
     """
     return bool(patch_keys & CONTENT_FIELDS)
+
+
+# --------------------------------------------------------------------------
+# Archetype + modifier declaration validation (design › Guard and
+# validation rules 1-4, OM-CAT-02)
+# --------------------------------------------------------------------------
+
+#: Stable lower-kebab archetype code (contract › ProductSpecification.archetype).
+ARCHETYPE_CODE_PATTERN = r"^[a-z][a-z0-9-]{0,63}$"
+_ARCHETYPE_CODE_RE = re.compile(r"[a-z][a-z0-9-]{0,63}")
+
+#: Modifier code pattern (contract › EnumeratedModifierDeclaration.modifier).
+_MODIFIER_CODE_PATTERN = r"^[a-z][A-Za-z0-9]{0,63}$"
+_MODIFIER_CODE_RE = re.compile(r"[a-z][A-Za-z0-9]{0,63}")
+
+#: Contract declaration bounds (minItems 1, maxItems 20; value maxLength 64).
+_MAX_DECLARATIONS = 20
+_MAX_MODIFIER_VALUE_LEN = 64
+_DECLARATION_KEYS = frozenset({"modifier", "value", "minimum", "maximum"})
+
+#: The modifier definition value types (contract › Modifier.valueType).
+MODIFIER_VALUE_TYPES: frozenset[str] = frozenset({"enumerated", "integer"})
+
+
+class ArchetypeDefinitionView(Protocol):
+    """What declaration validation needs from a parsed archetype registry view."""
+
+    @property
+    def code(self) -> str: ...
+
+    @property
+    def status(self) -> str: ...
+
+    @property
+    def applicable_modifiers(self) -> tuple[str, ...]: ...
+
+    @property
+    def ponr_milestone(self) -> str: ...
+
+
+class ModifierDefinitionView(Protocol):
+    """What declaration validation needs from a parsed modifier definition view."""
+
+    @property
+    def code(self) -> str: ...
+
+    @property
+    def status(self) -> str: ...
+
+    @property
+    def value_type(self) -> str: ...
+
+    @property
+    def allowed_values(self) -> tuple[str, ...]: ...
+
+    @property
+    def minimum(self) -> int | None: ...
+
+    @property
+    def maximum(self) -> int | None: ...
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _invalid(message: str) -> TmfApiError:
+    """A 400 ``InvalidInput`` naming the offending declaration item."""
+    return TmfApiError(
+        TmfErrorKind.VALIDATION,
+        reason="InvalidInput",
+        message=message,
+    )
+
+
+def _archetype_code_error(value: Any) -> str | None:
+    """The 400 message for an invalid archetype code, or ``None`` when valid."""
+    if not isinstance(value, str) or not value:
+        return "archetype is required"
+    if not _ARCHETYPE_CODE_RE.fullmatch(value):
+        return f"archetype '{value}' must match {ARCHETYPE_CODE_PATTERN}"
+    return None
+
+
+def validate_archetype_code(value: Any) -> str:
+    """Validate the declared archetype code against the pinned pattern.
+
+    The code is ``^[a-z][a-z0-9-]{0,63}$`` (contract
+    › ProductSpecification.archetype); a missing, empty or malformed value is a
+    400 ``InvalidInput`` naming ``archetype``, checked before any registry read.
+    """
+    error = _archetype_code_error(value)
+    if error is not None:
+        raise _invalid(error)
+    assert isinstance(value, str)
+    return value
+
+
+class ModifierDeclaration(BaseModel):
+    """One closed modifier declaration (contract › ModifierDeclaration oneOf).
+
+    Exactly one shape is allowed — an enumerated ``value`` **or** integer
+    ``minimum``/``maximum`` bounds — with no unknown keys and no null values.
+    The integer bounds must be ordered (``minimum <= maximum``); bounds against
+    the modifier definition's own range are validated in
+    :func:`validate_declaration`.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    modifier: str = Field(min_length=1, max_length=64, pattern=_MODIFIER_CODE_PATTERN)
+    value: str | None = Field(
+        default=None, min_length=1, max_length=_MAX_MODIFIER_VALUE_LEN
+    )
+    minimum: StrictInt | None = None
+    maximum: StrictInt | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _validate_one_of(cls, data: Any) -> Any:
+        if not isinstance(data, Mapping):
+            return data
+        modifier = data.get("modifier")
+        if not isinstance(modifier, str) or not modifier:
+            raise ValueError("modifier is required")
+        if not _MODIFIER_CODE_RE.fullmatch(modifier):
+            raise ValueError(f"modifier '{modifier}' is invalid")
+        label = f"Modifier '{modifier}'"
+        unknown = [key for key in data if key not in _DECLARATION_KEYS]
+        if unknown:
+            raise ValueError(f"Unknown field '{unknown[0]}' in {label}")
+        for key in ("value", "minimum", "maximum"):
+            if key in data and data[key] is None:
+                raise ValueError(f"{label} {key} must not be null")
+        has_value = "value" in data
+        has_min = "minimum" in data
+        has_max = "maximum" in data
+        if has_value and (has_min or has_max):
+            raise ValueError(
+                f"{label} must declare either a value or minimum and maximum, not both"
+            )
+        if not (has_value or has_min or has_max):
+            raise ValueError(
+                f"{label} must declare either a value or minimum and maximum"
+            )
+        if has_value:
+            value = data["value"]
+            if (
+                not isinstance(value, str)
+                or not value
+                or len(value) > _MAX_MODIFIER_VALUE_LEN
+            ):
+                raise ValueError(f"{label} requires a value")
+            return data
+        if not (has_min and has_max):
+            raise ValueError(f"{label} requires both minimum and maximum")
+        minimum = data["minimum"]
+        maximum = data["maximum"]
+        if not _is_int(minimum) or not _is_int(maximum):
+            raise ValueError(f"{label} requires both minimum and maximum")
+        if minimum > maximum:
+            raise ValueError(
+                f"{label} bounds minimum {minimum} maximum {maximum} are invalid"
+            )
+        return data
+
+
+class ArchetypeDeclaration(BaseModel):
+    """A closed product specification declaration (archetype + modifiers).
+
+    ``extra="forbid"`` rejects unknown keys; the archetype code is validated
+    against ``^[a-z][a-z0-9-]{0,63}$``; ``modifiers`` holds 1..20 closed
+    :class:`ModifierDeclaration` entries with unique modifier codes.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    archetype: str = Field(min_length=1, max_length=64, pattern=ARCHETYPE_CODE_PATTERN)
+    modifiers: list[ModifierDeclaration] = Field(
+        min_length=1, max_length=_MAX_DECLARATIONS
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _validate_top_level(cls, data: Any) -> Any:
+        if not isinstance(data, Mapping):
+            return data
+        error = _archetype_code_error(data.get("archetype"))
+        if error is not None:
+            raise ValueError(error)
+        modifiers = data.get("modifiers")
+        if (
+            modifiers is None
+            or isinstance(modifiers, (str, bytes))
+            or not isinstance(modifiers, Sequence)
+        ):
+            raise ValueError("modifiers must contain at least one declaration")
+        if len(modifiers) == 0:
+            raise ValueError("modifiers must contain at least one declaration")
+        if len(modifiers) > _MAX_DECLARATIONS:
+            raise ValueError(
+                f"modifiers must contain at most {_MAX_DECLARATIONS} declarations"
+            )
+        return data
+
+    @model_validator(mode="after")
+    def _unique_modifiers(self) -> Self:
+        seen: set[str] = set()
+        for item in self.modifiers:
+            if item.modifier in seen:
+                raise ValueError(
+                    f"modifier '{item.modifier}' is declared more than once"
+                )
+            seen.add(item.modifier)
+        return self
+
+
+def _declaration_api_error(exc: ValidationError) -> TmfApiError:
+    """Convert a declaration Pydantic error to a 400 naming the offender."""
+    errors = exc.errors()
+    if not errors:
+        return _invalid("invalid declaration")
+    first = errors[0]
+    message = str(first.get("msg", "invalid declaration")).removeprefix("Value error, ")
+    loc = tuple(str(part) for part in first.get("loc", ()))
+    if first.get("type") == "extra_forbidden" and loc:
+        message = f"Unknown field '{loc[0]}' is not allowed"
+    return _invalid(message)
+
+
+def _prepared_modifiers(modifiers: Any) -> Any:
+    """Normalise container/mapping inputs before Pydantic validation."""
+    if modifiers is None or isinstance(modifiers, (str, bytes, Mapping)):
+        return modifiers
+    try:
+        items = list(modifiers)
+    except TypeError:
+        return modifiers
+    prepared: list[Any] = []
+    for item in items:
+        prepared.append(dict(item) if isinstance(item, Mapping) else item)
+    return prepared
+
+
+def _resolve_archetype(
+    code: str, definition: ArchetypeDefinitionView | None
+) -> ArchetypeDefinitionView:
+    """Rule 1: the archetype must resolve and be ``active``."""
+    if definition is None or definition.code != code:
+        raise _invalid(f"Archetype '{code}' does not exist")
+    if definition.status != "active":
+        raise _invalid(f"Archetype '{code}' is in state '{definition.status}'")
+    return definition
+
+
+def _check_modifier_coverage(
+    archetype: str,
+    declarations: Sequence[ModifierDeclaration],
+    applicable_modifiers: Sequence[str],
+) -> None:
+    """Rule 2: exactly one declaration per applicable modifier code."""
+    declared = {item.modifier for item in declarations}
+    applicable = set(applicable_modifiers)
+    for code in applicable_modifiers:
+        if code not in declared:
+            raise _invalid(f"modifier '{code}' is required by archetype '{archetype}'")
+    for code in sorted(declared):
+        if code not in applicable:
+            raise _invalid(
+                f"modifier '{code}' is not applicable to archetype '{archetype}'"
+            )
+
+
+def _check_modifier_value(
+    item: ModifierDeclaration, definition: ModifierDefinitionView
+) -> None:
+    """Rule 4: the declared value or integer bounds fit the definition."""
+    code = item.modifier
+    if definition.value_type == "enumerated":
+        if item.value is None:
+            raise _invalid(
+                f"Modifier '{code}' must declare a value (enumerated modifier)"
+            )
+        allowed = tuple(definition.allowed_values)
+        if item.value not in allowed:
+            allowed_text = ", ".join(allowed)
+            raise _invalid(
+                f"Modifier '{code}' value '{item.value}' is not allowed; "
+                f"allowed: {allowed_text}"
+            )
+        return
+    if definition.value_type == "integer":
+        if item.value is not None:
+            raise _invalid(
+                f"Modifier '{code}' must declare minimum and maximum (integer modifier)"
+            )
+        minimum = item.minimum
+        maximum = item.maximum
+        if minimum is None or maximum is None:
+            raise _invalid(f"Modifier '{code}' requires both minimum and maximum")
+        if minimum > maximum:
+            raise _invalid(
+                f"Modifier '{code}' bounds minimum {minimum} maximum {maximum} "
+                "are invalid"
+            )
+        definition_min = definition.minimum
+        definition_max = definition.maximum
+        if definition_min is None or definition_max is None:
+            raise _invalid(f"Modifier '{code}' definition has no integer bounds")
+        if minimum < definition_min or maximum > definition_max:
+            raise _invalid(
+                f"Modifier '{code}' bounds minimum {minimum} maximum {maximum} "
+                f"are outside the definition bounds minimum {definition_min} "
+                f"maximum {definition_max}"
+            )
+        return
+    raise _invalid(
+        f"Modifier '{code}' has unsupported valueType '{definition.value_type}'"
+    )
+
+
+def _check_modifier_definitions(
+    declarations: Sequence[ModifierDeclaration],
+    definitions: Mapping[str, ModifierDefinitionView],
+) -> None:
+    """Rules 3-4: every declared modifier resolves to an active definition."""
+    for item in sorted(declarations, key=lambda declaration: declaration.modifier):
+        definition = definitions.get(item.modifier)
+        if definition is None:
+            raise _invalid(f"Modifier '{item.modifier}' does not exist")
+        if definition.status != "active":
+            raise _invalid(
+                f"Modifier '{item.modifier}' is in state '{definition.status}'"
+            )
+        _check_modifier_value(item, definition)
+
+
+def _declaration_dict(item: ModifierDeclaration) -> dict[str, Any]:
+    """The canonical JSON-ready shape of one validated declaration."""
+    if item.value is not None:
+        return {"modifier": item.modifier, "value": item.value}
+    return {
+        "modifier": item.modifier,
+        "minimum": item.minimum,
+        "maximum": item.maximum,
+    }
+
+
+def normalise_modifiers(
+    modifiers: Iterable[ModifierDeclaration],
+) -> list[dict[str, Any]]:
+    """Sort declarations by modifier code and project their canonical shape.
+
+    Declarations are normalised before storage/audit (design › Guard and
+    validation rules item 5); the declaration array is replaced wholesale by a
+    PATCH.
+    """
+    ordered = sorted(modifiers, key=lambda item: item.modifier)
+    return [_declaration_dict(item) for item in ordered]
+
+
+def validate_declaration(
+    archetype: Any,
+    modifiers: Any,
+    *,
+    archetype_definition: ArchetypeDefinitionView | None,
+    modifier_definitions: Iterable[ModifierDefinitionView],
+) -> list[dict[str, Any]]:
+    """Validate a declaration against parsed registry views (rules 1-4).
+
+    Pure and I/O-free: the caller performs the registry reads and passes the
+    parsed :class:`ArchetypeDefinitionView` (``None`` when the code does not
+    resolve) and the active :class:`ModifierDefinitionView` list. Every failure
+    raises a 400 ``InvalidInput`` naming the offending archetype, modifier,
+    value or bounds. On success the declarations are returned normalised
+    (sorted by modifier code) in their canonical JSON-ready shape.
+    """
+    payload = {
+        "archetype": archetype,
+        "modifiers": _prepared_modifiers(modifiers),
+    }
+    try:
+        declaration = ArchetypeDeclaration.model_validate(payload)
+    except ValidationError as exc:
+        raise _declaration_api_error(exc) from exc
+
+    resolved = _resolve_archetype(declaration.archetype, archetype_definition)
+    _check_modifier_coverage(
+        declaration.archetype,
+        declaration.modifiers,
+        resolved.applicable_modifiers,
+    )
+    definitions = {view.code: view for view in modifier_definitions}
+    _check_modifier_definitions(declaration.modifiers, definitions)
+    return normalise_modifiers(declaration.modifiers)
+
+
+def _coerce_modifier(
+    item: ModifierDeclaration | Mapping[str, Any],
+) -> ModifierDeclaration:
+    if isinstance(item, ModifierDeclaration):
+        return item
+    try:
+        return ModifierDeclaration.model_validate(dict(item))
+    except ValidationError as exc:
+        raise _declaration_api_error(exc) from exc
+
+
+def apply_declaration_patch(
+    *,
+    stored_archetype: str | None,
+    stored_modifiers: Sequence[ModifierDeclaration | Mapping[str, Any]],
+    patch_archetype: str | None = None,
+    patch_modifiers: Sequence[ModifierDeclaration | Mapping[str, Any]] | None = None,
+) -> tuple[str | None, list[ModifierDeclaration]]:
+    """Effective declaration after a merge-patch (arrays replaced wholesale).
+
+    Omitted patch fields keep their stored value; a present ``modifiers`` array
+    replaces the stored array wholesale (never merged) and the result is
+    normalised (sorted by modifier code).
+    """
+    archetype = patch_archetype if patch_archetype is not None else stored_archetype
+    source = patch_modifiers if patch_modifiers is not None else stored_modifiers
+    parsed = [_coerce_modifier(item) for item in source]
+    parsed.sort(key=lambda item: item.modifier)
+    return archetype, parsed

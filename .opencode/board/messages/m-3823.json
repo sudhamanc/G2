@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T02:39:03.679Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: dispatched test to test-engineer",
+  "body": "Assigned: 4.1,4.2,4.3,4.4",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "0db9d821-688d-4c0f-b9e1-72db555e2daa",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3823"
+}

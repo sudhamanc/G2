@@ -1,0 +1,31 @@
+{
+  "ts": "2026-12-28T23:00:59.986Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: F-03 child-order revision inherited agreement bypasses routing and agreement validation",
+  "body": "Code review finding F-03 (major). In services/product-ordering/src/product_ordering/accept.py intake routing runs before reference classification/inheritance (step 3 vs step 4b): a child revision naming no references is rejected 400 IntakeRoutingRejected whenever a shipped routing rule matches (customProduct, sowType custom, buildRequiredConnectivity, staggered/customer-driven dates, siteCount>10), contradicting 'A revision inherits the original child's references when it names none'. Also agreement_reference_carried is computed before inheritance so an inherited agreement skips the agreement read/verification and contracted-value validation even though the revision's intakePath becomes agreement and it carries the reference; the same revision naming the same agreement explicitly runs them. Fix: classify/inherit before routing (or route on the effective payload) and run agreement verify + contracted-value validation on the inherited agreement; add tests. See factory/review-code.md F-03.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/accept.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-4307",
+  "ackedBy": "backend-developer",
+  "ackedTs": "2026-12-28T23:19:03.767Z",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-28T23:30:04.361Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-28T23:50:32.870Z",
+  "closedTs": "2026-12-28T23:50:33.008Z"
+}

@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-26T21:51:37.276Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "@factory: add-capability-registry — HLD D1/D2/D8/D9: capability registry, adapters and effective-dated routing owned by integration-hub",
+  "body": "Subject: HLD D1/D2/D8/D9 — capability registry, adapters and effective-dated routing owned by integration-hub (DSQL typed columns + jsonb conditions, immutable route versions as audit, built-in per-capability manual adapter, pure deterministic resolution query).\n\nChoice: capability, capabilityAdapter and capabilityRoute are TMF630 Galaxy-extension resource families plus one side-effect-free resolution query (GET) on the existing integration-hub management API base (/tmf-api/integrationHubManagement/v5), served by the existing router Lambda — no new service, stack, API, function, queue, schedule or event type. DSQL tables hub_capability, hub_capability_adapter, hub_capability_route (current head) + hub_capability_route_version (append-only immutable versions doubling as the audit trail, the hub_system_version precedent); conditions is jsonb and never filtered/sorted in SQL; every filtered/compared field (capability_name, priority, effective_from, effective_to, adapter_id, system_id, operation) is a typed column; UNIQUE(name), UNIQUE(capability_name, priority), CHECKs priority > 0 and effective_to IS NULL OR effective_to > effective_from; CREATE INDEX ASYNC. Resolution: half-open window effective_from <= instant < effective_to; every declared condition exact-string matched (AND; absent attribute matches only rules not declaring it; {} matches all); smallest priority wins; no match -> built-in manual fallback (adapterKind manual, no ids). Pure, deterministic, no write/target call/event; no read cache (effective-dated changes take effect with no deploy, nothing to invalidate). Route create/merge-patch writes head + new version + actor/changed-fields audit in one OCC-guarded transaction; capability immutable on patch (400); prior versions readable. Built-in manual adapter is not stored config. Idempotent creation via Powertools on galaxy-idempotency (principal-scoped Idempotency-Key required; unique constraints back-stop 409). No hub events for routing configuration. Cedar: additive actions manageCapabilityRouting, viewCapabilityRouting, resolveCapability and entity types Capability, CapabilityAdapter, CapabilityRoute; Identity-stack role policies for integrationEngineer (User only, admin via adminFullAccess), existing policy texts untouched; IntegrationHub-stack named-Client policy permitting only orchestration's M2M client resolveCapability (least privilege, no CFN cycle).\n\nRationale: integration-hub owns the system registry the adapters bind to and is the only path to external systems; one owner for routing data and the resolution algorithm (orchestration calls one query, no duplicated matcher); deterministic, auditable, effective-dated by construction; fail-closed least-privilege authorization; idle cost stays ~$0.\n\nAlternatives rejected: new routing component (ownership split, new stack/API/roles); JSONata/CEL/Python condition expressions (ADR-0007/0019 reasons); DynamoDB for routes (loses transactional head+version+audit and typed-column query); manual adapter as stored config rows (contradicts proposal and the spec's no-ids manual fallback); caching rules (staleness against the effective-date requirement); resolving inside orchestration from registry config (duplicate algorithm, couples orchestration to hub tables); granting orchestration's M2M client the general config-read action.\n\nRefs: openspec/changes/add-capability-registry/design.md (Context, Decisions D1/D2/D8/D9, Key flow 1, Data ownership, Security, NFRs), docs/adr/0035-capability-registry-and-effective-dated-routing-in-integration-hub.md, openspec/changes/add-capability-registry/specs/integration-hub/spec.md, openspec/specs/integration-hub/spec.md, services/integration-hub, infra/lib/identity-stack.ts, infra/lib/integration-hub-stack.ts.",
+  "refs": [
+    "openspec/changes/add-capability-registry/design.md",
+    "docs/adr/0035-capability-registry-and-effective-dated-routing-in-integration-hub.md",
+    "openspec/changes/add-capability-registry/specs/integration-hub/spec.md",
+    "services/integration-hub",
+    "infra/lib/identity-stack.ts",
+    "infra/lib/integration-hub-stack.ts"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": "minor",
+  "owner": "solution-architect",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2943"
+}

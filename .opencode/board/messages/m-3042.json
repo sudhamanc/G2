@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-26T22:47:13.847Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "D6: plan-item jeopardy is the OR of persisted reason sources (stepTimer, slippage, hold, fallout)",
+  "body": "jeopardy stays the effective boolean; it is derived from persisted reason sources so clearing one condition never clears another. Events PlanJeopardyRaised/Cleared publish only when the effective flag flips (timer-raised item publishes no second event). Time-derived sources clear at SLA basis arrival (item becomes Overdue) and on recovery/completion; hold clears on release; fallout on recovery. Sweeper threshold reference moves from due_date to sla_basis_date; delivered scenarios preserved. Alternatives rejected: single boolean with no source tracking (cannot clear the right condition), per-source event types (duplicative), keeping due_date as the reference (requested date is no longer the SLA basis). Also records SV-ADV-1/2/3 handling: KNOWN_EVENT_SOURCES extended; PM adds component=orchestration registration and consumer branch; cancelled transition announces once then nothing; At-Risk/Overdue exclude final states and the refresh trigger is the merge-patch ProductOrderAttributeValueChangeEvent. See docs/adr/0038.",
+  "refs": [
+    "docs/adr/0038-jeopardy-as-or-of-reason-sources.md",
+    "openspec/changes/add-four-date-model/design.md"
+  ],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3042"
+}

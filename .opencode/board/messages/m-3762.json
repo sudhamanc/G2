@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T02:19:17.154Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: dispatched review-code to code-reviewer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "d9a9613b-aebd-4f32-8c45-b240bd2140cf",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3762"
+}

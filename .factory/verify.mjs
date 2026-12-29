@@ -6,7 +6,7 @@ import { resolve, join } from 'node:path';
 import { loadConfig, slug } from './node_modules/software-factory/src/config.mjs';
 import { render } from './node_modules/software-factory/src/render.mjs';
 import { standards } from './node_modules/software-factory/src/standards.mjs';
-import { roadmaps } from './node_modules/software-factory/src/cli/dispatch.mjs';
+import { roadmaps } from './node_modules/software-factory/src/roadmaps.mjs';
 import { dependencies } from './node_modules/software-factory/src/dashboard/plan.mjs';
 import { parseHandoff } from '../.opencode/plugins/galaxy-factory-tracing/handoff.ts';
 import { createRunTracer } from '../.opencode/plugins/galaxy-factory-tracing/runs.ts';

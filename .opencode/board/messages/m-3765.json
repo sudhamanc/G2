@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-28T02:24:49.981Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory SEC-1 (minor, non-actionable): validate $orderId route param before queries",
+  "body": "review-security finding SEC-1 (minor, advisory, non-blocking). apps/studio/src/features/order-operations/OrderDetailScreen.tsx:115-133 passes the decoded $orderId route param to useOrderPlanLookup/useOrderStatus/useOpenFalloutTasks without re-validating against the shared ^[A-Za-z0-9_-]{1,128}$ order-id pattern. A percent-encoded '..' param is decoded by the router and encodeURIComponent leaves '.' unencoded, so /orderStatus/.. normalizes to the orchestration base path on the same origin. Impact low: same origin, caller's own token, subscription already guarded by orderChannel. Suggested hardening: early-return rendering order-not-found with no query/subscription when the param is invalid. Evidence: review-security.md SEC-1; verify digest 21cc14d58a1de3d9728908747dbe514b824ced1182ed566b942b1d305dbab9e1. Advisory only — does not block PASS.",
+  "refs": [
+    "apps/studio/src/features/order-operations/OrderDetailScreen.tsx"
+  ],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3765"
+}

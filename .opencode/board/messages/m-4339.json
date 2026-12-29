@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-28T23:15:59.693Z",
+  "author": "frontend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "simulator-cpq generated client lags amended cpq.yaml — needs a reserved api-clients regeneration",
+  "body": "contracts/openapi/simulators/cpq.yaml (working-tree amended by the m-4073 LLD fix) declares ParentOrderReference/ProjectReference on the simulator ProductOrder, but packages/api-clients/src/generated/simulator-cpq.ts is still at its base content (no matching types). Running codegen for F-01-clients regenerated it, but the file is outside the F-01-clients allowed writes (product-ordering.ts, project-management.ts, clients.ts), so the change was restored to the pre-assignment state. Fix: include packages/api-clients/src/generated/simulator-cpq.ts in a reserved frontend-developer api-clients regeneration (or accept it as a codegen side-effect when the cpq contract is committed). No test fails today; the diff is additive (+22 lines: two optional properties and the two reference schemas).",
+  "refs": [
+    "contracts/openapi/simulators/cpq.yaml",
+    "packages/api-clients/src/generated/simulator-cpq.ts"
+  ],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "factory",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "frontend-developer",
+  "id": "m-4339",
+  "fixedBy": "frontend-developer",
+  "fixedTs": "2026-12-28T23:17:01.390Z",
+  "verifiedBy": "frontend-developer",
+  "verifiedTs": "2026-12-28T23:17:01.532Z",
+  "closedTs": "2026-12-28T23:17:01.677Z"
+}

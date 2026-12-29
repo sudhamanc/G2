@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:06:28.336Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from backend-developer",
+  "body": "Task 5.6 complete: read-only GET /archetypeResolution resolution.py (base/variant matching, multi-pair conditions, deterministic no-cache peer read, stale/retired checks, defensive pattern invariant 409s, fail-closed 503) with 37 tests passing. Full service-catalog suite has one failure from sibling 5.8 patterns.py guard upsert and not-yet-extended tests/concurrentdb.py (task 5.10), not in my files; reported as SKIP.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "de928783-e386-49d2-bf8f-278f3705f96d",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3647"
+}

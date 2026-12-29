@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-28T02:24:49.981Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory SEC-2 (nit, non-actionable): ['orderPlans'] prefix invalidates another order's lookup",
+  "body": "review-security finding SEC-2 (nit, advisory, non-blocking). apps/studio/src/lib/events/invalidation.ts:85,117 emits ['orderPlans'] as an invalidation key; TanStack Query's default partial matching also refreshes ['orderPlans','order',<otherOrder>] lookups of the open order, so a po-2 event causes an extra authorized re-read of po-1's lookup. No data exposure: the mapped-key list contains no po-1 key and the re-read is scoped/Cedar-authorized. Optional: use exact invalidation for the list key or a distinct key prefix for the order lookup. Evidence: review-security.md SEC-2. Advisory only — does not block PASS.",
+  "refs": [
+    "apps/studio/src/lib/events/invalidation.ts"
+  ],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3766"
+}

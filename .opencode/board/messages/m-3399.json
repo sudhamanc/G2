@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T22:51:02.545Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: build BLOCKED from devops-engineer",
+  "body": "Task 1.7 implemented in infra/lib/identity-stack.ts and synth-verified (3 actions, 4 entity types, ManualTask on both orchestration actions, exact design policy texts, delivered texts unchanged, no new IAM); blocked because task 1.7's write scope excludes infra/test/identity-stack.test.ts whose pre-change assertions now fail 2/39 tests.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "ef5d8de6-bb69-4f66-ab5a-c0c2d5e520ac",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3399"
+}

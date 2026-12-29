@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T22:49:46.446Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Migrated product-catalog reference_data.py and promotions.py off flagged SQL onto galaxy_common.db composers (select_from/count_from) with tuple column constants and fixed condition fragments; generated SQL byte-identical to captured pre-edit goldens. Added composed-statement goldens and composition-spy tests (red then green). Product-catalog suite 360 passed, py-common 475 passed, ruff/format/mypy clean, F.1 prototype 0 flagged nodes. Residual risk: promotions _SELECT_BASE retained as a select_from-composed constant per task wording.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "6067ae9f-023b-4e29-9967-0a420fc43d87",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3397"
+}

@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-26T23:06:20.761Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@solution-architect: advisory (minor, non-blocking) — deferred bridge/contract carry-forwards (channel-id validation; orderId filter must inherit row-scoping)",
+  "body": "Threat-model (add-vertical-slice-ui) advisory for the deferred provisioning contract (row 9 / live-channel change), non-blocking PASS. ADV-2: two defensive requirements are not spelled out in the pinned bridge/contract: (a) the bridge must validate the CloudEvents orderid extension against the channel segment rule before building /orders/{orderid} and drop invalid values with no publish; (b) the new read-only orderId filter on listMilestone recommended in m-3049 must inherit the existing _authorize_collection() Cedar decision and the PM assigned-customer row-filter (_subresource_project_ids, services/project-management/src/project_management/reads.py:339-362) and be called only by the bridge's M2M principal — the bridge must not read project_order or any other component's tables. Also pin that the AppSync Lambda authorizer maps the Cedar principal roles from the verified token's cognito:groups (never request fields) and denies percent-encoded/wildcard/malformed channel segments, fail closed. None of this is in this frontend-only change's write scope; carry-forward for the provisioning change's review. Detail: openspec/changes/add-vertical-slice-ui/factory/threat-model.md §4/§7.",
+  "refs": [
+    "openspec/changes/add-vertical-slice-ui/design.md",
+    "openspec/changes/add-vertical-slice-ui/factory/threat-model.md",
+    "contracts/openapi/project-management.yaml"
+  ],
+  "to": [
+    "solution-architect"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "solution-architect",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3094"
+}

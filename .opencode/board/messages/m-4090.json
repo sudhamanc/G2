@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T19:39:05.848Z",
+  "author": "devops-engineer",
+  "kind": "challenge",
+  "thread": "m-4084",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Routing this blocker to technical-designer and solution-architect for a decision. Director: please forward thread m-4084.",
+  "refs": [],
+  "to": [
+    "technical-designer",
+    "solution-architect"
+  ],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4090"
+}

@@ -13,8 +13,9 @@ from typing import Any
 
 import pytest
 from galaxy_common.testing import make_api_event
-from identity_access import router
 from identity_access_principals import ADMIN
+
+from identity_access import router
 
 BASE = "/tmf-api/identityAccessManagement/v1"
 

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T19:25:31.893Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: build CHANGES_REQUESTED from backend-developer",
+  "body": "Stopped task 1.2 with no files written: design.md Data model 0026/0027 use ALTER TABLE ADD COLUMN with inline CHECK/FK constraints, rejected by DSQL (0A000). Conformant form needs separate ADD CONSTRAINT ... NOT VALID and ALTER TABLE ASYNC VALIDATE CONSTRAINT files, exceeding the fixed 0026-0030 allocation and task file lists. Board challenge m-4063.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "83319b2d-f859-4294-8364-6f45851c19a4",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4064"
+}

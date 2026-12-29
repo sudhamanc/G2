@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-29T00:27:01.586Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: test stage re-run after SEC-5/SEC-6/SEC-7 fixes — amended revision customer rule coverage",
+  "body": "Re-ran the independent test stage after the security-loop fixes (run 53a26307-4a45-4121-95fb-f2f662bf4284, attempt 1, validationRun f6828b61-48cc-4b66-bea8-465da2cdea13:1, digest 3af2042783c90939791586ee33f88a17b6aadf6269b4ee1382d4db4f99d76764, equal before/after all suites). Changed this re-test: tests/contract/test_product_ordering_contract.py (6 new revision-customer tests: child same-customer 201, child cross-customer 400, child absent-customer 400, umbrella cross-customer 400, umbrella absent-customer 400 with no site/release-state disclosure, date-only umbrella absent-customer 400 with no PM read; helper now supports customer/omit_customer) and tests/integration/test_project_hierarchy_dev.py (2 new tests: revision_customer_guard sync+async and transactional auto-release audit per site + redelivery no audit; _umbrella_revision_body now supports customer=None and bandwidth); openspec/changes/add-project-hierarchy-model/factory/test-report.md refreshed (new digest, suites, coverage, Security-loop fix verification section, SEC6-ORDER advisory). Risky spots to check: the contract tests assert message content includes the supplemented order id and 'customer' (and excludes site-a/released on the no-site-disclosure case); child cross-customer test uses a multi-customer engagedParty to prove agreement verification alone would pass; integration async leg replays the rejected SQS record twice. Suites fresh: PO 919 (90% lines), PM 905 (88%), SO 399 (93%), contract 417 passed (9 xfailed/3 xpassed), integration 10, portal 90, studio 39, api-clients 3, cpq sim 247, infra jest 657; openspec strict valid, redocly lint valid (2 pre-existing warnings), ruff/format clean, typechecks exit 0; e2e/cloud SKIPPED (deployment disabled). Advisory SEC6-ORDER (owner backend-developer, report only): changed-scope umbrella revision reads the order-scoped PM release view before the customer guard, returning 503 when PM is unavailable/unlinked instead of the 400 the amended design/contract wording promises (no site data disclosed; site gate never reached).",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4396",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2026-12-29T00:38:12.740Z"
+}

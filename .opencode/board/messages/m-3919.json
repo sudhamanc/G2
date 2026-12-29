@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:23:44.109Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3759",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified: integration durable local-runner tests cover jeopardy, timeout->fallout (task cancelled, fallout task + event), pre-PONR cancel and 409 completion, past-PONR reject with task open, rollover self-invoke, F-1 replay reuse (waiting item/open task, timers from task.created_at, no second task/waiting event) and zero resolution/invoke calls; orchestration 781 tests + 22 integration tests pass. No finding.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3919"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T08:13:19.360Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-reference-data-management: dispatched test to test-engineer",
+  "body": "Assigned: 6.1,6.2,6.4",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "run": "19bf2656-6b2b-4b9c-aa43-bbf43ef06d91",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3994"
+}

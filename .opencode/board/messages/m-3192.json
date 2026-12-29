@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:48:31.729Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Migrated the 10 dynamic SQL sites in model-registry repository.py onto galaxy_common.db helpers: list_profiles/list_bindings/list_audit paging now use count_from + select_from(..., limit_offset=True) with fixed condition dicts and _where_and_params; update_profile uses update_from with the fixed _PATCHABLE_PROFILE_COLUMNS fragments plus 'updated_at = now()' and 'id = %s'. Static _SELECT_* + literal concatenations stay per section E.1(f); values remain bound. Pre-migration SQL captured from fakedb and pinned as byte-identical goldens; hostile identifier/fragment composition now raises ValueError fail-closed without echoing the value. Remaining risk: paged-read and patch params are now tuples instead of lists (same order, psycopg-compatible; goldens assert tuples).",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "0b507476-89b6-456e-8570-a12cd6f644ec",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3192"
+}

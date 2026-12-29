@@ -28,22 +28,21 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from galaxy_common import db
 from galaxy_common.db import ConnectionProvider, Executor
 from galaxy_common.events import (
     EventSpec,
-    HubPublishError,
     OutboxRow,
     OutboxWriter,
 )
-from galaxy_common.observability import setup_observability
+from galaxy_common.outbox import OutboxBinding
 
-from billing_bridge import deps, repository
+from billing_bridge import deps
 
 __all__ = [
     "BILLING_INSTRUCTION_STATE_CHANGE",
     "COMPONENT",
     "CUSTOMER_BILL_STATE_CHANGE",
+    "OUTBOX",
     "OUTBOX_TABLE",
     "confirmation_specs",
     "publish_rows",
@@ -52,16 +51,16 @@ __all__ = [
     "write_state_change_event",
 ]
 
-_observability = setup_observability()
-_logger = _observability.logger
-_metrics = _observability.metrics
-
 #: The publishing component (envelope ``source`` = ``urn:galaxy:<component>``).
 COMPONENT = "billing-bridge"
 
 #: The component-prefixed outbox table (m-0027/D9 resolution; added to the
 #: hub sweeper's ``GALAXY_OUTBOX_TABLES`` registry).
 OUTBOX_TABLE = "billing_bridge_outbox"
+
+#: The shared post-commit publish tail (design §D / ADR-0032): the publisher
+#: factory resolves the ``deps`` seam per row, so tests swap it between calls.
+OUTBOX = OutboxBinding(table=OUTBOX_TABLE, publisher=deps.get_publisher)
 
 #: The two event types (contracts/asyncapi/billing-bridge.yaml).
 BILLING_INSTRUCTION_STATE_CHANGE = "BillingInstructionStateChangeEvent"
@@ -216,33 +215,4 @@ def publish_rows(
     stays unpublished and the hub sweeper recovers it; the API response is
     unaffected (the state change already committed).
     """
-    publisher = deps.get_publisher()
-    for row in rows:
-        try:
-            publisher.publish(row.envelope)
-        except HubPublishError as exc:
-            _logger.warning(
-                "hub publish failed; the outbox sweeper will recover the row",
-                extra={"eventId": row.id, "status": exc.status},
-            )
-            _metrics.add_metric("PublishFailures", "Count", 1)
-            continue
-        except Exception as exc:  # noqa: BLE001 — a publish failure is never fatal
-            _logger.warning(
-                "hub publish errored; the outbox sweeper will recover the row",
-                extra={"eventId": row.id, "error_type": type(exc).__name__},
-            )
-            _metrics.add_metric("PublishFailures", "Count", 1)
-            continue
-
-        def work(conn: Executor, row_id: str = row.id) -> None:
-            repository.mark_outbox_published(conn, row_id)
-
-        try:
-            db.transaction(work, provider=provider)
-        except Exception as exc:  # noqa: BLE001 — marking is best-effort
-            _logger.warning(
-                "outbox publish marking failed; the sweeper will republish "
-                "(consumers dedupe on eventId)",
-                extra={"eventId": row.id, "error_type": type(exc).__name__},
-            )
+    OUTBOX.publish(rows, provider=provider)

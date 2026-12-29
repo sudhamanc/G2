@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-28T02:49:19.163Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-5 (minor, backend-developer): fabricated actual date masked by monotonic max",
+  "body": "Advisory only: projection._compute_services sets actual=now when state==completed and actual_date is None (projection.py:403-406), and record_actual_date only moves actual_date forward (projection.py:1431-1436). If the order-completed event is consumed before the PlanItemDateChangeEvent carrying the real earlier actualDate, the fabricated later instant wins. Suggest distinguishing synthetic vs observed actual or only fabricating after the orchestration event window. See factory/review-code.md CR-5.",
+  "refs": [
+    "services/project-management/src/project_management/projection.py"
+  ],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3840"
+}

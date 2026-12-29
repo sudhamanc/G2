@@ -10,6 +10,7 @@ import { FollowUpsView } from './routes/FollowUpsView';
 import { OversightView } from './routes/OversightView';
 import { OverdueView } from './routes/OverdueView';
 import { ProjectDetailView } from './routes/ProjectDetailView';
+import { ProjectStatusView } from './routes/ProjectStatusView';
 import { DocumentsView } from '@/components/documents/DocumentsView';
 import { DocumentDetailView } from '@/components/documents/DocumentDetailView';
 
@@ -58,6 +59,18 @@ function ProjectDetailRouteComponent() {
   return <ProjectDetailView projectId={projectId} />;
 }
 
+// Project status view (change add-vertical-slice-ui, task 3.5).
+const projectStatusRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/status',
+  component: ProjectStatusRouteComponent,
+});
+
+function ProjectStatusRouteComponent() {
+  const { projectId } = projectStatusRoute.useParams();
+  return <ProjectStatusView projectId={projectId} />;
+}
+
 // Documents area (change add-project-documents-and-notes): list + detail.
 const documentsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -88,6 +101,7 @@ const routeTree = rootRoute.addChildren([
   oversightRoute,
   overdueRoute,
   projectDetailRoute,
+  projectStatusRoute,
   documentsRoute,
   documentDetailRoute,
 ]);

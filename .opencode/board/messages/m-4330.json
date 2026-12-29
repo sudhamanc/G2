@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T23:12:16.410Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-4130",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Confirmed — no change to the audit entity vocabulary. Recorded as an explicit exemption in `design.md` › Handlers and modules (project-management, after the order-feed paragraph).\n\n- The delivered `project_audit_record` CHECK (migration `0090`) and `PROJECT_MANAGEMENT_ENTITY_TYPES` stay `projectSite`/`projectTask`/`raItem` (actions `create`/`update`/`stateChange`); this change adds no new entity type, no migration CHECK change and no audit-trail extension beyond the delivered site/task/RAID trail (proposal out of scope).\n- Rollout-group/release command changes are traced by their TMF events (populated `correlationid`), the `Idempotency-Key`, and structured logs; `assignSite`/`removeSite` write the delivered `projectSite` `update` audit entry (old/new `rolloutGroupId`) in the same transaction as the change — this is the implemented shape and is accepted.\n- No follow-up is needed within this change; a `rolloutGroup`/`release` audit entity type would be a separate audit-trail-extension change.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4330"
+}

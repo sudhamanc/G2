@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:41:06.304Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from backend-developer",
+  "body": "Task 4.8 done: ProjectSite/SiteService/Milestone read models expose four dates, SLA basis/source, computed/effective forecast, override fields, site lead time and derivedStatus recomputed on read with the live at-risk window (writes nothing); milestone list has the closed-enum derivedStatus filter and extended fields allowlists in reads.py. Risk: read-time basis falls back to persisted basis columns when order snapshots are absent (seeded/legacy rows); site roll-up recomputes across spanning orders.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "77d80908-d590-43f3-8e09-ec4f179acc22",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3603"
+}

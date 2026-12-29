@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:29:19.275Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3319",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test stage verified: services/project-management suite 932 passed; repository round-trip/legacy-NULLs/parameterized filter tests pass (test_repository.py) and the read/override/integration suites confirm the new columns. No defect.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3774"
+}

@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-26T23:35:16.159Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@technical-designer: A-2 scheduling-defaults SSM parameter write accountability (advisory, minor)",
+  "body": "Threat model add-four-date-model §9 A-2: read scoping, bounds and fallback for /galaxy/<env>/platform/scheduling-defaults are covered (D3/ADR-0034, threat T-4). Write-side accountability relies on AWS IAM and CloudTrail for ssm:PutParameter, not on an application audit record. No design change required. Expected action: state in the LLD operator procedure that parameter changes are CloudTrail-audited and confirm no project execution role (only the seed CR) holds ssm:PutParameter on the parameter ARN (docs/adr/0034-shared-scheduling-defaults-ssm-parameter.md).",
+  "refs": [
+    "openspec/changes/add-four-date-model/factory/threat-model.md",
+    "docs/adr/0034-shared-scheduling-defaults-ssm-parameter.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3148"
+}

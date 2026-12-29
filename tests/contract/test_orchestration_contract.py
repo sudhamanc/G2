@@ -186,6 +186,40 @@ def _moto_idempotency_table() -> None:
             _moto_idempotency_active = False
 
 
+def _seed_product_order() -> None:
+    """Seed the product-order read the plan builder consumes (task 3.4):
+    acceptance 2027-01-15, requested 2027-03-31, one order item.
+
+    The contract harness's default inventory carries the service order and the
+    published pattern; add-four-date-model's plan builder now reads the product
+    order once (creationDate, requestedCompletionDate, expectedCompletionDate,
+    productOrderItem relationships), so the trigger tests need this read.
+    """
+    from orchestration import deps as orchestration_deps
+
+    orchestration_deps.get_product_ordering_client().orders[PRODUCT_ORDER_ID] = {
+        "id": PRODUCT_ORDER_ID,
+        "href": (
+            "/tmf-api/productOrderingManagement/v5/productOrder/"
+            f"{PRODUCT_ORDER_ID}"
+        ),
+        "@type": "ProductOrder",
+        "state": "inProgress",
+        "creationDate": "2027-01-15T00:00:00Z",
+        "requestedCompletionDate": "2027-03-31T00:00:00Z",
+        "productOrderItem": [
+            {
+                "id": "1",
+                "action": "add",
+                "product": {
+                    "@type": "Product",
+                    "productSpecification": {"id": "spec-1"},
+                },
+            }
+        ],
+    }
+
+
 @pytest.fixture(autouse=True)
 def _isolate_operation_state() -> Any:
     """Fresh seeded DSQL + an empty idempotency table before every test, with
@@ -204,6 +238,7 @@ def _isolate_operation_state() -> Any:
     """
     reset_harness()
     _clear_idempotency_table()
+    _seed_product_order()
     with caller_injection():
         yield
 

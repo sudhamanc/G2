@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:51:33.135Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-appointment-flowback: build PASS from backend-developer",
+  "body": "Both review findings fixed test-first: RC-1 (m-2207) hub NotificationMapped now enforces the closed Participant/Place shape matching the PM consumer, rejecting malformed mappings at ingress with 400 + audit + zero envelopes; RC-2 (m-2204) inbound.notification.mapping must use the prefixed <systemId>/<mappingId> form on create and PATCH (operation refs unchanged). Hub checks green (ruff, format, mypy --strict src 20 files, pytest 383 passed); flowback contract 11 passed. Remaining: code-reviewer verifies/closes m-2207 and m-2204 and handles review-request m-2934; bare mypy --strict without a target exits 2 by mypy usage, so ran the README-documented uv run mypy --strict src.",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": "90f3337a-4bbc-4c72-931a-b5079d36186a",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2942"
+}

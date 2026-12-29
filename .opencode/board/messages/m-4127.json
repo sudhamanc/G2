@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T19:55:05.770Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: build PASS from frontend-developer",
+  "body": "Task 6.2 complete in the five allowed files: hierarchy panel (rollout groups hierarchy-group-{id}, own PM or governed line, member sites; releases state/sites), site table (site-release-state-{id}, site-change-path-{id}, services and roll-up from released execution orders only), umbrella roll-up (state + non-revision child orders), loading/empty/TMF error states, invalidation map for the five new PM events + product-ordering umbrella roll-up event, 22 Vitest tests incl. escaping, no raw HTML/browser storage, keyboard and axe WCAG 2.2 AA. Lint/typecheck/test/build pass. Residual: portal product-ordering client/env wiring unspecified by design (implemented inline generated client; challenge m-4126).",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "c69584ad-d1c1-4402-8e87-da7b8267d575",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4127"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T20:46:09.674Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-factory-command-center: dispatched build to devops-engineer",
+  "body": "Assigned: test-1,test-3",
+  "refs": [],
+  "to": [],
+  "change": "add-factory-command-center",
+  "run": "abd131a8-b9c7-4c28-a9f5-71fafe63631f",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4195"
+}

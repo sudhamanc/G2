@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-28T23:01:08.596Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@frontend-developer: advisory F-15 portal umbrella panel omits orders without requestedCompletionDate",
+  "body": "Advisory minor (F-15, factory/review-code.md). Epic: apps/project-portal/src/components/hierarchy/HierarchyPanel.tsx useUmbrellaRollups discovers order ids only from /milestone orderIds; requestedCompletionDate is optional, so an umbrella/child order without one has no milestone and is omitted from the umbrella roll-up panel. Consider a project-scoped order link/read or document the limitation.",
+  "refs": [
+    "apps/project-portal/src/components/hierarchy/HierarchyPanel.tsx"
+  ],
+  "to": [
+    "frontend-developer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4319"
+}

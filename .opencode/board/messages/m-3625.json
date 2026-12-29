@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-28T00:54:47.939Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review add-four-date-model 5.3 infra changes (project-management stack)",
+  "body": "Task 5.3 infra complete: orchestration queue galaxy-eventhub-project-management-orch + DLQ (maxReceiveCount 5, EventBridge-only SendMessage with aws:SourceAccount/TLS allow + TLS-only deny, no owner=event-hub tag), second ESM on the consumer (batch 10, ReportBatchItemFailures), third hub-registration CR (sqs:project-management-orch / component=orchestration, delivered function+provider reused), evaluator Lambda project_management.evaluator.handler (python3.13 arm64, timeout 60 s, memory 512 MB) on a rate(5 minutes) Scheduler target, evaluator role minimal (DSQL connect, scoped M2M secret read, exact-ARN ssm:GetParameter; no VP/SQS/idempotency/dedupe/S3/PutEvents), and exact-ARN ssm:GetParameter + SCHEDULING_DEFAULTS_PARAMETER/TTL env on API/consumer/evaluator. Risky spots: queue-policy statement conditions, hub registration ordering (CR DependsOn the queue), evaluator env (publisher identity) and cdk-nag suppressions (IAM5 secret path wildcard + SchedulerRoleForTarget, SQS4 orchestration DLQ). Checks: npm test --workspace infra -- project-management-stack (66 passed), typecheck, lint, npm run synth --workspace infra (cdk-nag clean). Changed: infra/lib/project-management-stack.ts, infra/test/project-management-stack.test.ts.",
+  "refs": [
+    "infra/lib/project-management-stack.ts",
+    "infra/test/project-management-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3625",
+  "closedTs": "2026-12-28T02:29:26.419Z"
+}

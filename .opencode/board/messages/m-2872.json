@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:09:12.417Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: dispatched validate-spec to spec-validator",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "6241abbc-50d7-43e2-8fa0-8135bce7f8b4",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2872"
+}

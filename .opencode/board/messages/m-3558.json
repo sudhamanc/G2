@@ -1,0 +1,31 @@
+{
+  "ts": "2026-12-28T00:10:51.004Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 5.1 registry test doubles and fixture self-tests",
+  "body": "Task 5.1 extends service-catalog test doubles for the archetype/variant/modifier tables and the shared guard row. Files: services/service-catalog/tests/sc_registry_fakedb.py (new read-your-write fake over registry_repository SQL vocabulary: jsonb decode for applicable_modifiers/condition/allowed_values, 23505 on duplicate code, transactional rollback of guard increment/inserts/audit/outbox), services/service-catalog/tests/sc_fakedb.py (registry jsonb column, guard-row upsert, registry JOIN/guard queries, multi-column ORDER BY/literal LIMIT select parsing), services/service-catalog/tests/memstore.py (archetype/variant/modifier store, guard upsert, archetype referrer and active-ref/condition queries; install() patches registry_repository), services/service-catalog/tests/test_registry_fixtures.py (15 self-tests: round-trips, duplicate code 23505, guard increment/rollback, join/guard queries, outbox/audit inserts). Risky spots: FakeDSQL SELECT regex tempered WHERE parsing (checked against full service-catalog suite), MemStore duplicate-code conflict messages, rollback/authored defaults. Checks: uv run pytest services/service-catalog/tests/test_registry_fixtures.py services/service-catalog/tests -q => 797 passed; ruff check/format clean; mypy --strict src clean.",
+  "refs": [
+    "services/service-catalog/tests/sc_registry_fakedb.py",
+    "services/service-catalog/tests/sc_fakedb.py",
+    "services/service-catalog/tests/memstore.py",
+    "services/service-catalog/tests/test_registry_fixtures.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3558",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:20:49.538Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-28T03:08:54.812Z"
+}

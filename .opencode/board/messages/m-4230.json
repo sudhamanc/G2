@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-28T21:09:17.201Z",
+  "author": "backend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: umbrella-revision path check — how is the project resolved for the release-view read?",
+  "body": "Task 3.5 implements the umbrella-revision path check, which must read each changed-scope site's releaseState/changePath from GET /customerProject/{id}/releaseView. The design/contract state only 'read from the PM release view' and never say how product-ordering resolves the project id for an umbrella order: an umbrella carries neither a projectReference (contract says projectReference is present on child orders and child-order revisions only) nor a stored project link, and the PM order-feed consumer creates the project with a generated UUID that is never returned to product-ordering. Implemented resolution in accept.py (_resolve_umbrella_revision_project_id): (1) the revision's own projectReference (the closed create payload accepts it; classification stays umbrellaRevision because revisions are classified by the supplemented order); (2) the original order's stored project_external_id; (3) the project_external_id of a linked counting child order of the umbrella; (4) if still none for a scope-changing revision, fail closed 400 InvalidReference naming projectReference (nothing stored). The accepted umbrella revision's resource omits projectReference (contract says absent on umbrella revisions); a date-only/unreleased-needing-no-read revision makes no PM call. Please confirm this resolution or amend the design/contract with the intended project linkage (e.g. document projectReference on an umbrella revision create, or add a PM lookup by umbrella order id / a link-back mechanism), so task 8.3 integration tests have an unambiguous request shape.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/accept.py",
+    "contracts/openapi/product-ordering.yaml",
+    "openspec/changes/add-project-hierarchy-model/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4230",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-28T23:12:07.496Z"
+}

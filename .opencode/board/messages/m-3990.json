@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T04:02:10.424Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: review-code PASS from code-reviewer",
+  "body": "PASS at digest 1e3ae44bd22be091c2a27d340e5c5db66f05871cf75d098e34309f054d5af6ce (verified identical before/after review) and testRun dc0f21a0-9124-4366-8df8-37df69e7b9d6:1. CR-M1 verified fixed at runtime and in tests: explicit JSON null on system/operation/completionMode/pollInterval/capability is rejected in phase 1 as InvalidStep naming step and field with 'null' (400 InvalidPattern at service-catalog save, nothing stored); capability:null alongside a valid system target is InvalidStep naming capability, not ConflictingTarget; canonical_document raises ValidationError instead of storing a target-less step; delivered omitted-field MissingField/ConflictingTarget rules and golden hashes (act1 b18ab41f, capability f5ff7146) unchanged; rootCause models.py:100 checked and accurate at class/field-block level (nullable target fields 101-105, fix validator 111-118). Only production file changed since the prior review is models.py. All suites, lint/format, mypy --strict, contract (240), integration (32), migration bundles (12+11), infra Jest (120), typecheck/lint, coverage (DSL 98%, catalog 95%, py-common 94%, hub 85%, orchestration 92%), openspec validate --strict, Redocly/AsyncAPI lint, npm/pip audits and traceability (176 refs, 87 scenarios/25 headings) reproduce green; no new blocker, major, minor or nit. Advisories CR-A1..CR-A6 and S-1 carried non-blocking; CR-A7 addressed (warning counts recorded and match). m-3947 verified and closed by raiser; m-3922 answered/fixed; m-3972 answered (m-3989) and marked fixed for the test-engineer raiser to close. Residual risk: operator-gated dev deploy, live smoke, live e2e and p50/p95/p99 performance unexecuted (automatic deployment OFF); 2 e2e tests skip with recorded reason.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "8bdea6e8-1f58-45c2-95e8-e9ce60c5a25c",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3990"
+}

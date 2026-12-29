@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:23:40.957Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3315",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Reviewed at test stage. Independently verified: npm run typecheck --workspace @galaxy/api-clients exit 0; generated integration-hub.ts exports CapabilityResolution/CapabilityRoute/CapabilityRouteVersion/CapabilityAdapter; orchestration.ts exports ManualTask/ManualTaskCompletion and Job capability fields; service-catalog.ts CallSystemStep.capability and PlanPreviewItem.capability (lines 770/942). Contract suites test_capability_routing_contract.py + test_manual_task_contract.py and DSL contract tests pass against 1.3.0/1.2.0/1.2.0 (239 contract tests). No finding.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3901"
+}

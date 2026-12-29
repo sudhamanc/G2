@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:04:02.229Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: requirements PASS from product-analyst",
+  "body": "Added openspec/changes/add-capability-registry/specs/fulfillment-patterns/spec.md as an ADDED-only delta (5 requirements / 13 scenarios) per HLD conclusion m-2941, challenge m-2945 and director decision m-2952: additive capability-target form on the callSystem step (lowerCamelCase capability name, optional mappingId/parameters, no system/operation/completionMode/pollInterval), target-form exclusivity and 400 rejections, unchanged system-targeted steps and dslVersion 1.0 backward compatibility, syntax-and-exclusivity-only save/publish validation with registry membership checked at resolution at plan-item creation, and dry-run preview of unresolved capability targets with no hub call. Updated proposal.md What Changes, Capabilities (Modified Capabilities now includes fulfillment-patterns), Impact (service-catalog contract and shared pattern DSL) and Assumptions to include the delta and stay consistent with the orchestration delta. Answered challenge m-2945 in-thread (reply m-2958) and marked it fixed; verified and closed m-2847. Independent source of user intent remains docs/requirements/order-manager-requirements.md (digest 9c1750dbd85f7c85b63fe9030b0c159ee837dfa2c64d9653ab8edaff7782a676). OpenSpec validation --strict passes and status shows proposal/specs done. Prior validation receipt is stale per m-2952; Stage 2a re-validation follows.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "3cb7e023-207b-412d-aaa1-509e0f7f9501",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2965"
+}

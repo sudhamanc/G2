@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T23:30:11.351Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-4308",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed F-04 in services/product-ordering/src/product_ordering/rollup.py: apply_rollup now writes one productOrder stateChange audit entry (old/new state, entity id = umbrella external id when present else uuid, order id = umbrella uuid, correlation id, triggering actor passed from accept.py or resolved from the verified caller with system fallback for internal steps) in the same transaction as the state update and outbox row; apply_child_rollup forwards the actor. No entry for no-op/own-flow/final guards, rejected or redelivered transitions. Tests added in test_rollup.py: one stateChange entry per transition, external-id entity, handler actor, none for no-op/guards/rejected/redelivered. product-ordering 915 passed; ruff/format/mypy clean.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4348"
+}

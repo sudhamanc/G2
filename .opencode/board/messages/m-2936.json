@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:47:42.004Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: validate-spec CHANGES_REQUESTED from spec-validator",
+  "body": "One major contradiction blocks PASS: specs/py-common/spec.md requires every component built on galaxy_common that commits outbox events to absorb publish failures (never raise, never alter the response, emit PublishFailures), but integration-hub's delivered inbound appointment-notification ingress (POST /notifications/{systemId}, hub_outbox in GALAXY_OUTBOX_TABLES) intentionally raises a retryable 503 on publish failure and emits no PublishFailures metric (add-appointment-flowback design.md:141-144; services/integration-hub/tests/test_notifications.py:585). Proposal Impact and design.md scope the outbox-tail switch to the ten emitters with integration-hub SQL-hardening-only, so the delta must be narrowed or explicitly carve out that ingress. Two minor issues: inconsistent row/event-id labels across scenarios, and the proposal's 'all externally observable behavior is preserved' vs design section G's additive orchestration metric/log wording convergence. Behavior-preservation for the ten emitters is otherwise supported by existing tail code and the requirements baseline (OM-EVT-01, OM-ORD-06, OM-NFR-31). Digests unchanged before/after review and equal to the assignment; intake confirmed true; no inbox threads.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "78b294be-e94b-46d7-9c18-896fba6f3e11",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2936"
+}

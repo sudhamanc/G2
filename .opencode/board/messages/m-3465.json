@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-27T23:32:06.901Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: orchestration plan reads expose four dates, SLA basis, derived status and jeopardy sources (task 3.5)",
+  "body": "Task 3.5 implemented in services/orchestration/src/orchestration/reads.py and services/orchestration/tests/test_reads.py. JOB reads (list/retrieve/processFlow job and embedded plan job) now expose productOrderItemId, jeopardySources[], requestedDate, committedDate, forecastDate, actualDate, slaBasisDate, slaBasisSource, derivedStatus, atRisk, overdue; dueDate remains the requested-date alias; ProcessFlow exposes acceptanceDate and leadTimeDays. Derived values and effective jealousy sources are recomputed at read time with galaxy_common.scheduling and the live at-risk window from galaxy_common.scheduling_config (no writes). Risky spots to check: boundary instant (2027-02-21 00:00:00Z, basis 2027-02-20) reports overdue with slippage jeopardy cleared while persisted row is untouched; legacy rows carrying only the effective jeopardy flag map to stepTimer; list_jobs loads each distinct item plan snapshot in the same read transaction; fields= allowlist extended and 403/401 bodies carry no dates. Verify: cd services/orchestration && uv run pytest tests/test_reads.py -q (42 passed, reads.py 85% coverage); ruff check . and mypy --strict src clean.",
+  "refs": [
+    "services/orchestration/src/orchestration/reads.py",
+    "services/orchestration/tests/test_reads.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3465",
+  "closedTs": "2026-12-28T02:29:23.012Z"
+}

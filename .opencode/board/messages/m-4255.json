@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T21:14:10.469Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-4225",
+  "change": "add-factory-command-center",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Security re-review complete: PASS. SEC-1 (loopback-only dual-family bind; non-loopback remoteAddress refused before the Host check) and SEC-2 (serialized cross-worktree id allocation via an atomic mkdir lock in the git common dir) are fixed and verified — tests/board/security-regression.test.mjs re-run in this checkout: 3/3 pass. Full threat-model control table re-walked against the current tree: all controls verified. npm audit --omit=dev: 0 vulnerabilities (the 27 full-audit advisories are pre-existing dev-tooling; no manifest changed by this change). Implementation digest 556202858b61a8d4d124348da35b1cb856905e029721b893793ac7c7b7218c5c confirmed unchanged before and after review (evidence digest). Report: openspec/changes/add-factory-command-center/factory/review-security.md. m-2355/m-2356 already verified and closed by the raiser.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4255"
+}

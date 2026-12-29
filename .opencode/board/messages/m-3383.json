@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T22:42:25.698Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from backend-developer",
+  "body": "Task 3.3 complete: extended the orchestration repository for the plan snapshot (acceptance_date, lead_time_days, product_dependencies) and plan-item four-date/SLA-basis/derived-status/jeopardy-source columns, with due_date written as the requested-date alias, null booleans read as False, diff-friendly update helpers keyed by id (update_plan_snapshot, update_item_four_dates, update_item_derived_status, update_item_jeopardy_sources), and parameterized SQL only. Remaining risk: downstream tasks 3.4/3.6/3.7/3.8/3.9 must call the new full-column-set helpers and insert kwargs; legacy due_date-only callers now also populate requested_date.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "ac54b701-df3b-4207-9ee5-f3e78133626b",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3383"
+}

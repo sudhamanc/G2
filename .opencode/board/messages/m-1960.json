@@ -16,8 +16,15 @@
   "stage": "review-code",
   "severity": "minor",
   "owner": "backend-developer",
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-1960"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-1960",
+  "ackedBy": "backend-developer",
+  "ackedTs": "2026-12-26T21:35:37.072Z",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-26T21:36:15.416Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-26T22:37:55.502Z",
+  "closedTs": "2026-12-26T22:37:55.640Z"
 }

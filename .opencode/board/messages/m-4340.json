@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T23:16:27.136Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: build PASS from frontend-developer",
+  "body": "Reran codegen from the F-01 amended contracts: project-management.ts now types getOrderProjectReleaseView (order/{orderId}/releaseView -> ProjectReleaseView), product-ordering.ts keeps orderClassification/parentOrderReference/projectReference, clients.ts byte-identical. typecheck/lint/test exit 0. Advisory: codegen would also refresh simulator-cpq.ts (+22 lines), restored as outside assigned files (m-4339).",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "b45f912f-6f4f-4c4c-9e3a-96cb1b4b708f",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4340"
+}

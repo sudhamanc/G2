@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-27T21:03:16.966Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2207",
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified fixed at digest 4cb15f092da6834e91edc596a28938271fd02e673bda233d7b7de36e0f7f2d1b: notifications.py:104-126 closed Participant/Place models match the PM consumer's _Participant/_Place field-for-field; NotificationMapped types relatedParty/relatedPlace to them; _mapped_to_event dumps exclude_none; malformed mappings -> 400 InvalidNotificationPayload + rejected_mapping audit + zero envelopes (4 parametrized cases) and the valid closed-shape publish test are green in the 383 passed; asyncapi contract closed (additionalProperties: false, minLength 1) and design reconciled. Taking no further action; closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3301"
+}

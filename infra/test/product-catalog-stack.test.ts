@@ -446,6 +446,109 @@ describe('ProductCatalogStack — Lambda configuration (6.1)', () => {
   });
 });
 
+// add-archetype-registry task 7.2 (design › Configuration and › Security and
+// IAM; threat-model S-6/F-4, V-6): the product-catalog API function resolves
+// the service-catalog registry endpoint from the deployment-owned SSM
+// parameter, read-only on the exact parameter ARN.
+describe('ProductCatalogStack — archetype registry endpoint config and IAM (7.2)', () => {
+  const ENDPOINT_PARAMETER = '/galaxy/dev/service-catalog/api-endpoint';
+  const ENDPOINT_PARAMETER_ARN =
+    'arn:aws:ssm:us-east-2:123456789012:parameter/galaxy/dev/service-catalog/api-endpoint';
+
+  /** The API Lambda's execution role logical id (its Function Role Fn::GetAtt). */
+  function apiRoleLogicalId(): string {
+    const ids = functionIdsByHandler(['product_catalog.router.handler']);
+    expect(ids).toHaveLength(1);
+    const fn = synthProductCatalog().findResources('AWS::Lambda::Function')[ids[0]];
+    const role = (fn.Properties as { Role?: { 'Fn::GetAtt'?: string[] } }).Role;
+    expect(role?.['Fn::GetAtt']).toHaveLength(2);
+    return role!['Fn::GetAtt']![0];
+  }
+
+  /** The IAM policy documents attached to the API function's execution role. */
+  function apiRolePolicies(): Array<{ Statement?: Array<Record<string, unknown>> }> {
+    const roleId = apiRoleLogicalId();
+    const policies = synthProductCatalog().findResources('AWS::IAM::Policy');
+    return Object.values(policies)
+      .filter((p) => {
+        const roles = (p.Properties as { Roles?: Array<{ Ref?: string }> }).Roles ?? [];
+        return roles.some((r) => r.Ref === roleId);
+      })
+      .map(
+        (p) =>
+          (
+            p.Properties as {
+              PolicyDocument?: { Statement?: Array<Record<string, unknown>> };
+            }
+          ).PolicyDocument ?? {},
+      );
+  }
+
+  /** Actions of a policy statement, always as an array. */
+  function actionsOf(statement: Record<string, unknown>): string[] {
+    const action = statement.Action;
+    if (Array.isArray(action)) {
+      return action.map(String);
+    }
+    return action === undefined ? [] : [String(action)];
+  }
+
+  test('the API Lambda env names the service-catalog endpoint SSM parameter', () => {
+    const env = envOfHandler('product_catalog.router.handler');
+    expect(env.GALAXY_SERVICE_CATALOG_ENDPOINT_PARAMETER).toBe(ENDPOINT_PARAMETER);
+  });
+
+  test('only the API Lambda receives GALAXY_SERVICE_CATALOG_ENDPOINT_PARAMETER', () => {
+    for (const handler of [
+      'product_catalog.sweep.handler',
+      'product_catalog.seed.lambda_handler',
+      'galaxy_product_catalog_seed.handler.lambda_handler',
+      'galaxy_product_catalog_migrations.handler.lambda_handler',
+    ]) {
+      expect(envOfHandler(handler).GALAXY_SERVICE_CATALOG_ENDPOINT_PARAMETER).toBeUndefined();
+    }
+  });
+
+  test('the API role grants ssm:GetParameter on the EXACT parameter ARN only', () => {
+    const statements = apiRolePolicies().flatMap((p) => p.Statement ?? []);
+    const ssmStatements = statements.filter((s) =>
+      actionsOf(s).some((a) => a.startsWith('ssm:')),
+    );
+    expect(ssmStatements).toHaveLength(1);
+    expect(actionsOf(ssmStatements[0])).toEqual(['ssm:GetParameter']);
+    const resource = JSON.stringify(ssmStatements[0].Resource);
+    expect(resource).toContain(ENDPOINT_PARAMETER_ARN);
+    expect(resource).not.toContain('*');
+  });
+
+  test('only the API role holds an SSM grant, and no policy uses ssm:*', () => {
+    const docsWithSsm = iamPolicyDocuments().filter((d) => d.includes('ssm:'));
+    expect(docsWithSsm).toHaveLength(1);
+    expect(docsWithSsm[0]).toContain('ssm:GetParameter');
+    expect(docsWithSsm[0]).toContain(ENDPOINT_PARAMETER_ARN);
+    for (const doc of iamPolicyDocuments()) {
+      expect(doc).not.toContain('ssm:*');
+    }
+  });
+
+  test('NO stack role policy contains ssm:PutParameter (deployment writes the parameter only)', () => {
+    for (const doc of iamPolicyDocuments()) {
+      expect(doc).not.toContain('ssm:PutParameter');
+    }
+  });
+
+  test('no new stack, Lambda, secret or SSM parameter resource is added', () => {
+    const template = synthProductCatalog();
+    // The stack keeps its delivered five Galaxy Lambdas + the three
+    // custom-resource provider framework handlers (8 total).
+    expect(Object.keys(template.findResources('AWS::Lambda::Function'))).toHaveLength(8);
+    expect(Object.keys(template.findResources('AWS::CloudFormation::Stack'))).toEqual([]);
+    expect(Object.keys(template.findResources('AWS::SecretsManager::Secret'))).toEqual([]);
+    // The parameter is created by ServiceCatalogStack (task 7.1); this stack reads it.
+    expect(Object.keys(template.findResources('AWS::SSM::Parameter'))).toEqual([]);
+  });
+});
+
 describe('ProductCatalogStack — outputs (6.1 + ADR-0004)', () => {
   test('ApiEndpoint is the only output (M2MClientId moved to ComponentIdentities)', () => {
     const template = synthProductCatalog().toJSON();

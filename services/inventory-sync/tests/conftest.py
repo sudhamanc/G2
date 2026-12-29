@@ -179,25 +179,40 @@ def as_caller(monkeypatch: pytest.MonkeyPatch) -> Any:
     return _set
 
 
-@pytest.fixture
-def moto_table(monkeypatch: pytest.MonkeyPatch) -> Any:
-    """A moto-backed idempotency table for full-handler command tests."""
-    import boto3
+@pytest.fixture(scope="session")
+def _moto_aws() -> Any:
+    """One moto backend for the whole suite (a fresh ``mock_aws`` context per
+    test costs ~50ms and dominated command-test runtime)."""
     from moto import mock_aws
+
+    with mock_aws():
+        yield
+
+
+@pytest.fixture
+def moto_table(_moto_aws: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """A moto-backed idempotency table for full-handler command tests. The
+    moto backend is session-scoped; the table is recreated per test (~1ms) so
+    each test starts empty."""
+    import boto3
 
     monkeypatch.setenv("IDEMPOTENCY_TABLE_NAME", "galaxy-idempotency-test")
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
     monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-2")
     monkeypatch.setenv("POWERTOOLS_SERVICE_NAME", "galaxy-inventory-sync-test")
-    with mock_aws():
-        boto3.client("dynamodb", region_name="us-east-2").create_table(
-            TableName="galaxy-idempotency-test",
-            KeySchema=[{"AttributeName": "id", "KeyType": "HASH"}],
-            AttributeDefinitions=[{"AttributeName": "id", "AttributeType": "S"}],
-            BillingMode="PAY_PER_REQUEST",
-        )
-        yield "galaxy-idempotency-test"
+    client = boto3.client("dynamodb", region_name="us-east-2")
+    try:
+        client.delete_table(TableName="galaxy-idempotency-test")
+    except client.exceptions.ResourceNotFoundException:
+        pass
+    client.create_table(
+        TableName="galaxy-idempotency-test",
+        KeySchema=[{"AttributeName": "id", "KeyType": "HASH"}],
+        AttributeDefinitions=[{"AttributeName": "id", "AttributeType": "S"}],
+        BillingMode="PAY_PER_REQUEST",
+    )
+    yield "galaxy-idempotency-test"
 
 
 @pytest.fixture(autouse=True)

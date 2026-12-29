@@ -18,6 +18,9 @@ names a resource family, then the method and the remaining segments:
 | ``POST /decompositionEvaluation``                        | ``rule_handlers``         |
 | ``GET/POST /referenceData``                              | ``reference_data``        |
 | ``GET/PATCH /referenceData/{id}``                        | ``reference_data``        |
+| ``GET/POST /archetype`` · ``GET/PATCH /archetype/{id}``  | ``archetypes``            |
+| ``GET/POST /modifier`` · ``GET/PATCH /modifier/{id}``    | ``modifiers``             |
+| ``GET /archetypeResolution``                             | ``resolution``            |
 | ``GET/POST /promotionRequest``                           | ``promotions``            |
 | ``GET /promotionRequest/{id}``                           | ``promotions``            |
 | ``POST /promotionRequest/{id}/{approve,reject,cancel,rollback}`` | ``promotions``    |
@@ -28,7 +31,12 @@ names a resource family, then the method and the remaining segments:
 ``referenceData`` has **no DELETE route** (retire-never-delete is structural —
 add-reference-data-management, ADR-0021 decision 2): a ``DELETE``/``PUT`` or
 any other method on ``/referenceData[/{id}]`` matches nothing and answers the
-delivered TMF 404 (threat-model T-4 / V-1).
+delivered TMF 404 (threat-model T-4 / V-1). The same holds for the archetype and
+modifier registry definitions (add-archetype-registry, ADR-0034 decision 6): no
+``DELETE``/``PUT`` or other method on ``/archetype[/{id}]`` or
+``/modifier[/{id}]`` is routed, and ``/archetypeResolution`` is ``GET`` only;
+every other method or shape matches nothing and answers the TMF 404
+(threat-model T-3 / V-2).
 
 Authentication is required-by-default in every per-route ``tmf_handler`` (a known
 route always authenticates before any work); only an unmatched route is answered
@@ -61,6 +69,9 @@ _RULE = "service_catalog.rule_handlers"
 _REFERENCE_DATA = "service_catalog.reference_data"
 _AUDIT = "service_catalog.audit"
 _PROMOTIONS = "service_catalog.promotions"
+_ARCHETYPES = "service_catalog.archetypes"
+_MODIFIERS = "service_catalog.modifiers"
+_RESOLUTION = "service_catalog.resolution"
 
 #: ``resource → [(rest-segment count, trailing segment, methods, module, attribute)]``
 _ROUTES: dict[str, list[tuple[int, str | None, frozenset[str], str, str]]] = {
@@ -101,6 +112,25 @@ _ROUTES: dict[str, list[tuple[int, str | None, frozenset[str], str, str]]] = {
         (2, "reject", frozenset({"POST"}), _PROMOTIONS, "reject_handler"),
         (2, "cancel", frozenset({"POST"}), _PROMOTIONS, "cancel_handler"),
         (2, "rollback", frozenset({"POST"}), _PROMOTIONS, "rollback_handler"),
+    ],
+    # Archetype and modifier registry definitions (add-archetype-registry,
+    # ADR-0034 decision 6): create, read, merge-patch and collection retrieval
+    # only. No DELETE route exists — retire-never-delete is structural (T-3):
+    # any DELETE/PUT or other method on /archetype[/{id}] or /modifier[/{id}]
+    # matches nothing → TMF 404 (V-2).
+    "archetype": [
+        (0, None, frozenset({"GET"}), _ARCHETYPES, "list_handler"),
+        (0, None, frozenset({"POST"}), _ARCHETYPES, "create_handler"),
+        (1, None, frozenset({"GET", "PATCH"}), _ARCHETYPES, "item_handler"),
+    ],
+    "modifier": [
+        (0, None, frozenset({"GET"}), _MODIFIERS, "list_handler"),
+        (0, None, frozenset({"POST"}), _MODIFIERS, "create_handler"),
+        (1, None, frozenset({"GET", "PATCH"}), _MODIFIERS, "item_handler"),
+    ],
+    # Read-only resolution query (Workflow C): GET only; other methods 404.
+    "archetypeResolution": [
+        (0, None, frozenset({"GET"}), _RESOLUTION, "resolve_handler"),
     ],
     # No DELETE route exists — retire-never-delete is structural (T-4): any
     # other method on /referenceData[/{id}] matches nothing → 404.

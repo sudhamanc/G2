@@ -19,6 +19,8 @@ Layers, per the tasks' verify criteria:
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -65,6 +67,12 @@ EXPECTED_TABLES = {
     "project_document_version",
     "project_document_requirement",
     "project_note",
+    # add-project-hierarchy-model (amended design › Data model, blocker D1;
+    # migration range 0145–0159): the rollout group, release and release-site
+    # tables.
+    "project_rollout_group",
+    "project_release",
+    "project_release_site",
 }
 
 #: The async index statements in ``migrations/`` (design §2: the partial
@@ -80,8 +88,13 @@ EXPECTED_TABLES = {
 #: unique acceptance-per-project index, plus add-project-documents-and-notes'
 #: ten (0061–0073): the document identity unique index + the project/site/
 #: order/type indexes, the version browse index, the requirement spec-ref index
-#: and the note project-created/site/order indexes.
-EXPECTED_ASYNC_INDEXES = 42
+#: and the note project-created/site/order indexes, plus add-four-date-model's
+#: four (0141–0144): the three derived-status indexes and the order
+#: expected-completion index, and add-project-hierarchy-model's five
+#: (0155–0159): the rollout-group project index, the two release indexes
+#: (group, project), the site release-state index and the site rollout-group
+#: index.
+EXPECTED_ASYNC_INDEXES = 51
 
 
 def _migration_files() -> list[Path]:
@@ -396,6 +409,11 @@ def test_the_async_indexes_exist() -> None:
         "project_note (customer_project_id, created_at)",
         "project_note (site_id)",
         "project_note (order_id)",
+        # add-four-date-model (0141–0144):
+        "project_milestone (derived_status)",
+        "project_order_item (derived_status)",
+        "project_site (derived_status)",
+        "project_order (expected_completion_date)",
     ):
         assert column in indexed, f"missing async index on {column}"
 
@@ -478,7 +496,9 @@ def test_flowback_migrations_apply_in_order() -> None:
     """Task 3.1 verify: the eight files apply through the delivered runner in
     version order (the allocated range 0115–0122; 0122 is the m-2589 DSQL-
     compatible backfill — any drift renumbers the block, a board item)."""
-    files = sorted(p.name for p in MIGRATIONS_DIR.glob("01*.sql"))
+    files = sorted(
+        p.name for p in MIGRATIONS_DIR.glob("*.sql") if 115 <= int(p.name[:4]) <= 122
+    )
     assert files == [
         "0115_project_appointment_source_columns.sql",
         "0116_add_project_appointment_source_check.sql",
@@ -671,6 +691,30 @@ def test_no_add_column_carries_not_null_or_default() -> None:
             assert "default" not in clause, (
                 f"ADD COLUMN with DEFAULT is rejected by DSQL: {clause.strip()!r}"
             )
+
+
+def test_no_add_column_carries_an_inline_constraint() -> None:
+    """Amended design › Data model (blocker D1): DSQL rejects ANY inline column
+    constraint on ADD COLUMN (SQLSTATE 0A000 — ``ALTER TABLE ADD COLUMN with
+    constraint not supported``). A new constrained column uses plain
+    ``ADD COLUMN``, then ``ADD CONSTRAINT … NOT VALID``, then
+    ``ALTER TABLE ASYNC … VALIDATE CONSTRAINT`` (the 0116/0117 precedent)."""
+    for stmt in _statements():
+        lowered = stmt.lower()
+        if not lowered.startswith("alter table"):
+            continue
+        for clause in re.findall(r"add\s+column\b[^,;]*", lowered):
+            for keyword in (
+                "constraint",
+                "check",
+                "references",
+                "unique",
+                "primary key",
+            ):
+                assert keyword not in clause, (
+                    f"ADD COLUMN with inline {keyword!r} is rejected by DSQL "
+                    f"(0A000): {clause.strip()!r}"
+                )
 
 
 def test_pm_workspace_new_table_schema_guarantees_exist() -> None:
@@ -968,3 +1012,622 @@ def test_documents_identity_indexes_are_unique_and_scope_key_is_checked() -> Non
         "create unique index async project_document_identity_idx on project_document "
         "(name_key, document_type, customer_project_id, scope_key)" in indexed
     )
+
+
+# ---------------------------------------------------------------------------
+# add-four-date-model (task 4.1): the four-date column sets on project_order,
+# project_order_item, project_milestone and project_site, the NOT VALID CHECK
+# enums validated asynchronously, and the four derived-status / expected-
+# completion indexes (migrations 0123–0144, allocated range 0123–0144).
+# ---------------------------------------------------------------------------
+
+FOUR_DATE_MIGRATIONS = [
+    "0123_alter_project_order_four_dates.sql",
+    "0124_ck_project_order_lead_time_days.sql",
+    "0125_validate_ck_project_order_lead_time_days.sql",
+    "0126_alter_project_order_item_four_dates.sql",
+    "0127_ck_project_order_item_sla_basis_source.sql",
+    "0128_validate_ck_project_order_item_sla_basis_source.sql",
+    "0129_ck_project_order_item_derived_status.sql",
+    "0130_validate_ck_project_order_item_derived_status.sql",
+    "0131_alter_project_milestone_four_dates.sql",
+    "0132_ck_project_milestone_sla_basis_source.sql",
+    "0133_validate_ck_project_milestone_sla_basis_source.sql",
+    "0134_ck_project_milestone_derived_status.sql",
+    "0135_validate_ck_project_milestone_derived_status.sql",
+    "0136_alter_project_site_four_dates.sql",
+    "0137_ck_project_site_sla_basis_source.sql",
+    "0138_validate_ck_project_site_sla_basis_source.sql",
+    "0139_ck_project_site_derived_status.sql",
+    "0140_validate_ck_project_site_derived_status.sql",
+    "0141_idx_project_milestone_derived_status.sql",
+    "0142_idx_project_order_item_derived_status.sql",
+    "0143_idx_project_site_derived_status.sql",
+    "0144_idx_project_order_expected_completion.sql",
+]
+
+#: The eleven columns added to ``project_order_item`` (0126) and the same set
+#: added to ``project_milestone`` (0131) — the four dates, SLA basis + source,
+#: derived status and the four PM forecast-override columns.
+ITEM_FOUR_DATE_COLUMNS = (
+    "add column requested_date timestamptz",
+    "add column committed_date timestamptz",
+    "add column computed_forecast_date timestamptz",
+    "add column actual_date timestamptz",
+    "add column sla_basis_date timestamptz",
+    "add column sla_basis_source text",
+    "add column derived_status text",
+    "add column forecast_override_date timestamptz",
+    "add column forecast_override_reason text",
+    "add column forecast_override_actor text",
+    "add column forecast_override_at timestamptz",
+)
+
+#: The seven-value project-management derived-status vocabulary (ADR-0042).
+DERIVED_STATUS_VALUES = (
+    "('complete','cancelled','rejected','jeopardyheld','overdue','atrisk','ontrack')"
+)
+
+
+def _flattened_migration(name: str) -> str:
+    path = MIGRATIONS_DIR / name
+    if not path.exists():
+        return ""
+    body = _strip_comments(path.read_text(encoding="utf-8"))
+    return " ".join(body.lower().split()).removesuffix(";")
+
+
+def test_four_date_migrations_apply_in_order_within_the_allocated_range() -> None:
+    """Task 4.1 verify: the twenty-two files apply through the delivered runner
+    in version order, numbered inside the allocated range 0123–0144 (next free
+    0145), one DDL per file, no CREATE TYPE, no jsonb index and no TTL."""
+    files = sorted(
+        p.name for p in MIGRATIONS_DIR.glob("*.sql") if 123 <= int(p.name[:4]) <= 144
+    )
+    assert files == FOUR_DATE_MIGRATIONS
+    assert len(files) == 22
+    for name in FOUR_DATE_MIGRATIONS:
+        number = int(name[:4])
+        assert 123 <= number <= 144, f"{name} outside the 0123–0144 allocation"
+        stmt = _flattened_migration(name)
+        assert "create type" not in stmt
+        if stmt.startswith(("create index async", "create unique index async")):
+            assert "jsonb" not in stmt, f"{name}: jsonb must not be indexed"
+        assert "ttl" not in stmt, f"{name}: no TTL column may be added"
+
+
+def test_project_order_four_date_columns_are_added_nullable() -> None:
+    """0123 / design › project-management DDL: the order snapshot columns —
+    acceptance date, lead-time snapshot, committed date and opaque product
+    dependencies — added nullable with no NOT NULL or DEFAULT (DSQL)."""
+    flat = _flattened_migration("0123_alter_project_order_four_dates.sql")
+    assert flat.startswith("alter table project_order")
+    for column in (
+        "add column acceptance_date timestamptz",
+        "add column lead_time_days integer",
+        "add column expected_completion_date timestamptz",
+        "add column product_dependencies jsonb",
+    ):
+        assert column in flat, f"missing {column}"
+    assert "not null" not in flat
+    assert "default" not in flat
+
+
+def test_project_order_lead_time_days_check_is_not_valid_then_validated() -> None:
+    """0124–0125: the lead-time bounds CHECK (1..365, NULL allowed for legacy
+    rows) is added NOT VALID and validated asynchronously."""
+    add = _flattened_migration("0124_ck_project_order_lead_time_days.sql")
+    assert (
+        "alter table project_order add constraint ck_project_order_lead_time_days"
+        in add
+    )
+    assert (
+        "check (lead_time_days is null or "
+        "(lead_time_days >= 1 and lead_time_days <= 365))" in add
+    )
+    assert "not valid" in add
+    validate = _flattened_migration("0125_validate_ck_project_order_lead_time_days.sql")
+    assert validate == (
+        "alter table async project_order validate constraint "
+        "ck_project_order_lead_time_days"
+    )
+
+
+def test_project_order_item_four_date_columns_are_added_nullable() -> None:
+    """0126 / design › project-management DDL: the site-service four dates,
+    SLA basis + source, derived status and forecast-override columns."""
+    flat = _flattened_migration("0126_alter_project_order_item_four_dates.sql")
+    assert flat.startswith("alter table project_order_item")
+    for column in ITEM_FOUR_DATE_COLUMNS:
+        assert column in flat, f"missing {column}"
+    assert "not null" not in flat
+    assert "default" not in flat
+
+
+def test_project_milestone_four_date_columns_match_the_item_column_set() -> None:
+    """0131 / design › project-management DDL: the milestone gains the same
+    eleven-column set as the order item (``due_date`` stays requested,
+    ``achieved_at`` stays actual)."""
+    flat = _flattened_migration("0131_alter_project_milestone_four_dates.sql")
+    assert flat.startswith("alter table project_milestone")
+    for column in ITEM_FOUR_DATE_COLUMNS:
+        assert column in flat, f"missing {column}"
+    assert "not null" not in flat
+    assert "default" not in flat
+
+
+def test_project_site_four_date_columns_and_site_lead_time_are_added() -> None:
+    """0136 / design › project-management DDL: the site-level aggregates —
+    four dates, SLA basis + source, site lead time and derived status."""
+    flat = _flattened_migration("0136_alter_project_site_four_dates.sql")
+    assert flat.startswith("alter table project_site")
+    for column in (
+        "add column requested_date timestamptz",
+        "add column committed_date timestamptz",
+        "add column computed_forecast_date timestamptz",
+        "add column actual_date timestamptz",
+        "add column sla_basis_date timestamptz",
+        "add column sla_basis_source text",
+        "add column site_lead_time_days integer",
+        "add column derived_status text",
+    ):
+        assert column in flat, f"missing {column}"
+    assert "not null" not in flat
+    assert "default" not in flat
+
+
+def test_sla_basis_source_checks_follow_the_not_valid_pattern() -> None:
+    """0127/0128, 0132/0133, 0137/0138: the two-value SLA-source CHECK
+    ``('committed','leadTimeFallback')`` on order item, milestone and site is
+    added NOT VALID and validated asynchronously."""
+    for table, add_file, validate_file in (
+        (
+            "project_order_item",
+            "0127_ck_project_order_item_sla_basis_source.sql",
+            "0128_validate_ck_project_order_item_sla_basis_source.sql",
+        ),
+        (
+            "project_milestone",
+            "0132_ck_project_milestone_sla_basis_source.sql",
+            "0133_validate_ck_project_milestone_sla_basis_source.sql",
+        ),
+        (
+            "project_site",
+            "0137_ck_project_site_sla_basis_source.sql",
+            "0138_validate_ck_project_site_sla_basis_source.sql",
+        ),
+    ):
+        constraint = f"ck_{table}_sla_basis_source"
+        add = _flattened_migration(add_file)
+        assert f"alter table {table} add constraint {constraint}" in add
+        assert "check (sla_basis_source in ('committed','leadtimefallback'))" in add
+        assert "not valid" in add
+        validate = _flattened_migration(validate_file)
+        assert validate == (
+            f"alter table async {table} validate constraint {constraint}"
+        )
+
+
+def test_derived_status_checks_use_the_seven_value_vocabulary() -> None:
+    """0129/0130, 0134/0135, 0139/0140: the seven-value derived-status CHECK
+    on order item, milestone and site is added NOT VALID and validated
+    asynchronously (NULL legacy rows pass the CHECK)."""
+    for table, add_file, validate_file in (
+        (
+            "project_order_item",
+            "0129_ck_project_order_item_derived_status.sql",
+            "0130_validate_ck_project_order_item_derived_status.sql",
+        ),
+        (
+            "project_milestone",
+            "0134_ck_project_milestone_derived_status.sql",
+            "0135_validate_ck_project_milestone_derived_status.sql",
+        ),
+        (
+            "project_site",
+            "0139_ck_project_site_derived_status.sql",
+            "0140_validate_ck_project_site_derived_status.sql",
+        ),
+    ):
+        constraint = f"ck_{table}_derived_status"
+        add = _flattened_migration(add_file)
+        assert f"alter table {table} add constraint {constraint}" in add
+        assert f"check (derived_status in {DERIVED_STATUS_VALUES})" in add
+        assert "not valid" in add
+        validate = _flattened_migration(validate_file)
+        assert validate == (
+            f"alter table async {table} validate constraint {constraint}"
+        )
+
+
+def test_four_date_indexes_are_async_and_cover_the_filter_and_committed_date() -> None:
+    """0141–0144: the derived-status filter indexes on milestone, order item
+    and site plus the order expected-completion (committed date) index."""
+    assert _flattened_migration("0141_idx_project_milestone_derived_status.sql") == (
+        "create index async project_milestone_derived_status_idx "
+        "on project_milestone (derived_status)"
+    )
+    assert _flattened_migration("0142_idx_project_order_item_derived_status.sql") == (
+        "create index async project_order_item_derived_status_idx "
+        "on project_order_item (derived_status)"
+    )
+    assert _flattened_migration("0143_idx_project_site_derived_status.sql") == (
+        "create index async project_site_derived_status_idx "
+        "on project_site (derived_status)"
+    )
+    assert _flattened_migration("0144_idx_project_order_expected_completion.sql") == (
+        "create index async project_order_expected_completion_idx "
+        "on project_order (expected_completion_date)"
+    )
+
+
+# ---------------------------------------------------------------------------
+# add-project-hierarchy-model (task 1.1): the rollout group, release and
+# release-site tables, the site release lifecycle columns, the NOT VALID
+# constraint + async validation pair, the re-runnable backfill and the five
+# async indexes (amended design › Data model, blocker D1; allocation
+# 0145–0159, one DDL statement per file).
+# ---------------------------------------------------------------------------
+
+HIERARCHY_MIGRATION_FILES = [
+    "0145_project_rollout_group.sql",
+    "0146_project_release.sql",
+    "0147_project_release_site.sql",
+    "0148_project_site_release_state.sql",
+    "0149_project_site_rollout_group_id.sql",
+    "0150_ck_project_site_release_state.sql",
+    "0151_fk_project_site_rollout_group.sql",
+    "0152_validate_ck_project_site_release_state.sql",
+    "0153_validate_fk_project_site_rollout_group.sql",
+    "0154_backfill_project_site_release_state.sql",
+    "0155_idx_project_rollout_group_project.sql",
+    "0156_idx_project_release_group.sql",
+    "0157_idx_project_release_project.sql",
+    "0158_idx_project_site_release_state.sql",
+    "0159_idx_project_site_rollout_group.sql",
+]
+
+
+def test_hierarchy_migrations_apply_in_order_within_the_allocated_range() -> None:
+    """Task 1.1 verify / amended design › Data model (blocker D1): the fifteen
+    files apply through the delivered runner in version order, numbered
+    contiguously inside the allocated 0145–0159 block (one DDL statement per
+    file)."""
+    files = sorted(
+        p.name for p in MIGRATIONS_DIR.glob("*.sql") if 145 <= int(p.name[:4]) <= 159
+    )
+    assert files == HIERARCHY_MIGRATION_FILES
+    assert [int(name[:4]) for name in files] == list(range(145, 160))
+    for name in files:
+        assert 145 <= int(name[:4]) <= 159, f"{name} outside the 0145–0159 allocation"
+
+
+def test_rollout_group_schema_guarantees_exist() -> None:
+    """Design › Data model: project_rollout_group — a sub-project of a customer
+    project with an optional own project manager and the non-empty-name CHECK
+    (whitespace-only names rejected; review-focus item 2)."""
+    group = " ".join(_table_statement("project_rollout_group").lower().split())
+    assert "id uuid primary key default gen_random_uuid()" in group
+    assert (
+        "customer_project_id uuid not null references project_customer_project(id)"
+        in group
+    )
+    assert "customer_external_id text not null" in group
+    assert "name text not null" in group
+    assert "own_pm_user_id text" in group
+    assert "own_pm_user_id text not null" not in group, "own PM must be nullable"
+    assert "created_at timestamptz not null default now()" in group
+    assert "updated_at timestamptz not null default now()" in group
+    assert (
+        "constraint ck_project_rollout_group_name "
+        "check (length(btrim(name)) > 0)" in group
+    )
+
+
+def test_release_schema_guarantees_exist() -> None:
+    """Design › Data model: project_release — an execution batch owned by one
+    rollout group; state is text + CHECK (no CREATE TYPE), released_at becomes
+    the release timestamp."""
+    release = " ".join(_table_statement("project_release").lower().split())
+    assert "id uuid primary key default gen_random_uuid()" in release
+    assert (
+        "rollout_group_id uuid not null references project_rollout_group(id)" in release
+    )
+    assert (
+        "customer_project_id uuid not null references project_customer_project(id)"
+        in release
+    )
+    assert "state text not null default 'pending'" in release
+    assert "released_at timestamptz" in release
+    assert "released_at timestamptz not null" not in release
+    assert "created_at timestamptz not null default now()" in release
+    assert "updated_at timestamptz not null default now()" in release
+    assert (
+        "constraint ck_project_release_state "
+        "check (state in ('pending', 'released'))" in release
+    )
+
+
+def test_release_site_schema_guarantees_exist() -> None:
+    """Design › Data model: project_release_site — composite PK plus
+    UNIQUE (site_id), so a site is in at most one release."""
+    membership = " ".join(_table_statement("project_release_site").lower().split())
+    assert "release_id uuid not null references project_release(id)" in membership
+    assert "site_id uuid not null references project_site(id)" in membership
+    assert "created_at timestamptz not null default now()" in membership
+    assert "primary key (release_id, site_id)" in membership
+    assert "constraint uq_project_release_site_site unique (site_id)" in membership
+
+
+def test_site_release_lifecycle_add_columns_are_plain_and_nullable() -> None:
+    """Amended design › Data model + ADR-0046 (blocker D1): DSQL rejects ANY
+    inline column constraint on ADD COLUMN (SQLSTATE 0A000), so release_state
+    and rollout_group_id are added by plain nullable ADD COLUMN statements —
+    no CHECK, no REFERENCES, no NOT NULL/DEFAULT inline."""
+    site_alters = _alter_statements("project_site")
+    # The four-date columns (0136) share the table; only the lifecycle columns
+    # are in scope here.
+    add_columns = [
+        s
+        for s in site_alters
+        if "add column release_state" in s.lower()
+        or "add column rollout_group_id" in s.lower()
+    ]
+    assert len(add_columns) == 2, "0148/0149 add the two columns once each"
+
+    release_state = [s for s in add_columns if "add column release_state" in s.lower()]
+    assert len(release_state) == 1, "0148 must add release_state once"
+    assert " ".join(release_state[0].lower().split()) == (
+        "alter table project_site add column release_state text;"
+    )
+
+    rollout_group = [
+        s for s in add_columns if "add column rollout_group_id" in s.lower()
+    ]
+    assert len(rollout_group) == 1, "0149 must add rollout_group_id once"
+    assert " ".join(rollout_group[0].lower().split()) == (
+        "alter table project_site add column rollout_group_id uuid;"
+    )
+
+    for stmt in add_columns:
+        flat = " ".join(stmt.lower().split())
+        assert "not null" not in flat, "ADD COLUMN must not carry NOT NULL (DSQL)"
+        assert "default" not in flat, "ADD COLUMN must not carry DEFAULT (DSQL)"
+        assert "constraint" not in flat, (
+            "ADD COLUMN must not carry an inline constraint (DSQL 0A000)"
+        )
+        assert "check" not in flat, "ADD COLUMN must not carry an inline CHECK (0A000)"
+        assert "references" not in flat, (
+            "ADD COLUMN must not carry an inline FK (0A000)"
+        )
+        assert "unique" not in flat, "ADD COLUMN must not carry UNIQUE (0A000)"
+
+
+def test_site_release_state_check_is_added_not_valid_and_validated_async() -> None:
+    """Amended design › Data model (blocker D1) + the 0116/0117 precedent: the
+    release_state CHECK is added NOT VALID (0150; applies to new writes), then
+    validated as an async DSQL job (0152)."""
+    statements = [" ".join(s.lower().split()) for s in _statements()]
+    add_check = [
+        s
+        for s in statements
+        if s.startswith("alter table project_site add constraint")
+        and "ck_project_site_release_state" in s
+    ]
+    assert len(add_check) == 1, "0150 must add the release_state CHECK once"
+    assert "not valid" in add_check[0]
+    assert (
+        "alter table project_site add constraint ck_project_site_release_state "
+        "check (release_state in ('unreleased', 'released')) not valid" in add_check[0]
+    )
+
+    validate = [
+        s
+        for s in statements
+        if s.startswith("alter table async project_site validate constraint")
+        and "ck_project_site_release_state" in s
+    ]
+    assert validate == [
+        (
+            "alter table async project_site validate constraint "
+            "ck_project_site_release_state;"
+        )
+    ]
+
+
+def test_site_rollout_group_fk_is_added_not_valid_and_validated_async() -> None:
+    """Amended design › Data model (blocker D1): the rollout_group FK is added
+    NOT VALID (0151; applies to new writes), then validated asynchronously by
+    0153."""
+    statements = [" ".join(s.lower().split()) for s in _statements()]
+    add_fk = [
+        s
+        for s in statements
+        if s.startswith("alter table project_site add constraint")
+        and "fk_project_site_rollout_group" in s
+    ]
+    assert len(add_fk) == 1, "0151 must add the rollout_group FK once"
+    assert "not valid" in add_fk[0]
+    assert (
+        "alter table project_site add constraint fk_project_site_rollout_group "
+        "foreign key (rollout_group_id) references project_rollout_group(id) "
+        "not valid" in add_fk[0]
+    )
+
+    validate = [
+        s
+        for s in statements
+        if s.startswith("alter table async project_site validate constraint")
+        and "fk_project_site_rollout_group" in s
+    ]
+    assert validate == [
+        (
+            "alter table async project_site validate constraint "
+            "fk_project_site_rollout_group;"
+        )
+    ]
+
+
+def test_hierarchy_validations_run_before_the_backfill() -> None:
+    """Task 1.1 verify / amended design › Data model: the async validations
+    (0152 CHECK, 0153 FK) run before the backfill (0154) — existing rows are
+    NULL and NULL passes the CHECK (NULL IN (…) is UNKNOWN), so validation
+    always succeeds; the backfill then sets a CHECK-allowed value."""
+    numbers = {name: int(name[:4]) for name in HIERARCHY_MIGRATION_FILES}
+    assert (
+        numbers["0148_project_site_release_state.sql"]
+        < numbers["0150_ck_project_site_release_state.sql"]
+    )
+    assert (
+        numbers["0150_ck_project_site_release_state.sql"]
+        < numbers["0152_validate_ck_project_site_release_state.sql"]
+    )
+    assert (
+        numbers["0152_validate_ck_project_site_release_state.sql"]
+        < numbers["0154_backfill_project_site_release_state.sql"]
+    )
+    assert (
+        numbers["0153_validate_fk_project_site_rollout_group.sql"]
+        < numbers["0154_backfill_project_site_release_state.sql"]
+    )
+
+    statements = [" ".join(s.lower().split()) for s in _statements()]
+    check = next(
+        s for s in statements if "ck_project_site_release_state" in s and "check" in s
+    )
+    backfill = next(s for s in statements if s.startswith("update project_site"))
+    assert "check (release_state in ('unreleased', 'released'))" in check
+    assert "set release_state = 'released'" in backfill
+    assert "'released'" in check, "the backfilled value is CHECK-allowed"
+
+
+def test_hierarchy_async_indexes_exist() -> None:
+    """Task 1.1 verify / amended design › Data model: the five plain CREATE
+    INDEX ASYNC statements (0155–0159) over the typed filter columns."""
+    statements = " ".join(" ".join(_statements()).lower().split())
+    for expected in (
+        (
+            "create index async project_rollout_group_project_idx "
+            "on project_rollout_group (customer_project_id)"
+        ),
+        (
+            "create index async project_release_group_idx "
+            "on project_release (rollout_group_id)"
+        ),
+        (
+            "create index async project_release_project_idx "
+            "on project_release (customer_project_id)"
+        ),
+        (
+            "create index async project_site_release_state_idx "
+            "on project_site (release_state)"
+        ),
+        (
+            "create index async project_site_rollout_group_idx "
+            "on project_site (rollout_group_id)"
+        ),
+    ):
+        assert statements.count(expected) == 1, (
+            f"expected exactly one async index: {expected!r}"
+        )
+
+
+def test_backfill_sets_pre_existing_sites_released_without_events_or_audit() -> None:
+    """Task 1.1 verify (threat-model T4/R2, code-review carry-forward 5):
+    0154 is the re-runnable DML backfill — pre-existing sites (release_state
+    NULL) become 'released', the migration writes only project_site (no outbox
+    row, no audit entry) and a second run is a no-op."""
+    from fakedb import FakeDSQL
+
+    body = _strip_comments(
+        (MIGRATIONS_DIR / "0154_backfill_project_site_release_state.sql").read_text(
+            encoding="utf-8"
+        )
+    )
+    flat = " ".join(body.lower().split())
+    assert flat == (
+        "update project_site set release_state = 'released' "
+        "where release_state is null;"
+    )
+
+    conn = FakeDSQL()
+    conn.seed(
+        "project_site",
+        [
+            {"id": "site-a", "site_code": "A", "release_state": None},
+            {"id": "site-b", "site_code": "B", "release_state": None},
+            {"id": "site-c", "site_code": "C", "release_state": "released"},
+        ],
+    )
+
+    with conn.transaction():
+        first = conn.execute(body)
+    assert first.rowcount == 2
+    states = {row["id"]: row["release_state"] for row in conn.tables["project_site"]}
+    assert states == {
+        "site-a": "released",
+        "site-b": "released",
+        "site-c": "released",
+    }
+    # No event and no audit entry: the backfill writes only project_site.
+    assert conn.tables.get("project_outbox", []) == []
+    assert conn.tables.get("project_audit_record", []) == []
+    assert [sql for sql, _ in conn.executed if "insert" in sql.lower()] == []
+
+    # A second backfill run is a no-op.
+    with conn.transaction():
+        second = conn.execute(body)
+    assert second.rowcount == 0
+    states_after = {
+        row["id"]: row["release_state"] for row in conn.tables["project_site"]
+    }
+    assert states_after == states
+
+
+class _TransactionRecorder:
+    """Wraps ``FakeExecutor`` and records the SQL executed inside each
+    transaction (proving one migration statement per committed transaction)."""
+
+    def __init__(self, inner: FakeExecutor) -> None:
+        self._inner = inner
+        self.transactions: list[list[str]] = []
+        self._current: list[str] | None = None
+
+    def execute(self, sql: str, params: Any = None) -> Any:
+        if self._current is not None:
+            self._current.append(sql)
+        return self._inner.execute(sql, params)
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        self._current = []
+        try:
+            with self._inner.transaction():
+                yield
+        finally:
+            tx = self._current or []
+            self._current = None
+            self.transactions.append(list(tx))
+
+
+def test_hierarchy_migrations_commit_each_file_in_its_own_transaction() -> None:
+    """Task 1.1 verify: ``galaxy_common.db.migrate`` runs each migration file's
+    single statement in its own transaction (DSQL rule 9) and a re-run applies
+    nothing (the schema_migrations ledger skips every version)."""
+    files = _migration_files()
+    index_jobs = [f"job-{i}" for i in range(EXPECTED_ASYNC_INDEXES)]
+    inner = FakeExecutor(index_job_ids=index_jobs)
+    conn = _TransactionRecorder(inner)
+
+    applied = migrate(conn, MIGRATIONS_DIR)
+    assert applied == [path.stem for path in files]
+
+    for name in HIERARCHY_MIGRATION_FILES:
+        content = (MIGRATIONS_DIR / name).read_text(encoding="utf-8")
+        assert any(len(tx) == 1 and tx[0] == content for tx in conn.transactions), (
+            f"{name} was not executed as one statement in its own transaction"
+        )
+    assert inner.rolled_back == []
+
+    # A re-run applies nothing.
+    assert migrate(conn, MIGRATIONS_DIR) == []

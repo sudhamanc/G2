@@ -55,6 +55,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import sys
 import uuid
 from collections.abc import Callable, Iterable, Sequence
@@ -145,8 +146,12 @@ from galaxy_common.auth import Caller
 from galaxy_common.policy import IsAuthorizedResult
 from galaxy_fulfillment_dsl.canonical import canonical_document
 from service_catalog import deps, router
+from service_catalog import seed as seed_module
 from service_catalog.known_systems import ConfigKnownSystems
-from service_catalog.product_catalog_client import ProductSpecView
+from service_catalog.product_catalog_client import (
+    ModifierDeclarationView,
+    ProductSpecView,
+)
 
 WSGIEnvironment = dict[str, Any]
 StartResponse = Callable[[str, Iterable[tuple[str, str]]], None]
@@ -169,6 +174,16 @@ SPEC_DRAFT_ID = uuid.UUID("5a1c2d3e-0000-4000-8000-000000000003")
 SPEC_TEST_ID = uuid.UUID("5a1c2d3e-0000-4000-8000-000000000004")
 PATTERN_PUBLISHED_ID = uuid.UUID("7f1c2d3e-0000-4000-8000-000000000001")
 PATTERN_DRAFT_ID = uuid.UUID("7f1c2d3e-0000-4000-8000-000000000002")
+#: Registry-contract fixture patterns (add-archetype-registry, task 8.1): a
+#: published pattern with one named PONR step per milestone, plus the
+#: validation negative cases (no PONR, two PONR, unnamed PONR, retired).
+PATTERN_DELIVERY_ID = uuid.UUID("7f1c2d3e-0000-4000-8000-000000000003")
+PATTERN_CONSTRUCTION_ID = uuid.UUID("7f1c2d3e-0000-4000-8000-000000000004")
+PATTERN_BUILD_APPROVED_ID = uuid.UUID("7f1c2d3e-0000-4000-8000-000000000005")
+PATTERN_NO_PONR_ID = uuid.UUID("7f1c2d3e-0000-4000-8000-000000000006")
+PATTERN_TWO_PONR_ID = uuid.UUID("7f1c2d3e-0000-4000-8000-000000000007")
+PATTERN_UNNAMED_PONR_ID = uuid.UUID("7f1c2d3e-0000-4000-8000-000000000008")
+PATTERN_RETIRED_ID = uuid.UUID("7f1c2d3e-0000-4000-8000-000000000009")
 RULE_ACTIVE_ID = uuid.UUID("8c1c2d3e-0000-4000-8000-000000000001")
 PSV_ID = uuid.UUID("6b1c2d3e-0000-4000-8000-000000000001")
 SEED_TS = datetime(2026, 12, 5, 10, 0, 0, tzinfo=UTC)
@@ -278,12 +293,24 @@ class _FakePublisher:
 
 
 class _FakeCatalog:
-    """The product-catalog port fake (scriptable views and failures)."""
+    """The product-catalog port fake (scriptable views and failures).
+
+    Implements both port methods the registry handlers use: the single-GET
+    ``get_product_spec`` (resolution) and the paged active-specification guard
+    read ``list_active_product_specs`` (archetype/modifier retirement and
+    guarded edits). ``error`` fails both; ``list_error`` fails only the guard
+    collection read (the T-13 / F-2 failure controls). The guard read returns
+    every active view whose declared archetype matches the filter — no
+    environment concept exists on the port, mirroring the real client's
+    all-environment query (``environment=`` is never sent).
+    """
 
     def __init__(self) -> None:
         self.products: dict[str, ProductSpecView] = {}
         self.error: Exception | None = None
+        self.list_error: Exception | None = None
         self.calls: list[str] = []
+        self.list_calls: list[dict[str, Any]] = []
         self.products[str(PSV_ID)] = ProductSpecView(
             id=str(PSV_ID),
             lifecycle_status="active",
@@ -316,11 +343,41 @@ class _FakeCatalog:
             )
         return view
 
+    def list_active_product_specs(
+        self,
+        *,
+        archetype: str | None,
+        authorization: str,
+        correlation_id: str | None = None,
+        traceparent: str | None = None,
+    ) -> tuple[ProductSpecView, ...]:
+        self.list_calls.append(
+            {
+                "archetype": archetype,
+                "authorization": authorization,
+                "correlation_id": correlation_id,
+                "traceparent": traceparent,
+            }
+        )
+        if self.error is not None:
+            raise self.error
+        if self.list_error is not None:
+            raise self.list_error
+        return tuple(
+            view
+            for view in self.products.values()
+            if view.lifecycle_status == "active"
+            and (archetype is None or view.archetype == archetype)
+        )
+
     def set_product(self, view: ProductSpecView) -> None:
         self.products[view.id] = view
 
     def set_error(self, error: Exception | None) -> None:
         self.error = error
+
+    def set_list_error(self, error: Exception | None) -> None:
+        self.list_error = error
 
 
 class _FakeSecrets:
@@ -349,6 +406,32 @@ class _HarnessDB(_fakedb.ScriptedDB):
     def __init__(self) -> None:
         super().__init__()
         self.reference = _ref_fakedb.ReferenceDSQL()
+        #: Every audit row the registry handlers wrote (parsed INSERT), so the
+        #: integration/contract suites can assert actor, correlation id and
+        #: prior/new values without a real DSQL table.
+        self.audit_rows: list[dict[str, Any]] = []
+
+    def _capture_audit(self, sql: str, params: tuple[Any, ...]) -> None:
+        match = re.search(
+            r"INSERT\s+INTO\s+service_catalog_audit_record\s*\(([^)]*)\)",
+            sql,
+            re.IGNORECASE,
+        )
+        if match is None:
+            return
+        columns = [part.strip() for part in match.group(1).split(",")]
+        row: dict[str, Any] = {}
+        for column, value in zip(columns, params, strict=False):
+            if column in ("old_values", "new_values", "context") and isinstance(
+                value, str
+            ):
+                try:
+                    row[column] = json.loads(value)
+                except ValueError:
+                    row[column] = value
+            else:
+                row[column] = value
+        self.audit_rows.append(row)
 
     def execute(self, sql: str, params: Sequence[Any] | None = None) -> Any:
         if "service_catalog_reference_data" in sql or "service_catalog_outbox" in sql:
@@ -359,6 +442,13 @@ class _HarnessDB(_fakedb.ScriptedDB):
             if self._in_tx:
                 self._pending.append((sql, p))
             return self.reference.execute(sql, params)
+        if "insert into service_catalog_audit_record" in sql.lower():
+            p = tuple(params) if params is not None else ()
+            self.executed.append((sql, p))
+            if self._in_tx:
+                self._pending.append((sql, p))
+            self._capture_audit(sql, p)
+            return _fakedb.Result((), 1)
         return super().execute(sql, params)
 
 
@@ -376,6 +466,164 @@ class _Patcher:
         for target, name, original in reversed(self._undo):
             setattr(target, name, original)
         self._undo.clear()
+
+
+def registry_ids() -> dict[str, str]:
+    """The deterministic seed ids of the registry content (seed_ids())."""
+    return seed_module.seed_ids()
+
+
+def _seed_registry(store: _memstore.MemStore) -> None:
+    """Seed the six archetypes, eight modifiers and seven published patterns.
+
+    Uses the delivered seed catalogue constants (``service_catalog.seed``) so
+    the contract and integration harnesses exercise exactly the shapes the
+    service seeds: two-step callSystem patterns with a single named PONR step,
+    a matching dry-run row, the eight modifier domains and the
+    ``managed-hardware-service`` construction variant.
+    """
+    ids = seed_module.seed_ids()
+    ts = SEED_TS.isoformat()
+    for pattern in seed_module._SEED_PATTERNS:
+        document, digest = canonical_document(
+            seed_module._two_step_pattern(
+                pattern["ponr_step_id"], pattern["ponr_step_name"]
+            )
+        )
+        store.patterns[ids[pattern["key"]]] = {
+            "id": ids[pattern["key"]],
+            "spec_id": ids["cfs"],
+            "version_number": pattern["version"],
+            "name": pattern["name"],
+            "description": pattern["description"],
+            "lifecycle_status": "published",
+            "dsl_version": "1.0",
+            "step_count": len(document["steps"]),
+            "content": document,
+            "content_sha256": digest,
+            "row_version": 0,
+            "created_at": ts,
+            "updated_at": ts,
+        }
+        store.dry_runs.add((ids[pattern["key"]], digest))
+    for modifier in seed_module._SEED_MODIFIERS:
+        store.insert_modifier(
+            None,
+            modifier_id=ids[modifier["key"]],
+            code=modifier["code"],
+            name=modifier["name"],
+            description=None,
+            effect=modifier["effect"],
+            value_type=modifier["value_type"],
+            minimum=modifier.get("minimum"),
+            maximum=modifier.get("maximum"),
+            allowed_values=list(modifier["allowed_values"]),
+            created_by="seed",
+        )
+    for archetype in seed_module._SEED_ARCHETYPES:
+        variant = archetype.get("variant")
+        variants: list[dict[str, Any]] = []
+        if variant is not None:
+            variants.append(
+                {
+                    "pattern_id": ids[variant["pattern_key"]],
+                    "ponr_milestone_override": variant["ponr_milestone_override"],
+                    "condition": [dict(pair) for pair in variant["condition"]],
+                }
+            )
+        store.insert_archetype(
+            None,
+            archetype_id=ids[archetype["key"]],
+            code=archetype["code"],
+            name=archetype["name"],
+            description=None,
+            pattern_id=ids[archetype["pattern_key"]],
+            ponr_milestone=archetype["ponr_milestone"],
+            applicable_modifiers=list(archetype["applicable_modifiers"]),
+            created_by="seed",
+            variants=variants,
+        )
+
+
+_FIXTURE_RETRY = {
+    "maxAttempts": 1,
+    "initialInterval": "PT1S",
+    "backoffCoefficient": 1,
+    "maxInterval": "PT1S",
+}
+
+
+def _fixture_step(
+    step_id: str, *, name: str | None = None, ponr: bool = False
+) -> dict[str, Any]:
+    """One valid callSystem step for a registry fixture pattern."""
+    step: dict[str, Any] = {
+        "id": step_id,
+        "kind": "callSystem",
+        "system": "oso",
+        "operation": "createDesign",
+        "completionMode": "sync",
+        "dependsOn": [],
+        "retryPolicy": dict(_FIXTURE_RETRY),
+        "timeout": "P1D",
+        "ponr": ponr,
+    }
+    if name is not None:
+        step["name"] = name
+    return step
+
+
+def _named_ponr_steps(step_id: str, name: str) -> list[dict[str, Any]]:
+    """Two valid steps (prepare → named PONR milestone) for a fixture pattern."""
+    return [
+        _fixture_step("prepare"),
+        _fixture_step(step_id, name=name, ponr=True),
+    ]
+
+
+#: ``(pattern id, lifecycle status, steps)`` registry fixture patterns.
+_REGISTRY_PATTERN_FIXTURES: tuple[tuple[uuid.UUID, str, list[dict[str, Any]]], ...] = (
+    (PATTERN_DELIVERY_ID, "published", _named_ponr_steps("delivery", "Delivery confirmed")),
+    (PATTERN_CONSTRUCTION_ID, "published", _named_ponr_steps("construct", "Construction complete")),
+    (PATTERN_BUILD_APPROVED_ID, "published", _named_ponr_steps("approve", "Build approved")),
+    (
+        PATTERN_NO_PONR_ID,
+        "published",
+        [_fixture_step("a"), _fixture_step("b")],
+    ),
+    (
+        PATTERN_TWO_PONR_ID,
+        "published",
+        [
+            _fixture_step("a", name="One", ponr=True),
+            _fixture_step("b", name="Two", ponr=True),
+        ],
+    ),
+    (PATTERN_UNNAMED_PONR_ID, "published", [_fixture_step("a", ponr=True)]),
+    (PATTERN_RETIRED_ID, "retired", _named_ponr_steps("deliver", "Delivery confirmed")),
+)
+
+
+def _seed_registry_pattern_fixtures(store: _memstore.MemStore, ts: str) -> None:
+    for pattern_id, status, steps in _REGISTRY_PATTERN_FIXTURES:
+        document, digest = canonical_document({"dslVersion": "1.0", "steps": steps})
+        store.patterns[str(pattern_id)] = {
+            "id": str(pattern_id),
+            "spec_id": str(SPEC_CFS_ACTIVE_ID),
+            "version_number": 2,
+            "name": f"Registry fixture {status}",
+            "description": None,
+            "lifecycle_status": status,
+            "dsl_version": "1.0",
+            "step_count": len(steps),
+            "content": document,
+            "content_sha256": digest,
+            "row_version": 0,
+            "created_at": ts,
+            "updated_at": ts,
+        }
+        if status == "published":
+            store.dry_runs.add((str(pattern_id), digest))
 
 
 def _seed(store: _memstore.MemStore) -> None:
@@ -530,6 +778,8 @@ def _seed(store: _memstore.MemStore) -> None:
             ],
         }
     )
+    _seed_registry_pattern_fixtures(store, ts)
+    _seed_registry(store)
 
 
 # Module-level harness state (recreated by :func:`reset_harness`).
@@ -618,10 +868,31 @@ def set_product_error(error: Exception | None) -> None:
     _catalog.set_error(error)
 
 
+def set_catalog_list_error(error: Exception | None) -> None:
+    """Script a failure of the active-specification guard collection read only."""
+    assert _catalog is not None
+    _catalog.set_list_error(error)
+
+
 def catalog_calls() -> list[str]:
     """The product-spec ids the rule logic asked the catalog port for."""
     assert _catalog is not None
     return _catalog.calls
+
+
+def catalog_list_calls() -> list[dict[str, Any]]:
+    """The active-specification guard reads the registry handlers issued."""
+    assert _catalog is not None
+    return _catalog.list_calls
+
+
+def audit_rows() -> list[dict[str, Any]]:
+    """Audit rows written by the handlers (parsed INSERT columns)."""
+    provider = deps.get_provider()
+    assert provider is not None
+    db = provider.db  # type: ignore[attr-defined]
+    assert isinstance(db, _HarnessDB)
+    return db.audit_rows
 
 
 def published_envelopes() -> list[dict[str, Any]]:

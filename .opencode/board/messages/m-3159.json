@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-26T23:37:15.367Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review task 3.8: integration-hub SQL migrated onto validated db helpers",
+  "body": "Task 3.8 done, SQL-hardening only (no outbox tail, ingress unchanged). repository.py: all 17 flagged nodes migrated onto galaxy_common.db select_from/count_from with module-constant tuple column lists; list_systems/count_systems/list_mappings/count_mappings now pass fixed _SYSTEM_LIST_CONDITIONS/_MAPPING_LIST_CONDITIONS fragments via where= (joining inside the helpers); deleted _SYSTEM_LIST_ORDER, _LIST_LIMIT_OFFSET, _MAPPING_LIST_ORDER plus now-unused _SELECT_MAPPINGS_BASE/_COUNT_MAPPINGS_BASE/_SELECT_OPENAPI_BASE; _SELECT_SYSTEM_VERSIONS/_SELECT_OPENAPI_LIST use select_from(..., limit_offset=True). test_repository.py: added fail-closed composition test (red: DID NOT RAISE ValueError; green) and # composed-statement goldens captured pre-migration asserting byte-identical SQL for every migrated constant and paging query. Checks green: integration-hub suite 374 passed (test_notifications.py ingress contract unchanged); py-common 437 passed; ruff check/format clean; mypy --strict src clean. Risky spots: list_systems where tuple order (deleted_at IS NULL first, then condition dict order), mappings where=clauses empty-list treating no filters, and byte-identity of _SELECT_HEALTH_DUE fragment.",
+  "refs": [
+    "services/integration-hub/src/integration_hub/repository.py",
+    "services/integration-hub/tests/test_repository.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3159",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:17.472Z"
+}

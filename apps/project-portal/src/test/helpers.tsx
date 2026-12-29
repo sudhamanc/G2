@@ -93,20 +93,47 @@ export function fakeIdentityClient(): IdentityAccessClient {
   } as unknown as IdentityAccessClient;
 }
 
+export interface FakeTransportOptions {
+  /** Whether the fake exposes the optional `onStateChange` hook (default true). */
+  onStateChange?: boolean;
+}
+
 export interface FakeTransport {
   transport: EventsTransport;
   /** Recorded connect calls and subscription paths. */
   state: { connects: number; subscriptions: { paths: string[]; handler: (event: LiveEvent) => void }[]; tokens: (string | null)[] };
   /** Deliver an event to every active subscription. */
   emit: (event: LiveEvent) => void;
+  /** Simulate a transport-level connection state transition (close/error/reconnect). */
+  emitState: (state: ConnectionState) => void;
+  /** Make the next `connect()` reject once (then the following connect succeeds). */
+  failNextConnect: () => void;
 }
 
-export function fakeTransport(getToken?: () => string | null): FakeTransport {
+export function fakeTransport(
+  getToken?: () => string | null,
+  options: FakeTransportOptions = {},
+): FakeTransport {
   const state: FakeTransport['state'] = { connects: 0, subscriptions: [], tokens: [] };
-  const transport: EventsTransport = {
+  const listeners = new Set<(state: ConnectionState) => void>();
+  let current: ConnectionState = 'disconnected';
+  let failNext = false;
+
+  const emitState = (next: ConnectionState) => {
+    current = next;
+    for (const listener of [...listeners]) listener(next);
+  };
+
+  const base: Omit<EventsTransport, 'onStateChange'> = {
     connect: vi.fn(async () => {
       state.connects += 1;
       state.tokens.push(getToken ? getToken() : null);
+      if (failNext) {
+        failNext = false;
+        current = 'disconnected';
+        throw new Error('connect failed');
+      }
+      current = 'connected';
     }),
     subscribe: vi.fn((paths: string[], handler: (event: LiveEvent) => void) => {
       state.subscriptions.push({ paths, handler });
@@ -114,14 +141,32 @@ export function fakeTransport(getToken?: () => string | null): FakeTransport {
         state.subscriptions = state.subscriptions.filter((s) => s.handler !== handler);
       };
     }),
-    disconnect: vi.fn(),
-    state: () => 'connected' as ConnectionState,
+    disconnect: vi.fn(() => {
+      current = 'disconnected';
+    }),
+    state: () => current,
   };
+  const transport: EventsTransport =
+    options.onStateChange === false
+      ? base
+      : {
+          ...base,
+          onStateChange: (listener: (next: ConnectionState) => void) => {
+            listeners.add(listener);
+            return () => {
+              listeners.delete(listener);
+            };
+          },
+        };
   return {
     transport,
     state,
     emit: (event: LiveEvent) => {
       for (const sub of state.subscriptions) sub.handler(event);
+    },
+    emitState,
+    failNextConnect: () => {
+      failNext = true;
     },
   };
 }
@@ -132,6 +177,8 @@ export interface ViewOptions {
   identity?: IdentityAccessClient;
   transport?: FakeTransport;
   endpoint?: string | null;
+  /** `false` returns while queries are still pending (loading-state tests). */
+  settle?: boolean;
 }
 
 function authValue(user: ViewOptions['user']): AuthContextValue {
@@ -145,16 +192,23 @@ function authValue(user: ViewOptions['user']): AuthContextValue {
 }
 
 /** Render a component tree inside the full provider stack (no router). */
-export function renderProviders(ui: ReactNode, opts: ViewOptions = {}): RenderResult {
+export function renderProviders(
+  ui: ReactNode,
+  opts: ViewOptions = {},
+): RenderResult & { queryClient: QueryClient } {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   const pm = opts.pm ?? fakePmClient({});
   const transport = opts.transport ?? fakeTransport();
-  return render(
-    <AuthContext.Provider value={authValue(opts.user ?? { sub: 'pm-1', groups: ['customerProjectManager'] })}>
+  // A renderRoute / renderProviders without an explicit user is a signed-in
+  // session: the auth context and the live-events provider's userId must
+  // agree (a null userId disables the ui-kit live session).
+  const user = opts.user ?? { sub: 'pm-1', groups: ['customerProjectManager'] };
+  const result = render(
+    <AuthContext.Provider value={authValue(user)}>
       <QueryClientProvider client={queryClient}>
         <ClientsProvider clients={{ pm: pm.client, identity: opts.identity ?? fakeIdentityClient() } as GalaxyClients}>
           <LiveEventsProvider
-            userId={opts.user?.sub ?? null}
+            userId={user?.sub ?? null}
             endpoint={opts.endpoint === undefined ? 'wss://events.test' : opts.endpoint}
             getAccessToken={() => 'fake-cognito-jwt'}
             transportFactory={() => transport.transport}
@@ -165,6 +219,7 @@ export function renderProviders(ui: ReactNode, opts: ViewOptions = {}): RenderRe
       </QueryClientProvider>
     </AuthContext.Provider>,
   );
+  return Object.assign(result, { queryClient });
 }
 
 /** Render a route of the real route tree with a memory history. */
@@ -179,11 +234,32 @@ export async function renderRoute(
   await vi.waitFor(() => {
     if (router.state.isLoading) throw new Error('router still loading');
   });
+  if (opts.settle === false) {
+    return Object.assign(result, { router }) as RenderResult & { router: ReturnType<typeof createRouter> };
+  }
+  // Flush effect-triggered queries, then wait until none are in flight and
+  // rendered content exists — immediate getByTestId assertions must not race
+  // the first data render (notably under parallel CPU load).
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await vi.waitFor(
+    () => {
+      if (result.queryClient.isFetching() > 0 || result.queryClient.isMutating() > 0) {
+        throw new Error('route queries still in flight');
+      }
+      if (document.querySelector('[data-testid]') === null) {
+        throw new Error('route content not rendered yet');
+      }
+    },
+    { timeout: 5000 },
+  );
+  await new Promise((resolve) => setTimeout(resolve, 0));
   return Object.assign(result, { router }) as RenderResult & { router: ReturnType<typeof createRouter> };
 }
 
 type Document = components['schemas']['Document'];
 type Note = components['schemas']['Note'];
+type ProjectSite = components['schemas']['ProjectSite'];
+type Milestone = components['schemas']['Milestone'];
 
 /** Build a Document fixture (header with current version). */
 export function documentFixture(overrides: Partial<Document> & { id: string }): Document {
@@ -231,4 +307,119 @@ export function projectFixture(overrides: Partial<CustomerProject> & { id: strin
     executionReadiness: 'pending',
     ...overrides,
   };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Portal status view seed fixtures (task 3.2)                                */
+/* -------------------------------------------------------------------------- */
+
+/** Seed sites keyed by id for `proj-1`: site-a carries "OTT Security"
+ *  completed and "DIA" inProgress; site-b carries "OTT Security" pending
+ *  (order item oi-9). `proj-2` has no sites and `proj-9` is another customer's
+ *  project (403 from the API) — tests supply those through the client fake. */
+const SITE_SEEDS: Record<string, Partial<ProjectSite>> = {
+  'site-a': {
+    customerProjectId: 'proj-1',
+    siteCode: 'SITE-A',
+    siteName: 'Site A',
+    rolledUpStatus: 'inProgress',
+    services: [
+      { orderItemId: 'oi-1', orderId: 'po-1', name: 'OTT Security', fulfillmentStatus: 'completed' },
+      { orderItemId: 'oi-2', orderId: 'po-1', name: 'DIA', fulfillmentStatus: 'inProgress' },
+    ],
+    lastUpdated: '2026-12-19T10:00:00Z',
+  },
+  'site-b': {
+    customerProjectId: 'proj-1',
+    siteCode: 'SITE-B',
+    siteName: 'Site B',
+    rolledUpStatus: 'pending',
+    services: [
+      { orderItemId: 'oi-9', orderId: 'po-2', name: 'OTT Security', fulfillmentStatus: 'pending' },
+    ],
+    lastUpdated: '2026-12-19T10:00:00Z',
+  },
+};
+
+/** Build a ProjectSite fixture; known ids carry the proj-1 seeds. */
+export function siteFixture(overrides: Partial<ProjectSite> & { id: string }): ProjectSite {
+  const { id, ...rest } = overrides;
+  const seed = SITE_SEEDS[id] ?? {};
+  return {
+    id,
+    href: `/tmf-api/projectManagement/v5/projectSite/${id}`,
+    '@type': 'ProjectSite',
+    customerProjectId: 'proj-1',
+    siteCode: id,
+    siteName: `Site ${id}`,
+    rolledUpStatus: 'pending',
+    services: [],
+    lastUpdated: '2026-12-19T10:00:00Z',
+    ...seed,
+    ...rest,
+  };
+}
+
+/** Seed milestones keyed by id for `proj-1`: ms-2 is due 2027-03-31, pending
+ *  and in jeopardy (reason naming order item oi-9); ms-1 is achieved at
+ *  2027-02-20T10:00:00Z. */
+const MILESTONE_SEEDS: Record<string, Partial<Milestone>> = {
+  'ms-1': {
+    customerProjectId: 'proj-1',
+    orderId: 'po-1',
+    name: 'Order po-1',
+    dueDate: '2027-02-20T00:00:00Z',
+    state: 'achieved',
+    jeopardy: false,
+    achievedDate: '2027-02-20T10:00:00Z',
+  },
+  'ms-2': {
+    customerProjectId: 'proj-1',
+    orderId: 'po-2',
+    name: 'Order po-2',
+    dueDate: '2027-03-31T00:00:00Z',
+    state: 'pending',
+    jeopardy: true,
+    jeopardyReason: 'Order item oi-9 is in jeopardy',
+  },
+};
+
+/** Build a Milestone fixture; known ids carry the proj-1 seeds. */
+export function milestoneFixture(overrides: Partial<Milestone> & { id: string }): Milestone {
+  const { id, ...rest } = overrides;
+  const seed = MILESTONE_SEEDS[id] ?? {};
+  return {
+    id,
+    href: `/tmf-api/projectManagement/v5/milestone/${id}`,
+    '@type': 'Milestone',
+    customerProjectId: 'proj-1',
+    orderId: 'po-1',
+    name: `Milestone ${id}`,
+    dueDate: '2027-03-31T00:00:00Z',
+    state: 'pending',
+    jeopardy: false,
+    ...seed,
+    ...rest,
+  };
+}
+
+export interface LiveEventFixtureInput {
+  id?: string;
+  type: string;
+  subject?: string;
+  orderId?: string;
+  correlationId?: string;
+  data?: Record<string, unknown>;
+}
+
+/** Build a LiveEvent from the pinned CloudEvents envelope fields (the channel
+ *  payload mapped to `LiveEvent` by the transport). */
+export function liveEventFixture(input: LiveEventFixtureInput): LiveEvent {
+  const event: LiveEvent = { type: input.type };
+  if (input.id !== undefined) event.id = input.id;
+  if (input.subject !== undefined) event.subject = input.subject;
+  if (input.orderId !== undefined) event.orderId = input.orderId;
+  if (input.correlationId !== undefined) event.correlationId = input.correlationId;
+  if (input.data !== undefined) event.data = input.data;
+  return event;
 }

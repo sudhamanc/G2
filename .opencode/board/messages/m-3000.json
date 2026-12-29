@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:23:29.866Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: validate-spec PASS from spec-validator",
+  "body": "PASS. Digests verified before and after the review: specDigest d9cc26b6 and sourceDigest 9c1750db match the assignment; intake check confirmed=true, stale=false. Earlier findings all resolved: SV-1 resolved (product-ordering ADDED expectedCompletionDate and exactly one same-transaction ProductOrderAttributeValueChangeEvent per date-changing merge-patch, openapi/asyncapi contract impact, refresh scenarios); SV-2 resolved (orderOperations/admin authorization with 403/401/503 fail-closed scenarios and additive least-privilege Cedar grant); SV-3 resolved (configurable platform default lead time shipped at 14 days, per-product authoring deferred to roadmap #2); SV-4 resolved (project-management precedence complete, cancelled, rejected, jeopardyHeld, overdue, atRisk, onTrack plus cancelled scenario); SV-5 resolved (slippage jeopardy only while not Overdue, clears at SLA basis; new scenario); SV-6 confirmed matching human decision 2026-12-26 (strict forecast > SLA basis default, window default 0 disabled). No remaining contradiction; three advisory notes. Residual risks: build must extend orchestration KNOWN_EVENT_SOURCES and the project-management consumer branch, and add a component=orchestration hub registration for project-management; lead-time storage is an LLD detail; notification delivery requires the order's project assigned to a PM. openspec validate was SKIPPED for the validator (shell denied); director re-verified strict validation.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "ce759496-784e-4eac-8b20-47a4fe518f76",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3000"
+}

@@ -19,10 +19,13 @@ retry wrapper as plain synchronous DSQL transactions:
   source version + child rows into the target environment as ``active``, retire
   the target predecessor (recorded as the rollback point), move the request to
   ``promoted``, write the audit + outbox rows. Any failure aborts everything.
-- **rollback** (task 6.3) — one transaction: most-recent-only, once per
-  promotion, reason required; the state-guarded conditional swaps are
-  0-rows-pinned (TM-03) — a 0-row match is a 409 ``StateConflict`` with nothing
-  changed.
+- **rollback** (task 6.3) — when a rollback point exists its stored archetype
+  and modifier declaration is revalidated against the current registry
+  **before** the transaction (stale → 409 ``StaleDeclaration`` naming the
+  item; unreachable registry → 503 ``UpstreamUnavailable`` naming the registry;
+  nothing changed), then one transaction: most-recent-only, once per promotion,
+  reason required; the state-guarded conditional swaps are 0-rows-pinned (TM-03)
+  — a 0-row match is a 409 ``StateConflict`` with nothing changed.
 
 Every same-family write transaction upserts the ``product_promotion_family_guard``
 row (the delivered rule_head guard-row technique, D9), so concurrent violators
@@ -46,13 +49,13 @@ from galaxy_common import (
     tmf_handler,
 )
 from galaxy_common.auth import current_caller
-from galaxy_common.db import Executor
+from galaxy_common.db import Executor, count_from, select_from
 from galaxy_common.events import OutboxRow
 from galaxy_common.observability import get_correlation
 from galaxy_common.policy import authorize
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from product_catalog import audit, deps, events, repository
+from product_catalog import audit, deps, domain, events, repository
 from product_catalog.config import API_BASE_PATH, auth_config
 
 __all__ = [
@@ -100,15 +103,27 @@ def next_environment(environment: str) -> str | None:
 # SQL statement literals (fixed; values are always parameters — AGENTS.md §8.4)
 # --------------------------------------------------------------------------
 
-_PROMOTION_COLUMNS = (
-    "id, source_version_id, family_key, target_environment, state, requester_id, "
-    "approver_id, reason, rejection_reason, rollback_point_version_id, "
-    "applied_version_id, row_version, created_at, updated_at, decided_at, "
-    "rolled_back_at"
+_PROMOTION_COLUMNS: tuple[str, ...] = (
+    "id",
+    "source_version_id",
+    "family_key",
+    "target_environment",
+    "state",
+    "requester_id",
+    "approver_id",
+    "reason",
+    "rejection_reason",
+    "rollback_point_version_id",
+    "applied_version_id",
+    "row_version",
+    "created_at",
+    "updated_at",
+    "decided_at",
+    "rolled_back_at",
 )
 
-_SELECT_PROMOTION_BY_ID = (
-    "SELECT " + _PROMOTION_COLUMNS + " FROM product_promotion_request WHERE id = %s"
+_SELECT_PROMOTION_BY_ID = select_from(
+    _PROMOTION_COLUMNS, "product_promotion_request", where=("id = %s",)
 )
 
 _SELECT_PENDING_FOR_FAMILY = (
@@ -158,18 +173,16 @@ _UPDATE_ROLLED_BACK = (
     "updated_at = now() WHERE id = %s AND state = 'promoted'"
 )
 
-#: Collection filters (fixed condition literals joined with AND; values are
-#: parameters). ``fields=`` is a post-query projection, never in the SQL text.
+#: Collection filters (fixed condition literals joined with AND by the
+#: composers; values are parameters). ``fields=`` is a post-query projection,
+#: never in the SQL text.
 _LIST_CONDITIONS: dict[str, str] = {
     "state": "state = %s",
     "targetEnvironment": "target_environment = %s",
     "familyKey": "family_key = %s",
 }
 _LIST_CONDITION_ORDER: tuple[str, ...] = ("state", "targetEnvironment", "familyKey")
-_COUNT_BASE = "SELECT COUNT(*) FROM product_promotion_request"
-_SELECT_BASE = f"SELECT {_PROMOTION_COLUMNS} FROM product_promotion_request"
-_LIST_ORDER_BY = " ORDER BY created_at DESC"
-_LIST_LIMIT_OFFSET = " LIMIT %s OFFSET %s"
+_SELECT_BASE = select_from(_PROMOTION_COLUMNS, "product_promotion_request")
 
 
 def _rowcount(result: Any) -> int:
@@ -376,19 +389,29 @@ def list_promotion_requests(
         values["targetEnvironment"] = target_environment
     if family_key:
         values["familyKey"] = family_key
-    conditions = [
+    fragments: tuple[str, ...] = tuple(
         _LIST_CONDITIONS[key] for key in _LIST_CONDITION_ORDER if key in values
-    ]
+    )
     params: tuple[Any, ...] = tuple(
         values[key] for key in _LIST_CONDITION_ORDER if key in values
     )
-    where = " WHERE " + " AND ".join(conditions) if conditions else ""
 
-    count_rows = _rows_of(conn.execute(_COUNT_BASE + where, params))
+    count_rows = _rows_of(
+        conn.execute(
+            count_from("product_promotion_request", where=fragments),
+            params,
+        )
+    )
     total = int(count_rows[0][0]) if count_rows else 0
     rows = _rows_of(
         conn.execute(
-            _SELECT_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET,
+            select_from(
+                _PROMOTION_COLUMNS,
+                "product_promotion_request",
+                where=fragments,
+                order_by=("created_at DESC",),
+                limit_offset=True,
+            ),
             params + (limit, offset),
         )
     )
@@ -1205,21 +1228,111 @@ def reject_promotion_request(request: TmfRequest) -> TmfResponse:
 # --------------------------------------------------------------------------
 
 
+def _check_rollback_state(conn: Executor, row: dict[str, Any], request_id: str) -> None:
+    """Rollback state guards, first failure wins (design › Workflows C)."""
+    if row["state"] == "rolledBack":
+        raise TmfApiError(
+            TmfErrorKind.STATE_CONFLICT,
+            reason="AlreadyRolledBack",
+            message="This promotion has already been rolled back",
+        )
+    if row["state"] != "promoted":
+        raise TmfApiError(
+            TmfErrorKind.STATE_CONFLICT,
+            reason="StateConflict",
+            message="Only a promoted request can be rolled back",
+        )
+    # Most-recent-only (scoped to the stored row's family + target env).
+    most_recent = find_most_recent_promoted(
+        conn, row["family_key"], row["target_environment"]
+    )
+    if most_recent != request_id:
+        raise TmfApiError(
+            TmfErrorKind.STATE_CONFLICT,
+            reason="NotMostRecentPromotion",
+            message=(
+                f"Only the most recent promotion of the family can be "
+                f"rolled back (newer request: {most_recent})"
+            ),
+        )
+
+
+def _stale_declaration(message: str | None) -> TmfApiError:
+    """A 409 ``StaleDeclaration`` naming the stale declaration item."""
+    detail = message if message else "the declaration no longer matches the registry"
+    return TmfApiError(
+        TmfErrorKind.STATE_CONFLICT,
+        reason="StaleDeclaration",
+        message=f"Cannot roll back: {detail}",
+    )
+
+
+def _revalidate_restored_declaration(
+    rollback_point: dict[str, Any],
+    *,
+    authorization: str,
+    correlation_id: str,
+    traceparent: str | None,
+) -> None:
+    """Revalidate a rollback point's stored declaration against the registry.
+
+    Runs before the rollback transaction (design › Workflows D): at most two
+    bounded registry reads with the caller's forwarded token. Any rule failure
+    is a 409 ``StaleDeclaration`` naming the offending item; a peer failure
+    propagates unchanged as the client's 503 ``UpstreamUnavailable`` naming the
+    archetype and modifier registry. Nothing is written here, so a refusal
+    leaves the promotion, the rollback point and the promoted version unchanged.
+    """
+    restore = rollback_point.get("archetype")
+    try:
+        code = domain.validate_archetype_code(restore)
+    except TmfApiError as exc:
+        raise _stale_declaration(exc.message) from None
+
+    client = deps.get_service_catalog_client()
+    forwarded_correlation = correlation_id or None
+    archetype_view = client.get_archetype(
+        code,
+        authorization=authorization,
+        correlation_id=forwarded_correlation,
+        traceparent=traceparent,
+    )
+    modifier_views = client.list_active_modifiers(
+        authorization=authorization,
+        correlation_id=forwarded_correlation,
+        traceparent=traceparent,
+    )
+    try:
+        domain.validate_declaration(
+            code,
+            rollback_point.get("modifiers") or [],
+            archetype_definition=archetype_view,
+            modifier_definitions=modifier_views,
+        )
+    except TmfApiError as exc:
+        raise _stale_declaration(exc.message) from None
+
+
 def rollback_promotion_request(request: TmfRequest) -> TmfResponse:
     """``POST /promotionRequest/{id}/rollback`` — roll back the most recent
-    promotion of its family in **one atomic transaction** (design › Workflows C).
+    promotion of its family in **one atomic transaction** (design › Workflows C/D).
 
     Guards, first failure wins, nothing changed: the request must be
     ``promoted`` (an already-rolled-back request is a 409 ``AlreadyRolledBack``;
     any other state is a 409 ``StateConflict``); only the **most recent**
     promotion of the family in the target environment can be rolled back (an
     older one is a 409 ``NotMostRecentPromotion`` naming the newer request); a
-    non-empty ``reason`` is required (400 at the boundary). The state-guarded
-    conditional swaps are 0-rows-pinned (TM-03): the applied version's
-    ``active → retired`` matching 0 rows (e.g. the expiry sweep already retired
-    it) is a 409 ``StateConflict`` with **nothing changed**. On success the
-    rollback point becomes ``active`` again (or none, for a first promotion) and
-    the applied version is retired; the request reaches ``rolledBack``.
+    non-empty ``reason`` is required (400 at the boundary). When a rollback
+    point exists its stored archetype and modifier declaration is revalidated
+    against the current registry **before** the transaction — stale → 409
+    ``StaleDeclaration`` naming the item, registry unavailable → 503
+    ``UpstreamUnavailable`` naming the registry, both with nothing changed and
+    no event or audit. The state-guarded conditional swaps are 0-rows-pinned
+    (TM-03): the applied version's ``active → retired`` matching 0 rows (e.g.
+    the expiry sweep already retired it) is a 409 ``StateConflict`` with
+    **nothing changed**. On success the rollback point becomes ``active`` again
+    (or none, for a first promotion) with its declaration unchanged, and the
+    applied version is retired; the request reaches ``rolledBack``.
     """
     request_id = str(_uuid_or_404(_path_id(request)))
     # Body validation (400) before authorize — the delivered create pattern.
@@ -1234,36 +1347,33 @@ def rollback_promotion_request(request: TmfRequest) -> TmfResponse:
     actor = audit.actor_for(current_caller())
     correlation_id = _correlation_id()
 
+    def preread(conn: Any) -> dict[str, Any] | None:
+        row = load_promotion_request(conn, request_id)
+        if row is None:
+            raise TmfApiError(TmfErrorKind.NOT_FOUND)
+        # State guards before any registry read (first failure wins).
+        _check_rollback_state(conn, row, request_id)
+        rollback_point_id = row["rollback_point_version_id"]
+        if rollback_point_id is None:
+            return None
+        return repository.load_spec_summary(conn, str(rollback_point_id))
+
+    rollback_point = db.transaction(preread, provider=deps.get_provider())
+    if rollback_point is not None:
+        _revalidate_restored_declaration(
+            rollback_point,
+            authorization=request.headers.get("authorization", ""),
+            correlation_id=correlation_id,
+            traceparent=request.headers.get("traceparent"),
+        )
+
     def work(conn: Any) -> tuple[dict[str, Any], list[OutboxRow]]:
         row = load_promotion_request(conn, request_id)
         if row is None:
             raise TmfApiError(TmfErrorKind.NOT_FOUND)
-        # State guards, first failure wins.
-        if row["state"] == "rolledBack":
-            raise TmfApiError(
-                TmfErrorKind.STATE_CONFLICT,
-                reason="AlreadyRolledBack",
-                message="This promotion has already been rolled back",
-            )
-        if row["state"] != "promoted":
-            raise TmfApiError(
-                TmfErrorKind.STATE_CONFLICT,
-                reason="StateConflict",
-                message="Only a promoted request can be rolled back",
-            )
-        # Most-recent-only (scoped to the stored row's family + target env).
-        most_recent = find_most_recent_promoted(
-            conn, row["family_key"], row["target_environment"]
-        )
-        if most_recent != request_id:
-            raise TmfApiError(
-                TmfErrorKind.STATE_CONFLICT,
-                reason="NotMostRecentPromotion",
-                message=(
-                    f"Only the most recent promotion of the family can be "
-                    f"rolled back (newer request: {most_recent})"
-                ),
-            )
+        # State guards, first failure wins (re-checked inside the write
+        # transaction: the pre-read may be stale).
+        _check_rollback_state(conn, row, request_id)
 
         family_key = row["family_key"]
         target_environment = row["target_environment"]

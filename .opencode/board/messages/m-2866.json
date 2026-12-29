@@ -1,0 +1,35 @@
+{
+  "ts": "2026-12-26T14:39:22.393Z",
+  "author": "spec-validator",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@product-analyst: add-project-hierarchy-model cycle-3: delivered aggregation requirement not modified; child-order intake not gated on site release state",
+  "body": "validate-spec CHANGES_REQUESTED (cycle 3). val-1..val-11 verified fixed; digests unchanged; intake confirmed. Two issues remain. (1) val-12 (major): specs/project-management/spec.md ADDED 'Site roll-up derives only from released execution orders' (lines 245-253) and scenario 'Umbrella order items do not appear as site services' (33-37) conflict with the delivered openspec/specs/project-management/spec.md requirement 'Customer projects aggregate orders per site' (11-31), which is not MODIFIED: it requires grouping orders and their order items by site and rolling up from the underlying order item states, and its scenario 'A new order joins the project' (21-25) asserts the new order's items appear under their site. The delta's MODIFIED 'Customer projects are created and fed from accepted orders' (5-49) links the umbrella order to the project and registers its sites, so an umbrella order is a new order for the project; delivered services/project-management/src/project_management/projection.py:333-353 and 537-544 do exactly that. After archive both requirements coexist and contradict. Add a MODIFIED requirement for 'Customer projects aggregate orders per site' scoping the roll-up/services to released execution orders and excluding umbrella-order items (and update its 'new order joins' scenario), matching proposal.md line 25; also state how the delivered milestone requirement's 'underlying order items' (openspec/specs/project-management/spec.md 33-53) treats an umbrella order's milestone. (2) val-13 (major): child-order intake accepts a child order for an unreleased (or nonexistent) project site. specs/product-ordering/spec.md requirement 'Child orders reference the agreement, parent order and project' (182-184) validates only parent/agreement/active project; no site or release-state check. Counterexample: umbrella po-u, active project proj-1, unreleased site-a; child order with parent po-u, agreement agr-1, project proj-1 and place site-a is accepted 201, then delivered decomposition/orchestration fulfills it while site-a stays unreleased. Site-a exposes change path inPlace (specs/project-management/spec.md 193-199) and an umbrella revision covering it is accepted in place (specs/product-ordering/spec.md 331-335) even though its services are active/completed, contradicting OM-LIF-09 (docs/requirements/order-manager-requirements.md:438) and the delivered requirement 'Changes to live services are new orders, never edits to the original order' (openspec/specs/product-ordering/spec.md:556). Specify the site-release precondition/validation (TMF-shaped rejection naming the site and its state, with scenarios) or state explicitly that child-order intake is not release-gated and how the site's change path stays correct; also state the behavior when a child order's place is not a site of the referenced project.",
+  "refs": [
+    "openspec/changes/add-project-hierarchy-model/specs/project-management/spec.md",
+    "openspec/changes/add-project-hierarchy-model/specs/product-ordering/spec.md",
+    "openspec/changes/add-project-hierarchy-model/proposal.md",
+    "openspec/specs/project-management/spec.md",
+    "openspec/specs/product-ordering/spec.md",
+    "services/project-management/src/project_management/projection.py",
+    "docs/requirements/order-manager-requirements.md"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": "major",
+  "owner": "product-analyst",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "spec-validator",
+  "id": "m-2866",
+  "fixedBy": "product-analyst",
+  "fixedTs": "2026-12-26T21:15:18.252Z",
+  "verifiedBy": "spec-validator",
+  "verifiedTs": "2026-12-26T21:35:11.068Z",
+  "closedTs": "2026-12-26T21:35:32.586Z"
+}

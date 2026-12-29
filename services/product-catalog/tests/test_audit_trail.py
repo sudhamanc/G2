@@ -14,14 +14,84 @@ import json
 import uuid
 from typing import Any
 
+import pytest
 from galaxy_common.testing import make_api_event
 from product_catalog_principals import CATALOG_MANAGER
 
-from product_catalog import router
+from product_catalog import deps, router
+from product_catalog.service_catalog_client import ArchetypeView, ModifierView
 
 BASE = "/tmf-api/productCatalogManagement/v5"
 COLLECTION = f"{BASE}/productSpecification"
 AUDIT_TABLE = "product_catalog_audit_record"
+
+#: A valid declaration for the registry fake (add-archetype-registry task 6.5).
+ARCHETYPE_CODE = "managed-hardware-service"
+
+
+def _declaration() -> list[dict[str, Any]]:
+    return [
+        {"modifier": "delivery", "value": "onNet"},
+        {"modifier": "install", "value": "self"},
+    ]
+
+
+def _archetype_view() -> ArchetypeView:
+    return ArchetypeView(
+        code=ARCHETYPE_CODE,
+        status="active",
+        applicable_modifiers=("delivery", "install"),
+        ponr_milestone="Service activated",
+    )
+
+
+def _modifier_views() -> tuple[ModifierView, ...]:
+    return (
+        ModifierView(
+            code="delivery",
+            status="active",
+            value_type="enumerated",
+            allowed_values=("onNet", "offNet", "partner", "external"),
+        ),
+        ModifierView(
+            code="install",
+            status="active",
+            value_type="enumerated",
+            allowed_values=("self", "pro", "takeover", "none"),
+        ),
+    )
+
+
+class FakeRegistryClient:
+    """Registry fake supplying the views the declaration validation reads."""
+
+    def get_archetype(
+        self,
+        code: str,
+        *,
+        authorization: str,
+        correlation_id: str | None = None,
+        traceparent: str | None = None,
+    ) -> ArchetypeView | None:
+        if code == ARCHETYPE_CODE:
+            return _archetype_view()
+        return None
+
+    def list_active_modifiers(
+        self,
+        *,
+        authorization: str,
+        correlation_id: str | None = None,
+        traceparent: str | None = None,
+    ) -> tuple[ModifierView, ...]:
+        return _modifier_views()
+
+
+@pytest.fixture
+def registry() -> FakeRegistryClient:
+    client = FakeRegistryClient()
+    deps.set_service_catalog_client(client)
+    return client
 
 
 def _item(id_: str) -> str:
@@ -55,6 +125,8 @@ def _seed(
                 "description": description,
                 "lifecycle_status": lifecycle_status,
                 "environment": environment,
+                "archetype_code": ARCHETYPE_CODE,
+                "modifiers": _declaration(),
                 "created_at": "2026-12-05T10:00:00+00:00",
                 "updated_at": "2026-12-05T10:00:00+00:00",
             }
@@ -100,7 +172,9 @@ def test_update_is_audited_with_prior_new_values_correlation_and_environment(
     assert json.loads(row["new_values"]) == {"description": "new"}
 
 
-def test_lifecycle_transition_is_audited(as_caller: Any, dsql: Any, vp: Any) -> None:
+def test_lifecycle_transition_is_audited(
+    as_caller: Any, dsql: Any, vp: Any, registry: FakeRegistryClient
+) -> None:
     as_caller(CATALOG_MANAGER)
     spec_id = _seed(dsql, lifecycle_status="test")
     event = make_api_event(
@@ -137,14 +211,23 @@ def test_rejected_transition_writes_no_audit_record(
 
 
 def test_creation_is_audited(
-    as_caller: Any, dsql: Any, vp: Any, moto_table: Any
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    moto_table: Any,
+    registry: FakeRegistryClient,
 ) -> None:
     as_caller(CATALOG_MANAGER)
     event = make_api_event(
         method="POST",
         path=COLLECTION,
         headers={"Idempotency-Key": "key-1", "X-Correlation-Id": "corr-c"},
-        body={"name": "New Spec", "environment": "dev"},
+        body={
+            "name": "New Spec",
+            "environment": "dev",
+            "archetype": ARCHETYPE_CODE,
+            "modifiers": _declaration(),
+        },
     )
     result = router.handler(event, None)
     assert result["statusCode"] == 201

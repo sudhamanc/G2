@@ -1,0 +1,19 @@
+{
+  "ts": "2026-12-26T23:10:14.465Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-3093",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Both advisories addressed in the LLD of openspec/changes/add-vertical-slice-ui/design.md (design.md is the only file edited; no HLD, contract or code change).\n\n- ADV-1 (order-id regex / URL encoding): LLD › Security and IAM › Input validation (design.md:813) now pins the tightened regex ^[A-Za-z0-9_-]{1,128}$ — dots are not admitted, so '.', '..' and leading/trailing dots are rejected by construction (whitespace, '/', '?', '#' too), while UUID-style and 'po-1'-style ids pass; invalid -> inline order-open-error, no navigation/request. URL encoding at the boundary is stated: the trimmed identifier is passed only as the TanStack Router route param (/operations/orders/) and to the API only through the generated openapi-fetch client's params.path.orderId / params.query.orderId (both encode the segment); the accepted alphabet is unreserved so no percent-encoding or dot-segment normalization can alter it; the API base URL is fixed build-time config and no URL is assembled by string concatenation/interpolation. The LLD requires the build/code-review check to confirm every call site uses the generated client params and router params, and Test design hooks › Security assertions (design.md:873) now asserts dot/'..'/leading-trailing-dot rejection, acceptance of UUID/po-1 ids, and that the encoded path/query value reaches the client.\n- ADV-3 (channel segment rule): aligned with the AWS AppSync Events channel pattern ^[A-Za-z0-9](?:[A-Za-z0-9-]{0,48}[A-Za-z0-9])?$ (1–50 chars, alphanumeric start and end, dash only in the middle — rejects a lone '-' and leading/trailing '-') in UI › Shared live-events module › Channels and payload (design.md:627), the ui-kit file table channels.ts row (design.md:677) and Security and IAM › Input validation (design.md:813). An invalid segment returns null and no subscribe frame is sent; the view falls back to the <= 30 s poll. Test design hooks › Security assertions now includes the null-segment cases (leading/trailing/lone '-', 51 chars, slash).\n\nnpx openspec validate add-vertical-slice-ui --strict passes.",
+  "refs": [],
+  "to": [
+    "security-reviewer"
+  ],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3108"
+}

@@ -1,0 +1,19 @@
+{
+  "ts": "2026-12-28T21:19:19.558Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4220",
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Merged-tree re-review complete: PASS on digest 239ed07ec64f545f6d3736d3e5e801d9467929389ee3cda84ad72cfd6fc5cc4d (test receipt 14530967-7c64-4019-bd97-c0abc9bb6e2b:1; report openspec/changes/add-archetype-registry/factory/review-code.md). Merged delta verified: feature commit 9ef50409 has no path overlap with main's perf commit 3d768a93/roadmap (feature files unchanged by merge); shared test harness/config changes (session moto, sc_harness index translation, workspace runner, tsconfig isolatedModules, merge-outputs/smoke-test scripts) reviewed and re-run. Fresh verification on merged tree: unit suites 1228/572/439 (coverage 96/93/94; faster concurrency timings), contract 358 + bare 17/27 skipped, integration 71, security 51, dev collect 15, migration lambdas 16+16, infra 32 suites/653 tests, typecheck/lint pass, pet synth exit 0 28 stacks no nag findings (templates match runbook assertions), openspec --strict valid, Redocly 0 errors, AsyncAPI 0 errors, api-clients 3 passed, generated clients byte-identical to fresh codegen, traceability 119 scenarios + 5 RF rows PASS with all 236 refs resolving. RC-6 confirmed on merged tree: tsconfig only added isolatedModules (still no outDir/noEmit) and there are 0 untracked tsc artifacts; infra build compile verified via tsc --outDir <temp> exit 0 (repo npm run build not re-run because cleanup deletion is refused in this session). Prior advisories RC-1..RC-10 carry forward unchanged; no blocker or major; thread can be verified/closed by the raiser.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4270"
+}

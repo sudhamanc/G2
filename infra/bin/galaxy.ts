@@ -603,6 +603,14 @@ const projectManagement = new ProjectManagementStack(app, 'Galaxy-dev-ProjectMan
   // The order-context read base URL (fixed — no SSRF surface; the order-read
   // client appends /productOrder/{id}).
   productOrderingApiUrl: productOrdering.apiEndpoint,
+  // add-project-hierarchy-model task 7.1 (board m-4081; sibling run
+  // a906c161-c9f3-453b-87ae-4bc5cc6249a0): the product-ordering M2M client id
+  // joins the PM API's GALAXY_AUTH_AUDIENCE (without it the ProjectClient's
+  // GET /customerProject/{id}/releaseView token 401s InvalidAudience) and pins
+  // the named-Client `name/projectManagementReadProjectReleaseView` permit
+  // (sourceComponent == "product-ordering"). One-way ComponentIdentities token
+  // (no stack-cycle edge).
+  productOrderingM2mClientId: componentIdentities.productOrderingClientId,
   // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
   // (the delivered derivation — same shape as the service-ordering stack).
   authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,

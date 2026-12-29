@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-26T23:06:20.691Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@technical-designer: advisory (minor, non-blocking) — order-id regex allows '..' and channel segment rule is looser than the AWS channel pattern",
+  "body": "Threat-model (add-vertical-slice-ui) advisories, non-blocking PASS. ADV-1: LLD › Security and IAM › Input validation (design.md L810) states the open-by-order-identifier regex ^[A-Za-z0-9._-]{1,128}$ with the parenthetical 'no ..', but the class allows . and .. (and leading/trailing dots). Impact is low: the value is only a path/query segment against the fixed API base via the generated client (and a route param); orderChannel() rejects it and no cross-origin fetch is possible. Fix guidance: tighten to ^[A-Za-z0-9_-]{1,128}$ or explicitly reject '..'/leading-trailing dots; confirm URL encoding at build. ADV-3 (nit): packages/ui-kit/src/live/channels.ts segment rule ^[A-Za-z0-9-]{1,50}$ permits leading/trailing '-' and a lone '-', which the AWS AppSync Events channel pattern rejects (segments must start/end alphanumeric); harmless — subscribe_error then 30 s poll — align or accept the fallback. Full detail: openspec/changes/add-vertical-slice-ui/factory/threat-model.md §5.",
+  "refs": [
+    "openspec/changes/add-vertical-slice-ui/design.md",
+    "openspec/changes/add-vertical-slice-ui/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3093"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:51:34.424Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-reference-data-management: evidence complete, held before archive awaiting operator release and smoke",
+  "body": "Pre-archive checks complete: evidence check PASS (digest ca022b82, test receipt 0b7511e2, validation 5d3b8e17, code review 8ae53cd1, security review 6774c9ca). Held before archive and release: automatic deployment is off and the operator-gate chapter of tasks.md plus task 6.3 (Playwright e2e) are unsatisfied. Human decision needed on the two catalog stack releases and smoke results in factory/deploy-report.md.",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "stage": "archive",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3061"
+}

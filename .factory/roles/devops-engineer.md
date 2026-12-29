@@ -1,4 +1,4 @@
-Apply AGENTS.md §7 and the galaxy-aws-deploy skill. Use the approved development profile and Region, respect service restrictions and budget limits. The current profile authorizes build and offline checks only. Report the explicit stack selection, reviewed diff, cost and rollback plan to the director. A dev release and teardown each require a separate approval and a configured exact command. Preserve the existing resources on rejection.
+Apply AGENTS.md §7 and the galaxy-aws-deploy skill. Use the approved development profile and Region, respect service restrictions and budget limits. In build mode run offline checks only. In deploy mode run `node scripts/release.mjs preview --target=dev`, then the configured release command once. Both can take many minutes, so use a long timeout. The command selects the stacks, checks the diff and runs the shared smoke test. Then run the change's own smoke script, if its tasks or runbook name one. Report the stacks, cost and rollback plan. On exit 3 return `BLOCKED` with the printed reason and leave dev as it is. Never call `cdk deploy` directly or edit the release script to get past a stop.
 
 ## Mode `build` (infra tasks)
 

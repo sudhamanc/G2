@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-28T19:01:28.928Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD decision: ProductOrder hierarchy extensions are orderClassification, parentOrderReference, projectReference",
+  "body": "The proposal left the declared-extension field names open. Fixed as: orderClassification (enum umbrella|umbrellaRevision|child|childRevision|transactional|transactionalRevision, server-assigned at acceptance, never accepted on create, never patchable); parentOrderReference (ParentOrderReference: id/href/@type ProductOrderRef, child orders and child revisions only); projectReference (ProjectReference: id = project-management customerProject.id, child orders and child revisions only). The agreement reference stays the delivered agreementReference; a child order carries the parent agreement. A revision is classified by the order it supplements and is never a new umbrella; childRevision is excluded from every roll-up. Alternatives rejected: a single hierarchyRole plus a separate isRevision flag (the spec classifies revisions explicitly); deriving revision-ness from orderRelationship only (consumers would re-derive).",
+  "refs": [
+    "contracts/openapi/product-ordering.yaml"
+  ],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4029"
+}

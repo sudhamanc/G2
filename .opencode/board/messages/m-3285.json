@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-27T20:55:50.691Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: task 2.1 product-ordering migrations 0026-0027",
+  "body": "Task 2.1 complete. Changed/new paths: services/product-ordering/migrations/0026_product_order_expected_completion_date.sql (ALTER TABLE product_order ADD COLUMN expected_completion_date timestamptz;), services/product-ordering/migrations/0027_idx_product_order_expected_completion_date.sql (CREATE INDEX ASYNC product_order_expected_completion_date_idx ON product_order (expected_completion_date);), services/product-ordering/tests/test_product_ordering_migrations.py (EXPECTED_ASYNC_INDEXES 10->11; two new tests pin the column nullability/no DEFAULT and the ASYNC index). Checks: uv run pytest services/product-ordering/tests/test_product_ordering_migrations.py -q -> 31 passed; full product-ordering suite -> 631 passed; uv run ruff check . + ruff format --check . clean; uv run mypy --strict src clean (23 files). Risky spots to check: (1) exact statement text vs design.md detailed-design product-ordering DDL (one DDL per file, nullable, no DEFAULT); (2) existing _statement_starting_with(\"alter table product_order add column\") still resolves to 0015 for the intake test; (3) infra migration mirror parity is NOT synced by this build — red-flag m-3281 raised to devops-engineer (infra/lambda/product-ordering-migrations bundle + applied count). Next: test-engineer re-run of the migration test and traceability of req product-ordering › The product order carries a settable expected completion date.",
+  "refs": [
+    "services/product-ordering/migrations/0026_product_order_expected_completion_date.sql",
+    "services/product-ordering/migrations/0027_idx_product_order_expected_completion_date.sql",
+    "services/product-ordering/tests/test_product_ordering_migrations.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3285",
+  "closedTs": "2026-12-28T02:29:18.831Z"
+}

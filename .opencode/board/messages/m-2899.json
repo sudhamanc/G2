@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:32:48.422Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-appointment-flowback: dispatched build to backend-developer",
+  "body": "Assigned: m-2207,m-2204",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": "90f3337a-4bbc-4c72-931a-b5079d36186a",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2899"
+}

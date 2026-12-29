@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-28T01:35:21.442Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 2.10 Studio security assertion tests",
+  "body": "Task 2.10 done: apps/studio/src/test/orderOperationsSecurity.test.tsx (47 tests). Mirrors threat-model §6 (S4, T1, I5, I6, I7) and design Security and IAM › Input validation. Coverage: (1) source walk over packages/ui-kit/src, apps/studio/src, apps/project-portal/src — no AppSync API key assignment, no VITE_APPSYNC*KEY* env, only VITE_APPSYNC_EVENTS_URL read from build env, no dangerouslySetInnerHTML in PlanGraph/AccessRefused/FalloutQueue/OrdersScreen/OrderDetailScreen/FalloutQueueScreen/ProjectStatusView, no localStorage use and sessionStorage writes restricted to the transient PKCE VERIFIER_KEY/STATE_KEY, no console calls in packages/ui-kit/src/live, studio lib/events and portal lib/events (transport carries JWT only in subprotocol/authorization, no api key); (2) order-id validation through the real /operations/orders route: empty/whitespace/slash/question/hash/dot/double-dot/leading-dot/trailing-dot/embedded slash/query/fragment/space/>128 chars rejected with inline role=alert order-open-error, no navigation, zero new requests; po-1 and UUID accepted after trim, reaching the fake client as params.path.orderId on /orderStatus/{orderId} and params.query.orderId on /processFlow (limit 10); (3) channel segments: -leading/-trailing/lone -/51-char/slash/dot/empty/wildcard/percent-encoded return null; real transport + FakeWebSocket through the Studio LiveEventsProvider wrapper sends no subscribe frame (connection_init only) for invalid segments and exactly one /orders/{segment} subscribe frame with the caller JWT for valid po-1/UUID; (4) FALLBACK_POLL_MS === 30_000 and >= 30_000; studio/portal query hooks use FALLBACK_POLL_MS with no hard-coded numeric refetchInterval. Checks: npm run test -w apps/studio -- src/test/orderOperationsSecurity.test.tsx -> 47/47 PASS; full npm run test -w apps/studio -> 12 files, 256/256 PASS; npm run lint -w apps/studio -> exit 0. Typecheck (npm run typecheck -w apps/studio) fails ONLY in sibling task 2.9's apps/studio/src/test/orderOperationsLive.test.tsx(175,72) TS2322 (string vs FalloutActionName union) — per sibling rule reported SKIP, my file has zero TS errors. TDD note: test-only task authored after implementation landed (1.2, 2.4-2.7); suite was green on first write; a temporary wrong expectation (FALLBACK_POLL_MS expected 1_000) observed red 'expected 30000 to be 1000' then reverted to green. Risk notes: the source walk reads test files too (a literal apiKey assignment or non-PKCE sessionStorage key anywhere under the three src roots fails it); no actual security defect found in the implementation. Please verify the assertions mirror threat-model §6 and report any gap.",
+  "refs": [
+    "apps/studio/src/test/orderOperationsSecurity.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3697",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:17:27.678Z"
+}

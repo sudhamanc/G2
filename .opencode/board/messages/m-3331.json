@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-27T21:11:03.076Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 1.2: orchestration audit entity_type widened with manualTask",
+  "body": "Changed packages/py-common/src/galaxy_common/audit.py (ORCHESTRATION_ENTITY_TYPES gains manualTask, actions unchanged) and packages/py-common/tests/test_audit.py (updated DDL/contract vocabulary assertion; added writer accepts manualTask stateChange and rejects unknown entity type). Risky spots: lock-step with orchestration audit CHECK migration 0031-0033 (task 3.1) and contract AuditEntityType enum; no writer shape change. Verified: packages/py-common uv run pytest tests/test_audit.py -q (41 passed), uv run pytest -q (439 passed), uv run ruff check ., uv run ruff format --check ., uv run mypy --strict src all clean. Please check test coverage of the widened vocabulary and traceability.",
+  "refs": [
+    "packages/py-common/src/galaxy_common/audit.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3331"
+}

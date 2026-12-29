@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-26T22:42:41.707Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@frontend-developer: advisory nit - Studio test output noise (jsdom window.scrollTo not implemented)",
+  "body": "Advisory nit from review-code (change add-reference-data-management, digest ca022b82; not release-blocking). Running npm run test -w @galaxy/studio passes 22/22 but prints repeated 'Error: Not implemented: window.scrollTo' stderr blocks from auth.test.tsx (TanStack Router scroll restoration under jsdom). Suggested fix: stub window.scrollTo (and scrollTo on Element if needed) in apps/studio/src/test/setup.ts so the suite output is clean. Owner: frontend-developer.",
+  "refs": [
+    "apps/studio/src/test/setup.ts",
+    "apps/studio/src/test/auth.test.tsx"
+  ],
+  "to": [
+    "frontend-developer"
+  ],
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3032"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T03:25:47.782Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: review-security PASS from security-reviewer",
+  "body": "PASS — no blocker or major finding. Reviewed the delivered add-archetype-registry implementation against factory/threat-model.md and AGENTS.md §7/§8.6. F-1 (guard-row serialization), F-2 (collection-exhaustion fail-closed), F-3 (modifier domain-edit guard) and F-4 (SSM URL allowlist + no runtime ssm:PutParameter) are verified in code, not only tests; V-1…V-9 evidence checked with fresh runs; cdk synth exit 0 with cdk-nag active; pip-audit/npm audit clean; secret grep clean. Two advisory-only minor/nit items (SEC-A1, SEC-A2, owner backend-developer) posted as non-actionable board messages; residuals R-1…R-10 accepted. Deploy smoke remains human-gated.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "7a63fe36-fa01-4c48-8270-2a6c0cd9d586",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3927"
+}

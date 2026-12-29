@@ -24,6 +24,8 @@ Covers the spec scenarios the build tasks pin:
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -31,6 +33,11 @@ from urllib.parse import urlencode
 import pytest
 
 from galaxy_common import db
+from galaxy_common.scheduling_config import (
+    parse_scheduling_defaults,
+    reset_scheduling_defaults_reader,
+    set_scheduling_defaults_reader,
+)
 from galaxy_common.testing import make_api_event
 from orchestration import (
     commands,
@@ -77,6 +84,76 @@ def _set_input_values(dsql: Any, item_id: str, values: dict[str, Any] | None) ->
     for row in dsql.tables.get("orchestration_plan_item", []):
         if str(row.get("id")) == str(item_id):
             row["input_values"] = values
+
+
+def _product_order() -> dict[str, Any]:
+    """A product-order read shape for plan building (task 3.4 reads the order
+    once for the acceptance anchor, requested date and dependency edges)."""
+    return {
+        "id": PRODUCT_ORDER_ID,
+        "creationDate": "2027-01-15T00:00:00+00:00",
+        "requestedCompletionDate": "2027-03-31T00:00:00+00:00",
+        "productOrderItem": [{"id": "1"}],
+    }
+
+
+def _set_plan_snapshot(
+    dsql: Any,
+    *,
+    acceptance_date: str | None,
+    lead_time_days: int | None,
+    product_dependencies: list[dict[str, str]] | None,
+) -> None:
+    """Patch the seeded plan's four-date snapshot (the sweeper derives the SLA
+    basis from it)."""
+    for row in dsql.tables.get("orchestration_plan", []):
+        if str(row.get("id")) == str(PLAN_ID):
+            row["acceptance_date"] = acceptance_date
+            row["lead_time_days"] = lead_time_days
+            row["product_dependencies"] = product_dependencies
+
+
+def _set_item_four_dates(dsql: Any, item_id: str, **fields: Any) -> None:
+    """Patch the seeded item's four-date/threshold columns."""
+    for row in dsql.tables.get("orchestration_plan_item", []):
+        if str(row.get("id")) == str(item_id):
+            row.update(fields)
+
+
+def _outbox_payloads(dsql: Any, event_type: str) -> list[dict[str, Any]]:
+    return [
+        row["payload"]
+        for row in dsql.tables.get("orchestration_outbox", [])
+        if row["payload"]["type"] == event_type
+    ]
+
+
+class _DefaultsProvider:
+    """A fixed scheduling-defaults provider (the reader protocol)."""
+
+    def __init__(self, lead_time_days: int = 14, at_risk_window_days: int = 0) -> None:
+        self._defaults = parse_scheduling_defaults(
+            json.dumps(
+                {
+                    "defaultLeadTimeDays": lead_time_days,
+                    "atRiskWindowDays": at_risk_window_days,
+                }
+            )
+        )
+
+    def get(self) -> Any:
+        return self._defaults
+
+
+@pytest.fixture
+def _scheduling_defaults() -> Iterator[None]:
+    set_scheduling_defaults_reader(_DefaultsProvider(14, 0))
+    yield
+    reset_scheduling_defaults_reader()
+
+
+def _freeze(monkeypatch: pytest.MonkeyPatch, instant: datetime) -> None:
+    monkeypatch.setattr(sweeper, "_now", lambda: instant, raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -194,12 +271,13 @@ def test_amend_leg_refreshes_input_values_with_the_fingerprint(dsql: Any) -> Non
 
 
 def test_plan_build_records_a_state_change_entry(
-    dsql: Any, upstream: Any, catalog: Any
+    dsql: Any, upstream: Any, catalog: Any, product_ordering: Any
 ) -> None:
     """The plan build is the plan's first state transition — one ``stateChange``
     entry with ``oldValues {}`` (design › Workflows 1)."""
     catalog.spec_refs[SPEC_ID] = PATTERN_ID
     catalog.patterns[PATTERN_ID] = resolved_pattern(version=1, steps=default_steps())
+    product_ordering.orders[PRODUCT_ORDER_ID] = _product_order()
     upstream.orders[SERVICE_ORDER_ID] = service_order(
         items=[service_order_item(spec_id=SPEC_ID)]
     )
@@ -629,18 +707,56 @@ def test_replayed_fallout_action_does_not_duplicate_the_entry(
 
 
 def test_system_raised_jeopardy_is_auditable(
-    dsql: Any, monkeypatch: pytest.MonkeyPatch
+    dsql: Any,
+    publisher: Any,
+    product_ordering: Any,
+    lambda_client: Any,
+    _scheduling_defaults: Any,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Spec scenario "System-raised jeopardy is auditable": actor of type
-    ``system``, the timer context, and no human named."""
+    ``system``, the timer context, and no human named. Re-pointed to the
+    three-pass sweeper (task 3.9): the timer threshold is keyed to
+    ``sla_basis_date`` and the raise reason is ``sweeper-threshold``."""
+    now = datetime(2027, 1, 25, 0, 0, 0, tzinfo=UTC)
+    _freeze(monkeypatch, now)
+    monkeypatch.delenv("PRODUCT_ORDERING_BASE_URL", raising=False)
     seed_plan(dsql)
-    seed_item(
+    _set_plan_snapshot(
         dsql,
-        state="running",
-        step_id="design-connectivity",
-        due_date="2020-01-01T00:00:00+00:00",  # past → jeopardy raises
+        acceptance_date="2027-01-15T00:00:00+00:00",
+        lead_time_days=14,
+        product_dependencies=[],
     )
-    sweeper._raise_jeopardy("corr-jeopardy")
+    basis = "2027-01-29T00:00:00+00:00"
+    seed_item(dsql, state="running", step_id="design-connectivity")
+    _set_item_four_dates(
+        dsql,
+        ITEM_ID,
+        requested_date="2027-03-31T00:00:00+00:00",
+        due_date="2027-03-31T00:00:00+00:00",
+        committed_date=None,
+        forecast_date=basis,
+        actual_date=None,
+        sla_basis_date=basis,
+        sla_basis_source="leadTimeFallback",
+        at_risk=False,
+        overdue=False,
+        derived_status="onTrack",
+        step_timer_jeopardy=False,
+        slippage_jeopardy=False,
+        hold_jeopardy=False,
+        fallout_jeopardy=False,
+        jeopardy_reason=None,
+        created_at="2026-12-11T08:00:00+00:00",
+    )
+    product_ordering.orders[PRODUCT_ORDER_ID] = {
+        "id": PRODUCT_ORDER_ID,
+        "creationDate": "2027-01-15T00:00:00+00:00",
+        "requestedCompletionDate": "2027-03-31T00:00:00+00:00",
+        "productOrderItem": [{"id": "poi-1", "productOrderItemRelationship": []}],
+    }
+    sweeper.handler({}, None)
     rows = [r for r in _audit_rows(dsql) if r["action"] == "jeopardyRaised"]
     assert len(rows) == 1
     row = rows[0]
@@ -652,27 +768,73 @@ def test_system_raised_jeopardy_is_auditable(
     assert row["new_values"] == {"jeopardy": True}
     assert row["context"]["reason"] == "sweeper-threshold"
     assert "riskThreshold" in row["context"]
-    assert row["correlation_id"] == "corr-jeopardy"
+    assert row["context"]["slaBasisDate"].startswith("2027-01-29")
+    raised = _outbox_payloads(dsql, "galaxy.orchestration.PlanJeopardyRaisedEvent")
+    assert len(raised) == 1
+    assert row["correlation_id"] == raised[0]["correlationid"]
+    assert row["correlation_id"]
 
 
-def test_jeopardy_clear_is_auditable(dsql: Any) -> None:
-    """The jeopardy clear (due date passed) records a ``jeopardyCleared`` entry
-    with the recovery signal, system actor."""
+def test_jeopardy_clear_is_auditable(
+    dsql: Any,
+    publisher: Any,
+    product_ordering: Any,
+    lambda_client: Any,
+    _scheduling_defaults: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The jeopardy clear (the SLA basis date arrived → Overdue) records a
+    ``jeopardyCleared`` entry with the ``overdue-basis-arrived`` recovery
+    signal, system actor. Re-pointed to the three-pass sweeper (task 3.9)."""
+    _freeze(monkeypatch, datetime(2027, 2, 21, 0, 0, 0, tzinfo=UTC))
+    monkeypatch.delenv("PRODUCT_ORDERING_BASE_URL", raising=False)
     seed_plan(dsql)
+    _set_plan_snapshot(
+        dsql,
+        acceptance_date="2027-02-11T00:00:00+00:00",
+        lead_time_days=14,
+        product_dependencies=[],
+    )
     seed_item(
         dsql,
         state="running",
         step_id="design-connectivity",
         jeopardy=True,
-        due_date="2020-01-01T00:00:00+00:00",  # overdue → clears
     )
-    sweeper._clear_jeopardy("corr-clear")
+    _set_item_four_dates(
+        dsql,
+        ITEM_ID,
+        requested_date="2027-03-31T00:00:00+00:00",
+        due_date="2027-03-31T00:00:00+00:00",
+        committed_date="2027-02-20T00:00:00+00:00",
+        forecast_date="2027-02-25T00:00:00+00:00",
+        sla_basis_date="2027-02-20T00:00:00+00:00",
+        sla_basis_source="committed",
+        at_risk=True,
+        overdue=False,
+        derived_status="atRisk",
+        slippage_jeopardy=True,
+        jeopardy_reason="forecast-slippage",
+    )
+    product_ordering.orders[PRODUCT_ORDER_ID] = {
+        "id": PRODUCT_ORDER_ID,
+        "creationDate": "2027-02-11T00:00:00+00:00",
+        "requestedCompletionDate": "2027-03-31T00:00:00+00:00",
+        "expectedCompletionDate": "2027-02-20T00:00:00+00:00",
+        "productOrderItem": [{"id": "poi-1", "productOrderItemRelationship": []}],
+    }
+    sweeper.handler({}, None)
     rows = [r for r in _audit_rows(dsql) if r["action"] == "jeopardyCleared"]
     assert len(rows) == 1
     assert rows[0]["old_values"] == {"jeopardy": True}
     assert rows[0]["new_values"] == {"jeopardy": False}
     assert rows[0]["actor_type"] == "system"
-    assert rows[0]["context"]["reason"] == "due-date-arrived"
+    assert rows[0]["actor_id"] == "orchestration"
+    assert rows[0]["context"]["reason"] == "overdue-basis-arrived"
+    cleared = _outbox_payloads(dsql, "galaxy.orchestration.PlanJeopardyClearedEvent")
+    assert len(cleared) == 1
+    assert rows[0]["correlation_id"] == cleared[0]["correlationid"]
+    assert rows[0]["correlation_id"]
 
 
 # ==========================================================================

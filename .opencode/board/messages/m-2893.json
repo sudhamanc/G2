@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-26T21:27:52.246Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: human decision on SV-1 — milestone-jeopardy stays display-only over the projection; seeded forward-seam signal now, reconciliation scheduled in wire-walking-skeleton-demo",
+  "body": "Human arbitration on SV-1 (validator BLOCKED): option (a) chosen. The Portal milestone-jeopardy behavior stays display-only over the project-management projection. The analyst must state in proposal.md assumptions and demo story that the milestone-jeopardy leg uses the seeded forward-seam signal (same pattern as docs/demo/add-project-management-core.md:243-300), and that the orchestration->project-management producer/consumer reconciliation is scheduled in wire-walking-skeleton-demo (row 9) or a dedicated backend change. Also fix advisory SV-2: (a) Studio fallout queue scope (global vs per-order) made consistent; (b) FalloutTask has no step field — step name comes from the plan-item Job.stepName projection; (c) state that with no live endpoint configured the stale banner + <=30 s refresh applies from first load; (d) keep 'within a few seconds' tied to OM-NFR-14 (proposed, unvalidated) and the 30 s fallback. Re-run strict validate, then repeat Stage 2a independent validation.",
+  "refs": [
+    "openspec/changes/add-vertical-slice-ui/proposal.md",
+    "openspec/changes/add-vertical-slice-ui/specs/studio/spec.md",
+    "openspec/changes/add-vertical-slice-ui/specs/project-portal/spec.md",
+    "docs/demo/add-project-management-core.md"
+  ],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": "product-analyst",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2893"
+}

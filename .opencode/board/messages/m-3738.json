@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:17:22.727Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3229",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in the test stage: ui-kit suite 122/122, including statusBadge.test.tsx (all tone mappings incl. unknown raw label + pending tone), accessRefused.test.tsx (role=alert, reason/correlation hooks), planGraph.test.tsx (dependencyOrder order/cycle/dependency-label, every plan-item testid, PONR aria-label, empty state, no dangerouslySetInnerHTML) and a11y.test.tsx (axe wcag2a/2aa/21a/21aa/22aa). Studio orderDetail and Portal ProjectStatusView consume the components and are covered via studio__order_ops_plan_graph__shows_items_dependencies_ponr_generation and portal__project_status_view__*; coverage: ui-kit 98.49% lines. No findings.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3738"
+}

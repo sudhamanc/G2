@@ -21,15 +21,18 @@ Pydantic parse (unknown keys incl. ``status`` → 400 naming the key; F-2
 bounds; F-3 code charset) → fixed-type check → catch-all validator on
 ``code`` then ``name`` (shared py-common module, threat-model F-1) → one DSQL
 transaction (INSERT + outbox row; ``23505`` → 409 naming the existing entry).
-Patch: authorize → immutable ``type``/``code`` → ``null`` values → closed
+Patch: authorize → ``null`` values → immutable ``type``/``code`` → closed
 allow-list → catch-all ``name`` → load (404) → status rules (409) / guarded
 retirement (``WHERE status = 'active'`` + outbox row, same transaction) /
 content edit (no event). Payload validity precedes state evaluation.
 
-**SQL**: every statement is a fixed literal with ``%s`` placeholders — values
-are parameters, never interpolated (AGENTS.md §8.4). There is **no DELETE
-statement anywhere in this module** (threat-model T-4): entries are retired,
-never deleted.
+**SQL**: every statement uses ``%s`` placeholders — values are parameters,
+never interpolated (AGENTS.md §8.4). Statements that interpolate identifiers
+compose through the validated ``galaxy_common.db`` helpers (``select_from`` /
+``count_from``; design §E.1(a)/(b), ADR-0033), and the collection filters
+(``type``/``status``) are fixed condition literals handed to the composers.
+There is **no DELETE statement anywhere in this module** (threat-model T-4):
+entries are retired, never deleted.
 """
 
 from __future__ import annotations
@@ -50,9 +53,9 @@ from galaxy_common import (
     tmf_handler,
 )
 from galaxy_common.auth import current_caller
-from galaxy_common.db import Executor
+from galaxy_common.db import Executor, count_from, select_from
 from galaxy_common.events import OutboxRow
-from galaxy_common.observability import get_correlation
+from galaxy_common.observability import get_correlation, new_correlation_id
 from galaxy_common.policy import authorize
 from galaxy_common.reference_data import (
     assert_entry_values_ok,
@@ -131,18 +134,27 @@ _CONTENT_FIELDS = frozenset({"name", "description", "attributes"})
 # SQL statement literals (fixed; values are always parameters — §8.4)
 # --------------------------------------------------------------------------
 
-_ENTRY_COLUMNS = (
-    "id, type, code, name, description, status, attributes, "
-    "created_by, created_at, updated_at"
+_ENTRY_COLUMNS: tuple[str, ...] = (
+    "id",
+    "type",
+    "code",
+    "name",
+    "description",
+    "status",
+    "attributes",
+    "created_by",
+    "created_at",
+    "updated_at",
 )
 
-_SELECT_ENTRY_BY_ID = (
-    f"SELECT {_ENTRY_COLUMNS} FROM product_catalog_reference_data WHERE id = %s"
+_SELECT_ENTRY_BY_ID = select_from(
+    _ENTRY_COLUMNS, "product_catalog_reference_data", where=("id = %s",)
 )
 
-_SELECT_ENTRY_BY_TYPE_CODE = (
-    f"SELECT {_ENTRY_COLUMNS} FROM product_catalog_reference_data "
-    "WHERE type = %s AND code = %s"
+_SELECT_ENTRY_BY_TYPE_CODE = select_from(
+    _ENTRY_COLUMNS,
+    "product_catalog_reference_data",
+    where=("type = %s", "code = %s"),
 )
 
 _INSERT_ENTRY = (
@@ -170,16 +182,13 @@ _UPDATE_CONTENT = (
 )
 
 # Collection filters: fixed condition literals (values are parameters), joined
-# with AND in a fixed evaluation order so the SQL shape is deterministic.
-_COUNT_BASE = "SELECT COUNT(*) FROM product_catalog_reference_data"
-_SELECT_LIST_BASE = f"SELECT {_ENTRY_COLUMNS} FROM product_catalog_reference_data"
+# with AND by the composers in a fixed evaluation order so the SQL shape is
+# deterministic.
 _LIST_CONDITIONS: dict[str, str] = {
     "type": "type = %s",
     "status": "status = %s",
 }
 _LIST_CONDITION_ORDER: tuple[str, ...] = ("type", "status")
-_LIST_ORDER_BY = " ORDER BY created_at"
-_LIST_LIMIT_OFFSET = " LIMIT %s OFFSET %s"
 
 
 # --------------------------------------------------------------------------
@@ -282,19 +291,32 @@ def list_entries(
         values["type"] = type_
     if status:
         values["status"] = status
-    conditions = [
+    fragments: tuple[str, ...] = tuple(
         _LIST_CONDITIONS[key] for key in _LIST_CONDITION_ORDER if key in values
-    ]
+    )
     params: tuple[Any, ...] = tuple(
         values[key] for key in _LIST_CONDITION_ORDER if key in values
     )
-    where = " WHERE " + " AND ".join(conditions) if conditions else ""
 
-    count_rows = _rows_of(conn.execute(_COUNT_BASE + where, params))
+    count_rows = _rows_of(
+        conn.execute(
+            count_from("product_catalog_reference_data", where=fragments),
+            params,
+        )
+    )
     total = int(count_rows[0][0]) if count_rows else 0
     rows = _rows_of(
         conn.execute(
-            _SELECT_LIST_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET,
+            select_from(
+                _ENTRY_COLUMNS,
+                "product_catalog_reference_data",
+                where=fragments,
+                # ``created_at`` is the transaction-start time, so rows inserted in
+                # one transaction share it; ``id`` breaks the tie so paging is
+                # stable (RC-1).
+                order_by=("created_at", "id"),
+                limit_offset=True,
+            ),
             params + (limit, offset),
         )
     )
@@ -344,7 +366,13 @@ def create_entry(
         status="active",
         correlation_id=correlation_id,
     )
-    return (load_entry(conn, entry_id) or {}), outbox_row
+    entry = load_entry(conn, entry_id)
+    if entry is None:
+        # The reload cannot miss in the same transaction; if it ever does,
+        # fail loudly (contained 500) rather than returning an empty dict that
+        # surfaces as a diagnostic-free KeyError.
+        raise RuntimeError(f"reference data entry {entry_id} not found after INSERT")
+    return entry, outbox_row
 
 
 def retire_entry(conn: Executor, entry_id: str) -> int:
@@ -352,10 +380,11 @@ def retire_entry(conn: Executor, entry_id: str) -> int:
 
     Rowcount 1 → this call retired the entry (the caller writes the outbox
     row); rowcount 0 → a concurrent retirement already won (the caller answers
-    200 no-op with no second event).
+    200 no-op with no second event). No optimistic default: a result without
+    ``rowcount`` raises (the transaction aborts) instead of assuming success.
     """
     result = conn.execute(_RETIRE_ENTRY, (entry_id,))
-    return int(getattr(result, "rowcount", 1))
+    return int(result.rowcount)
 
 
 def update_entry_content(
@@ -536,7 +565,7 @@ def _authorize(resource_id: str | None = None) -> None:
 
 def _correlation_id() -> str:
     correlation = get_correlation()
-    return correlation.correlation_id if correlation else ""
+    return correlation.correlation_id if correlation else new_correlation_id()
 
 
 # --------------------------------------------------------------------------

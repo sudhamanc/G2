@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T08:21:56.607Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-reference-data-management: review-security PASS from security-reviewer",
+  "body": "Re-verification of the reference-data security review at post-merge digest 69712fdd (testRun 19bf2656-6b2b-4b9c-aa43-bbf43ef06d91:1; digest matched before and after review). The merge commits touch no reference-data code, contract, test, Studio or infra file: git diff --stat ba5bc244 449e090d over packages/py-common, services/product-catalog, services/service-catalog, contracts, apps/studio, infra, tests, packages/api-clients is empty and git status over those paths is clean. Security posture therefore equals the prior PASS at ca022b82. Re-confirmed in the delivered code: fail-closed Cedar manageReferenceData gating (authorize before any work on create and patch), two additive manageReferenceData CfnPolicy resources with principal is User and orderOperations (no hyphenated roles.contains in any Cedar statement), closed extra=forbid ReferenceData models with bounds/pattern, the F-1 normalized catch-all validator, no DELETE/DROP/TRUNCATE path, assert_no_secrets fail-closed in OutboxWriter before the row is written, and the Studio frontend (tokens in memory only, no unsafe HTML/eval). Fresh checks at this digest: 76 Python integration/py-common tests pass, 16 auth-focused contract tests pass, 133 infra stack tests pass, 22 Studio Vitest tests pass, npm audit --omit=dev reports 0 vulnerabilities, pip-audit reports no known vulnerabilities, catalog stack synth exits 0 with AwsSolutionsChecks active. No blocker, major or minor findings. Unchanged remaining gate: automatic release is off, so the operator-gate dev smoke (live Cedar rows, FORCE_FAIL 503, migrations ledger) and release-gated e2e (task 6.3) remain documented operator steps, waived by the human operator on 2026-12-28; residual risk R-3 is carried in tasks.md.",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "run": "68735046-2f86-4267-8636-8687228b20c9",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4001"
+}

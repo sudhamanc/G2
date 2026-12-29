@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T20:51:21.669Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from frontend-developer",
+  "body": "Regenerated packages/api-clients from the updated OpenAPI contracts with codegen only (no hand edits); only the three assigned generated files changed and all required tokens are present. All workspace checks pass. Remaining risk: generated output is only as correct as the designer's contracts; contract lint/validation and downstream scenario tests remain with their owners.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "00ccddf6-9a13-4025-b531-4495f6f85f3f",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3275"
+}

@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-28T00:07:23.372Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 4.3 — V-11 stack invariants test infra/test/capability-routing-stack.test.ts",
+  "body": "Task 4.3 complete on change/add-capability-registry. Added only infra/test/capability-routing-stack.test.ts (15 tests, 4 stacked synths cached). Pins: Cedar schema three capability actions/four entity types/ManualTask on orchestrationCommand and viewOrchestrationData plus exact name/capabilityRoutingManage and name/capabilityRoutingRead texts; name/orchestrationCapabilityResolution present only with orchestrationM2mClientId (exact text, literal prop, no Fn::ImportValue) and absent otherwise; GALAXY_HUB_URL on orchestration router/coordinator/plan-item only with pinned env key sets (plan-item unchanged); orchestration IAM action sets and all stack resource-type counts pinned (no new IAM grant, secret, function, queue, schedule or table); 28 delivered stacks in bin/galaxy.ts; HTTP API stage access-log Format equals AccessLogFormat.jsonWithStandardFields().toString() with no query string. Checks: npm run test --workspace @galaxy/infra (33 suites, 662 passed); npm run typecheck --workspace @galaxy/infra exit 0; npm run lint --workspace @galaxy/infra exit 0; cd infra && npx cdk synth exit 0 with 28 templates and zero nag errors; git diff infra/lib shows only the three expected additive stack changes and zero new acknowledge/NagSuppressions lines. Risky spots: resource-count and IAM-action-set pins are snapshots of the delivered post-change stacks, so a future change adding a resource to Identity/IntegrationHub/Orchestration must update this file; the IntegrationHub prop-present delta pins the delivered add-orchestration hub_caller seed entries plus the one new Cedar policy. TDD exemption: test-only pinning of already-landed additive changes (1.7/1.8/1.9), passed on first run.",
+  "refs": [
+    "infra/test/capability-routing-stack.test.ts",
+    "infra/lib/identity-stack.ts",
+    "infra/lib/integration-hub-stack.ts",
+    "infra/lib/orchestration-stack.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3547"
+}

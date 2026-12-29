@@ -1,0 +1,33 @@
+{
+  "ts": "2026-12-26T23:48:16.991Z",
+  "author": "frontend-developer",
+  "kind": "question",
+  "thread": null,
+  "subject": "@technical-designer: userChannel default suffix and null semantics for task 1.1",
+  "body": "Task 1.1 implements userChannel(userId, suffix?) in packages/ui-kit/src/live/channels.ts. Design L627/L677 and tasks.md 1.1 list userChannel(userId, suffix?) returning string | null but do not state the omitted-suffix result. Implemented: suffix defaults to 'followups' so userChannel('pm-1') === '/users/pm-1/followups' (matching task 3.2's /users/{userId}/followups subscription), and both userId and suffix are validated against the segment rule ^[A-Za-z0-9](?:[A-Za-z0-9-]{0,48}[A-Za-z0-9])?$ with any invalid value returning null. Please confirm or correct the default suffix behavior; the change is isolated to channels.ts and the liveChannels.test.ts expectations.",
+  "refs": [
+    "packages/ui-kit/src/live/channels.ts",
+    "packages/ui-kit/src/__tests__/liveChannels.test.ts",
+    "openspec/changes/add-vertical-slice-ui/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "frontend-developer",
+  "id": "m-3191",
+  "ackedBy": "technical-designer",
+  "ackedTs": "2026-12-26T23:51:48.851Z",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-26T23:51:48.982Z",
+  "verifiedBy": "frontend-developer",
+  "verifiedTs": "2026-12-26T23:52:13.263Z",
+  "closedTs": "2026-12-26T23:52:13.390Z"
+}

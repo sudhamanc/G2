@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:43:41.192Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Task 3.7 migrated service-catalog repository.py SQL to galaxy_common.db helpers (20 flagged nodes; design said 15): 10 column-list SELECTs -> select_from (tuple column constants); 4 paged lists -> count_from + select_from(limit_offset=True); _where returns fragments. Goldens prove byte-identical SQL. Green: service-catalog 696, repo 19, py-common 437 passed; ruff check/format, mypy --strict src clean. Risk: red-flag m-3173 - reference_data.py (6) + promotions.py (4) flagged nodes outside task files; review-request m-3167 posted.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "70c6b629-ffa8-46ad-a7e9-7470081c9faf",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3179"
+}

@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-26T23:15:32.528Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 2.13 convergence acceptance — three new pins (service-catalog/skip, model-registry parity, orchestration status+correlation)",
+  "body": "Task 2.13 Phase B exit convergence acceptance. Only three declared test files changed, behavior-preserving pins: (1) services/orchestration/tests/test_events.py::test_publish_failure_warning_carries_status_and_correlation_id (PublishFailures metric + status 503 + correlation_id via the shared tail logger); (2) services/model-registry/tests/test_events.py::test_hub_publish_failure_logs_status_and_emits_publish_failures_metric (same observable recovery contract as orchestration); (3) services/service-catalog/tests/test_service_catalog_events.py::test_none_publisher_skips_with_canonical_warning_without_failure_metric (canonical §A.2 None-publisher skip: warning with eventId + correlation_id, NO PublishFailures metric, row unpublished) — this pins convergence delta §G.2; §G.1 (2.4) and §G.4 (2.11) pins already exist. Risky spots: metric asserted by monkeypatching galaxy_common.outbox._metrics; correlation_id asserted on the captured Powertools log record (CorrelationFilter). Structural sweep: all ten emitters call OutboxBinding.publish (service-catalog via sink-owned binding + two per-call deps bindings); mark_outbox_published defined only in packages/py-common/src/galaxy_common/outbox.py (integration-hub imports the shared helper; event-hub sweeper keeps its allow-listed inline statement, _QUARANTINE_AFTER=5; all ten tables in GALAXY_OUTBOX_TABLES). Checks: fresh sweep 349/692/627/391/565/318/170/193/786/203 passed for the ten services and 437 for py-common; ruff check/format and mypy --strict src clean for the three packages. What to check: the three new pins map to py-common scenarios (Missing publisher skips without a failure metric; Publish failure in orchestration emits the publish-failure count metric; Publish failures in two shared-tail emitters produce the same observable outcome) and the readiness of the Phase B exit grep.",
+  "refs": [
+    "services/orchestration/tests/test_events.py",
+    "services/model-registry/tests/test_events.py",
+    "services/service-catalog/tests/test_service_catalog_events.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3110",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:16.783Z"
+}

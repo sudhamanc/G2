@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-28T03:40:14.831Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 10.2 operator smoke script ready for verification",
+  "body": "Task 10.2 done. Changed only scripts/smoke_archetype_registry.py (new; assigned scope). Check list C01-C12 covers the deploy smoke sequence: seeded archetypes and modifiers, declaration create, freshly published pattern, archetype create 201+Location, resolution 200 with PONR name+stepId, retire 200, catalogManager 403 / serviceDesigner 201, DELETE 404, unauthenticated 401, manageArchetypeRegistry policy, SSM endpoint resolve (declaration create not 503). Values read from infra/cdk-outputs.dev.json and Secrets Manager secret names at run time. Checks: python3 -m py_compile PASS; --list-checks exit 0 with 12 rows; static scan clean; no automated test references it. Operator-invoked only; nothing run against AWS. Please verify exit criteria.",
+  "refs": [
+    "scripts/smoke_archetype_registry.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3943",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T03:41:52.035Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-28T03:45:13.084Z"
+}

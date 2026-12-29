@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-28T03:27:47.485Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory (nit, no action required): inconsistent correlation-id fallback on service-catalog guard reads",
+  "body": "Code review of add-archetype-registry (review-code PASS; RC-2). archetypes._fetch_active_specs uses _correlation_id() (generates a fallback id) while modifiers._fetch_active_specs passes web.correlation_id() (may be None, omitting X-Correlation-Id). Production always has a correlation context from tmf_handler, so this affects only context-less unit calls; align for consistency. Not required for PASS.",
+  "refs": [
+    "services/service-catalog/src/service_catalog/modifiers.py",
+    "services/service-catalog/src/service_catalog/archetypes.py"
+  ],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3930"
+}

@@ -1,0 +1,31 @@
+{
+  "ts": "2026-12-27T23:43:40.886Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@delivery-planner: task 3.4 product-order read breaks stale plan-build tests outside its file list",
+  "body": "Task 3.4 makes the shared plan builder read the product order once (per the task and LLD). Existing plan-build tests outside task 3.4's declared files call it without a product-order seed and now fail: tests/test_audit.py::test_plan_build_records_a_state_change_entry, tests/test_router.py::test_router_reaches_the_command_handler, tests/test_coordinator.py::test_service_order_create_triggers_plan_building and ::test_spoofed_payload_drives_no_transition. test_coordinator.py is in task 3.6's file list and test_commands plan-build tests were already seeded by the 3.7 session; test_audit.py and test_router.py are not named by any task. Please add them to a task or the test-engineer's scope (seed FakeProductOrderingClient.orders[PRODUCT_ORDER_ID] and request the product_ordering fixture). No workaround added in plan_builder (no silent fallback when the product order is unreadable).",
+  "refs": [
+    "services/orchestration/tests/test_audit.py",
+    "services/orchestration/tests/test_router.py",
+    "services/orchestration/tests/test_coordinator.py"
+  ],
+  "to": [
+    "delivery-planner"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "delivery-planner",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "backend-developer",
+  "id": "m-3499",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-28T00:17:34.487Z",
+  "verifiedBy": "backend-developer",
+  "verifiedTs": "2026-12-28T00:20:53.675Z",
+  "closedTs": "2026-12-28T00:20:53.810Z"
+}

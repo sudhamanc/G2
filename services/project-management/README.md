@@ -13,8 +13,8 @@ completion date; order state changes move the per-site roll-up and the
 milestone; the PM raises risks and tasks against a project or a site, books
 site-visit appointments and generates exportable status reports; every read
 and write is scoped to the caller's assigned customers through the platform
-policy service. The eleven `galaxy.project-management.*` events are the
-live-update feed the Project Portal (roadmap #20–23) builds on.
+policy service. The `galaxy.project-management.*` events are the live-update
+feed the Project Portal (roadmap #20–23) builds on.
 
 `add-appointment-flowback` adds the **flowback leg** (ADR-0031): appointments
 scheduled in an **external fulfillment tool** flow back as hub events into the
@@ -29,30 +29,56 @@ upload), the **required-document** configuration + computed checklist status,
 and the generic **note** resource (see
 [Documents, notes and required documents](#documents-notes-and-required-documents-add-project-documents-and-notes)).
 
-This component is **four plain event-driven Lambdas** (an API router, an SQS
-event-source consumer for the order-feed projection, an SQS command consumer
-for the async command entry, and — `add-appointment-flowback` — an SQS
-flowback consumer for the hub-sourced appointment events) plus the shared
-event-hub outbox sweeper — no durable executions, no callbacks, no scheduled
-sweep of its own (design D11; #7 design D9). It **references but does not
-own** customer data (party-account), order data (product-ordering) and the
-PM-to-customer assignments (identity-access).
+`add-four-date-model` adds the **four-date model** to site services and
+milestones — `requestedDate`, `committedDate`, `forecastDate` and `actualDate`,
+the SLA basis with its source, the derived status with its milestone filter,
+the PM forecast-override commands, a scheduled evaluator Lambda, a second
+`component=orchestration` hub registration and `SiteStateChangeEvent` — see
+[The four-date model, SLA basis and derived status](#the-four-date-model-sla-basis-and-derived-status-add-four-date-model).
+
+`add-project-hierarchy-model` adds the **release-driven hierarchy**:
+**rollout groups** (sub-projects with their own project manager), **releases**
+(execution batches within a group), the **site release lifecycle state** with
+the derived **change path**, the internal M2M **releaseView** read, and five
+new events (see
+[Release-driven hierarchy](#release-driven-hierarchy-add-project-hierarchy-model)).
+
+This component is **five plain event-driven Lambdas** — an API router, an SQS
+event-source consumer for the order-feed + orchestration projections (two
+queues on one function), an SQS command consumer for the async command entry,
+an SQS flowback consumer for the hub-sourced appointment events
+(`add-appointment-flowback`), and a scheduled derived-date evaluator
+(`add-four-date-model`, EventBridge Scheduler rate 5 min) — plus the shared
+event-hub outbox sweeper; no durable executions, no callbacks. It **references
+but does not own** customer data (party-account), order data
+(product-ordering) and the PM-to-customer assignments (identity-access).
 
 Contracts: [`contracts/openapi/project-management.yaml`](../../contracts/openapi/project-management.yaml)
-(the API) and [`contracts/asyncapi/project-management.yaml`](../../contracts/asyncapi/project-management.yaml)
-(the seven events + the consumed channels). Spec deltas:
-[`openspec/changes/add-project-management-core/specs/project-management/spec.md`](../../openspec/changes/add-project-management-core/specs/project-management/spec.md)
+1.5.0 (the API) and [`contracts/asyncapi/project-management.yaml`](../../contracts/asyncapi/project-management.yaml)
+1.3.0 (the twenty event types + the consumed channels). Spec deltas:
+[`openspec/changes/archive/2026-12-10-add-project-management-core/specs/project-management/spec.md`](../../openspec/changes/archive/2026-12-10-add-project-management-core/specs/project-management/spec.md)
 and
-[`openspec/changes/add-project-reporting-and-appointments/specs/project-management/spec.md`](../../openspec/changes/add-project-reporting-and-appointments/specs/project-management/spec.md).
-Designs: [`openspec/changes/add-project-management-core/design.md`](../../openspec/changes/add-project-management-core/design.md)
-and [`openspec/changes/add-project-reporting-and-appointments/design.md`](../../openspec/changes/add-project-reporting-and-appointments/design.md).
+[`openspec/changes/archive/2026-12-11-add-project-reporting-and-appointments/specs/project-management/spec.md`](../../openspec/changes/archive/2026-12-11-add-project-reporting-and-appointments/specs/project-management/spec.md)
+and
+[`openspec/changes/add-project-hierarchy-model/specs/project-management/spec.md`](../../openspec/changes/add-project-hierarchy-model/specs/project-management/spec.md)
+and
+[`openspec/changes/add-four-date-model/specs/project-management/spec.md`](../../openspec/changes/add-four-date-model/specs/project-management/spec.md).
+Designs: [`openspec/changes/archive/2026-12-10-add-project-management-core/design.md`](../../openspec/changes/archive/2026-12-10-add-project-management-core/design.md)
+and [`openspec/changes/archive/2026-12-11-add-project-reporting-and-appointments/design.md`](../../openspec/changes/archive/2026-12-11-add-project-reporting-and-appointments/design.md)
+and [`openspec/changes/add-project-hierarchy-model/design.md`](../../openspec/changes/add-project-hierarchy-model/design.md)
+and [`openspec/changes/add-four-date-model/design.md`](../../openspec/changes/add-four-date-model/design.md).
 
-## Resources — the 43-operation API surface
+## Resources — the 57-operation API surface
 
-Five resources plus the appointment, status-report, document, note and
-requirement resources under `/tmf-api/projectManagement/v5`, dispatched by the
+Five resources plus the appointment, status-report, document, note,
+requirement, rollout-group and release resources under
+`/tmf-api/projectManagement/v5`, dispatched by the
 single Lambda entry point `project_management.router.handler` (an unknown route
-gets a TMF-shaped 404). **`customerProject` is a Galaxy-custom TMF630 resource**
+gets a TMF-shaped 404). The 57 operations are those documented by the tables
+below (the changes enumerated in this README); the integrated contract 1.5.0
+additionally carries the `add-pm-assignment-and-checklists` operations
+(assignment, checklists, acceptance, follow-ups, transfers), which that change
+documents. **`customerProject` is a Galaxy-custom TMF630 resource**
 (design D1 — there is no published TMF schema for a customer project; TMF701
 process-flow and TMF697 work-order shapes are referenced for the task view, but
 the resource follows the TMF630 conventions). **`appointment` is the published
@@ -68,7 +94,7 @@ Galaxy-custom resources.
 | `patchCustomerProject` | `PATCH /customerProject/{id}` (merge-patch; patchable `name`/`description`/`state`) | **required** | `manageProjectData` |
 | `listProjectSite` | `GET /projectSite` (filter `customerProjectId`) | n/a (read) | `readProjectData` (collection) + PM row-filter |
 | `getProjectSite` | `GET /projectSite/{id}` | n/a (read) | `readProjectData` per item |
-| `listMilestone` | `GET /milestone` (filters `customerProjectId`/`state`/`jeopardy`) | n/a (read) | `readProjectData` (collection) + PM row-filter |
+| `listMilestone` | `GET /milestone` (filters `customerProjectId`/`state`/`jeopardy`/`derivedStatus`; `derivedStatus` is a closed enum) | n/a (read) | `readProjectData` (collection) + PM row-filter |
 | `getMilestone` | `GET /milestone/{id}` | n/a (read) | `readProjectData` per item |
 | `listRaItem` | `GET /raItem` (filters `customerProjectId`/`raType`/`status`/`siteId`) | n/a (read) | `readProjectData` (collection) + PM row-filter |
 | `getRaItem` | `GET /raItem/{id}` | n/a (read) | `readProjectData` per item |
@@ -120,6 +146,56 @@ The seventeen operations added by `add-project-documents-and-notes`:
 | `listNote` | `GET /note` (filters `customerProjectId`/`siteId`/`orderId`; newest first) | n/a (read) | `readProjectData` (collection) + PM row-filter |
 | `getNote` | `GET /note/{id}` | n/a (read) | `readProjectData` per item |
 | `deleteNote` | `DELETE /note/{id}` (keyless — a repeated delete of a gone note is an honest 404) | n/a | `manageProjectData` per item, **then** the in-domain author-or-admin check |
+
+The four operations added by `add-four-date-model` (contract 1.5.0 — Galaxy
+extension commands on a site service or milestone; see
+[The four-date model](#the-four-date-model-sla-basis-and-derived-status-add-four-date-model)):
+
+| Operation | Method + path | Idempotency-Key | AuthZ |
+|---|---|---|---|
+| `setMilestoneForecastOverride` | `PUT /milestone/{id}/forecastOverride` (closed `ForecastOverrideSet` `{forecastDate, reason}`; 200 → the updated milestone) | **required** | `manageProjectData` per item (assigned-customer context) |
+| `clearMilestoneForecastOverride` | `DELETE /milestone/{id}/forecastOverride` (200 → the updated milestone, computed forecast restored) | **required** | `manageProjectData` per item |
+| `setSiteServiceForecastOverride` | `PUT /siteService/{id}/forecastOverride` (200 → the updated site service) | **required** | `manageProjectData` per item |
+| `clearSiteServiceForecastOverride` | `DELETE /siteService/{id}/forecastOverride` (200 → the updated site service) | **required** | `manageProjectData` per item |
+
+The fourteen operations added by `add-project-hierarchy-model` (the
+release-driven hierarchy — see
+[Release-driven hierarchy](#release-driven-hierarchy-add-project-hierarchy-model)):
+
+| Operation | Method + path | Idempotency-Key | AuthZ |
+|---|---|---|---|
+| `listRolloutGroup` | `GET /rolloutGroup` (`offset`/`limit`, `fields=`, filters `customerProjectId`; `X-Total-Count`/`X-Result-Count`) | n/a (read) | `readProjectData` (collection) + PM row-filter |
+| `createRolloutGroup` | `POST /rolloutGroup` (closed payload `RolloutGroupCreate`; empty/missing/whitespace-only name → 400, no group created) | **required** | `manageRolloutGroup` (fail closed) |
+| `getRolloutGroup` | `GET /rolloutGroup/{id}` | n/a (read) | `readProjectData` per item |
+| `updateRolloutGroup` | `PATCH /rolloutGroup/{id}` (merge-patch; closed against `{name}` — rename) | **required** | `manageRolloutGroup` |
+| `assignRolloutGroupManager` | `POST /rolloutGroup/{id}/assignManager` (closed body `RolloutGroupManagerCommand`; the own PM must be an active project manager assigned to the project's customer, else 400) | **required** | `manageRolloutGroup` |
+| `assignRolloutGroupSite` | `POST /rolloutGroup/{id}/assignSite` (closed body `RolloutGroupSiteCommand`; a site is in at most one group — re-assign → 400 naming the site) | **required** | `manageRolloutGroup` |
+| `removeRolloutGroupSite` | `POST /rolloutGroup/{id}/removeSite` (a **released** site cannot be removed → 409 `SiteReleased`) | **required** | `manageRolloutGroup` |
+| `listRelease` | `GET /release` (`offset`/`limit`, `fields=`, filters `customerProjectId`/`rolloutGroupId`/`state`; `X-Total-Count`/`X-Result-Count`) | n/a (read) | `readProjectData` (collection) + PM row-filter |
+| `createRelease` | `POST /release` (closed body `ReleaseCreate`; empty release → 400; created `pending`) | **required** | `manageRelease` (fail closed) |
+| `getRelease` | `GET /release/{id}` | n/a (read) | `readProjectData` per item |
+| `addReleaseSite` | `POST /release/{id}/addSite` (closed body `ReleaseSiteCommand`; membership only while `pending` — a released release → 409; a site of another group or already in a release → 400) | **required** | `manageRelease` |
+| `removeReleaseSite` | `POST /release/{id}/removeSite` (membership only while `pending`) | **required** | `manageRelease` |
+| `releaseRelease` | `POST /release/{id}/release` — the atomic release (one DSQL transaction, OCC retry): every site `unreleased → released`; an already-released release under a new key → 409 `ReleaseAlreadyReleased`; a batch holding an already-`released` site → 409 `SiteAlreadyReleased` naming the site and its state (release stays `pending`, no site changes, no event) | **required** | `manageRelease` |
+| `getProjectReleaseView` | `GET /customerProject/{id}/releaseView` — the **internal M2M read** (Cedar `readProjectReleaseView`, bound to `sourceComponent == "product-ordering"`; bounded read model; **never part of the PM user REST surface** — a user token is denied). A project with no groups/releases/sites returns **200 with empty collections, never 404** (a 404 is reserved for a named project/site that does not exist) | n/a (read) | `readProjectReleaseView` (M2M-only) |
+
+The extended `projectSite` reads (delivered operations, extended by this
+change): `listProjectSite` / `getProjectSite` now derive **`releaseState`**
+(`unreleased | released`), **`changePath`** (`inPlace | inFlightChange |
+changeOrder` — **derived, read-only, never stored**, ADR-0046) and **`releaseId`**
+(nullable, read-only, derived from the membership table) at read time, and the
+site list gains the filters `releaseState`, `rolloutGroupId` and `releaseId`
+(with `X-Total-Count`/`X-Result-Count`). Per-site services and the rolled-up
+fulfillment status come from the site's **released execution orders only** —
+umbrella-order items never appear and never contribute.
+
+**Umbrella milestones and the four dates.** An umbrella order's milestone takes
+its forecast and actual dates from its child orders' items (each child's own
+acceptance date and lead time, override first), and until the first child order
+exists it uses the umbrella order's own lead time. The child facts are carried
+over whenever a child order is accepted, changes state or dates, or records an
+item completion. A project manager's forecast override on a child item reaches
+the umbrella milestone with the child order's next event.
 
 TMF630 conventions throughout: `id`/`href`/`@type` identity fields,
 `offset`/`limit` paging with `X-Total-Count`/`X-Result-Count`, `fields=`
@@ -285,11 +361,12 @@ the committed state — permanent, acked, never retried):
 The **closed rejection reason set** (all non-empty `code` + `reason` in the
 audit row): `project-unresolvable`, `site-unresolvable`,
 `initial-state-not-allowed`, `state-transition-not-allowed`,
-`terminal-reschedule-not-allowed`, `payload-invalid` (defense in depth — a
-hub-published event that still fails the consumer's closed model; should never
-occur). Every rejection: record **unchanged**, audit row appended **in the
-same transaction** as the (non-)change, structured log with `correlation_id`,
-**no event published**.
+`terminal-reschedule-not-allowed`, `payload-invalid` (defense in depth — the
+hub ingress now enforces the same closed participant/place shape at
+notification acceptance (review RC-1), so a hub-published event that still
+fails the consumer's closed model should never occur). Every rejection:
+record **unchanged**, audit row appended **in the same transaction** as the
+(non-)change, structured log with `correlation_id`, **no event published**.
 
 ### Rejection audit table
 
@@ -539,18 +616,346 @@ the message names the offending **field only**, never the value),
 beyond the caller's own uploadId context, presigned URLs, Cedar internals or
 stack traces; the correlation id is always in the response header.
 
+## The four-date model, SLA basis and derived status (add-four-date-model)
+
+Every project site, its site services and its milestones now expose the **four
+dates** — `requestedDate`, `committedDate` (the order's `expectedCompletionDate`,
+the FOC), `forecastDate` (computed, or a PM override) and `actualDate` — the
+**effective SLA basis date** `slaBasisDate` with its source `slaBasisSource`
+(`committed` or `leadTimeFallback`), and a **derived status**
+`derivedStatus`. Reads recompute the effective forecast and derived status
+exactly at request time from the stored facts, the clock and the live at-risk
+window with the shared pure module `galaxy_common.scheduling` (ADR-0040),
+writing nothing; the persisted columns back the milestone `derivedStatus`
+filter and transition detection (they trail a time boundary by at most one
+5-minute evaluation). Design: `openspec/changes/add-four-date-model/design.md`;
+ADRs 0039–0043.
+
+- **Lead time (snapshotted) and at-risk window (live)** — the platform default
+  lead time comes from the shared SSM parameter
+  `/galaxy/<env>/platform/scheduling-defaults` (`galaxy_common.scheduling_config`,
+  ADR-0039): shipped at **14 days** (bounds 1..365), snapshotted per order on
+  `project_order.lead_time_days` at project ensure and lazy backfill, so a
+  configuration change never alters an in-flight order. `atRiskWindowDays`
+  ships at **0 (disabled)** (bounds 0..365) and is read live at every read and
+  evaluation (≤ 30 s cache; invalid/missing → last-known-good or shipped
+  defaults (14, 0) with the `SchedulingConfigFallbacks` metric).
+- **SLA basis** — the committed date when set (source `committed`), otherwise
+  the order acceptance date (`project_order.acceptance_date` — the UTC calendar
+  date of the order's `creationDate` at `00:00:00Z`) plus the resolved lead
+  time (`leadTimeFallback`). The requested date is **not** the SLA basis.
+- **Site lead time** — the longest-path sum of product lead times over the
+  order's `reliesOn`/`dependsOn` item relationships, exposed as
+  `siteLeadTimeDays`: independent products give 14 days (acceptance 2027-01-15 →
+  fallback basis 2027-01-29), a `reliesOn` chain gives 28 days (basis
+  2027-02-12).
+- **Derived status precedence** — `complete`, `cancelled` (order cancelled),
+  `rejected` (order `rejected`/`failed`), `jeopardyHeld` (order `held`),
+  `overdue` (SLA basis date passed and incomplete — derived, never entered,
+  never `atRisk`), `atRisk` (effective forecast later than the basis, or within
+  the configured window), else `onTrack`. A cancelled order's items derive
+  `cancelled`, stop contributing to the active roll-up and never derive
+  `overdue` or `atRisk`. A site's status aggregates its services in the same
+  precedence.
+- **Forecast recomputation** — a service's effective forecast is its product's
+  forecast: max(acceptance date, prerequisite services' effective completion)
+  plus the resolved lead time; a site's or milestone's forecast is the latest
+  effective completion of its services (override when set, else computed; actual
+  date when complete). A late completion recomputes downstream forecasts (A
+  completes 2027-02-20 → B forecasts 2027-03-06, independent C stays
+  2027-01-29); an early completion recomputes them earlier (B → 2027-02-03);
+  unchanged inputs write nothing. The read models expose:
+  `ProjectSite` (four dates, `slaBasisDate`/`slaBasisSource`,
+  `siteLeadTimeDays`, `derivedStatus`), `SiteService` (`id`, `href`, `siteId`,
+  four dates, `computedForecastDate`, basis/source, `derivedStatus`,
+  `forecastOverridden`, `forecastOverride`) and `Milestone` (the same set, with
+  `dueDate` = requested and `achievedDate` = actual retained as aliases).
+  Direct entry of requested, committed, forecast or actual dates is refused —
+  none is a patchable field.
+
+### PM forecast override commands
+
+An assigned project manager may override the effective forecast of a milestone
+or site service — `PUT`/`DELETE /milestone/{id}/forecastOverride` and
+`/siteService/{id}/forecastOverride` (Galaxy extension routes, contract 1.5.0;
+`FORECAST` schema `ForecastOverrideSet` `{forecastDate, reason}`):
+
+1. Authenticate (`401`) → load the target (unknown id → `404`) → resolve its
+   project's customer → `manageProjectData` with the `assignedCustomers`
+   context (deny `403` with no item data, policy service unavailable `503`,
+   fail closed) → validate the closed payload: `forecastDate` a tz-aware
+   `date-time` (a bare date → `400`; an offset timestamp is normalised to
+   UTC), `reason` required, stripped non-empty, ≤ 500 characters, control
+   characters rejected, unknown keys named → `400 InvalidInput`.
+2. One DSQL transaction: set (or NULL on clear) `forecast_override_date`,
+   `forecast_override_reason`, `forecast_override_actor` (the verified caller,
+   never the payload) and `forecast_override_at`; write the audit entry
+   (`projectSite` / `update`, `context {targetType, targetId, field:
+   "forecastDate", oldValue, newValue, reason, overrideAction: "set"|"clear"}`);
+   recompute the effective forecast, derived status and site/milestone roll-up
+   with the shared module; diff; persist changed rows; write **one**
+   `MilestoneStateChangeEvent` / `SiteStateChangeEvent` when the effective
+   forecast or derived status changed.
+3. Publish post-commit; the response is the updated resource (`200`). The
+   stored `computed_forecast_date` is never overwritten, the override takes
+   precedence over later recomputation from events, and a clear restores the
+   computed forecast and is audited. A clear with no active override returns
+   `200` unchanged and publishes nothing; a duplicate submission under the same
+   `Idempotency-Key` returns the original result with one override and one
+   event; a rejected command stores nothing, audits nothing as a change and
+   publishes nothing. The override `reason` is never logged and never appears
+   in any event body. (Accepted residual A-1: the target load precedes the
+   per-item decision, so an unknown id returns `404` before a `403` to an
+   unassigned caller — no item data is disclosed.)
+
+### Event-fed recomputation and the orchestration consumer
+
+- **Existing `component=product-ordering` queue** — adds the
+  `ProductOrderAttributeValueChangeEvent` branch: `projection.refresh_order_dates(orderid)`
+  re-reads the current order over M2M (the event is a trigger, not a data
+  source, ADR-0015), refreshes the snapshot (`acceptance_date`,
+  `lead_time_days`, `expected_completion_date`, `product_dependencies`) and the
+  requested/committed dates, recomputes and announces transitions only. The
+  existing product-ordering state-change branches are unchanged.
+- **New `component=orchestration` registration** — a third deploy-time hub
+  registration custom resource (`callback: sqs:project-management-orch`,
+  `query: component=orchestration`) delivers orchestration events to a new
+  queue, `galaxy-eventhub-project-management-orch` + DLQ (`maxReceiveCount` 5),
+  consumed by a **second ESM** on the same consumer Lambda (`batch 10`,
+  `ReportBatchItemFailures`). The branch is chosen by the consuming queue's
+  component and validated: `detail.source == "urn:galaxy:orchestration"` and a
+  known type set (the eight `galaxy.orchestration.*` plan-item/plan events);
+  a malformed envelope or unknown type is a permanent ack — no write, no
+  event. Events map to the order's items by the `(orderid, productOrderItemId)`
+  pair only: an order not linked yet is a transient batch-item failure
+  (redelivered, no partial write); an unknown item is a permanent ack.
+  - `PlanItemDateChangeEvent` — records `actual_date = max(existing,
+    payload.actualDate)` when present and recomputes.
+  - `PlanItemStateChangeEvent` (`completed`/`cancelled`/`skipped`/
+    `compensated`) and `PlanItemFalloutEvent` — recompute from committed state.
+  - `PlanItemAtRiskRaised/ClearedEvent`, `PlanJeopardyRaised/ClearedEvent`,
+    `PlanItemFalloutEvent` — set or clear the item's jeopardy, normalise
+    `jeopardyReason` (≤ 500 chars, control characters stripped, never stored
+    verbatim) and recompute the milestone roll-up.
+  - `OrchestrationPlanStateChangeEvent(cancelled)` — calls
+    `refresh_rollup(orderid)` (items cancelled; exactly one cancellation
+    announcement per affected site/milestone, then never again — SV-ADV-2).
+  The legacy non-prefixed jeopardy-signal branch is retained as the fallback
+  `else`; dedupe claims on `project-management#<eventId>` after commit.
+
+### Scheduled evaluator
+
+`project_management.evaluator.handler` — the **fifth Lambda**, an EventBridge
+Scheduler target (`rate(5 min)`, timeout 60 s, memory 512 MB, minimal role:
+DSQL connect, publisher M2M secret read, exact-ARN `ssm:GetParameter`, hub
+publish over HTTPS; no Verified Permissions, SQS or idempotency table). It
+ignores its event, reads the scheduling defaults through the cached reader,
+iterates `project_order` rows whose `order_state` is not
+`completed`/`failed`/`partial`/`cancelled`/`rejected` with keyset pagination
+(page 100, 60 s / 512 MB budget), lazy-backfills a NULL snapshot
+(`acceptance_date = created_at` UTC date, `lead_time_days` = current default,
+`product_dependencies = []`), and per order in one order-scoped transaction
+computes service forecasts, derived statuses, site roll-up and milestone,
+diffs against the persisted columns, updates only changed rows and writes one
+`SiteStateChangeEvent` / `MilestoneStateChangeEvent` per transition (published
+post-commit). A per-order failure is absorbed; the pure diff converges on the
+next pass. Metrics: `ProjectEvaluatorOrders`, `ProjectDerivedStatusTransitions`,
+`ProjectEvaluatorTransitions`, `SchedulingConfigFallbacks`.
+
+### Events and migrations
+
+- **`galaxy.project-management.SiteStateChangeEvent`** (new) — one per site
+  date or derived-status transition; subject the site id; body carries the
+  site's four dates, SLA basis date/source, `siteLeadTimeDays`, derived status
+  and rolled-up status. **`MilestoneStateChangeEvent`** (existing type) gains
+  the four dates, SLA basis date/source, derived status and `forecastOverridden`
+  — never the override reason. Both carry a populated `correlationid` (and
+  `orderid` where the resource is order-tied), are written in the same
+  transaction as the change and are emitted only on transitions: unchanged
+  recomputation, a redelivered event and a rejected command publish nothing.
+- **Data and migrations** — twenty-two additive migrations `0123`–`0144` — the
+  migration range **0123–0144** inside the allocated **0123–0152** range (next
+  free `0153`) — one DDL statement per file, all columns nullable with no
+  `DEFAULT`: `project_order`
+  (`acceptance_date`, `lead_time_days`, `expected_completion_date`,
+  `product_dependencies` jsonb); `project_order_item` and `project_milestone`
+  (`requested_date`, `committed_date`, `computed_forecast_date`, `actual_date`,
+  `sla_basis_date`, `sla_basis_source`, `derived_status`; the override columns
+  `forecast_override_date/reason/actor/at` on both); `project_site`
+  (`requested_date`, `committed_date`, `computed_forecast_date`, `actual_date`,
+  `sla_basis_date`, `sla_basis_source`, `site_lead_time_days`,
+  `derived_status`). Seven-value `derived_status` CHECK
+  (`complete`, `cancelled`, `rejected`, `jeopardyHeld`, `overdue`, `atRisk`,
+  `onTrack`) and two-value `sla_basis_source` CHECK
+  (`committed`, `leadTimeFallback`) added `NOT VALID` then validated
+  asynchronously; four `CREATE INDEX ASYNC` indexes
+  (`project_milestone.derived_status`, `project_order_item.derived_status`,
+  `project_site.derived_status`, `project_order.expected_completion_date`).
+  Legacy rows backfill lazily (evaluator / consumer) — no data migration. No
+  new secret, no agent/UI/simulator change; `packages/api-clients` is
+  regenerated from contract 1.5.0.
+
+```mermaid
+flowchart LR
+    PO["product-ordering: ProductOrderAttributeValueChangeEvent"] --> CNS["consumer (component=product-ordering queue)"]
+    ORC["orchestration: PlanItemDateChange / State / AtRisk / Jeopardy events"] --> CNX["consumer (component=orchestration queue)"]
+    EVAL["5-minute evaluator Lambda"] --> DB[("project_order, project_order_item, project_site, project_milestone")]
+    CNS --> DB
+    CNX --> DB
+    DB --> R["reads recompute effective forecast + derivedStatus (writes nothing)"]
+    DB --> EV["SiteStateChangeEvent / MilestoneStateChangeEvent (transitions only)"]
+    PM["PM: PUT/DELETE forecastOverride"] --> DB
+```
+
+## Release-driven hierarchy (add-project-hierarchy-model)
+
+Rollout groups as sub-projects, releases as execution batches, the site
+release lifecycle state with the derived change path, and the internal M2M
+release view. Design › Workflows / Handlers; ADR-0046 (the PM tables and the
+derived change path); spec delta
+[`openspec/changes/add-project-hierarchy-model/specs/project-management/spec.md`](../../openspec/changes/add-project-hierarchy-model/specs/project-management/spec.md).
+
+### Rollout groups — sub-projects with their own project manager
+
+A customer project contains zero or more **rollout groups**, each with its own
+id, name, owning project, **optional own project manager** and member sites.
+A group without an own PM is governed by the project's PM. Managed through
+TMF630 REST commands with `Idempotency-Key`, customer-scoped authorization and
+the fail-closed Cedar action **`manageRolloutGroup`** (an unavailable policy
+service is `503 PolicyServiceUnavailable`, never access):
+
+- **Create** (`createRolloutGroup`, closed body `RolloutGroupCreate`): an
+  empty, missing or **whitespace-only** name → 400 with no group created; a
+  duplicate under the same key returns the original result (idempotent on both
+  the sync REST and the async command entry).
+- **Rename** (`updateRolloutGroup`, merge-patch closed against `{name}`).
+- **Own-PM assign** (`assignRolloutGroupManager`): the own PM must be an
+  **active project manager assigned to the project's customer** — a manager of
+  another customer or a non-PM → 400 with the manager unchanged.
+- **Site membership** (`assignRolloutGroupSite` / `removeRolloutGroupSite`): a
+  site is in **at most one group** (re-assign → 400 naming the site); a site
+  leaves only while `unreleased` — removing a **released** site → 409
+  `SiteReleased`.
+
+Every accepted change publishes exactly one event (below); rejected and
+duplicate commands publish nothing.
+
+### Releases — execution batches within a rollout group
+
+A **release** belongs to exactly one rollout group and holds one or more of
+that group's sites; one group may have many releases and a site is in at most
+one release. Managed through the fail-closed Cedar action **`manageRelease`**:
+
+- **Create** (`createRelease`, closed body `ReleaseCreate`): created
+  **`pending`**; an empty release → 400.
+- **Membership** (`addReleaseSite` / `removeReleaseSite`): allowed **only
+  while `pending`** — a membership change on a released release → 409; a site
+  of another group or already in a release → 400.
+- **Release** (`releaseRelease`): the atomic release runs in **one** DSQL
+  transaction inside `galaxy_common.db.transaction()` with OCC retry — it
+  flips the release to `released` (`released_at = now()`) and every site
+  `unreleased → released`, writing one `ReleaseStateChangeEvent` + one
+  `ProjectSiteStateChangeEvent` per site and one audit entry per site
+  (`stateChange`, old/new release state, correlation id) as outbox rows in the
+  **same** transaction. Refusals: an already-`released` release under a **new**
+  key → 409 `ReleaseAlreadyReleased` (the same key returns the original result
+  via idempotency); a batch holding an already-`released` site → 409
+  `SiteAlreadyReleased` naming the site and its state — the release stays
+  `pending`, no site changes, no event. A duplicate command under the same key
+  transitions the sites **once**.
+
+### Site release lifecycle state and change path
+
+Every project site carries a **release lifecycle state** — `unreleased`
+(registered from an agreement-path umbrella order) or `released` (its release
+was released, or a transactional-path order auto-released it) — and exposes
+its **change path**, all **derived at read time and never stored** (ADR-0046):
+
+| Condition | `releaseState` | `changePath` |
+|---|---|---|
+| registered from an umbrella order, no release yet | `unreleased` | `inPlace` |
+| released, not live — including a released site with **no active service yet** | `released` | `inFlightChange` |
+| **live** — released, ≥ 1 active service, and every active service of its released execution orders `completed` | `released` | `changeOrder` |
+
+`live` is a **condition, not a stored state**. Sites registered **before** this
+change start `released` in no release (the delivered order feed placed no
+release gate on them) — a data migration (0154 backfill), **not** a state
+change: no event, no audit entry, and a second backfill run is a no-op.
+
+### The order-feed projection follows the intake path
+
+The consumer reads the order's `orderClassification` (carried on
+`ProductOrderCreateEvent`) and the project reference, and in the same
+idempotent transaction:
+
+- a **transactional-path** order **auto-releases** the project — its sites are
+  registered `released` in a single release under a **default rollout group**,
+  with no manual release step;
+- an **umbrella order** registers its sites **`unreleased`**, held in **no**
+  release;
+- a **child order** joins the project named by its `projectReference` and
+  links to its existing released site — no new site or release.
+
+The find-or-create mechanics are kept (idempotent under redelivery, never
+blocking or failing acceptance). An umbrella order's **milestone** is derived
+from its **child orders'** items — not the umbrella's own (with none yet,
+neither in jeopardy nor achieved) — and re-derived on child acceptance/state
+events. Per-site delivery and roll-up are computed **only from the site's
+released execution orders** — umbrella-order items never appear as site
+services and never contribute.
+
+### The internal releaseView read (M2M-only)
+
+`GET /customerProject/{id}/releaseView` (`getProjectReleaseView`) is the
+**internal M2M read** product-ordering's `ProjectClient` uses at child-order
+intake: Cedar **`readProjectReleaseView`**, bound by an additive policy to
+`sourceComponent == "product-ordering"` — **a user token is denied** (it is
+never part of the PM user REST surface). The bounded read model returns the
+project's identity, customer, state and every site's release state / change
+path / group / release in one GET. A project with **no** groups, releases or
+sites returns **200 with empty collections, never 404** — a 404 is reserved
+for a named project/site that does not exist, so the client never mistakes an
+empty hierarchy for a permanent validation failure.
+
+### Error model additions (hierarchy)
+
+TMF `Error` throughout (`code`, `reason` required). New reasons alongside the
+delivered vocabulary (design › Error model): `InvalidInput` (400 — empty/
+missing group name, empty release, a non-patchable field, a closed-payload
+violation), `Forbidden` (403 — caller not assigned to the project's customer,
+Cedar deny), `NotFound` (404 — unknown group/release/site/project id),
+`SiteReleased` (409 — removing a `released` site from its group),
+`ReleaseAlreadyReleased` (409 — releasing an already-released release under a
+new key), `SiteAlreadyReleased` (409 — a site in the release batch is already
+`released`), `PolicyServiceUnavailable` (503 — Cedar outage on the new
+commands; fail closed, never access). Rejections store nothing and publish
+nothing; a re-submission with the same `Idempotency-Key` returns the original
+rejection.
+
 ## Async command entry (change #7, design D6)
 
-Every inbound command of this change (appointment create/patch, report
-generation) is accepted **both** synchronously (REST) **and** asynchronously
-through the SQS command queue `project-management-commands` (+ DLQ,
-`maxReceiveCount` 5, event-source mapping, batch 10,
+Every inbound command of change #7 (appointment create/patch, report
+generation) **and every rolloutGroup/release command of
+`add-project-hierarchy-model`** is accepted **both** synchronously (REST)
+**and** asynchronously through the SQS command queue `project-management-commands`
+(+ DLQ, `maxReceiveCount` 5, event-source mapping, batch 10,
 `ReportBatchItemFailures`). The consumer
 (`project_management.command_consumer.handler` → `commands.py`) invokes the
 **same** command handlers the REST router uses — one domain service, one
 result — through the **shared** principal-scoped `IdempotencyGateway` (the
 record key is entry-independent, so a sync and an async submission of the same
-command share one idempotency record).
+command share one idempotency record). The hierarchy commands ride the
+delivered generic command envelope unchanged: the command names are in the
+`CommandName` vocabulary and the `_COMMAND_HANDLERS` registry, the envelope
+`payload` is validated by the **same** closed REST body models the router uses
+(`RolloutGroupCreate`, `RolloutGroupPatch`, `RolloutGroupManagerCommand`,
+`RolloutGroupSiteCommand`, `ReleaseCreate`, `ReleaseSiteCommand`), and the
+consumer supplies unchanged the trusted-producer principal assertion, the same
+Cedar decision per message (no internal-command shortcut), the shared
+idempotency gateway, the permanent-reject vs transient-redelivery
+classification and the outcome log + metric — **no new consumer, queue or
+DLQ**. A key is **never shared across commands**: replaying a group-create key
+against `POST /release` does not return the group result nor skip the release.
 
 **Message envelope** (closed Pydantic model — an absent/malformed field is a
 permanent reject):
@@ -609,10 +1014,15 @@ actions: `readProjectData` and `manageProjectData`.
 ## Event-fed projection (design › §3)
 
 The consumer (`project_management.consumer.handler`) is an SQS event-source
-entry (batch 10, `ReportBatchItemFailures`) over the hub-registered delivery
-queue (listener query `component=product-ordering`). It is **plain
-event-driven** — idempotency comes from event deduplication plus the
-find-or-create / re-derive logic, not an idempotency gateway.
+entry (batch 10, `ReportBatchItemFailures`) with **two** hub-registered
+delivery queues: the delivered `component=product-ordering` queue and — since
+`add-four-date-model` — the `component=orchestration` queue
+(`galaxy-eventhub-project-management-orch` + DLQ; see
+[Event-fed recomputation and the orchestration consumer](#event-fed-recomputation-and-the-orchestration-consumer)).
+It is **plain event-driven** — idempotency comes from event deduplication plus
+the find-or-create / re-derive logic, not an idempotency gateway. The
+`ProductOrderAttributeValueChangeEvent` branch (`refresh_order_dates`) and the
+`galaxy.orchestration.*` plan-item branch are described in that section.
 
 - **Events are triggers, not data sources** (ADR-0015 pattern). For every
   trigger the consumer reads the **current** order from product-ordering
@@ -654,17 +1064,19 @@ find-or-create / re-derive logic, not an idempotency gateway.
 
 ## Events (design › §1; `contracts/asyncapi/project-management.yaml`)
 
-Eleven event types, written through the transactional outbox (`project_outbox`,
-the row committed in the **same DSQL transaction** as the change) and published
-post-commit through the hub boundary with the component's dedicated M2M client
-bound to `sourceComponent == "project-management"` (named-Client publish
-binding — it can never forge another component's events):
+Twenty event types (contract 1.3.0), written through the transactional outbox
+(`project_outbox`, the row committed in the **same DSQL transaction** as the
+change) and published post-commit through the hub boundary with the
+component's dedicated M2M client bound to `sourceComponent ==
+"project-management"` (named-Client publish binding — it can never forge
+another component's events):
 
 | Event | Emitted by | When |
 |---|---|---|
 | `galaxy.project-management.CustomerProjectCreateEvent` | consumer | a new project is created (event-fed or manual) |
 | `galaxy.project-management.CustomerProjectStateChangeEvent` | write handlers | a project patch changes `state` |
-| `galaxy.project-management.MilestoneStateChangeEvent` | consumer | a milestone's state or jeopardy changed (raise / clear / achieved) |
+| `galaxy.project-management.MilestoneStateChangeEvent` | consumer, evaluator, forecast-override commands (`add-four-date-model`) | a milestone state, jeopardy, date or derived-status transition — the expanded payload carries the four dates, SLA basis date/source, derived status and `forecastOverridden` (never the override reason) |
+| `galaxy.project-management.SiteStateChangeEvent` | consumer, evaluator, forecast-override commands (`add-four-date-model`) | a project site's date or derived-status transition — the payload carries the site's four dates, SLA basis date/source, `siteLeadTimeDays`, derived and rolled-up status |
 | `galaxy.project-management.RaItemStateChangeEvent` | write handlers | a RAID item status transition |
 | `galaxy.project-management.ProjectTaskStateChangeEvent` | write handlers | a task status transition |
 | `galaxy.project-management.AppointmentCreateEvent` | write handlers + command consumer (change #7) + **flowback consumer** (`add-appointment-flowback`) | an appointment is booked — carries the **full created `Appointment` resource** (referenced from the OpenAPI schema — one definition, no drift). On the flowback path: the **first successful ingestion** of an external appointment, exactly once, with the inbound event's `correlationid` carried |
@@ -673,6 +1085,11 @@ binding — it can never forge another component's events):
 | `galaxy.project-management.DocumentVersionCreateEvent` | document confirm | a new version of an existing document is committed |
 | `galaxy.project-management.NoteCreateEvent` | note create | a note is committed — carries the note text (the outbox secret-guard runs on the envelope before the row write) |
 | `galaxy.project-management.NoteDeleteEvent` | note delete | a note is deleted |
+| `galaxy.project-management.RolloutGroupCreateEvent` | hierarchy write handlers (`add-project-hierarchy-model`) | a rollout group is created — exactly one per create commit; carries the created `rolloutGroup` resource |
+| `galaxy.project-management.RolloutGroupStateChangeEvent` | hierarchy write handlers | a group change is committed — rename, own-PM assign/clear or site membership change; names the group and its changed fields |
+| `galaxy.project-management.ReleaseCreateEvent` | hierarchy write handlers | a release is created (state `pending`) — exactly one per create commit; carries the created `release` resource |
+| `galaxy.project-management.ReleaseStateChangeEvent` | hierarchy write handlers | a release is **released** **or** a pending release's membership changes — names the release, its state and membership |
+| `galaxy.project-management.ProjectSiteStateChangeEvent` | hierarchy write handlers (release commit) | **per site**, on the release commit (`unreleased → released`) — names the site and its new (and previous) release state |
 
 Envelope invariants: `source = urn:galaxy:project-management`, `subject` = the
 resource id (for the appointment events, **the appointment id**),
@@ -684,7 +1101,9 @@ and appointments carry no order tie, so the hub's deterministic order-scope
 rule does not require the extension (change #7 design D8). The four
 document/note events (`add-project-documents-and-notes`) carry `orderid`
 **exactly when** the resource is order-tied (scope `orderId`) — project- and
-site-scoped documents and notes carry none. `data.eventId` ==
+site-scoped documents and notes carry none. **The five hierarchy events
+(`add-project-hierarchy-model`) carry no `orderid`** — groups, releases and
+site release states are not order-tied. `data.eventId` ==
 envelope `id` (consumers dedupe on it). Publication is **at-least-once** — the
 EventHub sweeper republishes anything unpublished past 60 s
 (`GALAXY_OUTBOX_TABLES` includes `project_outbox`). A **rejected change
@@ -693,7 +1112,11 @@ written only inside the successful transaction); a **reschedule** (no state
 change) and every read emit nothing. `assert_no_secrets` runs on every outbox
 envelope before the row write (participant names are display strings, never
 secrets; no presigned URL or credential rides any payload). Publish failure is
-absorbed post-commit (recovered by the sweeper — not an API error).
+absorbed post-commit (recovered by the sweeper — not an API error). The
+`SiteStateChangeEvent` and expanded `MilestoneStateChangeEvent` of
+`add-four-date-model` are emitted **only on transitions** — one per transition,
+none on unchanged recomputation, redelivered events, rejected commands or
+idempotency replays — and never carry the forecast override `reason`.
 
 ## Entity audit trail (add-entity-audit-trail)
 
@@ -756,7 +1179,20 @@ the state change, PII-redacted and secret-guarded by the shared
   TMF630-conformant (the custom resources clearly marked) so it doubles as the
   tool surface without rework; until the agent lands, everything these APIs
   return is **untrusted tool output** for any future agent — prompt-injection
-  safe, no side effects without the `identity-access` permission model.
+  safe, no side effects without the `identity-access` permission model. The
+  **tool manifest already ships** (`mcp/tool-manifest.json` — 23 tools,
+  validated 1:1 against the contract by `mcp/validate_manifest.py`): the
+  nine hierarchy tools (`createRolloutGroup`, `updateRolloutGroup`,
+  `assignRolloutGroupManager`, `assignRolloutGroupSite`, `removeRolloutGroupSite`,
+  `createRelease`, `addReleaseSite`, `removeReleaseSite`, `releaseRelease`)
+  mirror the contract operationIds; every call carries the **calling user's**
+  Cognito token (`authMode: callerToken`, no service-account bypass) so the
+  same Cedar decisions scope every tool; side-effecting tools require an
+  explicit user confirmation turn + a per-user Verified Permissions check;
+  eval cases for the hierarchy reads and rejection reasons live in
+  `mcp/evals/` (execution deferred until the `ai-agents` runtime lands — no
+  `agents/` directory in the tree). The internal `releaseView` read is
+  **M2M-only** and is deliberately **not** an agent tool.
 
 ## Data model (design › §2)
 
@@ -828,6 +1264,39 @@ indexes. **`project_document_version`** — immutable rows,
 composite index + site/order indexes. No backfill (the required-type
 configuration starts empty).
 
+`add-four-date-model` adds additive columns and indexes (migrations
+`0123`–`0144`; details
+in [The four-date model](#the-four-date-model-sla-basis-and-derived-status-add-four-date-model)):
+`project_order` gains the order snapshot (`acceptance_date`, `lead_time_days`,
+`expected_completion_date`, `product_dependencies` jsonb);
+`project_order_item` and `project_milestone` gain the four dates
+(`requested_date`, `committed_date`, `computed_forecast_date`, `actual_date`),
+`sla_basis_date`/`sla_basis_source`, `derived_status` and the four
+`forecast_override_*` columns; `project_site` gains its four dates,
+basis/source, `site_lead_time_days` and `derived_status`; seven-value
+derived-status and two-value source CHECKs plus four async indexes back the
+filter and the evaluator. All columns nullable with no `DEFAULT`; no backfill
+(the evaluator / consumer lazy backfill legacy rows).
+
+`add-project-hierarchy-model` adds three tables and two site columns
+(migrations `0145`–`0159`, one DDL statement per file, the DSQL-conformant
+constraint pattern — plain `ADD COLUMN` → `ADD CONSTRAINT … NOT VALID` →
+`ALTER TABLE ASYNC … VALIDATE CONSTRAINT`): **`project_rollout_group`** (0145;
+own PM nullable; project FK), **`project_release`** (0146; `pending |
+released` text+CHECK, `released_at`; group FK), **`project_release_site`**
+(0147; `UNIQUE (site_id)` — a site is in at most one release; release + site
+FKs). **`project_site`** gains `release_state` (0148; text + CHECK
+`unreleased | released`, nullable — 0150/0152 the conformant constraint
+pattern) and `rollout_group_id` (0149; nullable uuid — 0151/0153 the
+conformant FK pattern); **0154** is the re-runnable backfill
+(`UPDATE project_site SET release_state = 'released' WHERE release_state IS
+NULL` — pre-existing sites start `released`, producing **no** outbox rows and
+**no** audit entries; a second run is a no-op); **0155–0159** are the five
+`CREATE INDEX ASYNC` statements (group→project, release→group,
+release→project, site→release_state, site→rollout_group). `live` and
+`changePath` are **never stored** (ADR-0046 — derived at read time). Next free
+migration: `0160`.
+
 ## Configuration (design › §8)
 
 | Variable | Set by | Purpose |
@@ -836,8 +1305,8 @@ configuration starts empty).
 | `GALAXY_VP_POLICY_STORE_ID` | Identity output | Cedar policy store (**API + command consumer**) |
 | `GALAXY_AUTH_ISSUER` / `GALAXY_AUTH_JWKS_URL` / `GALAXY_AUTH_AUDIENCE` | Identity outputs | JWT verification; audience = PKCE web client + the M2M client (**API function only**) |
 | `IDEMPOTENCY_TABLE_NAME` | Foundation output | shared idempotency table (**API + command consumer**) |
-| `EVENT_DEDUPE_TABLE_NAME` | EventHub output | consumer event-dedupe table (**both consumer functions** — the order-feed projection consumer and the flowback consumer, `add-appointment-flowback`) |
-| `GALAXY_HUB_PUBLISH_URL` | EventHub output | hub-boundary publish endpoint (API + consumer) |
+| `EVENT_DEDUPE_TABLE_NAME` | EventHub output | the event-dedupe table (**consumer, on both its queues, and the flowback consumer**, `add-appointment-flowback`) |
+| `GALAXY_HUB_PUBLISH_URL` | EventHub output | hub-boundary publish endpoint (API + consumer + evaluator) |
 | `PRODUCT_ORDERING_BASE_URL` | ProductOrdering output | the order-context read base URL (fixed — no SSRF; API + consumer) |
 | `PARTY_ACCOUNT_BASE_URL` | PartyAccount `ApiEndpoint` output | the customer-reference resolution base URL for `resolveReferenceByExternalId` (fixed — no SSRF; **consumer only**) |
 | `GALAXY_M2M_CLIENT_ID` | ComponentIdentities output | the dedicated publisher client (consumed, not provisioned; ADR-0004) |
@@ -845,6 +1314,8 @@ configuration starts empty).
 | `COMMAND_QUEUE_URL` | this stack (change #7) | the command consumer's ESM source (**command consumer function only**) |
 | `DOCUMENTS_BUCKET_NAME` | this stack (documents bucket output, change #7) | report PDF storage + presign (**API function only**) |
 | `REPORT_DOWNLOAD_TTL_SECONDS` | this stack, default `900` (change #7) | the presigned URL TTL (**API function only**) |
+| `SCHEDULING_DEFAULTS_PARAMETER` | Orchestration stack (shared parameter) | the platform scheduling-defaults SSM parameter name (default `/galaxy/dev/platform/scheduling-defaults`; **API function + consumer + evaluator**, read-only exact-ARN `ssm:GetParameter`) |
+| `SCHEDULING_DEFAULTS_TTL_SECONDS` | this stack, default `30` (`add-four-date-model`) | the scheduling-defaults in-memory cache TTL, capped at 30 s (**API function + consumer + evaluator**) |
 | `GALAXY_POLICY_FORCE_FAIL` | **never** (test-only) | fail-closed toggle for unit tests |
 
 The event consumer's env drops **only** the JWT/Cedar/idempotency vars
@@ -863,7 +1334,14 @@ order/party base URLs (ingestion resolves `projectRef` against
 keeps the DSQL connection vars, `EVENT_DEDUPE_TABLE_NAME` (fail-fast at
 module load) and the publisher identity vars (`GALAXY_HUB_PUBLISH_URL`,
 `GALAXY_M2M_CLIENT_ID`, `GALAXY_AUTH_TOKEN_ENDPOINT`,
-`GALAXY_M2M_SECRET_NAME`). Secrets:
+`GALAXY_M2M_SECRET_NAME`). The **evaluator** (`add-four-date-model`,
+`project_management.evaluator.handler`) keeps the DSQL connection vars, the
+publisher identity vars and the two `SCHEDULING_DEFAULTS_*` vars; it drops the
+JWT/Cedar/idempotency vars and `EVENT_DEDUPE_TABLE_NAME` (the schedule path has
+no JWT, Cedar, idempotency or dedupe step — its role holds no Verified
+Permissions, SQS or idempotency-table grant). The event **consumer** also
+retains `SCHEDULING_DEFAULTS_PARAMETER` / `SCHEDULING_DEFAULTS_TTL_SECONDS`
+for the live at-risk window on recomputation. Secrets:
 `galaxy/dev/project-management/m2m-client-secret` (Secrets Manager only — read
 at run time by `m2m.py` from **all four** functions with `GetSecretValue`
 scoped to the secret path; no secret values in config, logs, responses or step
@@ -881,6 +1359,35 @@ stack — the default matches the seeded name exactly). The router role gains a
 read-only `ssm:GetParameter` grant scoped to that exact ARN and the
 documents-bucket grants extend to `project-documents/*` and
 `project-documents-staging/*` (the `project-reports/*` grant is untouched).
+`add-four-date-model` adds the two scheduling-defaults env vars
+(`SCHEDULING_DEFAULTS_PARAMETER`, `SCHEDULING_DEFAULTS_TTL_SECONDS`) to the
+API function, consumer and evaluator; the shared SSM parameter
+`/galaxy/<env>/platform/scheduling-defaults` is seeded create-once by the
+`Galaxy-dev-Orchestration` stack, and this stack's roles get read-only
+`ssm:GetParameter` on its exact ARN. No new secret.
+
+`add-project-hierarchy-model` adds **one new SSM parameter, written by this
+stack** (board m-4084, ADR-0045 revision):
+`/galaxy/<env>/project-management/api-endpoint` — the project-management API
+base URL. The **project-management stack is the sole writer**, writing it from
+its own `ApiEndpoint` output; the product-ordering functions are **read-only**
+consumers that receive only the parameter **name** via
+`PROJECT_MANAGEMENT_BASE_URL_PARAM` and resolve the base URL **at invocation**
+through the platform's Parameters mechanism (base URL cached per execution
+environment, response never cached), under one least-privilege
+`ssm:GetParameter` grant scoped to the parameter ARN **constructed from
+account/region context** (never imported from the PM stack). The value is
+infrastructure-written configuration — never request- or event-derived (no
+SSRF surface) — and there is **no stack-level PO → PM reference** (no CDK
+import, no `cdk.Lazy`, no `Fn.importValue`/`exportValue`), which breaks the CDK
+`DependencyCycle`. **Stack deploy order is unchanged** (ProductOrdering before
+ProjectManagement — the PM stack consumes the PO `ApiEndpoint` output as
+`PRODUCT_ORDERING_BASE_URL`); the SSM seam removes the reverse edge instead of
+reordering the stacks. Until this stack has deployed and written the
+parameter, product-ordering child-order intake fails closed with `503
+ProjectManagementUnavailable` (operator gate:
+[`docs/runbooks/deploy-dev.md`](../../docs/runbooks/deploy-dev.md) › §3t).
+
 Feature flags: none.
 
 ## Run and test locally
@@ -894,10 +1401,15 @@ uv sync --all-packages
 From this directory:
 
 ```bash
-uv run pytest -q                          # unit tests (no AWS: fakes + moto) — 775
+uv run pytest -q                          # unit tests (no AWS: fakes + moto)
 uv run ruff check . && uv run ruff format --check .
 uv run mypy --strict src
 ```
+
+The `add-four-date-model` suites are `tests/test_evaluator.py`,
+`tests/test_overrides.py`, `tests/test_four_date_consumer.py`,
+`tests/test_four_date_projection.py`, `tests/test_migrations.py` and
+`tests/test_reads.py`.
 
 From the repo root: `npm run test` (runs this workspace's pytest among all
 workspaces). The contract suite (Schemathesis against
@@ -916,6 +1428,11 @@ GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_project_management
 GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_appointment_flowback_dev.py -q
 ```
 
+The release-driven hierarchy unit tests live in this workspace:
+`tests/test_hierarchy_groups.py`, `tests/test_hierarchy_releases.py`,
+`tests/test_hierarchy_reads.py`, `tests/test_projection_hierarchy.py`,
+`tests/test_commands_hierarchy.py`, `tests/test_mcp_manifest.py`.
+
 Deploy/teardown procedure: `docs/runbooks/deploy-dev.md` (§3o, §5 — including
 the document upload-policy edit procedure).
 Flowback operations (DLQ redrive, `hub_outbox` quarantine):
@@ -928,14 +1445,23 @@ Demo notes: `docs/demo/add-project-management-core.md`,
 
 ## Links
 
-- Spec delta (#6 core): [`specs/project-management`](../../openspec/changes/add-project-management-core/specs/project-management/spec.md)
-- Spec delta (#7 appointments + reports): [`specs/project-management`](../../openspec/changes/add-project-reporting-and-appointments/specs/project-management/spec.md)
-- Spec delta (audit trail): [`specs/project-management`](../../openspec/changes/add-entity-audit-trail/specs/project-management/spec.md)
+- Spec delta (#6 core): [`specs/project-management`](../../openspec/changes/archive/2026-12-10-add-project-management-core/specs/project-management/spec.md)
+- Spec delta (#7 appointments + reports): [`specs/project-management`](../../openspec/changes/archive/2026-12-11-add-project-reporting-and-appointments/specs/project-management/spec.md)
+- Spec delta (audit trail): [`specs/project-management`](../../openspec/changes/archive/2026-12-23-add-entity-audit-trail/specs/project-management/spec.md)
 - Spec delta (flowback): [`specs/project-management`](../../openspec/changes/add-appointment-flowback/specs/project-management/spec.md)
 - Spec delta (documents + notes): [`specs/project-management`](../../openspec/changes/add-project-documents-and-notes/specs/project-management/spec.md) · [`specs/project-portal`](../../openspec/changes/add-project-documents-and-notes/specs/project-portal/spec.md)
-- Design (LLD): [`design.md`](../../openspec/changes/add-project-management-core/design.md) · [`design.md` (#7)](../../openspec/changes/add-project-reporting-and-appointments/design.md) · [`design.md` (audit)](../../openspec/changes/add-entity-audit-trail/design.md) · [`design.md` (flowback)](../../openspec/changes/add-appointment-flowback/design.md) · [`design.md` (documents + notes)](../../openspec/changes/add-project-documents-and-notes/design.md)
-- API contract: [`contracts/openapi/project-management.yaml`](../../contracts/openapi/project-management.yaml)
-- Event contract: [`contracts/asyncapi/project-management.yaml`](../../contracts/asyncapi/project-management.yaml)
-- ADR: [`0031 — external appointments are external-system-authoritative`](../../docs/adr/0031-external-appointments-external-system-authoritative.md) · [`0023 — document content via presigned S3 upload`](../../docs/adr/0023-document-content-presigned-s3-upload.md)
+- Spec delta (four-date model): [`specs/project-management`](../../openspec/changes/add-four-date-model/specs/project-management/spec.md)
+- Design (LLD): [`design.md`](../../openspec/changes/add-project-management-core/design.md) · [`design.md` (#7)](../../openspec/changes/add-project-reporting-and-appointments/design.md) · [`design.md` (audit)](../../openspec/changes/add-entity-audit-trail/design.md) · [`design.md` (flowback)](../../openspec/changes/add-appointment-flowback/design.md) · [`design.md` (documents + notes)](../../openspec/changes/add-project-documents-and-notes/design.md) · [`design.md` (four-date model)](../../openspec/changes/add-four-date-model/design.md) · [`design.md` (hierarchy)](../../openspec/changes/add-project-hierarchy-model/design.md)
+- API contract: [`contracts/openapi/project-management.yaml`](../../contracts/openapi/project-management.yaml) (1.5.0 — four dates, SLA basis, derived status, `derivedStatus` filter, forecast-override operations)
+- Event contract: [`contracts/asyncapi/project-management.yaml`](../../contracts/asyncapi/project-management.yaml) (1.3.0 — includes `SiteStateChangeEvent` and the expanded `MilestoneStateChangeEvent`)
+- Contracts touched by `add-four-date-model`:
+  `contracts/openapi/product-ordering.yaml` (1.4.0),
+  `contracts/asyncapi/product-ordering.yaml` (1.1.0),
+  `contracts/openapi/orchestration.yaml` (1.2.0),
+  `contracts/asyncapi/orchestration.yaml` (1.1.0),
+  `contracts/openapi/project-management.yaml` (1.5.0),
+  `contracts/asyncapi/project-management.yaml` (1.3.0)
+- ADR: [`0031 — external appointments are external-system-authoritative`](../../docs/adr/0031-external-appointments-external-system-authoritative.md) · [`0023 — document content via presigned S3 upload`](../../docs/adr/0023-document-content-presigned-s3-upload.md) · [`0034 — shared scheduling defaults`](../../docs/adr/0039-shared-scheduling-defaults-ssm-parameter.md) · [`0035 — shared four-date derivation rules`](../../docs/adr/0040-shared-four-date-derivation-rules.md) · [`0036 — dedicated Cedar action for the committed date`](../../docs/adr/0041-dedicated-cedar-action-for-committed-date.md) · [`0037 — per-component scheduled derived-date evaluation`](../../docs/adr/0042-per-component-scheduled-derived-date-evaluation.md) · [`0038 — jeopardy as OR of reason sources`](../../docs/adr/0043-jeopardy-as-or-of-reason-sources.md) · [`0035 — intake hierarchy reference lookup (sync product-ordering → project-management, SSM config seam)`](../../docs/adr/0045-intake-hierarchy-reference-lookup-sync-project-management.md) · [`0036 — release-driven hierarchy PM tables, derived change path`](../../docs/adr/0046-release-driven-hierarchy-pm-tables-derived-change-path.md)
 - Runbook: [`docs/runbooks/deploy-dev.md`](../../docs/runbooks/deploy-dev.md) (§3o — deploy + the document upload-policy edit procedure; §5 — rollback/teardown) · flowback operations: [`docs/runbooks/appointment-flowback.md`](../../docs/runbooks/appointment-flowback.md)
-- Demo: [`docs/demo/add-project-management-core.md`](../../docs/demo/add-project-management-core.md) · [`docs/demo/add-project-reporting-and-appointments.md`](../../docs/demo/add-project-reporting-and-appointments.md) · [`docs/demo/add-appointment-flowback.md`](../../docs/demo/add-appointment-flowback.md) · [`docs/demo/add-project-documents-and-notes.md`](../../docs/demo/add-project-documents-and-notes.md)
+- Demo: [`docs/demo/add-project-management-core.md`](../../docs/demo/add-project-management-core.md) · [`docs/demo/add-project-reporting-and-appointments.md`](../../docs/demo/add-project-reporting-and-appointments.md) · [`docs/demo/add-appointment-flowback.md`](../../docs/demo/add-appointment-flowback.md) · [`docs/demo/add-project-documents-and-notes.md`](../../docs/demo/add-project-documents-and-notes.md) · [`docs/demo/add-project-hierarchy-model.md`](../../docs/demo/add-project-hierarchy-model.md)
+- Spec delta (release-driven hierarchy): [`specs/project-management`](../../openspec/changes/add-project-hierarchy-model/specs/project-management/spec.md)

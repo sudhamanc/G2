@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T23:01:48.682Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: review-code CHANGES_REQUESTED from code-reviewer",
+  "body": "Code review CHANGES_REQUESTED: 9 major findings (F-01..F-09) and 7 advisory minors (F-10..F-16). Suites, lint, openspec strict and synth green; digest unchanged 06be5cd9. Major: umbrella-revision project linkage undefined/trusted (F-01/F-02), child-revision agreement verification skipped (F-03), roll-up not audited (F-04), auto-release emits no hierarchy events (F-05), N+1 reads (F-06), unbounded projection scan (F-07), Studio live-event payload shape and audit key (F-08/F-09).",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "dc1f8754-a20f-47c3-ba6e-7d14b3ceb581",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4321"
+}

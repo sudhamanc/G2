@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T23:01:53.146Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: dispatched lld to technical-designer",
+  "body": "Assigned: F-01",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "4d5dccf7-5ddc-465e-8f62-899c0f4ca3b1",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4322"
+}

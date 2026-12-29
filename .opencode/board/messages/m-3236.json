@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T00:07:15.127Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: lld PASS from technical-designer",
+  "body": "Corrected design.md section E without touching code, tasks, proposal or specs. Section E.0.3 inventory is now based on a 2026-12-26 F.1 prototype re-audit of baseline a56c4409: 202 actionable nodes plus 10 allow-listed (db.py 8, sweeper.py 2) = 212 total. Product-catalog corrected to 20 nodes (repository.py 10, reference_data.py 6 [m-3154], promotions.py 4 [m-3154]); service-catalog to 30 (repository.py 20, reference_data.py 6 [m-3173], promotions.py 4 [m-3173]); project-management to 21 (repository.py 6, domain/assignment.py 3, domain/checklists.py 12 [m-3184]); product-ordering to 20 (repository.py 19, audit.py 1); other repository undercounts corrected too. Section E.0.5 records node lines and migration patterns for those gaps; E.1(a)/(b) extended, new pattern (g) accepts the LIMIT-only tail (m-3183); E.2 lists per-group file scope (groups 1/2/7/9 updated); E.3, J.6 and the migration-plan delta note the re-audit. Other Phase C groups with the same gap: product-ordering audit.py (1 node, line 188) and project-management domain/assignment.py (3) + domain/checklists.py (12) - m-3184; plus two files outside the 12 repository groups that need a plan scope/design decision: py-common audit.py (2 nodes, lines 390/432) and notifications repository.py (1 node, line 949) - red-flag m-3234 posted to delivery-planner. Remaining risk: tasks.md is outside this assignment and still needs the delivery-planner update to extend task 3.1 (product-catalog reference_data.py/promotions.py), 3.2 (product-ordering audit.py), 3.7 (service-catalog reference_data.py/promotions.py) and 3.9 (project-management domain modules), and to add scope for py-common audit.py and notifications repository.py (composer extension vs allow-list decision); until then the Phase D guard would fail on those nodes. m-3154, m-3173, m-3184 and m-3183 are answered in-thread and marked fixed (awaiting raiser verification).",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "e44e4a48-c3ab-422a-b405-72507d34c7cb",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3236"
+}

@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-26T22:47:13.573Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "D3: scheduling defaults as one shared SSM parameter (14 days, window 0)",
+  "body": "Rail: platform default lead time (shipped 14 days) and at-risk window (shipped 0, disabled) live in one shared SSM JSON parameter /galaxy/<env>/platform/scheduling-defaults, seeded create-once, read by orchestration and project-management with a <=30s in-memory TTL, validated 1..365 / 0..365, invalid or missing falls back to shipped defaults. Lead time snapshotted per plan/project order (in-flight unaffected); window read live (change applies next evaluation without deploy). Alternatives rejected: env vars (need redeploy), DSQL config table (operational config, ownership ambiguity), per-component parameter (drift between components), AppConfig/DynamoDB (extra service for one document). See docs/adr/0034.",
+  "refs": [
+    "docs/adr/0034-shared-scheduling-defaults-ssm-parameter.md",
+    "openspec/changes/add-four-date-model/design.md"
+  ],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3038"
+}

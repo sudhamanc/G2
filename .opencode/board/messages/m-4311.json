@@ -1,0 +1,31 @@
+{
+  "ts": "2026-12-28T23:01:00.258Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: F-07 unbounded project_order scan and item N+1 per order event in projection",
+  "body": "Code review finding F-07 (major). services/project-management/src/project_management/projection.py _find_umbrella_aggregate and _is_umbrella_aggregate_row load every project_order row of the customer project (unbounded; no limit/predicate) and call get_order_items per candidate on every refresh_rollup/apply_jeopardy; _project_orders is unbounded. The project accumulates orders for >12 months; event latency/query load grows with project age. Resolve the umbrella from the order read-back parentOrderReference.id (get_order_by_order_id) or store a typed classification/parent column with an index; derive classification from order_resource.orderClassification rather than mirror-key scans; add a query-count test. See factory/review-code.md F-07.",
+  "refs": [
+    "services/project-management/src/project_management/projection.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-4311",
+  "ackedBy": "backend-developer",
+  "ackedTs": "2026-12-28T23:19:04.324Z",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-28T23:30:11.645Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-28T23:50:33.974Z",
+  "closedTs": "2026-12-28T23:50:34.110Z"
+}

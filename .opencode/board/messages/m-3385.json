@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-27T22:43:43.329Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 1.4: expander previews capability targets unresolved",
+  "body": "Changed packages/fulfillment-dsl/src/galaxy_fulfillment_dsl/expand.py (_ATTRIBUTES gains capability after completionMode) and tests test_expand.py / test_purity.py. Preview items for capability-target steps carry only capability with no system/operation/completionMode/pollInterval or adapter/rule ids; system-target preview shape unchanged; expand remains pure (test blocks open/socket/urllib/clock). Risky spots: preview attribute allow-list only; delivered act1 preview unchanged; no I/O in dry run. Verified: uv run pytest tests/test_expand.py tests/test_purity.py -q (21 passed), uv run pytest -q (185 passed), uv run ruff check ., uv run ruff format --check ., uv run mypy --strict src all clean. Please check traceability for Dry run previews capability-target steps unresolved and unchanged system-target preview.",
+  "refs": [
+    "packages/fulfillment-dsl/tests/test_purity.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3385"
+}

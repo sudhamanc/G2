@@ -384,11 +384,12 @@ describe('ServiceCatalogStack — Cedar policies and authorization wiring (6.3)'
     expect(policy!.statementJson).not.toContain('principal is Client');
   });
 
-  test('exactly five policies, all with the name/ prefix', () => {
+  test('exactly six policies, all with the name/ prefix', () => {
     const names = cedarPolicies().map((p) => p.name);
-    // 5: serviceDesigner permit, publish binding, reference-data permit,
-    // dev-only authoring forbid, rollback permit (task 9.1).
-    expect(names).toHaveLength(5);
+    // 6: serviceDesigner permit, publish binding, reference-data permit,
+    // dev-only authoring forbid, rollback permit (task 9.1), and the
+    // archetype-registry permit (add-archetype-registry task 7.1).
+    expect(names).toHaveLength(6);
     for (const n of names) expect(n).toMatch(/^name\//);
   });
 
@@ -444,6 +445,38 @@ describe('ServiceCatalogStack — Cedar policies and authorization wiring (6.3)'
     expect(policy!.statementJson).not.toContain('Client::');
   });
 
+  // add-archetype-registry task 7.1 (design › Security and IAM; threat-model
+  // E-1/E-2/E-3/E-4): the additive fail-closed manageArchetypeRegistry permit.
+  test('the archetype-registry permit is User-only and gates on admin/serviceDesigner', () => {
+    const policy = cedarPolicies().find(
+      (p) => p.name === 'name/serviceCatalogManageArchetypeRegistry',
+    );
+    expect(policy).toBeDefined();
+    // Exact statement per design › Security and IAM.
+    const expectedStatement =
+      'permit(principal, action == GalaxyIdentity::Action::"manageArchetypeRegistry", resource) ' +
+      'when { principal is User && (principal.roles.contains("admin") ' +
+      '|| principal.roles.contains("serviceDesigner")) };';
+    expect(policy!.statementJson).toBe(JSON.stringify(expectedStatement));
+    expect(policy!.statementJson).toContain('manageArchetypeRegistry');
+    // E-3/E-4: `principal is User` only — a Client principal has no `roles`
+    // and fails closed; the action is manageArchetypeRegistry, not
+    // manageServiceCatalog.
+    expect(policy!.statementJson).toContain('principal is User');
+    expect(policy!.statementJson).toContain('roles.contains(\\"admin\\")');
+    expect(policy!.statementJson).toContain('roles.contains(\\"serviceDesigner\\")');
+    expect(policy!.statementJson).not.toContain('Client::');
+    expect(policy!.statementJson).not.toContain('manageServiceCatalog');
+  });
+
+  test('no forbid policy attaches to manageArchetypeRegistry (definitions are environment-less)', () => {
+    for (const p of cedarPolicies()) {
+      if (p.statementJson.includes('manageArchetypeRegistry')) {
+        expect(p.statementJson).not.toContain('forbid(');
+      }
+    }
+  });
+
   test('serviceDesigner Cognito group is declared', () => {
     synth().hasResourceProperties('AWS::Cognito::UserPoolGroup', { GroupName: 'serviceDesigner' });
   });
@@ -476,6 +509,45 @@ describe('ServiceCatalogStack — Cedar policies and authorization wiring (6.3)'
     const migrations = Object.keys(synth().findResources('Custom::GalaxyServiceCatalogMigrations'));
     expect(Object.keys(seeds)).toHaveLength(1);
     expect((Object.values(seeds)[0].DependsOn ?? []) as string[]).toContain(migrations[0]);
+  });
+});
+
+// add-archetype-registry task 7.1 (design › Configuration; threat-model
+// F-4/V-6): the service-catalog API endpoint SSM parameter, written only by
+// CloudFormation — no runtime role holds ssm:PutParameter.
+describe('ServiceCatalogStack — API endpoint SSM parameter (7.1)', () => {
+  const PARAM_NAME = '/galaxy/dev/service-catalog/api-endpoint';
+
+  test('one standard String parameter /galaxy/dev/service-catalog/api-endpoint with the API base URL', () => {
+    const params = synth().findResources('AWS::SSM::Parameter');
+    expect(Object.keys(params)).toHaveLength(1);
+    const props = Object.values(params)[0].Properties as {
+      Name?: string;
+      Type?: string;
+      Value?: unknown;
+    };
+    expect(props.Name).toBe(PARAM_NAME);
+    expect(props.Type).toBe('String');
+    // Value = `${apiEndpoint}${API_BASE}`: the API Gateway endpoint attribute
+    // plus the TMF633 v5 base path.
+    const apiIds = Object.keys(synth().findResources('AWS::ApiGatewayV2::Api'));
+    expect(apiIds).toHaveLength(1);
+    const valueJson = JSON.stringify(props.Value);
+    expect(valueJson).toContain(apiIds[0]);
+    expect(valueJson).toContain('ApiEndpoint');
+    expect(valueJson).toContain('/tmf-api/serviceCatalogManagement/v5');
+  });
+
+  test('no stack role policy contains ssm:PutParameter (the parameter is CFN-managed)', () => {
+    for (const { doc } of iamPolicyDocs()) {
+      expect(doc).not.toContain('ssm:PutParameter');
+    }
+  });
+
+  test('the service-catalog stack keeps zero SSM grants on any role', () => {
+    for (const { doc } of iamPolicyDocs()) {
+      expect(doc).not.toContain('ssm:');
+    }
   });
 });
 

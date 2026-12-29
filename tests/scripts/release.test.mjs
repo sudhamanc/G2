@@ -1,0 +1,76 @@
+/** Safety rules of scripts/release.mjs. No AWS and no network. */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { compareStack, dirtyFiles, ordered, parseArgs, unsafeChanges } from '../../scripts/release.mjs';
+
+const T = (Resources) => ({ Resources });
+const fn = (key) => ({ Type: 'AWS::Lambda::Function', Properties: { Code: key } });
+const change = (Action, ResourceType, Replacement) => ({ ResourceChange: { Action, ResourceType, Replacement, LogicalResourceId: 'X' } });
+
+test('an identical stack is not released, whatever its key order or CDK metadata', () => {
+  const live = T({ A: { Type: 'AWS::Lambda::Function', Properties: { Code: 'v1' } }, M: { Type: 'AWS::CDK::Metadata', Properties: 1 } });
+  const next = T({ A: { Properties: { Code: 'v1' }, Type: 'AWS::Lambda::Function' } });
+  assert.equal(compareStack('S', live, next).changed, false);
+});
+
+test('a code change is released without a stop', () => {
+  const r = compareStack('S', T({ A: fn('v1') }), T({ A: fn('v2') }));
+  assert.deepEqual([r.changed, r.removed, r.costly], [true, [], []]);
+});
+
+test('deleting or retyping a live resource stops the release', () => {
+  const live = T({ A: fn('v1'), Q: { Type: 'AWS::SQS::Queue' } });
+  assert.deepEqual(compareStack('S', live, T({ A: fn('v1') })).removed, ['S: Q (AWS::SQS::Queue)']);
+  assert.equal(compareStack('S', live, T({ A: fn('v1'), Q: { Type: 'AWS::SNS::Topic' } })).removed.length, 1);
+});
+
+test('a new published Lambda version is normal and does not stop the release', () => {
+  const r = compareStack('S', T({ V1: { Type: 'AWS::Lambda::Version' } }), T({ V2: { Type: 'AWS::Lambda::Version' } }));
+  assert.deepEqual([r.changed, r.removed], [true, []]);
+  assert.deepEqual(unsafeChanges('S', [change('Remove', 'AWS::Lambda::Version')]), []);
+});
+
+test('only a new resource with a standing charge stops the release', () => {
+  const waf = { Type: 'AWS::WAFv2::WebACL' };
+  assert.equal(compareStack('S', null, T({ W: waf, N: { Type: 'AWS::EC2::NatGateway' } })).costly.length, 2);
+  assert.deepEqual(compareStack('S', T({ W: waf }), T({ W: waf })).costly, []);
+  assert.deepEqual(compareStack('S', null, T({ A: fn('v1') })).costly, []);
+});
+
+test('change sets that delete or replace live resources are refused', () => {
+  for (const c of [change('Remove', 'AWS::IAM::Policy'), change('Modify', 'AWS::DynamoDB::Table', 'True'),
+    change('Modify', 'AWS::Lambda::Function', 'True'), change('Modify', 'AWS::DSQL::Cluster', 'Conditional'), change('Dynamic', 'AWS::SQS::Queue')])
+    assert.equal(unsafeChanges('S', [c]).length, 1, JSON.stringify(c));
+});
+
+test('additions, in-place updates and migration reruns are allowed', () => {
+  assert.deepEqual(unsafeChanges('S', [change('Add', 'AWS::SQS::Queue'), change('Modify', 'AWS::DynamoDB::Table', 'False'),
+    change('Modify', 'AWS::IAM::Policy', 'Conditional'), change('Modify', 'Custom::GalaxyOrchestrationMigrations', 'True')]), []);
+  assert.equal(unsafeChanges('S', [change('Remove', 'Custom::GalaxyOrchestrationMigrations')]).length, 1);
+});
+
+test('uncommitted product files are found and factory records are ignored', () => {
+  assert.deepEqual(dirtyFiles(' M services/a.py\0?? openspec/changes/x/log.md\0R  infra/new.ts\0docs/old.ts\0 M .opencode/board/messages/m-1.json\0'),
+    ['services/a.py', 'infra/new.ts']);
+  assert.deepEqual(dirtyFiles(''), []);
+});
+
+test('stacks are released after the stacks they depend on', () => {
+  const s = (dependencies) => ({ type: 'aws:cloudformation:stack', properties: {}, dependencies });
+  const manifest = { artifacts: { C: s(['B', 'C.assets']), B: s(['A']), A: s([]), 'C.assets': { type: 'cdk:asset-manifest' } } };
+  assert.deepEqual(ordered(manifest, new Set(['C', 'A'])), ['A', 'C']);
+});
+
+test('only the dev target is accepted', () => {
+  assert.equal(parseArgs(['apply', '--target=dev']), 'apply');
+  for (const bad of [[], ['apply'], ['apply', '--target=prod'], ['apply', '--target=dev', 'x'], ['destroy', '--target=dev']])
+    assert.throws(() => parseArgs(bad), /Usage/);
+});
+
+test('teardown refuses to run without a terminal', () => {
+  const r = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../../scripts/release.mjs'), 'teardown', '--target=dev'], { input: 'delete dev\n', encoding: 'utf8' });
+  assert.equal(r.status, 3);
+  assert.match(r.stderr, /A person must run it in a terminal/);
+});

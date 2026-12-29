@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T22:37:55.333Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-1960",
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified: product-catalog _correlation_id() now falls back to new_correlation_id() (reference_data.py:547-549), matching service-catalog (reference_data.py:508-509); both imports present. test_correlation_id_falls_back_to_a_new_id_when_context_absent exists and passes (product-catalog 353). Root cause holds. Closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3023"
+}

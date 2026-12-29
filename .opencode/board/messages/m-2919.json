@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:39:00.200Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-reference-data-management: build CHANGES_REQUESTED from backend-developer",
+  "body": "Fixed RC-2 (docstring order), RC-4 (retire_entry no optimistic rowcount default: int(result.rowcount) raises and aborts the transaction), RC-5 (product-catalog correlation fallback to new_correlation_id), RC-6 (create_entry raises explicit RuntimeError on missed reload) in both catalog modules with TDD tests; both suites green (352 / 691 passed), ruff and mypy --strict src clean. RC-1 (m-1954) not fixable within the declared write paths: ORDER BY created_at, id is rejected by both reference-data test fakes (single-column regexes; AssertionError: unrecognised SQL), and contract harnesses load those fakes; escalated to reserve the two fake files. mypy ran as `uv run mypy --strict src` because bare `uv run mypy --strict` errors for a missing target.",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "run": "9aed7d0e-0e8a-43c7-84d7-d5eb638d6949",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2919"
+}

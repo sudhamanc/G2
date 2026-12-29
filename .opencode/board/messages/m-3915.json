@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:23:43.432Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3687",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified: integration test_orchestration_amendment_add_resolves_at_amendment_instant_existing_kept shows only the added item resolves at one amendment instant (one hub call), the existing item keeps pinned manual routing, generation increments and one applied revision/event is written; unit test_commands/test_repository amendment and manual-task SQL/guarded updates/completion_data confinement tests pass (781 orchestration). No finding.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3915"
+}

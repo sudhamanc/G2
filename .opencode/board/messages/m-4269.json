@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:17:30.404Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-factory-command-center: ARCHIVED to openspec/changes/archive/2026-12-28-add-factory-command-center",
+  "body": "Archived after validation PASS (41c3ebf3-aecd-4b79-ad48-f9096b9a3601:1), test receipt PASS (d7e48a6a-1798-4077-937b-db14b2f897bd:1, digest 556202858b61a8d4d124348da35b1cb856905e029721b893793ac7c7b7218c5c), code review PASS and security re-review PASS. Main spec openspec/specs/factory-command-center/spec.md created from the delta (6 requirements, 14 scenarios); npx openspec validate --specs: 24 passed, 0 failed. Local-only change: no deploy or cleanup applies. Advisory follow-ups recorded: rev-1 contract error codes (devops-engineer), rev-2/rev-3 demo numbers (tech-writer).",
+  "refs": [],
+  "to": [],
+  "change": "add-factory-command-center",
+  "run": null,
+  "assignment": null,
+  "stage": "archive",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4269"
+}

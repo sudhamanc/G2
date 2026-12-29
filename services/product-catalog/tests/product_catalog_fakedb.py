@@ -26,7 +26,7 @@ __all__ = ["FakeDSQL", "FakeDSQLProvider"]
 #: The jsonb columns of this schema. psycopg deserializes jsonb to Python
 #: objects on read, so the fake parses the JSON string on write — a SELECT then
 #: returns a dict, exactly as the real DSQL connector does.
-_JSONB_COLUMNS = frozenset({"value_constraints", "payload", "attributes"})
+_JSONB_COLUMNS = frozenset({"value_constraints", "payload", "attributes", "modifiers"})
 
 #: The UNIQUE constraints the DDL declares (table → column tuple). The fake
 #: enforces them on INSERT with a real ``psycopg.errors.UniqueViolation``
@@ -43,7 +43,8 @@ _INSERT_RE = re.compile(
 _SELECT_RE = re.compile(
     r"SELECT\s+(?P<cols>.+?)\s+FROM\s+(?P<table>\w+)"
     r"(?:\s+WHERE\s+(?P<where>.+?))?"
-    r"(?:\s+ORDER\s+BY\s+(?P<order>\w+)(?:\s+(?P<dir>ASC|DESC))?)?"
+    r"(?:\s+ORDER\s+BY\s+(?P<order>\w+(?:\s+(?:ASC|DESC))?"
+    r"(?:\s*,\s*\w+(?:\s+(?:ASC|DESC))?)*))?"
     r"(?:\s+LIMIT\s+%s(?:\s+OFFSET\s+%s)?)?\s*$",
     re.IGNORECASE | re.DOTALL,
 )
@@ -123,6 +124,18 @@ def _sort_key(value: Any) -> tuple[int, object]:
     return (0, str(value))
 
 
+def _parse_order_spec(spec: str) -> list[tuple[str, bool]]:
+    """``created_at, id`` / ``recorded_at DESC`` → ``[(col, reverse), ...]``."""
+    keys: list[tuple[str, bool]] = []
+    for part in spec.split(","):
+        tokens = part.split()
+        if not tokens:
+            continue
+        reverse = len(tokens) > 1 and tokens[1].upper() == "DESC"
+        keys.append((tokens[0], reverse))
+    return keys
+
+
 def _apply_where(
     rows: list[dict[str, Any]], where: str, params: tuple[Any, ...]
 ) -> tuple[list[dict[str, Any]], int]:
@@ -148,6 +161,7 @@ def _apply_where(
             literal = match.group("lit")
             rows = [row for row in rows if _compare(row.get(col), op, literal)]
             continue
+        value: Any
         if match.group("now") is not None:
             # The database clock (the activation gate's valid_from > now()) —
             # consumes no parameter.
@@ -294,9 +308,9 @@ class FakeDSQL:
         if table == "product_promotion_family_guard":
             guard_rows = self.tables.setdefault(table, [])
             family_key = str(row.get("family_key"))
-            for existing in guard_rows:
-                if str(existing.get("family_key")) == family_key:
-                    existing["row_version"] = int(existing.get("row_version", 0)) + 1
+            for guard_row in guard_rows:
+                if str(guard_row.get("family_key")) == family_key:
+                    guard_row["row_version"] = int(guard_row.get("row_version", 0)) + 1
                     return _Result([])
             guard_rows.append(row)
             return _Result([])
@@ -329,8 +343,13 @@ class FakeDSQL:
 
         order = match.group("order")
         if order:
-            reverse = (match.group("dir") or "ASC").upper() == "DESC"
-            rows.sort(key=lambda row: _sort_key(row.get(order)), reverse=reverse)
+            # Stable multi-pass sort, least-significant key first, so a
+            # two-column ``ORDER BY created_at, id`` is applied in order.
+            for col, reverse in reversed(_parse_order_spec(order)):
+                rows.sort(
+                    key=lambda row, c=col: _sort_key(row.get(c)),
+                    reverse=reverse,
+                )
 
         cols_raw = match.group("cols").strip()
         cols = _split_cols(cols_raw)

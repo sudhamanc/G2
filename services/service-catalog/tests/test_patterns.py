@@ -368,6 +368,82 @@ def test_retiring_a_referenced_version_is_rejected(env: Env) -> None:
     )
 
 
+def _archetype_record(
+    store: MemStore,
+    code: str,
+    *,
+    base_pattern: str | None = None,
+    variant_pattern: str | None = None,
+    status: str = "active",
+) -> dict[str, Any]:
+    """Insert an archetype (and optional variant) directly into the mem store."""
+    aid = str(uuid.uuid4())
+    variants: list[dict[str, Any]] = []
+    if variant_pattern is not None:
+        variants.append(
+            {
+                "id": str(uuid.uuid4()),
+                "archetype_id": aid,
+                "position": 0,
+                "pattern_id": variant_pattern,
+                "ponr_milestone_override": None,
+                "condition": [{"modifier": "buildRequired", "value": "yes"}],
+            }
+        )
+    record: dict[str, Any] = {
+        "id": aid,
+        "code": code,
+        "name": code,
+        "description": None,
+        "status": status,
+        "pattern_id": base_pattern or str(uuid.uuid4()),
+        "ponr_milestone": "Service activated",
+        "applicable_modifiers": ["buildRequired"],
+        "created_by": "user-1",
+        "created_at": "2026-01-01T00:00:00+00:00",
+        "updated_at": "2026-01-01T00:00:00+00:00",
+        "variants": variants,
+    }
+    store.archetypes[aid] = record
+    return record
+
+
+@pytest.mark.parametrize(
+    ("reference", "status", "code"),
+    [
+        ("base", "active", "managed-hardware-service"),
+        ("variant", "active", "shared-connectivity"),
+        ("base", "retired", "legacy-service"),
+        ("variant", "retired", "legacy-variant-service"),
+    ],
+)
+def test_retiring_a_pattern_referenced_by_an_archetype_is_refused(
+    env: Env, reference: str, status: str, code: str
+) -> None:
+    pid = env.publish(env.pattern()["id"])["id"]
+    if reference == "base":
+        _archetype_record(env.store, code, base_pattern=pid, status=status)
+    else:
+        _archetype_record(env.store, code, variant_pattern=pid, status=status)
+    before = env.patterns.get(pid)
+    events_before = list(env.sink.events)
+    e = err(lambda: env.patterns.update(pid, {"lifecycleStatus": "retired"}))
+    assert e.kind is TmfErrorKind.STATE_CONFLICT and e.reason == "StateConflict"
+    assert e.message == f"Cannot retire: referenced by archetype '{code}'"
+    assert env.patterns.get(pid) == before
+    assert before[0]["lifecycleStatus"] == "published"
+    assert env.sink.events == events_before  # no FulfillmentPatternStateChangeEvent
+
+
+def test_retiring_an_unreferenced_pattern_upserts_the_registry_guard(env: Env) -> None:
+    pid = env.publish(env.pattern()["id"])["id"]
+    out = env.patterns.update(pid, {"lifecycleStatus": "retired"})
+    assert out["lifecycleStatus"] == "retired"
+    assert env.store.registry_guard == {"archetype-registry": 1}
+    assert env.store.writes[-2:] == ["upsert_registry_guard", "set_pattern_lifecycle"]
+    assert env.sink.events[-1] == ("pattern", pid, "published", "retired")
+
+
 def test_only_published_patterns_may_be_referenced(env: Env) -> None:
     sid = env.spec()
     for state in ("test", "active"):
@@ -522,3 +598,275 @@ def test_dry_run_revalidates_against_the_current_known_systems(env: Env) -> None
     e = err(lambda: narrowed.run(pid, SAMPLE, "u"))
     assert isinstance(e, PatternInvalidError) and e.issues[0].code == "UnknownSystem"
     assert env.store.dry_runs == set()
+
+
+# -- capability-target call steps (add-capability-registry, task 1.5) ------------------------
+
+
+def capability_step(step_id: str = "activate", **kw: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "id": step_id, "kind": "callSystem", "capability": "activateService",
+        "dependsOn": [], "timeout": "P10D", "jeopardyAfter": "P7D", "ponr": True,
+        "retryPolicy": {"maxAttempts": 5, "initialInterval": "PT30S",
+                        "backoffCoefficient": 2, "maxInterval": "PT15M"},
+    }  # fmt: skip
+    return {**base, **kw}
+
+
+def test_capability_target_pattern_stores_with_dsl_version_1_0(env: Env) -> None:
+    created = env.patterns.create(
+        {
+            "serviceSpecification": {"id": env.spec()},
+            "steps": [
+                capability_step(mappingId="map-activate", parameters={"region": "US"})
+            ],
+        }
+    )
+    assert (
+        created["lifecycleStatus"] == "draft"
+        and created["dslVersion"] == "1.0"
+        and created["stepCount"] == 1
+    )
+    resource, _ = env.patterns.get(created["id"])
+    assert resource["dslVersion"] == "1.0"
+    activate = resource["steps"][0]
+    assert activate["kind"] == "callSystem"
+    assert activate["capability"] == "activateService"
+    assert activate["mappingId"] == "map-activate"
+    assert activate["parameters"] == {"region": "US"}
+    assert (activate["timeout"], activate["jeopardyAfter"], activate["ponr"]) == (
+        "P10D",
+        "P7D",
+        True,
+    )
+    assert activate["retryPolicy"]["maxAttempts"] == 5
+    for absent in ("system", "operation", "completionMode", "pollInterval"):
+        assert absent not in activate
+
+
+@pytest.mark.parametrize(
+    "capability",
+    ["ActivateService", "activate_service", "_activate", "1activate", "a" * 65],
+)
+def test_invalid_capability_name_is_rejected_naming_step_and_capability(
+    env: Env, capability: str
+) -> None:
+    e = err(lambda: env.pattern(steps=[capability_step(capability=capability)]))
+    assert isinstance(e, PatternInvalidError) and e.reason == "InvalidPattern"
+    assert [(i.code, i.step_id, i.field) for i in e.issues] == [
+        ("InvalidStep", "activate", "capability")
+    ]
+    assert "activate" in e.message and "capability" in e.message
+    assert env.store.patterns == {}
+
+
+@pytest.mark.parametrize(
+    "field", ("capability", "system", "operation", "completionMode", "pollInterval")
+)
+def test_explicit_null_target_field_is_rejected_at_save(env: Env, field: str) -> None:
+    e = err(lambda: env.pattern(steps=[capability_step(**{field: None})]))
+    assert isinstance(e, PatternInvalidError) and e.reason == "InvalidPattern"
+    assert [(i.code, i.step_id, i.field) for i in e.issues] == [
+        ("InvalidStep", "activate", field)
+    ]
+    assert "activate" in e.message and field in e.message and "null" in e.message
+    assert env.store.patterns == {}
+
+
+def test_null_capability_alongside_system_target_is_rejected_as_null(env: Env) -> None:
+    step = capability_step(
+        capability=None,
+        system="oso",
+        operation="doIt",
+        completionMode="callback",
+    )
+    e = err(lambda: env.pattern(steps=[step]))
+    assert isinstance(e, PatternInvalidError) and e.reason == "InvalidPattern"
+    assert [(i.code, i.step_id, i.field) for i in e.issues] == [
+        ("InvalidStep", "activate", "capability")
+    ]
+    assert "ConflictingTarget" not in [i.code for i in e.issues]
+    assert env.store.patterns == {}
+
+
+def test_capability_alongside_system_operation_or_completion_mode_is_rejected(
+    env: Env,
+) -> None:
+    e = err(lambda: env.pattern(steps=[step("activate", capability="activateService")]))
+    assert isinstance(e, PatternInvalidError) and e.reason == "InvalidPattern"
+    assert [(i.code, i.step_id, i.field) for i in e.issues] == [
+        ("ConflictingTarget", "activate", "system"),
+        ("ConflictingTarget", "activate", "operation"),
+        ("ConflictingTarget", "activate", "completionMode"),
+    ]
+    assert env.store.patterns == {}
+
+
+def test_capability_alongside_only_system_is_rejected(env: Env) -> None:
+    only_system = capability_step()
+    only_system["system"] = "oso"
+    e = err(lambda: env.pattern(steps=[only_system]))
+    assert [(i.code, i.step_id, i.field) for i in e.issues] == [
+        ("ConflictingTarget", "activate", "system")
+    ]
+    assert env.store.patterns == {}
+
+
+def test_capability_alongside_only_poll_interval_is_rejected(env: Env) -> None:
+    e = err(lambda: env.pattern(steps=[capability_step(pollInterval="PT30S")]))
+    assert [(i.code, i.step_id, i.field) for i in e.issues] == [
+        ("ConflictingTarget", "activate", "pollInterval")
+    ]
+    assert env.store.patterns == {}
+
+
+def test_call_step_with_neither_target_form_is_rejected(env: Env) -> None:
+    neither = capability_step()
+    del neither["capability"]
+    e = err(lambda: env.pattern(steps=[neither]))
+    assert [(i.code, i.step_id, i.field) for i in e.issues] == [
+        ("MissingField", "activate", "system"),
+        ("MissingField", "activate", "operation"),
+        ("MissingField", "activate", "completionMode"),
+    ]
+    assert env.store.patterns == {}
+
+
+def test_system_target_call_step_without_operation_is_rejected(env: Env) -> None:
+    bad = step("activate")
+    del bad["operation"]
+    e = err(lambda: env.pattern(steps=[bad]))
+    assert isinstance(e, PatternInvalidError) and e.reason == "InvalidPattern"
+    assert [(i.code, i.step_id, i.field) for i in e.issues] == [
+        ("MissingField", "activate", "operation")
+    ]
+    assert env.store.patterns == {}
+
+
+def test_unknown_system_validation_applies_only_to_the_system_target_form(
+    env: Env,
+) -> None:
+    stored = env.pattern(steps=[capability_step()])
+    assert stored["steps"][0]["capability"] == "activateService"
+    e = err(lambda: env.pattern(steps=[step("activate", system="nosuchsystem")]))
+    assert isinstance(e, PatternInvalidError) and e.reason == "InvalidPattern"
+    assert [(i.code, i.step_id, i.field) for i in e.issues] == [
+        ("UnknownSystem", "activate", "system")
+    ]
+    assert "nosuchsystem" in e.message and "activate" in e.message
+    assert len(env.store.patterns) == 1
+
+
+def test_unregistered_capability_is_accepted_at_save_test_dry_run_and_publish(
+    env: Env,
+) -> None:
+    pid = env.pattern(steps=[capability_step(capability="teleportCustomer")])["id"]
+    assert env.patterns.get(pid)[0]["steps"][0]["capability"] == "teleportCustomer"
+    env.to_test(pid)
+    preview = env.dry.run(pid, SAMPLE, "u")
+    assert preview["items"][0]["capability"] == "teleportCustomer"
+    published = env.patterns.update(pid, {"lifecycleStatus": "published"})
+    assert published["lifecycleStatus"] == "published"
+    assert published["steps"][0]["capability"] == "teleportCustomer"
+    assert [e[2:] for e in env.sink.events if e[0] == "pattern"] == [
+        ("draft", "test"),
+        ("test", "published"),
+    ]
+
+
+def test_save_and_dry_run_make_no_hub_call(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    attempts: list[Any] = []
+
+    def no_network(*args: Any, **kwargs: Any) -> None:
+        attempts.append(args)
+        raise AssertionError("integration-hub contacted")
+
+    monkeypatch.setattr("socket.socket.connect", no_network)
+    monkeypatch.setattr("socket.create_connection", no_network)
+    monkeypatch.setenv("GALAXY_HUB_PUBLISH_URL", "http://127.0.0.1:9/hub")
+    monkeypatch.setenv("GALAXY_HUB_URL", "http://127.0.0.1:9/hub")
+    monkeypatch.setenv("GALAXY_PRODUCT_CATALOG_URL", "http://127.0.0.1:9/catalog")
+    pid = env.pattern(steps=[capability_step()])["id"]
+    preview = env.dry.run(pid, SAMPLE, "u")
+    assert preview["items"][0]["capability"] == "activateService"
+    assert env.sink.events == [] and attempts == []
+    assert env.store.writes[-1] == "record_dry_run"
+
+
+def test_dsl_version_1_1_is_rejected_naming_dsl_version(env: Env) -> None:
+    e = err(
+        lambda: env.patterns.create(
+            {
+                "serviceSpecification": {"id": env.spec()},
+                "dslVersion": "1.1",
+                "steps": [capability_step()],
+            }
+        )
+    )
+    assert isinstance(e, PatternInvalidError) and e.reason == "InvalidPattern"
+    assert [(i.code, i.field) for i in e.issues] == [
+        ("UnsupportedDslVersion", "dslVersion")
+    ]
+    assert "dslVersion" in e.message
+    assert env.store.patterns == {}
+
+
+def test_system_targeted_pattern_reads_and_dry_runs_unchanged(env: Env) -> None:
+    steps = [
+        step(
+            "design", system="oso", operation="createDesign", completionMode="callback"
+        )
+    ]
+    pid = env.pattern(steps=steps)["id"]
+    env.to_test(pid)
+    preview = env.dry.run(pid, SAMPLE, "u")
+    design = next(i for i in preview["items"] if i["itemId"] == "design")
+    assert (design["system"], design["operation"], design["completionMode"]) == (
+        "oso",
+        "createDesign",
+        "callback",
+    )
+    assert all("capability" not in i for i in preview["items"])
+    published = env.patterns.update(pid, {"lifecycleStatus": "published"})
+    assert published["dslVersion"] == "1.0"
+    step_design = published["steps"][0]
+    assert (
+        step_design["system"],
+        step_design["operation"],
+        step_design["completionMode"],
+    ) == ("oso", "createDesign", "callback")
+    assert "capability" not in step_design
+    assert env.patterns.get(pid)[0] == published
+
+
+def test_dry_run_previews_the_capability_target_unresolved(env: Env) -> None:
+    prepare = step(
+        "prepare", system="oso", operation="createDesign", completionMode="callback"
+    )
+    activate = capability_step()
+    activate["dependsOn"] = ["prepare"]
+    pid = env.pattern(steps=[prepare, activate])["id"]
+    env.to_test(pid)
+    before_events = list(env.sink.events)
+    preview = env.dry.run(pid, SAMPLE, "u")
+    item = next(i for i in preview["items"] if i["itemId"] == "activate")
+    assert item["capability"] == "activateService"
+    assert list(item["dependsOn"]) == ["prepare"]
+    assert (item["ponr"], item["timeout"], item["jeopardyAfter"]) == (
+        True,
+        "P10D",
+        "P7D",
+    )
+    for absent in (
+        "adapterId",
+        "routingRuleId",
+        "systemId",
+        "system",
+        "operation",
+        "completionMode",
+        "pollInterval",
+    ):
+        assert absent not in item
+    assert env.sink.events == before_events and env.store.writes[-1] == "record_dry_run"

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:01:25.803Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: test PASS from test-engineer",
+  "body": "Tasks 4.1-5.3 delivered without production changes. tests/repo/test_no_fstring_sql.py: pure AST detector find_violations + 8 passing self/tree tests, two-entry commented allowlist (db.py, sweeper.py), SEC-TM-2 dynamic-.join refinement + accepted-residual docstring, production tree zero violations. Task 4.3 negative demo observed failure naming services/product-ordering/src/product_ordering/_guard_demo_scratch.py:2 [f-string], scratch deleted (no scratch in git status). tests/integration/test_shared_outbox_tail_contract.py: 7 passing local in-process cross-component tests. factory/test-report.md has the complete matrix: all 5 spec requirements/16 scenarios by name, 5 review-focus rows, section A.2/C.1/C.2/C.3/E.3/F/G/ingress contracts, TDD summary, coverage, operation evidence and pre-existing notes. Sweep: 14 touched package suites green (py-common 475; 13 services 4829), coverage >=83% each (galaxy_common 94%), mypy --strict src clean on all 14 touched workspaces, npm run typecheck 60/60 pass, tests/contract 17 passed/27 skipped, npx openspec validate --strict valid. Digest 8c9a39e90c18494e3720a7062a7ed1efe3102d38d75ac79e1c6cd8cadf62058e verified identical before/after the final touched-package suite; validation receipt d96a55ef-f9a1-4dca-ac01-7d2b8c55c3e6:1 verified before/after. One advisory minor: packages/py-common/README.md fails ruff format --check (npm run lint) -> tech-writer, board red-flag m-3616 (correction m-3624), recorded T-ADV-1. Pre-existing failures recorded in report (not introduced by this change): bare root pytest 76 collection errors (duplicate module basenames), npm run lint identity-access 11 I001 errors (pre-existing at HEAD), root ruff check 187 errors in untouched files, tests/security combined 575 pass/19 fail, tests tree combined 684 pass/26 fail/15 errors, untouched agent-tracing/simulator root-venv collection gaps, pip-audit pillow 13.0.0 CVE-2026-137940 via fpdf2, npm audit 27 dev-tooling vulns (npm audit --omit=dev: 0 production). Remaining risk: T-ADV-1 README docs formatting advisory; pre-existing repo-wide lint/test-infra/audit findings are outside this change's scope.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "e89d0091-0772-494f-8c84-670571308225",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3642"
+}

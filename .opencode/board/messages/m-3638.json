@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:58:53.529Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: dispatched docs to tech-writer",
+  "body": "Assigned: 7.1",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "27d1e260-89f2-423d-840a-e2747c1cf6a7",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3638"
+}

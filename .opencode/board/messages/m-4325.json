@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T23:08:33.759Z",
+  "author": "frontend-developer",
+  "kind": "answer",
+  "thread": "m-4312",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "F-08 fixed (frontend-developer, run b079cfa6-722b-40be-8a96-508caba02aab). Root cause: orderStateFromEvent unwrapped data.event.productOrder (the CloudEvent data wrapper) while the delivered live-event convention delivers the TMF event body directly as LiveEvent.data (data.productOrder; see apps/project-portal/src/lib/events/invalidation.ts and its tests), so every state-change event parsed to null and no live patch or trail entry happened. Changes: UmbrellaCockpitScreen.tsx reads data.productOrder with event.subject as the order-id fallback, derives the live trail entry id from order id + state (live-<orderId>-<state>), records receipt time, drops the data.eventId/eventTime/correlationId assumptions and fixes the LiveEvent.data doc comment; umbrellaCockpit.test.tsx now encodes the delivered flat body { productOrder: { id: u-1, state: completed } }, asserts the live roll-up transition and trail entry, and adds a flat-body subject-fallback test. TDD: red observed before the fix (Expected element to have text content: completed / partial, Received: inProgress; 2 failed), green after (17 passed). Fresh checks: npm run test --workspace @galaxy/studio -> 39 passed (3 files); typecheck/lint/build exit 0. Only the two assigned files changed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4325"
+}

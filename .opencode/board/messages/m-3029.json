@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-26T22:42:41.711Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: advisory - empty fields= accepted by product-catalog referenceData, rejected 400 by service-catalog mirror",
+  "body": "Advisory minor from review-code (change add-reference-data-management, digest ca022b82; not release-blocking). product-catalog _parse_fields at services/product-catalog/src/product_catalog/reference_data.py:501-503 returns None for fields= with an empty string, so GET /referenceData?fields= answers 200 with the full body. The service-catalog mirror (web.parse_fields, services/service-catalog/src/service_catalog/web.py:85-96) rejects an empty selection with 400, and design.md:1233 (Error model) lists empty fields= as 400 InvalidInput. Suggested fix: change the guard to 'if fields_raw is None: return None' so an empty selection falls through to the existing 'fields must name at least one attribute' 400, and add one pinning test per catalog. Owner: backend-developer.",
+  "refs": [
+    "services/product-catalog/src/product_catalog/reference_data.py",
+    "services/service-catalog/src/service_catalog/web.py",
+    "openspec/changes/add-reference-data-management/design.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3029"
+}

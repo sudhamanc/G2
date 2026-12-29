@@ -8,12 +8,19 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 from conftest import ADMIN, ASSIGNED_CUSTOMER, PM, UNASSIGNED_CUSTOMER
 from galaxy_common import db
+from galaxy_common.scheduling_config import (
+    SchedulingDefaults,
+    parse_scheduling_defaults,
+    reset_scheduling_defaults_reader,
+    set_scheduling_defaults_reader,
+)
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 
@@ -974,3 +981,582 @@ def test_status_report_of_unassigned_customer_is_refused(
     )
     assert response["statusCode"] == 403
     assert report_id not in response["body"]
+
+
+# --------------------------------------------------------------------------
+# add-four-date-model (task 4.8): four dates, SLA basis, derived status,
+# live at-risk window and the derivedStatus filter on reads
+# --------------------------------------------------------------------------
+
+
+class _ReadSchedulingDefaults:
+    """Mutable scheduling-defaults provider (the shared reader seam)."""
+
+    def __init__(self, *, lead: int = 14, window: int = 0) -> None:
+        self.lead = lead
+        self.window = window
+
+    def get(self) -> SchedulingDefaults:
+        return parse_scheduling_defaults(
+            json.dumps(
+                {
+                    "defaultLeadTimeDays": self.lead,
+                    "atRiskWindowDays": self.window,
+                }
+            )
+        )
+
+
+@pytest.fixture(autouse=True)
+def _read_defaults() -> Iterator[_ReadSchedulingDefaults]:
+    provider = _ReadSchedulingDefaults()
+    set_scheduling_defaults_reader(provider)
+    yield provider
+    reset_scheduling_defaults_reader()
+
+
+def _freeze_now(monkeypatch: pytest.MonkeyPatch, instant: datetime) -> None:
+    monkeypatch.setattr(reads, "_now", lambda: instant, raising=False)
+
+
+def _milestone_row(conn: Any, project_id: str) -> dict[str, Any]:
+    _, rows = repository.list_milestones(conn, customer_project_id=project_id)
+    return rows[0]
+
+
+def _milestone_id(seeded: dict[str, Any]) -> str:
+    def work(conn: Any) -> str:
+        return str(_milestone_row(conn, str(seeded["project"]["id"]))["id"])
+
+    return db.transaction(work, provider=deps.get_provider())
+
+
+def _configure_order_snapshot(
+    conn: Any,
+    order_row_id: str,
+    *,
+    acceptance: datetime | None,
+    committed: datetime | None,
+    lead_time_days: int | None = 14,
+    product_dependencies: list[dict[str, Any]] | None = None,
+) -> None:
+    repository.update_order_snapshot(
+        conn,
+        order_project_id=order_row_id,
+        acceptance_date=acceptance,
+        lead_time_days=lead_time_days,
+        expected_completion_date=committed,
+        product_dependencies=(
+            product_dependencies if product_dependencies is not None else []
+        ),
+    )
+
+
+def _set_milestone_dates(
+    conn: Any,
+    *,
+    milestone_id: str,
+    requested: datetime | None,
+    committed: datetime | None,
+    computed: datetime | None,
+    actual: datetime | None,
+    basis: datetime | None,
+    source: str | None,
+    derived: str | None,
+) -> None:
+    repository.update_milestone_four_dates(
+        conn,
+        milestone_id=milestone_id,
+        requested_date=requested,
+        committed_date=committed,
+        computed_forecast_date=computed,
+        actual_date=actual,
+        sla_basis_date=basis,
+        sla_basis_source=source,
+        derived_status=derived,
+    )
+
+
+def _seed_dated_milestone(
+    seeded: dict[str, Any],
+    *,
+    computed: datetime,
+    derived: str,
+) -> str:
+    """Configure the seeded milestone with a committed basis and dates."""
+    project_id = str(seeded["project"]["id"])
+    order_row_id = str(seeded["order"]["id"])
+    requested = datetime(2027, 3, 31, tzinfo=UTC)
+    committed = datetime(2027, 2, 20, tzinfo=UTC)
+
+    def work(conn: Any) -> str:
+        milestone_id = str(_milestone_row(conn, project_id)["id"])
+        _configure_order_snapshot(
+            conn,
+            order_row_id,
+            acceptance=datetime(2027, 1, 15, tzinfo=UTC),
+            committed=committed,
+            lead_time_days=14,
+        )
+        _set_milestone_dates(
+            conn,
+            milestone_id=milestone_id,
+            requested=requested,
+            committed=committed,
+            computed=computed,
+            actual=None,
+            basis=committed,
+            source="committed",
+            derived=derived,
+        )
+        return milestone_id
+
+    return db.transaction(work, provider=deps.get_provider())
+
+
+def test_milestone_read_exposes_four_dates_sla_basis_and_derived_status(
+    as_caller: Any,
+    vp: Any,
+    dsql: Any,
+    seeded: Any,
+    publisher: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The read model reports the four dates, SLA basis + source and the
+    derived status recomputed at read time (the persisted ``onTrack`` is
+    stale; forecast 2027-02-25 against basis 2027-02-20 is ``atRisk``)."""
+    as_caller(ADMIN)
+    _freeze_now(monkeypatch, datetime(2027, 2, 10, tzinfo=UTC))
+    milestone_id = _seed_dated_milestone(
+        seeded, computed=datetime(2027, 2, 25, tzinfo=UTC), derived="onTrack"
+    )
+
+    response = _get(
+        reads.get_milestone_handler, f"{BASE_PATH}/milestone/{milestone_id}"
+    )
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert body.get("requestedDate") == "2027-03-31T00:00:00+00:00"
+    assert body.get("dueDate") == body.get("requestedDate")
+    assert body.get("committedDate") == "2027-02-20T00:00:00+00:00"
+    assert body.get("forecastDate") == "2027-02-25T00:00:00+00:00"
+    assert body.get("computedForecastDate") == "2027-02-25T00:00:00+00:00"
+    assert "actualDate" in body and body["actualDate"] is None
+    assert body.get("slaBasisDate") == "2027-02-20T00:00:00+00:00"
+    assert body.get("slaBasisSource") == "committed"
+    assert body.get("derivedStatus") == "atRisk"
+    assert body.get("forecastOverridden") is False
+    assert "forecastOverride" not in body
+    assert "achievedDate" not in body
+
+
+def test_milestone_read_applies_live_at_risk_window(
+    as_caller: Any,
+    vp: Any,
+    dsql: Any,
+    seeded: Any,
+    publisher: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    _read_defaults: _ReadSchedulingDefaults,
+) -> None:
+    """The at-risk window is read live on every read: forecast 2027-02-18
+    against basis 2027-02-20 is onTrack at window 0 and atRisk at a 10-day
+    window; resetting to 0 restores the strict rule."""
+    as_caller(ADMIN)
+    _freeze_now(monkeypatch, datetime(2027, 2, 10, tzinfo=UTC))
+    milestone_id = _seed_dated_milestone(
+        seeded, computed=datetime(2027, 2, 18, tzinfo=UTC), derived="onTrack"
+    )
+    path = f"{BASE_PATH}/milestone/{milestone_id}"
+
+    _read_defaults.window = 0
+    strict = _get(reads.get_milestone_handler, path)
+    assert strict["statusCode"] == 200
+    strict_body = json.loads(strict["body"])
+    assert strict_body.get("derivedStatus") == "onTrack"
+    assert strict_body.get("forecastDate") == "2027-02-18T00:00:00+00:00"
+
+    _read_defaults.window = 10
+    relaxed = _get(reads.get_milestone_handler, path)
+    assert relaxed["statusCode"] == 200
+    relaxed_body = json.loads(relaxed["body"])
+    assert relaxed_body.get("derivedStatus") == "atRisk"
+
+    _read_defaults.window = 0
+    restored = _get(reads.get_milestone_handler, path)
+    assert restored["statusCode"] == 200
+    assert json.loads(restored["body"]).get("derivedStatus") == "onTrack"
+
+
+def test_milestone_read_at_boundary_reports_overdue_without_writing(
+    as_caller: Any,
+    vp: Any,
+    dsql: Any,
+    seeded: Any,
+    publisher: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reading at 2027-02-21 00:00:00Z reports overdue (never atRisk) and
+    writes nothing: the persisted row keeps its pre-sweep atRisk and the read
+    issues only SELECT statements."""
+    as_caller(ADMIN)
+    _freeze_now(monkeypatch, datetime(2027, 2, 21, tzinfo=UTC))
+    milestone_id = _seed_dated_milestone(
+        seeded, computed=datetime(2027, 2, 25, tzinfo=UTC), derived="atRisk"
+    )
+
+    def load(conn: Any) -> dict[str, Any] | None:
+        return repository.get_milestone_by_id(conn, milestone_id)
+
+    before = db.transaction(load, provider=deps.get_provider())
+    assert before is not None
+    dsql.executed.clear()
+    response = _get(
+        reads.get_milestone_handler, f"{BASE_PATH}/milestone/{milestone_id}"
+    )
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert body.get("derivedStatus") == "overdue"
+    assert body.get("derivedStatus") != "atRisk"
+    after = db.transaction(load, provider=deps.get_provider())
+    assert after is not None
+    assert after == before
+    assert after["derived_status"] == "atRisk"
+    assert all(
+        sql.lstrip().upper().startswith("SELECT") for sql, _params in dsql.executed
+    )
+
+
+def test_milestone_read_applies_forecast_override_precedence(
+    as_caller: Any,
+    vp: Any,
+    dsql: Any,
+    seeded: Any,
+    publisher: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An active override replaces the effective forecast and drives the
+    derived status; the computed forecast is preserved and surfaced as
+    ``computedForecastDate``."""
+    as_caller(ADMIN)
+    _freeze_now(monkeypatch, datetime(2027, 2, 10, tzinfo=UTC))
+    milestone_id = _seed_dated_milestone(
+        seeded, computed=datetime(2027, 2, 25, tzinfo=UTC), derived="atRisk"
+    )
+    override_date = datetime(2027, 2, 5, tzinfo=UTC)
+    override_at = datetime(2027, 2, 5, 12, tzinfo=UTC)
+
+    def work(conn: Any) -> None:
+        repository.update_milestone_forecast_override(
+            conn,
+            milestone_id=milestone_id,
+            forecast_override_date=override_date,
+            forecast_override_reason="vendor confirmed earlier delivery",
+            forecast_override_actor="pm-1",
+            forecast_override_at=override_at,
+        )
+
+    db.transaction(work, provider=deps.get_provider())
+    response = _get(
+        reads.get_milestone_handler, f"{BASE_PATH}/milestone/{milestone_id}"
+    )
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert body.get("forecastDate") == "2027-02-05T00:00:00+00:00"
+    assert body.get("computedForecastDate") == "2027-02-25T00:00:00+00:00"
+    assert body.get("derivedStatus") == "onTrack"
+    assert body.get("forecastOverridden") is True
+    override = body.get("forecastOverride")
+    assert isinstance(override, dict)
+    assert override.get("forecastDate") == "2027-02-05T00:00:00+00:00"
+    assert override.get("reason") == "vendor confirmed earlier delivery"
+    assert override.get("actor") == "pm-1"
+    assert override.get("overriddenAt") == "2027-02-05T12:00:00+00:00"
+
+
+def test_milestone_list_filters_by_derived_status_with_paging_headers(
+    as_caller: Any,
+    vp: Any,
+    dsql: Any,
+    seeded: Any,
+    publisher: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``derivedStatus=atRisk`` returns only ms-1 with X-Total-Count 1 and
+    X-Result-Count 1; an unknown or empty filter value is a 400."""
+    as_caller(ADMIN)
+    _freeze_now(monkeypatch, datetime(2027, 2, 10, tzinfo=UTC))
+    project_id = str(seeded["project"]["id"])
+    ms1 = _seed_dated_milestone(
+        seeded, computed=datetime(2027, 2, 25, tzinfo=UTC), derived="atRisk"
+    )
+    requested = datetime(2027, 3, 31, tzinfo=UTC)
+    committed = datetime(2027, 2, 20, tzinfo=UTC)
+
+    def add_second(conn: Any) -> str:
+        order, _ = repository.find_or_create_order(
+            conn,
+            project_id=project_id,
+            order_id=str(uuid.uuid4()),
+            order_state="inProgress",
+            requested_completion_date=requested,
+        )
+        milestone, _ = repository.find_or_create_milestone(
+            conn,
+            project_id=project_id,
+            order_project_id=str(order["id"]),
+            name="Second milestone",
+            due_date=requested,
+        )
+        _configure_order_snapshot(
+            conn,
+            str(order["id"]),
+            acceptance=datetime(2027, 1, 15, tzinfo=UTC),
+            committed=committed,
+            lead_time_days=14,
+        )
+        _set_milestone_dates(
+            conn,
+            milestone_id=str(milestone["id"]),
+            requested=requested,
+            committed=committed,
+            computed=datetime(2027, 2, 18, tzinfo=UTC),
+            actual=None,
+            basis=committed,
+            source="committed",
+            derived="onTrack",
+        )
+        return str(milestone["id"])
+
+    ms3 = db.transaction(add_second, provider=deps.get_provider())
+
+    filtered = _get(
+        reads.list_milestone_handler,
+        f"{BASE_PATH}/milestone",
+        f"customerProjectId={project_id}&derivedStatus=atRisk",
+    )
+    assert filtered["statusCode"] == 200
+    headers = {k.lower(): v for k, v in filtered["headers"].items()}
+    body = json.loads(filtered["body"])
+    assert len(body) == 1
+    assert body[0]["id"] == ms1
+    assert headers["x-total-count"] == "1"
+    assert headers["x-result-count"] == "1"
+
+    tracked = _get(
+        reads.list_milestone_handler,
+        f"{BASE_PATH}/milestone",
+        f"customerProjectId={project_id}&derivedStatus=onTrack",
+    )
+    assert tracked["statusCode"] == 200
+    tracked_body = json.loads(tracked["body"])
+    assert len(tracked_body) == 1
+    assert tracked_body[0]["id"] == ms3
+
+    unknown = _get(
+        reads.list_milestone_handler,
+        f"{BASE_PATH}/milestone",
+        "derivedStatus=bogus",
+    )
+    assert unknown["statusCode"] == 400
+    assert "derivedStatus" in json.loads(unknown["body"])["message"]
+
+    empty = _get(
+        reads.list_milestone_handler,
+        f"{BASE_PATH}/milestone",
+        "derivedStatus=",
+    )
+    assert empty["statusCode"] == 400
+
+
+def test_milestone_and_site_fields_allowlists_extended_and_unknown_is_400(
+    as_caller: Any,
+    vp: Any,
+    dsql: Any,
+    seeded: Any,
+    publisher: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The new four-date/derived-status attributes are selectable via
+    ``fields=`` on both read models; an unknown attribute is a 400 naming it."""
+    as_caller(ADMIN)
+    _freeze_now(monkeypatch, datetime(2027, 2, 10, tzinfo=UTC))
+    _seed_dated_milestone(
+        seeded, computed=datetime(2027, 2, 25, tzinfo=UTC), derived="onTrack"
+    )
+
+    milestone_response = _get(
+        reads.list_milestone_handler,
+        f"{BASE_PATH}/milestone",
+        "fields=derivedStatus,forecastOverridden,computedForecastDate",
+    )
+    assert milestone_response["statusCode"] == 200
+    milestone = json.loads(milestone_response["body"])[0]
+    assert milestone.get("derivedStatus") == "atRisk"
+    assert milestone.get("forecastOverridden") is False
+    assert milestone.get("computedForecastDate") == "2027-02-25T00:00:00+00:00"
+    assert {
+        "id",
+        "href",
+        "@type",
+        "customerProjectId",
+        "orderId",
+        "dueDate",
+        "state",
+        "jeopardy",
+    } <= set(milestone.keys())
+
+    milestone_unknown = _get(
+        reads.list_milestone_handler,
+        f"{BASE_PATH}/milestone",
+        "fields=bogusField",
+    )
+    assert milestone_unknown["statusCode"] == 400
+    assert "bogusField" in json.loads(milestone_unknown["body"])["message"]
+
+    site_response = _get(
+        reads.list_project_site_handler,
+        f"{BASE_PATH}/projectSite",
+        "fields=derivedStatus,siteLeadTimeDays,slaBasisSource",
+    )
+    assert site_response["statusCode"] == 200
+    site = json.loads(site_response["body"])[0]
+    assert "derivedStatus" in site
+    assert "siteLeadTimeDays" in site
+    assert "slaBasisSource" in site
+
+    site_unknown = _get(
+        reads.list_project_site_handler,
+        f"{BASE_PATH}/projectSite",
+        "fields=nope",
+    )
+    assert site_unknown["statusCode"] == 400
+    assert "nope" in json.loads(site_unknown["body"])["message"]
+
+
+def test_project_site_and_site_service_reads_expose_four_dates_and_derived_status(
+    as_caller: Any,
+    vp: Any,
+    dsql: Any,
+    seeded: Any,
+    publisher: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The site and its site service carry the four dates, SLA basis + source,
+    site lead time, computed/effective forecast, override flags and the
+    recomputed derived status."""
+    as_caller(ADMIN)
+    _freeze_now(monkeypatch, datetime(2027, 2, 10, tzinfo=UTC))
+    site_id = str(seeded["site"]["id"])
+    order_row_id = str(seeded["order"]["id"])
+    requested = datetime(2027, 3, 31, tzinfo=UTC)
+    committed = datetime(2027, 2, 20, tzinfo=UTC)
+    forecast = datetime(2027, 2, 25, tzinfo=UTC)
+
+    def work(conn: Any) -> str:
+        item = repository.get_order_item(
+            conn, order_project_id=order_row_id, order_item_id="oi-1"
+        )
+        assert item is not None
+        item_id = str(item["id"])
+        _configure_order_snapshot(
+            conn,
+            order_row_id,
+            acceptance=datetime(2027, 1, 15, tzinfo=UTC),
+            committed=committed,
+            lead_time_days=14,
+        )
+        repository.update_order_item_four_dates(
+            conn,
+            item_id=item_id,
+            requested_date=requested,
+            committed_date=committed,
+            computed_forecast_date=forecast,
+            actual_date=None,
+            sla_basis_date=committed,
+            sla_basis_source="committed",
+            derived_status="onTrack",
+        )
+        repository.update_site_four_dates(
+            conn,
+            site_id=site_id,
+            requested_date=requested,
+            committed_date=committed,
+            computed_forecast_date=forecast,
+            actual_date=None,
+            sla_basis_date=committed,
+            sla_basis_source="committed",
+            site_lead_time_days=14,
+            derived_status="onTrack",
+        )
+        return item_id
+
+    item_id = db.transaction(work, provider=deps.get_provider())
+    response = _get(
+        reads.get_project_site_handler, f"{BASE_PATH}/projectSite/{site_id}"
+    )
+    assert response["statusCode"] == 200
+    site = json.loads(response["body"])
+    assert site.get("requestedDate") == "2027-03-31T00:00:00+00:00"
+    assert site.get("committedDate") == "2027-02-20T00:00:00+00:00"
+    assert site.get("forecastDate") == "2027-02-25T00:00:00+00:00"
+    assert "actualDate" in site and site["actualDate"] is None
+    assert site.get("slaBasisDate") == "2027-02-20T00:00:00+00:00"
+    assert site.get("slaBasisSource") == "committed"
+    assert site.get("siteLeadTimeDays") == 14
+    assert site.get("derivedStatus") == "atRisk"
+
+    services = site.get("services")
+    assert isinstance(services, list) and len(services) == 1
+    service = services[0]
+    assert service.get("id") == item_id
+    assert service.get("href") == f"{BASE_PATH}/siteService/{item_id}"
+    assert service.get("siteId") == site_id
+    assert service.get("orderItemId") == "oi-1"
+    assert service.get("orderId") == str(seeded["order"]["order_id"])
+    assert service.get("fulfillmentStatus") == "inProgress"
+    assert service.get("requestedDate") == "2027-03-31T00:00:00+00:00"
+    assert service.get("committedDate") == "2027-02-20T00:00:00+00:00"
+    assert service.get("forecastDate") == "2027-02-25T00:00:00+00:00"
+    assert service.get("computedForecastDate") == "2027-02-25T00:00:00+00:00"
+    assert "actualDate" in service and service["actualDate"] is None
+    assert service.get("slaBasisDate") == "2027-02-20T00:00:00+00:00"
+    assert service.get("slaBasisSource") == "committed"
+    assert service.get("derivedStatus") == "atRisk"
+    assert service.get("forecastOverridden") is False
+    assert "forecastOverride" not in service
+
+
+def test_milestone_of_unassigned_customer_is_refused_with_no_item_data(
+    as_caller: Any, vp: Any, dsql: Any, seeded: Any, publisher: Any
+) -> None:
+    """The per-item ``readProjectData`` decision keeps an unassigned PM out:
+    403 with no milestone data in the body."""
+    other_project_id = str(seeded["other"]["id"])
+    requested = datetime(2027, 3, 31, tzinfo=UTC)
+
+    def work(conn: Any) -> str:
+        order, _ = repository.find_or_create_order(
+            conn,
+            project_id=other_project_id,
+            order_id=str(uuid.uuid4()),
+            order_state="inProgress",
+            requested_completion_date=requested,
+        )
+        milestone, _ = repository.find_or_create_milestone(
+            conn,
+            project_id=other_project_id,
+            order_project_id=str(order["id"]),
+            name="Secret milestone",
+            due_date=requested,
+        )
+        return str(milestone["id"])
+
+    milestone_id = db.transaction(work, provider=deps.get_provider())
+    as_caller(PM)
+    response = _get(
+        reads.get_milestone_handler, f"{BASE_PATH}/milestone/{milestone_id}"
+    )
+    assert response["statusCode"] == 403
+    assert milestone_id not in response["body"]
+    assert "Secret milestone" not in response["body"]

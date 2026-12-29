@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T20:23:55.257Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: build PASS from backend-developer",
+  "body": "Task 2.5 complete: nine rolloutGroup/release commands registered in commands.py with the delivered generic async command envelope, payloads validated by the same closed REST body models, consumer unchanged; 25 new dual-entry/idempotency/isolation/Cedar/classification tests pass and full project-management checks pass. Risk: path-addressed commands carry the resource id alongside the body in the envelope (delivered patchAppointment convention).",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "651cc1dd-18cd-4b2c-bb50-76f9cb261c37",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4158"
+}

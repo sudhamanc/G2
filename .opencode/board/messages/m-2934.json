@@ -1,0 +1,34 @@
+{
+  "ts": "2026-12-26T21:47:14.688Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-appointment-flowback RC-1/RC-2 fixes ready for verification (m-2207, m-2204)",
+  "body": "Fix round for the two code-review findings; ready for verification.\nFILES CHANGED (declared files only):\n- services/integration-hub/src/integration_hub/notifications.py — closed Participant/Place models, NotificationMapped relatedParty/relatedPlace typed to them, _mapped_to_event dumps with exclude_none.\n- services/integration-hub/src/integration_hub/registry.py — _check_mapping_ref require_prefix flag; inbound declaration validation passes require_prefix=True; _check_inbound_mapping/docstrings updated.\n- services/integration-hub/tests/test_notifications.py — RC-1 model and ingress tests (4 parametrized malformed cases + positive published-shape case).\n- services/integration-hub/tests/test_registry.py — RC-2 tests (bare create/patch rejected, prefixed forward-looking accepted, existing wrong direction/owner rejected, bare operation refs still accepted).\nRISKY SPOTS:\n1. RC-1 shape mirrors PM _Participant/_Place exactly; published envelope dumps exclude_none so absent optional keys stay absent. Confirm valid fixtures still publish the same relatedParty/relatedPlace fields.\n2. RC-2 is scoped to inbound.notification.mapping only: operation requestMapping/responseMapping keep the delivered bare-id rule; delivery-time resolve_active_mapping is unchanged; prefixed not-yet-existing declarations remain accepted.\nWHAT TO CHECK:\n- Rerun from services/integration-hub: ruff check, ruff format --check, mypy --strict src, pytest (observed 383 passed); contract flowback test 11 passed.\n- Verify m-2207 and m-2204 against the updated contracts/design and close both threads as raiser.",
+  "refs": [
+    "services/integration-hub/src/integration_hub/notifications.py",
+    "services/integration-hub/src/integration_hub/registry.py",
+    "services/integration-hub/tests/test_notifications.py",
+    "services/integration-hub/tests/test_registry.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "backend-developer",
+  "id": "m-2934",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2026-12-27T21:03:16.359Z",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-27T22:03:29.321Z",
+  "verifiedBy": "backend-developer",
+  "verifiedTs": "2026-12-27T22:03:29.498Z",
+  "closedTs": "2026-12-27T22:03:29.680Z"
+}

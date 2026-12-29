@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T23:30:11.351Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-4311",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed F-07 in services/project-management/src/project_management/projection.py: removed _project_orders (unbounded per-project scan), _is_umbrella_aggregate_row and _find_umbrella_aggregate (mirror-key scan + get_order_items per candidate). refresh_rollup and apply_jeopardy resolve the umbrella from the order read-back's parentOrderReference.id via repository.get_order_by_order_id (one indexed read); classification comes from order_resource.orderClassification (umpire aggregate check is classification == umbrella; apply_jeopardy tolerates an order read-back NOT_FOUND and still raises OrderNotLinkedYet). ensure_project no longer inspects mirror keys. Tests added in test_projection_hierarchy.py: project with 30 unrelated order rows before umbrella/child; refresh_rollup and apply_jeopardy assert no project_order project scan SQL and <= 8 order-item reads, with umbrella milestone achieved/jeopardy set. project-management 904 passed; ruff/format/mypy clean.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4350"
+}

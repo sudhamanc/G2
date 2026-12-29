@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:09:04.694Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: requirements PASS from product-analyst",
+  "body": "Wrote proposal.md and additive delta specs for the thin vertical-slice UI. studio (4 ADDED requirements, 22 scenarios): minimal order-operations screen — plan graph and order status from event-fed status projections only, access gating and not-found/error/refused states, live updates from orchestration events with live indicator/stale banner/30 s fallback, and the fallout queue with confirmed retry/skip/compensate (compensate before PONR only, idempotent, refusals shown). project-portal (3 ADDED requirements, 13 scenarios): live order/site status view — sites, services and milestones from the project's scoped projections, empty/failed/unassigned states, and live updates from order and milestone events. Planned-baseline cockpit and portal requirements are left untouched. openspec validate --strict passes; proposal and specs are done. Remaining risk: live event fan-out for the new Studio channels (/orders/{orderId}, /ops/fallout) and the portal's order/milestone events is not provisioned in the repo and this change's build scope is frontend-only — raised as board red-flag m-2843 (major, owner solution-architect) for the HLD; the <=30 s projection refresh is the specified fallback.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "ffec1414-1617-4d44-9ae1-fc2ab44c08a0",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2870"
+}

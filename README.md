@@ -485,14 +485,15 @@ uv sync        # Python workspace venv + dev tools
 | `npm run smoke` | post-deploy smoke test against the health endpoint |
 | `node .factory/node_modules/software-factory/bin/software-factory.mjs dashboard` | [Factory command center](docs/runbooks/factory-command-center.md) → http://localhost:4711 |
 
-Deployment is human-gated: `cdk deploy` / `cdk destroy` require approval. See
+The factory releases to dev with `node scripts/release.mjs apply --target=dev`, which stops
+before deleting or replacing anything live. Teardown needs a person. See
 the [deploy runbook](docs/runbooks/deploy-dev.md).
 
 ---
 
 ## Built by the software factory
 
-Galaxy uses the [shared Factory](https://github.com/sudhamanc/factory/tree/ccd987c5d8aa91ca923620d9db1da25b4df621fb). Use Node 24.5+ and run the following from the root of each trusted Galaxy checkout. Install the project dependencies using the setup steps above so `npx openspec` resolves Galaxy’s local pin.
+Galaxy uses the [shared Factory](https://github.com/sudhamanc/factory/tree/9edbfc83939ccb8749d54b2fcc699c23fcd6f99c). Use Node 24.5+ and run the following from the root of each trusted Galaxy checkout. Install the project dependencies using the setup steps above so `npx openspec` resolves Galaxy’s local pin.
 
 ```bash
 npm ci --prefix .factory --ignore-scripts
@@ -510,7 +511,7 @@ software factory**: a pipeline of specialist agents (product analyst, spec valid
 architect, technical designer, security reviewer, delivery planner, backend /
 frontend / agent / devops developers, test engineer, code reviewer, technical
 writer) that collaborate through a **handoff protocol** and a persistent
-**collaboration board**, with the human approving deploys and escalations.
+**collaboration board**, with the human handling escalations and teardown.
 
 ```
 /factory <high-level requirement>     run the full pipeline

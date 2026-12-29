@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:55:49.561Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: threat-model PASS from security-reviewer",
+  "body": "STRIDE threat model written to factory/threat-model.md for add-capability-registry against the LLD, contracts, ADRs and delivered code. Verified: fail-closed authn/authz on all new hub and orchestration routes (Cedar manage/viewCapabilityRouting for integrationEngineer User only, resolveCapability named-Client for orchestration M2M only, viewOrchestrationData/orchestrationCommand for manualTask with CPM denied); side-effect-free resolution query with stack-config hub URL, bounded timeouts, closed response model, no SSRF; capability-step resolution/pinning at plan-item creation with explicit sync 400/async log+ack unregistered-capability semantics and no re-resolution on retry/rollover; completion command owning one guarded transaction with completionData confined to orchestration_plan_item.completion_data (not logs/events/audit/callback/step results); versioned/audited effective-dated routing with capability immutability and unique priority; one-open-task partial unique index + OCC/guarded UPDATEs; parameterized DSQL with non-indexed jsonb and correct migration numbering; transactional outbox integrity; no new secret, no new callback endpoint, no new agent/MCP/UI surface, no new stack/API/Lambda. Five advisory minor findings (F-1..F-5) owned by technical-designer, posted as non-actionable board messages m-3206, m-3208, m-3209, m-3210, m-3211; none changes a spec scenario or blocks build. Residual risks recorded, including order-supplied routing context (R-1) and internal-global manual-task visibility (R-2). No blocker or major remains.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "6f10afcf-2f54-455e-ba95-2ba52122f3ae",
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3222"
+}

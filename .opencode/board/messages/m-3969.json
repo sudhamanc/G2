@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-28T03:51:08.321Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "advisory: SEC-A3 (nit) operator smoke script failure output detail",
+  "body": "Advisory nit only, owner devops-engineer (PASS on digest aee2fc8c). scripts/smoke_archetype_registry.py:373-378,910-911 prints _short(exc) on sign-in/policy/SSM failure; AWS/Cognito error text does not echo the password or secret value (tests/integration/cognito_auth.py SignInError carries the Cognito error message only), so no credential leak; output may include request ids/error detail in operator logs. Optional: print only the exception class for failure summaries. Verified on the new digest: no embedded secrets or host literals (values from infra/cdk-outputs.dev.json and Secrets Manager secret name galaxy/dev/identity/admin-user-password read at run time), throwaway Cognito users use secrets.choice-generated passwords deleted best-effort in finally, py_compile OK, --list-checks exit 0 (C01-C12), not invoked by any automated test (grep over tests/, services/, packages/, infra/). Runbook docs/runbooks/archetype-registry-release.md is human-gated and records the same. Evidence: openspec/changes/add-archetype-registry/factory/review-security.md SEC-A3. Advisory allows PASS.",
+  "refs": [
+    "scripts/smoke_archetype_registry.py"
+  ],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3969"
+}

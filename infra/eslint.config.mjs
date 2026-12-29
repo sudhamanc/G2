@@ -9,10 +9,14 @@ export default tseslint.config(
       'coverage/',
       'dist/',
       'cdk-outputs*.json',
-      // Python lambda standalone uv virtualenvs live under infra/lambda/*/.venv;
-      // their third-party dependencies (e.g. aws-lambda-powertools) ship .js
-      // assets that are not Galaxy TypeScript source.
-      '**/.venv/',
+      // Python workspaces under infra/lambda carry their own .venv trees
+      // (thousands of third-party JS/text files); never lint or crawl them.
+      '**/.venv/**',
+      '**/venv/**',
+      '**/__pycache__/**',
+      '**/.pytest_cache/**',
+      '**/.mypy_cache/**',
+      '**/.ruff_cache/**',
     ],
   },
   ...tseslint.configs.recommended,

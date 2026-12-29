@@ -22,6 +22,7 @@ import os
 import warnings
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from importlib import resources
 from types import TracebackType
 from typing import Any
 
@@ -51,6 +52,7 @@ __all__ = [
     "create_idempotency_table",
     "make_api_event",
     "parse_log_lines",
+    "scheduling_cases",
 ]
 
 
@@ -243,3 +245,24 @@ def idempotency_table(
     context and is discarded automatically (review-code-5).
     """
     yield create_idempotency_table(table_name, region)
+
+
+def scheduling_cases() -> dict[str, Any]:
+    """Load the shared four-date derivation fixture set (ADR-0040).
+
+    Reads ``galaxy_common/fixtures/scheduling_cases.json`` (packaged with the
+    library) and returns the parsed document: ``formatVersion``, the default
+    acceptance date, lead time and at-risk window, and ``cases`` mapping each
+    group (``slaBasis``, ``planItemDerived``, ``productForecasts``,
+    ``planItemForecasts``, ``siteLeadTime``, ``projectDerivedStatus``,
+    ``siteForecast``, ``aggregateSiteStatus``) to its list of case objects.
+    Each call returns a fresh copy parsed from the packaged JSON, so the
+    orchestration and project-management suites iterate the same cases.
+    """
+    resource = resources.files("galaxy_common").joinpath(
+        "fixtures/scheduling_cases.json"
+    )
+    raw = json.loads(resource.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise TypeError("scheduling_cases.json must contain a JSON object")
+    return {str(key): value for key, value in raw.items()}

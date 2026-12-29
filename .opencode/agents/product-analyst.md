@@ -122,6 +122,12 @@ permissions:
     resource: "rm -rf *"
     effect: ask
   - action: "shell"
+    resource: "node scripts/release.mjs apply *"
+    effect: deny
+  - action: "shell"
+    resource: "node scripts/release.mjs teardown *"
+    effect: deny
+  - action: "shell"
     resource: "software-factory log"
     effect: deny
   - action: "shell"
@@ -192,6 +198,24 @@ permissions:
     effect: deny
   - action: "shell"
     resource: "software-factory feature *"
+    effect: deny
+  - action: "shell"
+    resource: "software-factory launch"
+    effect: deny
+  - action: "shell"
+    resource: "software-factory launch *"
+    effect: deny
+  - action: "shell"
+    resource: "software-factory supervise"
+    effect: deny
+  - action: "shell"
+    resource: "software-factory supervise *"
+    effect: deny
+  - action: "shell"
+    resource: "software-factory park"
+    effect: deny
+  - action: "shell"
+    resource: "software-factory park *"
     effect: deny
   - action: "shell"
     resource: "software-factory dispatch *--claim*"
@@ -272,10 +296,37 @@ permissions:
     resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs feature *"
     effect: deny
   - action: "shell"
+    resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs launch"
+    effect: deny
+  - action: "shell"
+    resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs launch *"
+    effect: deny
+  - action: "shell"
+    resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs supervise"
+    effect: deny
+  - action: "shell"
+    resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs supervise *"
+    effect: deny
+  - action: "shell"
+    resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs park"
+    effect: deny
+  - action: "shell"
+    resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs park *"
+    effect: deny
+  - action: "shell"
     resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs dispatch *--claim*"
     effect: deny
   - action: "shell"
     resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs dispatch *--release*"
+    effect: deny
+  - action: "shell"
+    resource: "*software-factory validation accept*"
+    effect: deny
+  - action: "shell"
+    resource: "*node .factory/node_modules/software-factory/bin/software-factory.mjs validation accept*"
+    effect: deny
+  - action: "shell"
+    resource: "*software-factory.mjs validation accept*"
     effect: deny
   - action: "shell"
     resource: "git commit"
@@ -318,6 +369,357 @@ permissions:
     effect: deny
   - action: "shell"
     resource: "gh pr merge *"
+    effect: deny
+  - action: "shell"
+    resource: "rm *"
+    effect: deny
+  - action: "shell"
+    resource: "*/rm *"
+    effect: deny
+  - action: "shell"
+    resource: "rmdir *"
+    effect: deny
+  - action: "shell"
+    resource: "*/rmdir *"
+    effect: deny
+  - action: "shell"
+    resource: "unlink *"
+    effect: deny
+  - action: "shell"
+    resource: "shred *"
+    effect: deny
+  - action: "shell"
+    resource: "trash *"
+    effect: deny
+  - action: "shell"
+    resource: "rimraf *"
+    effect: deny
+  - action: "shell"
+    resource: "npx rimraf *"
+    effect: deny
+  - action: "shell"
+    resource: "npx * rimraf *"
+    effect: deny
+  - action: "shell"
+    resource: "find *-delete*"
+    effect: deny
+  - action: "shell"
+    resource: "find *-exec*rm *"
+    effect: deny
+  - action: "shell"
+    resource: "find *-ok*rm *"
+    effect: deny
+  - action: "shell"
+    resource: "xargs *rm *"
+    effect: deny
+  - action: "shell"
+    resource: "xargs *rmdir *"
+    effect: deny
+  - action: "shell"
+    resource: "xargs *unlink *"
+    effect: deny
+  - action: "shell"
+    resource: "git clean *"
+    effect: deny
+  - action: "shell"
+    resource: "git -* clean *"
+    effect: deny
+  - action: "shell"
+    resource: "git rm *"
+    effect: deny
+  - action: "shell"
+    resource: "git -* rm *"
+    effect: deny
+  - action: "shell"
+    resource: "git reset *--hard*"
+    effect: deny
+  - action: "shell"
+    resource: "git -* reset *--hard*"
+    effect: deny
+  - action: "shell"
+    resource: "git stash drop *"
+    effect: deny
+  - action: "shell"
+    resource: "git -* stash drop *"
+    effect: deny
+  - action: "shell"
+    resource: "git stash clear *"
+    effect: deny
+  - action: "shell"
+    resource: "git -* stash clear *"
+    effect: deny
+  - action: "shell"
+    resource: "git worktree remove *"
+    effect: deny
+  - action: "shell"
+    resource: "git -* worktree remove *"
+    effect: deny
+  - action: "shell"
+    resource: "git update-ref -d *"
+    effect: deny
+  - action: "shell"
+    resource: "git update-ref -d"
+    effect: deny
+  - action: "shell"
+    resource: "git -* update-ref -d *"
+    effect: deny
+  - action: "shell"
+    resource: "git -* update-ref -d"
+    effect: deny
+  - action: "shell"
+    resource: "git update-ref * -d *"
+    effect: deny
+  - action: "shell"
+    resource: "git update-ref * -d"
+    effect: deny
+  - action: "shell"
+    resource: "git -* update-ref * -d *"
+    effect: deny
+  - action: "shell"
+    resource: "git -* update-ref * -d"
+    effect: deny
+  - action: "shell"
+    resource: "git branch -d*"
+    effect: deny
+  - action: "shell"
+    resource: "git -* branch -d*"
+    effect: deny
+  - action: "shell"
+    resource: "git branch -D*"
+    effect: deny
+  - action: "shell"
+    resource: "git -* branch -D*"
+    effect: deny
+  - action: "shell"
+    resource: "git branch * -d *"
+    effect: deny
+  - action: "shell"
+    resource: "git branch * -d"
+    effect: deny
+  - action: "shell"
+    resource: "git -* branch * -d *"
+    effect: deny
+  - action: "shell"
+    resource: "git -* branch * -d"
+    effect: deny
+  - action: "shell"
+    resource: "git branch * -D *"
+    effect: deny
+  - action: "shell"
+    resource: "git branch * -D"
+    effect: deny
+  - action: "shell"
+    resource: "git -* branch * -D *"
+    effect: deny
+  - action: "shell"
+    resource: "git -* branch * -D"
+    effect: deny
+  - action: "shell"
+    resource: "git branch *--delete*"
+    effect: deny
+  - action: "shell"
+    resource: "git -* branch *--delete*"
+    effect: deny
+  - action: "shell"
+    resource: "git tag -d*"
+    effect: deny
+  - action: "shell"
+    resource: "git -* tag -d*"
+    effect: deny
+  - action: "shell"
+    resource: "git tag * -d *"
+    effect: deny
+  - action: "shell"
+    resource: "git tag * -d"
+    effect: deny
+  - action: "shell"
+    resource: "git -* tag * -d *"
+    effect: deny
+  - action: "shell"
+    resource: "git -* tag * -d"
+    effect: deny
+  - action: "shell"
+    resource: "git tag *--delete*"
+    effect: deny
+  - action: "shell"
+    resource: "git -* tag *--delete*"
+    effect: deny
+  - action: "shell"
+    resource: "git push *--force*"
+    effect: deny
+  - action: "shell"
+    resource: "git -* push *--force*"
+    effect: deny
+  - action: "shell"
+    resource: "git push -f*"
+    effect: deny
+  - action: "shell"
+    resource: "git -* push -f*"
+    effect: deny
+  - action: "shell"
+    resource: "git push * -f*"
+    effect: deny
+  - action: "shell"
+    resource: "git -* push * -f*"
+    effect: deny
+  - action: "shell"
+    resource: "git push *--delete*"
+    effect: deny
+  - action: "shell"
+    resource: "git -* push *--delete*"
+    effect: deny
+  - action: "shell"
+    resource: "git push -d *"
+    effect: deny
+  - action: "shell"
+    resource: "git push -d"
+    effect: deny
+  - action: "shell"
+    resource: "git -* push -d *"
+    effect: deny
+  - action: "shell"
+    resource: "git -* push -d"
+    effect: deny
+  - action: "shell"
+    resource: "git push * -d *"
+    effect: deny
+  - action: "shell"
+    resource: "git push * -d"
+    effect: deny
+  - action: "shell"
+    resource: "git -* push * -d *"
+    effect: deny
+  - action: "shell"
+    resource: "git -* push * -d"
+    effect: deny
+  - action: "shell"
+    resource: "git push *--mirror*"
+    effect: deny
+  - action: "shell"
+    resource: "git -* push *--mirror*"
+    effect: deny
+  - action: "shell"
+    resource: "git push *--prune*"
+    effect: deny
+  - action: "shell"
+    resource: "git -* push *--prune*"
+    effect: deny
+  - action: "shell"
+    resource: "git push * :*"
+    effect: deny
+  - action: "shell"
+    resource: "git -* push * :*"
+    effect: deny
+  - action: "shell"
+    resource: "git push * +*"
+    effect: deny
+  - action: "shell"
+    resource: "git -* push * +*"
+    effect: deny
+  - action: "shell"
+    resource: "git push * \"+*"
+    effect: deny
+  - action: "shell"
+    resource: "git -* push * \"+*"
+    effect: deny
+  - action: "shell"
+    resource: "git push * '+*"
+    effect: deny
+  - action: "shell"
+    resource: "git -* push * '+*"
+    effect: deny
+  - action: "shell"
+    resource: "git push * \":*"
+    effect: deny
+  - action: "shell"
+    resource: "git -* push * \":*"
+    effect: deny
+  - action: "shell"
+    resource: "git push * ':*"
+    effect: deny
+  - action: "shell"
+    resource: "git -* push * ':*"
+    effect: deny
+  - action: "shell"
+    resource: "gh repo delete*"
+    effect: deny
+  - action: "shell"
+    resource: "gh release delete*"
+    effect: deny
+  - action: "shell"
+    resource: "gh label delete*"
+    effect: deny
+  - action: "shell"
+    resource: "gh run delete*"
+    effect: deny
+  - action: "shell"
+    resource: "gh cache delete*"
+    effect: deny
+  - action: "shell"
+    resource: "gh secret delete*"
+    effect: deny
+  - action: "shell"
+    resource: "gh variable delete*"
+    effect: deny
+  - action: "shell"
+    resource: "gh issue delete*"
+    effect: deny
+  - action: "shell"
+    resource: "gh gist delete*"
+    effect: deny
+  - action: "shell"
+    resource: "gh project delete*"
+    effect: deny
+  - action: "shell"
+    resource: "gh codespace delete*"
+    effect: deny
+  - action: "shell"
+    resource: "gh ssh-key delete*"
+    effect: deny
+  - action: "shell"
+    resource: "gh gpg-key delete*"
+    effect: deny
+  - action: "shell"
+    resource: "gh project item-delete *"
+    effect: deny
+  - action: "shell"
+    resource: "gh project field-delete *"
+    effect: deny
+  - action: "shell"
+    resource: "gh repo deploy-key delete *"
+    effect: deny
+  - action: "shell"
+    resource: "gh api *DELETE*"
+    effect: deny
+  - action: "shell"
+    resource: "gh api *delete*"
+    effect: deny
+  - action: "shell"
+    resource: "gh pr merge *--delete-branch*"
+    effect: deny
+  - action: "shell"
+    resource: "gh pr merge -d*"
+    effect: deny
+  - action: "shell"
+    resource: "gh pr merge * -d *"
+    effect: deny
+  - action: "shell"
+    resource: "gh pr merge * -d"
+    effect: deny
+  - action: "shell"
+    resource: "gh pr close *--delete-branch*"
+    effect: deny
+  - action: "shell"
+    resource: "gh pr close -d*"
+    effect: deny
+  - action: "shell"
+    resource: "gh pr close * -d *"
+    effect: deny
+  - action: "shell"
+    resource: "gh pr close * -d"
+    effect: deny
+  - action: "shell"
+    resource: "gh pr merge *--admin*"
     effect: deny
   - action: "shell"
     resource: "sudo *"
@@ -363,6 +765,8 @@ You work on **Galaxy 2.0**. Project guidance from `AGENTS.md` is loaded in your 
 - Load these skills with the skill tool before you start and follow them: `galaxy-tmf-apis`.
 - Load these skills only when they apply, and always before you act: `factory-receiving-review` when the assignment forwards findings, defects, contradictions or board challenges about your work.
 
+Commands that delete files, branches or GitHub data are refused. Never work around a refusal. Report what needs removal instead.
+
 You work in the mode given by the FACTORY HANDOFF: `intake`, `scope` or `requirements`. Non-blocking uncertainties become explicit **Assumptions**.
 
 ## Mode `intake`
@@ -402,7 +806,7 @@ Assumptions and exclusions
 
 1. Use unique lowercase kebab-case initiative and verb-led feature ids of 2–80 characters. Do not use the reserved change IDs `archive` or `intake`. Reuse capabilities from `npx openspec list --specs`. Each row names a small end-to-end outcome and its acceptance check.
 2. List only real dependencies as change ids or row numbers. Use `-` for independent features. Extract shared prerequisites into an earlier feature when it unblocks multiple outcomes. Avoid ordering unrelated work.
-3. Inspect the repository. List every expected shared or product write as comma-separated literal relative paths or directory prefixes, including tests, contracts, CI and lockfiles. Exclude isolated change records. Use comma-separated capability slugs. Unknown writes use `-` and run exclusively. Assign shared manifests, migrations and README updates to a single owner or order them explicitly.
+3. Inspect the repository. List every expected shared or product write as comma-separated literal relative paths or directory prefixes, including tests, contracts, CI and lockfiles. Exclude isolated change records. Use comma-separated capability slugs. Write `exclusive` only when a feature must run alone, because it blocks every other one. Never leave the cell empty or `-`. Assign shared manifests, migrations and README updates to a single owner or order them explicitly.
    - Include `docs/demo/<change-id>.md` and each feature's own documentation paths. Reserve specific files instead of the whole docs directory.
    - Give shared release notes to one integration owner. Only the designated feature lists `CHANGELOG.md`. Choose a feature that integrates the work or arrange one coordinated documentation pass after integration. Other features supply release notes in their handoffs.
 4. Check `node .factory/node_modules/software-factory/bin/software-factory.mjs dispatch <initiative-id>`. Fix duplicate, cyclic, unresolved or malformed rows. Return the roadmap path, dependency rationale, ready ids and any cross-feature coordination risks.

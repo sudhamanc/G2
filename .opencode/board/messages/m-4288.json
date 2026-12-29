@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T22:00:37.949Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-appointment-flowback: test PASS from test-engineer",
+  "body": "Stage 9 re-test PASS at digest 18cbe00044cad5ecd2964455880a9e26f1e4e2d7fe2dd278f7fdec874ebf21cd (validation receipt 6167c3f4-fa15-4493-b743-5437509c601e:1, checked before and after the runs; digest identical before/after). All 22 scenarios (8 integration-hub + 14 project-management incl. the three D8 scenarios) plus D8/tm-3/RC-1/RC-2 hooks and the 5 review-focus rows map to named passing tests; all 68 cited test names re-confirmed present in the tree. Suites re-run green: integration-hub 383 passed / 83% cov, project-management 790 passed / 87% cov, py-common 437 passed / 94% cov (each ruff check + format --check + mypy --strict clean); contract suites 11 + 90 + 193 (9 xfailed, 3 xpassed, 0 failed) with appointment legs 25/25; redocly lint valid (2 pre-existing parallel-cluster warnings, not flowback); asyncapi bundle + validate clean; dev suite 7 skipped by default; openspec validate --strict valid. Base merge (9ac002b8: 3d768a93 perf + 04985684 roadmap-Writes) moved the digest; no change-scope production change. Only factory/test-report.md was refreshed — no test file edited. Remaining risk: deploy-gated evidence (live latency/throughput, concurrent re-delivery bus-duplicate observation, hub-registration second-CR idempotency, hub_outbox quarantine alarm) is recorded at the 11.1 deploy gate, not locally testable.",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": "6f0eec3b-4f9e-4958-87e4-5d3cc72f3059",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4288"
+}

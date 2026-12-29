@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T21:36:14.474Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1955",
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed: product-catalog module docstring now states the code order: authorize -> `null` values -> immutable `type`/`code` -> closed allow-list -> catch-all `name` -> load -> status rules (services/product-catalog/src/product_catalog/reference_data.py:24-26), matching the service-catalog mirror. Documentation only, no behavior change. Checks green in services/product-catalog: ruff check, ruff format --check ., mypy --strict src, pytest tests (352 passed).\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2912"
+}

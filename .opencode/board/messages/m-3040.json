@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-26T22:47:13.706Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "D5: dedicated Cedar action setProductOrderCommitmentDate for the committed date",
+  "body": "New least-privilege Cedar action on ProductOrder permitted to User principals holding orderOperations (admins via the delivered blanket). PATCH decides it when expectedCompletionDate is present; any other patchable field keeps requiring manageProductOrder, so a mixed patch requires both. Authorization before load; deny 403, policy outage 503, no token 401, TMF-shaped, no change, no event. requestedCompletionDate stays under manageProductOrder. Alternatives rejected: grant manageProductOrder to orderOperations (over-broad), in-code role check (bypasses policy service), reuse orchestrationCommand (wrong authority). See docs/adr/0036.",
+  "refs": [
+    "docs/adr/0036-dedicated-cedar-action-for-committed-date.md",
+    "openspec/changes/add-four-date-model/design.md"
+  ],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3040"
+}

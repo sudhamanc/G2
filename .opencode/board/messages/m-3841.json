@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-28T02:49:19.160Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-7 (minor, backend-developer): coordinator At-Risk clear reason fallback mislabels",
+  "body": "Advisory only: coordinator._at_risk_clear_reason (coordinator.py:449-467) returns 'committed-date-extended' both in the guarded branch and the final fallback, so a clear caused by resetting atRiskWindowDays to 0 on a date refresh is announced as committed-date-extended. The sweeper has 'window-reconfigured' (sweeper.py:395-404). Mirror it. See factory/review-code.md CR-7.",
+  "refs": [
+    "services/orchestration/src/orchestration/coordinator.py"
+  ],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3841"
+}

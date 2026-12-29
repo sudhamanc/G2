@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T00:27:32.054Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: test PASS from test-engineer",
+  "body": "Re-test PASS after SEC-5/SEC-6/SEC-7 fixes: added 6 revision-customer contract tests and 2 integration tests (revision customer guard sync+async; auto-release audit per site with redelivery no-op). Suites: PO 919, PM 905, SO 399, contract 417, integration 10, portal 90, studio 39, api-clients 3, cpq 247, infra 657; openspec strict, redocly lint, ruff/format, typechecks pass. Digest stable 3af2042783c90939791586ee33f88a17b6aadf6269b4ee1382d4db4f99d76764 before/after; validation receipt f6828b61-1 echoed. E2E/cloud SKIP (env disabled). Advisory SEC6-ORDER (umbrella revision order-scoped read precedes customer guard -> 503 instead of 400 under PM outage) and carried TEST-1 recorded.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "53a26307-4a45-4121-95fb-f2f662bf4284",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4397"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:23:42.219Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3509",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified: infra/lambda/orchestration-migrations tests/test_migrations.py 11 passed including byte-identity parity with services/orchestration/migrations 0025-0033; affected infra Jest stack suites 120 passed. No finding.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3908"
+}

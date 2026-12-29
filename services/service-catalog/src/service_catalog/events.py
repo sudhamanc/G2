@@ -27,46 +27,39 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from galaxy_common import db
 from galaxy_common.db import ConnectionProvider, Executor
-from galaxy_common.events import (
-    EventSpec,
-    HubPublishError,
-    OutboxRow,
-    OutboxWriter,
-    Publisher,
-)
-from galaxy_common.observability import (
-    get_correlation,
-    new_correlation_id,
-    setup_observability,
-)
+from galaxy_common.events import EventSpec, OutboxRow, OutboxWriter, Publisher
+from galaxy_common.observability import get_correlation, new_correlation_id
+from galaxy_common.outbox import OutboxBinding
 
 from service_catalog import deps
-from service_catalog import repository as repo
 from service_catalog.common import Doc
 
 __all__ = [
+    "ARCHETYPE_EVENT_TYPE",
     "COMPONENT",
+    "MODIFIER_EVENT_TYPE",
     "OUTBOX_TABLE",
     "PROMOTION_EVENT_TYPE",
     "OutboxSink",
+    "archetype_event",
+    "modifier_event",
     "pattern_event",
     "promotion_event_spec",
+    "publish_archetype_state_change_event",
+    "publish_modifier_state_change_event",
     "publish_outbox_row",
     "publish_reference_data_event",
     "reference_data_event",
     "rule_event",
     "spec_event",
+    "write_archetype_state_change_event",
+    "write_modifier_state_change_event",
     "write_promotion_event",
     "write_reference_data_event",
     "write_rule_state_change_event",
     "write_spec_state_change_event",
 ]
-
-_observability = setup_observability()
-_logger = _observability.logger
-_metrics = _observability.metrics
 
 COMPONENT = "service-catalog"
 OUTBOX_TABLE = "service_catalog_outbox"
@@ -76,6 +69,16 @@ OUTBOX_TABLE = "service_catalog_outbox"
 #: Subject = the promotion request id; ``correlationid`` present, **no**
 #: ``orderid``; written in the same transaction as every promotion state change.
 PROMOTION_EVENT_TYPE = "PromotionStateChangeEvent"
+
+#: The registry TMF event types (add-archetype-registry; envelope ``type`` =
+#: ``galaxy.service-catalog.ArchetypeStateChangeEvent`` /
+#: ``galaxy.service-catalog.ModifierStateChangeEvent``; ``source`` =
+#: ``urn:galaxy:service-catalog``). Subject = the definition id;
+#: ``correlationid`` present, **no** ``orderid``; written in the same
+#: transaction as create or retirement; zero on content edits, rejections,
+#: resolution and seeding.
+ARCHETYPE_EVENT_TYPE = "ArchetypeStateChangeEvent"
+MODIFIER_EVENT_TYPE = "ModifierStateChangeEvent"
 
 
 def spec_event(spec: Doc, *, new_status: str | None = None) -> EventSpec:
@@ -204,51 +207,167 @@ def write_reference_data_event(
     )
 
 
+def _deps_outbox_binding() -> OutboxBinding:
+    """Binding for the module-level single-row publishers.
+
+    Service-catalog has **no module-level binding** (design §D.10): the
+    :class:`OutboxSink` owns its own binding so its constructor-injected
+    publisher/provider seams are preserved. These two helpers resolve the live
+    ``deps`` seams at publish time, exactly as the tails they replace did.
+    """
+    return OutboxBinding(
+        table=OUTBOX_TABLE,
+        publisher=deps.get_publisher,
+        provider_default=deps.get_provider(),
+    )
+
+
 def publish_reference_data_event(row: OutboxRow) -> None:
     """Publish the committed reference-data row after the transaction; never
     raises.
 
-    On success the row is marked published with a conditional
-    ``UPDATE ... WHERE published_at IS NULL`` (publisher/sweeper races are
-    effect-free). On ``HubPublishError`` — or a marking failure — the row stays
-    unpublished and the hub sweeper recovers it; the API response is unaffected
-    (the change already committed).
+    Signature-identical shim over the shared post-commit publish tail
+    (design §D.10 / ADR-0032): the single row is handed to a binding built from
+    the live ``deps`` seams. On success the row is marked published with a
+    conditional ``UPDATE ... WHERE published_at IS NULL`` (publisher/sweeper
+    races are effect-free). On ``HubPublishError`` — or a marking failure — the
+    row stays unpublished and the hub sweeper recovers it; the API response is
+    unaffected (the change already committed).
     """
-    publisher = deps.get_publisher()
-    if publisher is None:
-        _logger.warning(
-            "no hub publisher configured; the sweeper will publish",
-            extra={"eventId": row.id},
-        )
-        return
-    try:
-        publisher.publish(row.envelope)
-    except HubPublishError as exc:
-        _logger.warning(
-            "hub publish failed; the outbox sweeper will recover the row",
-            extra={"eventId": row.id, "status": exc.status},
-        )
-        _metrics.add_metric("PublishFailures", "Count", 1)
-        return
-    except Exception as exc:  # noqa: BLE001 — a publish failure is never fatal
-        _logger.warning(
-            "hub publish errored; the outbox sweeper will recover the row",
-            extra={"eventId": row.id, "error_type": type(exc).__name__},
-        )
-        _metrics.add_metric("PublishFailures", "Count", 1)
-        return
+    _deps_outbox_binding().publish([row])
 
-    try:
-        db.transaction(
-            lambda conn: repo.mark_outbox_published(conn, row.id),
-            provider=deps.get_provider(),
-        )
-    except Exception as exc:  # noqa: BLE001 — marking is best-effort
-        _logger.warning(
-            "outbox publish marking failed; the sweeper will republish "
-            "(consumers dedupe on eventId)",
-            extra={"eventId": row.id, "error_type": type(exc).__name__},
-        )
+
+# --------------------------------------------------------------------------
+# Registry events (add-archetype-registry task 5.2)
+# --------------------------------------------------------------------------
+
+
+def archetype_event(archetype: Doc) -> EventSpec:
+    """``ArchetypeStateChangeEvent`` for an archetype definition in its new state.
+
+    Published exactly once per successful create (status ``active``) and
+    retirement (status ``retired``); content edits, rejections, resolution and
+    seeding publish nothing. ``order_id`` is ``None`` — a non-order event, so
+    the ``orderid`` extension is omitted. The payload names only ``id``,
+    ``code``, the optional ``name`` and ``status`` (contract › asyncapi ›
+    ArchetypeStateChange).
+    """
+    payload: dict[str, Any] = {"id": archetype["id"], "code": archetype["code"]}
+    name = archetype.get("name")
+    if name is not None:
+        payload["name"] = name
+    payload["status"] = archetype["status"]
+    return EventSpec(
+        component=COMPONENT,
+        event_type=ARCHETYPE_EVENT_TYPE,
+        subject=archetype["id"],
+        event={"archetype": payload},
+        order_id=None,
+    )
+
+
+def modifier_event(modifier: Doc) -> EventSpec:
+    """``ModifierStateChangeEvent`` for a modifier definition in its new state.
+
+    Published exactly once per successful create (status ``active``) and
+    retirement (status ``retired``); content edits, rejections, resolution and
+    seeding publish nothing. ``order_id`` is ``None`` — a non-order event, so
+    the ``orderid`` extension is omitted. The payload names only ``id``,
+    ``code``, the optional ``name`` and ``status`` (contract › asyncapi ›
+    ModifierStateChange).
+    """
+    payload: dict[str, Any] = {"id": modifier["id"], "code": modifier["code"]}
+    name = modifier.get("name")
+    if name is not None:
+        payload["name"] = name
+    payload["status"] = modifier["status"]
+    return EventSpec(
+        component=COMPONENT,
+        event_type=MODIFIER_EVENT_TYPE,
+        subject=modifier["id"],
+        event={"modifier": payload},
+        order_id=None,
+    )
+
+
+def write_archetype_state_change_event(
+    conn: Executor,
+    *,
+    archetype_id: str,
+    code: str,
+    status: str,
+    correlation_id: str,
+    name: str | None = None,
+) -> OutboxRow:
+    """Write the archetype outbox row **inside the caller's transaction**.
+
+    ``assert_no_secrets`` runs before the row is written (py-common, fail
+    closed). Returns the written row (id == envelope ``eventId``) so the caller
+    can publish it after commit. Written only on create and retirement — content
+    edits and rejections call nothing.
+    """
+    spec = archetype_event(
+        {
+            "id": archetype_id,
+            "code": code,
+            "name": name,
+            "status": status,
+        }
+    )
+    return OutboxWriter(table=OUTBOX_TABLE).write(
+        conn, spec, correlation_id=correlation_id
+    )
+
+
+def write_modifier_state_change_event(
+    conn: Executor,
+    *,
+    modifier_id: str,
+    code: str,
+    status: str,
+    correlation_id: str,
+    name: str | None = None,
+) -> OutboxRow:
+    """Write the modifier outbox row **inside the caller's transaction**.
+
+    ``assert_no_secrets`` runs before the row is written (py-common, fail
+    closed). Returns the written row (id == envelope ``eventId``) so the caller
+    can publish it after commit. Written only on create and retirement — content
+    edits and rejections call nothing.
+    """
+    spec = modifier_event(
+        {
+            "id": modifier_id,
+            "code": code,
+            "name": name,
+            "status": status,
+        }
+    )
+    return OutboxWriter(table=OUTBOX_TABLE).write(
+        conn, spec, correlation_id=correlation_id
+    )
+
+
+def publish_archetype_state_change_event(row: OutboxRow) -> None:
+    """Publish the committed archetype row after the transaction; never raises.
+
+    Publish failures (``HubPublishError`` or any transport error) and marking
+    failures are absorbed: the row stays unpublished and the hub sweeper
+    recovers it, so the API response is unaffected (the change already
+    committed).
+    """
+    publish_outbox_row(row)
+
+
+def publish_modifier_state_change_event(row: OutboxRow) -> None:
+    """Publish the committed modifier row after the transaction; never raises.
+
+    Publish failures (``HubPublishError`` or any transport error) and marking
+    failures are absorbed: the row stays unpublished and the hub sweeper
+    recovers it, so the API response is unaffected (the change already
+    committed).
+    """
+    publish_outbox_row(row)
 
 
 # --------------------------------------------------------------------------
@@ -368,46 +487,14 @@ def write_rule_state_change_event(
 def publish_outbox_row(row: OutboxRow) -> None:
     """Publish a committed outbox row after the transaction; never raises.
 
-    On success the row is marked published with a conditional
-    ``UPDATE ... WHERE published_at IS NULL`` (publisher/sweeper races are
-    effect-free). On ``HubPublishError`` — or a marking failure — the row stays
-    unpublished and the hub sweeper recovers it; the caller's response is
-    unaffected (the change already committed)."""
-    publisher = deps.get_publisher()
-    if publisher is None:
-        _logger.warning(
-            "no hub publisher configured; the sweeper will publish",
-            extra={"eventId": row.id},
-        )
-        return
-    try:
-        publisher.publish(row.envelope)
-    except HubPublishError as exc:
-        _logger.warning(
-            "hub publish failed; the outbox sweeper will recover the row",
-            extra={"eventId": row.id, "status": exc.status},
-        )
-        _metrics.add_metric("PublishFailures", "Count", 1)
-        return
-    except Exception as exc:  # noqa: BLE001 — a publish failure is never fatal
-        _logger.warning(
-            "hub publish errored; the outbox sweeper will recover the row",
-            extra={"eventId": row.id, "error_type": type(exc).__name__},
-        )
-        _metrics.add_metric("PublishFailures", "Count", 1)
-        return
-
-    try:
-        db.transaction(
-            lambda conn: repo.mark_outbox_published(conn, row.id),
-            provider=deps.get_provider(),
-        )
-    except Exception as exc:  # noqa: BLE001 — marking is best-effort
-        _logger.warning(
-            "outbox publish marking failed; the sweeper will republish "
-            "(consumers dedupe on eventId)",
-            extra={"eventId": row.id, "error_type": type(exc).__name__},
-        )
+    Signature-identical shim over the shared post-commit publish tail
+    (design §D.10 / ADR-0032): the single row is handed to a binding built from
+    the live ``deps`` seams. On success the row is marked published with a
+    conditional ``UPDATE ... WHERE published_at IS NULL`` (publisher/sweeper
+    races are effect-free). On ``HubPublishError`` — or a marking failure — the
+    row stays unpublished and the hub sweeper recovers it; the caller's response
+    is unaffected (the change already committed)."""
+    _deps_outbox_binding().publish([row])
 
 
 class OutboxSink:
@@ -426,8 +513,9 @@ class OutboxSink:
         correlation_id: Callable[[], str | None] | None = None,
     ) -> None:
         self._writer = OutboxWriter(table=OUTBOX_TABLE)
-        self._publisher = publisher
-        self._provider = provider
+        self._outbox = OutboxBinding(
+            table=OUTBOX_TABLE, publisher=publisher, provider_default=provider
+        )
         self._correlation_id = correlation_id or _current_correlation_id
         self._pending: list[OutboxRow] = []
 
@@ -461,39 +549,7 @@ class OutboxSink:
             self._publish(row)
 
     def _publish(self, row: OutboxRow) -> None:
-        try:
-            publisher = self._publisher()
-            if publisher is None:
-                _logger.warning(
-                    "no hub publisher configured; the sweeper will publish",
-                    extra={"eventId": row.id},
-                )
-                return
-            publisher.publish(row.envelope)
-        except HubPublishError as exc:
-            _logger.warning(
-                "hub publish failed; the outbox sweeper will recover the row",
-                extra={"eventId": row.id, "status": exc.status},
-            )
-            _metrics.add_metric("PublishFailures", "Count", 1)
-            return
-        except Exception as exc:  # noqa: BLE001 - a publish failure never fails the request
-            _logger.warning(
-                "hub publish errored; the outbox sweeper will recover the row",
-                extra={"eventId": row.id, "error_type": type(exc).__name__},
-            )
-            _metrics.add_metric("PublishFailures", "Count", 1)
-            return
-        try:
-            db.transaction(
-                lambda conn: repo.mark_outbox_published(conn, row.id),
-                provider=self._provider,
-            )
-        except Exception as exc:  # noqa: BLE001 - marking is best effort (consumers dedupe)
-            _logger.warning(
-                "outbox publish marking failed; the sweeper will republish",
-                extra={"eventId": row.id, "error_type": type(exc).__name__},
-            )
+        self._outbox.publish([row])
 
 
 def _current_correlation_id() -> str | None:

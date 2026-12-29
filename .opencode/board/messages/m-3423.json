@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:00:27.105Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Task 8.5 migrated the 15 flagged SQL nodes to galaxy_common.db composers (assignment.py 3, checklists.py 12): SELECT/COUNT constants compose from the existing column tuples via select_from/count_from, the five list helpers compose count_from + select_from(where=fragments, order_by=..., limit_offset=True) with params order preserved, and the where_sql builders/hand-built SQL phrases are deleted. Pre-edit captured SQL goldens (constants plus list count+page for zero, one and all filters) prove byte-identity. Remaining risk: unused base SELECT constants (_SELECT_RULE/_SELECT_PROJECT/_SELECT_TEMPLATE/_SELECT_CHECKLIST/_SELECT_ITEM/_SELECT_ACCEPTANCE) were deleted as dead code since every consumer now composes from the tuples; _SELECT_UNASSIGNED embeds the LIMIT/OFFSET tail via limit_offset=True (same statement executed before). Pre-existing test-only mypy noise not in scope; src mypy clean.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "c49677a2-7aa1-43a5-88e5-72a67c79daed",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3423"
+}

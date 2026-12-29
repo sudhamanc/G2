@@ -26,6 +26,12 @@ demo/smoke retires it through the delivered TMF620 transition, and the CPQ
 simulator's ``retired-*`` templates reference it (keep-in-sync with
 ``simulators/cpq/src/cpq_simulator/seed.py``).
 
+Each seeded product specification version carries its archetype and modifier
+declaration from :mod:`product_catalog.seed_declarations`, inserted directly in
+final state — the seed makes no registry call and writes no outbox or audit
+row (add-archetype-registry, design D9; the 0032 migration backfills
+already-deployed seed rows).
+
 The CloudFormation custom-resource handler (:func:`lambda_handler`) runs the
 seed in one transaction on Create/Update and is a no-op on Delete (the rows go
 with the DSQL cluster); the stack wiring is the deploy stage's (devops).
@@ -41,6 +47,12 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from galaxy_common.db import Executor
+
+from product_catalog.seed_declarations import (
+    AGREEMENT_DEMO_DECLARATION,
+    EFFECTIVE_DATES_DEMO_DECLARATION,
+    LIFECYCLE_DEMO_DECLARATION,
+)
 
 __all__ = [
     "DEMO_PRODUCT_SPEC_ID",
@@ -116,8 +128,8 @@ def seed_ids() -> dict[str, str]:
 _INSERT_SPEC = (
     "INSERT INTO product_specification "
     "(id, family_key, family_name, version_number, name, description, "
-    "lifecycle_status, environment) "
-    "VALUES (%s, %s, %s, %s, %s, %s, %s, 'dev') ON CONFLICT DO NOTHING"
+    "lifecycle_status, environment, archetype_code, modifiers) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, 'dev', %s, %s) ON CONFLICT DO NOTHING"
 )
 _INSERT_CHARACTERISTIC = (
     "INSERT INTO product_characteristic "
@@ -130,9 +142,25 @@ _INSERT_CHARACTERISTIC = (
 _INSERT_SPEC_WITH_DATES = (
     "INSERT INTO product_specification "
     "(id, family_key, family_name, version_number, name, description, "
-    "lifecycle_status, environment, valid_from, valid_to) "
-    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING"
+    "lifecycle_status, environment, valid_from, valid_to, archetype_code, "
+    "modifiers) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+    "ON CONFLICT DO NOTHING"
 )
+
+
+def _declaration_params(declaration: dict[str, Any]) -> tuple[str, str]:
+    """The ``(archetype_code, modifiers)`` insert parameters for one seed
+    declaration.
+
+    The modifiers array is stored normalised (sorted by modifier code — the
+    repository's declaration contract) and json-encoded for the ``modifiers``
+    jsonb column (a bound parameter, never interpolated into the SQL text).
+    """
+    modifiers = sorted(
+        declaration["modifiers"], key=lambda item: str(item.get("modifier", ""))
+    )
+    return str(declaration["archetype"]), json.dumps(modifiers)
 
 
 def seed(conn: Executor) -> None:
@@ -159,6 +187,7 @@ def seed(conn: Executor) -> None:
                 "add-intake-routing-and-agreement)."
             ),
             "active",
+            *_declaration_params(AGREEMENT_DEMO_DECLARATION),
         ),
     )
     conn.execute(
@@ -209,6 +238,7 @@ def seed(conn: Executor) -> None:
                 "(allow-retired-versions-for-lifecycle-orders)."
             ),
             "active",
+            *_declaration_params(LIFECYCLE_DEMO_DECLARATION),
         ),
     )
     conn.execute(
@@ -244,6 +274,7 @@ def seed(conn: Executor) -> None:
             "dev",
             now - timedelta(days=30),
             now - timedelta(days=1),
+            *_declaration_params(EFFECTIVE_DATES_DEMO_DECLARATION),
         ),
     )
     conn.execute(
@@ -259,6 +290,7 @@ def seed(conn: Executor) -> None:
             "dev",
             now + timedelta(days=7),
             None,
+            *_declaration_params(EFFECTIVE_DATES_DEMO_DECLARATION),
         ),
     )
     conn.execute(
@@ -274,6 +306,7 @@ def seed(conn: Executor) -> None:
             "test",
             None,
             None,
+            *_declaration_params(EFFECTIVE_DATES_DEMO_DECLARATION),
         ),
     )
 

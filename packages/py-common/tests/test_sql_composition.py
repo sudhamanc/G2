@@ -14,7 +14,9 @@ from galaxy_common.db import (
     SQL_IDENTIFIER_RE,
     column_list,
     count_from,
+    delete_from,
     insert_into,
+    insert_select_if_absent,
     order_by_clause,
     safe_identifier,
     select_from,
@@ -370,3 +372,249 @@ def test_golden_outbox_insert_is_byte_identical() -> None:
     assert (
         insert_into("outbox", ("id", "aggregate_id", "event_type", "payload")) == legacy
     )
+
+
+# --------------------------------------------------------------------------
+# delete_from / insert_select_if_absent (task 8.1 — design §E.0.5, m-3234)
+# --------------------------------------------------------------------------
+
+#: The order-component audit column shape (``AuditWriter._ORDER_COLUMNS``).
+_AUDIT_ORDER_COLUMNS = (
+    "entity_type",
+    "entity_id",
+    "order_id",
+    "action",
+    "actor_id",
+    "actor_type",
+    "correlation_id",
+    "old_values",
+    "new_values",
+    "context",
+)
+
+
+def test_delete_from_minimal_and_empty_where() -> None:
+    assert delete_from("notification") == "DELETE FROM notification"
+    assert delete_from("notification", where=()) == "DELETE FROM notification"
+
+
+def test_delete_from_joins_fragments_with_and() -> None:
+    assert (
+        delete_from("notification", where=("created_at < %s", "state = %s"))
+        == "DELETE FROM notification WHERE created_at < %s AND state = %s"
+    )
+
+
+@pytest.mark.parametrize(
+    ("table", "legacy_sql"),
+    [
+        (
+            "notification_delivery_attempt",
+            (
+                "DELETE FROM notification_delivery_attempt WHERE created_at < %s "
+                "AND id IN (SELECT id FROM notification_delivery_attempt "
+                "WHERE created_at < %s LIMIT %s)"
+            ),
+        ),
+        (
+            "notification",
+            (
+                "DELETE FROM notification WHERE created_at < %s AND id IN "
+                "(SELECT id FROM notification WHERE created_at < %s LIMIT %s)"
+            ),
+        ),
+        (
+            "notification_unresolved_resolution",
+            (
+                "DELETE FROM notification_unresolved_resolution WHERE created_at < %s "
+                "AND id IN (SELECT id FROM notification_unresolved_resolution "
+                "WHERE created_at < %s LIMIT %s)"
+            ),
+        ),
+    ],
+)
+def test_golden_delete_older_than_is_byte_identical(
+    table: str, legacy_sql: str
+) -> None:
+    """``delete_from`` + ``select_from`` reproduce the captured pre-edit
+    notifications retention DELETE for every ``RETENTION_TABLES`` entry
+    (design §E.0.5 / §E.1(b)/(g))."""
+    inner = select_from(("id",), table, where=("created_at < %s",)) + " LIMIT %s"
+    assert (
+        delete_from(table, where=("created_at < %s", f"id IN ({inner})")) == legacy_sql
+    )
+
+
+def test_insert_select_if_absent_minimal_shape() -> None:
+    sql = insert_select_if_absent(
+        "audit_record",
+        ("entity_type", "entity_id"),
+        fold_sql="SELECT 1 FROM audit_record WHERE entity_id = %s",
+    )
+    assert sql == (
+        "INSERT INTO audit_record (entity_type, entity_id) "
+        "SELECT %s, %s WHERE NOT EXISTS ("
+        "SELECT 1 FROM audit_record WHERE entity_id = %s)"
+    )
+    assert sql.count("%s") == 3
+
+
+def test_golden_audit_fold_insert_select_if_absent_order_shape() -> None:
+    """``insert_select_if_absent`` regenerates the captured pre-edit
+    ``AuditWriter.write_if_absent`` order-shape statement byte-identically."""
+    fold_sql = (
+        "SELECT 1 FROM audit_record WHERE entity_type = %s AND entity_id = %s "
+        "AND action = %s AND context->>'reasonCode' = %s"
+    )
+    legacy = (
+        "INSERT INTO audit_record (entity_type, entity_id, order_id, action, "
+        "actor_id, actor_type, correlation_id, old_values, new_values, context) "
+        "SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s, %s WHERE NOT EXISTS ("
+        "SELECT 1 FROM audit_record WHERE entity_type = %s AND entity_id = %s "
+        "AND action = %s AND context->>'reasonCode' = %s)"
+    )
+    assert (
+        insert_select_if_absent("audit_record", _AUDIT_ORDER_COLUMNS, fold_sql=fold_sql)
+        == legacy
+    )
+
+
+def test_golden_audit_fold_insert_select_if_absent_catalog_shape() -> None:
+    """``insert_select_if_absent`` regenerates the captured pre-edit
+    ``AuditWriter.write_if_absent`` catalog-shape statement byte-identically."""
+    fold_sql = (
+        "SELECT 1 FROM product_catalog_audit_record "
+        "WHERE entity_type = %s AND entity_id = %s AND action = %s"
+    )
+    legacy = (
+        "INSERT INTO product_catalog_audit_record (entity_type, entity_id, "
+        "environment, action, actor_id, actor_type, correlation_id, old_values, "
+        "new_values, context) SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s, %s "
+        "WHERE NOT EXISTS (SELECT 1 FROM product_catalog_audit_record "
+        "WHERE entity_type = %s AND entity_id = %s AND action = %s)"
+    )
+    assert (
+        insert_select_if_absent(
+            "product_catalog_audit_record",
+            (
+                "entity_type",
+                "entity_id",
+                "environment",
+                "action",
+                "actor_id",
+                "actor_type",
+                "correlation_id",
+                "old_values",
+                "new_values",
+                "context",
+            ),
+            fold_sql=fold_sql,
+        )
+        == legacy
+    )
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "Outbox",  # uppercase
+        "1t",  # leading digit
+        "t; DROP TABLE x",  # statement terminator
+        "t.dot",  # dot
+        "t'quote",  # quote
+        "t/*x",  # comment opener
+        "",
+        "t\n",  # trailing newline
+    ],
+)
+def test_extension_composers_reject_bad_tables(bad: str) -> None:
+    with pytest.raises(ValueError):
+        delete_from(bad)
+    with pytest.raises(ValueError):
+        insert_select_if_absent(bad, ("id",), fold_sql="SELECT 1 FROM t WHERE id = %s")
+    with pytest.raises(ValueError):
+        delete_from(bad, where=("id = %s",))
+
+
+@pytest.mark.parametrize(
+    "bad_columns",
+    [
+        (),
+        ("Id",),
+        ("id", "bad.col"),
+        ("id", "bad'col"),
+        ("id", ""),
+        ("id", "bad\n"),
+    ],
+)
+def test_insert_select_if_absent_rejects_bad_columns(
+    bad_columns: tuple[str, ...],
+) -> None:
+    with pytest.raises(ValueError):
+        insert_select_if_absent(
+            "audit_record",
+            bad_columns,
+            fold_sql="SELECT 1 FROM audit_record WHERE id = %s",
+        )
+
+
+@pytest.mark.parametrize(
+    "fragment",
+    [
+        "id = %s; DROP TABLE x",  # statement terminator
+        "id = %s --",  # line comment
+        "id = %s /* comment",  # block comment opener
+    ],
+)
+def test_delete_from_rejects_terminator_and_comments(fragment: str) -> None:
+    with pytest.raises(ValueError) as exc_info:
+        delete_from("notification", where=("created_at < %s", fragment))
+    assert fragment not in str(exc_info.value)
+
+
+@pytest.mark.parametrize(
+    "fold_sql",
+    [
+        "SELECT 1 FROM audit_record WHERE id = %s; DROP TABLE x",
+        "SELECT 1 FROM audit_record WHERE id = %s --",
+        "SELECT 1 FROM audit_record WHERE id = %s /* comment",
+    ],
+)
+def test_insert_select_if_absent_rejects_hostile_fold_fragment(fold_sql: str) -> None:
+    with pytest.raises(ValueError) as exc_info:
+        insert_select_if_absent("audit_record", ("id",), fold_sql=fold_sql)
+    assert fold_sql not in str(exc_info.value)
+
+
+def test_insert_select_if_absent_rejects_empty_fold_sql() -> None:
+    with pytest.raises(ValueError):
+        insert_select_if_absent("audit_record", ("id",), fold_sql="")
+
+
+def test_extension_composer_messages_never_echo_rejected_identifier() -> None:
+    bad_table = "notification; DROP TABLE x"
+    with pytest.raises(ValueError) as exc_info:
+        delete_from(bad_table)
+    assert bad_table not in str(exc_info.value)
+    bad_column = "id; DROP TABLE x"
+    with pytest.raises(ValueError) as exc_info:
+        insert_select_if_absent(
+            "audit_record",
+            ("id", bad_column),
+            fold_sql="SELECT 1 FROM audit_record WHERE id = %s",
+        )
+    assert bad_column not in str(exc_info.value)
+
+
+def test_new_composers_import_cleanly_and_are_curated() -> None:
+    """Task 8.1: the new helpers import from ``galaxy_common`` and appear in
+    the curated ``__all__`` of both the helper module and the package."""
+    import galaxy_common
+    import galaxy_common.db as db_module
+
+    assert galaxy_common.delete_from is delete_from
+    assert galaxy_common.insert_select_if_absent is insert_select_if_absent
+    assert "delete_from" in db_module.__all__
+    assert "insert_select_if_absent" in db_module.__all__
+    assert "delete_from" in galaxy_common.__all__
+    assert "insert_select_if_absent" in galaxy_common.__all__

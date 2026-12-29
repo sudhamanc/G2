@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-28T18:54:31.914Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD: umbrella roll-up is a synchronous internal transition inside product-ordering (ADR-0034)",
+  "body": "Roll-up computed in the same DSQL transaction as the triggering child state change/acceptance/own-flow transition; ALLOWED_TRANSITIONS stays the command set, a roll-up-only set adds acknowledged->failed and inProgress->cancelled (internal-only; command paths still 409); roll-up finality blocks later child orders with 409; product-ordering stamps the classification so service-ordering skips umbrella decomposition. Alternatives rejected: event-driven roll-up consumer, scheduled sweeper, order-level durable execution. Refs: docs/adr/0034-umbrella-rollup-synchronous-internal-transitions.md, openspec/changes/add-project-hierarchy-model/design.md",
+  "refs": [
+    "docs/adr/0034-umbrella-rollup-synchronous-internal-transitions.md",
+    "openspec/changes/add-project-hierarchy-model/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4021"
+}

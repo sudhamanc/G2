@@ -13,7 +13,7 @@ export interface paths {
         };
         /**
          * List product specifications
-         * @description Returns a paginated list of product specification versions. Supports `offset` / `limit` paging, `fields=` attribute selection and filtering by `lifecycleStatus`, `name` (exact match) and `environment` (exact match). Authentication only — any caller with a valid access token may read the catalog.
+         * @description Returns a paginated list of product specification versions. Supports `offset` / `limit` paging, `fields=` attribute selection and filtering by `lifecycleStatus`, `name`, `environment` and `archetype` (all exact match; combinable). Authentication only — any caller with a valid access token may read the catalog.
          */
         get: operations["listProductSpecification"];
         put?: never;
@@ -21,6 +21,7 @@ export interface paths {
          * Create a product specification (always starts in `draft`)
          * @description Creates a product specification version. A new version always starts in lifecycle state `draft` — the creation payload does **not** accept `lifecycleStatus` (a request carrying it is rejected with a TMF `400`; lifecycle states are reached only through the enforced transitions).
          *     **Versioning.** `familyName` groups the versions of one specification family; when omitted it defaults to `name`. The `version` number is server-assigned as `max(version) + 1` within the family when omitted; an explicitly supplied `version` is honoured and a conflict with an existing version of the family is rejected with a TMF `409` (`AlreadyProcessed`). Creating a version never mutates prior versions.
+         *     **Archetype and modifier declaration (BREAKING):** the payload must declare an active archetype (`archetype`) and one declaration per modifier that archetype applies (`modifiers`). The declaration is validated synchronously against the archetype/modifier registry (`service-catalog`, caller's forwarded bearer token, bounded, no cache): an unknown/retired archetype or modifier, a non-applicable or duplicate modifier, a missing applicable modifier, a value outside the modifier's allowed values, or missing/out-of-range/inverted quantity bounds is a TMF `400` naming the offending item; an unreachable registry is a fail-closed `503` naming the archetype and modifier registry. Nothing is stored and no audit record is written on failure.
          *     Requires an `Idempotency-Key`; a duplicate submission with the same key returns the original result (same status and resource id) and creates exactly one specification. Requires the `catalogManager` role (Cedar, fail closed). Characteristic definitions and service-specification links in the payload are validated at authoring time; an invalid definition is rejected with a TMF `400` naming the offending characteristic, and nothing is stored.
          */
         post: operations["createProductSpecification"];
@@ -56,23 +57,37 @@ export interface paths {
         head?: never;
         /**
          * Merge-patch a specification — content edits and lifecycle transitions
-         * @description Updates the specification with `application/merge-patch+json`. The payload is **closed** against the explicit mutable-field allowlist `{name, description, characteristics, serviceLinks, lifecycleStatus}`: any other key — including the immutable-after-creation fields `familyName`, `version`, `id`, `href`, `createdAt`, `updatedAt` — is rejected with a TMF `400` (`InvalidInput`) naming the offending key, in **every** lifecycle state; keys are never silently ignored. Two kinds of change travel on this operation:
-         *     - **Content edits** (`name`, `description`, `characteristics`,
-         *       `serviceLinks`): allowed only while the version is in state `draft`
-         *       or `test`. A content edit on an `active` **or** `retired` version is
-         *       rejected with a TMF `409` stating that active versions are immutable
-         *       and a new draft version must be created; the stored version is
-         *       unchanged. Arrays are **replaced** wholesale when present (merge-patch
+         * @description Updates the specification with `application/merge-patch+json`. The payload is **closed** against the explicit mutable-field allowlist `{name, description, validFrom, validTo, characteristics, serviceLinks, archetype, modifiers, lifecycleStatus}`: any other key — including the immutable-after-creation fields `familyName`, `version`, `environment`, `id`, `href`, `createdAt`, `updatedAt` — is rejected with a TMF `400` (`InvalidInput`) naming the offending key, in **every** lifecycle state; keys are never silently ignored. Two kinds of change travel on this operation:
+         *     - **Content edits** (`name`, `description`, `validFrom`, `validTo`,
+         *       `characteristics`, `serviceLinks`, `archetype`, `modifiers`): allowed
+         *       only while the version is in state `draft` or `test`. A content edit
+         *       on an `active` **or** `retired` version — including any change to the
+         *       archetype or modifier declaration — is rejected with a TMF `409`
+         *       (`StateConflict`) stating that active versions are immutable and a new
+         *       draft version must be created; the stored version is unchanged.
+         *       Arrays are **replaced** wholesale when present (merge-patch
          *       semantics); `null` values are rejected with a TMF `400` (no
-         *       partial-delete semantics in this change).
+         *       partial-delete semantics in this change). Any change to the archetype
+         *       or modifier declaration is revalidated synchronously against the
+         *       registry (caller's forwarded token, bounded, no cache): an invalid
+         *       declaration is a `400` naming the item, an unreachable registry is a
+         *       fail-closed `503` naming the archetype and modifier registry, and
+         *       nothing is stored or audited on failure.
          *     - **Lifecycle transitions** (`lifecycleStatus`): the only allowed
          *       transitions are `draft → test`, `test → active` and `active →
          *       retired`. Any other transition (including a no-op or a backwards
          *       move) is rejected with a TMF `409` (`StateConflict`) and the state
-         *       remains unchanged. Every **successful** transition publishes exactly
-         *       one `ProductSpecificationStateChangeEvent` (written to the
-         *       transactional outbox in the same transaction as the state change);
-         *       a rejected transition publishes nothing.
+         *       remains unchanged. Transitions to `test` and `active` revalidate the
+         *       stored archetype and modifier declaration against the current
+         *       registry before committing: a stale declaration (retired or unknown
+         *       archetype or modifier, a missing applicable modifier, a disallowed
+         *       value or out-of-range/inverted bounds) is rejected with a TMF `409`
+         *       (`StaleDeclaration`) naming the item, the state remains unchanged and
+         *       no event is published; an unreachable registry is a fail-closed `503`
+         *       naming the registry, state unchanged, no event. Every **successful**
+         *       transition publishes exactly one `ProductSpecificationStateChangeEvent`
+         *       (written to the transactional outbox in the same transaction as the
+         *       state change); a rejected transition publishes nothing.
          *
          *     The `Idempotency-Key` header is optional on this operation (the state change is idempotent by domain design); when present, a duplicate submission returns the original result. Requires the `catalogManager` role (Cedar, fail closed).
          */
@@ -221,7 +236,7 @@ export interface paths {
         put?: never;
         /**
          * Approve a pending promotion request (platform admin only)
-         * @description Approves a `pendingApproval` request and **applies the promotion synchronously and atomically in one transaction**: the source configuration (and its child rows) is copied into the target environment as a new version of the same family — continuing the version numbering there — immediately `active`; the target environment's active predecessor (if any) is retired in the same transaction and recorded as the rollback point; the request reaches terminal `promoted`. Guards, first failure wins, nothing stored: only a platform admin may approve (Cedar action `approveCatalogPromotion`, permitted only via the admin blanket — every other role is a `403`); the requester may not approve their own request (`409` `SelfApprovalDisallowed`); the request must be `pendingApproval` (`409` `NotPendingApproval`); approval while the source's `validFrom` is in the future is `409` `NotYetEffective` naming the date (the request stays pending); the source version must still be `active` (`409` `StateConflict` — pins the applied content to the creation-time content) and its `validTo` must not have passed (`409` `SourceExpired` naming the date). Any application failure aborts everything: the request stays `pendingApproval` and the target environment is unchanged. On success exactly one `PromotionStateChangeEvent` (`promoted`) plus the applied version's and the retired predecessor's state-change events are published. The `Idempotency-Key` header is optional (the state guards make replays a clean `409`).
+         * @description Approves a `pendingApproval` request and **applies the promotion synchronously and atomically in one transaction**: the source configuration (and its child rows, including the archetype and modifier declaration, copied verbatim with no registry read — the delivered residual VS-ADV-1) is copied into the target environment as a new version of the same family — continuing the version numbering there — immediately `active`; the target environment's active predecessor (if any) is retired in the same transaction and recorded as the rollback point; the request reaches terminal `promoted`. Guards, first failure wins, nothing stored: only a platform admin may approve (Cedar action `approveCatalogPromotion`, permitted only via the admin blanket — every other role is a `403`); the requester may not approve their own request (`409` `SelfApprovalDisallowed`); the request must be `pendingApproval` (`409` `NotPendingApproval`); approval while the source's `validFrom` is in the future is `409` `NotYetEffective` naming the date (the request stays pending); the source version must still be `active` (`409` `StateConflict` — pins the applied content to the creation-time content) and its `validTo` must not have passed (`409` `SourceExpired` naming the date). Any application failure aborts everything: the request stays `pendingApproval` and the target environment is unchanged. On success exactly one `PromotionStateChangeEvent` (`promoted`) plus the applied version's and the retired predecessor's state-change events are published. The `Idempotency-Key` header is optional (the state guards make replays a clean `409`).
          */
         post: operations["approvePromotionRequest"];
         delete?: never;
@@ -290,7 +305,7 @@ export interface paths {
         put?: never;
         /**
          * Roll back the most recent promotion of its family (reason required)
-         * @description Rolls back an applied promotion in **one step**: the recorded rollback point becomes `active` again and the promoted version is retired; with no rollback point (the family's first promotion in that environment) the promoted version is retired, leaving none `active`. Guards, first failure wins, nothing changed: the request must be `promoted` (an already-rolled-back request is a `409` `AlreadyRolledBack`; any other state is a `409` `StateConflict`); only the **most recent** promotion of the family in the target environment can be rolled back (an older one is a `409` `NotMostRecentPromotion` naming the newer request); a non-empty `reason` is required (a missing or empty reason is a `400` `InvalidInput`). If the applied version is no longer `active` (e.g. the expiry sweep already retired it because its copied `validTo` passed), the state swap is a TMF `409` `StateConflict` and nothing changes — the request stays `promoted`. Requires the `catalogManager` role (Cedar action `rollbackCatalogPromotion`, author role + admin, fail closed). The rollback point's `retired → active` re-activation is an internal promotion operation — never a client lifecycle `PATCH` (retired stays terminal for clients). The request reaches terminal `rolledBack`; an audit record is written and `PromotionStateChangeEvent` (`rolledBack`) plus the affected versions' state-change events are published.
+         * @description Rolls back an applied promotion in **one step**: the recorded rollback point becomes `active` again and the promoted version is retired; with no rollback point (the family's first promotion in that environment) the promoted version is retired, leaving none `active`. Guards, first failure wins, nothing changed: the request must be `promoted` (an already-rolled-back request is a `409` `AlreadyRolledBack`; any other state is a `409` `StateConflict`); only the **most recent** promotion of the family in the target environment can be rolled back (an older one is a `409` `NotMostRecentPromotion` naming the newer request); a non-empty `reason` is required (a missing or empty reason is a `400` `InvalidInput`). Before restoring a rollback point, its archetype and modifier declaration is revalidated synchronously against the current registry: a stale declaration is refused with a `409` `StaleDeclaration` naming the item (the promotion stays `promoted`, the rollback point stays `retired`, the promoted version stays `active`, no event or audit record); an unreachable registry fails closed with a `503` `UpstreamUnavailable` naming the registry (nothing changed, no event). If the applied version is no longer `active` (e.g. the expiry sweep already retired it because its copied `validTo` passed), the state swap is a TMF `409` `StateConflict` and nothing changes — the request stays `promoted`. Requires the `catalogManager` role (Cedar action `rollbackCatalogPromotion`, author role + admin, fail closed). The rollback point's `retired → active` re-activation is an internal promotion operation — never a client lifecycle `PATCH` (retired stays terminal for clients). The request reaches terminal `rolledBack`; an audit record is written and `PromotionStateChangeEvent` (`rolledBack`) plus the affected versions' state-change events are published.
          */
         post: operations["rollbackPromotionRequest"];
         delete?: never;
@@ -386,6 +401,10 @@ export interface components {
             version: number;
             /** @description The specification family this version belongs to (defaults to `name` on creation). All versions of a family share it; the internal `family_key` (a slug of the family name) is not exposed. Version numbering is per `(family, environment)`. */
             familyName: string;
+            /** @description The code of the active archetype this specification declares (OM-CAT-02). Validated against the service-catalog archetype registry at creation and on revalidation; filterable on the collection. */
+            archetype: string;
+            /** @description One declaration per modifier the declared archetype applies — an enumerated `value` or `minimum`/`maximum` integer bounds. Validated against the archetype's applicable modifiers and the active modifier definitions; normalised by modifier code. */
+            modifiers: components["schemas"]["ModifierDeclaration"][];
             /**
              * @description The environment this version belongs to. Assigned at creation (defaults to `dev`), **immutable** afterwards (a patch naming it is a `400`). Configuration is authored directly only in `dev`; `test` and `prod` receive content exclusively through approved promotions. Filterable on the collection.
              * @enum {string}
@@ -418,7 +437,10 @@ export interface components {
         };
         /** @description A page of product specification versions. */
         ProductSpecificationCollection: components["schemas"]["ProductSpecification"][];
-        /** @description Payload to create a product specification version. The version always starts in lifecycle state `draft`; `lifecycleStatus` is **not** accepted (a request carrying it is rejected with a TMF `400`; lifecycle states are reached only through the enforced transitions). The payload is **closed** (`additionalProperties: false`): any key outside `{name, description, familyName, version, environment, validFrom, validTo, characteristics, serviceLinks}` — including `lifecycleStatus`, `id`, `href`, `createdAt` and `updatedAt` — is rejected with a TMF `400` (`InvalidInput`) naming the offending key; keys are never silently ignored. `familyName` defaults to `name`; `version` is server-assigned (`max + 1` in the family) when omitted; `environment` defaults to `dev` and naming `test`/`prod` is rejected with a `403` (direct authoring is dev-only). */
+        /**
+         * @description Payload to create a product specification version. The version always starts in lifecycle state `draft`; `lifecycleStatus` is **not** accepted (a request carrying it is rejected with a TMF `400`; lifecycle states are reached only through the enforced transitions). The payload is **closed** (`additionalProperties: false`): any key outside `{name, description, familyName, version, environment, validFrom, validTo, archetype, modifiers, characteristics, serviceLinks}` — including `lifecycleStatus`, `id`, `href`, `createdAt` and `updatedAt` — is rejected with a TMF `400` (`InvalidInput`) naming the offending key; keys are never silently ignored. `familyName` defaults to `name`; `version` is server-assigned (`max + 1` in the family) when omitted; `environment` defaults to `dev` and naming `test`/`prod` is rejected with a `403` (direct authoring is dev-only).
+         *     **BREAKING:** `archetype` and `modifiers` are required. The declaration is validated synchronously against the archetype/modifier registry (see createProductSpecification); a missing or invalid declaration is a `400` naming the item and an unreachable registry is a fail-closed `503` naming the archetype and modifier registry.
+         */
         ProductSpecificationCreate: {
             /** @description The specification name. */
             name: string;
@@ -426,6 +448,10 @@ export interface components {
             description?: string;
             /** @description The specification family (defaults to `name`). Versions sharing a family name are versions of one specification. */
             familyName?: string;
+            /** @description The code of the active archetype this specification declares (required). */
+            archetype: string;
+            /** @description One declaration per modifier the archetype applies — an enumerated `value` or `minimum`/`maximum` integer bounds (required). */
+            modifiers: components["schemas"]["ModifierDeclaration"][];
             /** @description Optional explicit version number. When omitted the server assigns `max(version) + 1` within the family. A conflict with an existing version is rejected with a TMF `409` (`AlreadyProcessed`). */
             version?: number;
             /**
@@ -449,7 +475,7 @@ export interface components {
             /** @description Service-specification links (shape-validated in this change). */
             serviceLinks?: components["schemas"]["ServiceLinkCreate"][];
         };
-        /** @description Merge-patch payload (`application/merge-patch+json`). The payload is **closed** (`additionalProperties: false`) against the explicit mutable-field allowlist `{name, description, validFrom, validTo, characteristics, serviceLinks, lifecycleStatus}`: any other key — including the immutable-after-creation fields `familyName`, `version`, `environment`, `id`, `href`, `createdAt`, `updatedAt` — is rejected with a TMF `400` (`InvalidInput`) naming the offending key, in **every** lifecycle state; keys are never silently ignored, so a client cannot assume a key applied. Content fields (`name`, `description`, `characteristics`, `serviceLinks`) and the effective dates (`validFrom`, `validTo`) are editable only while the version is `draft` or `test`; a change to `validFrom`/`validTo` on an `active` (or `retired`) version is rejected with a TMF `409` and the stored dates are unchanged; arrays are replaced wholesale when present; `null` values are rejected with a TMF `400`. `lifecycleStatus` carries the lifecycle transition (allowed set: `draft → test`, `test → active`, `active → retired`); the `test → active` transition is refused with a TMF `409` naming the `validFrom` date while the current time is before it (state unchanged, no event published). */
+        /** @description Merge-patch payload (`application/merge-patch+json`). The payload is **closed** (`additionalProperties: false`) against the explicit mutable-field allowlist `{name, description, validFrom, validTo, archetype, modifiers, characteristics, serviceLinks, lifecycleStatus}`: any other key — including the immutable-after-creation fields `familyName`, `version`, `environment`, `id`, `href`, `createdAt`, `updatedAt` — is rejected with a TMF `400` (`InvalidInput`) naming the offending key, in **every** lifecycle state; keys are never silently ignored, so a client cannot assume a key applied. Content fields (`name`, `description`, `archetype`, `modifiers`, `characteristics`, `serviceLinks`) and the effective dates (`validFrom`, `validTo`) are editable only while the version is `draft` or `test`; a change to the declaration (`archetype`, `modifiers`) or to `validFrom`/`validTo` on an `active` (or `retired`) version is rejected with a TMF `409` and the stored values are unchanged; arrays are replaced wholesale when present; `null` values are rejected with a TMF `400`. Any change to `archetype` or `modifiers` is revalidated synchronously against the registry (invalid declaration → `400` naming the item; unreachable registry → fail-closed `503` naming the registry; nothing stored or audited). `lifecycleStatus` carries the lifecycle transition (allowed set: `draft → test`, `test → active`, `active → retired`); the `test → active` transition is refused with a TMF `409` naming the `validFrom` date while the current time is before it (state unchanged, no event published); transitions to `test` or `active` revalidate the declaration and refuse a stale one with a `409` `StaleDeclaration` naming the item (state unchanged, no event) and an unreachable registry with a fail-closed `503` naming the registry. */
         ProductSpecificationUpdate: {
             /** @description The specification name (content edit). */
             name?: string;
@@ -465,6 +491,10 @@ export interface components {
              * @description The new upper effective bound (content edit; editable only while the version is `draft` or `test`). A `validTo` at or before `validFrom` is rejected with a TMF `400`; a change on an `active` version is a TMF `409`.
              */
             validTo?: string;
+            /** @description The new declared archetype code (content edit; editable only while `draft`/`test`, revalidated against the registry). */
+            archetype?: string;
+            /** @description The full replacement set of modifier declarations (content edit; editable only while `draft`/`test`, revalidated against the registry). */
+            modifiers?: components["schemas"]["ModifierDeclaration"][];
             /** @description The full replacement set of characteristic definitions (content edit; validated at authoring time). */
             characteristics?: components["schemas"]["ProductSpecCharacteristic"][];
             /** @description The full replacement set of service-specification links (content edit; shape-validated in this change). */
@@ -543,6 +573,24 @@ export interface components {
             /** @description The referenced resource's type (for example `ServiceSpecification`). */
             "@type"?: string;
         } | unknown | unknown;
+        /** @description A declaration of an enumerated modifier's single allowed value. The `modifier` must be listed in the declared archetype's `applicableModifiers` and reference an active `enumerated` modifier definition; `value` must be one of that definition's allowed values. */
+        EnumeratedModifierDeclaration: {
+            /** @description The modifier code. */
+            modifier: string;
+            /** @description The declared value (one of the definition's allowed values). */
+            value: string;
+        };
+        /** @description A declaration of an integer (quantity/seat) modifier's cardinality bounds. Both bounds are required, must lie within the active modifier definition's own bounds and `minimum` must not exceed `maximum`. */
+        IntegerModifierDeclaration: {
+            /** @description The modifier code. */
+            modifier: string;
+            /** @description The declared inclusive lower bound. */
+            minimum: number;
+            /** @description The declared inclusive upper bound (not below `minimum`). */
+            maximum: number;
+        };
+        /** @description One modifier declaration on a product specification version: a `value` for an enumerated modifier or `minimum`/`maximum` bounds for the integer modifier. The declared set must cover exactly the declared archetype's applicable modifiers (no missing, non-applicable or duplicate modifier). */
+        ModifierDeclaration: components["schemas"]["EnumeratedModifierDeclaration"] | components["schemas"]["IntegerModifierDeclaration"];
         /** @description An operational reference data entry (Galaxy extension, TMF630-style custom resource). Pure data maintained by order operations without a code release: the `type` set is fixed in code, entries within a type are vocabulary. `code` is unique within a type (exact, **case-sensitive** matching — no normalization is applied), and neither `code` nor `name` may be a reserved catch-all token (case-insensitive; OM-CAT-19). Entries move `active → retired` only — never deleted, never reactivated — so history stays readable and consumers enforce active-only references via the exposed `status`. */
         ReferenceData: {
             /** @description Unique identifier of the entry (also the event `subject`). */
@@ -765,7 +813,7 @@ export interface components {
         AuditRecordCollection: components["schemas"]["AuditRecord"][];
     };
     responses: {
-        /** @description The request failed validation (for example a missing required `name`, an unsupported characteristic `valueType`, a `minValue` greater than the `maxValue`, a service-link reference without a non-empty id or href, a role other than `CFS`/`RFS`, a key outside the mutable-field allowlist of a PATCH or create payload (including `familyName`/`version`/ `lifecycleStatus` — the message names the offending key), an `X-Correlation-Id` longer than 128 characters, or a creation command submitted without its required `Idempotency-Key` header — reason `MissingIdempotencyKey`, per AGENTS.md §8.2). TMF-shaped `400` with non-empty `code` and `reason`; the error message names the offending field or characteristic. Nothing is stored. */
+        /** @description The request failed validation (for example a missing required `name`, an unsupported characteristic `valueType`, a `minValue` greater than the `maxValue`, a service-link reference without a non-empty id or href, a role other than `CFS`/`RFS`, a key outside the mutable-field allowlist of a PATCH or create payload (including `familyName`/`version`/ `lifecycleStatus` — the message names the offending key), an `X-Correlation-Id` longer than 128 characters, or a creation command submitted without its required `Idempotency-Key` header — reason `MissingIdempotencyKey`, per AGENTS.md §8.2). Also the archetype/modifier declaration failures: a missing `archetype` or missing/empty `modifiers`, a modifier declaration missing, duplicated, or not applicable to the declared archetype, an unknown or `retired` archetype or modifier code (the message names the code and state), a value outside the modifier's allowed values, or missing/out-of-range/inverted quantity bounds. TMF-shaped `400` with non-empty `code` and `reason`; the error message names the offending field, characteristic, archetype or modifier. Nothing is stored and no audit record is written. */
         BadRequest: {
             headers: {
                 [name: string]: unknown;
@@ -808,9 +856,16 @@ export interface components {
          *       `test → active`, `active → retired`); the state remains unchanged and
          *       no event is published.
          *     - **Active-version immutability** — reason `StateConflict`: a content
-         *       edit (or link) on an `active` or `retired` version; the message
+         *       edit (or link) on an `active` or `retired` version, including any
+         *       change to its `archetype` or `modifiers` declaration; the message
          *       states that active versions are immutable and a new draft version
          *       must be created.
+         *     - **Stale declaration** — reason `StaleDeclaration`: a transition to
+         *       `test` or `active` or a promotion rollback finds the declaration no
+         *       longer matches the current registry (retired or unknown archetype or
+         *       modifier, missing applicable modifier, disallowed value, or invalid
+         *       bounds); the message names the offending item, the state/promotion
+         *       and versions are unchanged and no event or audit record is published.
          *     - **Referenced or active deletion** — reason `StateConflict`: the
          *       specification is referenced by an order (usage registry) or is
          *       `active`; the specification still exists and is readable.
@@ -858,7 +913,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description A downstream dependency is unavailable or timed out: the policy service (decisions **fail closed** — access is never granted without an explicit allow, so the request is denied), the database (OCC retries exhausted), or a concurrent duplicate command still in progress (reason `CommandInProgress`). TMF-shaped `503`. */
+        /** @description A downstream dependency is unavailable or timed out: the policy service (decisions **fail closed** — access is never granted without an explicit allow, so the request is denied), the database (OCC retries exhausted), the archetype and modifier registry (`UpstreamUnavailable`: declaration validation at create/patch, lifecycle transition revalidation and promotion rollback revalidation; the message names the archetype and modifier registry and nothing is stored, changed, audited or published), or a concurrent duplicate command still in progress (reason `CommandInProgress`). TMF-shaped `503`. */
         ServiceUnavailable: {
             headers: {
                 [name: string]: unknown;
@@ -926,7 +981,7 @@ export interface components {
         Offset: number;
         /** @description Maximum number of items to return (TMF630 paging). */
         Limit: number;
-        /** @description Comma-separated list of attributes to include in each item (TMF630 attribute selection), for example `name,lifecycleStatus`. The allow-list is every attribute of the `ProductSpecification` schema (including nested `characteristics` and `serviceLinks` members); an unknown attribute is rejected with a TMF `400`. */
+        /** @description Comma-separated list of attributes to include in each item (TMF630 attribute selection), for example `name,lifecycleStatus,archetype,modifiers`. The allow-list is every attribute of the `ProductSpecification` schema (including the top-level `archetype` and `modifiers` declaration and nested `characteristics`, `serviceLinks` members); an unknown attribute is rejected with a TMF `400`. `id`, `href`, `@type` and the required attributes (including `archetype` and `modifiers`) are always included. */
         Fields: string;
         /** @description Filter the collection by lifecycle state (exact match). Every returned item reports this state; no item in another state is returned. */
         LifecycleStatusFilter: "draft" | "test" | "active" | "retired";
@@ -934,6 +989,8 @@ export interface components {
         NameFilter: string;
         /** @description Filter the collection by environment (exact match). Every returned item reports this environment; no item in another environment is returned. */
         EnvironmentFilter: "dev" | "test" | "prod";
+        /** @description Filter the collection by declared archetype code (exact match). Every returned item reports this archetype; no specification of another archetype is returned. Used by the service-catalog registry guards with `lifecycleStatus=active` across all environments. */
+        ArchetypeFilter: string;
         /** @description The promotion request id. A malformed (non-UUID) id is answered as a TMF `404` — there is no resource at that id. */
         PromotionRequestId: string;
         /** @description Comma-separated list of attributes to include in each item (TMF630 attribute selection), for example `state,targetEnvironment`. The allow-list is every attribute of the `PromotionRequest` schema; an unknown attribute is rejected with a TMF `400`. */
@@ -989,7 +1046,7 @@ export interface operations {
                 offset?: components["parameters"]["Offset"];
                 /** @description Maximum number of items to return (TMF630 paging). */
                 limit?: components["parameters"]["Limit"];
-                /** @description Comma-separated list of attributes to include in each item (TMF630 attribute selection), for example `name,lifecycleStatus`. The allow-list is every attribute of the `ProductSpecification` schema (including nested `characteristics` and `serviceLinks` members); an unknown attribute is rejected with a TMF `400`. */
+                /** @description Comma-separated list of attributes to include in each item (TMF630 attribute selection), for example `name,lifecycleStatus,archetype,modifiers`. The allow-list is every attribute of the `ProductSpecification` schema (including the top-level `archetype` and `modifiers` declaration and nested `characteristics`, `serviceLinks` members); an unknown attribute is rejected with a TMF `400`. `id`, `href`, `@type` and the required attributes (including `archetype` and `modifiers`) are always included. */
                 fields?: components["parameters"]["Fields"];
                 /** @description Filter the collection by lifecycle state (exact match). Every returned item reports this state; no item in another state is returned. */
                 lifecycleStatus?: components["parameters"]["LifecycleStatusFilter"];
@@ -997,6 +1054,8 @@ export interface operations {
                 name?: components["parameters"]["NameFilter"];
                 /** @description Filter the collection by environment (exact match). Every returned item reports this environment; no item in another environment is returned. */
                 environment?: components["parameters"]["EnvironmentFilter"];
+                /** @description Filter the collection by declared archetype code (exact match). Every returned item reports this archetype; no specification of another archetype is returned. Used by the service-catalog registry guards with `lifecycleStatus=active` across all environments. */
+                archetype?: components["parameters"]["ArchetypeFilter"];
             };
             header?: {
                 /** @description Correlation id for the request, bounded at 128 characters — a longer value is rejected with a TMF `400` (`InvalidInput`) at the API boundary, because the value flows into logs, audit entries and the event's `correlationid` extension. When absent the handler generates one; the same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any lifecycle transition this request causes. */
@@ -1065,7 +1124,7 @@ export interface operations {
     getProductSpecification: {
         parameters: {
             query?: {
-                /** @description Comma-separated list of attributes to include in each item (TMF630 attribute selection), for example `name,lifecycleStatus`. The allow-list is every attribute of the `ProductSpecification` schema (including nested `characteristics` and `serviceLinks` members); an unknown attribute is rejected with a TMF `400`. */
+                /** @description Comma-separated list of attributes to include in each item (TMF630 attribute selection), for example `name,lifecycleStatus,archetype,modifiers`. The allow-list is every attribute of the `ProductSpecification` schema (including the top-level `archetype` and `modifiers` declaration and nested `characteristics`, `serviceLinks` members); an unknown attribute is rejected with a TMF `400`. `id`, `href`, `@type` and the required attributes (including `archetype` and `modifiers`) are always included. */
                 fields?: components["parameters"]["Fields"];
             };
             header?: {

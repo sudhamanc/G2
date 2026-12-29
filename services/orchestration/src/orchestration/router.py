@@ -1,10 +1,10 @@
 """The ``orchestration.router`` Lambda — API Gateway HTTP API proxy entry.
 
-First-segment routing over the **14 operations** under
-``/tmf-api/processFlowManagement/v4`` (TMF701 v4 — 8 reads on the TMF701
-surface + the ``falloutTask``/``orderStatus`` resources, and 6
-Galaxy-extension commands); handler-side Cognito JWT verification (RS256/
-JWKS) on **every** route, the **Cedar gate on all 14** through the delivered
+First-segment routing over the **17 operations** under
+``/tmf-api/processFlowManagement/v4`` (TMF701 v4 — 10 reads on the TMF701
+surface + the ``falloutTask``/``orderStatus``/``manualTask`` resources, and
+7 Galaxy-extension commands); handler-side Cognito JWT verification (RS256/
+JWKS) on **every** route, the **Cedar gate on all 17** through the delivered
 ``galaxy_common.policy.authorize`` helper — commands
 (``triggerPlanBuilding``, ``submitAmendment``, ``submitCancellation``,
 ``hold/unhold``, ``actOnFalloutTask``) → ``orchestrationCommand``; **every
@@ -37,6 +37,9 @@ the remaining segments:
 | ``GET /falloutTask/{id}``                      | ``retrieve``       |
 | ``POST /falloutTask/{id}/actions``             | ``action``         |
 | ``GET /orderStatus/{orderId}``                 | ``order status``   |
+| ``GET /manualTask``                            | ``list``           |
+| ``GET /manualTask/{id}``                       | ``retrieve``       |
+| ``POST /manualTask/{id}/completion``           | ``completion``     |
 | anything else                                  | TMF-shaped 404     |
 
 Authentication is **not** done here: it is required-by-default in every
@@ -53,7 +56,7 @@ from typing import Any
 
 from galaxy_common.observability import new_correlation_id, resolve_correlation_id
 from galaxy_common.tmf import TmfApiError, TmfErrorKind, tmf_error_response
-from orchestration import commands, reads
+from orchestration import commands, manual_tasks, reads
 
 __all__ = ["handler"]
 
@@ -68,6 +71,7 @@ _FAMILIES = (
     "falloutTask",
     "orderStatus",
     "auditRecord",
+    "manualTask",
 )
 
 
@@ -181,6 +185,23 @@ def _match_handler(path: str, method: str) -> _Handler | None:
                 return reads.list_audit_record_handler
             if method in ("POST", "PUT", "PATCH", "DELETE"):
                 return _audit_record_write_refusal
+        return None
+
+    if family == "manualTask":
+        # add-capability-registry (design §8): the manual-task reads and the
+        # synchronous completion command. No create/delete/patch route exists.
+        if not rest:
+            if method == "GET":
+                return manual_tasks.list_manual_task_handler
+            return None
+        if len(rest) == 1 and rest[0]:
+            if method == "GET":
+                return manual_tasks.retrieve_manual_task_handler
+            return None
+        if len(rest) == 2 and rest[0] and rest[1] == "completion":
+            if method == "POST":
+                return manual_tasks.complete_manual_task_handler
+            return None
         return None
 
     # family == "orderStatus"

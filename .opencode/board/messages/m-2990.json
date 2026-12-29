@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:15:38.602Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: hld PASS from solution-architect",
+  "body": "Wrote the HLD (openspec/changes/add-vertical-slice-ui/design.md) and ADR-0034. Resolves m-2843 and IA-1: this change stays frontend-only and accepts the spec-defined no-live-connection path (stale banner from first load, projection re-read at most every 30 s) as the dev/demo leg; both apps get config-optional live wiring (JWT to the AppSync Events Lambda authorizer, never the publish-side key); the AppSync Events API, hub-consumer bridge fan-out and authorizer extension are pinned as the normative interface owned by wire-walking-skeleton-demo (row 9) or a dedicated live-channel change. Fan-out pinned: all galaxy.orchestration.* -> /orders/{orderId} via the orderid extension; PlanItemFalloutEvent and PlanItemStateChangeEvent also -> /ops/fallout; ProductOrderStateChangeEvent/CancelProductOrderStateChangeEvent -> /projects/{projectId} (IA-1: project-management refresh_rollup emits no site/service event unless the milestone is achieved); project-management CustomerProject*/MilestoneStateChangeEvent -> /projects/{projectId}. Per-subscriber authorization pinned: /orders/{orderId} and /ops/fallout require the caller's Cedar viewOrchestrationData decision (orderOperations, integrationEngineer; admin via adminFullAccess), fail closed; customerProjectManager refused; unknown/wildcard paths denied; /users/{userId}/* and /projects/{projectId} unchanged. No spec/proposal/contract/data-model/infra change; no CHANGES_REQUESTED raised. Remaining risk: the 'within a few seconds' live demo and the row-8b live moment depend on the deferred provisioning change; Mermaid not rendered locally (syntax reviewed); product-analyst to verify/close m-2843.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "e8f4253e-4574-4c32-989d-09c80bc0df68",
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2990"
+}

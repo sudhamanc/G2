@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:12:00.254Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-factory-command-center: test PASS from test-engineer",
+  "body": "Task 6.2 re-test PASS after test-1..test-4 fixes. Board suite 16/16 pass (24.8 s, exit 0): six-view pending-verification assertion passes across Overview, Kanban, Project Plan, Threads, Agents, Insights; security-regression 3/3; server 5/5 (corrected count). scripts/board/app.test.mjs 4/4, rows.mjs 100% lines. Documented tsc command exit 0 (0 errors, new modules clean); ESLint no-undef/no-unused-vars exit 0; openspec validate --strict valid; Redocly valid. Coverage: Node lines 93.29% (branches 74.36%, funcs 86.07%; factory-gate.mjs 78.95% pre-existing file gap), Chromium app.mjs 1093/1202 nonblank lines (90.93%). pip-audit 50 packages / 0 vulns; npm audit 27 pre-existing advisories in unchanged manifests; live Langfuse read SKIP (aws-toolkit idToken expired 2026-12-27T20:57:49Z). Report factory/test-report.md updated (all 14 scenarios + 5 review-focus PASS, test-1..test-4 closed, module inventory rows.mjs + app.test.mjs, reviews recorded pending re-review); digest 55620285 identical before/after suite and at handoff; validationRun 41c3ebf3-aecd-4b79-ad48-f9096b9a3601:1. Board: m-4202 answered (m-4221) and fixed; m-4184 and m-4185 verified and closed (m-4222/m-4223); m-4187 superseded and closed; fresh review-request m-4225 posted; staged factory/security-regression.test.mjs left unedited for maintainer removal. Only test-report.md was edited in this run.",
+  "refs": [],
+  "to": [],
+  "change": "add-factory-command-center",
+  "run": "d7e48a6a-1798-4077-937b-db14b2f897bd",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4239"
+}

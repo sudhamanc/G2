@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:17:25.984Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3604",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in the test stage: falloutQueue.test.tsx (19 tests including the keyboard addendum) and falloutQueueScreen.test.tsx pass in the Studio suite (256/256) - Compensate only when job.pastPONR === false (absent when missing/pending/true/undefined), 'Loading step…' then '-' for unknown jobs, one Idempotency-Key per dialog reused on resubmission and rotated for a new confirmation, POST body {action} only, 200 status banner, 409/403/404/400/5xx banner with reason/message/correlation id + dialog close + queue refetch, network banner without correlation id, exact copy/testids, axe clean with a dialog open. The gated Studio e2e live leg asserts the dialog testids + Idempotency-Key header + {action} body when VITE_APPSYNC_EVENTS_URL is configured. No findings.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3749"
+}

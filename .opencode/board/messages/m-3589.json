@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:35:46.631Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: build PASS from frontend-developer",
+  "body": "OrdersScreen (/operations/orders) built: role-gated plan-projection list with po-1/po-2 plan state + jeopardy badges/icons and router-param open links, trimmed regex-validated open-by-identifier form (inline role=alert error, zero calls on invalid), loading/empty/error-with-Retry/403-refused/footer-note states, zero live subscriptions, axe-clean; 32 targeted and 118 full studio tests pass; link/navigate options typed AnyRouter until the route lands in task 2.8 (no hand-built URLs).",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "8e10acd1-0088-44ea-b9ae-e7149d2c5057",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3589"
+}

@@ -17,10 +17,34 @@ import os
 
 from galaxy_common.auth import AuthConfig
 
-__all__ = ["API_BASE_PATH", "auth_config"]
+__all__ = [
+    "API_BASE_PATH",
+    "CHARACTERISTIC_COUNTRY",
+    "CHARACTERISTIC_VENDOR",
+    "CUSTOMER_RELATED_PARTY_ROLE",
+    "PRODUCT_ORDER_RELATED_ENTITY_ROLE",
+    "auth_config",
+]
 
 #: Base path of the deployed orchestration HTTP API (contract › servers).
 API_BASE_PATH = "/tmf-api/processFlowManagement/v4"
+
+#: Service-order ``relatedParty`` role naming the customer (resolution context
+#: ``customerId`` — design §5.1).
+CUSTOMER_RELATED_PARTY_ROLE = "customer"
+
+#: Service-order ``relatedEntity`` role naming the product order (the delivered
+#: ``_product_order_id`` lookup; resolution context ``productSpecificationId``
+#: comes from the matching product order item — design §5.1).
+PRODUCT_ORDER_RELATED_ENTITY_ROLE = "productOrder"
+
+#: Service-order item characteristic carrying the site's country code
+#: (resolution context ``region`` — design §5.1).
+CHARACTERISTIC_COUNTRY = "country"
+
+#: Service-order item characteristic carrying the order's vendor
+#: (resolution context ``vendor`` — design §5.1).
+CHARACTERISTIC_VENDOR = "vendor"
 
 
 def auth_config() -> AuthConfig:

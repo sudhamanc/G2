@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-28T01:36:28.762Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review request — Portal project status live tests (task 3.6)",
+  "body": "Implemented task 3.6: apps/project-portal/src/test/projectStatusLive.test.tsx covers the seven Portal live scenarios against the real route tree, ProjectStatusView, Portal wrapper and ui-kit provider (fake transport + stateful fake pm client, no fake timers). Checks: npm run test -w apps/project-portal -- src/test/projectStatusLive.test.tsx (7/7 pass), full portal suite 167/167 pass, typecheck and lint clean. Risky spots to check: (1) the QueryClient is captured by wrapping @tanstack/react-query QueryClient in the test file to assert all three status queries have refetchInterval === FALLBACK_POLL_MS; (2) events are delivered to the recorded /projects/proj-1 subscription handler rather than fakeTransport.emit because the fake transport broadcasts to the follow-ups subscription too and the provider's global seen-id dedupe would consume an id event there first — note this for sibling orderOperationsLive tests and any server-emit test helper; (3) no production code changed so TDD is exempt as a test-only task; all seven tests passed on first run against tasks 3.1-3.5. Stability: lost-connection test schedules a real reconnect timer (default ~1 s jitter) after emitState('disconnected') and reconnects via emitState('connected') promptly.",
+  "refs": [
+    "apps/project-portal/src/test/projectStatusLive.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3699",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:17:27.989Z"
+}

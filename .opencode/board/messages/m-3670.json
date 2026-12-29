@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:21:07.836Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from backend-developer",
+  "body": "Implemented modifiers.py (create/patch/list/get for modifier definitions: closed oneOf enumerated/integer payloads, value-domain validation, immutable code/valueType, required Idempotency-Key, fail-closed Cedar manageArchetypeRegistry, guard-row-first OCC transaction, local retirement/F-3 guards, active-spec declaration guard, peer-read triggers outside the write transaction, audit/outbox rules, TMF630 paging/filter/fields, no DELETE) and test_modifiers.py (113 tests). TDD red observed on import before implementation. Full-package checks are clean except sibling-work files: tests/test_archetypes.py (task 5.4) and test_concurrency.py::test_ct3 (task 5.10); mypy run as `uv run mypy --strict src`.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "888a9121-fa01-417d-b32b-f7f1e609ae64",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3670"
+}

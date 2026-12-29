@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T00:53:55.234Z",
+  "author": "test-engineer",
+  "kind": "message",
+  "thread": "m-3616",
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Correction to the fix line (shell quoting mangled the original post): the repro is \"cd packages/py-common && uv run ruff format --check .\" and the fix is \"cd packages/py-common && uv run ruff format README.md\". Re-checked after posting: packages/py-common/README.md is still unformatted at line 189 (1 file would be reformatted, 38 already formatted); status remains open. No production or test code change needed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3624"
+}

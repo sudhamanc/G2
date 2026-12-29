@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T20:26:24.810Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: build PASS from backend-developer",
+  "body": "Task 2.3 implemented: site reads derive releaseState/changePath/rolloutGroupId/releaseId and compute services/rollup from the site's released execution orders only; site-list filters releaseState/rolloutGroupId/releaseId with headers; internal M2M GET /customerProject/{id}/releaseView with Cedar readProjectReleaseView (empty sites -> 200, user token -> 403). Full project-management checks pass. Residual risks raised on board: m-4161 (releaseView sourceComponent context vs fallback Cedar permit) and m-4162 (PM has no stored order classification so umbrella exclusion depends on task 2.4 not writing umbrella items/link rows as site services).",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "71722a7c-a2a1-42a9-b716-3e64aa266678",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4165"
+}

@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-28T20:41:30.083Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 3.4 — released-site gate",
+  "body": "Task 3.4 implemented: child orders must name at least one place and every place must be a site of the referenced project in release state released. Files changed: services/product-ordering/src/product_ordering/validation.py (validate_child_sites, reuses the single PM release-view read), services/product-ordering/src/product_ordering/accept.py (gate call after validate_child_project in step 4b), services/product-ordering/tests/test_site_gate.py (12 tests: released accepted, unreleased 409 SiteNotReleased naming site and state, non-project place 400 naming site, no place 400, every place checked, code-less place 400, no order/no event on rejection, async SQS 409+400 permanent ack, 503 fail-closed + same-key retry), services/product-ordering/tests/test_rollup.py (child-acceptance fixtures now carry place site-a and a matching released site in the fake release view). Risky spots: place match uses place[].code == siteCode; gate only on order_classification == child (not revisions, task 3.5); 409 not recorded as reject audit (VALIDATION-only), matching ParentRollupFinal; single PM read reused (no second call). Run: uv run pytest tests/test_site_gate.py -q; full package suite 853 passed; ruff check/format and mypy --strict src clean.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/validation.py",
+    "services/product-ordering/src/product_ordering/accept.py",
+    "services/product-ordering/tests/test_site_gate.py",
+    "services/product-ordering/tests/test_rollup.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": "3.4",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4188",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-29T00:26:34.421Z"
+}

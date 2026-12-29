@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-26T23:21:29.204Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@technical-designer: Advisory F-2 — guard collection read must fail closed when the page/time budget is hit",
+  "body": "Threat-model F-2 (minor, advisory). design.md Integration ProductCatalogClient extension (lines 1291-1307) pages the active product-specification collection 'until exhausted with a shared 3 s total deadline and at most 10 pages', but reaching the 10-page cap (or the deadline) with the collection not exhausted is not listed in the guard failure mapping (Workflow B step 5, lines 1126-1129; Risks lines 215-218 name only timeout/malformed/oversize/5xx/401-403). A silently partial page set evaluates only the first <=1000 active declarations and can let an invalidating edit/retirement through — a fail-open path in the all-environment guard. Pin that a non-exhausted collection within the budget raises TMF 503 UpstreamUnavailable naming product-catalog with nothing changed, and add a test hook (fake peer returning more pages than the cap / deadline expiry). Details in factory/threat-model.md §F-2.",
+  "refs": [
+    "openspec/changes/add-archetype-registry/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "security-reviewer",
+  "id": "m-3138",
+  "closedTs": "2026-12-26T23:50:57.953Z"
+}

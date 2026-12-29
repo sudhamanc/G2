@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-26T23:46:10.382Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "task 3.9 project-management SQL migration ready for review",
+  "body": "Task 3.9 complete: project-management repository SQL moved onto the galaxy_common.db composers. Files: services/project-management/src/project_management/repository.py, services/project-management/tests/test_repository.py. What changed: _paged_query now takes (table, columns, where, params, order_by: Sequence[str], offset, limit) and composes count_from + select_from(..., limit_offset=True); all 11 existing call sites updated (design said 7 — documents/notes/audit list helpers landed after the audit); order_by terms are tuples validated by order_by_clause (threat-model E-1); insert_ra_item/insert_task use insert_into with the row column tuples as single source (-2 trailing timestamp columns) and _RA_INSERT_COLUMNS/_RA_INSERT_VALUES/_TASK_INSERT_COLUMNS/_TASK_INSERT_VALUES deleted; update_site_fields uses update_from; upcoming_appointments uses select_from + fixed LIMIT tail (see challenge m-3183); _COUNT_AUDIT deleted. Risky spots to check: (1) byte-identity of every generated statement — new '# composed-statement goldens' section asserts captured text for all 11 paged collections, WHERE fragment join, both INSERTs, update_site_fields and upcoming_appointments; (2) hostile order_by terms (1=1, created_at; DROP TABLE x, created_at DESC; --) raise ValueError before any execute and the value is not echoed; (3) multi-term ORDER BY call sites (created_at, id / product_specification_ref, document_type / created_at DESC, id DESC) still join with ', '. Checks: uv run pytest services/project-management/tests -q = 794 passed; uv run pytest packages/py-common/tests -q = 437 passed; uv run ruff check . + ruff format --check . clean; uv run mypy --strict src clean. Note red-flag m-3184: project-management domain/assignment.py and domain/checklists.py carry dynamic where_sql concatenated SQL added 2026-12-19, outside task 3.9 files; the Phase D guard (task 4.1) will flag them unless the plan adds a task/reservation — routed to technical-designer.",
+  "refs": [
+    "services/project-management/src/project_management/repository.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3186",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:18.016Z"
+}

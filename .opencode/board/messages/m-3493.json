@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-27T23:42:02.766Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: Review task 2.2 Studio live-events wrapper, invalidation map and Studio render helper",
+  "body": "Task 2.2 complete. Files: apps/studio/src/lib/events/LiveEventsProvider.tsx (Studio wrapper over the ui-kit LightEventsProvider; enabled=Boolean(userId); onEvent applies the Studio invalidation map; context {connectionState,lastEventAt,subscribeOrder,subscribeFallout,transport}; subscribeOrder uses orderChannel and skips null segments with no frame; subscribeFallout registers OPS_FALLOUT_CHANNEL; no follow-ups subscription), apps/studio/src/lib/events/invalidation.ts (pure queryKeysForStudioEvent/applyStudioEventToCache; orderId from event.orderId validated against ^[A-Za-z0-9_-]{1,128}$ and ignored when absent; planId from data.planItem.planId (or nested data.event.planItem.planId) else cached ['orderStatus',orderId].planId; exact per-type key sets per design; unknown types -> []; no bare ['orderPlan']/['orderStatus'] prefixes; no cache patches), apps/studio/src/test/studioRender.tsx (fakeTransport with connects/subscriptions/tokens/emit/emitState/failNextConnect; renderStudioProviders(ui,{user,clients,transport,endpoint,getAccessToken}); renderStudioRoute(path,opts) memory-history router over the real routeTree), apps/studio/src/test/studioLiveInvalidation.test.tsx (23 tests). Risky spots to check: (1) LiveEvent.data is envelope.data.event per the ui-kit transport, so the plan item is at data.planItem; the design text wrote event.data?.event?.planItem?.planId, so both shapes are accepted; (2) invalidation validates order/plan ids so a hostile or empty id maps to no key (T4/T1); (3) planId unresolved omits ['orderPlan',planId] and ['planJobs',planId] while still invalidating orderStatus/falloutTasks/orderPlans-order; (4) Studio collector exposes subscribeOrder/subscribeFallout returning Unsubscribe (ui-kit registry re-registers on reconnect; subscribe_error is subscription-scoped per LLD-D8); (5) renderStudioRoute emits TanStack router act/scrollTo jsdom warnings like the Portal helper. Checks run fresh in apps/studio: test PASS (4 files, 60 tests incl. 23 in studioLiveInvalidation), typecheck PASS, lint PASS, build PASS (exit 0).",
+  "refs": [
+    "apps/studio/src/lib/events/LiveEventsProvider.tsx",
+    "apps/studio/src/lib/events/invalidation.ts",
+    "apps/studio/src/test/studioRender.tsx",
+    "apps/studio/src/test/studioLiveInvalidation.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3493",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:17:24.142Z"
+}

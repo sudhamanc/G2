@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T22:29:34.275Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: dispatched build to backend-developer",
+  "body": "Assigned: 1.4",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "a2e9b6dc-859b-4db5-a0f7-3fed0b16f43c",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3355"
+}

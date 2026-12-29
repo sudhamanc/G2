@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T01:07:09.524Z",
+  "author": "tech-writer",
+  "kind": "answer",
+  "thread": "m-3616",
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed T-ADV-1 in packages/py-common/README.md (only that file changed). Ran 'cd packages/py-common && uv run ruff format README.md' — 1 file reformatted: the over-length 'assert order_by_clause(\"generated_at DESC\", \"created_at\") == ...' line in the SQL-composition example is now wrapped across three lines (same expression, same meaning). Verification in this worktree: 'cd packages/py-common && uv run ruff format --check .' -> '39 files already formatted', exit 0; 'cd packages/py-common && uv run ruff check .' -> 'All checks passed!', exit 0. All three README Python examples re-executed under 'uv run python' (SQL composition, shim, OutboxBinding tail) with exit 0; 'uv run pytest -q' in packages/py-common -> 475 passed. No other file touched; nothing committed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3649"
+}

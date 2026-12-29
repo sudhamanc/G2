@@ -32,7 +32,13 @@ from typing import Any
 
 from aws_lambda_powertools import Metrics
 from galaxy_common import db
-from galaxy_common.db import ConnectionProvider, Executor, _rows_of
+from galaxy_common.db import (
+    ConnectionProvider,
+    Executor,
+    _rows_of,
+    count_from,
+    select_from,
+)
 from galaxy_common.directory import covers_customer, is_active_project_manager
 from galaxy_common.events import OutboxRow
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
@@ -86,22 +92,20 @@ _PROJECT_COLUMNS = (
     "owner_user_id",
     "execution_readiness",
 )
-_SELECT_PROJECT = (
-    "SELECT id, customer_external_id, name, description, state, source, "
-    "created_at, updated_at, owner_user_id, execution_readiness "
-    "FROM project_customer_project"
+_SELECT_PROJECT_BY_ID = select_from(
+    _PROJECT_COLUMNS, "project_customer_project", where=("id = %s",)
 )
 
 #: The unassigned queue (FIFO by created_at; the partial index M12 serves it).
-_SELECT_UNASSIGNED = (
-    "SELECT id, customer_external_id, name, description, state, source, "
-    "created_at, updated_at, owner_user_id, execution_readiness "
-    "FROM project_customer_project WHERE owner_user_id IS NULL "
-    "ORDER BY created_at ASC"
+_UNASSIGNED_WHERE = ("owner_user_id IS NULL",)
+_SELECT_UNASSIGNED = select_from(
+    _PROJECT_COLUMNS,
+    "project_customer_project",
+    where=_UNASSIGNED_WHERE,
+    order_by=("created_at ASC",),
+    limit_offset=True,
 )
-_COUNT_UNASSIGNED = (
-    "SELECT COUNT(*) FROM project_customer_project WHERE owner_user_id IS NULL"
-)
+_COUNT_UNASSIGNED = count_from("project_customer_project", where=_UNASSIGNED_WHERE)
 
 #: The conditional ownership updates — the WHERE clause **is** the invariant
 #: (D1). Claim: only an unassigned project. Assign/transfer: an active project
@@ -131,12 +135,15 @@ _RULE_COLUMNS = (
     "created_at",
     "updated_at",
 )
-_SELECT_RULE = (
-    "SELECT id, priority, customer_external_id, target_user_id, active, "
-    "created_at, updated_at FROM project_assignment_rule"
+_SELECT_ACTIVE_RULES = select_from(
+    _RULE_COLUMNS,
+    "project_assignment_rule",
+    where=("active = %s",),
+    order_by=("priority ASC",),
 )
-_SELECT_ACTIVE_RULES = _SELECT_RULE + " WHERE active = %s ORDER BY priority ASC"
-_SELECT_RULE_BY_ID = _SELECT_RULE + " WHERE id = %s"
+_SELECT_RULE_BY_ID = select_from(
+    _RULE_COLUMNS, "project_assignment_rule", where=("id = %s",)
+)
 _INSERT_RULE = (
     "INSERT INTO project_assignment_rule "
     "(id, priority, customer_external_id, target_user_id, active) "
@@ -198,7 +205,7 @@ def _row_to_dict(columns: Sequence[str], row: Sequence[Any]) -> dict[str, Any]:
 
 
 def _get_project(conn: Executor, project_id: str) -> dict[str, Any] | None:
-    rows = _rows_of(conn.execute(_SELECT_PROJECT + " WHERE id = %s", (project_id,)))
+    rows = _rows_of(conn.execute(_SELECT_PROJECT_BY_ID, (project_id,)))
     if not rows:
         return None
     return _row_to_dict(_PROJECT_COLUMNS, rows[0])
@@ -227,9 +234,7 @@ def list_unassigned_projects(
     def work(conn: Executor) -> tuple[int, list[dict[str, Any]]]:
         count_rows = _rows_of(conn.execute(_COUNT_UNASSIGNED))
         total = int(count_rows[0][0]) if count_rows else 0
-        rows = _rows_of(
-            conn.execute(_SELECT_UNASSIGNED + " LIMIT %s OFFSET %s", (limit, offset))
-        )
+        rows = _rows_of(conn.execute(_SELECT_UNASSIGNED, (limit, offset)))
         return total, [_row_to_dict(_PROJECT_COLUMNS, row) for row in rows]
 
     return db.transaction(work, provider=provider)
@@ -614,30 +619,28 @@ def list_rules(
     active: bool | None = None,
     customer_external_id: str | None = None,
 ) -> tuple[int, list[dict[str, Any]]]:
-    where: list[str] = []
+    fragments: list[str] = []
     params: list[Any] = []
     if active is not None:
-        where.append("active = %s")
+        fragments.append("active = %s")
         params.append(active)
     if customer_external_id is not None:
-        where.append("customer_external_id = %s")
+        fragments.append("customer_external_id = %s")
         params.append(customer_external_id)
-    where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+    where = tuple(fragments)
+    count_sql = count_from("project_assignment_rule", where=where)
+    page_sql = select_from(
+        _RULE_COLUMNS,
+        "project_assignment_rule",
+        where=where,
+        order_by=("priority ASC",),
+        limit_offset=True,
+    )
 
     def work(conn: Executor) -> tuple[int, list[dict[str, Any]]]:
-        count_rows = _rows_of(
-            conn.execute(
-                "SELECT COUNT(*) FROM project_assignment_rule" + where_sql,
-                tuple(params),
-            )
-        )
+        count_rows = _rows_of(conn.execute(count_sql, tuple(params)))
         total = int(count_rows[0][0]) if count_rows else 0
-        rows = _rows_of(
-            conn.execute(
-                _SELECT_RULE + where_sql + " ORDER BY priority ASC LIMIT %s OFFSET %s",
-                (*params, limit, offset),
-            )
-        )
+        rows = _rows_of(conn.execute(page_sql, (*params, limit, offset)))
         return total, [_row_to_dict(_RULE_COLUMNS, row) for row in rows]
 
     return db.transaction(work, provider=provider)

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T20:50:40.815Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "intake: scope PASS from product-analyst",
+  "body": "Appended the listed delivered shared paths to the end of the existing comma-separated Writes cells for rows 1 (add-archetype-registry), 3 (add-four-date-model) and 6 (add-capability-registry) of docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md, keeping existing token order and trailing space; all other rows, columns and files untouched. dispatch consolidate-requirements-and-close-stakeholder-gaps --check returned ok true with problems empty. Remaining risk: rows 1, 3 and 6 now overlap other planned rows on packages/api-clients and packages/py-common (reported as expected conflicts by dispatch, not problems); archive-stage task validation for those three changes should now accept the delivered paths.",
+  "refs": [],
+  "to": [],
+  "change": "intake",
+  "run": "c8381563-bd40-4790-a717-45027a21b42c",
+  "assignment": null,
+  "stage": "scope",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4197"
+}

@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from types import TracebackType
 from typing import Any
@@ -40,13 +40,14 @@ __all__ = ["FakeDSQL", "FakeDSQLProvider"]
 #: returns a dict/list, exactly as the real DSQL connector does.
 _JSONB_COLUMNS = frozenset(
     {
-        "allowed_values",  # service_catalog_characteristic
-        "condition",  # service_catalog_rule
+        "allowed_values",  # service_catalog_characteristic / service_catalog_modifier
+        "condition",  # service_catalog_rule / service_catalog_archetype_variant
         "mappings",  # service_catalog_rule_target
         "old_values",  # service_catalog_audit_record
         "new_values",
         "context",
         "payload",  # service_catalog_outbox
+        "applicable_modifiers",  # service_catalog_archetype
     }
 )
 
@@ -57,9 +58,9 @@ _INSERT_RE = re.compile(
 )
 _SELECT_RE = re.compile(
     r"SELECT\s+(?P<cols>.+?)\s+FROM\s+(?P<table>\w+)"
-    r"(?:\s+WHERE\s+(?P<where>.+?))?"
-    r"(?:\s+ORDER\s+BY\s+(?P<order>\w+)(?:\s+(?P<dir>ASC|DESC))?)?"
-    r"(?:\s+LIMIT\s+%s(?:\s+OFFSET\s+%s)?)?\s*$",
+    r"(?:\s+WHERE\s+(?P<where>(?:(?!\s+ORDER\s+BY\s|\s+LIMIT\s).)+?))?"
+    r"(?:\s+ORDER\s+BY\s+(?P<order>.+?))?"
+    r"(?:\s+LIMIT\s+(?P<limit>%s|\d+)(?:\s+OFFSET\s+(?P<offset>%s|\d+))?)?\s*$",
     re.IGNORECASE | re.DOTALL,
 )
 _COUNT_RE = re.compile(
@@ -138,6 +139,23 @@ def _sort_key(value: Any) -> tuple[int, object]:
     return (0, str(value))
 
 
+def _sort_key_col(column: str) -> Callable[[dict[str, Any]], tuple[int, object]]:
+    def key(row: dict[str, Any]) -> tuple[int, object]:
+        return _sort_key(row.get(column))
+
+    return key
+
+
+def _join_sort_key(
+    archetype: dict[str, Any], variant: dict[str, Any]
+) -> tuple[tuple[int, object], str, int]:
+    return (
+        _sort_key(archetype.get("created_at")),
+        str(archetype.get("id")),
+        int(variant.get("position", 0)),
+    )
+
+
 def _apply_where(
     rows: list[dict[str, Any]], where: str, params: tuple[Any, ...]
 ) -> tuple[list[dict[str, Any]], int]:
@@ -163,6 +181,7 @@ def _apply_where(
             literal = match.group("lit")
             rows = [row for row in rows if _compare(row.get(col), op, literal)]
             continue
+        value: Any
         if match.group("now") is not None:
             # The database clock (the activation gate's valid_from > now()) —
             # consumes no parameter.
@@ -237,6 +256,12 @@ class FakeDSQL:
             )
 
         # -- special cases (test helpers) ---------------------------------
+        registry_guard = self._registry_guard_upsert(body, params)
+        if registry_guard is not None:
+            return registry_guard
+        registry_join = self._registry_variant_join(body, params)
+        if registry_join is not None:
+            return registry_join
         guard = self._family_guard_upsert(body, params)
         if guard is not None:
             return guard
@@ -282,6 +307,80 @@ class FakeDSQL:
         raise AssertionError(f"FakeDSQL: unrecognised SQL: {sql!r}")
 
     # -- special cases ----------------------------------------------------
+    def _registry_guard_upsert(
+        self, body: str, params: tuple[Any, ...]
+    ) -> _Result | None:
+        """The ``service_catalog_registry_guard`` upsert (write-skew
+        serializer, F-1): increment the existing row's ``row_version`` or
+        insert ``(guard_key, 1)``."""
+        if "service_catalog_registry_guard" not in body:
+            return None
+        if "ON CONFLICT" not in body.upper():
+            return None
+        if (
+            not body.lstrip()
+            .upper()
+            .startswith("INSERT INTO SERVICE_CATALOG_REGISTRY_GUARD")
+        ):
+            return None
+        key = str(params[0])
+        rows = self.tables.setdefault("service_catalog_registry_guard", [])
+        for existing in rows:
+            if str(existing.get("guard_key")) == key:
+                existing["row_version"] = int(existing.get("row_version", 0)) + 1
+                existing["updated_at"] = datetime.now(UTC)
+                return _Result([], rowcount=1)
+        rows.append(
+            {
+                "guard_key": key,
+                "row_version": 1,
+                "updated_at": datetime.now(UTC),
+            }
+        )
+        return _Result([], rowcount=1)
+
+    def _registry_variant_join(
+        self, body: str, params: tuple[Any, ...]
+    ) -> _Result | None:
+        """The three registry guard queries joining archetype variants to their
+        archetype: the pattern referred by a variant, active archetypes' variant
+        pattern references, and active archetypes' variant conditions."""
+        if "JOIN service_catalog_archetype a ON a.id = v.archetype_id" not in body:
+            return None
+        archetypes = self.tables.get("service_catalog_archetype", [])
+        variants = self.tables.get("service_catalog_archetype_variant", [])
+        by_id = {str(a.get("id")): a for a in archetypes}
+        linked = [
+            (v, by_id[str(v.get("archetype_id"))])
+            for v in variants
+            if str(v.get("archetype_id")) in by_id
+        ]
+        if body.startswith(
+            "SELECT a.id, a.code, a.status FROM service_catalog_archetype_variant v"
+        ):
+            pattern_id = str(params[0])
+            matches = [
+                (v, a) for v, a in linked if str(v.get("pattern_id")) == pattern_id
+            ]
+            matches.sort(key=lambda pair: _join_sort_key(pair[1], pair[0]))
+            if not matches:
+                return _Result([])
+            _, a = matches[0]
+            return _Result([(a["id"], a["code"], a["status"])])
+        active = [(v, a) for v, a in linked if str(a.get("status")) == "active"]
+        active.sort(key=lambda pair: _join_sort_key(pair[1], pair[0]))
+        if body.startswith(
+            "SELECT a.id, a.code, v.pattern_id FROM service_catalog_archetype_variant v"
+        ):
+            return _Result([(a["id"], a["code"], v["pattern_id"]) for v, a in active])
+        if body.startswith(
+            "SELECT a.id, a.code, v.condition FROM service_catalog_archetype_variant v"
+        ):
+            return _Result(
+                [(a["id"], a["code"], v.get("condition")) for v, a in active]
+            )
+        return None
+
     def _family_guard_upsert(
         self, body: str, params: tuple[Any, ...]
     ) -> _Result | None:
@@ -452,21 +551,32 @@ class FakeDSQL:
 
         order = match.group("order")
         if order:
-            reverse = (match.group("dir") or "ASC").upper() == "DESC"
-            rows.sort(key=lambda row: _sort_key(row.get(order)), reverse=reverse)
+            terms = [term.strip() for term in order.split(",")]
+            for term in reversed(terms):
+                parts = term.split()
+                column = parts[0]
+                reverse = len(parts) > 1 and parts[1].upper() == "DESC"
+                rows.sort(key=_sort_key_col(column), reverse=reverse)
 
         cols_raw = match.group("cols").strip()
         cols = _split_cols(cols_raw)
         projected = [tuple(row.get(col) for col in cols) for row in rows]
 
-        body = match.string
-        if re.search(r"LIMIT\s+%s", body):
-            limit = params[idx]
-            idx += 1
-            offset = 0
-            if re.search(r"OFFSET\s+%s", body):
-                offset = params[idx]
+        limit_raw = match.group("limit")
+        if limit_raw is not None:
+            if limit_raw == "%s":
+                limit = int(params[idx])
                 idx += 1
+            else:
+                limit = int(limit_raw)
+            offset = 0
+            offset_raw = match.group("offset")
+            if offset_raw is not None:
+                if offset_raw == "%s":
+                    offset = int(params[idx])
+                    idx += 1
+                else:
+                    offset = int(offset_raw)
             projected = projected[offset : offset + limit]
         return _Result(projected)
 

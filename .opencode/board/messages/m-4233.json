@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:10:16.243Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: test PASS from test-engineer",
+  "body": "Re-test after base merge (main merged at a9f05b8b bringing 3d768a93 perf and 04985684 roadmap Writes; feature 0c3ca143) complete. Refreshed factory/test-report.md at implementation digest 2784f46d5862f77df00db4bc8d078ae967edb28e87e167a75a164256a2b5b946 (verified identical before and after the final full run), validation receipt e08c5d04-ac9b-4b14-9acf-b3899aec3f55:1 unchanged. All suites re-run green on merged base with unchanged counts: py-common 439, fulfillment-dsl 199, service-catalog 730, integration-hub 605, orchestration 781, contract 240, integration 32, migration bundles 12+11, infra stacks 120, api-clients typecheck, Redocly/AsyncAPI lint, openspec validate --strict, npm audit 0, pip-audit clean. Coverage: integration-hub 86% (3657 stmts/530 miss; merged base health.py adds 4 covered statements), orchestration 92%, fulfillment-dsl 98%, service-catalog 95%, py-common 94%. Full 87-scenario traceability matrix, CR-M1 regression row/tests and prior advisories (CR-A1..CR-A7, DEF-1, S-1) preserved; no new defects; no test files needed changing for the merge (report only). CR-A7 warning counts recorded (1/0/150/67/91/107/24, Powertools harness noise). Operator-gated dev deploy/live smoke/live e2e/perf remain unexecuted (automatic deployment OFF; e2e 2 skipped with explicit reason) — gap stated honestly in report. All review-request threads addressed to test-engineer remain answered; fresh review requests posted to code-reviewer (m-4231) and security-reviewer (m-4232) with refreshed receipt/digest.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "02d12952-113e-447f-8628-7288b4171f96",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4233"
+}

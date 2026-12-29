@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T19:48:51.784Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: lld PASS from technical-designer",
+  "body": "Task D1 (design loop 2) complete. (1) Aligned the design.md LLD sections to the amended HLD/ADR-0035 Option 1 (component-neutral SSM config seam, m-4084 / decision m-4109): Configuration specifies PROJECT_MANAGEMENT_BASE_URL_PARAM (carries the parameter NAME), one new SSM parameter /galaxy/<env>/project-management/api-endpoint owned and written by the project-management stack (PM sole writer, PO read-only), no stack-level PO-to-PM reference (no CDK import/cdk.Lazy/Fn.importValue), Parameters-mechanism resolution at invocation with bounded-cache/fresh-read semantics, fail-closed 503 when missing/unreadable, one least-privilege ssm:GetParameter grant scoped to the parameter ARN, deploy order unchanged. (2) Fixed m-4073: parentOrderReference and projectReference documented on the CPQ simulator ProductOrder. Redocly lint clean; openspec validate --strict passes.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "0e546cfd-d3b3-4d56-bb08-d4b5a2c6311a",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4119"
+}

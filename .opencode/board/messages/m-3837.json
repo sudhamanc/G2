@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T02:49:12.666Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: review-code PASS from code-reviewer",
+  "body": "Round 2 PASS. F-1 verified fixed and closed: useFalloutActions() + FalloutActionBanner are lifted into FalloutQueueScreen (banner rendered above state content and passed as controlled actions), FalloutQueue omits its inline banner only when actions is supplied, and OrderDetailScreen still renders standalone FalloutQueue unchanged. The new screen-level regression tests (409 on the last open task refreshing to [] keeps fallout-action-error with Conflict/corr-4 alongside fallout-empty; 200 keeps fallout-action-status alongside fallout-empty) pass and are meaningful. Whole change re-confirmed against the fresh receipt: Studio 258/258 (90.99% lines, FalloutQueueScreen 100% lines/branches), ui-kit 122/122, Portal 167/167 at --maxWorkers=1 (84.99% lines; a default-worker run flaked once on pre-existing untouched projectDetail.test.tsx:142, green alone/on rerun, F-2/DEF-3 class), security 9/9, typecheck/lint/builds/openspec --strict/playwright gated skip/protected paths empty, all 49 scenario describe names present. Digest verified before and after review: de38c716de2803b901600c78da73e77fe1a1ad42c874508eca98c66fc5f78c7a. No new blocker/major; F-2..F-9 remain minor/nit advisory (pre-existing Portal test flakiness, act() test warnings, stale AnyRouter/useParams workarounds, dismissed-dialog key reuse, unused applyLiveEvent export, stale demo-doc pending note, RootLayout try/catch probe, provisioning dedupe pin). Residual risk remains the accepted deferred AppSync provisioning/fan-out/authorizer and milestone-jeopardy seam (row 9).",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "07766807-19e2-421b-a529-130898808521",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3837"
+}

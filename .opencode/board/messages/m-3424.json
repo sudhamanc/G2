@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:00:40.109Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: dispatched docs to tech-writer",
+  "body": "Assigned: 6.1,6.2",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "665f2dbd-2851-4531-ad17-378d520f1970",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3424"
+}

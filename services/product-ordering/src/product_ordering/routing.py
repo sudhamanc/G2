@@ -49,13 +49,40 @@ __all__ = [
     "CONDITION_VERSION",
     "DEFAULT_PATH",
     "OPERATORS",
+    "ORDER_CLASSIFICATIONS",
     "RoutingDecision",
     "RoutingRule",
+    "classify_order",
     "describe_match",
     "evaluate",
     "is_known_field",
     "validate_condition",
 ]
+
+#: The six server-assigned order classifications (contract ›
+#: OrderClassification): `umbrella` / `child` / `transactional` for the base
+#: orders and the `*Revision` variants classified by the order they supplement.
+ORDER_CLASSIFICATIONS: frozenset[str] = frozenset(
+    {
+        "umbrella",
+        "umbrellaRevision",
+        "child",
+        "childRevision",
+        "transactional",
+        "transactionalRevision",
+    }
+)
+
+#: A revision keeps the family of the order it supplements (contract ›
+#: ProductOrder.orderClassification).
+_REVISION_CLASSIFICATION: dict[str, str] = {
+    "umbrella": "umbrellaRevision",
+    "umbrellaRevision": "umbrellaRevision",
+    "child": "childRevision",
+    "childRevision": "childRevision",
+    "transactional": "transactionalRevision",
+    "transactionalRevision": "transactionalRevision",
+}
 
 #: The routing condition vocabulary version this module implements (the
 #: ``condition_version`` column; a richer vocabulary — archetype+modifier
@@ -329,6 +356,65 @@ def _comparison_fits(field: str, value: Any) -> bool:
     if field in _STRING_FIELDS:
         return False
     return is_number(value) or _is_datetime_string(value)
+
+
+# --------------------------------------------------------------------------
+# Order hierarchy classification (pure — design › Workflows › child-order
+# intake step 2; task 3.3)
+# --------------------------------------------------------------------------
+
+
+def classify_order(
+    *,
+    is_revision: bool,
+    intake_path: str,
+    has_parent_reference: bool,
+    has_project_reference: bool,
+    original_classification: str | None = None,
+    original_parent_order_id: str | None = None,
+    original_intake_path: str | None = None,
+    original_agreement_reference_id: str | None = None,
+    original_payload: Mapping[str, Any] | None = None,
+) -> str:
+    """The server-assigned ``orderClassification`` of a submission (pure).
+
+    - a revision (a ``supplements`` relationship) is classified by the order it
+      supplements and is never a new umbrella (`umbrellaRevision`,
+      `childRevision`, `transactionalRevision`);
+    - a non-revision submission carrying a parent-order or project reference
+      is a **child**;
+    - otherwise an agreement-path order is an **umbrella**, and everything
+      else is **transactional**.
+
+    A legacy supplemented order (classification NULL) is classified from its
+    stored hierarchy fields/payload so the revision family is still
+    deterministic.
+    """
+    if is_revision:
+        if (
+            isinstance(original_classification, str)
+            and original_classification in _REVISION_CLASSIFICATION
+        ):
+            return _REVISION_CLASSIFICATION[original_classification]
+        payload = original_payload or {}
+        if (
+            original_parent_order_id is not None
+            or "parentOrderReference" in payload
+            or "projectReference" in payload
+        ):
+            return "childRevision"
+        if (
+            original_intake_path == "agreement"
+            or original_agreement_reference_id is not None
+            or "agreementReference" in payload
+        ):
+            return "umbrellaRevision"
+        return "transactionalRevision"
+    if has_parent_reference or has_project_reference:
+        return "child"
+    if intake_path == "agreement":
+        return "umbrella"
+    return "transactional"
 
 
 def validate_condition(condition: Any) -> tuple[dict[str, Any], ...]:

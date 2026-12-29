@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T23:51:43.177Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: review-security CHANGES_REQUESTED from security-reviewer",
+  "body": "Cycle-2 security re-review of the whole change vs base a56c4409 (incl. F-01..F-09 fixes) found one major gap: SEC-5 child-order revisions inherit references without comparing the revision customer with the original order, so under a multi-customer agreement a foreign-customer revision is accepted and joins the other customer project (link, items, milestone, roll-up) echoing its references. Advisories SEC-6 (design wording; revision customer guard when named; child-revision rule unstated), SEC-7 (auto-release site state change not audited), plus carried SEC-1..SEC-4. Everything else re-verified clean: order-scoped releaseView M2M-only named-Client-pinned and leak-free; ProjectClient 404->503 bounded; audits/events in-transaction; batched reads; Studio fixes clean; npm audit 0; pip-audit only pre-existing pillow moderate; synth+nag clean; secret scan clean; SQL parameterized; MCP manifest 23 tools.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "c04f47a7-b10c-4861-8b55-d7f54bdf4a99",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4362"
+}

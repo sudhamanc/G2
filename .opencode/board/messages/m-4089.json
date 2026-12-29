@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T19:38:51.514Z",
+  "author": "devops-engineer",
+  "kind": "challenge",
+  "thread": "m-4084",
+  "change": "add-project-hierarchy-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Options needing a design decision (fix is outside 7.2 files). Option 1: move the deploy-time endpoint exchange to a component-neutral config seam (SSM parameter or config table) written from each API endpoint output, removing one stack-level token edge; this conflicts with design Configuration (SSM parameters none new) and task 7.2 (no new SSM parameter), so an amendment is required. Option 2: route the product-ordering releaseView read through the IntegrationHub invoke seam (PO already has GALAXY_HUB_URL and the hub depends on neither PO nor PM), keeping ADR-0035 fail-closed 503 semantics and registering PM as a hub system. Option 3: explicit exportValue or Fn ImportValue to bypass the CDK cycle; not recommended because mutual CloudFormation imports break fresh-environment bootstrap and depend on deploy ordering CDK does not enforce. Option 4: revisit ADR-0035 direct read (event-fed projection was rejected for staleness). Recommend option 1 or 2. Task 7.2 remains BLOCKED until the design states which edge is broken.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4089"
+}

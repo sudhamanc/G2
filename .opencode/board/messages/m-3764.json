@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T02:20:57.039Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: dispatched docs to tech-writer",
+  "body": "Assigned: 6.1,6.2,6.3",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "3c68e3e1-a60d-40fc-95e0-0fbdde4ab587",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3764"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:09:56.301Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: build PASS from backend-developer",
+  "body": "Added orchestration migrations 0025-0033 per design §3.3 (nullable plan-item capability/completion columns, orchestration_manual_task table, one-open-task partial unique index, three async manual-task indexes, audit entity_type CHECK drop -> NOT VALID add ('plan','planItem','manualTask') -> ALTER TABLE ASYNC VALIDATE) and extended test_migrations.py to apply 0001-0033 and assert all constraints, async indexes, no jsonb index/predicate, and completion_data confined to orchestration_plan_item. TDD red observed first (10 failing assertions), then green. Review-request posted as board thread m-3436. Remaining risk: constraint auto-name orchestration_audit_record_entity_type_check relies on the delivered inline CHECK naming (matches design 0031).",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "38e167b5-9dc3-481d-9687-ad503905c93f",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3442"
+}

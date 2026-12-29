@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T18:54:48.629Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-hierarchy-model: hld PASS from solution-architect",
+  "body": "High-level design written for the release-driven project hierarchy model: synchronous intra-component umbrella roll-up with the two declared TMF622 internal-only transition exceptions (ADR-0034), fail-closed synchronous project-management reference lookup at child-order intake (ADR-0035), and new project-management tables with stored release state and derived change path (ADR-0036). Component view, responsibilities/TMF mapping, sync/async/failure sequence diagrams, events, data ownership, integration, agents/MCP, security trust boundaries, NFR budgets and idle-cost note included; detailed-design questions listed. Residual risk: the human-accepted limitation that child orders against an umbrella in own-flow final states (cancelled/rejected) are not explicitly rejected at intake is recorded in Risks.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-hierarchy-model",
+  "run": "fbea1f37-4650-4983-b4dc-10993dad93c6",
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4024"
+}

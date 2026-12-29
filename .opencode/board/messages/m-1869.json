@@ -16,8 +16,13 @@
   "stage": "build",
   "severity": "minor",
   "owner": "technical-designer",
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-1869"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "backend-developer",
+  "id": "m-1869",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-26T21:46:50.394Z",
+  "verifiedBy": "backend-developer",
+  "verifiedTs": "2026-12-26T21:46:50.528Z",
+  "closedTs": "2026-12-26T21:46:50.659Z"
 }

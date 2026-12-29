@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T21:46:50.174Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1869",
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Technical-designer confirmed both bounded readings and the documented rate-limit posture in m-1902; no design change needed. Raiser verifying and closing this thread.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2931"
+}

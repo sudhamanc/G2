@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-28T02:49:19.161Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-6 (minor, test-engineer): unreported test warnings",
+  "body": "Advisory only: local runs show warnings not in factory/test-report.md — services/orchestration/tests/test_four_date_evaluation.py produces 4 PowertoolsUserWarning 'Dimension outcome has already been added' (coordinator.py:1325,1392 adds the dimension per record) and tests/contract/test_four_date_model_contract.py:1008 produces 1 Powertools idempotency UserWarning about register_lambda_context. Suggest resetting/scoping metrics dimensions per test and registering a dummy lambda context, or reporting the warnings. See factory/review-code.md CR-6.",
+  "refs": [
+    "services/orchestration/tests/test_four_date_evaluation.py",
+    "tests/contract/test_four_date_model_contract.py",
+    "openspec/changes/add-four-date-model/factory/test-report.md"
+  ],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3839"
+}
