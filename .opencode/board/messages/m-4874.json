@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T03:54:45.678Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: dispatched deploy to devops-engineer",
+  "body": "Assigned: 10.1,10.2",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "6e1b15d2-392b-4e67-82bf-357b0f0aa97d",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4874"
+}

@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T03:57:58.832Z",
+  "author": "devops-engineer",
+  "kind": "question",
+  "thread": null,
+  "subject": "@factory: deploy blocked — branch is behind origin/main (6303d816); merge required before Stage 11 release",
+  "body": "Stage 11 deploy (tasks 10.1, 10.2) is BLOCKED. Preflight self-check passed (exit 0). node scripts/release.mjs preview --target=dev and apply --target=dev both exited 3 with: 'This branch is behind origin/main. Merge main first, or the release undoes merged work.' HEAD 43163dd8 does not contain origin/main commit 6303d816 (docs(agents): run commands from the checkout root without cd ..); dev is unchanged (Identity 23:54:55Z, ProductOrdering 00:03:15Z, ServiceOrdering 00:04:01Z; release state c2204823). Details and evidence are in factory/deploy-report.md. Director action: merge origin/main into change/scope-order-reads-to-assigned-customers, commit, re-run any gates required, then re-dispatch Stage 11 deploy.",
+  "refs": [
+    "openspec/changes/scope-order-reads-to-assigned-customers/factory/deploy-report.md"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "deploy",
+  "severity": "blocker",
+  "owner": "factory",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4875"
+}

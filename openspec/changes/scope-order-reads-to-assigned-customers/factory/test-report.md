@@ -1,8 +1,9 @@
 # Test report: scope-order-reads-to-assigned-customers
 Verdict: PASS
 Validation receipt: 46aad894-4cc6-4f60-85cb-3b67d33dc238:1
-Implementation digest: 9f1b9eddc9f59265edad149b2acfc37aa3d656d8d6049513a0a239ca701c3064
-Run: 2026-12-30T03:43:58Z · 741de530c32d14a50b06498d9919127a2ab52797
+Implementation digest: bb2a7a63920b5541074e0c490397d3ae7614386e4f7bc5a54431f483652756b2
+Run: 2026-12-30T04:00:39Z · 85ad2d3115b27381007dcf81c7d1101bc0341291
+Refresh: after merge of origin/main 6303d816 (AGENTS.md only) at 85ad2d31; implementation digest changed to bb2a7a63… (AGENTS.md participates in the digest); no feature or test file changed.
 
 ## Traceability
 
@@ -114,17 +115,17 @@ Legend: `PO-SEC` = `tests/security/test_scope_order_reads_to_assigned_customers.
 
 | Suite | Passed | Failed | Skipped | Duration |
 |---|---|---|---|---|
-| `packages/py-common` (`pytest tests --cov=galaxy_common`) | 686 | 0 | 0 | 8.36 s |
-| `services/product-ordering` (`pytest tests --cov=product_ordering`) | 1167 | 0 | 0 | 14.24 s |
-| `services/service-ordering` (`pytest tests --cov=service_ordering`) | 529 | 0 | 0 | 10.62 s |
-| `services/identity-access` (`pytest tests --cov=identity_access`) | 140 | 0 | 0 | 0.54 s |
-| Contract + Schemathesis: `tests/contract/test_product_ordering_contract.py`, `test_service_ordering_contract.py`, `test_scope_order_reads_to_assigned_customers.py` | 248 | 0 | 0 | 32.80 s |
-| Security: `tests/security/test_product_ordering_security.py`, `test_service_ordering_security.py`, `test_scope_order_reads_to_assigned_customers.py` | 244 | 0 | 0 | 2.49 s |
-| `infra/lambda/product-ordering-migrations` | 13 | 0 | 0 | 0.02 s |
-| `infra/lambda/service-ordering-migrations` | 11 | 0 | 0 | 0.01 s |
-| `@galaxy/infra` jest — identity-stack, product-ordering-stack, service-ordering-stack, identity-access-stack | 151 (4 suites) | 0 | 0 | 2.38 s |
+| `packages/py-common` (`pytest tests --cov=galaxy_common`) | 686 | 0 | 0 | 9.20 s |
+| `services/product-ordering` (`pytest tests --cov=product_ordering`) | 1167 | 0 | 0 | 14.50 s |
+| `services/service-ordering` (`pytest tests --cov=service_ordering`) | 529 | 0 | 0 | 10.77 s |
+| `services/identity-access` (`pytest tests --cov=identity_access`) | 140 | 0 | 0 | 0.58 s |
+| Contract + Schemathesis: `tests/contract/test_product_ordering_contract.py`, `test_service_ordering_contract.py`, `test_scope_order_reads_to_assigned_customers.py` | 248 | 0 | 0 | 34.42 s |
+| Security: `tests/security/test_product_ordering_security.py`, `test_service_ordering_security.py`, `test_scope_order_reads_to_assigned_customers.py` | 244 | 0 | 0 | 2.83 s |
+| `infra/lambda/product-ordering-migrations` | 13 | 0 | 0 | 0.03 s |
+| `infra/lambda/service-ordering-migrations` | 11 | 0 | 0 | 0.02 s |
+| `@galaxy/infra` jest — identity-stack, product-ordering-stack, service-ordering-stack, identity-access-stack | 151 (4 suites) | 0 | 0 | 2.59 s |
 | `packages/api-clients` lint + typecheck + node tests | 11 | 0 | 0 | 0.04 s |
-| `tests/integration/test_scope_order_reads_to_assigned_customers.py` (cloud-gated) | 0 | 0 | 12 | 0.10 s (collect) |
+| `tests/integration/test_scope_order_reads_to_assigned_customers.py` (cloud-gated) | 0 | 0 | 12 | 0.07 s (collect) |
 | `npx openspec validate scope-order-reads-to-assigned-customers --strict` | PASS | — | — | — |
 | `uv run python scripts/smoke_scope_order_reads.py --self-check` | PASS (34 legs + 7 self-check controls) | 0 | 0 | — |
 | `npx --yes @redocly/cli lint` both OpenAPI contracts | PASS (0 errors, 0 warnings) | — | — | — |

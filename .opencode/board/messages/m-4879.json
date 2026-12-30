@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T04:01:03.422Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: test PASS from test-engineer",
+  "body": "Refresh cycle after merging origin/main 6303d816 (AGENTS.md only) at 85ad2d31. Implementation digest bb2a7a63… verified identical before and after the suite; validationRun 46aad894-4cc6-4f60-85cb-3b67d33dc238:1 unchanged. All local suites re-ran green on the merged tree with identical counts: py-common 686 (95%), product-ordering 1167 (91%), service-ordering 529 (93%), identity-access 140 (89%), contract+Schemathesis 248, security 244, migration bundles 13+11, infra jest 151/4 suites, api-clients 11, openspec validate --strict, smoke --self-check, redocly lint, ruff. factory/test-report.md updated with the new digest, run timestamp/git sha, refresh note and observed durations; traceability remains 0 unmapped/0 failing with the same coverage and TM-01..TM-04 evidence. Remaining SKIPs unchanged: cloud-gated dev suite (12 tests), live smoke, real-VP containsAny and live p50/p95 pending Stage 11. No test or product file needed change.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "eab28ec9-0589-479d-acf0-0c30ab8bb9ee",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4879"
+}
