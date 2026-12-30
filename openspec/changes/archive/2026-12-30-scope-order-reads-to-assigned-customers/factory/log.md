@@ -315,3 +315,8 @@ Archived to openspec/changes/archive/2026-12-30-scope-order-reads-to-assigned-cu
 - Artifacts: openspec/changes/archive/2026-12-30-scope-order-reads-to-assigned-customers
 - Issues: none
 - Decision: Archive complete; next is integration to main (PR, verify, merge).
+## 64. test · test-engineer · PASS · 2026-12-30T17:34:56Z
+Post-archive refresh on merge commit 275a7f3b (origin/main 32ed4df6 roadmap Writes amendment only; no feature file changed; digest 9ea597b6; validationRun 46aad894:1 unchanged). Archived test report updated; local suites green (py-common 686, product-ordering 1167, service-ordering 529, identity-access 140, contract 248, security 244, migrations 13+11, infra 151, api-clients 11, openspec validate --specs 24/24, ruff, smoke self-check 56 PASS, redocly); cloud-gated dev suite 12/12 first run; dev state clean (396/185, projection 133/0/133, Portal 12 in-scope + 14 unknown, 1 orphan service row removed). Evidence check keeps both cycle-3 reviews (feature digest unchanged).
+- Artifacts: openspec/changes/archive/2026-12-30-scope-order-reads-to-assigned-customers/factory/test-report.md
+- Issues: none
+- Decision: Accepted; testRun b07d4379:1 current at digest 9ea597b6; next: verify gate, PR and merge to main.

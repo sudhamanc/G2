@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T17:39:07.578Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: test PASS from test-engineer",
+  "body": "Post-archive refresh on HEAD 275a7f3b (merge of origin/main 32ed4df6, roadmap row 29 Writes amendment only; no feature/production/test/doc content changed; cycle-3 review content at 2f8e25fc kept). Updated the archived factory/test-report.md with implementation digest 9ea597b696c1eea48c6827c6c31c300e2ec6038baf051c3dc01e90ca74d12b38, Run 2026-12-30T17:34:56Z · 275a7f3bde0ddff1dd9a9ea062031ed20819e93e, post-archive merge note, refreshed suite counts/durations, dev state, and Stage 11 live-smoke 37/37 completion. All local suites re-run green on 275a7f3b: py-common 686, product-ordering 1167, service-ordering 529, identity-access 140, contract 248, security 244, migrations 13+11, infra jest 151, api-clients 11, openspec validate --specs 24/24, ruff check clean, ruff format scoped clean, smoke self-check 56 PASS lines/19 controls exit 0, redocly lint clean; traceability 76/76. Cloud-gated dev suite passed 12/12 on its first run (112.64 s, 17:33:02Z-17:34:56Z); evidence digest 9ea597b6... identical before and after. Live dev state after cleanup: 396 product (64 customer-a, 35 cust-1, 17 customer-b, 17 party-acme, 263 none), 185 service, projection 133 own/0 inherited/133 total, Portal 26 linked = 12 in-scope 200 + 14 unknown 404, assignments 5/program 2, no scope-it users/product orders, 0 orphan origins (1 orphan service-order row from this refresh removed via admin DSQL; 11 across refreshes). Validation receipt 46aad894-4cc6-4f60-85cb-3b67d33dc238:1 echoed unchanged (validation check CLI is denied to test-engineer shell permissions; receipt confirmed from assignment/archived report/factory log, matching cycle-3 review SKIP). CR-7, CR-8 and CR-11 remain open advisories; no production or test failure occurred and no implementation file changed.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "b07d4379-8b59-4d6c-80f6-bedf80364080",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4939"
+}
