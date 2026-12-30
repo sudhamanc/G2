@@ -18,12 +18,42 @@
   CHANGES_REQUESTED with issues D1–D4 (below). Task 10.1 release criteria
   hold; task 10.2 is not green.**
 
+## Stage 11 re-verification attempt (run `0fcf2c75-6126-4313-a600-7c2d63172c76`)
+
+- Date: 2026-12-30 (UTC) · Assigned: tasks 10.1, 10.2 · Agent:
+  devops-engineer.
+- Checkout: branch `change/scope-order-reads-to-assigned-customers` at
+  `e7b14213` (HEAD contains `origin/main` `6303d816`; commits since the
+  earlier release `0c3e6ab9` are `82eb8c3e`, `cbe3cf81`, `e7c0b220`,
+  `919672b1`, `e7b14213` and touch only `scripts/smoke_scope_order_reads.py`,
+  tests, docs/design/runbook and factory/board records — no deployable infra,
+  service, contract or package code).
+- Preflight self-check:
+  `.venv/bin/python scripts/smoke_scope_order_reads.py --self-check` →
+  **exit 0**, **56 PASS / 0 FAIL**, `smoke self-check PASS` (includes the
+  D1–D4 and CR-6/CR-10 controls).
+- Preflight AWS identity: `aws sts get-caller-identity --profile aws-toolkit`
+  → **exit 255**, `aws: [ERROR]: Your session has expired. Please
+  reauthenticate using 'aws login'.` (the AWS MCP OAuth token was also
+  expired).
+- **Status: BLOCKED — AWS session expired at preflight.** The release command
+  was **not run** and the live smoke was **not run**; dev is untouched (stacks
+  remain at `0c3e6ab9`). No safety check was triggered.
+- **Human action required:** run `aws login --profile aws-toolkit` in a
+  terminal (interactive; agents cannot run it), then re-dispatch the Stage 11
+  deploy stage so `node scripts/release.mjs apply --target=dev` and
+  `AWS_PROFILE=aws-toolkit .venv/bin/python scripts/smoke_scope_order_reads.py`
+  can each run once against the refreshed session.
+- D1–D4 fixes are committed and locally verified (digest `2f8e25fc`, test run
+  `e7c0b220`, reviews cycle-3 PASS) but not yet verified against live dev.
+
 Release history for this change:
 
 | Attempt | Commit | Result |
 |---|---|---|
 | 1 (`6e1b15d2`) | `43163dd8` | `preview` and the single `apply` exited 3 — `STOPPED`: `This branch is behind origin/main. Merge main first, or the release undoes merged work.` `origin/main` `6303d816` (docs/agents only) was not contained. Dev untouched (`c2204823`). Resolved by director merge `85ad2d31` and test refresh `0c3e6ab9`. |
 | 2 (`5ee241d6`, this report) | `0c3e6ab9` | `apply` exit 0 — 29 stacks applied, built-in smoke passed, `Released 0c3e6ab9 to dev. Smoke test passed.` Live smoke exit 1 — findings D1–D4. |
+| 3 (`0fcf2c75`) | `e7b14213` | **BLOCKED at preflight** — `aws-toolkit` session expired (`aws sts get-caller-identity --profile aws-toolkit` exit 255); release command and live smoke not run; dev untouched. Self-check exit 0 (56 PASS / 0 FAIL). Awaiting `aws login --profile aws-toolkit`. |
 
 ## 1. Preflight
 
