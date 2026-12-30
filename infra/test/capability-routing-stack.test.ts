@@ -460,8 +460,9 @@ describe('Identity stack — capability-routing Cedar schema and grants (V-11, d
   test('only the two capabilityRouting* policies mention the capability-routing actions', () => {
     const policies = synthIdentity().findResources('AWS::VerifiedPermissions::Policy');
     // Ten delivered policies plus the two additive capabilityRouting* policies
-    // and add-four-date-model's setProductOrderCommitmentDateAccess.
-    expect(Object.keys(policies)).toHaveLength(13);
+    // and add-four-date-model's setProductOrderCommitmentDateAccess, plus the
+    // five orderRead* policies (scope-order-reads-to-assigned-customers).
+    expect(Object.keys(policies)).toHaveLength(18);
     const named = cedarPolicyStatements(synthIdentity());
     for (const name of Object.keys(named)) {
       expect(name).toMatch(/^name\//);
@@ -483,7 +484,7 @@ describe('Identity stack — capability-routing Cedar schema and grants (V-11, d
   test('no new IAM grant, secret, function, queue, schedule or table in Identity', () => {
     const counts = resourceTypeCounts(synthIdentity());
     // Delivered counts unchanged by add-capability-registry (Cedar + schema only).
-    expect(counts['AWS::VerifiedPermissions::Policy']).toBe(13);
+    expect(counts['AWS::VerifiedPermissions::Policy']).toBe(18);
     expect(counts['AWS::VerifiedPermissions::PolicyStore']).toBe(1);
     expect(counts['AWS::Lambda::Function']).toBe(8);
     expect(counts['AWS::IAM::Role']).toBe(8);

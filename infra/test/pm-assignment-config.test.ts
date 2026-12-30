@@ -720,7 +720,7 @@ describe('Rules/templates are DSQL data; roles are Cognito/VP data', () => {
     }
     expect(
       Object.keys(resourcesOf(identityTemplate, 'AWS::VerifiedPermissions::Policy')),
-    ).toHaveLength(13);
+    ).toHaveLength(18);
   });
 
   test('rules and templates are delivered as DSQL migrations via the delivered migration CR, not as configuration resources', () => {
