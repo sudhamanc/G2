@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T23:01:27.236Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: requirements PASS from product-analyst",
+  "body": "Addressed SV-1..SV-4 in proposal.md and the three spec deltas; scope stays roadmap row 29. SV-1: the product-ordering and service-ordering scoped requirements now define 'customer-scoped caller' with the same identity-access definition (holds customerProjectManager or programManager, not admin, orderOperations, integrationEngineer or internalReadOnly), name programManager, and add product-/service-leg scenarios for the program-manager supervised union and for a caller holding both a scoped and an unrestricted role (all-orders totals), matching identity-access. SV-2: added MODIFIED 'Order commands require order-intake authorization' (product-ordering) and MODIFIED 'Service-order commands require service-ordering authorization' (service-ordering); the read clause now requires a policy allow, the retained scenario 'Any authenticated caller can read' now pins policy-allow plus assigned-customer scope, and a policy-denied read returns 403; Impact tests cite the service-ordering contract test that must change from EXPLICIT_DENY->200. SV-3: new product-ordering requirement and scenarios for customer attribution: stored relatedParty customer references govern, a transactional revision with no customer reference inherits the supplemented order's customer, a revision with its own reference belongs to that customer, a revision of a no-customer order stays hidden, and a PATCH of relatedParty moves scope; proposal assumption corrected. SV-4: service-ordering requirement states the rule uses the product-order customer reference at read time and proposal assumption states the decomposition-time snapshot does not determine scope; scenarios prove a product-order relatedParty change moves its service orders while a service-order-only relatedParty change does not. Strict validation passes and proposal/specs are done. Remaining risk: the revision-inheritance, no-customer and product-order-at-read-time service binding rules are proposals (owner did not state them); service-order PM access was not measured in dev and tests must prove it.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "a5d0e133-d6d0-4316-af7d-ce9f1d6537be",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4716"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T22:58:07.587Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: validate-spec CHANGES_REQUESTED from spec-validator",
+  "body": "Source docs/requirements/order-manager-requirements.md is intake-confirmed (confirmed true, stale false) and both digests matched the assignment before and after review. OM-SEC-02 (line 709), OM-PM-98 (line 563) and OM-NFR-40 (line 678) establish that a customer project manager sees only assigned customers' data; the dev facts and code confirm the gap (services/product-ordering/src/product_ordering/orders.py:439 'Read handlers (auth-only — no Cedar call, D12)', services/service-ordering/src/service_ordering/orders.py:368). The proposal correctly discloses the no-customer rule, programManager union and mixed-role precedence as proposals/assumptions. Blocking defects are in the spec text: (1) product-ordering and service-ordering say 'A caller holding customerProjectManager SHALL read only' assigned customers' orders while identity-access defines customer-scoped as holding customerProjectManager/programManager AND not holding admin/orderOperations/integrationEngineer/internalReadOnly, with scenario pm-ops expecting X-Total-Count 384 — the two proposed tests cannot both pass; (2) the deltas do not MODIFY the retained 'Reading orders requires a valid access token' / 'Any authenticated caller can read' statements and the existing contract test that asserts 200 under EXPLICIT_DENY, so after archive the specs state two conflicting read-authorization rules; (3) the assumption that a revision carries or inherits the order's customer is false for transactional revisions (contract requires the customer only on umbrella and child-order revisions); (4) the service-order customer source (decomposition snapshot vs current product order) is undecided after a relatedParty PATCH. No files were changed. Remaining risk: service-order access for galaxy-pm was not measured in dev and must be proved by tests.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "d5f63d14-44a4-4375-b26c-75951d8b7a10",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4714"
+}

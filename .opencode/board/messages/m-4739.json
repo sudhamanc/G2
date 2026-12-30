@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-30T00:14:24.606Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory TM-04 (build-verify): containsAny real-VP check and empty-string sentinel in fallback",
+  "body": "Threat model note TM-04 (minor, build-verify) in openspec/changes/scope-order-reads-to-assigned-customers/factory/threat-model.md §6/§8. The containsAny fallback (design.md line 985) uses keys = sorted(set(target_customers)) or [''] so the empty-target case denies via the '' sentinel; this relies on no identity_customer_assignment.customer_key being ''. Assignment creation requires the customer to exist in identity_demo_customer (services/identity-access/src/identity_access/assignments.py:144-161) and seeded keys are non-empty — verify in the build/test fixture. Verify containsAny on sets against real Verified Permissions at dev smoke (design Open Question 1); one constant switch to the .contains(targetCustomer) fallback if unsupported. Not a design gap.",
+  "refs": [
+    "openspec/changes/scope-order-reads-to-assigned-customers/design.md",
+    "services/identity-access/src/identity_access/assignments.py"
+  ],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4739"
+}

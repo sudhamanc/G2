@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-30T00:07:41.660Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD: Cedar readProductOrderData/readServiceOrderData schema + five additive identity-stack permits; stack test counts 18/15/12/54",
+  "body": "Schema adds the two actions (User+Client) and three entityTypes ProductOrderCollection/ServiceOrderCollection/ServiceOrderDecomposition (ProductOrder/ServiceOrder reused). Five additive permits in cedarPolicies with name/ prefix: orderReadUnrestricted, orderReadScopedCollections, orderReadScopedProductOrderRecord, orderReadScopedServiceOrderRecord, orderReadClient. Scoped permits use role negation (!admin/!orderOperations/!integrationEngineer/!internalReadOnly), context has targetCustomers && context.assignedCustomers.containsAny(context.targetCustomers); every User permit keeps ICA-08 principal is User; Client permit is principal is Client. Existing permits untouched (productOrderAuditReadAccess stays the only viewProductOrderData grant). identity-stack.test.ts counts: policies 13->18, role-keyed 11->15, action == 10->12, schema actions 52->54, names list extended. No env/IAM/audience/migration change in product-ordering-stack.ts or service-ordering-stack.ts (verified: VP store id env, IsAuthorized on policyStoreArn, DSQL grants, audiences already include all consumers; migrations CR contentHash re-runs on bundled sql change); identity-access-stack.ts unchanged.",
+  "refs": [
+    "infra/lib/identity-stack.ts",
+    "infra/test/identity-stack.test.ts",
+    "infra/lib/product-ordering-stack.ts",
+    "infra/lib/service-ordering-stack.ts",
+    "openspec/changes/scope-order-reads-to-assigned-customers/design.md"
+  ],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4732"
+}

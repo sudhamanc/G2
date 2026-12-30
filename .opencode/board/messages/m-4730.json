@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T00:07:41.654Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD: product_order_customer migrations 0037-0040; non-recursive 4-hop inherited-revision backfill; DSQL 3000-row guard",
+  "body": "Verified highest migration 0036, so files are 0037 CREATE TABLE product_order_customer (PK product_order_id+customer_key, FK product_order), 0038 CREATE INDEX ASYNC product_order_customer_customer_idx (customer_key), 0039 DML own-ref backfill using jsonb_typeof/jsonb_array_elements/jsonb ->> mirroring validation.customer_party_ids, 0040 DML inherited-revision backfill via explicit hop1-hop4 CTEs (WITH supported, avoiding unverified WITH RECURSIVE) picking the nearest ancestor with own refs and skipping revisions that already have rows; ON CONFLICT (product_order_id, customer_key) DO NOTHING; one statement per file; bundle parity copy + counts updated (42 files, 25 DDL, 18 async waits). Single-statement backfill is sized for dev (121 own rows) and documented against DSQL's 3,000-row-per-transaction limit: split into id-range files if a populated cluster ever exceeds it. No service-ordering migration.",
+  "refs": [
+    "services/product-ordering/migrations",
+    "infra/lambda/product-ordering-migrations",
+    "openspec/changes/scope-order-reads-to-assigned-customers/design.md"
+  ],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4730"
+}

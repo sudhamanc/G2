@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T22:52:56.132Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: requirements PASS from product-analyst",
+  "body": "Created the OpenSpec change scope-order-reads-to-assigned-customers from independent source docs/requirements/order-manager-requirements.md (OM-SEC-02) and roadmap row 29. proposal.md records the owner requirement verbatim, the dev evidence (PM galaxy-pm sees 384 product orders, expected 60), the scope boundary (rows 30 and 31 excluded), impact including contracts, API-clients, Portal HierarchyPanel read, machine callers, agents/MCP and infra Cedar/permit and stack wiring. Spec deltas: product-ordering (3 ADDED requirements for PM scoping of collection/item/umbrella-child-revision, sub-resources, unchanged non-manager readers; 1 MODIFIED audit-history requirement keeping PM 403), service-ordering (3 ADDED requirements covering collection, customer inheritance from originating product order, sub-resources cancellation/decomposition, unchanged non-manager readers), identity-access (3 ADDED requirements: policy-service decision fail-closed 403/503 and immediate assignment/role effect; customer-scoped rule for customerProjectManager and programManager supervised union with no-customer hidden; unrestricted roles and machine callers unchanged). Validation strict PASS; status shows proposal and specs done. Remaining risk: the no-customer rule, programManager union scope, internalReadOnly and mixed-role precedence are stated as assumptions, not owner decisions; service-order access for galaxy-pm was not measured in dev and tests must prove it. No design, tasks, roadmap, code or git writes.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "3c85fba2-b5ae-4ffa-84f8-1ba736a38dbb",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4712"
+}

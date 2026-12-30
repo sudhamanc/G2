@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T00:08:11.329Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: lld PASS from technical-designer",
+  "body": "Appended ## Detailed design to design.md resolving all 11 questions: contracts minor bumps (product-ordering 1.4.0->1.5.0, service-ordering 1.0.0->1.1.0) with 403/503 on the eight read ops; product_order_customer DDL + migrations 0037-0040 (own-ref and nearest-ancestor inherited-revision backfill, non-recursive 4-hop CTE, bundle parity counts 42/25/18); exact accept/PATCH projection write points and OCC semantics; shared py-common order_scope helpers + authorize(target_customers) + containsAny fallback switch; exact Cedar schema actions/types and five identity-stack permits with stack-test count updates; per-endpoint handler order, SQL predicates and round-trip budgets; error model and audit/logging fields; test/extensions/traceability/smoke/perf plan; docs/limitations. Remaining risks: DSQL 3,000-row backfill limit on a large populated upgrade, containsAny confirmed only at build/dev smoke (fallback documented), and Portal hierarchy limitation after relatedParty PATCH (accepted). Board inbox checked (no open threads); five decision messages posted (m-4729..m-4733).",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "732a7251-2aac-4791-b3a4-54daee52f5bc",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4734"
+}
