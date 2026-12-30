@@ -170,15 +170,17 @@ We use **OpenSpec 2.3.0** (spec-driven schema), pinned in `package.json`.
 
 ## 4. The software factory (opencode)
 
-Use the [pinned Factory](docs/factory.md) from the Galaxy root. Install with `npm ci --prefix .factory --ignore-scripts` and verify with `node .factory/verify.mjs`. The command `node .factory/node_modules/software-factory/bin/software-factory.mjs` is referred to as the project CLI below. Generate `.opencode/agents/` and the three Factory commands from `.factory/config.json` and `.factory/roles/`. Keep the [canonical architecture brief](docs/architecture/architecture-brief.md), ADRs, skills and Galaxy tracing integration in place. Agents use **whatever model the human selects in opencode**. Agent files never pin a model.
+Use the [pinned Factory](docs/factory.md) from the Galaxy root. Install with `npm ci --prefix .factory --ignore-scripts` and verify with `node .factory/verify.mjs`. The command `node .factory/node_modules/software-factory/bin/software-factory.mjs` is referred to as the project CLI below. Generate `.opencode/agents/` and the Factory commands from `.factory/config.json` and `.factory/roles/`. Keep the [canonical architecture brief](docs/architecture/architecture-brief.md), ADRs, skills and Galaxy tracing integration in place. Talk to the **`coordinator`** agent, on whatever model you select in opencode. Features run on the one `model` in `.factory/config.json`, which `model set` checks and changes. Agent files never pin a model.
 
 ### 4.1 How to run it
 
 | Command | What it does |
 |---|---|
-| `/factory <high-level requirement>` | Runs the full pipeline: scope → requirements → independent validation → HLD → LLD → threat model → plan → build → test → review → docs → deploy → archive |
+| `/factory <high-level requirement>` | Plans the work with you, then starts features that each run the full pipeline: scope → requirements → independent validation → HLD → LLD → threat model → plan → build → test → review → docs → deploy → archive |
 | `/factory-resume <change-id>` | Resumes from the last stage recorded in `openspec/changes/<id>/factory/log.md` |
 | `/factory-status` | Read-only status of the roadmap, changes and factory logs |
+| `/factory-intake <idea>` | Interviews you and records confirmed requirements. Starts no work |
+| `/factory-diagnose <change-id>` | Explains a run from its records. Read-only |
 
 Add `--checkpoint plan` to a `/factory` requirement to pause for human approval after planning (default: fully automatic).
 
@@ -186,7 +188,8 @@ Add `--checkpoint plan` to a `/factory` requirement to pause for human approval 
 
 | Agent | Persona | Stage | Writes |
 |---|---|---|---|
-| `factory` (primary) | Delivery director / orchestrator | All | `openspec/changes/<id>/factory/log.md`, roadmap status |
+| `coordinator` (primary) | The agent you talk to | Intake, scope, starting and following features | `docs/roadmap/*`, the factory model |
+| `factory` (primary) | Director of one feature | Requirements to merge | `openspec/changes/<id>/factory/log.md` |
 | `product-analyst` | Product owner / business analyst | Scope, Requirements | `docs/roadmap/*`, `proposal.md`, `specs/**` |
 | `spec-validator` | Independent requirements reviewer | Validate spec | Read-only counterexample and evidence against the original goal |
 | `solution-architect` | Solution architect | HLD | `design.md` (HLD part), `docs/adr/*` |
@@ -443,6 +446,7 @@ Folders are created by the changes that need them. Do not scaffold empty folders
 ### 8.8 Git
 - **If the workspace is a git repository:** one branch per change, `change/<change-id>`. Commit each task group with Conventional Commits (`feat(product-catalog): …`).
 - **Factory director:** commits, pushes, worktree creation, PRs and merges are pre-approved once their gates pass (`autoApprove` in `.factory/config.json`). Before merging, require `evidence check <id>` and `dispatch <initiative> --verify <id> <target-sha>` to pass.
+- **Coordinator:** commits and pushes only its roadmap edits and the `model` setting. It never merges.
 - **Specialists** never run Git writes. **Sessions outside the Factory** need human approval to commit or push.
 - **Never** force-push, rewrite history, bypass branch protection or delete branches, files or GitHub data to get past a refusal. Report what needs removal to the human.
 

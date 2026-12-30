@@ -28,14 +28,14 @@ assert.ok(read('docs/architecture/architecture-brief.md').trim());
 for (const item of standards(root, config)) assert.ok(item.pass, item.name + ' ' + item.detail);
 
 const output = render(root, config);
-const roles = ['factory','product-analyst','spec-validator','solution-architect','technical-designer','delivery-planner',
+const roles = ['coordinator','factory','product-analyst','spec-validator','solution-architect','technical-designer','delivery-planner',
   'backend-developer','frontend-developer','agent-developer','devops-engineer','test-engineer',
   'code-reviewer','security-reviewer','tech-writer'];
 for (const id of roles) {
   const agent = output.get('agents/' + id + '.md');
   assert.ok(agent?.includes(read('.factory/roles/' + id + '.md').trim().split('\n')[0]), id + ' guidance');
   assert.doesNotMatch(agent, /^model:|\{\{/m);
-  if (id !== 'factory') assert.ok(agent.includes('"attempt":') && agent.includes('"assigned":'), id + ' handoff');
+  if (!['coordinator','factory'].includes(id)) assert.ok(agent.includes('"attempt":') && agent.includes('"assigned":'), id + ' handoff');
 }
 const validator = output.get('agents/spec-validator.md');
 assert.match(validator, /validate-spec/);
@@ -43,6 +43,8 @@ assert.doesNotMatch(validator, /action: "edit"\n\s+resource: [^\n]+\n\s+effect: 
 assert.match(output.get('agents/test-engineer.md'), /validationRun/);
 assert.ok(output.get('agents/factory.md').includes(config.cli + ' lessons save'));
 assert.ok(output.get('agents/factory.md').includes(config.cli + ' validation check'));
+assert.match(read('opencode.jsonc'), /"default_agent": "coordinator"/);
+assert.ok(config.model, 'Set the factory model with `model set`');
 for (const name of ['factory','factory-status','factory-resume']) assert.ok(output.has('commands/' + name + '.md'));
 for (const [name, value] of output) assert.ok(read('.opencode/' + name) === value, name + ' requires neutral sync');
 for (const item of [...Object.values(config.developers), ...Object.values(config.roles)]) {

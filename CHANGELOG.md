@@ -3,6 +3,14 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## Factory upgrade to `9b48189` (2026-12-30)
+
+### Changed
+
+- **Coordinator:** a new `coordinator` agent is the OpenCode default. It answers questions, plans features and starts them after approval. `factory` now directs one feature only.
+- **One factory model:** features run on `model` in `.factory/config.json`, set to DeepSeek V4.1 Flash at high effort. The model picked in OpenCode is the coordinator's.
+- **Fewer stalls:** unattended agents are refused folders outside their checkout instead of waiting for an answer.
+
 ## scope-order-reads-to-assigned-customers (2026-12-30)
 
 ### Changed

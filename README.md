@@ -495,7 +495,7 @@ the [deploy runbook](docs/runbooks/deploy-dev.md).
 
 ## Built by the software factory
 
-Galaxy uses the [shared Factory](https://github.com/sudhamanc/factory/tree/3233c44fcc39361a5dbe852f985331f4c039d028). Use Node 24.5+ and run the following from the root of each trusted Galaxy checkout. Install the project dependencies using the setup steps above so `npx openspec` resolves Galaxy’s local pin.
+Galaxy uses the [shared Factory](https://github.com/sudhamanc/factory/tree/9b48189f1285d3f562b99a63e783f0340797a222). Use Node 24.5+ and run the following from the root of each trusted Galaxy checkout. Install the project dependencies using the setup steps above so `npx openspec` resolves Galaxy’s local pin.
 
 ```bash
 npm ci --prefix .factory --ignore-scripts
@@ -516,10 +516,13 @@ writer) that collaborate through a **handoff protocol** and a persistent
 **collaboration board**, with the human handling escalations and teardown.
 
 ```
-/factory <high-level requirement>     run the full pipeline
+/factory <high-level requirement>     plan the work, then start the features
 /factory-resume <change-id>           resume from the last recorded stage
 /factory-status                       read-only status
 ```
+
+Start with the `coordinator` agent, the default in OpenCode. It answers questions and plans
+work on the model you choose there. Features run on the model saved in `.factory/config.json`.
 
 Full details — the agent roster, pipeline stages, the handoff block, the
 collaboration board (CLI + live UI) and the OpenSpec workflow — live in

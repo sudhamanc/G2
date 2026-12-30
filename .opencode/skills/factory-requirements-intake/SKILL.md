@@ -11,7 +11,7 @@ any proposal exists. The spec validator later tests every proposal against
 it, so it must capture what the person wants and why, in their terms, without
 a design.
 
-You run this as the director. You may use the question tool throughout
+You run this as the coordinator. You may use the question tool throughout
 intake. You never write the document yourself and never confirm it on the
 person's behalf.
 
