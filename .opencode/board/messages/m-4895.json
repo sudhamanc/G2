@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T05:07:09.842Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: docs PASS from tech-writer",
+  "body": "D1/D2/D4 applied to the two assigned docs. Runbook: header and section 4 record the 2026-12-30 release applied (exit 0, Identity -> ProductOrdering -> ServiceOrdering) and the first live smoke (14 PASS/20 FAIL, D1-D4 resolved; final smoke re-run remains the Stage 11 gate); section 0 gives the 2026-12-29 baseline snapshot and the 2026-12-30 measured state (395 product orders 64 customer-a/34 cust-1/17 customer-b/17 party-acme/263 none; 185 service orders 163 none/10 customer-a/12 party-acme; product_order_customer 132 own/0 inherited, all 28 revisions of no-customer orders) and states all expected counts are derived at run time (no hard-coded 384/60/30/100/121/77); section 3 inspection queries show own/inherited/total derivation (own matches customer-bearing orders derived from the admin read, 132 on 2026-12-30, inherited 0 today); section 6 and limitation 4 note the baseline snapshot vs measured state with the 3,000-row chunking guard intact; section 9 records real Verified Permissions containsAny verified live 2026-12-30 5/5 PASS (assigned multi-customer ALLOW, disjoint DENY, empty target set DENY, mixed-role ALLOW, Client ALLOW) and the fallback not invoked; section 10 updates local expected self-check (51 PASS, exit 0) and the Stage 11 smoke legs to the delivered script behavior (admin-derived dynamic seed expectations, live PM totals 64/10, all-order totals 395/185, Portal linked-order per-order 200/403/404 with 26 linked = 12 in scope, 14 unknown/no-customer and umbrella/child fixture counts as info, GALAXY_POLICY_FORCE_FAIL and GALAXY_CEDAR_TARGET_ANY_MODE absent via CloudFormation describe_stack_resources with truncated Lambda-name fallback, TM-04 5/5, baseline-adjusted performance) plus a Baseline-adjusted latency paragraph (adjusted = max(0, sample - baseline_p50); same-run unauthenticated 401 baseline per ordering API host; raw ~245 ms collection -> ~108 ms adjusted, ~183-185 ms single/item -> ~46-48 ms adjusted, raw p95 within budget; final numbers from the live re-run); section 12 adds the dev Portal fixture item 10 (customer-a project 5a7fbdca-69e5-42e4-9886-c93c107a30f6, 26 linked, 12 in-scope 200, 14 unknown/no-customer 404/403, no customer-a umbrella/child orders, unit/contract/security fixtures cover the umbrella/child rule) and updates limitations 1, 4 and 8; section 13 records both env-flag absence checks. Demo note: intro and setup give the baseline snapshot and 2026-12-30 measured state with live X-Total-Count wording; Beat 1 records the Portal dev fixture (no customer-a umbrella/child pair; 26 linked ids: 12 200 in scope, 14 404/403 unknown/no-customer; umbrella-error state on current dev, umbrella-order rows under the precondition); Beat 2 uses live 64 total / 50 page / 14 offset-50 / state=inProgress 3; Beat 4 uses the live customer-a service total (10 today; 30 baseline) and an out-of-scope service order/decomposition (SO_X/PO_X; no customer-b service orders on dev today); Beat 5 uses live all-order totals 395/185; Beat 7 flips a customer-a order with a service order (PO_A/SO_A) to customer-b, with live-relative totals (63/9 while moved; 64/10 and 60/30 at reset), and the reset restores relatedParty and deletes the temporary pm-3 assignment; error table and talking points add the NotFound beat references, the counts-are-live and baseline-adjusted latency notes, and the dev Portal fixture limitation. Only the two assigned docs changed. Remaining risk: the final live smoke re-run (Stage 11 operator gate) records the final performance numbers; dev counts drift as further release smokes add orders, so the docs require reading X-Total-Count and deriving expectations at run time.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "e04361b2-7214-414d-9617-19f2953368e4",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4895"
+}

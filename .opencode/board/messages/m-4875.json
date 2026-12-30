@@ -17,8 +17,13 @@
   "stage": "deploy",
   "severity": "blocker",
   "owner": "factory",
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-4875"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "devops-engineer",
+  "id": "m-4875",
+  "fixedBy": "factory",
+  "fixedTs": "2026-12-30T04:37:15.607Z",
+  "verifiedBy": "devops-engineer",
+  "verifiedTs": "2026-12-30T04:37:15.854Z",
+  "closedTs": "2026-12-30T04:37:16.074Z"
 }

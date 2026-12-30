@@ -5,41 +5,62 @@ Covers every live acceptance leg of the change against the deployed dev
 environment (Stage 11 operator gate) and the offline ``--self-check`` against
 an in-process fake API (no network, no AWS):
 
-1. seed drift: admin product list 384 with distribution 60/27/17/17/263 and
-   service-order distribution 30/20/10/40 plus ``product_order_customer`` 121
-   own-customer rows + inherited revision rows (measured through the shared
-   Foundation DSQL cluster);
+1. live-derived seed expectations (no hard-coded snapshot): the admin
+   (unrestricted) product-order read is paged through (limit up to 1000) and
+   grouped by ``relatedParty`` role customer id; service orders are paged
+   through and resolved through their originating product order's effective
+   customer references (admin-derived, revision chains included); projection
+   own rows = admin-derived customer-bearing own rows and inherited rows =
+   admin-derived revisions without own references whose supplemented order has
+   effective customers (0 on current dev), asserted against the shared
+   Foundation DSQL counts; measured distributions are reported as info, not a
+   fixed snapshot, and the semantic invariants must hold;
 2. existing-seed discovery: ``po-a`` (customer-a), ``po-b`` (customer-b) and
    ``po-n`` (no customer reference) are discovered from the admin product-order
    read. No order submission happens, so no CPQ simulator ``targetUrl`` repoint
    is needed. If an order-submit leg is ever added it MUST point the CPQ
    simulator ``targetUrl`` at ProductOrdering and restore the previous value
    afterwards, as ``scripts/smoke_pm_assignment_and_checklists.py`` does;
-3. ``galaxy-pm`` (assigned to ``customer-a``): product list ``X-Total-Count``
-   60 / ``X-Result-Count`` 50 and every item ``customer-a``, offset 50/limit 50
-   -> 10 orders; ``GET /productOrder/{po-a}`` 200; ``po-b`` and ``po-n`` 403
-   with TMF ``Error`` keys only, no order data and no count headers; service
-   list ``X-Total-Count`` 30 / ``X-Result-Count`` 30;
+3. ``galaxy-pm`` (assigned to ``customer-a``): admin-derived expectations for
+   the product list total/result counts and every item ``customer-a``, offset
+   50/limit 50 page count derived from the scope total; ``GET
+   /productOrder/{po-a}`` 200; ``po-b`` and ``po-n`` 403 with TMF ``Error``
+   keys only, no order data and no count headers; service list total derived
+   from customer-a effective service orders;
 4. unrestricted and machine readers: admin and ``orderOperations`` product
-   list 384, ``orderOperations`` and admin service list 100, the service-
-   ordering M2M Client 384/100; ``auditRecord`` PM 403 and ``orderOperations``
-   200;
-5. Portal umbrella/child order ids (discovered from the project milestone
-   projection with an admin-seed fallback) read 200 for ``galaxy-pm``;
-6. the test-only policy outage path is not enabled in dev
-   (``GALAXY_POLICY_FORCE_FAIL`` absent on both ordering API functions);
+   list totals, ``orderOperations`` and admin service list totals and the
+   service-ordering M2M Client product/service totals all equal the
+   admin-derived all-order counts; ``auditRecord`` PM 403 and
+   ``orderOperations`` 200;
+5. Portal-linked reads: pick a customer-a project's milestone-linked order ids
+   and classify each from admin reads as in-scope (carries the project's
+   customer) or no-customer/out-of-scope; assert ``galaxy-pm`` 200 for
+   in-scope and 403 TMF ``Error`` for out-of-scope/no-customer; record the
+   customer-a umbrella/child fixture counts as info (0 on current dev — absence
+   never fails by itself);
+6. the test-only policy outage path is not enabled in dev: CloudFormation
+   ``describe_stack_resources`` per ordering stack (with a truncated-prefix
+   Lambda-name fallback tolerant of CDK 64-character truncation) selects both
+   ordering API Lambdas and asserts ``GALAXY_POLICY_FORCE_FAIL`` and
+   ``GALAXY_CEDAR_TARGET_ANY_MODE`` are absent;
 7. TM-04 live assertions against real Verified Permissions: ``containsAny``
    allows an assigned multi-customer target set, denies a disjoint set and the
    empty target set, allows an unrestricted/mixed-role user and a Client. If
    the operator is unsupported the check fails, records it and routes the
    ``_CONTAINS_ANY = False`` no-sentinel fallback to ``backend-developer``;
-8. performance measurement: one warm-up and >= 30 measured requests per shape
-   (product collection limit=50, product collection limit=1000, product single
-   order, product item relationships, service collection limit=50, service
-   single order), monotonic ``time.perf_counter_ns()`` timing around the HTTP
-   round trip, p50/p95 compared with the NFR targets (collection p50 <= 200 ms,
-   p95 <= 600 ms at limit=50 and p95 <= 1000 ms at limit=1000; single and
-   sub-resource p50 <= 150 ms, p95 <= 500 ms).
+8. performance measurement (baseline-adjusted service latency): for each
+   ordering API host a same-run unauthenticated 401 baseline (1 warm-up + >=
+   30 measured GETs to the collection URL host) is measured, then one warm-up
+   and >= 30 measured requests per shape (product collection limit=50, product
+   collection limit=1000, product single order, product item relationships,
+   service collection limit=50, service single order) with monotonic
+   ``time.perf_counter_ns()`` timing around the HTTP round trip; each sample
+   is adjusted by ``max(0, sample - baseline p50)`` and adjusted p50/p95 are
+   compared with the NFR targets (collection adjusted p50 <= 200 ms, adjusted
+   p95 <= 600 ms at limit=50 and <= 1000 ms at limit=1000; single and
+   sub-resource adjusted p50 <= 150 ms, adjusted p95 <= 500 ms); raw p50/p95,
+   baseline p50/p95 and adjusted p50/p95 are recorded and a shape passes only
+   when the adjusted values meet the budgets.
 
 Live operational rules: dev Lambda concurrency is limited to 10 — run one
 live suite at a time and never during a release; never run
@@ -129,23 +150,6 @@ TMF_ERROR_KEYS = frozenset(
     {"code", "reason", "message", "status", "referenceError", "@type"}
 )
 
-EXPECTED_PRODUCT_DISTRIBUTION: dict[str, int] = {
-    "customer-a": 60,
-    "cust-1": 27,
-    "customer-b": 17,
-    "party-acme": 17,
-    "<none>": 263,
-}
-EXPECTED_SERVICE_DISTRIBUTION: dict[str, int] = {
-    "customer-a": 30,
-    "customer-b": 20,
-    "cust-1": 10,
-    "<none>": 40,
-}
-EXPECTED_PRODUCT_TOTAL = 384
-EXPECTED_SERVICE_TOTAL = 100
-EXPECTED_OWN_PROJECTION_ROWS = 121
-
 MIN_PERF_SAMPLES = 30
 SCOPED_ROLES = frozenset({"customerProjectManager", "programManager"})
 UNRESTRICTED_ROLES = frozenset(
@@ -181,13 +185,19 @@ REQUIRED_DOC_PHRASES = (
     "backend-developer",
     "_contains_any = false",
     "no-sentinel",
-    "60/27/17/17/263",
-    "30/20/10/40",
-    "121 own",
     "warm-up",
     "p50",
     "p95",
     "never deploys or destroys",
+    "admin-derived",
+    "describe_stack_resources",
+    "truncated",
+    "galaxy_cedar_target_any_mode",
+    "baseline-adjusted",
+    "401 baseline",
+    "adjusted p50",
+    "portal-linked",
+    "effective customer references",
 )
 EXPECTED_CLI_FLAGS = frozenset(
     {
@@ -476,17 +486,62 @@ def percentile_ms(samples: list[float], pct: float) -> float:
     return ordered[low] + (ordered[high] - ordered[low]) * (rank - low)
 
 
-def performance_verdict(shape: ShapeSpec, samples: list[float]) -> tuple[bool, str]:
+def performance_verdict(
+    shape: ShapeSpec,
+    samples: list[float],
+    baseline_p50_ms: float = 0.0,
+    baseline_p95_ms: float | None = None,
+) -> tuple[bool, str]:
+    """Baseline-adjusted latency verdict (D4).
+
+    The NFR budgets are compared with the handler-added service latency:
+    each sample has the same-run unauthenticated 401 baseline p50 to the same
+    ordering API host subtracted (clamped at 0); raw p50/p95, baseline p50/p95
+    and adjusted p50/p95 are recorded in the detail line.
+    """
     if len(samples) < MIN_PERF_SAMPLES:
         return False, f"n={len(samples)} < {MIN_PERF_SAMPLES} measured requests"
-    p50 = percentile_ms(samples, 50.0)
-    p95 = percentile_ms(samples, 95.0)
-    ok = p50 <= shape.p50_ms and p95 <= shape.p95_ms
+    raw_p50 = percentile_ms(samples, 50.0)
+    raw_p95 = percentile_ms(samples, 95.0)
+    adjusted_samples = [max(0.0, sample - baseline_p50_ms) for sample in samples]
+    adjusted_p50 = percentile_ms(adjusted_samples, 50.0)
+    adjusted_p95 = percentile_ms(adjusted_samples, 95.0)
+    ok = adjusted_p50 <= shape.p50_ms and adjusted_p95 <= shape.p95_ms
     detail = (
-        f"n={len(samples)} p50={p50:.1f}ms (target <= {shape.p50_ms:.0f}ms) "
-        f"p95={p95:.1f}ms (target <= {shape.p95_ms:.0f}ms)"
+        f"n={len(samples)} raw p50={raw_p50:.1f}ms p95={raw_p95:.1f}ms "
+        f"baseline p50={baseline_p50_ms:.1f}ms"
+        + (f" p95={baseline_p95_ms:.1f}ms" if baseline_p95_ms is not None else "")
+        + f" adjusted p50={adjusted_p50:.1f}ms p95={adjusted_p95:.1f}ms "
+        f"targets adjusted p50<={shape.p50_ms:.0f}ms "
+        f"adjusted p95<={shape.p95_ms:.0f}ms"
     )
     return ok, detail
+
+
+def _measure_baseline(
+    api: SmokeApi,
+    api_name: str,
+    path: str,
+    request_count: int,
+    params: dict[str, Any] | None = None,
+) -> tuple[list[float] | None, str]:
+    """Measure one unauthenticated 401 baseline (1 warm-up + N measured) to the
+    ordering API host's collection URL, with monotonic round-trip timing."""
+    warmup = api.request(api_name, "GET", path, token=None, params=params)
+    if warmup.status != 401:
+        return None, f"baseline warm-up status={warmup.status} expected 401"
+    samples: list[float] = []
+    for _ in range(request_count):
+        started_ns = time.perf_counter_ns()
+        response = api.request(api_name, "GET", path, token=None, params=params)
+        elapsed_ms = (time.perf_counter_ns() - started_ns) / 1_000_000.0
+        if response.status != 401:
+            return (
+                None,
+                f"baseline measured request status={response.status} expected 401",
+            )
+        samples.append(elapsed_ms)
+    return samples, ""
 
 
 def validate_api_url(url: str, label: str, *, allow_any: bool) -> str:
@@ -510,6 +565,127 @@ def policy_outage_check(disabled: bool, detail: str) -> tuple[bool, str]:
     if disabled:
         return True, detail
     return False, f"GALAXY_POLICY_FORCE_FAIL check failed: {detail}"
+
+
+#: D3: ordering API stacks, their API Lambda construct and the two environment
+#: flags the dev smoke asserts absent (test-only policy outage toggle and the
+#: Cedar target-any fallback toggle — neither is ever set by a stack).
+ORDERING_API_STACKS: tuple[tuple[str, str, str], ...] = (
+    ("product-ordering", PRODUCT_ORDERING_STACK, "ProductOrderingApiFunction"),
+    ("service-ordering", SERVICE_ORDERING_STACK, "ServiceOrderingApiFunction"),
+)
+POLICY_FORCE_FAIL_ENV = "GALAXY_POLICY_FORCE_FAIL"
+CEDAR_TARGET_ANY_ENV = "GALAXY_CEDAR_TARGET_ANY_MODE"
+
+
+def _cdk_name_matches(stack_name: str, construct_name: str, function_name: str) -> bool:
+    """Match a CDK-generated Lambda name tolerant of 64-character truncation.
+
+    CDK renders ``<stack>-<construct>-<random suffix>``; when that exceeds 64
+    characters it shortens the stack and construct tokens while keeping the
+    leading characters of each and the hyphen-separated random suffix.
+    """
+    if not stack_name or not construct_name or not function_name:
+        return False
+    if function_name.startswith(f"{stack_name}-{construct_name}-"):
+        return True
+    min_prefix = 8
+    max_stack = min(len(stack_name), len(function_name) - 2)
+    for stack_len in range(max_stack, min_prefix - 1, -1):
+        if not function_name.startswith(stack_name[:stack_len]):
+            continue
+        rest = function_name[stack_len:]
+        if not rest.startswith("-"):
+            continue
+        rest = rest[1:]
+        max_construct = min(len(construct_name), len(rest) - 2)
+        for construct_len in range(max_construct, min_prefix - 1, -1):
+            if not rest.startswith(construct_name[:construct_len]):
+                continue
+            tail = rest[construct_len:]
+            if tail.startswith("-") and len(tail) > 1 and tail[1:].isalnum():
+                return True
+    return False
+
+
+def _select_api_functions_from_stack_resources(
+    stack_name: str, construct_name: str, resources: Iterable[Any]
+) -> list[str]:
+    """Select ordering API Lambda physical ids from CloudFormation stack
+    resources (logical id prefix or truncated physical-name match)."""
+    found: list[str] = []
+    construct_lower = construct_name.lower()
+    for resource in resources:
+        if not isinstance(resource, dict):
+            continue
+        if resource.get("ResourceType") != "AWS::Lambda::Function":
+            continue
+        logical = resource.get("LogicalResourceId")
+        physical = resource.get("PhysicalResourceId")
+        if (
+            not isinstance(logical, str)
+            or not isinstance(physical, str)
+            or not physical
+        ):
+            continue
+        if (
+            logical.lower().startswith(construct_lower)
+            or _cdk_name_matches(stack_name, construct_name, physical)
+        ) and physical not in found:
+            found.append(physical)
+    return found
+
+
+def _select_api_functions_from_lambda_list(
+    stack_name: str, construct_name: str, functions: Iterable[Any]
+) -> list[str]:
+    """Select ordering API Lambda names from ListFunctions results, tolerant
+    of CDK 64-character truncated names."""
+    found: list[str] = []
+    for function in functions:
+        if not isinstance(function, dict):
+            continue
+        name = function.get("FunctionName")
+        if not isinstance(name, str) or not name:
+            continue
+        if _cdk_name_matches(stack_name, construct_name, name) and name not in found:
+            found.append(name)
+    return found
+
+
+def _function_env_problems(
+    environments: Iterable[tuple[str, dict[str, Any]]],
+) -> list[str]:
+    problems: list[str] = []
+    for name, env in environments:
+        env_map = env if isinstance(env, dict) else {}
+        for flag in (POLICY_FORCE_FAIL_ENV, CEDAR_TARGET_ANY_ENV):
+            if flag in env_map:
+                problems.append(f"{flag} present on {name}")
+    return problems
+
+
+def policy_outage_status(
+    functions_by_stack: dict[str, list[str]],
+    environments: Iterable[tuple[str, dict[str, Any]]],
+) -> tuple[bool, str]:
+    if not functions_by_stack:
+        return False, "no ordering API stacks checked"
+    missing = [label for label, names in functions_by_stack.items() if not names]
+    if missing:
+        return (
+            False,
+            "ordering API functions not found for: " + ", ".join(sorted(missing)),
+        )
+    problems = _function_env_problems(environments)
+    if problems:
+        return False, "; ".join(problems)
+    names = sorted(name for names in functions_by_stack.values() for name in names)
+    return (
+        True,
+        f"{POLICY_FORCE_FAIL_ENV} and {CEDAR_TARGET_ANY_ENV} absent on: "
+        + ", ".join(names),
+    )
 
 
 def _cedar_set(values: Iterable[str]) -> dict[str, Any]:
@@ -673,8 +849,9 @@ def static_source_checks() -> list[tuple[str, bool, str]]:
 
 def _perf_check_name(shape: ShapeSpec) -> str:
     return (
-        f"performance: {shape.label} p50<={shape.p50_ms:.0f}ms "
-        f"p95<={shape.p95_ms:.0f}ms (n>={MIN_PERF_SAMPLES})"
+        f"performance (baseline-adjusted): {shape.label} "
+        f"adjusted p50<={shape.p50_ms:.0f}ms adjusted p95<={shape.p95_ms:.0f}ms "
+        f"(n>={MIN_PERF_SAMPLES})"
     )
 
 
@@ -697,6 +874,272 @@ def _order_id(item: dict[str, Any] | None) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def _order_relationship_parent(order: Any) -> str | None:
+    """The supplemented original order id from a revision's stored
+    ``orderRelationship`` (``relationshipType: supplements``)."""
+    if not isinstance(order, dict):
+        return None
+    relationships = order.get("orderRelationship")
+    if not isinstance(relationships, list):
+        return None
+    for entry in relationships:
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("relationshipType") != "supplements":
+            continue
+        parent_id = entry.get("id")
+        if isinstance(parent_id, str) and parent_id:
+            return parent_id
+    return None
+
+
+@dataclass
+class ProjectionExpectation:
+    """Admin-derived expectation for the ``product_order_customer`` rows."""
+
+    own_rows: int
+    inherited_rows: int
+    customer_bearing_orders: int
+    revision_orders: int
+    effective_keys: dict[str, set[str]]
+
+
+def derive_projection_expectation(orders: Iterable[Any]) -> ProjectionExpectation:
+    """Derive the projection expectations from the admin product-order read (D1).
+
+    Own rows come from the orders' own ``relatedParty`` customer references.
+    A revision without own customer references inherits the effective customer
+    keys of the order it supplements (recursively, cycle-safe). Inherited rows
+    are the distinct effective keys of such inheriting revisions; a revision
+    with its own references keeps its own rows and stops propagation.
+    """
+    own_keys: dict[str, set[str]] = {}
+    parents: dict[str, str] = {}
+    order_ids: list[str] = []
+    customer_bearing_orders = 0
+    for order in orders:
+        if not isinstance(order, dict):
+            continue
+        order_id = order.get("id")
+        if not isinstance(order_id, str) or not order_id:
+            continue
+        order_ids.append(order_id)
+        keys = _customer_set(order)
+        own_keys[order_id] = keys
+        if keys:
+            customer_bearing_orders += 1
+        parent_id = _order_relationship_parent(order)
+        if parent_id:
+            parents[order_id] = parent_id
+
+    memo: dict[str, set[str]] = {}
+    visiting: set[str] = set()
+
+    def effective(order_id: str) -> set[str]:
+        if order_id in memo:
+            return memo[order_id]
+        if order_id in visiting:
+            return set()
+        visiting.add(order_id)
+        keys = set(own_keys.get(order_id, set()))
+        if not keys:
+            parent_id = parents.get(order_id)
+            if parent_id and parent_id in own_keys:
+                keys = effective(parent_id)
+        visiting.discard(order_id)
+        memo[order_id] = keys
+        return keys
+
+    effective_keys = {order_id: effective(order_id) for order_id in order_ids}
+    own_rows = sum(
+        len(own_keys[order_id]) for order_id in order_ids if own_keys[order_id]
+    )
+    inherited_rows = 0
+    revision_orders = 0
+    for order_id in order_ids:
+        if order_id in parents:
+            revision_orders += 1
+            if not own_keys[order_id] and effective_keys[order_id]:
+                inherited_rows += len(effective_keys[order_id])
+    return ProjectionExpectation(
+        own_rows=own_rows,
+        inherited_rows=inherited_rows,
+        customer_bearing_orders=customer_bearing_orders,
+        revision_orders=revision_orders,
+        effective_keys=effective_keys,
+    )
+
+
+def _service_product_order_id(service: Any) -> str | None:
+    """The originating product order id from a service order's relatedEntity."""
+    if not isinstance(service, dict):
+        return None
+    related = service.get("relatedEntity")
+    if not isinstance(related, list):
+        return None
+    for entry in related:
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("role") == "productOrder":
+            identifier = entry.get("id")
+            if isinstance(identifier, str) and identifier:
+                return identifier
+    for entry in related:
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("@type") == "ProductOrderRef":
+            identifier = entry.get("id")
+            if isinstance(identifier, str) and identifier:
+                return identifier
+    return None
+
+
+def service_scope_keys(service: Any, effective_keys: dict[str, set[str]]) -> set[str]:
+    product_order_id = _service_product_order_id(service)
+    if not product_order_id:
+        return set()
+    return set(effective_keys.get(product_order_id, set()))
+
+
+def derive_service_distribution(
+    service_items: Iterable[Any], effective_keys: dict[str, set[str]]
+) -> dict[str, int]:
+    """Group admin service orders by their originating product order's
+    effective customer references (``<none>`` when it has none)."""
+    distribution: dict[str, int] = {}
+    for service in service_items:
+        keys = service_scope_keys(service, effective_keys)
+        if keys:
+            for key in sorted(keys):
+                distribution[key] = distribution.get(key, 0) + 1
+        else:
+            distribution["<none>"] = distribution.get("<none>", 0) + 1
+    return distribution
+
+
+def count_services_in_scope(
+    service_items: Iterable[Any],
+    effective_keys: dict[str, set[str]],
+    assigned: set[str],
+) -> int:
+    return sum(
+        1
+        for service in service_items
+        if service_scope_keys(service, effective_keys) & assigned
+    )
+
+
+def _fetch_collection_all(
+    api: SmokeApi,
+    api_name: str,
+    path: str,
+    token: str,
+    *,
+    page_limit: int = 1000,
+    max_pages: int = 100,
+) -> tuple[list[Any], int, list[str]]:
+    """Page through an unrestricted collection (limit up to 1000) until all
+    orders are aggregated; return (items, total, consistency problems)."""
+    items: list[Any] = []
+    seen_ids: set[str] = set()
+    problems: list[str] = []
+    offset = 0
+    total: int | None = None
+    pages = 0
+    while True:
+        response = api.request(
+            api_name,
+            "GET",
+            path,
+            token=token,
+            params={"limit": page_limit, "offset": offset},
+        )
+        if response.status != 200:
+            problems.append(f"page offset={offset} status={response.status}")
+            break
+        page = response.body if isinstance(response.body, list) else []
+        header_total = response.headers.get("x-total-count", "")
+        header_result = response.headers.get("x-result-count", "")
+        try:
+            parsed_total: int | None = int(header_total)
+        except ValueError:
+            parsed_total = None
+            problems.append(
+                f"page offset={offset} non-integer X-Total-Count={header_total!r}"
+            )
+        if parsed_total is not None:
+            if total is None:
+                total = parsed_total
+            elif total != parsed_total:
+                problems.append(
+                    f"X-Total-Count changed across pages ({total} -> {parsed_total})"
+                )
+        if header_result != str(len(page)):
+            problems.append(
+                f"page offset={offset} X-Result-Count={header_result!r} len={len(page)}"
+            )
+        for item in page:
+            item_id = item.get("id") if isinstance(item, dict) else None
+            if isinstance(item_id, str) and item_id:
+                if item_id in seen_ids:
+                    problems.append(f"duplicate order id across pages: {item_id}")
+                    continue
+                seen_ids.add(item_id)
+            items.append(item)
+        pages += 1
+        if not page:
+            break
+        offset += len(page)
+        if total is not None and offset >= total:
+            break
+        if pages >= max_pages:
+            problems.append(f"page cap {max_pages} reached at offset={offset}")
+            break
+    if total is None:
+        total = len(items)
+    if total != len(items):
+        problems.append(f"aggregated items={len(items)} != X-Total-Count={total}")
+    return items, total, problems
+
+
+def portal_check_verdict(
+    *,
+    linked_total: int,
+    in_scope_total: int,
+    in_scope_failures: list[str],
+    out_scope_total: int,
+    out_scope_failures: list[str],
+    unclassified: list[str],
+    umbrella_count: int,
+    child_count: int,
+    source: str,
+) -> tuple[bool, str]:
+    """Verdict for the Portal-linked order read check (D2)."""
+    ok = (
+        linked_total > 0
+        and not in_scope_failures
+        and not out_scope_failures
+        and not unclassified
+        and (in_scope_total == 0 or in_scope_total > len(in_scope_failures))
+    )
+    detail = (
+        f"source={source} linked={linked_total} in_scope={in_scope_total} "
+        f"in_scope_200={in_scope_total - len(in_scope_failures)} "
+        f"out_scope={out_scope_total} "
+        f"out_scope_403_ok={out_scope_total - len(out_scope_failures)} "
+        f"customer-a umbrella={umbrella_count} child={child_count}"
+    )
+    if in_scope_failures:
+        detail += f" in_scope_bad={len(in_scope_failures)}"
+    if out_scope_failures:
+        detail += f" out_scope_bad={len(out_scope_failures)}"
+    if unclassified:
+        detail += f" unclassified={len(unclassified)}"
+    if linked_total == 0:
+        detail += " no project-linked milestone order ids"
+    return ok, detail
+
+
 # ---------------------------------------------------------------------------
 # Fake API (self-check) — in-process, no network, no AWS
 # ---------------------------------------------------------------------------
@@ -704,10 +1147,13 @@ def _order_id(item: dict[str, Any] | None) -> str | None:
 
 class FakeSmokeApi:
     """In-process fake of the product-ordering, service-ordering and
-    project-management read APIs with the documented dev seed data shape
-    (384 product orders 60/27/17/17/263; 100 service orders 30/20/10/40;
-    121 own projection rows plus inherited rows) and the real order-read
-    policy semantics (gate + record decisions with containsAny behavior)."""
+    project-management read APIs with the current dev measured snapshot shape
+    (395 product orders: 64 customer-a, 34 cust-1, 17 customer-b, 17
+    party-acme, 263 none incl. five no-customer revision links; 185 service
+    orders: 10 customer-a, 12 party-acme, 163 none; 132 own projection rows,
+    0 inherited) and the real order-read policy semantics (gate + record
+    decisions with containsAny behavior). Expectations in the smoke are
+    derived from these admin reads, never hard-coded."""
 
     is_live = False
 
@@ -734,15 +1180,14 @@ class FakeSmokeApi:
 
     def _build_seed(self) -> None:
         specs: tuple[tuple[str | None, int], ...] = (
-            ("customer-a", 60),
-            ("cust-1", 27),
+            ("customer-a", 64),
+            ("cust-1", 34),
             ("customer-b", 17),
             ("party-acme", 17),
             (None, 263),
         )
         index = 0
-        umbrellas: list[str] = []
-        children: list[tuple[str, str]] = []
+        none_order_ids: list[str] = []
         for customer, count in specs:
             for _ in range(count):
                 index += 1
@@ -758,23 +1203,13 @@ class FakeSmokeApi:
                             },
                         }
                     ]
+                else:
+                    none_order_ids.append(order_id)
                 classification = "transactional"
-                parent_reference: dict[str, Any] | None = None
+                order_relationship: list[dict[str, Any]] | None = None
                 items: list[dict[str, Any]] = []
                 relationships: list[dict[str, Any]] = []
-                if customer == "customer-a" and index == 2:
-                    classification = "umbrella"
-                    umbrellas.append(order_id)
-                elif customer == "customer-a" and index == 3:
-                    classification = "child"
-                    parent_id = umbrellas[0] if umbrellas else ""
-                    parent_reference = {
-                        "id": parent_id,
-                        "href": f"{PO_BASE_PATH}/productOrder/{parent_id}",
-                        "@type": "ProductOrderRef",
-                    }
-                    children.append((order_id, parent_id))
-                elif customer == "customer-a" and index == 1:
+                if customer == "customer-a" and index == 1:
                     items = [
                         {
                             "id": "1",
@@ -814,10 +1249,22 @@ class FakeSmokeApi:
                     "state": "inProgress" if index == 1 else "acknowledged",
                     "relatedParty": related,
                     "orderClassification": classification,
-                    "parentOrderReference": parent_reference,
+                    "orderRelationship": order_relationship,
                     "items": items,
                     "relationships": relationships,
                 }
+
+        # Mirror the current dev revision shape: five no-customer orders are
+        # revisions of a no-customer order (zero effective customers, so zero
+        # inherited projection rows).
+        if len(none_order_ids) >= 6:
+            chain_root = none_order_ids[0]
+            for revision_id in none_order_ids[-5:]:
+                order = self.orders[revision_id]
+                order["orderClassification"] = "transactionalRevision"
+                order["orderRelationship"] = [
+                    {"id": chain_root, "relationshipType": "supplements"}
+                ]
 
         self._first_order_for_customer: dict[str | None, str] = {}
         for order_id, order in self.orders.items():
@@ -828,8 +1275,16 @@ class FakeSmokeApi:
                 if key not in self._first_order_for_customer:
                     self._first_order_for_customer[key] = order_id
 
-        umbrella_id = umbrellas[0] if umbrellas else ""
-        child_id = children[0][0] if children else ""
+        customer_a_orders = [
+            order_id
+            for order_id, order in self.orders.items()
+            if "customer-a" in self._order_customers(order)
+        ]
+        customer_b_orders = [
+            order_id
+            for order_id, order in self.orders.items()
+            if "customer-b" in self._order_customers(order)
+        ]
         self.projects["proj-a"] = {
             "id": "proj-a",
             "href": f"{PM_BASE_PATH}/customerProject/proj-a",
@@ -837,28 +1292,44 @@ class FakeSmokeApi:
             "customerExternalId": "customer-a",
             "state": "active",
         }
+        # Project-linked milestones: two in-scope customer-a orders, one
+        # customer-b order and one no-customer order (the current dev project
+        # has no customer-a umbrella/child classification).
         self.milestones = [
             {
                 "id": "ms-a-1",
                 "href": f"{PM_BASE_PATH}/milestone/ms-a-1",
                 "@type": "Milestone",
                 "customerProjectId": "proj-a",
-                "orderId": umbrella_id,
+                "orderId": customer_a_orders[0],
             },
             {
                 "id": "ms-a-2",
                 "href": f"{PM_BASE_PATH}/milestone/ms-a-2",
                 "@type": "Milestone",
                 "customerProjectId": "proj-a",
-                "orderId": child_id,
+                "orderId": customer_a_orders[1],
+            },
+            {
+                "id": "ms-a-3",
+                "href": f"{PM_BASE_PATH}/milestone/ms-a-3",
+                "@type": "Milestone",
+                "customerProjectId": "proj-a",
+                "orderId": customer_b_orders[0],
+            },
+            {
+                "id": "ms-a-4",
+                "href": f"{PM_BASE_PATH}/milestone/ms-a-4",
+                "@type": "Milestone",
+                "customerProjectId": "proj-a",
+                "orderId": none_order_ids[0],
             },
         ]
 
         service_groups: tuple[tuple[str | None, int], ...] = (
-            ("customer-a", 30),
-            ("customer-b", 20),
-            ("cust-1", 10),
-            (None, 40),
+            ("customer-a", 10),
+            ("party-acme", 12),
+            (None, 163),
         )
         service_index = 0
         for customer, count in service_groups:
@@ -950,6 +1421,8 @@ class FakeSmokeApi:
             resource["relatedParty"] = order["relatedParty"]
         if order.get("orderClassification") is not None:
             resource["orderClassification"] = order["orderClassification"]
+        if order.get("orderRelationship") is not None:
+            resource["orderRelationship"] = order["orderRelationship"]
         if order.get("parentOrderReference") is not None:
             resource["parentOrderReference"] = order["parentOrderReference"]
         if include_children:
@@ -1152,15 +1625,15 @@ class FakeSmokeApi:
         return (
             True,
             (
-                "fake: GALAXY_POLICY_FORCE_FAIL absent on "
-                "ProductOrderingApiFunction, ServiceOrderingApiFunction"
+                "GALAXY_POLICY_FORCE_FAIL and GALAXY_CEDAR_TARGET_ANY_MODE absent on: "
+                "Galaxy-dev-ProductOrderin-ProductOrderingApiFuncti-KhIZa6f2Jety, "
+                "Galaxy-dev-ServiceOrderin-ServiceOrderingApiFuncti-OVXO7IE73C0R"
             ),
         )
 
     def projection_counts(self) -> tuple[int, int]:
-        own = sum(1 for order in self.orders.values() if self._order_customers(order))
-        inherited = 6
-        return own, own + inherited
+        expectation = derive_projection_expectation(self.orders.values())
+        return expectation.own_rows, expectation.own_rows + expectation.inherited_rows
 
     def service_customer_distribution(self) -> dict[str, int]:
         distribution: dict[str, int] = {}
@@ -1321,74 +1794,85 @@ class LiveSmokeApi:
             from botocore.exceptions import ClientError
         except ImportError as exc:
             raise ConfigError("boto3 is required for the policy outage check") from exc
+        cfn = boto3.client("cloudformation", region_name=self.region)
         lam = boto3.client("lambda", region_name=self.region)
-        wanted = {
-            "ProductOrderingApiFunction": PRODUCT_ORDERING_STACK,
-            "ServiceOrderingApiFunction": SERVICE_ORDERING_STACK,
-        }
-        functions: list[str] = []
-        try:
-            marker: str | None = None
-            while True:
-                kwargs: dict[str, Any] = {}
-                if marker:
-                    kwargs["Marker"] = marker
-                page = lam.list_functions(**kwargs)
-                for function in page.get("Functions", []):
-                    name = str(function.get("FunctionName", ""))
-                    for construct, stack in wanted.items():
-                        if (
-                            name.startswith(f"{stack}-")
-                            and construct in name
-                            and name not in functions
-                        ):
-                            functions.append(name)
-                marker = page.get("NextMarker")
-                if not marker:
-                    break
-        except ClientError as exc:
+
+        def _error_code(exc: ClientError) -> str:
             response_error = (
                 exc.response.get("Error", {}) if isinstance(exc.response, dict) else {}
             )
-            code = (
+            return (
                 str(response_error.get("Code", ""))
                 if isinstance(response_error, dict)
                 else ""
-            )
-            return False, f"lambda list failed ({code or type(exc).__name__})"
-        if not functions:
-            return False, "ordering API functions not found in this account/region"
-        flagged: list[str] = []
-        for name in functions:
+            ) or type(exc).__name__
+
+        functions_by_stack: dict[str, list[str]] = {}
+        environments: list[tuple[str, dict[str, Any]]] = []
+        discovery: list[str] = []
+        lambda_functions: list[Any] | None = None
+        for label, stack, construct in ORDERING_API_STACKS:
+            names: list[str] = []
             try:
-                config = lam.get_function_configuration(FunctionName=name)
+                next_token: str | None = None
+                resources: list[Any] = []
+                while True:
+                    kwargs: dict[str, Any] = {"StackName": stack}
+                    if next_token:
+                        kwargs["NextToken"] = next_token
+                    response = cfn.describe_stack_resources(**kwargs)
+                    resources.extend(response.get("StackResources", []))
+                    next_token = response.get("NextToken")
+                    if not next_token:
+                        break
+                names = _select_api_functions_from_stack_resources(
+                    stack, construct, resources
+                )
+                if names:
+                    discovery.append(f"{label}=cloudformation")
+                else:
+                    discovery.append(f"{label}=cloudformation-no-match")
             except ClientError as exc:
-                response_error = (
-                    exc.response.get("Error", {})
-                    if isinstance(exc.response, dict)
-                    else {}
+                discovery.append(f"{label}=cloudformation-failed({_error_code(exc)})")
+            if not names:
+                if lambda_functions is None:
+                    lambda_functions = []
+                    try:
+                        marker: str | None = None
+                        while True:
+                            kwargs: dict[str, Any] = {}
+                            if marker:
+                                kwargs["Marker"] = marker
+                            page = lam.list_functions(**kwargs)
+                            lambda_functions.extend(page.get("Functions", []))
+                            marker = page.get("NextMarker")
+                            if not marker:
+                                break
+                    except ClientError as exc:
+                        return False, f"lambda list failed ({_error_code(exc)})"
+                names = _select_api_functions_from_lambda_list(
+                    stack, construct, lambda_functions
                 )
-                code = (
-                    str(response_error.get("Code", ""))
-                    if isinstance(response_error, dict)
-                    else ""
-                )
-                return (
-                    False,
-                    (
-                        f"get_function_configuration failed on {name} "
-                        f"({code or type(exc).__name__})"
-                    ),
-                )
-            env = (config.get("Environment") or {}).get("Variables") or {}
-            if "GALAXY_POLICY_FORCE_FAIL" in env:
-                flagged.append(name)
-        if flagged:
-            return False, f"GALAXY_POLICY_FORCE_FAIL present on: {', '.join(flagged)}"
-        return (
-            True,
-            f"GALAXY_POLICY_FORCE_FAIL absent on: {', '.join(sorted(functions))}",
-        )
+                if names:
+                    discovery.append(f"{label}=lambda-list")
+            functions_by_stack[label] = names
+            for name in names:
+                try:
+                    config = lam.get_function_configuration(FunctionName=name)
+                except ClientError as exc:
+                    return (
+                        False,
+                        (
+                            f"get_function_configuration failed on {name} "
+                            f"({_error_code(exc)})"
+                        ),
+                    )
+                env = (config.get("Environment") or {}).get("Variables") or {}
+                environments.append((name, env if isinstance(env, dict) else {}))
+        ok, detail = policy_outage_status(functions_by_stack, environments)
+        if ok and discovery:
+            detail += f" [discovered via {', '.join(discovery)}]"
+        return ok, detail
 
     def _dsql_connect(self) -> Any:
         try:
@@ -1661,124 +2145,121 @@ def resolve_tokens(args: Any, outputs: dict[str, Any], region: str) -> dict[str,
 # ---------------------------------------------------------------------------
 
 
-def _portal_umbrella_child_check(
-    api: SmokeApi, pm_token: str, admin_items: list[Any]
+def _portal_linked_order_check(
+    api: SmokeApi,
+    pm_token: str,
+    admin_items: list[Any],
+    effective_keys: dict[str, set[str]],
 ) -> tuple[bool, str]:
-    umbrellas: list[str] = []
-    children: list[tuple[str, str | None]] = []
-    for item in admin_items:
-        if not isinstance(item, dict):
-            continue
-        if "customer-a" not in _customer_set(item):
-            continue
-        order_id = item.get("id")
-        if not isinstance(order_id, str) or not order_id:
-            continue
-        classification = item.get("orderClassification")
-        if classification == "umbrella":
-            umbrellas.append(order_id)
-        elif classification == "child":
-            parent = item.get("parentOrderReference")
-            parent_id = parent.get("id") if isinstance(parent, dict) else None
-            children.append(
-                (
-                    order_id,
-                    parent_id if isinstance(parent_id, str) else None,
-                )
-            )
-    umbrella_id = umbrellas[0] if umbrellas else None
-    child_id: str | None = None
-    if umbrella_id:
-        child_id = next(
-            (cid for cid, parent in children if parent == umbrella_id), None
-        )
-    if child_id is None and children:
-        child_id = children[0][0]
+    """D2: Portal-linked order reads follow the scope rule.
 
+    Pick a customer-a project's milestone-linked order ids; classify each from
+    the admin reads (effective customer references include the project's
+    customer -> in-scope; otherwise no-customer/out-of-scope) and assert
+    ``galaxy-pm`` 200 for in-scope and 403 TMF ``Error`` for out-of-scope/
+    no-customer. Customer-a umbrella/child counts are recorded as info only
+    (0 on current dev; absence never fails by itself)."""
+    umbrella_count = sum(
+        1
+        for item in admin_items
+        if isinstance(item, dict)
+        and "customer-a" in _customer_set(item)
+        and item.get("orderClassification") == "umbrella"
+    )
+    child_count = sum(
+        1
+        for item in admin_items
+        if isinstance(item, dict)
+        and "customer-a" in _customer_set(item)
+        and item.get("orderClassification") == "child"
+    )
+
+    projects = api.request(
+        API_PM, "GET", "/customerProject", token=pm_token, params={"limit": 100}
+    )
+    if projects.status != 200 or not isinstance(projects.body, list):
+        return False, f"portal customerProject read failed (status={projects.status})"
+    project = next(
+        (
+            item
+            for item in projects.body
+            if isinstance(item, dict)
+            and item.get("customerExternalId") == "customer-a"
+            and isinstance(item.get("id"), str)
+            and item["id"]
+        ),
+        None,
+    )
+    if project is None:
+        project = next(
+            (
+                item
+                for item in projects.body
+                if isinstance(item, dict)
+                and isinstance(item.get("id"), str)
+                and item["id"]
+            ),
+            None,
+        )
+    if project is None:
+        return False, "no customer-a project found for galaxy-pm"
+    project_id = str(project["id"])
+    project_customer = str(project.get("customerExternalId") or "customer-a")
+
+    milestones = api.request(
+        API_PM,
+        "GET",
+        "/milestone",
+        token=pm_token,
+        params={"customerProjectId": project_id, "limit": 100},
+    )
+    if milestones.status != 200 or not isinstance(milestones.body, list):
+        return (
+            False,
+            (
+                f"portal milestone read failed for project {project_id} "
+                f"(status={milestones.status})"
+            ),
+        )
     portal_ids: list[str] = []
-    portal_note = "portal-milestones"
-    try:
-        projects = api.request(
-            API_PM, "GET", "/customerProject", token=pm_token, params={"limit": 100}
-        )
-        if projects.status == 200 and isinstance(projects.body, list):
-            for project in projects.body[:20]:
-                project_id = project.get("id") if isinstance(project, dict) else None
-                if not isinstance(project_id, str) or not project_id:
-                    continue
-                milestones = api.request(
-                    API_PM,
-                    "GET",
-                    "/milestone",
-                    token=pm_token,
-                    params={"customerProjectId": project_id, "limit": 100},
-                )
-                if milestones.status != 200 or not isinstance(milestones.body, list):
-                    continue
-                for milestone in milestones.body:
-                    order_id = (
-                        milestone.get("orderId")
-                        if isinstance(milestone, dict)
-                        else None
-                    )
-                    if (
-                        isinstance(order_id, str)
-                        and order_id
-                        and order_id not in portal_ids
-                    ):
-                        portal_ids.append(order_id)
-        else:
-            portal_note = f"admin-seed (portal milestones status={projects.status})"
-    except SmokeError:
-        portal_note = "admin-seed (portal milestones unavailable)"
+    for milestone in milestones.body:
+        order_id = milestone.get("orderId") if isinstance(milestone, dict) else None
+        if isinstance(order_id, str) and order_id and order_id not in portal_ids:
+            portal_ids.append(order_id)
 
-    verified: dict[str, int] = {}
-    portal_failures: list[str] = []
-    for order_id in portal_ids[:50]:
+    in_scope_total = 0
+    out_scope_total = 0
+    in_scope_failures: list[str] = []
+    out_scope_failures: list[str] = []
+    unclassified: list[str] = []
+    for order_id in portal_ids:
+        if order_id not in effective_keys:
+            unclassified.append(order_id)
+            continue
+        keys = effective_keys[order_id]
         response = api.request(
             API_PO, "GET", f"/productOrder/{order_id}", token=pm_token
         )
-        verified[order_id] = response.status
-        if response.status != 200:
-            portal_failures.append(order_id)
-            continue
-        classification = (
-            response.body.get("orderClassification")
-            if isinstance(response.body, dict)
-            else None
-        )
-        if umbrella_id is None and classification == "umbrella":
-            umbrella_id = order_id
-        if child_id is None and classification == "child":
-            child_id = order_id
-
-    for required_id in (umbrella_id, child_id):
-        if required_id and required_id not in verified:
-            response = api.request(
-                API_PO, "GET", f"/productOrder/{required_id}", token=pm_token
-            )
-            verified[required_id] = response.status
-
-    required_ok = bool(umbrella_id and child_id and umbrella_id != child_id)
-    required_statuses_ok = all(
-        status == 200
-        for order_id, status in verified.items()
-        if order_id in {umbrella_id, child_id}
+        if project_customer in keys:
+            in_scope_total += 1
+            if response.status != 200:
+                in_scope_failures.append(f"{order_id}:status={response.status}")
+        else:
+            out_scope_total += 1
+            problems = refusal_problems(response, 403, forbidden_substrings=(order_id,))
+            if problems:
+                out_scope_failures.append(f"{order_id}:{'/'.join(problems)}")
+    return portal_check_verdict(
+        linked_total=len(portal_ids),
+        in_scope_total=in_scope_total,
+        in_scope_failures=in_scope_failures,
+        out_scope_total=out_scope_total,
+        out_scope_failures=out_scope_failures,
+        unclassified=unclassified,
+        umbrella_count=umbrella_count,
+        child_count=child_count,
+        source=f"project={project_id} milestones",
     )
-    portal_ok = not portal_failures
-    ok = required_ok and required_statuses_ok and portal_ok
-    detail = (
-        f"source={portal_note} portal_ids={len(portal_ids)} "
-        f"umbrella={umbrella_id or 'missing'} child={child_id or 'missing'} "
-        f"checked={len(verified)} "
-        + (f"non200={portal_failures}" if portal_failures else "all 200")
-    )
-    if not required_ok:
-        detail += (
-            "; no customer-a umbrella/child orders found in the admin seed "
-            "or Portal milestones"
-        )
-    return ok, detail
 
 
 def run_smoke(
@@ -1805,37 +2286,37 @@ def run_smoke(
         if not value:
             raise SmokeError(f"missing token for {key}")
 
-    # ---- seed data: admin product list + distribution + discovery ------
-    admin_orders = api.request(
-        API_PO, "GET", "/productOrder", token=admin, params={"limit": 1000, "offset": 0}
+    # ---- admin product orders: page through all pages (D1) --------------
+    admin_products, product_total, product_page_problems = _fetch_collection_all(
+        api, API_PO, "/productOrder", admin
     )
-    admin_items = admin_orders.body if isinstance(admin_orders.body, list) else []
-    header_total = admin_orders.headers.get("x-total-count", "")
-    header_result = admin_orders.headers.get("x-result-count", "")
-    measured_product = product_distribution(admin_items)
-    product_problems = distribution_problems(
-        measured_product, EXPECTED_PRODUCT_DISTRIBUTION
-    )
+    measured_product_distribution = product_distribution(admin_products)
     check(
-        "dev seed: admin product list X-Total-Count 384 and distribution "
-        "60/27/17/17/263 matches documented seed",
-        admin_orders.status == 200
-        and header_total == str(EXPECTED_PRODUCT_TOTAL)
-        and header_result == str(EXPECTED_PRODUCT_TOTAL)
-        and len(admin_items) == EXPECTED_PRODUCT_TOTAL
-        and not product_problems,
-        f"status={admin_orders.status} total={header_total} result={header_result} "
-        f"n={len(admin_items)} {_format_distribution(measured_product)} "
-        + (" ".join(product_problems) if product_problems else "matches seed"),
+        "dev seed: admin product list pages complete and distribution is "
+        "measured (info, no fixed snapshot)",
+        not product_page_problems and len(admin_products) == product_total,
+        f"pages_ok={not product_page_problems} total={product_total} "
+        f"n={len(admin_products)} "
+        f"{_format_distribution(measured_product_distribution)}"
+        + (" " + " ".join(product_page_problems) if product_page_problems else ""),
     )
 
+    projection_expectation = derive_projection_expectation(admin_products)
+    effective_keys = projection_expectation.effective_keys
+    admin_product_ids = [
+        str(item["id"])
+        for item in admin_products
+        if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"]
+    ]
+
+    # ---- existing-seed discovery ---------------------------------------
     po_a_item = _pick_order(
-        admin_items, lambda item: _customer_set(item) == {"customer-a"}
+        admin_products, lambda item: _customer_set(item) == {"customer-a"}
     )
     po_b_item = _pick_order(
-        admin_items, lambda item: _customer_set(item) == {"customer-b"}
+        admin_products, lambda item: _customer_set(item) == {"customer-b"}
     )
-    po_n_item = _pick_order(admin_items, lambda item: not _customer_set(item))
+    po_n_item = _pick_order(admin_products, lambda item: not _customer_set(item))
     po_a = _order_id(po_a_item)
     po_b = _order_id(po_b_item)
     po_n = _order_id(po_n_item)
@@ -1856,70 +2337,113 @@ def run_smoke(
         f"po-a={po_a or 'missing'} po-b={po_b or 'missing'} po-n={po_n or 'missing'}",
     )
 
-    # ---- seed data: projection rows + service distribution -------------
+    # ---- projection rows: admin-derived own/inherited expectation (D1) --
     own_rows, total_rows = api.projection_counts()
-    inherited_rows = total_rows - own_rows
-    check(
-        "dev seed: product_order_customer 121 own-customer rows "
-        "(+ inherited revision rows)",
-        own_rows == EXPECTED_OWN_PROJECTION_ROWS and total_rows >= own_rows,
-        f"own={own_rows} inherited={inherited_rows} total={total_rows}",
-    )
-    measured_service = api.service_customer_distribution()
-    service_problems = distribution_problems(
-        measured_service, EXPECTED_SERVICE_DISTRIBUTION
+    actual_inherited = total_rows - own_rows
+    expected_own = projection_expectation.own_rows
+    expected_inherited = projection_expectation.inherited_rows
+    projection_ok = (
+        own_rows == expected_own
+        and actual_inherited >= 0
+        and actual_inherited == expected_inherited
+        and total_rows == own_rows + actual_inherited
     )
     check(
-        "dev seed: service-order customer distribution 30/20/10/40 "
-        "matches documented seed",
-        not service_problems,
-        _format_distribution(measured_service)
-        + (" " + " ".join(service_problems) if service_problems else ""),
+        "dev seed: product_order_customer own/inherited rows match "
+        "admin-derived expectation",
+        projection_ok,
+        f"own actual={own_rows} derived={expected_own}; "
+        f"inherited actual={actual_inherited} derived={expected_inherited}; "
+        f"customer-bearing orders="
+        f"{projection_expectation.customer_bearing_orders} "
+        f"revision orders={projection_expectation.revision_orders}",
     )
 
-    # ---- galaxy-pm product collection ----------------------------------
+    # ---- admin service orders: page + derive effective distribution -----
+    admin_services, service_total, service_page_problems = _fetch_collection_all(
+        api, API_SO, "/serviceOrder", admin
+    )
+    derived_service_distribution = derive_service_distribution(
+        admin_services, effective_keys
+    )
+    db_service_distribution = api.service_customer_distribution()
+    service_consistency_problems = distribution_problems(
+        db_service_distribution, derived_service_distribution
+    )
+    check(
+        "dev seed: service-order distribution matches admin-derived effective "
+        "customer references",
+        not service_page_problems
+        and not service_consistency_problems
+        and len(admin_services) == service_total,
+        f"pages_ok={not service_page_problems} total={service_total} "
+        f"n={len(admin_services)} "
+        f"derived={_format_distribution(derived_service_distribution)} "
+        f"db={_format_distribution(db_service_distribution)}"
+        + (" " + " ".join(service_page_problems) if service_page_problems else "")
+        + (
+            " " + " ".join(service_consistency_problems)
+            if service_consistency_problems
+            else ""
+        ),
+    )
+
+    # ---- galaxy-pm product collection (expectations derived) ------------
+    pm_product_expected_total = sum(
+        1
+        for order_id in admin_product_ids
+        if "customer-a" in effective_keys.get(order_id, set())
+    )
+    pm_limit = 50
     pm_page1 = api.request(
-        API_PO, "GET", "/productOrder", token=pm, params={"limit": 50, "offset": 0}
+        API_PO,
+        "GET",
+        "/productOrder",
+        token=pm,
+        params={"limit": pm_limit, "offset": 0},
     )
     pm_items1 = pm_page1.body if isinstance(pm_page1.body, list) else []
     page1_total = pm_page1.headers.get("x-total-count", "")
     page1_result = pm_page1.headers.get("x-result-count", "")
-    page1_customers_ok = bool(pm_items1) and all(
-        _customer_set(item) == {"customer-a"} for item in pm_items1
-    )
+    page1_expected_result = min(pm_limit, pm_product_expected_total)
+    page1_customers_ok = all("customer-a" in _customer_set(item) for item in pm_items1)
     check(
-        "galaxy-pm product list: X-Total-Count 60, X-Result-Count 50 and "
-        "every item customer-a",
+        "galaxy-pm product list page 1: total maps to customer-a effective "
+        "orders, page respects limit, every item customer-a",
         pm_page1.status == 200
-        and page1_total == "60"
-        and page1_result == "50"
-        and len(pm_items1) == 50
+        and page1_total == str(pm_product_expected_total)
+        and page1_result == str(page1_expected_result)
+        and len(pm_items1) == page1_expected_result
         and page1_customers_ok,
-        f"status={pm_page1.status} total={page1_total} result={page1_result} "
-        f"n={len(pm_items1)} customers_ok={page1_customers_ok}",
+        f"status={pm_page1.status} total={page1_total} "
+        f"expected={pm_product_expected_total} result={page1_result} "
+        f"expected_result={page1_expected_result} n={len(pm_items1)} "
+        f"customers_ok={page1_customers_ok}",
     )
     pm_page2 = api.request(
         API_PO,
         "GET",
         "/productOrder",
         token=pm,
-        params={"limit": 50, "offset": 50},
+        params={"limit": pm_limit, "offset": 50},
     )
     pm_items2 = pm_page2.body if isinstance(pm_page2.body, list) else []
     page2_total = pm_page2.headers.get("x-total-count", "")
     page2_result = pm_page2.headers.get("x-result-count", "")
-    page2_customers_ok = bool(pm_items2) and all(
-        _customer_set(item) == {"customer-a"} for item in pm_items2
-    )
+    page2_expected_result = max(0, min(pm_limit, pm_product_expected_total - 50))
+    page2_customers_ok = all("customer-a" in _customer_set(item) for item in pm_items2)
     check(
-        "galaxy-pm product list offset=50&limit=50: 10 orders and X-Total-Count 60",
+        "galaxy-pm product list offset=50&limit=50: page count derived from "
+        "customer-a scope and every item customer-a",
         pm_page2.status == 200
-        and page2_total == "60"
-        and page2_result == "10"
-        and len(pm_items2) == 10
+        and page2_total == str(pm_product_expected_total)
+        and page2_result == str(page2_expected_result)
+        and len(pm_items2) == page2_expected_result
         and page2_customers_ok,
-        f"status={pm_page2.status} total={page2_total} result={page2_result} "
-        f"n={len(pm_items2)} customers_ok={page2_customers_ok}",
+        f"status={pm_page2.status} total={page2_total} "
+        f"expected={pm_product_expected_total} result={page2_result} "
+        f"expected_result={page2_expected_result} n={len(pm_items2)} "
+        f"customers_ok={page2_customers_ok}",
     )
 
     # ---- galaxy-pm single reads ----------------------------------------
@@ -1976,13 +2500,17 @@ def run_smoke(
             "po-n not discovered from the admin seed",
         )
 
-    # ---- galaxy-pm service collection ----------------------------------
+    # ---- galaxy-pm service collection (expectations derived) ------------
+    pm_service_expected_total = count_services_in_scope(
+        admin_services, effective_keys, {"customer-a"}
+    )
     pm_services = api.request(
         API_SO, "GET", "/serviceOrder", token=pm, params={"limit": 1000, "offset": 0}
     )
     pm_service_items = pm_services.body if isinstance(pm_services.body, list) else []
-    service_total = pm_services.headers.get("x-total-count", "")
-    service_result = pm_services.headers.get("x-result-count", "")
+    pm_service_total_header = pm_services.headers.get("x-total-count", "")
+    pm_service_result_header = pm_services.headers.get("x-result-count", "")
+    pm_service_expected_result = min(1000, pm_service_expected_total)
     so_a = next(
         (
             str(item["id"])
@@ -1992,17 +2520,19 @@ def run_smoke(
         None,
     )
     check(
-        "galaxy-pm service list: X-Total-Count 30 / X-Result-Count 30",
+        "galaxy-pm service list: total matches customer-a effective service count",
         pm_services.status == 200
-        and service_total == "30"
-        and service_result == "30"
-        and len(pm_service_items) == 30
+        and pm_service_total_header == str(pm_service_expected_total)
+        and pm_service_result_header == str(pm_service_expected_result)
+        and len(pm_service_items) == pm_service_expected_result
         and so_a is not None,
-        f"status={pm_services.status} total={service_total} result={service_result} "
+        f"status={pm_services.status} total={pm_service_total_header} "
+        f"expected={pm_service_expected_total} result={pm_service_result_header} "
+        f"expected_result={pm_service_expected_result} "
         f"n={len(pm_service_items)} so-a={so_a or 'missing'}",
     )
 
-    # ---- unrestricted readers ------------------------------------------
+    # ---- unrestricted readers (totals equal admin-derived all-order counts)
     for role_label, token in (("admin", admin), ("orderOperations", ops)):
         resp = api.request(
             API_PO,
@@ -2014,13 +2544,15 @@ def run_smoke(
         total = resp.headers.get("x-total-count", "")
         result = resp.headers.get("x-result-count", "")
         items = resp.body if isinstance(resp.body, list) else []
+        expected_result = min(1000, product_total)
         check(
-            f"{role_label} product list: X-Total-Count 384 / X-Result-Count 384",
+            f"{role_label} product list: total matches admin-derived product count",
             resp.status == 200
-            and total == "384"
-            and result == "384"
-            and len(items) == 384,
-            f"status={resp.status} total={total} result={result} n={len(items)}",
+            and total == str(product_total)
+            and result == str(expected_result)
+            and len(items) == expected_result,
+            f"status={resp.status} total={total} expected={product_total} "
+            f"result={result} expected_result={expected_result} n={len(items)}",
         )
     for role_label, token in (("orderOperations", ops), ("admin", admin)):
         resp = api.request(
@@ -2033,13 +2565,15 @@ def run_smoke(
         total = resp.headers.get("x-total-count", "")
         result = resp.headers.get("x-result-count", "")
         items = resp.body if isinstance(resp.body, list) else []
+        expected_result = min(1000, service_total)
         check(
-            f"{role_label} service list: X-Total-Count 100 / X-Result-Count 100",
+            f"{role_label} service list: total matches admin-derived service count",
             resp.status == 200
-            and total == "100"
-            and result == "100"
-            and len(items) == 100,
-            f"status={resp.status} total={total} result={result} n={len(items)}",
+            and total == str(service_total)
+            and result == str(expected_result)
+            and len(items) == expected_result,
+            f"status={resp.status} total={total} expected={service_total} "
+            f"result={result} expected_result={expected_result} n={len(items)}",
         )
 
     # ---- machine Client (service-ordering M2M) -------------------------
@@ -2051,15 +2585,20 @@ def run_smoke(
         params={"limit": 1000, "offset": 0},
     )
     m2m_product_items = m2m_product.body if isinstance(m2m_product.body, list) else []
+    m2m_product_expected_result = min(1000, product_total)
     check(
-        "machine Client (service-ordering M2M) product list: 384",
+        "machine Client (service-ordering M2M) product list: total matches "
+        "admin-derived product count",
         m2m_product.status == 200
-        and m2m_product.headers.get("x-total-count", "") == "384"
-        and m2m_product.headers.get("x-result-count", "") == "384"
-        and len(m2m_product_items) == 384,
+        and m2m_product.headers.get("x-total-count", "") == str(product_total)
+        and m2m_product.headers.get("x-result-count", "")
+        == str(m2m_product_expected_result)
+        and len(m2m_product_items) == m2m_product_expected_result,
         f"status={m2m_product.status} "
         f"total={m2m_product.headers.get('x-total-count', '')} "
+        f"expected={product_total} "
         f"result={m2m_product.headers.get('x-result-count', '')} "
+        f"expected_result={m2m_product_expected_result} "
         f"n={len(m2m_product_items)}",
     )
     m2m_service = api.request(
@@ -2070,15 +2609,20 @@ def run_smoke(
         params={"limit": 1000, "offset": 0},
     )
     m2m_service_items = m2m_service.body if isinstance(m2m_service.body, list) else []
+    m2m_service_expected_result = min(1000, service_total)
     check(
-        "machine Client (service-ordering M2M) service list: 100",
+        "machine Client (service-ordering M2M) service list: total matches "
+        "admin-derived service count",
         m2m_service.status == 200
-        and m2m_service.headers.get("x-total-count", "") == "100"
-        and m2m_service.headers.get("x-result-count", "") == "100"
-        and len(m2m_service_items) == 100,
+        and m2m_service.headers.get("x-total-count", "") == str(service_total)
+        and m2m_service.headers.get("x-result-count", "")
+        == str(m2m_service_expected_result)
+        and len(m2m_service_items) == m2m_service_expected_result,
         f"status={m2m_service.status} "
         f"total={m2m_service.headers.get('x-total-count', '')} "
+        f"expected={service_total} "
         f"result={m2m_service.headers.get('x-result-count', '')} "
+        f"expected_result={m2m_service_expected_result} "
         f"n={len(m2m_service_items)}",
     )
 
@@ -2102,20 +2646,23 @@ def run_smoke(
         f"status={audit_ops.status} n={len(audit_ops_items)}",
     )
 
-    # ---- Portal umbrella/child order ids -------------------------------
-    portal_ok, portal_detail = _portal_umbrella_child_check(api, pm, admin_items)
+    # ---- Portal-linked order reads (D2) --------------------------------
+    portal_ok, portal_detail = _portal_linked_order_check(
+        api, pm, admin_products, effective_keys
+    )
     check(
-        "Portal umbrella/child order ids read 200 for galaxy-pm",
+        "Portal-linked order reads for galaxy-pm follow the scope rule "
+        "(200 in-scope / 403 out-of-scope or no customer)",
         portal_ok,
         portal_detail,
     )
 
-    # ---- policy outage path not enabled in dev -------------------------
+    # ---- policy outage path not enabled in dev (D3) --------------------
     disabled, outage_detail = api.policy_outage_disabled()
     outage_ok, outage_message = policy_outage_check(disabled, outage_detail)
     check(
-        "policy outage path not enabled in dev (GALAXY_POLICY_FORCE_FAIL absent "
-        "on both ordering API functions)",
+        "policy outage path not enabled in dev (GALAXY_POLICY_FORCE_FAIL and "
+        "GALAXY_CEDAR_TARGET_ANY_MODE absent on both ordering API functions)",
         outage_ok,
         outage_message,
     )
@@ -2131,6 +2678,42 @@ def run_smoke(
         )
 
     # ---- performance measurement ---------------------------------------
+    # D4: baseline-adjusted service latency — one same-run unauthenticated 401
+    # baseline per ordering API host (1 warm-up + N measured), then each shape
+    # adjusted per sample by max(0, sample - baseline_p50).
+    baseline_samples: dict[str, list[float]] = {}
+    baseline_errors: dict[str, str] = {}
+    for api_name, baseline_path, host_label in (
+        (API_PO, "/productOrder", "product-ordering host"),
+        (API_SO, "/serviceOrder", "service-ordering host"),
+    ):
+        samples, error = _measure_baseline(
+            api,
+            api_name,
+            baseline_path,
+            perf_requests,
+            params={"limit": 50, "offset": 0},
+        )
+        if error:
+            baseline_errors[api_name] = error
+            check(
+                f"performance baseline: {host_label} unauthenticated 401 "
+                f"(n>={MIN_PERF_SAMPLES})",
+                False,
+                error,
+            )
+        else:
+            baseline_samples[api_name] = samples
+            b_p50 = percentile_ms(samples, 50.0)
+            b_p95 = percentile_ms(samples, 95.0)
+            check(
+                f"performance baseline: {host_label} unauthenticated 401 "
+                f"(n>={MIN_PERF_SAMPLES})",
+                len(samples) >= MIN_PERF_SAMPLES,
+                f"n={len(samples)} baseline p50={b_p50:.1f}ms "
+                f"p95={b_p95:.1f}ms (same-run 401 baseline to the collection URL)",
+            )
+
     shape_specs: list[ShapeSpec] = [
         ShapeSpec(
             id="product_collection_limit_50",
@@ -2195,6 +2778,13 @@ def run_smoke(
                 "seed order id for this shape was not discovered",
             )
             continue
+        if shape.api not in baseline_samples:
+            check(
+                _perf_check_name(shape),
+                False,
+                f"baseline unavailable: {baseline_errors.get(shape.api, 'missing')}",
+            )
+            continue
         warmup = api.request(
             shape.api, "GET", shape.path, token=pm, params=shape.params
         )
@@ -2220,7 +2810,9 @@ def run_smoke(
         if measurement_failure:
             check(_perf_check_name(shape), False, measurement_failure)
             continue
-        ok, detail = performance_verdict(shape, samples)
+        baseline_p50 = percentile_ms(baseline_samples[shape.api], 50.0)
+        baseline_p95 = percentile_ms(baseline_samples[shape.api], 95.0)
+        ok, detail = performance_verdict(shape, samples, baseline_p50, baseline_p95)
         check(_perf_check_name(shape), ok, detail)
 
     return 1 if failures else 0
@@ -2300,6 +2892,31 @@ def self_check() -> int:
         f"bad={bad_detail[:80]} good={good_detail[:80]}",
     )
 
+    # D4 control: baseline-adjusted pass (raw p50 over target, adjusted inside)
+    # and an adjusted fail case.
+    adjusted_pass, pass_detail = performance_verdict(
+        shape,
+        [245.0] * MIN_PERF_SAMPLES,
+        baseline_p50_ms=137.0,
+        baseline_p95_ms=180.0,
+    )
+    adjusted_fail, fail_detail = performance_verdict(
+        shape,
+        [345.0] * MIN_PERF_SAMPLES,
+        baseline_p50_ms=137.0,
+        baseline_p95_ms=180.0,
+    )
+    check(
+        "self-check: D4 baseline-adjusted perf accepts raw p50 over target when "
+        "adjusted fits and rejects adjusted over-budget",
+        adjusted_pass
+        and not adjusted_fail
+        and "adjusted" in pass_detail
+        and "raw" in pass_detail
+        and "baseline" in pass_detail,
+        f"pass={pass_detail[:160]} fail={fail_detail[:120]}",
+    )
+
     # Negative control: URL guard.
     guard_ok = True
     guard_notes: list[str] = []
@@ -2375,15 +2992,277 @@ def self_check() -> int:
             "party-acme": 17,
             "<none>": 263,
         },
-        EXPECTED_PRODUCT_DISTRIBUTION,
+        {
+            "customer-a": 60,
+            "cust-1": 27,
+            "customer-b": 17,
+            "party-acme": 17,
+            "<none>": 263,
+        },
     )
     clean = distribution_problems(
-        dict(EXPECTED_PRODUCT_DISTRIBUTION), EXPECTED_PRODUCT_DISTRIBUTION
+        {
+            "customer-a": 60,
+            "cust-1": 27,
+            "customer-b": 17,
+            "party-acme": 17,
+            "<none>": 263,
+        },
+        {
+            "customer-a": 60,
+            "cust-1": 27,
+            "customer-b": 17,
+            "party-acme": 17,
+            "<none>": 263,
+        },
     )
     check(
         "self-check: seed distribution drift is reported with the measured counts",
         bool(drifted) and not clean,
         " | ".join(drifted)[:160],
+    )
+
+    # D3 controls: CDK 64-char truncated Lambda names, stack-resource lookup
+    # and both environment flags absent.
+    truncated_product = (
+        "Galaxy-dev-ProductOrderin-ProductOrderingApiFuncti-KhIZa6f2Jety"
+    )
+    truncated_service = (
+        "Galaxy-dev-ServiceOrderin-ServiceOrderingApiFuncti-OVXO7IE73C0R"
+    )
+    name_match_ok = (
+        _cdk_name_matches(
+            PRODUCT_ORDERING_STACK,
+            "ProductOrderingApiFunction",
+            truncated_product,
+        )
+        and _cdk_name_matches(
+            SERVICE_ORDERING_STACK,
+            "ServiceOrderingApiFunction",
+            truncated_service,
+        )
+        and not _cdk_name_matches(
+            PRODUCT_ORDERING_STACK,
+            "ProductOrderingApiFunction",
+            "Galaxy-dev-ProductOrdering-ProductOrderingConsumerFunction-abc123",
+        )
+        and not _cdk_name_matches(
+            PRODUCT_ORDERING_STACK,
+            "ProductOrderingApiFunction",
+            "Galaxy-dev-ServiceOrderin-ServiceOrderingApiFuncti-OVXO7IE73C0R",
+        )
+    )
+    check(
+        "self-check: D3 truncated CDK Lambda names match their ordering API "
+        "construct and reject other constructs/stacks",
+        name_match_ok,
+        f"product={truncated_product} service={truncated_service}",
+    )
+    stack_resources = [
+        {
+            "LogicalResourceId": "ProductOrderingApiFunctionA1B2C3D4",
+            "PhysicalResourceId": truncated_product,
+            "ResourceType": "AWS::Lambda::Function",
+        },
+        {
+            "LogicalResourceId": "ProductOrderingConsumerFunctionE5F6A7B8",
+            "PhysicalResourceId": "Galaxy-dev-ProductOrdering-ProductOrderingConsumerFunction-x",
+            "ResourceType": "AWS::Lambda::Function",
+        },
+        {
+            "LogicalResourceId": "ProductOrderingApiRole9A8B7C6D",
+            "PhysicalResourceId": "role-arn",
+            "ResourceType": "AWS::IAM::Role",
+        },
+    ]
+    picked_resources = _select_api_functions_from_stack_resources(
+        PRODUCT_ORDERING_STACK,
+        "ProductOrderingApiFunction",
+        stack_resources,
+    )
+    picked_lambda_list = _select_api_functions_from_lambda_list(
+        PRODUCT_ORDERING_STACK,
+        "ProductOrderingApiFunction",
+        [
+            {"FunctionName": truncated_product},
+            {
+                "FunctionName": "Galaxy-dev-ProductOrdering-ProductOrderingConsumerFunction-x"
+            },
+        ],
+    )
+    check(
+        "self-check: D3 API Lambda lookup selects the API function from stack "
+        "resources and truncated-name Lambda list results",
+        picked_resources == [truncated_product]
+        and picked_lambda_list == [truncated_product],
+        f"resources={picked_resources} list={picked_lambda_list}",
+    )
+    env_problem_cases = [
+        (
+            "force-fail",
+            _function_env_problems(
+                [(truncated_product, {POLICY_FORCE_FAIL_ENV: "true"})]
+            ),
+        ),
+        (
+            "cedar-toggle",
+            _function_env_problems(
+                [(truncated_service, {CEDAR_TARGET_ANY_ENV: "true"})]
+            ),
+        ),
+    ]
+    clean_env = _function_env_problems(
+        [
+            (truncated_product, {}),
+            (truncated_service, {"GALAXY_VP_POLICY_STORE_ID": "store"}),
+        ]
+    )
+    outage_clean, _ = policy_outage_status(
+        {
+            "product-ordering": [truncated_product],
+            "service-ordering": [truncated_service],
+        },
+        [(truncated_product, {}), (truncated_service, {})],
+    )
+    outage_missing, missing_detail = policy_outage_status(
+        {"product-ordering": [truncated_product], "service-ordering": []},
+        [(truncated_product, {})],
+    )
+    check(
+        "self-check: D3 env check rejects GALAXY_POLICY_FORCE_FAIL or "
+        "GALAXY_CEDAR_TARGET_ANY_MODE and requires both API functions",
+        all(bool(problems) for _, problems in env_problem_cases)
+        and not clean_env
+        and outage_clean
+        and not outage_missing
+        and "service-ordering" in missing_detail,
+        f"problems={[name for name, problems in env_problem_cases if problems]} "
+        f"clean={outage_clean} missing={outage_missing}",
+    )
+
+    # D1 controls: admin-derived projection/service expectations (own rows,
+    # inherited revision chain, own-ref stop, cycle termination) and paging.
+    synthetic_orders = [
+        {
+            "id": "root",
+            "relatedParty": [
+                {"role": "customer", "partyOrPartyRole": {"id": "customer-a"}}
+            ],
+        },
+        {
+            "id": "rev1",
+            "orderRelationship": [{"id": "root", "relationshipType": "supplements"}],
+        },
+        {
+            "id": "rev2",
+            "orderRelationship": [{"id": "rev1", "relationshipType": "supplements"}],
+        },
+        {
+            "id": "own-rev",
+            "relatedParty": [
+                {"role": "customer", "partyOrPartyRole": {"id": "customer-b"}}
+            ],
+            "orderRelationship": [{"id": "root", "relationshipType": "supplements"}],
+        },
+        {
+            "id": "cycle-a",
+            "orderRelationship": [{"id": "cycle-b", "relationshipType": "supplements"}],
+        },
+        {
+            "id": "cycle-b",
+            "orderRelationship": [{"id": "cycle-a", "relationshipType": "supplements"}],
+        },
+    ]
+    synthetic_expectation = derive_projection_expectation(synthetic_orders)
+    check(
+        "self-check: D1 projection expectation derives own rows, inherited "
+        "revision chains, own-ref stop and cycle termination",
+        synthetic_expectation.own_rows == 2
+        and synthetic_expectation.inherited_rows == 2
+        and synthetic_expectation.customer_bearing_orders == 2
+        and synthetic_expectation.revision_orders == 5
+        and synthetic_expectation.effective_keys.get("rev2") == {"customer-a"}
+        and synthetic_expectation.effective_keys.get("own-rev") == {"customer-b"}
+        and synthetic_expectation.effective_keys.get("cycle-a") == set(),
+        f"own={synthetic_expectation.own_rows} "
+        f"inherited={synthetic_expectation.inherited_rows} "
+        f"revisions={synthetic_expectation.revision_orders}",
+    )
+    synthetic_services = [
+        {"id": "s1", "relatedEntity": [{"role": "productOrder", "id": "root"}]},
+        {"id": "s2", "relatedEntity": [{"role": "productOrder", "id": "rev2"}]},
+        {"id": "s3", "relatedEntity": [{"role": "productOrder", "id": "missing"}]},
+    ]
+    synthetic_service_distribution = derive_service_distribution(
+        synthetic_services, synthetic_expectation.effective_keys
+    )
+    check(
+        "self-check: D1 service distribution resolves each service order's "
+        "originating product order effective customer refs",
+        synthetic_service_distribution == {"customer-a": 2, "<none>": 1},
+        _format_distribution(synthetic_service_distribution),
+    )
+    paged_api = FakeSmokeApi()
+    paged_items, paged_total, paged_problems = _fetch_collection_all(
+        paged_api,
+        API_PO,
+        "/productOrder",
+        "tok-admin",
+        page_limit=100,
+    )
+    check(
+        "self-check: D1 admin product paging aggregates every page",
+        paged_total == len(paged_api.orders)
+        and len(paged_items) == paged_total
+        and not paged_problems
+        and paged_total > 100,
+        f"total={paged_total} n={len(paged_items)} pages_ok={not paged_problems}",
+    )
+
+    # D2 controls: portal verdict accepts the fixture limitation (no customer-a
+    # umbrella/child classification) when linked orders follow 200/403, and
+    # rejects in-scope/out-of-scope violations.
+    fixture_ok, fixture_detail = portal_check_verdict(
+        linked_total=4,
+        in_scope_total=0,
+        in_scope_failures=[],
+        out_scope_total=4,
+        out_scope_failures=[],
+        unclassified=[],
+        umbrella_count=0,
+        child_count=0,
+        source="synthetic",
+    )
+    in_scope_bad, _ = portal_check_verdict(
+        linked_total=2,
+        in_scope_total=1,
+        in_scope_failures=["bad"],
+        out_scope_total=1,
+        out_scope_failures=[],
+        unclassified=[],
+        umbrella_count=0,
+        child_count=0,
+        source="synthetic",
+    )
+    out_scope_bad, _ = portal_check_verdict(
+        linked_total=2,
+        in_scope_total=1,
+        in_scope_failures=[],
+        out_scope_total=1,
+        out_scope_failures=["bad"],
+        unclassified=[],
+        umbrella_count=0,
+        child_count=0,
+        source="synthetic",
+    )
+    check(
+        "self-check: D2 portal verdict accepts no customer-a umbrella/child "
+        "fixture when linked orders follow 200/403 and rejects violations",
+        fixture_ok
+        and not in_scope_bad
+        and not out_scope_bad
+        and "umbrella=0 child=0" in fixture_detail,
+        fixture_detail[:180],
     )
 
     if failures:

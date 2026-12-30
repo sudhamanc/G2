@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T04:42:06.779Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: lld PASS from technical-designer",
+  "body": "Resolved deploy finding D4 (baseline-adjusted read latency) and CR-5 test-hook drift in design.md only. HLD NFRs: the two sync read latency rows now define the budget as baseline-adjusted service latency = per-request HTTP round trip minus the same-run unauthenticated API Gateway baseline p50 to the same ordering API host (1 warm-up + >=30 samples; adjusted = max(0, sample - baseline_p50)); adjusted p50/p95 compared to budgets (collection 200/600 limit=50, 1000 limit=1000; single/sub-resource 150/500), raw client round-trip and baseline p50/p95 recorded alongside (~137 ms baseline, handler-added ~46 ms single / ~108 ms collection, raw p95 within every budget). HLD test criteria Performance/budgets row and Detailed design Test design hooks smoke bullet updated to match, including the same-run unauthenticated 401 baseline method, adjusted pass/fail self-check cases, and the devops-engineer implementation note (run 336d3cba). CR-5: cloud suite renamed to tests/integration/test_scope_order_reads_to_assigned_customers.py in both the test hook and the cloud command; service-ordering unchanged migration bundle corrected to infra/lambda/service-ordering-migrations with 14 SQL files (12 migrations + 2 outbox) and test_migrations.py unchanged. Ran npx openspec validate --strict (valid) and openspec status --json (design: done). Changed and artifact design.md. No other file edited. Remaining risk: none new; the measurement definition now tracks deployed scripts via the devops-engineer run.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "2a512f84-8c18-44bd-8e12-d2d9faf4adbe",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4887"
+}

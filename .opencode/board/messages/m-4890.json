@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-30T05:00:59.388Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: D1/D2 test fixes — review test changes",
+  "body": "Files changed: tests/integration/test_scope_order_reads_to_assigned_customers.py, tests/integration/test_product_ordering_dev.py, tests/integration/test_service_ordering_dev.py, openspec/changes/scope-order-reads-to-assigned-customers/factory/test-report.md.\nWhat changed: expectations now derive from live admin state/projection instead of fixed dev counts (D1); Portal test classifies project milestone-linked orders from admin product reads and asserts spec-correct 200/403/404 (D2); transactional revision test advances the revision to inProgress before asserting state=inProgress counting; cloud fixture creates throwaway PM/PGM users and removes them on teardown.\nChecks: cloud suite run once with GALAXY_RUN_CLOUD_TESTS=1 — 12 passed in 75.12 s; local py-common 686, product-ordering 1167, service-ordering 529, identity-access 140, contract 248, security 244, migrations 13+11 all passed; openspec validate --strict valid; ruff clean; smoke --self-check PASS; digest b01bad3b2f18273f58a44e54b011c21550dae6dcb1abd6a2f14effcb18375d81 identical before/after.\nRisky spots to check: no hard-coded dev counts remain in the three test files; revision test derives expected inProgress total from admin state; Portal fixture asserts unknown linked ids 404 and in-scope 200 with 403 only when out-of-scope/no-customer linked orders exist; cleanup leaves no deliverable residue.",
+  "refs": [
+    "tests/integration/test_scope_order_reads_to_assigned_customers.py",
+    "tests/integration/test_product_ordering_dev.py",
+    "tests/integration/test_service_ordering_dev.py",
+    "openspec/changes/scope-order-reads-to-assigned-customers/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4890"
+}

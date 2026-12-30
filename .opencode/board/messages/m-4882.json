@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T04:38:02.935Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: deploy CHANGES_REQUESTED from devops-engineer",
+  "body": "Release applied exit 0: 0c3e6ab9 to dev, 29 stacks, order Identity->ProductOrdering->ServiceOrdering, built-in smoke passed. Live smoke run once exit 1 (14 PASS/20 FAIL): TM-04 real-VP containsAny 5/5 PASS; projection 132 own/0 inherited and backfill would-insert 0 (idempotent); failures are dev seed/fixture drift (D1/D2), smoke Lambda-name lookup (D3), baseline-driven p50 misses (D4). Report finalized; m-4875 closed.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "5ee241d6-950a-4a2d-aba2-f392d903cafd",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4882"
+}

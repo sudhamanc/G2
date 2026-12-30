@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T04:40:06.658Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": null,
+  "subject": "D1-D4 resolution: live-derived dev expectations, fixture-tolerant Portal check, truncated Lambda-name fix, baseline-adjusted read latency",
+  "body": "Factory decision on deploy CHANGES_REQUESTED (run 5ee241d6; release 0c3e6ab9 already applied and built-in smoke green; live smoke 14/20 with TM-04 containsAny 5/5 PASS and projection/backfill idempotent).\n- D1/D2: Do NOT reseed dev (human approval not given; destructive). Re-baseline expectations dynamically from live admin reads in scripts/smoke_scope_order_reads.py and tests/integration/test_scope_order_reads_to_assigned_customers.py (+ the 60/30 assertions in the two existing dev integration suites): product counts from each order's customer references; service counts from the originating product order's current customer references; expected PM totals = customer-a subset; unrestricted/machine totals = all; PGM union = union of supervised PMs' customers; projection own rows = customer-bearing order count; inherited rows from revisions lacking own refs whose ancestor has refs (0 on current dev); no hard-coded 384/60/100/121/77. Update runbook/demo/test-report to note the 2026-12-29 snapshot drifted and give the 2026-12-30 measured state (395 product 64 customer-a/34 cust-1/17 customer-b/17 party-acme/263 none; 185 service 163 none/10 customer-a/12 party-acme; projection 132 own/0 inherited). Portal check: assert spec-correct behavior for project-linked orders (in-scope carrying the project's customer 200; no-customer/out-of-scope 403); dev has no customer-a umbrella/child fixture (all umbrellas cust-1) so record the fixture limitation; the umbrella/child scenario remains covered by unit/contract/security tests.\n- D3: fix the smoke Lambda-name lookup for CDK-truncated 64-char names (use CloudFormation stack resources or truncated-prefix matching) and cover in self-check.\n- D4: define the sync read latency NFRs as baseline-adjusted service latency: per-request HTTP round trip minus the same-run unauthenticated API Gateway baseline p50 to the same ordering API host; compare baseline-adjusted p50/p95 to the budgets and record raw client round-trip and baseline alongside. Measured handler-added p50 (~46ms single/~108ms collection) meets budgets; p95 raw passes all. Update design.md, runbook and smoke measurement/self-check.\nNo production/infra/contract change. Fix runs: devops-engineer build D3,D4 (+D1/D2 smoke-script legs); test-engineer test D1,D2; technical-designer LLD D4 (design wording); tech-writer docs D1,D2 after the test fix. Then repeat Stage 9, re-review if evidence check names, evidence check, and re-dispatch Stage 11 deploy verification.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4883"
+}

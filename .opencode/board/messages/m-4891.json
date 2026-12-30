@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T05:01:32.426Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: test PASS from test-engineer",
+  "body": "Fixed deploy findings D1 and D2 in the three integration test files and refreshed the test report. Dev expectations now derive at runtime from live admin state/projection (measured 395 product / 189 service orders, 132 own / 0 inherited projection rows); the Portal check discovers the customer-a project milestone-linked order ids and asserts spec-correct 200/403/404 per order (26 linked: 12 in-scope 200, 14 unknown 404). The cloud-gated dev suite ran once with GALAXY_RUN_CLOUD_TESTS=1: 12 passed, 0 failed, 0 skipped. All local suites re-run green. Validation receipt unchanged and evidence digest identical before/after the suite and after report update. Remaining risk: Stage 11 live smoke/real-VP containsAny and live p50/p95 performance remain pending the smoke operator gate.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "57ac7ba0-e92a-450a-a04f-9fffa8e97305",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4891"
+}

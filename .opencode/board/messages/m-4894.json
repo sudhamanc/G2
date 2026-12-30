@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T05:03:52.847Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: lld PASS from technical-designer",
+  "body": "Aligned design.md dev/cloud test-hook, NFR/volume and limitation wording with D1/D2 and the 2026-12-30 dev drift (only design.md edited). HLD Context: the 2026-12-29 snapshot is the baseline and drifts with release smokes; 2026-12-30 measured 395 product orders (64 customer-a, 34 cust-1, 17 customer-b, 17 party-acme, 263 none), 185 service orders idle (163 none, 10 customer-a, 12 party-acme; 189 during cloud run), projection 132 own / 0 inherited (all 28 revisions of no-customer orders); expectations derive at runtime from live admin reads/projection. HLD Risks, Migration Plan, NFR Showcase volumes, Test criteria (Security/integration, Migration, Dev smoke), Q5 and Data model §1 volume wording updated to dynamic/live-derived counts and the measured drift. Detailed design Test hooks: cloud suite bullet now derives every total from live admin state/projection (product/service distributions, PM subset, unrestricted/machine all-orders, PGM union, empty PM 0/0, projection own= customer-bearing orders, inherited= revisions without own refs whose ancestor has refs; transactional revision advanced to inProgress; cleanup of throwaway PM/PGM users, orders and assignments restoring 5 customer / 2 program assignments); Portal check classifies milestone-linked orders from admin reads (in-scope carrying project customer 200, existing out-of-scope/no-customer 403, unknown 404; 26 linked: 12 in-scope 200, 14 unknown 404) and records the fixture limitation (no customer-a umbrella/child on dev; all 26 umbrellas cust-1; umbrella/child scenario covered by unit/contract/security fixtures). Smoke bullet live acceptance is fully dynamic; D4 baseline-adjusted performance definition kept intact. Seed/fixture paragraph and demo-note guidance updated (live counts; 2026-12-29 story figures noted as drifted snapshot). Accepted limitations: item 4 updated to 132 own/0 inherited; item 6 records real-VP containsAny 5/5 PASS in the 2026-12-30 live smoke with fallback retained; new item 9 records the dev umbrella/child fixture limitation. CR-5 fixes (cloud suite path, 14-file unchanged service-ordering bundle) remain intact. Checks: npx openspec validate --strict PASS; openspec status design done PASS; git diff only design.md (43 lines changed across the edited lines). No code/test/contract/spec/tasks/runbook files edited.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "da2eedcc-2b98-429f-955f-05feb9e874fe",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4894"
+}
