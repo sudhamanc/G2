@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T02:43:38.386Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: plan PASS from delivery-planner",
+  "body": "Verified board red-flag m-4818 against services/product-ordering/tests/test_accept.py lines 117-123: test_reads_make_no_cedar_call calls GET /productOrder as PM and asserts status 200 with vp.calls == [], pinning the former auth-only read after task 3.1 made reads policy-decided. Updated only openspec/changes/scope-order-reads-to-assigned-customers/tasks.md task 3.4: [files:] now includes services/product-ordering/tests/test_accept.py; the task body requires rewriting test_reads_make_no_cedar_call to assert the ProductOrderCollection gate decision is made and a scripted policy deny returns 403 before any order load (no order SQL), with the positive-case caller switched to ORDER_OPERATIONS if a 200 leg is kept; its verify command now runs that file, asserts the rewritten test, and requires no product-ordering test to assert 200 under a policy deny or vp.calls == [] on a read. Posted reply m-4822 in thread m-4818 and marked m-4818 fixed by delivery-planner (raiser backend-developer verifies and closes). openspec validate --strict passes, openspec status shows tasks done, and dispatch --build validates every build assignment with ready id 3.4 (7.1 deferred behind it).",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "48c90517-1639-4f2e-925a-a167183106f0",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4823"
+}

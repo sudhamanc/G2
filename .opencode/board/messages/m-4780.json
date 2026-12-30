@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-30T00:46:08.373Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 4.1 service-ordering scoped read SQL ready for review",
+  "body": "Task 4.1 complete. Changed: services/service-ordering/src/service_ordering/repository.py (_LIST_SCOPED_CONDITION EXISTS join c.product_order_id::text = service_order.product_order_id AND c.customer_key = ANY(%s) appended after state and product_order_id in fixed order, same predicate and param prefix for count and page; keyword-only customer_scope=None keeps existing SQL; _SELECT_PRODUCT_ORDER_CUSTOMERS + list_product_order_customers; _SELECT_SERVICE_ORDER_PRODUCT_ORDER_ID + service_order_product_order_id); services/service-ordering/tests/fakedb.py (parenthesis-depth-aware top-level AND split; recognises the service scoped EXISTS predicate against seeded product_order_customer rows; _apply_where takes tables); services/service-ordering/tests/test_repository.py (7 new tests: byte goldens for scoped/unrestricted SQL and helpers, param order state/product_order_id/scope, shared count/page predicate, fakedb scope filter, empty scope (0, []), AST guard that src never writes product_order_customer and never reads product_order/order_payload). Risky spots to check: (1) empty list binds ANY(%s) with [] and must return (0, []) without error; (2) fakedb compares product_order_id with str() for the ::text cast; (3) handler wiring for customer_scope is task 4.2, not in this diff. Checks run: uv run pytest services/service-ordering/tests/test_repository.py -q = 29 passed; uv run pytest services/service-ordering/tests -q = 413 passed; ruff check and ruff format --check clean; mypy --strict src clean (15 files).",
+  "refs": [
+    "services/service-ordering/src/service_ordering/repository.py",
+    "services/service-ordering/tests/fakedb.py",
+    "services/service-ordering/tests/test_repository.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": "4.1",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4780"
+}

@@ -2,13 +2,17 @@
 
 Covers the task's verify criterion: grant/revoke effect on the decision
 context, duplicate key → exactly one record, unknown customer → 400 with no
-assignment, non-admin 403.
+assignment, non-admin 403. Also covers task 4.5 (TM-04): an empty customer
+key → 400 with no assignment row, and no seeded/fixture
+``identity_customer_assignment.customer_key`` is empty.
 """
 
 from __future__ import annotations
 
+import ast
 import json
 import uuid
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -66,6 +70,10 @@ def test_create_assignment_201_and_grant_effect_on_decision(
     )
     audits = dsql.tables.get("identity_audit_entry", [])
     assert any(a["action"] == "assignment.create" for a in audits)
+    # TM-04: the persisted assignment never carries an empty customer key.
+    stored = dsql.tables.get("identity_customer_assignment", [])
+    assert [row["customer_key"] for row in stored] == ["customer-b"]
+    assert stored[0]["customer_key"]
 
     # The grant takes effect for the very next decision: a subsequent
     # authorize() for the PM carries customer-b in assignedCustomers.
@@ -100,6 +108,27 @@ def test_create_assignment_unknown_customer_400(
         )
     assert exc_info.value.kind is TmfErrorKind.VALIDATION
     assert dsql.tables.get("identity_customer_assignment", []) == []
+
+
+def test_create_assignment_empty_customer_key_400(
+    dsql: FakeDSQL, cognito: Any, vp: Any
+) -> None:
+    """TM-04: an empty customer key is rejected as invalid input at the
+    boundary — no registry lookup and no assignment row (the order-scope
+    fallback relies on no identity_customer_assignment.customer_key ever
+    being "")."""
+    _seed_customer(dsql, "customer-b")
+    with use_caller(ADMIN), pytest.raises(TmfApiError) as exc_info:
+        create_assignment(
+            _request(
+                "POST",
+                "/customerAssignment",
+                body={"user": {"id": "pm-sub"}, "customer": {"id": ""}},
+            )
+        )
+    assert exc_info.value.kind is TmfErrorKind.VALIDATION
+    assert dsql.tables.get("identity_customer_assignment", []) == []
+    assert dsql.sql_for("identity_demo_customer") == []
 
 
 def test_create_assignment_duplicate_409(dsql: FakeDSQL, cognito: Any, vp: Any) -> None:
@@ -206,3 +235,36 @@ def test_create_assignment_duplicate_idempotency_key(
     assert second["statusCode"] == 201
     assert json.loads(first["body"]) == json.loads(second["body"])
     assert len(dsql.tables.get("identity_customer_assignment", [])) == 1
+
+
+def test_seeded_and_fixture_assignment_keys_are_non_empty(dsql: FakeDSQL) -> None:
+    """TM-04: the order-scope fallback relies on no
+    ``identity_customer_assignment.customer_key`` being "" — the dev seed and
+    the identity-access test fixtures seed only non-empty keys."""
+    repo_root = Path(__file__).resolve().parents[3]
+    seed_source = (
+        repo_root / "infra" / "lambda" / "seed" / "src" / "galaxy_seed" / "seed.py"
+    )
+    tree = ast.parse(seed_source.read_text(encoding="utf-8"))
+    constants: dict[str, Any] = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target = node.targets[0]
+            if isinstance(target, ast.Name) and target.id in {
+                "ASSIGNED_CUSTOMER_KEY",
+                "CUSTOMERS",
+            }:
+                constants[target.id] = ast.literal_eval(node.value)
+    assert constants["ASSIGNED_CUSTOMER_KEY"]
+    assert all(key for key, _name in constants["CUSTOMERS"])
+
+    # The identity-access fixture helpers seed only non-empty keys.
+    from test_demo import _seed_demo
+    from test_read_operations import _seed_assignment
+
+    _seed_demo(dsql)
+    _seed_assignment(dsql, "pm-sub", "customer-a")
+    _seed_assignment(dsql, "other-sub", "customer-b")
+    rows = dsql.tables.get("identity_customer_assignment", [])
+    assert rows
+    assert all(row["customer_key"] for row in rows)

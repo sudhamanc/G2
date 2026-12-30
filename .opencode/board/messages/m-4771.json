@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T00:42:49.047Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: build PASS from devops-engineer",
+  "body": "Task 5.3 pinned with no production change: infra/lib/service-ordering-stack.ts and infra/lib/identity-access-stack.ts are unchanged (git diff empty); only infra/test/service-ordering-stack.test.ts and infra/test/identity-access-stack.test.ts changed. New assertions confirm service-ordering API env keeps GALAXY_VP_POLICY_STORE_ID and exact unchanged GALAXY_AUTH_AUDIENCE (web + own M2M + orchestration), all four Lambda env sets unchanged, no GALAXY_POLICY_FORCE_FAIL/CEDAR_TARGET_ANY_MODE, IsAuthorized on policyStoreArn (no wildcard) + DSQL grants, exactly three component Cedar policies with no order-read permit text, exact resource-type inventory (no secret/table/scheduler/url/policy-store/authorizer), one Custom::GalaxyServiceOrderingMigrations with only contentHash; identity-access asserts zero Verified Permissions Policy/PolicyStore resources, no order-read Cedar identifiers, exactly four delivered grant statements, unchanged env key set and exact resource inventory. Red was observed by temporarily injecting GALAXY_POLICY_FORCE_FAIL into the API env (3 assertions failed) then reverted; final checks green. Remaining risk: the absolute resource-inventory maps are tight and must be updated on any future intentional infra addition; real-VP containsAny verification remains for deploy smoke. Review-request m-4770 posted; board inbox has no open threads.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "42dae0a4-82d2-46a3-a3d1-f23f0aceb41b",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4771"
+}

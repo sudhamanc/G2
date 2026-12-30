@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-30T02:51:36.677Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: product-ordering read-scoping suite (task 3.4)",
+  "body": "Added services/product-ordering/tests/test_order_read_scoping.py (dedicated read-scoping suite through the real router with an evaluating policy stand-in: role matrix, list/get/relationships/cancellation, umbrella/child/revision inheritance, Portal hierarchy, assignment/role timing, VP call counts, DSQL round-trip budget, 503 gate/item injection, TM-02 matrix, refusal integrity/logs/audit rows). Rewrote services/product-ordering/tests/test_accept.py::test_reads_make_no_cedar_call to assert the ProductOrderCollection gate decision, 403-before-load on scripted deny, and a 200 allow leg as ORDER_OPERATIONS. Risky spots to check: the 384-order layout counts and 5/7/9 state distribution; exact DSQL round-trip counts (4/8 collection PM/PGM, 8/12 single/relationships, 4/8 cancellation); TM-02 contained-500 and directory-failure audit expectations; and the item-outage secret non-leak log assertions. Checks run: focused 174 passed, full product-ordering 1167 passed at 91% coverage, ruff check/format and mypy --strict src clean.",
+  "refs": [
+    "services/product-ordering/tests/test_order_read_scoping.py",
+    "services/product-ordering/tests/test_accept.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": "3.4",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4825"
+}

@@ -38,6 +38,10 @@ from galaxy_common.audit import (
 from galaxy_common.auth import current_caller
 from galaxy_common.events import OutboxRow
 from galaxy_common.observability import get_correlation
+from galaxy_common.order_scope import (
+    customer_scope_for_reads,
+    order_read_item_authorize,
+)
 from galaxy_common.policy import authorize
 from pydantic import (
     AwareDatetime,
@@ -47,7 +51,7 @@ from pydantic import (
     field_validator,
 )
 
-from product_ordering import audit, deps, domain, events, repository
+from product_ordering import audit, deps, domain, events, repository, validation
 from product_ordering.config import API_BASE_PATH, auth_config
 
 __all__ = [
@@ -70,6 +74,13 @@ _MANAGE_ACTION = "manageProductOrder"
 #: ride the delivered blanket permit).
 _COMMITMENT_ACTION = "setProductOrderCommitmentDate"
 _MANAGE_RESOURCE = "ProductOrder"
+#: Order-read authorization (scope-order-reads-to-assigned-customers, ADR-0050):
+#: every read makes the collection gate decision first, then (for a single
+#: read) the record decision on ``ProductOrder`` with the order's effective
+#: customer keys.
+_READ_ACTION = "readProductOrderData"
+_READ_COLLECTION_RESOURCE = "ProductOrderCollection"
+_READ_RECORD_RESOURCE = "ProductOrder"
 
 #: The project-management contract base path (the ``customerProject`` href
 #: prefix of the ``projectReference`` Galaxy extension; contract ›
@@ -436,12 +447,30 @@ def order_to_resource(
 
 
 # --------------------------------------------------------------------------
-# Read handlers (auth-only — no Cedar call, D12)
+# Read handlers (policy-decided, fail closed — task 3.1 / ADR-0050)
 # --------------------------------------------------------------------------
+# Order of checks (design › Handlers › shared flow):
+#   1. parse/validate before any policy call (400/404, no Cedar call, no SQL);
+#   2. collection gate decision before any load (403 deny, 503 unavailable);
+#   3. customer scope (None = unrestricted unchanged SQL; [] = 200/0/0 with no
+#      count/page query; otherwise the scoped predicate on both count and page);
+#   4. single read: load + effective customer keys in one transaction (404
+#      unknown), then the record decision with the effective key set (empty set
+#      when the order has no customer);
+#   5. deny/no-customer → TMF 403 with no order data; allow → 200 with fields=.
 
 
 def list_product_orders(request: TmfRequest) -> TmfResponse:
-    """``GET /productOrder`` — paginated, filterable collection."""
+    """``GET /productOrder`` — paginated, filterable collection.
+
+    Validation (paging bounds, ``state`` enum, ``fields=`` allow-list) runs
+    first, then the collection gate decision (``readProductOrderData`` on
+    ``ProductOrderCollection``) before any load. A customer-scoped caller is
+    filtered by the ``product_order_customer`` predicate on both the count and
+    the page (``state`` combined, newest-first); an unrestricted caller keeps
+    the existing query. An empty scope returns 200 with 0 items and counts 0
+    without a count/page query.
+    """
     offset, limit = parse_paging(request)
     # Contract validation: the state filter is an enum; an invalid/empty value
     # is a schema violation → 400.
@@ -454,9 +483,24 @@ def list_product_orders(request: TmfRequest) -> TmfResponse:
                 message="state filter must be one of the ProductOrder states",
             )
     fields = parse_fields(request)
+    authorize(
+        action=_READ_ACTION,
+        resource=_READ_COLLECTION_RESOURCE,
+        vp_client=deps.get_vp_client(),
+        provider=deps.get_provider(),
+    )
+    scope = customer_scope_for_reads(provider=deps.get_provider())
+    if scope is not None and not scope:
+        # A customer-scoped caller with no assignments sees nothing: 200 with
+        # 0 items and count 0, without touching the order store (T-2).
+        return TmfResponse(200, [], headers=page_headers(0, 0))
     total, orders = db.transaction(
         lambda conn: repository.list_orders(
-            conn, state=request.query.get("state"), offset=offset, limit=limit
+            conn,
+            state=request.query.get("state"),
+            offset=offset,
+            limit=limit,
+            customer_scope=scope,
         ),
         provider=deps.get_provider(),
     )
@@ -467,15 +511,42 @@ def list_product_orders(request: TmfRequest) -> TmfResponse:
 
 
 def get_product_order(request: TmfRequest) -> TmfResponse:
-    """``GET /productOrder/{id}`` — one order with its items."""
+    """``GET /productOrder/{id}`` — one order with its items.
+
+    ``fields=`` and the UUID path id are validated first (a malformed id is a
+    404 with no policy call). The collection gate decision runs before the
+    load; ``load_order`` and the effective customer keys are read in one
+    transaction (unknown → 404). The record decision on ``ProductOrder``
+    carries ``resource_id`` and the sorted distinct effective keys (the empty
+    set when the order has no customer), so an out-of-scope or no-customer
+    order is a TMF 403 with no order data.
+    """
     fields = parse_fields(request)
     order_id = str(uuid_or_404(path_id(request, "productOrder")))
-    order = db.transaction(
-        lambda conn: repository.load_order(conn, order_id),
+    authorize(
+        action=_READ_ACTION,
+        resource=_READ_COLLECTION_RESOURCE,
+        vp_client=deps.get_vp_client(),
         provider=deps.get_provider(),
     )
+
+    def work(conn: Any) -> tuple[dict[str, Any] | None, list[str]]:
+        order = repository.load_order(conn, order_id)
+        if order is None:
+            return None, []
+        return order, repository.list_order_customers(conn, order_id)
+
+    order, effective_keys = db.transaction(work, provider=deps.get_provider())
     if order is None:
         raise TmfApiError(TmfErrorKind.NOT_FOUND)
+    order_read_item_authorize(
+        action=_READ_ACTION,
+        resource=_READ_RECORD_RESOURCE,
+        resource_id=order_id,
+        target_customers=effective_keys,
+        vp_client=deps.get_vp_client(),
+        provider=deps.get_provider(),
+    )
     return TmfResponse(200, apply_fields_one(order_to_resource(order), fields))
 
 
@@ -610,6 +681,41 @@ def _changed_date_fields(
     return changed
 
 
+def _recopy_inheriting_revisions(
+    conn: Any, *, root_order_id: str, effective_keys: list[str]
+) -> None:
+    """Recopy the effective customer keys through the inheriting revision graph.
+
+    Walks ``product_order_revision`` from ``root_order_id`` with a ``visited``
+    set and no depth cap (TM-01; design › Data model §2 PATCH point). A
+    revision **inherits** iff its stored ``order_payload`` carries no customer
+    reference of its own (``validation.customer_party_ids(payload) == []``),
+    regardless of its current row count — a zero-row revision still inherits.
+    Each inheriting revision is recopied to ``effective_keys`` (``inherited =
+    True``; an empty list clears its rows) and its children are visited with
+    the same keys. A revision with own references is left untouched and its
+    descendants are not enqueued (they follow the unchanged own-reference
+    revision).
+    """
+    visited: set[str] = {root_order_id}
+    queue: list[str] = [root_order_id]
+    index = 0
+    while index < len(queue):
+        parent_id = queue[index]
+        index += 1
+        for revision_id in repository.list_revision_ids(conn, parent_id):
+            if revision_id in visited:
+                continue
+            visited.add(revision_id)
+            payload = repository.load_order_payload(conn, revision_id)
+            if validation.customer_party_ids(payload or {}):
+                continue
+            repository.replace_order_customers(
+                conn, revision_id, effective_keys, inherited=True
+            )
+            queue.append(revision_id)
+
+
 def validation_error(exc: ValidationError) -> TmfApiError:
     """Convert a Pydantic ValidationError to a TMF 400 naming the offender.
 
@@ -716,6 +822,41 @@ def update_product_order(request: TmfRequest) -> TmfResponse:
             if "billingAccount" in present:
                 payload["billingAccount"] = body.billingAccount
         repository.update_order_content(conn, order_id, typed=typed, payload=payload)
+        # Order-customer projection maintenance (task 2.4; ADR-0049; design ›
+        # Data model §2 PATCH point; TM-01): only a patch touching
+        # ``relatedParty`` changes scope. The order's own rows are replaced by
+        # its new customer references; a revision with none reverts to a copy
+        # of the supplemented order's current rows; a plain order with none
+        # has its rows cleared. Every inheriting revision of this order is
+        # then recopied in this same transaction (content and projection
+        # commit or roll back together — T-25).
+        if "relatedParty" in present:
+            new_keys = list(
+                dict.fromkeys(
+                    validation.customer_party_ids({"relatedParty": body.relatedParty})
+                )
+            )
+            original_order_id = order["original_order_id"]
+            if new_keys:
+                repository.replace_order_customers(
+                    conn, order_id, new_keys, inherited=False
+                )
+                effective = new_keys
+            elif original_order_id is not None:
+                repository.replace_order_customers(conn, order_id, [], inherited=False)
+                repository.copy_order_customers(
+                    conn,
+                    source_order_id=original_order_id,
+                    target_order_id=order_id,
+                    inherited=True,
+                )
+                effective = repository.list_order_customers(conn, order_id)
+            else:
+                repository.replace_order_customers(conn, order_id, [], inherited=False)
+                effective = []
+            _recopy_inheriting_revisions(
+                conn, root_order_id=order_id, effective_keys=effective
+            )
         # add-entity-audit-trail (design › Workflows 6): the order's ``update``
         # entry — the changed-field old/new map (order-level patchable fields),
         # in this same transaction. Item fields change only through revisions

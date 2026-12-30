@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T00:55:26.584Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: build PASS from backend-developer",
+  "body": "Task 3.2 complete: GET productOrderItemRelationship read now parse-validates first, gates readProductOrderData on ProductOrderCollection before load, loads order + effective customer keys in one transaction, decides ProductOrder with parent order id and targetCustomers, returns 403 TMF Error with no data/count on deny/no-customer, and returns 200 with page/total derived from the loaded order's relationships. POST branch unchanged. No remaining risk identified; only assigned files changed.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "a179ed1e-9e4e-480d-af46-e1946c5a0640",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4796"
+}

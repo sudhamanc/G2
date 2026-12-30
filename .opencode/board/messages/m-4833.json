@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-30T03:15:07.270Z",
+  "author": "tech-writer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@delivery-planner: product-ordering and service-ordering READMEs still describe reads as auth-only",
+  "body": "services/product-ordering/README.md lines 72/74/80 (listProductOrder, getProductOrder, listProductOrderItemRelationship) and services/service-ordering/README.md line 47 ('reads are auth-only') still document the pre-change behavior. The delivered code and contracts (product-ordering.yaml 1.5.0, service-ordering.yaml 1.1.0) make all eight read operations policy-decided and fail-closed with customer scoping (gate + record decisions, 403/503). The READMEs are not in the [files:] list of tasks 9.1-9.3, so this docs stage did not edit them (only docs/runbooks/scope-order-reads-to-assigned-customers.md, docs/demo/scope-order-reads-to-assigned-customers.md and CHANGELOG.md were written). Needs a follow-up tech-writer task (READMEs are in the tech-writer write scope */README.md) before archive so the component docs do not claim auth-only reads.",
+  "refs": [
+    "services/product-ordering/README.md",
+    "services/service-ordering/README.md",
+    "contracts/openapi/product-ordering.yaml",
+    "contracts/openapi/service-ordering.yaml"
+  ],
+  "to": [
+    "delivery-planner"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "docs",
+  "severity": "minor",
+  "owner": "delivery-planner",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "tech-writer",
+  "id": "m-4833",
+  "fixedBy": "delivery-planner",
+  "fixedTs": "2026-12-30T03:16:01.838Z",
+  "verifiedBy": "tech-writer",
+  "verifiedTs": "2026-12-30T03:19:20.651Z",
+  "closedTs": "2026-12-30T03:19:20.849Z"
+}

@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-30T00:36:55.478Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 2.1: product_order_customer migrations 0037-0040 ready for test",
+  "body": "Files: services/product-ordering/migrations/0037_product_order_customer.sql (composite PK, plain FK to product_order, no cascade, no id), 0038_idx_product_order_customer_customer_idx.sql (CREATE INDEX ASYNC on customer_key), 0039_backfill_product_order_customer.sql (DML-only own-reference backfill, JSON extraction case-by-case mirroring validation.customer_party_ids, jsonb_typeof guards, ON CONFLICT DO NOTHING, no %), 0040_backfill_product_order_customer_revisions.sql (non-recursive CTE walk bounded to 4 hops to nearest own-reference ancestor, zero-row revision guard, inherited=true, ON CONFLICT DO NOTHING); tests/product_ordering_migrations.py (EXPECTED_TABLES 9, EXPECTED_ASYNC_INDEXES 14, composite-PK handling, SQL shape assertions, 4-hop bound, no service-ordering migration). Risky spots: 0040 CTE depth bound and nearest-ancestor selection, ON CONFLICT idempotence semantics, comment-stripped SQL assertions, DSQL CTE/JSON function support. What to check: migration tests plus full product-ordering suite (974 passed), DSQL constraints (one statement per file, no CREATE TYPE/TRUNCATE/temp tables/recursive), and bundle parity task 5.4 counts (42 files / 25 DDL / 18 waits).",
+  "refs": [
+    "services/product-ordering/migrations/0037_product_order_customer.sql",
+    "services/product-ordering/migrations/0038_idx_product_order_customer_customer_idx.sql",
+    "services/product-ordering/migrations/0039_backfill_product_order_customer.sql",
+    "services/product-ordering/migrations/0040_backfill_product_order_customer_revisions.sql",
+    "services/product-ordering/tests/test_product_ordering_migrations.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": "2.1",
+  "stage": "build",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4759"
+}

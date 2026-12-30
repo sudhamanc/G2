@@ -27,9 +27,17 @@ only through its child orders, so no service order, decomposition run, failure
 report or event is produced for one (see
 [Umbrella exclusion](#umbrella-exclusion-add-project-hierarchy-model)).
 
+Change `scope-order-reads-to-assigned-customers` makes every service-order read
+**policy-decided, fail-closed and customer-scoped**: reads resolve the caller
+through `readServiceOrderData` and scope service orders by the **originating
+product order's current customer references at read time** — see
+[Order-read authorization and customer scoping](#order-read-authorization-and-customer-scoping-scope-order-reads-to-assigned-customers).
+
 Contracts: [`contracts/openapi/service-ordering.yaml`](../../contracts/openapi/service-ordering.yaml)
-(the API) and [`contracts/asyncapi/service-ordering.yaml`](../../contracts/asyncapi/service-ordering.yaml)
-(the five event types). Spec delta:
+1.1.0 (the API — 1.1.0 adds `403`/`503` TMF `Error` responses and the
+policy/scoping rules to the four read operations only) and
+[`contracts/asyncapi/service-ordering.yaml`](../../contracts/asyncapi/service-ordering.yaml)
+1.0.0 (the five event types — unchanged). Spec delta:
 [`openspec/changes/archive/2026-12-08-add-service-ordering/specs/service-ordering/spec.md`](../../openspec/changes/archive/2026-12-08-add-service-ordering/specs/service-ordering/spec.md)
 and
 [`openspec/changes/archive/2026-12-29-add-project-hierarchy-model/specs/service-ordering/spec.md`](../../openspec/changes/archive/2026-12-29-add-project-hierarchy-model/specs/service-ordering/spec.md).
@@ -44,25 +52,126 @@ and [`docs/demo/add-project-hierarchy-model.md`](../../docs/demo/add-project-hie
 All operations follow TMF630 conventions (`id`/`href`/`@type`, TMF `Error`
 bodies, paging with `X-Total-Count`/`X-Result-Count` on collections). Commands
 require the `manageServiceOrder` Cedar action (fail closed: deny → 403 +
-audit, policy service unavailable → 503); reads are auth-only.
+audit, policy service unavailable → 503); reads require `readServiceOrderData`
+(fail closed, customer-scoped for `customerProjectManager`/`programManager`
+callers — see
+[Order-read authorization and customer scoping](#order-read-authorization-and-customer-scoping-scope-order-reads-to-assigned-customers)).
 
-| Operation | Method + path | `Idempotency-Key` | Notes |
-|---|---|---|---|
-| `listServiceOrder` | `GET /serviceOrder` | — | `offset`/`limit`, `fields=` allow-list, filters `state` + `productOrderId` |
-| `getServiceOrder` | `GET /serviceOrder/{id}` | — | unknown id → 404 |
-| `updateServiceOrder` | `PATCH /serviceOrder/{id}` | optional | `application/merge-patch+json`, closed patchable allowlist `{description, category, priority, requestedStartDate, requestedCompletionDate, relatedParty}`; only in `acknowledged`/`inProgress` (else 409) |
-| `reportFulfillmentStatus` | `POST /serviceOrder/{id}/fulfillmentStatusReport` | **required** | **Galaxy extension** — the status-report seam (below) |
-| `holdServiceOrder` | `POST /serviceOrder/{id}/hold` | optional | **Galaxy extension** — hold only from `inProgress` |
-| `unholdServiceOrder` | `POST /serviceOrder/{id}/unhold` | optional | **Galaxy extension** |
-| `runDecomposition` | `POST /decomposition` | **required** | **Galaxy extension** — the sync entry; closed payload `{productOrderId}`; `201` + `Location` (create) / `200` (revision); 409 when the order is in a cancellation/final state **or is an umbrella order / umbrella revision** (`add-project-hierarchy-model` — no run recorded) |
-| `getDecomposition` | `GET /decomposition/{productOrderId}` | — | **Galaxy extension** — the durable run record / failure report |
-| `createCancelServiceOrder` | `POST /cancelServiceOrder` | **required** | TMF641 v4.2 published resource shape; required field `serviceOrder`; `201` + `Location` + `X-ServiceOrderState` |
-| `getCancelServiceOrder` | `GET /cancelServiceOrder/{id}` | — | includes the `pastPonrReport` (PONR-blocked cancellations) |
+| Operation | Method + path | `Idempotency-Key` | AuthZ | Notes |
+|---|---|---|---|---|
+| `listServiceOrder` | `GET /serviceOrder` | — | `readServiceOrderData` on `ServiceOrderCollection` (fail closed) | `offset`/`limit`, `fields=` allow-list, filters `state` + `productOrderId`; scoped totals — see below |
+| `getServiceOrder` | `GET /serviceOrder/{id}` | — | `readServiceOrderData`: `ServiceOrderCollection` gate + `ServiceOrder` record (fail closed) | unknown id → 404 |
+| `updateServiceOrder` | `PATCH /serviceOrder/{id}` | optional | `manageServiceOrder` | `application/merge-patch+json`, closed patchable allowlist `{description, category, priority, requestedStartDate, requestedCompletionDate, relatedParty}`; only in `acknowledged`/`inProgress` (else 409) |
+| `reportFulfillmentStatus` | `POST /serviceOrder/{id}/fulfillmentStatusReport` | **required** | `manageServiceOrder` | **Galaxy extension** — the status-report seam (below) |
+| `holdServiceOrder` | `POST /serviceOrder/{id}/hold` | optional | `manageServiceOrder` | **Galaxy extension** — hold only from `inProgress` |
+| `unholdServiceOrder` | `POST /serviceOrder/{id}/unhold` | optional | `manageServiceOrder` | **Galaxy extension** |
+| `runDecomposition` | `POST /decomposition` | **required** | `manageServiceOrder` | **Galaxy extension** — the sync entry; closed payload `{productOrderId}`; `201` + `Location` (create) / `200` (revision); 409 when the order is in a cancellation/final state **or is an umbrella order / umbrella revision** (`add-project-hierarchy-model` — no run recorded) |
+| `getDecomposition` | `GET /decomposition/{productOrderId}` | — | `readServiceOrderData`: `ServiceOrderCollection` gate + `ServiceOrderDecomposition` record (fail closed) | **Galaxy extension** — the durable run record / failure report |
+| `createCancelServiceOrder` | `POST /cancelServiceOrder` | **required** | `manageServiceOrder` | TMF641 v4.2 published resource shape; required field `serviceOrder`; `201` + `Location` + `X-ServiceOrderState` |
+| `getCancelServiceOrder` | `GET /cancelServiceOrder/{id}` | — | `readServiceOrderData`: `ServiceOrderCollection` gate + parent `ServiceOrder` record (fail closed) | includes the `pastPonrReport` (PONR-blocked cancellations) |
 
 There is deliberately **no `POST /serviceOrder`** — decomposition is the only
 creation path. Every `productOrderId` boundary (command body, run path,
 collection filter, async `orderid` extension) is UUID-validated before any
 outbound call or storage (TM-SO-02).
+
+## Order-read authorization and customer scoping (scope-order-reads-to-assigned-customers)
+
+Every service-order read is decided by Amazon Verified Permissions and fails
+closed. The Cedar schema and statements live in `infra/lib/identity-stack.ts`
+(ADR-0050): the action `readServiceOrderData` applies to the resource types
+`ServiceOrderCollection`, `ServiceOrder` and `ServiceOrderDecomposition`; the
+additive permits `orderReadUnrestricted` (unrestricted users),
+`orderReadScopedCollections` (scoped collection gate),
+`orderReadScopedServiceOrderRecord` (scoped record decision) and
+`orderReadClient` (M2M `Client` principals) grant the rules below — the
+unchanged `GALAXY_AUTH_AUDIENCE` lists are the registered-system boundary. No
+existing permit is changed.
+
+**Decision flow (the same rule as product-ordering).**
+
+1. Validate first: paging bounds, `state`, `fields=` and the path/query
+   `productOrderId` — a malformed `productOrderId` is `400 InvalidInput` and
+   a malformed path id is `404 NotFound`, both with **0 policy calls** and no
+   SQL.
+2. Collection **gate**: `authorize(action="readServiceOrderData",
+   resource="ServiceOrderCollection")` before any load. Deny → `403`;
+   unavailable → `503`.
+3. Collection reads: a customer-scoped caller's count and page share the
+   scoped predicate `EXISTS (SELECT 1 FROM product_order_customer c WHERE
+   c.product_order_id::text = service_order.product_order_id AND c.customer_key
+   = ANY(%s))` (with `state` and `productOrderId` conditions combined), so
+   `X-Total-Count`, `X-Result-Count` and the `state` filter count only visible
+   orders. An empty scope returns `200` with 0 items and totals 0 (no
+   count/page query) when no filter is present. Unrestricted callers keep the
+   existing query.
+4. Single and sub-resource reads: load the target (unknown → `404`), then the
+   **record** decision `authorize(action="readServiceOrderData", resource=…,
+   resource_id=…, targetCustomers=<the product order's current keys>)` —
+   `ServiceOrder` for `getServiceOrder` (`resource_id` = service order id) and
+   `getCancelServiceOrder` (its parent service order id), and
+   `ServiceOrderDecomposition` for `getDecomposition` (`resource_id` = the path
+   product order id). Deny (out-of-scope customer, or the product order has no
+   customer reference) → `403` with no data and no count headers; unavailable
+   → `503`. Loaded rows are discarded on a deny.
+
+**Scope source — the originating product order at read time.** A service order
+belongs to the customer of the product order it was decomposed from, taken
+from that product order's **current** customer references at read time. Those
+references are read from the `product_order_customer` projection (owned and
+written only by `product-ordering` — accept sync+async, `PATCH relatedParty`,
+migrations `0037`–`0040`; ADR-0049) through a **read-only join**:
+`service-ordering` never writes `product_order_customer` and never reads
+`product_order` or `order_payload`. The service order's own
+`order_payload.relatedParty` snapshot copied at decomposition is data only, not
+scope: a `PATCH /productOrder/{id}` of `relatedParty` moves the product order
+and its service orders on the next request, while a `PATCH /serviceOrder/{id}`
+of `relatedParty` does not change scope. No event is published for a scope
+change and there is no staleness window. A schema change to
+`product_order_customer` is a shared-contract change.
+
+**Who is customer-scoped.** A user caller holding `customerProjectManager` or
+`programManager` and **none** of `admin`, `orderOperations`,
+`integrationEngineer`, `internalReadOnly`. A program manager's scope is its own
+customer assignments unioned with the customers of the project managers it
+supervises (`galaxy_common.directory.customer_scope`). Unrestricted: those four
+roles (a mixed role such as `customerProjectManager` + `orderOperations` is
+unrestricted), users holding neither scoped role, and M2M `Client` principals.
+Assignments and supervision are read at decision time: an assignment change
+takes effect on the next request; a role change needs a fresh token.
+
+**`productOrderId` filter.** For a customer-scoped caller the named product
+order's current keys are resolved from the projection first: if the product
+order is unknown or shares no assigned customer, the request is refused with
+`403 Forbidden` — the identical body and status for both cases, with no orders
+and no `X-Total-Count`/`X-Result-Count`, so existence is not disclosed (an
+empty scope fails this check too; a `request.denied` audit row is written). An
+in-scope filter returns the page. Unrestricted callers keep the unchanged
+behaviour (an unknown `productOrderId` yields an empty `200` page).
+
+**Refusal model.** `403 Forbidden` (`{"code":"403","reason":"Forbidden",
+"status":"403"}`) is a policy deny (collection gate, record decision, or the
+`productOrderId` filter refusal) and writes one `identity_audit_entry` row
+(`request.denied`, outcome `denied`, target `ServiceOrderCollection` /
+`ServiceOrder:<id>` / `ServiceOrderDecomposition:<id>`, actor subject,
+correlation id); `503 PolicyServiceUnavailable` is a failed decision context
+(Verified Permissions timeout/throttling/error after 3 s with no retry, or the
+identity-directory read failing inside `authorize()`) and writes
+`request.unavailable` / `failed`; a handler-side scope-lookup failure also
+returns `503 PolicyServiceUnavailable` with no audit row; an order-store DSQL
+failure is `503 ServiceUnavailable`; a deny/503 audit-write failure is the
+contained generic `500` (`InternalServerError`, no detail) while the request
+stays denied. Every refusal carries only TMF `Error` keys — no service-order
+data, items, customer references or external ids — no
+`X-Total-Count`/`X-Result-Count` header, and an echoed `X-Correlation-Id`.
+Success reads write no audit row.
+
+Contract: `contracts/openapi/service-ordering.yaml` 1.1.0 (the four read
+operations add `403`/`503` and the policy/scoping rules; AsyncAPI 1.0.0
+unchanged). Runbook:
+[`docs/runbooks/scope-order-reads-to-assigned-customers.md`](../../docs/runbooks/scope-order-reads-to-assigned-customers.md).
+Demo:
+[`docs/demo/scope-order-reads-to-assigned-customers.md`](../../docs/demo/scope-order-reads-to-assigned-customers.md).
 
 ## Events (produced) and consumed triggers
 
@@ -187,7 +296,7 @@ values in config.
 |---|---|---|
 | `GALAXY_DSQL_HOST` / `GALAXY_DSQL_REGION` / `GALAXY_DSQL_USER` | API + consumer | DSQL connection; user `admin` (ICA-12) |
 | `GALAXY_VP_POLICY_STORE_ID` | API only | Cedar policy store |
-| `GALAXY_AUTH_ISSUER` / `GALAXY_AUTH_JWKS_URL` / `GALAXY_AUTH_AUDIENCE` | API only | JWT verification; audience = PKCE web client + the service-ordering M2M client id |
+| `GALAXY_AUTH_ISSUER` / `GALAXY_AUTH_JWKS_URL` / `GALAXY_AUTH_AUDIENCE` | API only | JWT verification; audience = the PKCE web client + the service-ordering M2M client + the orchestration M2M client (unchanged) |
 | `IDEMPOTENCY_TABLE_NAME` | API only | shared idempotency table |
 | `GALAXY_DEDUPE_TABLE` | consumer only | shared `galaxy-event-dedupe` table |
 | `GALAXY_HUB_PUBLISH_URL` | API + consumer | hub-boundary publish endpoint |
@@ -201,6 +310,13 @@ values in config.
 (Secrets Manager; provisioned by the `Galaxy-dev-ComponentIdentities` registry,
 read at run time by `m2m.py`, token cached 55 min; never logged, cached or
 returned).
+
+`scope-order-reads-to-assigned-customers` adds no environment variable, IAM
+grant, audience entry, secret or migration: read decisions use the existing
+`GALAXY_VP_POLICY_STORE_ID` and the existing `verifiedpermissions:IsAuthorized`
+grant on the policy-store ARN, and the reads join the product-ordering-owned
+`product_order_customer` table read-only through the existing shared-cluster
+DSQL grants.
 
 ## Module layout (design §5)
 
@@ -250,6 +366,9 @@ uv run pytest tests/integration/test_service_ordering_dev.py -q
 ```
 
 The unit suite runs entirely against fakes (no AWS, no network). The
-integration suite seeds catalog data through the catalog APIs, points the CPQ
-simulator's template at it (data only), and tears its seeded service orders
-down — see the file header for the full setup contract.
+`scope-order-reads-to-assigned-customers` read-scoping suite is
+`tests/test_order_read_scoping.py` (the scoped repository goldens are in
+`tests/test_repository.py`). The integration suite seeds catalog data through
+the catalog APIs, points the CPQ simulator's template at it (data only), and
+tears its seeded service orders down — see the file header for the full setup
+contract.

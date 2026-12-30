@@ -28,14 +28,28 @@ from conftest import (
     matched_results,
     product_order,
 )
+from galaxy_common.auth import Caller
+from galaxy_common.policy import IsAuthorizedResult
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 from principals import ORDER_OPERATIONS
 
-from service_ordering import decomposition, router
+from service_ordering import decomposition, deps, router
 
 BASE = "/tmf-api/serviceOrderingManagement/v5"
 PO_ID = "a1b2c3d4-0000-4000-8000-000000000001"
+
+#: Customer-scoped principals, projections and error-shape constants for the
+#: policy-decided decomposition-run read flow (design › Handlers row 8).
+PM_A = Caller(kind="user", subject="pm-a", roles=("customerProjectManager",))
+CUSTOMER_A = "customer-a"
+CUSTOMER_B = "customer-b"
+PO_A = "a1b2c3d4-0000-4000-8000-0000000000a1"
+PO_B = "a1b2c3d4-0000-4000-8000-0000000000b2"
+PO_N = "a1b2c3d4-0000-4000-8000-0000000000c3"
+_TMF_ERROR_KEYS = frozenset(
+    {"code", "reason", "message", "status", "referenceError", "@type"}
+)
 
 
 def _body(result: dict[str, Any]) -> Any:
@@ -70,6 +84,140 @@ def _setup(
     if specifications is not None:
         catalog.specifications.update(specifications)
     return order_id
+
+
+class _OrderReadPolicyClient:
+    """Test stand-in evaluating the order-read permits for these routes.
+
+    Gate (``ServiceOrderCollection``) allows every authenticated caller; record
+    decisions (``ServiceOrderDecomposition``) allow Clients and unrestricted
+    users, and scoped users only when ``assignedCustomers`` intersects a
+    non-empty ``targetCustomers`` set.
+    """
+
+    def __init__(self, *, deny_gate: bool = False) -> None:
+        self.calls: list[dict[str, Any]] = []
+        self.deny_gate = deny_gate
+
+    def _roles(self, entities: list[dict[str, Any]] | None) -> set[str]:
+        roles: set[str] = set()
+        for entity in entities or []:
+            attributes = entity.get("attributes") or {}
+            role_value = attributes.get("roles") or {}
+            for item in role_value.get("set") or []:
+                name = item.get("string")
+                if isinstance(name, str):
+                    roles.add(name)
+        return roles
+
+    def is_authorized(
+        self,
+        *,
+        policy_store_id: str,
+        principal: dict[str, Any],
+        action: dict[str, Any],
+        resource: dict[str, Any],
+        context: dict[str, Any],
+        entities: list[dict[str, Any]] | None,
+    ) -> IsAuthorizedResult:
+        self.calls.append(
+            {
+                "action": action,
+                "resource": resource,
+                "context": context,
+                "entities": entities,
+            }
+        )
+        if action.get("actionId") != "readServiceOrderData":
+            return IsAuthorizedResult(decision="IMPLICIT_DENY")
+        resource_type = resource.get("entityType")
+        if principal.get("entityType") == "Client":
+            return IsAuthorizedResult(decision="ALLOW")
+        roles = self._roles(entities)
+        scoped = bool(roles & {"customerProjectManager", "programManager"}) and not (
+            roles
+            & {"admin", "orderOperations", "integrationEngineer", "internalReadOnly"}
+        )
+        if not scoped:
+            return IsAuthorizedResult(decision="ALLOW")
+        if resource_type == "ServiceOrderCollection":
+            if self.deny_gate:
+                return IsAuthorizedResult(decision="IMPLICIT_DENY")
+            return IsAuthorizedResult(decision="ALLOW")
+        if resource_type == "ServiceOrderDecomposition":
+            assigned = {
+                item["string"]
+                for item in (context.get("assignedCustomers") or {}).get("set") or []
+            }
+            targets = {
+                item["string"]
+                for item in (context.get("targetCustomers") or {}).get("set") or []
+            }
+            if targets and assigned & targets:
+                return IsAuthorizedResult(decision="ALLOW")
+        return IsAuthorizedResult(decision="IMPLICIT_DENY")
+
+
+def _install_policy(*, deny_gate: bool = False) -> _OrderReadPolicyClient:
+    policy = _OrderReadPolicyClient(deny_gate=deny_gate)
+    deps.set_vp_client(policy)
+    return policy
+
+
+def _seed_assignment(dsql: Any, user_id: str, customer_key: str) -> None:
+    dsql.seed(
+        "identity_customer_assignment",
+        [{"user_id": user_id, "customer_key": customer_key}],
+    )
+
+
+def _seed_order_customer(dsql: Any, product_order_id: str, customer_key: str) -> None:
+    dsql.seed(
+        "product_order_customer",
+        [
+            {
+                "product_order_id": product_order_id,
+                "customer_key": customer_key,
+                "inherited": False,
+                "created_at": "2026-12-06T18:00:00+00:00",
+            }
+        ],
+    )
+
+
+def _seed_run(
+    dsql: Any,
+    product_order_id: str,
+    *,
+    kind: str = "create",
+    status: str = "succeeded",
+    service_order_id: str | None = None,
+    failure_report: dict[str, Any] | None = None,
+) -> None:
+    dsql.seed(
+        "decomposition_run",
+        [
+            {
+                "id": str(uuid.uuid4()),
+                "product_order_id": product_order_id,
+                "kind": kind,
+                "status": status,
+                "referenced_product_order_id": None,
+                "service_order_id": service_order_id,
+                "failure_report": failure_report,
+                "rule_versions_used": [],
+                "correlation_id": "corr-run-1",
+                "completed_at": "2026-12-06T18:00:00+00:00",
+            }
+        ],
+    )
+
+
+def _get_run(product_order_id: str) -> dict[str, Any]:
+    return router.handler(
+        make_api_event(method="GET", path=f"{BASE}/decomposition/{product_order_id}"),
+        None,
+    )
 
 
 # ==========================================================================
@@ -1003,3 +1151,228 @@ def test_bounded_sites_logs_a_non_list_place(
     ]
     assert len(warnings) == 1
     assert "po-2" in warnings[0]
+
+
+# ==========================================================================
+# Policy-decided decomposition-run read flow (scope-order-reads, task 4.3)
+# ==========================================================================
+
+
+def test_decomposition_run_read_of_assigned_customers_order_is_200(
+    as_caller: Any, dsql: Any
+) -> None:
+    """The spec scenario: a pm reads the decomposition status of their
+    assigned customer's product order → 200 with the run record."""
+    as_caller(PM_A)
+    _seed_assignment(dsql, "pm-a", CUSTOMER_A)
+    _seed_order_customer(dsql, PO_A, CUSTOMER_A)
+    _seed_run(dsql, PO_A)
+    policy = _install_policy()
+
+    result = _get_run(PO_A)
+
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert body["productOrderId"] == PO_A
+    assert body["status"] == "succeeded"
+    # Gate decision then record decision, in that order.
+    assert len(policy.calls) == 2
+    gate, item = policy.calls
+    assert gate["resource"]["entityType"] == "ServiceOrderCollection"
+    assert item["resource"]["entityType"] == "ServiceOrderDecomposition"
+    assert item["resource"]["entityId"] == PO_A
+    assert item["context"]["targetCustomers"] == {"set": [{"string": CUSTOMER_A}]}
+    # A success read writes no audit row.
+    assert dsql.tables.get("identity_audit_entry", []) == []
+
+
+def test_decomposition_run_read_of_other_customers_order_is_403_with_no_run_record(
+    as_caller: Any, dsql: Any
+) -> None:
+    """The spec scenario: a decomposition run of another customer's product
+    order is 403 with a TMF Error body and no run record or failure report."""
+    as_caller(PM_A)
+    _seed_assignment(dsql, "pm-a", CUSTOMER_A)
+    _seed_order_customer(dsql, PO_B, CUSTOMER_B)
+    _seed_run(
+        dsql,
+        PO_B,
+        status="failed",
+        failure_report={
+            "productOrderItemId": "1",
+            "reasonCode": "NO_ACTIVE_RULE",
+            "reason": "no applicable rule",
+        },
+    )
+    policy = _install_policy()
+
+    result = _get_run(PO_B)
+
+    assert result["statusCode"] == 403
+    body = _body(result)
+    assert body["code"] == "403"
+    assert body["reason"] == "Forbidden"
+    assert set(body) <= _TMF_ERROR_KEYS
+    assert PO_B not in result["body"]
+    assert "failureReport" not in body
+    assert "productOrderId" not in body
+    assert CUSTOMER_B not in result["body"]
+    assert len(policy.calls) == 2  # gate allowed, record decision denied
+    item = policy.calls[1]
+    assert item["resource"]["entityType"] == "ServiceOrderDecomposition"
+    assert item["resource"]["entityId"] == PO_B
+    assert item["context"]["targetCustomers"] == {"set": [{"string": CUSTOMER_B}]}
+    audit = dsql.tables["identity_audit_entry"]
+    assert len(audit) == 1
+    assert audit[0]["action"] == "request.denied"
+    assert audit[0]["outcome"] == "denied"
+    assert audit[0]["target"] == f"ServiceOrderDecomposition:{PO_B}"
+
+
+def test_decomposition_run_read_of_no_customer_order_is_403_with_no_run_record(
+    as_caller: Any, dsql: Any
+) -> None:
+    """The spec scenario: a decomposition run of a product order with no
+    customer reference is 403 (empty target set) with no run record."""
+    as_caller(PM_A)
+    _seed_assignment(dsql, "pm-a", CUSTOMER_A)
+    _seed_run(dsql, PO_N)
+    policy = _install_policy()
+
+    result = _get_run(PO_N)
+
+    assert result["statusCode"] == 403
+    body = _body(result)
+    assert body["code"] == "403"
+    assert set(body) <= _TMF_ERROR_KEYS
+    assert PO_N not in result["body"]
+    assert "productOrderId" not in body
+    assert len(policy.calls) == 2
+    item = policy.calls[1]
+    assert item["context"]["targetCustomers"] == {"set": []}
+    audit = dsql.tables["identity_audit_entry"]
+    assert len(audit) == 1
+    assert audit[0]["action"] == "request.denied"
+    assert audit[0]["target"] == f"ServiceOrderDecomposition:{PO_N}"
+
+
+def test_decomposition_run_read_unknown_is_404(as_caller: Any, dsql: Any) -> None:
+    """An unknown decomposition run is 404 after the gate decision only (no
+    record decision, no audit row)."""
+    as_caller(PM_A)
+    _seed_assignment(dsql, "pm-a", CUSTOMER_A)
+    policy = _install_policy()
+
+    result = _get_run("7f0c0f0e-0000-4000-8000-000000000000")
+
+    assert result["statusCode"] == 404
+    assert _body(result)["reason"] == "NotFound"
+    assert len(policy.calls) == 1
+    assert policy.calls[0]["resource"]["entityType"] == "ServiceOrderCollection"
+    assert dsql.tables.get("identity_audit_entry", []) == []
+
+
+def test_decomposition_run_read_malformed_product_order_id_is_400_with_zero_vp_calls(
+    as_caller: Any, dsql: Any
+) -> None:
+    """Parse/validate first: a non-UUID productOrderId path value is 400
+    before any policy call or SQL."""
+    as_caller(PM_A)
+    policy = _install_policy()
+
+    result = _get_run("not-a-uuid")
+
+    assert result["statusCode"] == 400
+    body = _body(result)
+    assert body["reason"] == "InvalidInput"
+    assert "productOrderId" in body["message"]
+    assert policy.calls == []
+    assert dsql.executed == []
+
+
+def test_decomposition_run_read_gate_deny_is_403_before_load(
+    as_caller: Any, dsql: Any
+) -> None:
+    """A gate deny is 403 with an audit row and no decomposition-run or
+    projection load SQL."""
+    as_caller(PM_A)
+    _seed_assignment(dsql, "pm-a", CUSTOMER_A)
+    _seed_order_customer(dsql, PO_A, CUSTOMER_A)
+    _seed_run(dsql, PO_A)
+    policy = _install_policy(deny_gate=True)
+
+    result = _get_run(PO_A)
+
+    assert result["statusCode"] == 403
+    assert set(_body(result)) <= _TMF_ERROR_KEYS
+    assert len(policy.calls) == 1
+    assert policy.calls[0]["resource"]["entityType"] == "ServiceOrderCollection"
+    assert dsql.sql_for("decomposition_run") == []
+    assert dsql.sql_for("product_order_customer") == []
+    audit = dsql.tables["identity_audit_entry"]
+    assert len(audit) == 1
+    assert audit[0]["action"] == "request.denied"
+    assert audit[0]["outcome"] == "denied"
+    assert audit[0]["target"] == "ServiceOrderCollection"
+
+
+def test_decomposition_run_read_gate_outage_is_503_before_load(
+    as_caller: Any, dsql: Any, vp: Any
+) -> None:
+    """A gate outage fails closed: 503 PolicyServiceUnavailable with a
+    ``request.unavailable`` audit row and no decomposition-run load SQL."""
+    as_caller(PM_A)
+    _seed_assignment(dsql, "pm-a", CUSTOMER_A)
+    _seed_order_customer(dsql, PO_A, CUSTOMER_A)
+    _seed_run(dsql, PO_A)
+    vp.raises = RuntimeError("VP timeout")
+
+    result = _get_run(PO_A)
+
+    assert result["statusCode"] == 503
+    body = _body(result)
+    assert body["reason"] == "PolicyServiceUnavailable"
+    assert set(body) <= _TMF_ERROR_KEYS
+    assert len(vp.calls) == 1
+    assert dsql.sql_for("decomposition_run") == []
+    audit = dsql.tables["identity_audit_entry"]
+    assert len(audit) == 1
+    assert audit[0]["action"] == "request.unavailable"
+    assert audit[0]["outcome"] == "failed"
+    assert audit[0]["target"] == "ServiceOrderCollection"
+
+
+def test_decomposition_run_read_returns_revision_report_when_allowed(
+    as_caller: Any, dsql: Any
+) -> None:
+    """Allow → ``_run_to_resource`` with the unchanged revision row lookup for
+    ``kind = revision``."""
+    as_caller(PM_A)
+    _seed_assignment(dsql, "pm-a", CUSTOMER_A)
+    _seed_order_customer(dsql, PO_A, CUSTOMER_A)
+    _seed_run(dsql, PO_A, kind="revision", service_order_id=str(uuid.uuid4()))
+    dsql.seed(
+        "service_order_revision",
+        [
+            {
+                "id": str(uuid.uuid4()),
+                "service_order_id": "00000000-0000-4000-8000-000000000009",
+                "revision_order_id": PO_A,
+                "outcome": "updated",
+                "details": [{"productOrderItemId": "1", "action": "updated"}],
+                "created_at": "2026-12-06T18:00:00+00:00",
+            }
+        ],
+    )
+    policy = _install_policy()
+
+    result = _get_run(PO_A)
+
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert body["kind"] == "revision"
+    assert body["revisionReport"]["outcome"] == "updated"
+    assert body["revisionReport"]["items"] == [
+        {"productOrderItemId": "1", "action": "updated"}
+    ]
+    assert len(policy.calls) == 2

@@ -36,6 +36,7 @@ __all__ = [
     "CONSUMER_COMPONENT",
     "attach_ponr_report",
     "audit_entity_exists",
+    "copy_order_customers",
     "insert_cancellation",
     "insert_contracted_value_rule",
     "insert_item",
@@ -49,16 +50,21 @@ __all__ = [
     "list_audit_records",
     "list_contracted_value_rules",
     "list_item_relationships",
+    "list_order_customer_rows",
+    "list_order_customers",
     "list_orders",
+    "list_revision_ids",
     "list_routing_rules",
     "load_active_cancellation",
     "load_cancellation",
     "load_contracted_value_rule",
     "load_order",
     "load_order_by_external_id",
+    "load_order_payload",
     "load_routing_rule",
     "max_contracted_value_priority",
     "max_routing_priority",
+    "replace_order_customers",
     "update_cancellation_state",
     "update_contracted_value_rule",
     "update_order_content",
@@ -117,9 +123,20 @@ _SELECT_ORDER_BY_EXTERNAL_ID = select_from(
     _ORDER_COLUMNS, "product_order", where=("external_id = %s",)
 )
 
+#: Fixed scoped-collection predicate (task 2.2; design › Data model §3): the
+#: customer keys are a bound ``ANY(%s)`` list parameter, never interpolated
+#: (T-19). Appended after the ``state`` condition in fixed order.
+_LIST_SCOPED_CONDITION = (
+    "EXISTS (SELECT 1 FROM product_order_customer c "
+    "WHERE c.product_order_id = product_order.id "
+    "AND c.customer_key = ANY(%s))"
+)
 #: Fixed condition literals for the collection filters (values are parameters).
-_LIST_CONDITIONS: dict[str, str] = {"state": "state = %s"}
-_LIST_CONDITION_ORDER: tuple[str, ...] = ("state",)
+_LIST_CONDITIONS: dict[str, str] = {
+    "state": "state = %s",
+    "scope": _LIST_SCOPED_CONDITION,
+}
+_LIST_CONDITION_ORDER: tuple[str, ...] = ("state", "scope")
 _LIST_ORDER_BY: tuple[str, ...] = ("created_at DESC",)
 
 _ITEM_COLUMNS = (
@@ -178,6 +195,25 @@ _SELECT_ORIGINAL_OF = (
     "SELECT original_order_id FROM product_order_revision "
     "WHERE revision_order_id = %s ORDER BY created_at"
 )
+
+#: Order-customer projection statements (task 2.2; ADR-0049; design › Data
+#: model §2). Fixed literals — every value is a bound parameter.
+_DELETE_ORDER_CUSTOMERS = (
+    "DELETE FROM product_order_customer WHERE product_order_id = %s"
+)
+_INSERT_ORDER_CUSTOMER = (
+    "INSERT INTO product_order_customer "
+    "(product_order_id, customer_key, inherited) VALUES (%s, %s, %s)"
+)
+_SELECT_ORDER_CUSTOMERS = (
+    "SELECT customer_key FROM product_order_customer "
+    "WHERE product_order_id = %s ORDER BY customer_key"
+)
+_SELECT_ORDER_CUSTOMER_ROWS = (
+    "SELECT customer_key, inherited FROM product_order_customer "
+    "WHERE product_order_id = %s ORDER BY customer_key"
+)
+_SELECT_ORDER_PAYLOAD = "SELECT order_payload FROM product_order WHERE id = %s"
 
 _CANCELLATION_COLUMNS = (
     "id, order_id, state, cancellation_reason, requested_cancellation_date, "
@@ -374,16 +410,24 @@ def list_orders(
     state: str | None,
     offset: int,
     limit: int,
+    customer_scope: list[str] | None = None,
 ) -> tuple[int, list[dict[str, Any]]]:
     """One page of the collection (newest first) plus the total count.
 
-    The ``state`` filter uses a fixed condition literal (the value is a
-    parameter — T-7); ``fields=`` is **not** applied here — it is a
-    post-query projection in the handler and never reaches the SQL text.
+    The ``state`` filter and, when ``customer_scope`` is not ``None``, the
+    fixed customer-scope predicate are applied in fixed condition order with
+    bound parameters only (T-7/T-19). The same condition list and params
+    prefix feed the count and the page, so ``X-Total-Count``/``X-Result-Count``
+    and the page come from one predicate. ``None`` keeps the unrestricted
+    query unchanged; ``[]`` matches nothing (``= ANY('{}')``). ``fields=`` is
+    **not** applied here — it is a post-query projection in the handler and
+    never reaches the SQL text.
     """
     values: dict[str, Any] = {}
     if state:
         values["state"] = state
+    if customer_scope is not None:
+        values["scope"] = list(customer_scope)
     conditions = [
         _LIST_CONDITIONS[key] for key in _LIST_CONDITION_ORDER if key in values
     ]
@@ -408,6 +452,75 @@ def list_orders(
         )
     )
     return total, [_order_from_row(row) for row in rows]
+
+
+# --------------------------------------------------------------------------
+# Order-customer projection helpers (task 2.2; ADR-0049; design › Data model
+# §§2–3)
+# --------------------------------------------------------------------------
+
+
+def replace_order_customers(
+    conn: Executor,
+    order_id: str,
+    customer_keys: list[str],
+    *,
+    inherited: bool = False,
+) -> None:
+    """Replace an order's projection rows (delete, then insert each key).
+
+    Runs inside the caller's order write transaction so the order content and
+    the projection commit or roll back together (T-25). Keys are bound
+    parameters; an empty ``customer_keys`` leaves the order with zero rows.
+    """
+    conn.execute(_DELETE_ORDER_CUSTOMERS, (order_id,))
+    for customer_key in customer_keys:
+        conn.execute(_INSERT_ORDER_CUSTOMER, (order_id, customer_key, inherited))
+
+
+def copy_order_customers(
+    conn: Executor,
+    *,
+    source_order_id: str,
+    target_order_id: str,
+    inherited: bool = True,
+) -> None:
+    """Copy the source order's current customer keys to the target order.
+
+    The revision-inheritance write (design › Data model §2): the target order
+    is new or was just cleared, so no conflict target is needed. A source with
+    no rows copies nothing (the target stays with zero rows, fail closed).
+    """
+    rows = _rows_of(conn.execute(_SELECT_ORDER_CUSTOMERS, (source_order_id,)))
+    for row in rows:
+        conn.execute(_INSERT_ORDER_CUSTOMER, (target_order_id, str(row[0]), inherited))
+
+
+def list_order_customers(conn: Executor, order_id: str) -> list[str]:
+    """The order's effective customer keys, sorted deterministically."""
+    rows = _rows_of(conn.execute(_SELECT_ORDER_CUSTOMERS, (order_id,)))
+    return sorted(str(row[0]) for row in rows)
+
+
+def list_order_customer_rows(conn: Executor, order_id: str) -> list[tuple[str, bool]]:
+    """The order's effective customer rows with their ``inherited`` provenance."""
+    rows = _rows_of(conn.execute(_SELECT_ORDER_CUSTOMER_ROWS, (order_id,)))
+    return [(str(row[0]), bool(row[1])) for row in rows]
+
+
+def load_order_payload(conn: Executor, order_id: str) -> dict[str, Any] | None:
+    """The order's stored payload (``None`` when the order is unknown)."""
+    rows = _rows_of(conn.execute(_SELECT_ORDER_PAYLOAD, (order_id,)))
+    if not rows:
+        return None
+    payload = rows[0][0]
+    return payload if isinstance(payload, dict) else {}
+
+
+def list_revision_ids(conn: Executor, order_id: str) -> list[str]:
+    """The revisions that supplement ``order_id`` (in ``created_at`` order)."""
+    rows = _rows_of(conn.execute(_SELECT_REVISIONS_OF, (order_id,)))
+    return [str(row[0]) for row in rows]
 
 
 def load_cancellation(conn: Executor, cancellation_id: str) -> dict[str, Any] | None:

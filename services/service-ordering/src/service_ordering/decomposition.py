@@ -47,10 +47,19 @@ from galaxy_common import (
 )
 from galaxy_common.events import OutboxRow
 from galaxy_common.observability import get_correlation
+from galaxy_common.order_scope import order_read_item_authorize
+from galaxy_common.policy import authorize
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from service_ordering import deps, domain, events, orders, repository
 from service_ordering.config import API_BASE_PATH, auth_config
+
+#: The order-read authorization action and resource types (design › Handlers
+#: row 8, D2): the collection gate before any load and the record decision on
+#: ``ServiceOrderDecomposition`` with the path product order id.
+_READ_ACTION = "readServiceOrderData"
+_COLLECTION_RESOURCE = "ServiceOrderCollection"
+_DECOMPOSITION_RESOURCE = "ServiceOrderDecomposition"
 
 __all__ = [
     "DECOMPOSITION_EXCLUDED_CLASSIFICATIONS",
@@ -948,9 +957,28 @@ def _run_to_resource(run: dict[str, Any]) -> dict[str, Any]:
     return body
 
 
+def _authorize_read_gate() -> None:
+    """The collection gate every order-read handler makes before any load."""
+    authorize(
+        action=_READ_ACTION,
+        resource=_COLLECTION_RESOURCE,
+        vp_client=deps.get_vp_client(),
+        provider=deps.get_provider(),
+    )
+
+
 def get_decomposition_run(request: TmfRequest) -> TmfResponse:
     """``GET /decomposition/{productOrderId}`` — the durable run record /
-    failure report (auth-only read, D13)."""
+    failure report (policy-decided read, design › Handlers row 8).
+
+    Parse/validate first (a non-UUID productOrderId is 400 with no policy
+    call), collection gate before any load, then the run row and the product
+    order's effective customer keys in one transaction (no run → 404), the
+    record decision on ``ServiceOrderDecomposition`` with the path product
+    order id and those keys (deny/no customer → 403 with no run record or
+    failure report), then ``_run_to_resource`` (revision row lookup for
+    ``kind = revision`` unchanged).
+    """
     # TM-SO-02: the path parameter is UUID-validated at the boundary.
     segments = [segment for segment in request.path.split("/") if segment]
     product_order_id: str | None = None
@@ -961,12 +989,26 @@ def get_decomposition_run(request: TmfRequest) -> TmfResponse:
     if product_order_id is None:
         raise TmfApiError(TmfErrorKind.NOT_FOUND)
     canonical = domain.validate_product_order_id(product_order_id)
-    run = db.transaction(
-        lambda conn: repository.load_decomposition_run(conn, canonical),
-        provider=deps.get_provider(),
-    )
+
+    _authorize_read_gate()
+
+    def load(conn: Any) -> tuple[dict[str, Any] | None, list[str]]:
+        run = repository.load_decomposition_run(conn, canonical)
+        customer_keys = repository.list_product_order_customers(conn, canonical)
+        return run, customer_keys
+
+    run, customer_keys = db.transaction(load, provider=deps.get_provider())
     if run is None:
         raise TmfApiError(TmfErrorKind.NOT_FOUND)
+
+    order_read_item_authorize(
+        action=_READ_ACTION,
+        resource=_DECOMPOSITION_RESOURCE,
+        resource_id=canonical,
+        target_customers=customer_keys,
+        vp_client=deps.get_vp_client(),
+        provider=deps.get_provider(),
+    )
     return TmfResponse(200, _run_to_resource(run))
 
 

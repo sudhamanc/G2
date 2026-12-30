@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T00:58:02.631Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: build PASS from backend-developer",
+  "body": "Task 4.2 implemented policy-decided GET /serviceOrder and GET /serviceOrder/{id}: parse/validate before policy, ServiceOrderCollection gate before load, customer_scope_for_reads scoping via product_order_customer, productOrderId oracle refusal (identical 403 + request.denied audit row), empty-scope 200/0/0 with no SQL, single-read item decision on ServiceOrder from the product order's current keys, PATCH unchanged. test_orders.py 77 passed; ruff/mypy clean. Full service-ordering suite has 3 failures outside my files: test_router::test_reads_require_no_cedar_call (planned rewrite in 4.4) and two test_decomposition_exclusion tests from concurrent 4.3 decomposition.py read gate.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "79ccccad-97de-494c-a925-b5c47858b850",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4804"
+}

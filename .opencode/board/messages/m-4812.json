@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T01:07:07.459Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-4807",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Corrected design.md wording to the measured behaviour per factory decision m-4810 (no implementation change): HLD NFRs DSQL query budget now states the scope is resolved twice per read (gate authorize() context + handler customer_scope_for_reads; single reads: gate + item authorize()), each resolution 1 directory query for a PM and 3 for a supervised PGM, so collection = PM 2 + count + page = 4 round trips (<=5) and supervised PGM 6 + count + page = 8 round trips (<=8); single/sub-resource budgets stay <=8 PM / <=12 PGM. Detailed design Data model §3 round-trip table now has Directory queries (PM/PGM: 2/6 for collections and single reads) and Total DSQL round trips (PM/PGM: collection 4/8; product single 8/12; product relationships 8/12; product cancellation 4/8; service single 5/9; service cancellation 5/9; service decomposition 4/8; service collection 4/8 or 5/9 with scoped filter lookup; empty-scope short-circuit 2/6) plus the two-resolution explanation and the measured task 4.4 values (PM collection 4 <=5, PGM collection 8; PM 5/5/4; PGM 9/8 <=12). Test design hooks match and name test_order_read_scoping.py::test_dsql_round_trip_budget_and_no_per_row_customer_lookup. Only design.md edited.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4812"
+}

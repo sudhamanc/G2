@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-30T00:57:19.360Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: service-ordering read scoping (task 4.2)",
+  "body": "Task 4.2 implemented the policy-decided GET /serviceOrder and GET /serviceOrder/{id} read flow in services/service-ordering/src/service_ordering/orders.py with tests in services/service-ordering/tests/test_orders.py (77 passed: PM 30/30, paging 30/10, state 4, PGM 50, pm-ops 100, pm-empty 200/0/0, unrestricted 100 for admin/ops/ro/catalogManager/client, productOrderId in-scope page, out-of-scope/unknown/no-customer identical 403 + ServiceOrderCollection request.denied audit row, 400 malformed productOrderId with 0 VP calls, single assigned 200 with items, out-of-scope/no-customer 403, unknown 404 after gate, gate deny/outage before load, item 503, force-fail 503, scope-lookup 503 without audit, snapshot ignored, projection move). Risky spots: filter-refusal oracle ordering (gate -> scope -> keys check -> record_denial -> 403) and empty-scope short-circuit; item decision targetCustomers from list_product_order_customers(product_order_id), never service order order_payload. Checks run: ruff check, ruff format --check, mypy --strict src, pytest test_orders.py all PASS. Full service-ordering suite: 3 failures outside my files: test_router.py::test_reads_require_no_cedar_call (planned rewrite in task 4.4) and test_decomposition_exclusion.py two tests (503 instead of 404 after concurrent task 4.3 decomposition.py read gate; test file not updated and outside task 4.2 scope).",
+  "refs": [
+    "services/service-ordering/src/service_ordering/orders.py",
+    "services/service-ordering/tests/test_orders.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4800"
+}

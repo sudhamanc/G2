@@ -15,6 +15,13 @@ identifier→expression dict** (the patchable allowlist, design §1/§11): the
 identifiers are module constants, never user input, and every value is a
 parameter — the SQL shape is deterministic for a given set of present fields
 (the product-catalog fixed-condition pattern).
+
+Customer scoping (scope-order-reads-to-assigned-customers, ADR-0049): the
+collection predicate joins the product-ordering-owned
+``product_order_customer`` projection read-only on the service order's typed
+``product_order_id``; this component never writes that table and never reads
+the product-ordering ``product_order`` table or its stored payload. The
+``customer_key`` list travels as a bound ``ANY(%s)`` parameter.
 """
 
 from __future__ import annotations
@@ -34,6 +41,7 @@ __all__ = [
     "insert_revision",
     "insert_service_order",
     "insert_service_order_item",
+    "list_product_order_customers",
     "list_service_orders",
     "load_active_cancellation",
     "load_cancellation",
@@ -42,6 +50,7 @@ __all__ = [
     "load_revision_by_revision_order",
     "load_service_order",
     "load_service_orders_by_product_order",
+    "service_order_product_order_id",
     "update_cancellation_state",
     "update_item_ponr",
     "update_service_order_content",
@@ -88,11 +97,32 @@ _SELECT_ORDERS_BY_PRODUCT_ORDER = select_from(
 )
 
 #: Fixed condition literals for the collection filters (values are parameters).
+#: ``scope`` is the customer-scope predicate appended after ``state`` and
+#: ``product_order_id`` in fixed order; the bound value is the caller's sorted
+#: assigned-customer key list (design › Data model §3).
+_LIST_SCOPED_CONDITION = (
+    "EXISTS (SELECT 1 FROM product_order_customer c "
+    "WHERE c.product_order_id::text = service_order.product_order_id "
+    "AND c.customer_key = ANY(%s))"
+)
 _LIST_CONDITIONS: dict[str, str] = {
     "state": "state = %s",
     "product_order_id": "product_order_id = %s",
+    "scope": _LIST_SCOPED_CONDITION,
 }
-_LIST_CONDITION_ORDER: tuple[str, ...] = ("state", "product_order_id")
+_LIST_CONDITION_ORDER: tuple[str, ...] = ("state", "product_order_id", "scope")
+
+#: The product order's effective customer keys (read-only projection lookup;
+#: the bound parameter is a validated product-order id).
+_SELECT_PRODUCT_ORDER_CUSTOMERS = (
+    "SELECT customer_key FROM product_order_customer "
+    "WHERE product_order_id = %s ORDER BY customer_key"
+)
+#: The service order's originating product order id (parent lookup for the
+#: cancellation read — no item load).
+_SELECT_SERVICE_ORDER_PRODUCT_ORDER_ID = (
+    "SELECT product_order_id FROM service_order WHERE id = %s"
+)
 
 _ITEM_COLUMNS = (
     "id, service_order_id, action, state, product_order_item_id, "
@@ -356,6 +386,7 @@ def list_service_orders(
     product_order_id: str | None,
     offset: int,
     limit: int,
+    customer_scope: list[str] | None = None,
 ) -> tuple[int, list[dict[str, Any]]]:
     """One page of the collection (newest first) plus the total count.
 
@@ -363,12 +394,21 @@ def list_service_orders(
     (the values are parameters — T-7); ``fields=`` is **not** applied here —
     it is a post-query projection in the handler and never reaches the SQL
     text.
+
+    ``customer_scope`` is the caller's assigned-customer key list: ``None``
+    means unrestricted (the existing SQL is unchanged); a list restricts the
+    page and the total to service orders whose ``product_order_id`` has a
+    matching ``product_order_customer`` row (design › Data model §3). An
+    empty list matches nothing and returns ``(0, [])`` without error. The
+    count and the page share one condition list and bound parameter prefix.
     """
     values: dict[str, Any] = {}
     if state:
         values["state"] = state
     if product_order_id:
         values["product_order_id"] = product_order_id
+    if customer_scope is not None:
+        values["scope"] = list(customer_scope)
     conditions = [
         _LIST_CONDITIONS[key] for key in _LIST_CONDITION_ORDER if key in values
     ]
@@ -393,6 +433,29 @@ def list_service_orders(
         )
     )
     return total, [_order_from_row(row) for row in rows]
+
+
+def list_product_order_customers(conn: Executor, product_order_id: str) -> list[str]:
+    """The product order's effective customer keys (read-only projection
+    lookup, ordered by ``customer_key`` for deterministic serialization)."""
+    return [
+        str(row[0])
+        for row in _rows_of(
+            conn.execute(_SELECT_PRODUCT_ORDER_CUSTOMERS, (product_order_id,))
+        )
+    ]
+
+
+def service_order_product_order_id(conn: Executor, service_order_id: str) -> str | None:
+    """The service order's originating product order id, or None when the
+    service order is unknown (parent lookup without loading items)."""
+    rows = _rows_of(
+        conn.execute(_SELECT_SERVICE_ORDER_PRODUCT_ORDER_ID, (service_order_id,))
+    )
+    if not rows:
+        return None
+    value = rows[0][0]
+    return str(value) if value is not None else None
 
 
 def load_items(conn: Executor, service_order_id: str) -> list[dict[str, Any]]:

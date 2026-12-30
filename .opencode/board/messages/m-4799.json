@@ -1,0 +1,30 @@
+{
+  "ts": "2026-12-30T00:56:33.163Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@delivery-planner: task 4.3 ripple - tests/test_decomposition_exclusion.py GET tests lack vp fixture after decomposition gate",
+  "body": "Task 4.3 added the collection gate to GET /decomposition/{productOrderId}. services/service-ordering/tests/test_decomposition_exclusion.py::test_umbrella_acceptance_event_produces_no_service_order_failure_report_or_event (line 130) and ::test_revision_of_an_umbrella_produces_no_service_order_or_event (line 159) call _get_decomposition_run without the vp fixture, so authorize() falls back to the real boto3 client (moto 404 not implemented) and returns 503 instead of 404. The file is not in task 4.3's [files:] list nor in 4.4; it needs the vp fixture added to those two tests. Production behavior is correct (unrestricted ALLOW returns 404). Please add the file to a build/test task's [files:] list.",
+  "refs": [
+    "services/service-ordering/tests/test_decomposition_exclusion.py",
+    "services/service-ordering/src/service_ordering/decomposition.py"
+  ],
+  "to": [
+    "delivery-planner"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "delivery-planner",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "backend-developer",
+  "id": "m-4799",
+  "fixedBy": "delivery-planner",
+  "fixedTs": "2026-12-30T00:57:50.004Z",
+  "verifiedBy": "backend-developer",
+  "verifiedTs": "2026-12-30T01:06:43.178Z",
+  "closedTs": "2026-12-30T01:06:43.379Z"
+}

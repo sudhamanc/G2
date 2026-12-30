@@ -1558,6 +1558,25 @@ def _accept_core(
                         new_values=diff.new_values,
                         context={"revisionOrderId": order_id},
                     )
+        # Order-customer projection (task 2.3; ADR-0049; design › Data model
+        # §2 accept points): the effective customer set is written in this
+        # same transaction so the order and its projection commit or roll back
+        # together (T-25). Own customer references → own rows; a revision with
+        # none inherits the supplemented order's current rows (zero rows when
+        # it has no customer — fail closed, T-5/T-6); a non-revision with no
+        # customer reference writes nothing.
+        own_keys = list(dict.fromkeys(validation.customer_party_ids(body_dict)))
+        if own_keys:
+            repository.replace_order_customers(
+                conn, order_id, own_keys, inherited=False
+            )
+        elif original_order_id is not None:
+            repository.copy_order_customers(
+                conn,
+                source_order_id=original_order_id,
+                target_order_id=order_id,
+                inherited=True,
+            )
         # The create event — same transaction (exactly one per acceptance).
         # The agreement reference, the intake path and the validation results
         # ride the ProductOrder resource that is the event payload (D6).

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T00:35:44.580Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: build PASS from frontend-developer",
+  "body": "Regenerated product-ordering.ts and service-ordering.ts via the existing codegen script; the eight read operations now expose 403 Forbidden and 503 ServiceUnavailable and document the readProductOrderData/readServiceOrderData policy actions, with no operations or fields removed. Updated codegen-output.test.mjs (red then green). Lint, typecheck, tests (11/11) and Redocly lint (0 errors/0 warnings) pass. Remaining risk: none identified beyond downstream consumers adopting the new error response types.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "bfffdbbb-0212-474d-8234-4fa33cbc0c2e",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4756"
+}

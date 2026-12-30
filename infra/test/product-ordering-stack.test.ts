@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import * as cdk from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { ProductOrderingStack } from '../lib/product-ordering-stack';
+import { bundledContentHash } from '../lib/cr-trigger';
 
 /**
  * Product-ordering stack tests (add-product-ordering task 7.2; design › §8).
@@ -696,5 +697,243 @@ describe('ProductOrderingStack — custom resources and outputs (7.2)', () => {
     expect(keys).toContain('ApiEndpoint');
     expect(keys).toContain('IntakeQueueUrl');
     expect(keys).toContain('IntakeQueueArn');
+  });
+});
+
+describe('ProductOrderingStack — read-scoping wiring confirmation (task 5.2, design › Security and IAM › Infrastructure confirmation)', () => {
+  // Confirms and pins the delivered wiring for scope-order-reads-to-assigned-customers:
+  // no env, IAM, audience or resource change is needed in this stack. The new read
+  // permits live in identity-stack.ts only; the new migration SQL arrives through the
+  // bundled copy under infra/lambda/product-ordering-migrations (task 5.4), which the
+  // existing contentHash trigger picks up.
+
+  const API_HANDLER = 'product_ordering.router.handler';
+  const CONSUMER_HANDLER = 'product_ordering.consumer.handler';
+  const MIGRATION_ENTRY = path.join(
+    __dirname,
+    '..',
+    'lambda',
+    'product-ordering-migrations',
+  );
+  const POLICY_STORE_ARN =
+    'arn:aws:verifiedpermissions:us-east-2:123456789012:policy-store/policy-store-id-1234';
+  const DSQL_CLUSTER_ARN = 'arn:aws:dsql:us-east-2:123456789012:cluster/abc123';
+
+  /** Every Lambda function's environment variables in the synthesized template. */
+  function allLambdaEnvs(): Array<Record<string, unknown>> {
+    const functions = synthProductOrdering().findResources('AWS::Lambda::Function');
+    return Object.values(functions).map(
+      (f) =>
+        (f.Properties as { Environment?: { Variables?: Record<string, unknown> } }).Environment
+          ?.Variables ?? {},
+    );
+  }
+
+  test('the API environment carries GALAXY_VP_POLICY_STORE_ID and the exact unchanged six-client GALAXY_AUTH_AUDIENCE', () => {
+    const env = envOfHandler(API_HANDLER);
+    expect(env.GALAXY_VP_POLICY_STORE_ID).toBe('policy-store-id-1234');
+    // Unchanged audience (design › Infrastructure confirmation line 493): web client +
+    // CPQ simulator + service-ordering, project-management, orchestration and notifications M2M clients.
+    expect(env.GALAXY_AUTH_AUDIENCE).toBe(
+      [
+        'web-client-id-1234',
+        'cpq-simulator-m2m-id-1234',
+        'service-ordering-m2m-id-9012',
+        'project-management-m2m-id-5678',
+        'orchestration-m2m-id-9999',
+        'notifications-m2m-id-4321',
+      ].join(','),
+    );
+  });
+
+  test('the API and consumer environment key sets are unchanged (no new env var)', () => {
+    // Exhaustive key pinning: any added/removed env var must be a deliberate edit.
+    expect(Object.keys(envOfHandler(API_HANDLER)).sort()).toEqual(
+      [
+        'POWERTOOLS_METRICS_NAMESPACE',
+        'GALAXY_DSQL_HOST',
+        'GALAXY_DSQL_REGION',
+        'GALAXY_DSQL_USER',
+        'GALAXY_VP_POLICY_STORE_ID',
+        'GALAXY_AUTH_ISSUER',
+        'GALAXY_AUTH_JWKS_URL',
+        'GALAXY_AUTH_AUDIENCE',
+        'IDEMPOTENCY_TABLE_NAME',
+        'GALAXY_HUB_PUBLISH_URL',
+        'GALAXY_CATALOG_API_URL',
+        'GALAXY_M2M_CLIENT_ID',
+        'GALAXY_AUTH_TOKEN_ENDPOINT',
+        'GALAXY_HUB_URL',
+        'GALAXY_AGREEMENT_SYSTEM_ID',
+        'GALAXY_INVENTORY_SYNC_API_URL',
+        'GALAXY_INVENTORY_READ_TIMEOUT_S',
+        'PROJECT_MANAGEMENT_BASE_URL_PARAM',
+      ].sort(),
+    );
+    expect(Object.keys(envOfHandler(CONSUMER_HANDLER)).sort()).toEqual(
+      [
+        'POWERTOOLS_METRICS_NAMESPACE',
+        'GALAXY_DSQL_HOST',
+        'GALAXY_DSQL_REGION',
+        'GALAXY_DSQL_USER',
+        'GALAXY_HUB_PUBLISH_URL',
+        'GALAXY_CATALOG_API_URL',
+        'GALAXY_M2M_CLIENT_ID',
+        'GALAXY_AUTH_TOKEN_ENDPOINT',
+        'GALAXY_HUB_URL',
+        'GALAXY_AGREEMENT_SYSTEM_ID',
+        'GALAXY_ASYNC_INTAKE_SYSTEM_ID',
+        'GALAXY_INVENTORY_SYNC_API_URL',
+        'GALAXY_INVENTORY_READ_TIMEOUT_S',
+        'PROJECT_MANAGEMENT_BASE_URL_PARAM',
+      ].sort(),
+    );
+    // The queue path keeps its TM-PO-01 split: no VP store id and no audience on the consumer
+    // (the async entry has no JWT/Cedar step; the queue policy is the boundary).
+    const consumer = envOfHandler(CONSUMER_HANDLER);
+    expect(consumer.GALAXY_VP_POLICY_STORE_ID).toBeUndefined();
+    expect(consumer.GALAXY_AUTH_AUDIENCE).toBeUndefined();
+  });
+
+  test('GALAXY_POLICY_FORCE_FAIL is set in no Lambda environment', () => {
+    for (const env of allLambdaEnvs()) {
+      expect(env.GALAXY_POLICY_FORCE_FAIL).toBeUndefined();
+    }
+    expect(JSON.stringify(synthProductOrdering().toJSON())).not.toContain(
+      'GALAXY_POLICY_FORCE_FAIL',
+    );
+  });
+
+  test('only the API role grants verifiedpermissions:IsAuthorized, exactly on the policyStoreArn (no wildcard)', () => {
+    const policies = synthProductOrdering().findResources('AWS::IAM::Policy');
+    const vpPolicies = Object.entries(policies).filter(([, p]) =>
+      JSON.stringify((p.Properties as { PolicyDocument?: unknown }).PolicyDocument ?? {}).includes(
+        'verifiedpermissions:',
+      ),
+    );
+    expect(vpPolicies).toHaveLength(1);
+    expect(vpPolicies[0][0]).toContain('ProductOrderingApiFunctionExecutionRole');
+    const doc = JSON.stringify(
+      (vpPolicies[0][1].Properties as { PolicyDocument?: unknown }).PolicyDocument,
+    );
+    expect(doc).toContain('verifiedpermissions:IsAuthorized');
+    expect(doc).toContain(POLICY_STORE_ARN);
+    expect(doc).not.toContain('"*"');
+    expect(doc).not.toContain('verifiedpermissions:IsAuthorizedWithToken');
+    expect(doc).not.toContain('verifiedpermissions:CreatePolicy');
+  });
+
+  test('DSQL DbConnect/DbConnectAdmin on the shared cluster stay unchanged for the five DB functions', () => {
+    const policies = synthProductOrdering().findResources('AWS::IAM::Policy');
+    const dsqlPolicies = Object.entries(policies).filter(([, p]) =>
+      JSON.stringify((p.Properties as { PolicyDocument?: unknown }).PolicyDocument ?? {}).includes(
+        'dsql:',
+      ),
+    );
+    // API, consumer, migrations CR, ContentSeed CR, HubCallerSeed CR — no new DB role.
+    expect(dsqlPolicies).toHaveLength(5);
+    for (const [, p] of dsqlPolicies) {
+      const doc = JSON.stringify((p.Properties as { PolicyDocument?: unknown }).PolicyDocument);
+      expect(doc).toContain('dsql:DbConnect');
+      expect(doc).toContain('dsql:DbConnectAdmin');
+      expect(doc).toContain(DSQL_CLUSTER_ARN);
+      expect(doc).not.toContain('dsql:*');
+      expect(doc).not.toContain('"*"');
+    }
+  });
+
+  test('the component stack keeps exactly its three Cedar policies and adds no order-read permit', () => {
+    const policies = cedarPolicies();
+    expect(policies.map((p) => p.name).sort()).toEqual([
+      'name/catalogManagerManageIntakeRules',
+      'name/orderIntakeProductOrder',
+      'name/productOrderingPublishBinding',
+    ]);
+    const statements = policies.map((p) => p.statementJson).join('\n');
+    // The five read-scoping permits live in identity-stack.ts, never here.
+    expect(statements).not.toContain('readProductOrderData');
+    expect(statements).not.toContain('readServiceOrderData');
+    expect(statements).not.toContain('orderReadUnrestricted');
+    expect(statements).not.toContain('orderReadClient');
+    // All three additive policies stay in the existing policy store.
+    const vpPolicies = synthProductOrdering().findResources('AWS::VerifiedPermissions::Policy');
+    for (const p of Object.values(vpPolicies)) {
+      expect((p.Properties as { PolicyStoreId?: string }).PolicyStoreId).toBe(
+        'policy-store-id-1234',
+      );
+    }
+  });
+
+  test('the migrations CR contentHash is the bundledContentHash of the shipped entry and re-triggers on bundled sql changes', () => {
+    const crs = synthProductOrdering().findResources('Custom::GalaxyProductOrderingMigrations');
+    const crKey = Object.keys(crs)[0];
+    const hash = (crs[crKey].Properties as { contentHash?: string }).contentHash;
+    expect(hash).toMatch(/^[0-9a-f]{16}$/);
+    // The property is the deterministic hash of the bundled entry (handler + sql/), not a literal.
+    expect(hash).toBe(bundledContentHash(MIGRATION_ENTRY));
+    const sqlDir = path.join(
+      MIGRATION_ENTRY,
+      'src',
+      'galaxy_product_ordering_migrations',
+      'sql',
+    );
+    expect(fs.existsSync(sqlDir)).toBe(true);
+    expect(fs.readdirSync(sqlDir).some((f) => f.endsWith('.sql'))).toBe(true);
+    // Adding a migration to the bundled sql/ changes the trigger hash, so CFN re-invokes the CR.
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'galaxy-po-migrations-hash-'));
+    try {
+      fs.cpSync(path.join(MIGRATION_ENTRY, 'src'), path.join(tmp, 'src'), { recursive: true });
+      const before = bundledContentHash(tmp);
+      expect(before).toBe(hash);
+      fs.writeFileSync(
+        path.join(tmp, 'src', 'galaxy_product_ordering_migrations', 'sql', '9999_probe.sql'),
+        'SELECT 1;',
+      );
+      expect(bundledContentHash(tmp)).not.toBe(before);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test('no new resource appears: same Lambda, SQS, role, policy, log group and CR inventory', () => {
+    const template = synthProductOrdering();
+    // Absent resource families: no secret, table, schedule, SSM parameter, function URL,
+    // IAM user, event rule/bus or state machine.
+    for (const type of [
+      'AWS::SecretsManager::Secret',
+      'AWS::DynamoDB::Table',
+      'AWS::Scheduler::Schedule',
+      'AWS::SSM::Parameter',
+      'AWS::Lambda::Url',
+      'AWS::IAM::User',
+      'AWS::Events::Rule',
+      'AWS::Events::EventBus',
+      'AWS::StepFunctions::StateMachine',
+    ]) {
+      expect(template.findResources(type)).toEqual({});
+    }
+    // Pinned counts of the delivered resources.
+    expect(Object.keys(template.findResources('AWS::SQS::Queue'))).toHaveLength(2);
+    expect(Object.keys(template.findResources('AWS::VerifiedPermissions::Policy'))).toHaveLength(3);
+    expect(Object.keys(template.findResources('AWS::IAM::Role'))).toHaveLength(8);
+    expect(Object.keys(template.findResources('AWS::Lambda::Function'))).toHaveLength(8);
+    expect(Object.keys(template.findResources('AWS::Logs::LogGroup'))).toHaveLength(6);
+    expect(Object.keys(template.findResources('Custom::GalaxyProductOrderingMigrations'))).toHaveLength(1);
+    expect(Object.keys(template.findResources('Custom::GalaxyProductOrderingContentSeed'))).toHaveLength(1);
+    expect(Object.keys(template.findResources('Custom::GalaxyProductOrderingHubCallerSeed'))).toHaveLength(1);
+    // Exactly the five Galaxy handlers plus the three CDK Provider framework Lambdas.
+    const handlers = Object.values(template.findResources('AWS::Lambda::Function'))
+      .map((f) => (f.Properties as { Handler?: string }).Handler ?? '')
+      .sort();
+    expect(handlers).toEqual([
+      'framework.onEvent',
+      'framework.onEvent',
+      'framework.onEvent',
+      'galaxy_integration_hub_seed.handler.lambda_handler',
+      'galaxy_product_ordering_migrations.handler.lambda_handler',
+      'product_ordering.consumer.handler',
+      'product_ordering.router.handler',
+      'product_ordering.seed.lambda_handler',
+    ]);
   });
 });

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T01:07:22.888Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: lld PASS from technical-designer",
+  "body": "Resolved red-flag m-4807 per factory decision m-4810 (wording only, no implementation change). design.md HLD NFRs DSQL query budget and risk note now state the two scope resolutions (gate authorize() context and handler customer_scope_for_reads; gate + item authorize() for single reads), each 1 directory query for a PM and 3 for a supervised PGM, giving collection PM 2+count+page=4 round trips (<=5) and supervised PGM 6+count+page=8 round trips (<=8), empty-scope short-circuit 2/6 dir queries with no count/page, and single/sub-resource <=8 PM / <=12 PGM (measured PM 5/5/4, PGM 9/8). Detailed design Data model §3 round-trip table replaced with Directory queries (PM/PGM 2/6) and Total DSQL round trips (collection 4/8; service collection 5/9 with scoped filter lookup; product single/relationships 8/12; product cancellation 4/8; service single/cancellation 5/9; decomposition 4/8) plus the two-resolution explanation and measured task 4.4 values; Test design hooks match and cite test_order_read_scoping.py::test_dsql_round_trip_budget_and_no_per_row_customer_lookup. Reply posted in m-4807 (m-4812) and marked fixed by technical-designer; raiser backend-developer verifies/closes. Note: two HLD lines (NFR budget line and risk line) were corrected for factual consistency with the measured budget; no other HLD text changed. Only design.md edited; npx openspec validate --strict passes; design status done.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "f01b6554-a995-4f94-8b89-2bbe0c23f6de",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4813"
+}

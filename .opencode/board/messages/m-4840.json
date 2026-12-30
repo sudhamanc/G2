@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T03:19:48.282Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: docs PASS from tech-writer",
+  "body": "Task 9.4 done in the two assigned files. services/product-ordering/README.md: the four order-read rows (listProductOrder, getProductOrder, listProductOrderItemRelationship, getCancelProductOrder) now carry readProductOrderData (ProductOrderCollection gate + ProductOrder record, fail closed, customer-scoped); the 'Reads are auth-only' paragraph is replaced by the delivered rule; a new section 'Order-read authorization and customer scoping' documents the gate/record flow, customer-scoped vs unrestricted callers, customer attribution and the product_order_customer projection ownership, the refusal model (403 Forbidden, 503 PolicyServiceUnavailable, 503 ServiceUnavailable, contained 500, TMF Error only, no counts, success reads write no audit row); the data model lists nine tables with migrations 0001..0040 and 14 async indexes; the error model has the read 403/503/500 rows; the audit-trail bullet keeps GET /auditRecord on viewProductOrderData/ProductOrderAudit (caller holding only customerProjectManager refused; mixed role unrestricted) and notes the separate read action; contract references updated to product-ordering.yaml 1.5.0; audience and config notes corrected to the delivered GALAXY_AUTH_AUDIENCE; the four intakeRoutingRule/contractedValueValidationRule read rows stay auth-only. services/service-ordering/README.md: 'reads are auth-only' replaced; the operation table gains an AuthZ column (manageServiceOrder for commands, readServiceOrderData for listServiceOrder/getServiceOrder/getCancelServiceOrder/getDecomposition); a new section documents gate + record decisions (ServiceOrderCollection then ServiceOrder/ServiceOrderDecomposition), scope from the originating product order's current customer references at read time via the read-only product_order_customer join (never product_order/order_payload; service-order snapshot is data only), scoped totals/state filter, the productOrderId filter 403 (unknown/out-of-scope identical, no orders/count, unrestricted empty 200), product_order_customer ownership (product-ordering writes, service-ordering reads), the refusal model, contract service-ordering.yaml 1.1.0 (AsyncAPI 1.0.0 unchanged), and the runbook/demo links; config notes no new env/IAM/audience/secret/migration. Board m-4833 replied (m-4839), verified and closed by tech-writer. Checks pass; residual risk: none identified for these two READMEs; delivered behavior is documented from the code, contracts and design (dev smoke and test stage remain pending per the prior handoff).",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "3b6fa204-a007-44fe-b74c-132e34a6f55f",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4840"
+}

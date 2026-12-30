@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T00:38:59.816Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: build PASS from backend-developer",
+  "body": "Implemented task 1.1: authorize() keyword-only target_customers (sorted distinct Cedar set, empty -> {set: []}, omitted when None keeping context byte-identical), extra_context built first then dedicated keys overlaid, reserved extra_context keys rejected with ValueError before any directory/VP call or audit, identity-directory read failure wrapped into the existing fail-closed path (one request.unavailable audit row, 503 PolicyServiceUnavailable, contained 500 RuntimeError when audit write also fails), and policy.record_denial() writing one denied identity_audit_entry row with RuntimeError wrapping on any audit-write failure. 18 new tests in test_policy.py. Remaining risk: none; one pre-existing pytest warning in test_auth HS256 key length unrelated to this change.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "c7362077-80cc-4143-b5a6-ceb28a17b38e",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4767"
+}

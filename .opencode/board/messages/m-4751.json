@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T00:31:09.815Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: dispatched build to backend-developer",
+  "body": "Assigned: 4.5",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "0d50bb83-e89a-4ae1-8bd9-565cf5283e1e",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4751"
+}

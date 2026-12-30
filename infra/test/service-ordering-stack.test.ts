@@ -466,3 +466,161 @@ describe('ServiceOrderingStack — custom resources and outputs (7.2)', () => {
     expect(keys).toContain('DeliveryQueueArn');
   });
 });
+
+describe('ServiceOrderingStack — read-scoping wiring confirmation (task 5.3, design › Security and IAM)', () => {
+  test('the API env keeps GALAXY_VP_POLICY_STORE_ID and the unchanged exact GALAXY_AUTH_AUDIENCE (web + own M2M + orchestration)', () => {
+    const env = envOfHandler('service_ordering.router.handler');
+    expect(env.GALAXY_VP_POLICY_STORE_ID).toBe('policy-store-id-1234');
+    // Unchanged: PKCE web client + this component's own M2M client + the
+    // orchestration M2M client. The audience is the registered-system
+    // boundary (T-14): no client was added or removed by this change.
+    expect(env.GALAXY_AUTH_AUDIENCE).toBe(
+      'web-client-id-1234,service-ordering-m2m-id-9012,orchestration-m2m-id-9999',
+    );
+  });
+
+  test('all four Lambda environments keep their exact unchanged variable sets (no new env var)', () => {
+    const api = envOfHandler('service_ordering.router.handler');
+    const consumer = envOfHandler('service_ordering.consumer.handler');
+    const migration = envOfHandler('galaxy_service_ordering_migrations.handler.lambda_handler');
+    const hubRegistration = envOfHandler(
+      'galaxy_service_ordering_hub_registration.handler.lambda_handler',
+    );
+    expect(Object.keys(api).sort()).toEqual(
+      [
+        'GALAXY_AUTH_AUDIENCE',
+        'GALAXY_AUTH_ISSUER',
+        'GALAXY_AUTH_JWKS_URL',
+        'GALAXY_AUTH_TOKEN_ENDPOINT',
+        'GALAXY_DSQL_HOST',
+        'GALAXY_DSQL_REGION',
+        'GALAXY_DSQL_USER',
+        'GALAXY_HUB_PUBLISH_URL',
+        'GALAXY_M2M_CLIENT_ID',
+        'GALAXY_PRODUCT_ORDERING_API_URL',
+        'GALAXY_SERVICE_CATALOG_API_URL',
+        'GALAXY_VP_POLICY_STORE_ID',
+        'IDEMPOTENCY_TABLE_NAME',
+        'POWERTOOLS_METRICS_NAMESPACE',
+      ].sort(),
+    );
+    expect(Object.keys(consumer).sort()).toEqual(
+      [
+        'GALAXY_AUTH_TOKEN_ENDPOINT',
+        'GALAXY_DEDUPE_TABLE',
+        'GALAXY_DSQL_HOST',
+        'GALAXY_DSQL_REGION',
+        'GALAXY_DSQL_USER',
+        'GALAXY_HUB_PUBLISH_URL',
+        'GALAXY_M2M_CLIENT_ID',
+        'GALAXY_PRODUCT_ORDERING_API_URL',
+        'GALAXY_SERVICE_CATALOG_API_URL',
+        'POWERTOOLS_METRICS_NAMESPACE',
+      ].sort(),
+    );
+    expect(Object.keys(migration).sort()).toEqual(
+      [
+        'GALAXY_DSQL_HOST',
+        'GALAXY_DSQL_REGION',
+        'GALAXY_DSQL_USER',
+        'POWERTOOLS_METRICS_NAMESPACE',
+      ].sort(),
+    );
+    expect(Object.keys(hubRegistration).sort()).toEqual(
+      [
+        'GALAXY_AUTH_TOKEN_ENDPOINT',
+        'GALAXY_HUB_API_URL',
+        'GALAXY_M2M_CLIENT_ID',
+        'GALAXY_M2M_SECRET_NAME',
+        'POWERTOOLS_METRICS_NAMESPACE',
+      ].sort(),
+    );
+  });
+
+  test('no Lambda function in the stack receives GALAXY_POLICY_FORCE_FAIL or a Cedar-mode toggle', () => {
+    const functions = synthServiceOrdering().findResources('AWS::Lambda::Function');
+    for (const fn of Object.values(functions)) {
+      const vars =
+        ((fn.Properties as { Environment?: { Variables?: Record<string, unknown> } }).Environment
+          ?.Variables ?? {}) as Record<string, unknown>;
+      expect(vars.GALAXY_POLICY_FORCE_FAIL).toBeUndefined();
+      expect(vars.GALAXY_CEDAR_TARGET_ANY_MODE).toBeUndefined();
+    }
+  });
+
+  test('the API role still grants IsAuthorized on the policy-store ARN and the DSQL connect pair (no wildcard)', () => {
+    const policies = rolePoliciesJson('ServiceOrderingApiFunctionExecutionRole');
+    expect(policies).toContain('verifiedpermissions:IsAuthorized');
+    expect(policies).toContain(
+      'arn:aws:verifiedpermissions:us-east-2:123456789012:policy-store/policy-store-id-1234',
+    );
+    expect(policies).not.toContain('policy-store/*');
+    expect(policies).toContain('dsql:DbConnect');
+    expect(policies).toContain('dsql:DbConnectAdmin');
+    expect(policies).toContain('arn:aws:dsql:us-east-2:123456789012:cluster/abc123');
+  });
+
+  test('exactly the three delivered component Cedar policies remain — no order-read permit is added here', () => {
+    const policies = cedarPolicies();
+    expect(policies.map((p) => p.name).sort()).toEqual([
+      'name/serviceOrderingCommand',
+      'name/serviceOrderingPublishBinding',
+      'name/serviceOrderingRegisterHub',
+    ]);
+    for (const policy of policies) {
+      expect(policy.statementJson).not.toContain('readProductOrderData');
+      expect(policy.statementJson).not.toContain('readServiceOrderData');
+      expect(policy.statementJson).not.toContain('orderRead');
+      expect(policy.statementJson).not.toContain('targetCustomers');
+    }
+  });
+
+  test('the stack resource inventory is pinned: no new resource (no secret/table/scheduler/url/policy-store/authorizer)', () => {
+    const template = synthServiceOrdering().toJSON();
+    const resources = (template.Resources ?? {}) as Record<string, { Type: string }>;
+    const counts: Record<string, number> = {};
+    for (const resource of Object.values(resources)) {
+      // CDK adds its metadata resource to every stack; not a Galaxy resource.
+      if (resource.Type === 'AWS::CDK::Metadata') continue;
+      counts[resource.Type] = (counts[resource.Type] ?? 0) + 1;
+    }
+    expect(counts).toEqual({
+      'AWS::VerifiedPermissions::Policy': 3,
+      'AWS::Logs::LogGroup': 5,
+      'AWS::IAM::Role': 6,
+      'AWS::IAM::Policy': 6,
+      'AWS::Lambda::Function': 6,
+      'Custom::GalaxyServiceOrderingMigrations': 1,
+      'Custom::GalaxyServiceOrderingHubRegistration': 1,
+      'AWS::ApiGatewayV2::Api': 1,
+      'AWS::ApiGatewayV2::Integration': 1,
+      'AWS::Lambda::Permission': 1,
+      'AWS::ApiGatewayV2::Route': 1,
+      'AWS::ApiGatewayV2::Stage': 1,
+      'AWS::SQS::Queue': 2,
+      'AWS::SQS::QueuePolicy': 1,
+      'AWS::Lambda::EventSourceMapping': 1,
+    });
+    // Explicit absence checks for clarity on regression.
+    expect(synthServiceOrdering().findResources('AWS::SecretsManager::Secret')).toEqual({});
+    expect(synthServiceOrdering().findResources('AWS::DynamoDB::Table')).toEqual({});
+    expect(synthServiceOrdering().findResources('AWS::Scheduler::Schedule')).toEqual({});
+    expect(synthServiceOrdering().findResources('AWS::Lambda::Url')).toEqual({});
+    expect(synthServiceOrdering().findResources('AWS::VerifiedPermissions::PolicyStore')).toEqual({});
+    expect(synthServiceOrdering().findResources('AWS::ApiGatewayV2::Authorizer')).toEqual({});
+  });
+
+  test('no service-ordering migration change: one Custom::GalaxyServiceOrderingMigrations carrying only the contentHash trigger', () => {
+    const migrations = synthServiceOrdering().findResources('Custom::GalaxyServiceOrderingMigrations');
+    const entries = Object.values(migrations);
+    expect(entries).toHaveLength(1);
+    const properties = (entries[0].Properties ?? {}) as Record<string, unknown>;
+    expect(Object.keys(properties).sort()).toEqual(['ServiceToken', 'contentHash']);
+    expect(properties.contentHash).toMatch(/^[0-9a-f]{16}$/);
+    // No product-ordering migration CR in this stack (the new migration SQL
+    // belongs to product-ordering's own stack).
+    expect(
+      synthServiceOrdering().findResources('Custom::GalaxyProductOrderingMigrations'),
+    ).toEqual({});
+  });
+});

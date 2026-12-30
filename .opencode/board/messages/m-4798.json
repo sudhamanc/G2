@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-30T00:56:33.163Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 4.3 review: service-ordering cancellation and decomposition read policy flow",
+  "body": "Files: services/service-ordering/src/service_ordering/cancellation.py, decomposition.py, tests/test_cancellation.py, tests/test_decomposition.py. Implemented gate (readServiceOrderData/ServiceOrderCollection) before load, one-transaction load with product-order customer keys, record decision on ServiceOrder (cancellation, resource_id=service order id) and ServiceOrderDecomposition (decomposition, resource_id=path product order id), 403 deny/no-customer with no data, 404 unknown, malformed IDs validated before any policy call. Risky spots to check: the one-transaction cancellation load (load_cancellation + service_order_product_order_id + list_product_order_customers; missing parent -> 404), gate/item order and audit targets, and test_decomposition_exclusion.py which now needs the vp fixture (also raised as a red-flag). Assigned tests 74 passed; full package 3 failed (2 unassigned decomposition_exclusion + 1 test_router owned by 4.4).",
+  "refs": [
+    "services/service-ordering/src/service_ordering/cancellation.py",
+    "services/service-ordering/src/service_ordering/decomposition.py",
+    "services/service-ordering/tests/test_cancellation.py",
+    "services/service-ordering/tests/test_decomposition.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4798"
+}

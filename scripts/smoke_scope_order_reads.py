@@ -1,0 +1,2546 @@
+#!/usr/bin/env python3
+"""Dev smoke gate and performance harness for scope-order-reads-to-assigned-customers (task 7.1).
+
+Covers every live acceptance leg of the change against the deployed dev
+environment (Stage 11 operator gate) and the offline ``--self-check`` against
+an in-process fake API (no network, no AWS):
+
+1. seed drift: admin product list 384 with distribution 60/27/17/17/263 and
+   service-order distribution 30/20/10/40 plus ``product_order_customer`` 121
+   own-customer rows + inherited revision rows (measured through the shared
+   Foundation DSQL cluster);
+2. existing-seed discovery: ``po-a`` (customer-a), ``po-b`` (customer-b) and
+   ``po-n`` (no customer reference) are discovered from the admin product-order
+   read. No order submission happens, so no CPQ simulator ``targetUrl`` repoint
+   is needed. If an order-submit leg is ever added it MUST point the CPQ
+   simulator ``targetUrl`` at ProductOrdering and restore the previous value
+   afterwards, as ``scripts/smoke_pm_assignment_and_checklists.py`` does;
+3. ``galaxy-pm`` (assigned to ``customer-a``): product list ``X-Total-Count``
+   60 / ``X-Result-Count`` 50 and every item ``customer-a``, offset 50/limit 50
+   -> 10 orders; ``GET /productOrder/{po-a}`` 200; ``po-b`` and ``po-n`` 403
+   with TMF ``Error`` keys only, no order data and no count headers; service
+   list ``X-Total-Count`` 30 / ``X-Result-Count`` 30;
+4. unrestricted and machine readers: admin and ``orderOperations`` product
+   list 384, ``orderOperations`` and admin service list 100, the service-
+   ordering M2M Client 384/100; ``auditRecord`` PM 403 and ``orderOperations``
+   200;
+5. Portal umbrella/child order ids (discovered from the project milestone
+   projection with an admin-seed fallback) read 200 for ``galaxy-pm``;
+6. the test-only policy outage path is not enabled in dev
+   (``GALAXY_POLICY_FORCE_FAIL`` absent on both ordering API functions);
+7. TM-04 live assertions against real Verified Permissions: ``containsAny``
+   allows an assigned multi-customer target set, denies a disjoint set and the
+   empty target set, allows an unrestricted/mixed-role user and a Client. If
+   the operator is unsupported the check fails, records it and routes the
+   ``_CONTAINS_ANY = False`` no-sentinel fallback to ``backend-developer``;
+8. performance measurement: one warm-up and >= 30 measured requests per shape
+   (product collection limit=50, product collection limit=1000, product single
+   order, product item relationships, service collection limit=50, service
+   single order), monotonic ``time.perf_counter_ns()`` timing around the HTTP
+   round trip, p50/p95 compared with the NFR targets (collection p50 <= 200 ms,
+   p95 <= 600 ms at limit=50 and p95 <= 1000 ms at limit=1000; single and
+   sub-resource p50 <= 150 ms, p95 <= 500 ms).
+
+Live operational rules: dev Lambda concurrency is limited to 10 — run one
+live suite at a time and never during a release; never run
+``tests/integration/test_project_management_dev.py`` against dev. This script
+never deploys or destroys anything; no CloudFormation or release command is
+executed.
+
+Usage
+-----
+    python scripts/smoke_scope_order_reads.py --self-check
+    AWS_PROFILE=aws-toolkit .venv/bin/python scripts/smoke_scope_order_reads.py \\
+        --admin-token "$ADMIN" --pm-token "$PM" --ops-token "$OPS" \\
+        --m2m-token "$M2M"
+
+Defaults resolve from ``infra/cdk-outputs.dev.json``: API bases from
+``Galaxy-dev-ProductOrdering`` / ``Galaxy-dev-ServiceOrdering`` /
+``Galaxy-dev-ProjectManagement`` ``ApiEndpoint`` plus their contract base path,
+``PolicyStoreId`` from ``Galaxy-dev-Identity``, ``DsqlClusterEndpoint`` from
+``Galaxy-dev-Foundation``. Live invocation flags: ``--product-ordering-url``,
+``--service-ordering-url``, ``--project-management-url``, ``--policy-store-id``,
+``--dsql-endpoint``, ``--admin-token``, ``--pm-token``, ``--ops-token``,
+``--m2m-token``, ``--perf-requests`` (default 30, minimum 30) and
+``--allow-url`` (local testing only; the default URL guard accepts only https
+us-east-2 API Gateway endpoints).
+
+Tokens are optional; when omitted they are obtained by programmatic sign-in of
+the seeded demo users (``galaxy-admin``, ``galaxy-pm``, ``ops-1``; passwords
+read from Secrets Manager at run time) and the service-ordering M2M client
+(``Galaxy-dev-ComponentIdentities`` PublisherClientIds, secret
+``galaxy/dev/service-ordering/m2m-client-secret``, client-credentials grant).
+Secrets are read at run time and never printed.
+
+Exit codes: 0 = every check passed; 1 = at least one check failed; 2 = usage or
+configuration error. The live run is the Stage 11 operator gate.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import json
+import math
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Protocol
+
+ROOT = Path(__file__).resolve().parents[1]
+OUTPUTS_FILE = ROOT / "infra" / "cdk-outputs.dev.json"
+REGION = "us-east-2"
+ALLOWED_HOST_SUFFIX = "execute-api.us-east-2.amazonaws.com"
+
+IDENTITY_STACK = "Galaxy-dev-Identity"
+COMPONENT_IDENTITIES_STACK = "Galaxy-dev-ComponentIdentities"
+FOUNDATION_STACK = "Galaxy-dev-Foundation"
+PRODUCT_ORDERING_STACK = "Galaxy-dev-ProductOrdering"
+SERVICE_ORDERING_STACK = "Galaxy-dev-ServiceOrdering"
+PROJECT_MANAGEMENT_STACK = "Galaxy-dev-ProjectManagement"
+
+PO_BASE_PATH = "/tmf-api/productOrderingManagement/v5"
+SO_BASE_PATH = "/tmf-api/serviceOrderingManagement/v5"
+PM_BASE_PATH = "/tmf-api/projectManagement/v5"
+
+API_PO = "productOrdering"
+API_SO = "serviceOrdering"
+API_PM = "projectManagement"
+
+ADMIN_SECRET = "galaxy/dev/identity/admin-user-password"
+PM_SECRET = "galaxy/dev/identity/pm-user-password"
+FIXTURE_SECRET = "galaxy/dev/identity/fixture-{username}-password"
+M2M_SECRET = "galaxy/dev/service-ordering/m2m-client-secret"
+
+#: The seeded demo users the live smoke signs in as (programmatic
+#: USER_PASSWORD_AUTH; passwords read from Secrets Manager at run time).
+LIVE_USERS: dict[str, tuple[str, str]] = {
+    "admin": ("galaxy-admin", ADMIN_SECRET),
+    "pm": ("galaxy-pm", PM_SECRET),
+    "ops": ("ops-1", FIXTURE_SECRET.format(username="ops-1")),
+}
+
+TMF_ERROR_KEYS = frozenset(
+    {"code", "reason", "message", "status", "referenceError", "@type"}
+)
+
+EXPECTED_PRODUCT_DISTRIBUTION: dict[str, int] = {
+    "customer-a": 60,
+    "cust-1": 27,
+    "customer-b": 17,
+    "party-acme": 17,
+    "<none>": 263,
+}
+EXPECTED_SERVICE_DISTRIBUTION: dict[str, int] = {
+    "customer-a": 30,
+    "customer-b": 20,
+    "cust-1": 10,
+    "<none>": 40,
+}
+EXPECTED_PRODUCT_TOTAL = 384
+EXPECTED_SERVICE_TOTAL = 100
+EXPECTED_OWN_PROJECTION_ROWS = 121
+
+MIN_PERF_SAMPLES = 30
+SCOPED_ROLES = frozenset({"customerProjectManager", "programManager"})
+UNRESTRICTED_ROLES = frozenset(
+    {"admin", "orderOperations", "integrationEngineer", "internalReadOnly"}
+)
+
+#: Static self-check: the script must never execute a deploy/destroy or shell
+#: command (checked over the parsed AST), and its docstring must document the
+#: live flags, discovery choice, CPQ targetUrl restore rule and the dev rules.
+REQUIRED_DOC_PHRASES = (
+    "--self-check",
+    "--product-ordering-url",
+    "--service-ordering-url",
+    "--project-management-url",
+    "--policy-store-id",
+    "--dsql-endpoint",
+    "--admin-token",
+    "--pm-token",
+    "--ops-token",
+    "--m2m-token",
+    "--perf-requests",
+    "--allow-url",
+    "existing-seed discovery",
+    "no order submission",
+    "cpq simulator",
+    "targeturl",
+    "restore",
+    "lambda concurrency is limited to 10",
+    "one live suite at a time",
+    "never during a release",
+    "tests/integration/test_project_management_dev.py",
+    "containsany",
+    "backend-developer",
+    "_contains_any = false",
+    "no-sentinel",
+    "60/27/17/17/263",
+    "30/20/10/40",
+    "121 own",
+    "warm-up",
+    "p50",
+    "p95",
+    "never deploys or destroys",
+)
+EXPECTED_CLI_FLAGS = frozenset(
+    {
+        "--self-check",
+        "--product-ordering-url",
+        "--service-ordering-url",
+        "--project-management-url",
+        "--policy-store-id",
+        "--dsql-endpoint",
+        "--admin-token",
+        "--pm-token",
+        "--ops-token",
+        "--m2m-token",
+        "--perf-requests",
+        "--allow-url",
+    }
+)
+
+
+class SmokeError(Exception):
+    """A smoke leg failed or a precondition is missing."""
+
+
+class ConfigError(Exception):
+    """Usage/configuration error (exit 2)."""
+
+
+@dataclass(frozen=True)
+class HttpResponse:
+    status: int
+    body: Any
+    headers: dict[str, str]
+
+
+@dataclass(frozen=True)
+class Tm04Case:
+    id: str
+    label: str
+    expect: str
+    principal_type: str
+    principal_id: str
+    roles: tuple[str, ...]
+    assigned_customers: tuple[str, ...]
+    target_customers: tuple[str, ...]
+    resource_id: str
+    action: str = "readProductOrderData"
+    resource_type: str = "ProductOrder"
+
+
+@dataclass(frozen=True)
+class Tm04Result:
+    supported: bool
+    reason: str | None
+    decisions: dict[str, str]
+
+
+@dataclass(frozen=True)
+class ShapeSpec:
+    id: str
+    label: str
+    api: str
+    path: str
+    params: dict[str, Any] | None
+    p50_ms: float
+    p95_ms: float
+
+
+#: TM-04 live assertions against real Verified Permissions (design › Test
+#: design hooks › TM-04 build verification). Each case is a direct
+#: IsAuthorized call mirroring galaxy_common.policy.authorize's request shape
+#: (principal inline entity for User; no entities for Client; context carries
+#: assignedCustomers and targetCustomers as Cedar sets; empty target set is
+#: ``{"set": []}`` — no ``""`` sentinel).
+TM04_CASES: tuple[Tm04Case, ...] = (
+    Tm04Case(
+        id="assigned_multi_customer",
+        label="containsAny allows scoped PM on assigned multi-customer target set",
+        expect="ALLOW",
+        principal_type="User",
+        principal_id="tm04-pm",
+        roles=("customerProjectManager",),
+        assigned_customers=("customer-a",),
+        target_customers=("customer-a", "customer-b"),
+        resource_id="tm04-order-multi-customer",
+    ),
+    Tm04Case(
+        id="disjoint_target",
+        label="containsAny denies scoped PM on disjoint target set",
+        expect="DENY",
+        principal_type="User",
+        principal_id="tm04-pm",
+        roles=("customerProjectManager",),
+        assigned_customers=("customer-a",),
+        target_customers=("customer-b",),
+        resource_id="tm04-order-disjoint",
+    ),
+    Tm04Case(
+        id="empty_target",
+        label="containsAny denies scoped PM on the empty target set",
+        expect="DENY",
+        principal_type="User",
+        principal_id="tm04-pm",
+        roles=("customerProjectManager",),
+        assigned_customers=("customer-a",),
+        target_customers=(),
+        resource_id="tm04-order-empty",
+    ),
+    Tm04Case(
+        id="mixed_role",
+        label="mixed-role user (customerProjectManager + orderOperations) allowed on disjoint target set",
+        expect="ALLOW",
+        principal_type="User",
+        principal_id="tm04-pm-ops",
+        roles=("customerProjectManager", "orderOperations"),
+        assigned_customers=("customer-a",),
+        target_customers=("customer-b",),
+        resource_id="tm04-order-mixed-role",
+    ),
+    Tm04Case(
+        id="client",
+        label="Client principal allowed on disjoint target set",
+        expect="ALLOW",
+        principal_type="Client",
+        principal_id="client-service-ordering-m2m",
+        roles=(),
+        assigned_customers=(),
+        target_customers=("customer-b",),
+        resource_id="tm04-order-client",
+    ),
+)
+
+
+# ---------------------------------------------------------------------------
+# Transport seam (live HTTP / in-process fake)
+# ---------------------------------------------------------------------------
+
+
+class SmokeApi(Protocol):
+    is_live: bool
+
+    def request(
+        self,
+        api: str,
+        method: str,
+        path: str,
+        *,
+        token: str | None = None,
+        params: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> HttpResponse: ...
+
+    def evaluate_tm04(self) -> Tm04Result: ...
+
+    def policy_outage_disabled(self) -> tuple[bool, str]: ...
+
+    def projection_counts(self) -> tuple[int, int]: ...
+
+    def service_customer_distribution(self) -> dict[str, int]: ...
+
+
+# ---------------------------------------------------------------------------
+# Pure helpers (shared by live legs and the self-check controls)
+# ---------------------------------------------------------------------------
+
+
+def _decode_json(raw: bytes) -> Any:
+    if not raw:
+        return None
+    try:
+        return json.loads(raw.decode("utf-8", errors="replace"))
+    except json.JSONDecodeError:
+        return raw.decode("utf-8", errors="replace")[:200]
+
+
+def customer_party_ids(order: Any) -> list[str]:
+    """The order's customer references (mirrors validation.customer_party_ids)."""
+    if not isinstance(order, dict):
+        return []
+    related = order.get("relatedParty")
+    if not isinstance(related, list):
+        return []
+    ids: list[str] = []
+    for entry in related:
+        if not isinstance(entry, dict) or entry.get("role") != "customer":
+            continue
+        party = entry.get("partyOrPartyRole")
+        identifier = party.get("id") if isinstance(party, dict) else entry.get("id")
+        if isinstance(identifier, str) and identifier:
+            ids.append(identifier)
+    return ids
+
+
+def _customer_set(order: Any) -> set[str]:
+    return set(customer_party_ids(order))
+
+
+def product_distribution(items: Iterable[Any]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for item in items:
+        customers = _customer_set(item)
+        keys = sorted(customers) if customers else ["<none>"]
+        for key in keys:
+            counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def _format_distribution(distribution: dict[str, int]) -> str:
+    return (
+        "distribution={"
+        + ", ".join(f"{key}: {distribution[key]}" for key in sorted(distribution))
+        + "}"
+    )
+
+
+def distribution_problems(
+    measured: dict[str, int], expected: dict[str, int]
+) -> list[str]:
+    problems: list[str] = []
+    keys = sorted(set(measured) | set(expected))
+    drift = {
+        key: measured.get(key, 0)
+        for key in keys
+        if measured.get(key, 0) != expected.get(key, 0)
+    }
+    if drift:
+        problems.append(
+            "drift "
+            + ", ".join(
+                f"{key}: measured={drift[key]} expected={expected.get(key, 0)}"
+                for key in sorted(drift)
+            )
+        )
+    measured_total = sum(measured.values())
+    expected_total = sum(expected.values())
+    if measured_total != expected_total:
+        problems.append(f"total measured={measured_total} expected={expected_total}")
+    return problems
+
+
+def refusal_problems(
+    response: HttpResponse,
+    expected_status: int,
+    *,
+    forbidden_substrings: Iterable[str] = (),
+    expected_reason: str | None = "Forbidden",
+) -> list[str]:
+    """Return every refusal-integrity problem for a 403 TMF Error response."""
+    problems: list[str] = []
+    if response.status != expected_status:
+        problems.append(f"status={response.status} expected={expected_status}")
+    body = response.body
+    if not isinstance(body, dict):
+        problems.append(f"body is not a TMF Error object (type={type(body).__name__})")
+        return problems
+    extra_keys = sorted(set(body) - TMF_ERROR_KEYS)
+    if extra_keys:
+        problems.append(f"non-TMF Error keys present: {extra_keys}")
+    if str(body.get("code", "")) != str(expected_status):
+        problems.append(f"code={body.get('code')!r} expected={expected_status!r}")
+    reason = body.get("reason")
+    if expected_reason is not None and reason != expected_reason:
+        problems.append(f"reason={reason!r} expected={expected_reason!r}")
+    if not isinstance(reason, str) or not reason:
+        problems.append("reason missing")
+    for header in ("x-total-count", "x-result-count"):
+        if header in response.headers:
+            problems.append(f"count header present: {header}")
+    text = json.dumps(body, default=str)
+    for needle in forbidden_substrings:
+        if isinstance(needle, str) and needle and needle in text:
+            problems.append("refusal body contains forbidden order/customer value")
+    return problems
+
+
+def percentile_ms(samples: list[float], pct: float) -> float:
+    if not samples:
+        return 0.0
+    ordered = sorted(samples)
+    if len(ordered) == 1:
+        return ordered[0]
+    rank = (len(ordered) - 1) * (pct / 100.0)
+    low = math.floor(rank)
+    high = math.ceil(rank)
+    if low == high:
+        return ordered[low]
+    return ordered[low] + (ordered[high] - ordered[low]) * (rank - low)
+
+
+def performance_verdict(shape: ShapeSpec, samples: list[float]) -> tuple[bool, str]:
+    if len(samples) < MIN_PERF_SAMPLES:
+        return False, f"n={len(samples)} < {MIN_PERF_SAMPLES} measured requests"
+    p50 = percentile_ms(samples, 50.0)
+    p95 = percentile_ms(samples, 95.0)
+    ok = p50 <= shape.p50_ms and p95 <= shape.p95_ms
+    detail = (
+        f"n={len(samples)} p50={p50:.1f}ms (target <= {shape.p50_ms:.0f}ms) "
+        f"p95={p95:.1f}ms (target <= {shape.p95_ms:.0f}ms)"
+    )
+    return ok, detail
+
+
+def validate_api_url(url: str, label: str, *, allow_any: bool) -> str:
+    parsed = urllib.parse.urlsplit(url)
+    host = (parsed.hostname or "").lower()
+    if not parsed.scheme or not host:
+        raise ConfigError(f"{label} is not a valid URL")
+    if not allow_any and (
+        parsed.scheme != "https"
+        or not (host == ALLOWED_HOST_SUFFIX or host.endswith("." + ALLOWED_HOST_SUFFIX))
+    ):
+        raise ConfigError(
+            f"{label} must be an https us-east-2 API Gateway URL "
+            f"(*.{ALLOWED_HOST_SUFFIX}); got scheme={parsed.scheme!r} host={host!r} "
+            "(use --allow-url for local testing only)"
+        )
+    return url.rstrip("/")
+
+
+def policy_outage_check(disabled: bool, detail: str) -> tuple[bool, str]:
+    if disabled:
+        return True, detail
+    return False, f"GALAXY_POLICY_FORCE_FAIL check failed: {detail}"
+
+
+def _cedar_set(values: Iterable[str]) -> dict[str, Any]:
+    return {"set": [{"string": str(value)} for value in values]}
+
+
+def tm04_case_request(case: Tm04Case, policy_store_id: str) -> dict[str, Any]:
+    principal = {"entityType": case.principal_type, "entityId": case.principal_id}
+    context = {
+        "assignedCustomers": _cedar_set(case.assigned_customers),
+        "targetCustomers": _cedar_set(case.target_customers),
+    }
+    request: dict[str, Any] = {
+        "policyStoreId": policy_store_id,
+        "principal": principal,
+        "action": {"actionType": "GalaxyIdentity::Action", "actionId": case.action},
+        "resource": {"entityType": case.resource_type, "entityId": case.resource_id},
+        "context": {"contextMap": context},
+    }
+    if case.principal_type == "User":
+        request["entities"] = {
+            "entityList": [
+                {
+                    "identifier": principal,
+                    "attributes": {
+                        "roles": _cedar_set(case.roles),
+                        "sub": {"string": case.principal_id},
+                    },
+                }
+            ]
+        }
+    return request
+
+
+def evaluate_tm04_checks(result: Tm04Result) -> list[tuple[str, bool, str]]:
+    if not result.supported:
+        return [
+            (
+                "TM-04 real Verified Permissions: containsAny on sets supported",
+                False,
+                (
+                    f"containsAny unsupported ({result.reason}); record it and route the "
+                    "_CONTAINS_ANY = False no-sentinel fallback to backend-developer"
+                ),
+            )
+        ]
+    checks: list[tuple[str, bool, str]] = []
+    for case in TM04_CASES:
+        observed = result.decisions.get(case.id, "")
+        checks.append(
+            (
+                f"TM-04 real Verified Permissions: {case.label}",
+                observed == case.expect,
+                f"expected={case.expect} observed={observed or 'missing'}",
+            )
+        )
+    return checks
+
+
+def _call_name(node: ast.AST) -> str:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        prefix = _call_name(node.value)
+        return f"{prefix}.{node.attr}" if prefix else node.attr
+    return ""
+
+
+def _command_call_problems(source: str) -> list[str]:
+    """AST scan: no deploy/destroy call, no shell execution, no command module."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return ["source is not valid Python"]
+    problems: list[str] = []
+    forbidden_modules = {"subprocess", "pty", "shlex"}
+    shell_names = {
+        "os.system",
+        "os.popen",
+        "os.spawnl",
+        "os.spawnle",
+        "os.spawnlp",
+        "os.spawnlpe",
+        "os.spawnv",
+        "os.spawnve",
+        "os.spawnvp",
+        "os.spawnvpe",
+        "os.execl",
+        "os.execle",
+        "os.execlp",
+        "os.execlpe",
+        "os.execv",
+        "os.execve",
+        "os.execvp",
+        "os.execvpe",
+    }
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name.split(".")[0] in forbidden_modules:
+                    problems.append(f"forbidden import: {alias.name}")
+        elif isinstance(node, ast.ImportFrom):
+            module = (node.module or "").split(".")[0]
+            if module in forbidden_modules:
+                problems.append(f"forbidden import: {module}")
+        elif isinstance(node, ast.Call):
+            name = _call_name(node.func)
+            lowered = name.lower()
+            if name in shell_names or lowered.startswith(
+                ("subprocess.", "pty.", "shlex.")
+            ):
+                problems.append(f"shell command call: {name}")
+            last_segment = lowered.rsplit(".", 1)[-1]
+            if any(word in last_segment for word in ("deploy", "destroy", "teardown")):
+                problems.append(f"deploy/destroy call: {name}")
+            for keyword in node.keywords:
+                if (
+                    keyword.arg == "shell"
+                    and isinstance(keyword.value, ast.Constant)
+                    and keyword.value.value is True
+                ):
+                    problems.append(f"shell=True call: {name}")
+    return sorted(set(problems))
+
+
+def static_source_checks() -> list[tuple[str, bool, str]]:
+    source = Path(__file__).resolve().read_text(encoding="utf-8")
+    doc_normalized = " ".join((__doc__ or "").lower().split())
+    command_problems = _command_call_problems(source)
+    missing_doc = [
+        phrase for phrase in REQUIRED_DOC_PHRASES if phrase not in doc_normalized
+    ]
+    parser = build_parser()
+    flags = {option for action in parser._actions for option in action.option_strings}
+    missing_flags = sorted(EXPECTED_CLI_FLAGS - flags)
+    return [
+        (
+            "static: script executes no deploy/destroy or shell command",
+            not command_problems,
+            (
+                f"problems: {command_problems}"
+                if command_problems
+                else "no deploy/destroy or shell call"
+            ),
+        ),
+        (
+            (
+                "static: docstring documents live flags, existing-seed discovery "
+                "choice, CPQ targetUrl restore rule and dev rules"
+            ),
+            not missing_doc,
+            f"missing doc phrases: {missing_doc}" if missing_doc else "all present",
+        ),
+        (
+            "static: argparse exposes the documented live invocation flags",
+            not missing_flags,
+            f"missing flags: {missing_flags}" if missing_flags else "all present",
+        ),
+    ]
+
+
+def _perf_check_name(shape: ShapeSpec) -> str:
+    return (
+        f"performance: {shape.label} p50<={shape.p50_ms:.0f}ms "
+        f"p95<={shape.p95_ms:.0f}ms (n>={MIN_PERF_SAMPLES})"
+    )
+
+
+def _pick_order(
+    items: Iterable[Any],
+    predicate: Any,
+    preferred_classification: str = "transactional",
+) -> dict[str, Any] | None:
+    candidates = [item for item in items if isinstance(item, dict) and predicate(item)]
+    for item in candidates:
+        if item.get("orderClassification") == preferred_classification:
+            return item
+    return candidates[0] if candidates else None
+
+
+def _order_id(item: dict[str, Any] | None) -> str | None:
+    if item is None:
+        return None
+    value = item.get("id")
+    return value if isinstance(value, str) and value else None
+
+
+# ---------------------------------------------------------------------------
+# Fake API (self-check) — in-process, no network, no AWS
+# ---------------------------------------------------------------------------
+
+
+class FakeSmokeApi:
+    """In-process fake of the product-ordering, service-ordering and
+    project-management read APIs with the documented dev seed data shape
+    (384 product orders 60/27/17/17/263; 100 service orders 30/20/10/40;
+    121 own projection rows plus inherited rows) and the real order-read
+    policy semantics (gate + record decisions with containsAny behavior)."""
+
+    is_live = False
+
+    def __init__(self) -> None:
+        self.tokens: dict[str, dict[str, Any]] = {
+            "tok-admin": {"kind": "user", "roles": {"admin"}, "customers": set()},
+            "tok-pm": {
+                "kind": "user",
+                "roles": {"customerProjectManager"},
+                "customers": {"customer-a"},
+            },
+            "tok-ops": {
+                "kind": "user",
+                "roles": {"orderOperations"},
+                "customers": set(),
+            },
+            "tok-m2m": {"kind": "client", "roles": set(), "customers": set()},
+        }
+        self.orders: dict[str, dict[str, Any]] = {}
+        self.services: dict[str, dict[str, Any]] = {}
+        self.projects: dict[str, dict[str, Any]] = {}
+        self.milestones: list[dict[str, Any]] = []
+        self._build_seed()
+
+    def _build_seed(self) -> None:
+        specs: tuple[tuple[str | None, int], ...] = (
+            ("customer-a", 60),
+            ("cust-1", 27),
+            ("customer-b", 17),
+            ("party-acme", 17),
+            (None, 263),
+        )
+        index = 0
+        umbrellas: list[str] = []
+        children: list[tuple[str, str]] = []
+        for customer, count in specs:
+            for _ in range(count):
+                index += 1
+                order_id = f"00000000-0000-4000-8000-{index:012d}"
+                related: list[dict[str, Any]] | None = None
+                if customer is not None:
+                    related = [
+                        {
+                            "role": "customer",
+                            "partyOrPartyRole": {
+                                "id": customer,
+                                "@type": "PartyRef",
+                            },
+                        }
+                    ]
+                classification = "transactional"
+                parent_reference: dict[str, Any] | None = None
+                items: list[dict[str, Any]] = []
+                relationships: list[dict[str, Any]] = []
+                if customer == "customer-a" and index == 2:
+                    classification = "umbrella"
+                    umbrellas.append(order_id)
+                elif customer == "customer-a" and index == 3:
+                    classification = "child"
+                    parent_id = umbrellas[0] if umbrellas else ""
+                    parent_reference = {
+                        "id": parent_id,
+                        "href": f"{PO_BASE_PATH}/productOrder/{parent_id}",
+                        "@type": "ProductOrderRef",
+                    }
+                    children.append((order_id, parent_id))
+                elif customer == "customer-a" and index == 1:
+                    items = [
+                        {
+                            "id": "1",
+                            "action": "add",
+                            "productOrderItemRelationship": [
+                                {"id": "2", "relationshipType": "reliesOn"}
+                            ],
+                        },
+                        {"id": "2", "action": "add"},
+                    ]
+                    relationships = [
+                        {
+                            "id": f"rel-{index}-1",
+                            "href": (
+                                f"{PO_BASE_PATH}/productOrder/{order_id}"
+                                f"/productOrderItemRelationship/rel-{index}-1"
+                            ),
+                            "@type": "ProductOrderItemRelationship",
+                            "relationshipType": "reliesOn",
+                            "productOrderItem": {"id": "1"},
+                            "relatedProductOrderItem": {"id": "2"},
+                        },
+                        {
+                            "id": f"rel-{index}-2",
+                            "href": (
+                                f"{PO_BASE_PATH}/productOrder/{order_id}"
+                                f"/productOrderItemRelationship/rel-{index}-2"
+                            ),
+                            "@type": "ProductOrderItemRelationship",
+                            "relationshipType": "dependsOn",
+                            "productOrderItem": {"id": "2"},
+                            "relatedProductOrderItem": {"id": "1"},
+                        },
+                    ]
+                self.orders[order_id] = {
+                    "id": order_id,
+                    "state": "inProgress" if index == 1 else "acknowledged",
+                    "relatedParty": related,
+                    "orderClassification": classification,
+                    "parentOrderReference": parent_reference,
+                    "items": items,
+                    "relationships": relationships,
+                }
+
+        self._first_order_for_customer: dict[str | None, str] = {}
+        for order_id, order in self.orders.items():
+            customers = self._order_customers(order)
+            if not customers and None not in self._first_order_for_customer:
+                self._first_order_for_customer[None] = order_id
+            for key in customers:
+                if key not in self._first_order_for_customer:
+                    self._first_order_for_customer[key] = order_id
+
+        umbrella_id = umbrellas[0] if umbrellas else ""
+        child_id = children[0][0] if children else ""
+        self.projects["proj-a"] = {
+            "id": "proj-a",
+            "href": f"{PM_BASE_PATH}/customerProject/proj-a",
+            "@type": "CustomerProject",
+            "customerExternalId": "customer-a",
+            "state": "active",
+        }
+        self.milestones = [
+            {
+                "id": "ms-a-1",
+                "href": f"{PM_BASE_PATH}/milestone/ms-a-1",
+                "@type": "Milestone",
+                "customerProjectId": "proj-a",
+                "orderId": umbrella_id,
+            },
+            {
+                "id": "ms-a-2",
+                "href": f"{PM_BASE_PATH}/milestone/ms-a-2",
+                "@type": "Milestone",
+                "customerProjectId": "proj-a",
+                "orderId": child_id,
+            },
+        ]
+
+        service_groups: tuple[tuple[str | None, int], ...] = (
+            ("customer-a", 30),
+            ("customer-b", 20),
+            ("cust-1", 10),
+            (None, 40),
+        )
+        service_index = 0
+        for customer, count in service_groups:
+            product_order_id = self._pick_product_order(customer)
+            for _ in range(count):
+                service_index += 1
+                service_id = f"00000001-0000-4000-8000-{service_index:012d}"
+                self.services[service_id] = {
+                    "id": service_id,
+                    "effective_customer": customer,
+                    "product_order_id": product_order_id,
+                    "resource": {
+                        "id": service_id,
+                        "href": f"{SO_BASE_PATH}/serviceOrder/{service_id}",
+                        "@type": "ServiceOrder",
+                        "state": "acknowledged",
+                        "relatedEntity": [
+                            {
+                                "role": "productOrder",
+                                "@type": "ProductOrderRef",
+                                "id": product_order_id,
+                            }
+                        ],
+                        "serviceOrderItem": [],
+                    },
+                }
+
+    def _pick_product_order(self, customer: str | None) -> str:
+        return self._first_order_for_customer.get(customer, "")
+
+    # -- token / actor helpers -------------------------------------------
+
+    @staticmethod
+    def _scope(actor: dict[str, Any]) -> set[str] | None:
+        if actor.get("kind") == "client":
+            return None
+        roles = set(actor.get("roles") or set())
+        scoped = bool(roles & SCOPED_ROLES) and not (roles & UNRESTRICTED_ROLES)
+        if not scoped:
+            return None
+        return set(actor.get("customers") or set())
+
+    @classmethod
+    def _allow_record(cls, actor: dict[str, Any], target_customers: set[str]) -> bool:
+        scope = cls._scope(actor)
+        if scope is None:
+            return True
+        return bool(target_customers) and bool(scope & target_customers)
+
+    @staticmethod
+    def _order_customers(order: dict[str, Any]) -> set[str]:
+        return _customer_set(order)
+
+    @staticmethod
+    def _param_int(query: dict[str, str], key: str, default: int) -> int:
+        raw = query.get(key)
+        if raw is None:
+            return default
+        return int(raw)
+
+    @staticmethod
+    def _json(status: int, body: Any) -> HttpResponse:
+        return HttpResponse(status, body, {"content-type": "application/json"})
+
+    @staticmethod
+    def _page_headers(total: int, result: int) -> dict[str, str]:
+        return {
+            "content-type": "application/json",
+            "x-total-count": str(total),
+            "x-result-count": str(result),
+        }
+
+    @staticmethod
+    def _error(status: int, reason: str) -> HttpResponse:
+        body = {"code": str(status), "reason": reason, "status": str(status)}
+        return HttpResponse(status, body, {})
+
+    @staticmethod
+    def _po_resource(
+        order: dict[str, Any], *, include_children: bool
+    ) -> dict[str, Any]:
+        resource: dict[str, Any] = {
+            "id": order["id"],
+            "href": f"{PO_BASE_PATH}/productOrder/{order['id']}",
+            "@type": "ProductOrder",
+            "state": order["state"],
+        }
+        if order.get("relatedParty") is not None:
+            resource["relatedParty"] = order["relatedParty"]
+        if order.get("orderClassification") is not None:
+            resource["orderClassification"] = order["orderClassification"]
+        if order.get("parentOrderReference") is not None:
+            resource["parentOrderReference"] = order["parentOrderReference"]
+        if include_children:
+            resource["productOrderItem"] = [
+                dict(item) for item in order.get("items", [])
+            ]
+        return resource
+
+    # -- transport -------------------------------------------------------
+
+    def request(
+        self,
+        api: str,
+        method: str,
+        path: str,
+        *,
+        token: str | None = None,
+        params: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> HttpResponse:
+        del headers
+        if method != "GET":
+            return self._error(405, "MethodNotAllowed")
+        actor = self.tokens.get(token or "")
+        if actor is None:
+            return self._error(401, "Unauthorized")
+        query = {
+            str(key): str(value)
+            for key, value in (params or {}).items()
+            if value is not None
+        }
+        segments = [segment for segment in path.split("?")[0].split("/") if segment]
+        if api == API_PO:
+            return self._product_ordering(actor, segments, query)
+        if api == API_SO:
+            return self._service_ordering(actor, segments, query)
+        if api == API_PM:
+            return self._project_management(actor, segments, query)
+        return self._error(404, "NotFound")
+
+    def _product_ordering(
+        self, actor: dict[str, Any], segments: list[str], query: dict[str, str]
+    ) -> HttpResponse:
+        if not segments:
+            return self._error(404, "NotFound")
+        family = segments[0]
+        if family == "productOrder":
+            if len(segments) == 1:
+                return self._product_list(actor, query)
+            order_id = segments[1]
+            order = self.orders.get(order_id)
+            if len(segments) == 2:
+                if order is None:
+                    return self._error(404, "NotFound")
+                if not self._allow_record(actor, self._order_customers(order)):
+                    return self._error(403, "Forbidden")
+                return self._json(200, self._po_resource(order, include_children=True))
+            if len(segments) == 3 and segments[2] == "productOrderItemRelationship":
+                if order is None:
+                    return self._error(404, "NotFound")
+                if not self._allow_record(actor, self._order_customers(order)):
+                    return self._error(403, "Forbidden")
+                relationships = list(order.get("relationships", []))
+                offset = self._param_int(query, "offset", 0)
+                limit = self._param_int(query, "limit", 50)
+                page = relationships[offset : offset + limit]
+                return HttpResponse(
+                    200,
+                    page,
+                    self._page_headers(len(relationships), len(page)),
+                )
+            return self._error(404, "NotFound")
+        if family == "auditRecord":
+            if len(segments) != 1:
+                return self._error(404, "NotFound")
+            roles = set(actor.get("roles") or set())
+            if actor["kind"] == "client" or not (
+                roles & {"admin", "orderOperations", "integrationEngineer"}
+            ):
+                return self._error(403, "Forbidden")
+            entries = [
+                {
+                    "id": "audit-1",
+                    "href": f"{PO_BASE_PATH}/auditRecord/audit-1",
+                    "@type": "AuditRecord",
+                    "entityType": "productOrder",
+                    "entityId": "po-a",
+                    "action": "create",
+                }
+            ]
+            return HttpResponse(
+                200,
+                entries,
+                self._page_headers(len(entries), len(entries)),
+            )
+        return self._error(404, "NotFound")
+
+    def _product_list(
+        self, actor: dict[str, Any], query: dict[str, str]
+    ) -> HttpResponse:
+        scope = self._scope(actor)
+        state_filter = query.get("state")
+        visible: list[dict[str, Any]] = []
+        for order in self.orders.values():
+            customers = self._order_customers(order)
+            if scope is not None and not (customers & scope):
+                continue
+            if state_filter is not None and order["state"] != state_filter:
+                continue
+            visible.append(order)
+        offset = self._param_int(query, "offset", 0)
+        limit = self._param_int(query, "limit", 50)
+        page = visible[offset : offset + limit]
+        resources = [self._po_resource(order, include_children=False) for order in page]
+        return HttpResponse(
+            200,
+            resources,
+            self._page_headers(len(visible), len(resources)),
+        )
+
+    def _service_ordering(
+        self, actor: dict[str, Any], segments: list[str], query: dict[str, str]
+    ) -> HttpResponse:
+        if not segments or segments[0] != "serviceOrder":
+            return self._error(404, "NotFound")
+        if len(segments) == 1:
+            scope = self._scope(actor)
+            visible: list[dict[str, Any]] = []
+            for service in self.services.values():
+                effective = service["effective_customer"]
+                if scope is not None and (effective is None or effective not in scope):
+                    continue
+                visible.append(service)
+            offset = self._param_int(query, "offset", 0)
+            limit = self._param_int(query, "limit", 50)
+            page = visible[offset : offset + limit]
+            resources = [dict(service["resource"]) for service in page]
+            return HttpResponse(
+                200,
+                resources,
+                self._page_headers(len(visible), len(resources)),
+            )
+        if len(segments) == 2:
+            service = self.services.get(segments[1])
+            if service is None:
+                return self._error(404, "NotFound")
+            effective = service["effective_customer"]
+            target = set() if effective is None else {effective}
+            if not self._allow_record(actor, target):
+                return self._error(403, "Forbidden")
+            return self._json(200, service["resource"])
+        return self._error(404, "NotFound")
+
+    def _project_management(
+        self, actor: dict[str, Any], segments: list[str], query: dict[str, str]
+    ) -> HttpResponse:
+        if not segments:
+            return self._error(404, "NotFound")
+        if segments[0] == "customerProject" and len(segments) == 1:
+            if actor["kind"] == "client":
+                return self._error(403, "Forbidden")
+            scope = self._scope(actor)
+            projects = list(self.projects.values())
+            if scope is not None:
+                projects = [
+                    project
+                    for project in projects
+                    if project["customerExternalId"] in scope
+                ]
+            return self._json(200, projects)
+        if segments[0] == "milestone" and len(segments) == 1:
+            if actor["kind"] == "client":
+                return self._error(403, "Forbidden")
+            project_id = query.get("customerProjectId", "")
+            if project_id == "proj-a":
+                return self._json(200, list(self.milestones))
+            return self._json(200, [])
+        return self._error(404, "NotFound")
+
+    # -- TM-04 / outage / seed measurements -----------------------------
+
+    def evaluate_tm04(self) -> Tm04Result:
+        decisions = {case.id: self._fake_cedar_decision(case) for case in TM04_CASES}
+        return Tm04Result(supported=True, reason=None, decisions=decisions)
+
+    @staticmethod
+    def _fake_cedar_decision(case: Tm04Case) -> str:
+        if case.principal_type == "Client":
+            return "ALLOW"
+        roles = set(case.roles)
+        unrestricted = bool(roles & UNRESTRICTED_ROLES) or not (roles & SCOPED_ROLES)
+        if unrestricted:
+            return "ALLOW"
+        target = set(case.target_customers)
+        if not target:
+            return "DENY"
+        return "ALLOW" if set(case.assigned_customers) & target else "DENY"
+
+    def policy_outage_disabled(self) -> tuple[bool, str]:
+        return (
+            True,
+            (
+                "fake: GALAXY_POLICY_FORCE_FAIL absent on "
+                "ProductOrderingApiFunction, ServiceOrderingApiFunction"
+            ),
+        )
+
+    def projection_counts(self) -> tuple[int, int]:
+        own = sum(1 for order in self.orders.values() if self._order_customers(order))
+        inherited = 6
+        return own, own + inherited
+
+    def service_customer_distribution(self) -> dict[str, int]:
+        distribution: dict[str, int] = {}
+        for service in self.services.values():
+            key = service["effective_customer"] or "<none>"
+            distribution[key] = distribution.get(key, 0) + 1
+        return distribution
+
+
+# ---------------------------------------------------------------------------
+# Live API (HTTP + real Verified Permissions + dev DSQL)
+# ---------------------------------------------------------------------------
+
+
+class LiveSmokeApi:
+    """Live dev client: HTTP read calls, real Verified Permissions direct
+    IsAuthorized checks (TM-04), the ordering API Lambda environment check
+    (policy outage toggle absent) and Foundation DSQL projection queries."""
+
+    is_live = True
+
+    def __init__(
+        self,
+        *,
+        product_ordering_url: str,
+        service_ordering_url: str,
+        project_management_url: str,
+        policy_store_id: str,
+        dsql_endpoint: str,
+        region: str,
+    ) -> None:
+        self._bases = {
+            API_PO: product_ordering_url.rstrip("/"),
+            API_SO: service_ordering_url.rstrip("/"),
+            API_PM: project_management_url.rstrip("/"),
+        }
+        self.policy_store_id = policy_store_id
+        self.dsql_endpoint = dsql_endpoint
+        self.region = region
+        self.timeout_s = 30
+
+    def request(
+        self,
+        api: str,
+        method: str,
+        path: str,
+        *,
+        token: str | None = None,
+        params: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> HttpResponse:
+        base = self._bases[api]
+        url = base + path
+        if params:
+            query = urllib.parse.urlencode(
+                {key: value for key, value in params.items() if value is not None}
+            )
+            if query:
+                url = f"{url}?{query}"
+        request_headers: dict[str, str] = {"Accept": "application/json"}
+        if headers:
+            request_headers.update(headers)
+        if token:
+            request_headers["Authorization"] = f"Bearer {token}"
+        request = urllib.request.Request(url, method=method, headers=request_headers)
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout_s) as response:
+                raw = response.read()
+                return HttpResponse(
+                    response.status,
+                    _decode_json(raw),
+                    {
+                        str(key).lower(): str(value)
+                        for key, value in response.headers.items()
+                    },
+                )
+        except urllib.error.HTTPError as exc:
+            raw = exc.read()
+            return HttpResponse(
+                exc.code,
+                _decode_json(raw),
+                {
+                    str(key).lower(): str(value)
+                    for key, value in (exc.headers or {}).items()
+                },
+            )
+        except urllib.error.URLError as exc:
+            raise SmokeError(f"could not reach the {api} API ({exc.reason})") from exc
+
+    def evaluate_tm04(self) -> Tm04Result:
+        try:
+            import boto3
+            from botocore.config import Config as BotoConfig
+            from botocore.exceptions import ClientError
+        except ImportError as exc:
+            raise ConfigError(
+                "boto3 is required for the TM-04 real Verified Permissions check"
+            ) from exc
+        client = boto3.client(
+            "verifiedpermissions",
+            region_name=self.region,
+            config=BotoConfig(
+                connect_timeout=10,
+                read_timeout=10,
+                retries={"max_attempts": 1, "mode": "standard"},
+            ),
+        )
+        decisions: dict[str, str] = {}
+        for case in TM04_CASES:
+            kwargs = tm04_case_request(case, self.policy_store_id)
+            try:
+                response = client.is_authorized(**kwargs)
+            except ClientError as exc:
+                response_error = (
+                    exc.response.get("Error", {})
+                    if isinstance(exc.response, dict)
+                    else {}
+                )
+                code = (
+                    str(response_error.get("Code", ""))
+                    if isinstance(response_error, dict)
+                    else ""
+                )
+                message = (
+                    str(response_error.get("Message", "")).lower()
+                    if isinstance(response_error, dict)
+                    else ""
+                )
+                if code == "ValidationException" or any(
+                    token in message
+                    for token in (
+                        "containsany",
+                        "operator",
+                        "syntax",
+                        "not supported",
+                        "unsupported",
+                    )
+                ):
+                    return Tm04Result(
+                        supported=False,
+                        reason=code or "containsAny operator rejected",
+                        decisions={},
+                    )
+                raise ConfigError(
+                    f"TM-04 Verified Permissions call failed "
+                    f"({code or type(exc).__name__})"
+                ) from exc
+            except Exception as exc:
+                raise ConfigError(
+                    f"TM-04 Verified Permissions call failed ({type(exc).__name__})"
+                ) from exc
+            decisions[case.id] = str(response.get("decision", ""))
+        return Tm04Result(supported=True, reason=None, decisions=decisions)
+
+    def policy_outage_disabled(self) -> tuple[bool, str]:
+        try:
+            import boto3
+            from botocore.exceptions import ClientError
+        except ImportError as exc:
+            raise ConfigError("boto3 is required for the policy outage check") from exc
+        lam = boto3.client("lambda", region_name=self.region)
+        wanted = {
+            "ProductOrderingApiFunction": PRODUCT_ORDERING_STACK,
+            "ServiceOrderingApiFunction": SERVICE_ORDERING_STACK,
+        }
+        functions: list[str] = []
+        try:
+            marker: str | None = None
+            while True:
+                kwargs: dict[str, Any] = {}
+                if marker:
+                    kwargs["Marker"] = marker
+                page = lam.list_functions(**kwargs)
+                for function in page.get("Functions", []):
+                    name = str(function.get("FunctionName", ""))
+                    for construct, stack in wanted.items():
+                        if (
+                            name.startswith(f"{stack}-")
+                            and construct in name
+                            and name not in functions
+                        ):
+                            functions.append(name)
+                marker = page.get("NextMarker")
+                if not marker:
+                    break
+        except ClientError as exc:
+            response_error = (
+                exc.response.get("Error", {}) if isinstance(exc.response, dict) else {}
+            )
+            code = (
+                str(response_error.get("Code", ""))
+                if isinstance(response_error, dict)
+                else ""
+            )
+            return False, f"lambda list failed ({code or type(exc).__name__})"
+        if not functions:
+            return False, "ordering API functions not found in this account/region"
+        flagged: list[str] = []
+        for name in functions:
+            try:
+                config = lam.get_function_configuration(FunctionName=name)
+            except ClientError as exc:
+                response_error = (
+                    exc.response.get("Error", {})
+                    if isinstance(exc.response, dict)
+                    else {}
+                )
+                code = (
+                    str(response_error.get("Code", ""))
+                    if isinstance(response_error, dict)
+                    else ""
+                )
+                return (
+                    False,
+                    (
+                        f"get_function_configuration failed on {name} "
+                        f"({code or type(exc).__name__})"
+                    ),
+                )
+            env = (config.get("Environment") or {}).get("Variables") or {}
+            if "GALAXY_POLICY_FORCE_FAIL" in env:
+                flagged.append(name)
+        if flagged:
+            return False, f"GALAXY_POLICY_FORCE_FAIL present on: {', '.join(flagged)}"
+        return (
+            True,
+            f"GALAXY_POLICY_FORCE_FAIL absent on: {', '.join(sorted(functions))}",
+        )
+
+    def _dsql_connect(self) -> Any:
+        try:
+            from aurora_dsql_psycopg import connect
+        except ImportError as exc:
+            raise ConfigError(
+                "aurora_dsql_psycopg is required for the projection and "
+                "service distribution seed counts"
+            ) from exc
+        try:
+            conn = connect(host=self.dsql_endpoint, region=self.region, user="admin")
+        except Exception as exc:
+            raise SmokeError(
+                f"could not connect to the dev DSQL cluster ({type(exc).__name__})"
+            ) from exc
+        conn.autocommit = True
+        return conn
+
+    def projection_counts(self) -> tuple[int, int]:
+        conn = self._dsql_connect()
+        try:
+            with conn.transaction(), conn.cursor() as cursor:
+                cursor.execute(
+                    "SELECT count(*) FROM product_order_customer "
+                    "WHERE inherited = false"
+                )
+                own_row = cursor.fetchone()
+                cursor.execute("SELECT count(*) FROM product_order_customer")
+                total_row = cursor.fetchone()
+            own = int(own_row[0]) if own_row is not None else 0
+            total = int(total_row[0]) if total_row is not None else 0
+            return own, total
+        except SmokeError:
+            raise
+        except Exception as exc:
+            raise SmokeError(
+                f"projection row count query failed ({type(exc).__name__})"
+            ) from exc
+        finally:
+            conn.close()
+
+    def service_customer_distribution(self) -> dict[str, int]:
+        conn = self._dsql_connect()
+        try:
+            with conn.transaction(), conn.cursor() as cursor:
+                cursor.execute(
+                    "SELECT s.id, c.customer_key FROM service_order s "
+                    "JOIN product_order_customer c "
+                    "ON c.product_order_id::text = s.product_order_id"
+                )
+                joined_rows = cursor.fetchall()
+                cursor.execute("SELECT count(*) FROM service_order")
+                total_row = cursor.fetchone()
+            total = int(total_row[0]) if total_row is not None else 0
+            keys_by_service: dict[str, set[str]] = {}
+            for row in joined_rows:
+                if row is None or len(row) < 2:
+                    continue
+                keys_by_service.setdefault(str(row[0]), set()).add(str(row[1]))
+            distribution: dict[str, int] = {}
+            for keys in keys_by_service.values():
+                for key in keys:
+                    distribution[key] = distribution.get(key, 0) + 1
+            distribution["<none>"] = total - len(keys_by_service)
+            return distribution
+        except SmokeError:
+            raise
+        except Exception as exc:
+            raise SmokeError(
+                f"service customer distribution query failed ({type(exc).__name__})"
+            ) from exc
+        finally:
+            conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Live configuration / token resolution (boto3 imported lazily)
+# ---------------------------------------------------------------------------
+
+
+def _load_outputs() -> dict[str, Any]:
+    if not OUTPUTS_FILE.exists():
+        raise ConfigError(
+            f"outputs file not found: {OUTPUTS_FILE}. Pass the URL/token flags "
+            "or deploy the dev stacks first."
+        )
+    try:
+        data = json.loads(OUTPUTS_FILE.read_text())
+    except json.JSONDecodeError as exc:
+        raise ConfigError(f"outputs file is not valid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ConfigError("outputs file is not a JSON object")
+    return data
+
+
+def _resolve_output_value(outputs: dict[str, Any], stack: str, key: str) -> str | None:
+    value = (outputs.get(stack) or {}).get(key)
+    return str(value) if value else None
+
+
+def _resolve_api_url(
+    outputs: dict[str, Any],
+    stack: str,
+    output_key: str,
+    base_path: str,
+    cli_value: str | None,
+    label: str,
+    allow_any: bool,
+) -> str:
+    if cli_value:
+        url = cli_value
+    else:
+        endpoint = _resolve_output_value(outputs, stack, output_key)
+        if not endpoint:
+            raise ConfigError(
+                f"{label} is required ({stack}.{output_key} not found in outputs)"
+            )
+        url = endpoint.rstrip("/") + base_path
+    return validate_api_url(url, label, allow_any=allow_any)
+
+
+def _read_secret(secret_name: str, region: str) -> str:
+    import boto3
+
+    try:
+        secretsmanager = boto3.client("secretsmanager", region_name=region)
+        return str(
+            secretsmanager.get_secret_value(SecretId=secret_name)["SecretString"]
+        )
+    except Exception as exc:
+        raise ConfigError(
+            f"secret {secret_name} is not readable ({type(exc).__name__}); "
+            "check AWS credentials (aws login --profile aws-toolkit) and the dev seed"
+        ) from exc
+
+
+def _sign_in(*, username: str, secret_name: str, client_id: str, region: str) -> str:
+    import boto3
+
+    password = _read_secret(secret_name, region)
+    try:
+        cognito = boto3.client("cognito-idp", region_name=region)
+        response = cognito.initiate_auth(
+            ClientId=client_id,
+            AuthFlow="USER_PASSWORD_AUTH",
+            AuthParameters={"USERNAME": username, "PASSWORD": password},
+        )
+    except Exception as exc:
+        raise ConfigError(
+            f"sign-in failed for demo user '{username}' ({type(exc).__name__}); "
+            "check the seeded users or pass the token flag explicitly"
+        ) from exc
+    token = (response.get("AuthenticationResult") or {}).get("AccessToken")
+    if not isinstance(token, str) or not token:
+        raise ConfigError(f"sign-in for '{username}' returned no AccessToken")
+    return token
+
+
+def _resolve_service_ordering_client_id(outputs: dict[str, Any]) -> str:
+    component_identities = outputs.get(COMPONENT_IDENTITIES_STACK) or {}
+    raw = component_identities.get("PublisherClientIds")
+    if isinstance(raw, str) and raw:
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            parsed = None
+        if isinstance(parsed, dict):
+            value = parsed.get("service-ordering")
+            if isinstance(value, str) and value:
+                return value
+    for key, value in component_identities.items():
+        lowered = str(key).lower()
+        if (
+            "serviceordering" in lowered
+            and "clientid" in lowered
+            and isinstance(value, str)
+            and value
+        ):
+            return value
+    raise ConfigError(
+        f"{COMPONENT_IDENTITIES_STACK}.PublisherClientIds has no service-ordering "
+        "client id — deploy ComponentIdentities or pass --m2m-token"
+    )
+
+
+def _resolve_token_endpoint(identity: dict[str, Any], region: str) -> str:
+    domain = str(identity.get("UserPoolDomain", ""))
+    if not domain:
+        raise ConfigError(
+            f"{IDENTITY_STACK}.UserPoolDomain missing — pass --m2m-token or "
+            "deploy the Identity stack"
+        )
+    base = domain.rstrip("/")
+    if not base.startswith(("http://", "https://")):
+        base = f"https://{base}.auth.{region}.amazoncognito.com"
+    return f"{base}/oauth2/token"
+
+
+def _client_credentials_token(
+    *, client_id: str, secret_name: str, token_endpoint: str, region: str
+) -> str:
+    secret = _read_secret(secret_name, region)
+    body = urllib.parse.urlencode(
+        {
+            "grant_type": "client_credentials",
+            "client_id": client_id,
+            "client_secret": secret,
+        }
+    ).encode()
+    request = urllib.request.Request(
+        token_endpoint,
+        data=body,
+        method="POST",
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            payload = json.loads(response.read())
+    except Exception as exc:
+        raise ConfigError(
+            f"M2M client-credentials grant failed for client '{client_id}' "
+            f"({type(exc).__name__}); check the secret and Identity stack outputs"
+        ) from exc
+    token = payload.get("access_token") if isinstance(payload, dict) else None
+    if not isinstance(token, str) or not token:
+        raise ConfigError("M2M token response carried no access_token")
+    return token
+
+
+def resolve_tokens(args: Any, outputs: dict[str, Any], region: str) -> dict[str, str]:
+    identity = outputs.get(IDENTITY_STACK) or {}
+    client_id = str(identity.get("UserPoolClientId", ""))
+    values: dict[str, str] = {}
+    for key, cli_value in (
+        ("admin", args.admin_token),
+        ("pm", args.pm_token),
+        ("ops", args.ops_token),
+    ):
+        if cli_value:
+            values[key] = cli_value
+            continue
+        if not client_id:
+            raise ConfigError(
+                f"{IDENTITY_STACK}.UserPoolClientId missing — pass "
+                f"--{key}-token or deploy the Identity stack"
+            )
+        username, secret_name = LIVE_USERS[key]
+        values[key] = _sign_in(
+            username=username,
+            secret_name=secret_name,
+            client_id=client_id,
+            region=region,
+        )
+    if args.m2m_token:
+        values["m2m"] = args.m2m_token
+    else:
+        m2m_client_id = _resolve_service_ordering_client_id(outputs)
+        token_endpoint = _resolve_token_endpoint(identity, region)
+        values["m2m"] = _client_credentials_token(
+            client_id=m2m_client_id,
+            secret_name=M2M_SECRET,
+            token_endpoint=token_endpoint,
+            region=region,
+        )
+    return values
+
+
+# ---------------------------------------------------------------------------
+# Smoke legs
+# ---------------------------------------------------------------------------
+
+
+def _portal_umbrella_child_check(
+    api: SmokeApi, pm_token: str, admin_items: list[Any]
+) -> tuple[bool, str]:
+    umbrellas: list[str] = []
+    children: list[tuple[str, str | None]] = []
+    for item in admin_items:
+        if not isinstance(item, dict):
+            continue
+        if "customer-a" not in _customer_set(item):
+            continue
+        order_id = item.get("id")
+        if not isinstance(order_id, str) or not order_id:
+            continue
+        classification = item.get("orderClassification")
+        if classification == "umbrella":
+            umbrellas.append(order_id)
+        elif classification == "child":
+            parent = item.get("parentOrderReference")
+            parent_id = parent.get("id") if isinstance(parent, dict) else None
+            children.append(
+                (
+                    order_id,
+                    parent_id if isinstance(parent_id, str) else None,
+                )
+            )
+    umbrella_id = umbrellas[0] if umbrellas else None
+    child_id: str | None = None
+    if umbrella_id:
+        child_id = next(
+            (cid for cid, parent in children if parent == umbrella_id), None
+        )
+    if child_id is None and children:
+        child_id = children[0][0]
+
+    portal_ids: list[str] = []
+    portal_note = "portal-milestones"
+    try:
+        projects = api.request(
+            API_PM, "GET", "/customerProject", token=pm_token, params={"limit": 100}
+        )
+        if projects.status == 200 and isinstance(projects.body, list):
+            for project in projects.body[:20]:
+                project_id = project.get("id") if isinstance(project, dict) else None
+                if not isinstance(project_id, str) or not project_id:
+                    continue
+                milestones = api.request(
+                    API_PM,
+                    "GET",
+                    "/milestone",
+                    token=pm_token,
+                    params={"customerProjectId": project_id, "limit": 100},
+                )
+                if milestones.status != 200 or not isinstance(milestones.body, list):
+                    continue
+                for milestone in milestones.body:
+                    order_id = (
+                        milestone.get("orderId")
+                        if isinstance(milestone, dict)
+                        else None
+                    )
+                    if (
+                        isinstance(order_id, str)
+                        and order_id
+                        and order_id not in portal_ids
+                    ):
+                        portal_ids.append(order_id)
+        else:
+            portal_note = f"admin-seed (portal milestones status={projects.status})"
+    except SmokeError:
+        portal_note = "admin-seed (portal milestones unavailable)"
+
+    verified: dict[str, int] = {}
+    portal_failures: list[str] = []
+    for order_id in portal_ids[:50]:
+        response = api.request(
+            API_PO, "GET", f"/productOrder/{order_id}", token=pm_token
+        )
+        verified[order_id] = response.status
+        if response.status != 200:
+            portal_failures.append(order_id)
+            continue
+        classification = (
+            response.body.get("orderClassification")
+            if isinstance(response.body, dict)
+            else None
+        )
+        if umbrella_id is None and classification == "umbrella":
+            umbrella_id = order_id
+        if child_id is None and classification == "child":
+            child_id = order_id
+
+    for required_id in (umbrella_id, child_id):
+        if required_id and required_id not in verified:
+            response = api.request(
+                API_PO, "GET", f"/productOrder/{required_id}", token=pm_token
+            )
+            verified[required_id] = response.status
+
+    required_ok = bool(umbrella_id and child_id and umbrella_id != child_id)
+    required_statuses_ok = all(
+        status == 200
+        for order_id, status in verified.items()
+        if order_id in {umbrella_id, child_id}
+    )
+    portal_ok = not portal_failures
+    ok = required_ok and required_statuses_ok and portal_ok
+    detail = (
+        f"source={portal_note} portal_ids={len(portal_ids)} "
+        f"umbrella={umbrella_id or 'missing'} child={child_id or 'missing'} "
+        f"checked={len(verified)} "
+        + (f"non200={portal_failures}" if portal_failures else "all 200")
+    )
+    if not required_ok:
+        detail += (
+            "; no customer-a umbrella/child orders found in the admin seed "
+            "or Portal milestones"
+        )
+    return ok, detail
+
+
+def run_smoke(
+    api: SmokeApi, tokens: dict[str, str], *, perf_requests: int = MIN_PERF_SAMPLES
+) -> int:
+    """Run every smoke leg; return 0 on all-green, 1 otherwise."""
+    failures: list[str] = []
+
+    def check(name: str, ok: bool, detail: str = "") -> None:
+        print(
+            f"{'PASS' if ok else 'FAIL'}  {name}" + (f" — {detail}" if detail else "")
+        )
+        if not ok:
+            failures.append(name)
+
+    for name, ok, detail in static_source_checks():
+        check(name, ok, detail)
+
+    admin = tokens.get("admin", "")
+    pm = tokens.get("pm", "")
+    ops = tokens.get("ops", "")
+    m2m = tokens.get("m2m", "")
+    for key, value in (("admin", admin), ("pm", pm), ("ops", ops), ("m2m", m2m)):
+        if not value:
+            raise SmokeError(f"missing token for {key}")
+
+    # ---- seed data: admin product list + distribution + discovery ------
+    admin_orders = api.request(
+        API_PO, "GET", "/productOrder", token=admin, params={"limit": 1000, "offset": 0}
+    )
+    admin_items = admin_orders.body if isinstance(admin_orders.body, list) else []
+    header_total = admin_orders.headers.get("x-total-count", "")
+    header_result = admin_orders.headers.get("x-result-count", "")
+    measured_product = product_distribution(admin_items)
+    product_problems = distribution_problems(
+        measured_product, EXPECTED_PRODUCT_DISTRIBUTION
+    )
+    check(
+        "dev seed: admin product list X-Total-Count 384 and distribution "
+        "60/27/17/17/263 matches documented seed",
+        admin_orders.status == 200
+        and header_total == str(EXPECTED_PRODUCT_TOTAL)
+        and header_result == str(EXPECTED_PRODUCT_TOTAL)
+        and len(admin_items) == EXPECTED_PRODUCT_TOTAL
+        and not product_problems,
+        f"status={admin_orders.status} total={header_total} result={header_result} "
+        f"n={len(admin_items)} {_format_distribution(measured_product)} "
+        + (" ".join(product_problems) if product_problems else "matches seed"),
+    )
+
+    po_a_item = _pick_order(
+        admin_items, lambda item: _customer_set(item) == {"customer-a"}
+    )
+    po_b_item = _pick_order(
+        admin_items, lambda item: _customer_set(item) == {"customer-b"}
+    )
+    po_n_item = _pick_order(admin_items, lambda item: not _customer_set(item))
+    po_a = _order_id(po_a_item)
+    po_b = _order_id(po_b_item)
+    po_n = _order_id(po_n_item)
+    po_a_customers = _customer_set(po_a_item) if po_a_item else set()
+    po_b_customers = _customer_set(po_b_item) if po_b_item else set()
+    po_n_customers = _customer_set(po_n_item) if po_n_item else set()
+    discovery_ok = (
+        bool(po_a and po_b and po_n)
+        and len({po_a, po_b, po_n}) == 3
+        and po_a_customers == {"customer-a"}
+        and po_b_customers == {"customer-b"}
+        and po_n_customers == set()
+    )
+    check(
+        "existing-seed discovery: po-a (customer-a), po-b (customer-b), "
+        "po-n (no customer) without order submission",
+        discovery_ok,
+        f"po-a={po_a or 'missing'} po-b={po_b or 'missing'} po-n={po_n or 'missing'}",
+    )
+
+    # ---- seed data: projection rows + service distribution -------------
+    own_rows, total_rows = api.projection_counts()
+    inherited_rows = total_rows - own_rows
+    check(
+        "dev seed: product_order_customer 121 own-customer rows "
+        "(+ inherited revision rows)",
+        own_rows == EXPECTED_OWN_PROJECTION_ROWS and total_rows >= own_rows,
+        f"own={own_rows} inherited={inherited_rows} total={total_rows}",
+    )
+    measured_service = api.service_customer_distribution()
+    service_problems = distribution_problems(
+        measured_service, EXPECTED_SERVICE_DISTRIBUTION
+    )
+    check(
+        "dev seed: service-order customer distribution 30/20/10/40 "
+        "matches documented seed",
+        not service_problems,
+        _format_distribution(measured_service)
+        + (" " + " ".join(service_problems) if service_problems else ""),
+    )
+
+    # ---- galaxy-pm product collection ----------------------------------
+    pm_page1 = api.request(
+        API_PO, "GET", "/productOrder", token=pm, params={"limit": 50, "offset": 0}
+    )
+    pm_items1 = pm_page1.body if isinstance(pm_page1.body, list) else []
+    page1_total = pm_page1.headers.get("x-total-count", "")
+    page1_result = pm_page1.headers.get("x-result-count", "")
+    page1_customers_ok = bool(pm_items1) and all(
+        _customer_set(item) == {"customer-a"} for item in pm_items1
+    )
+    check(
+        "galaxy-pm product list: X-Total-Count 60, X-Result-Count 50 and "
+        "every item customer-a",
+        pm_page1.status == 200
+        and page1_total == "60"
+        and page1_result == "50"
+        and len(pm_items1) == 50
+        and page1_customers_ok,
+        f"status={pm_page1.status} total={page1_total} result={page1_result} "
+        f"n={len(pm_items1)} customers_ok={page1_customers_ok}",
+    )
+    pm_page2 = api.request(
+        API_PO,
+        "GET",
+        "/productOrder",
+        token=pm,
+        params={"limit": 50, "offset": 50},
+    )
+    pm_items2 = pm_page2.body if isinstance(pm_page2.body, list) else []
+    page2_total = pm_page2.headers.get("x-total-count", "")
+    page2_result = pm_page2.headers.get("x-result-count", "")
+    page2_customers_ok = bool(pm_items2) and all(
+        _customer_set(item) == {"customer-a"} for item in pm_items2
+    )
+    check(
+        "galaxy-pm product list offset=50&limit=50: 10 orders and X-Total-Count 60",
+        pm_page2.status == 200
+        and page2_total == "60"
+        and page2_result == "10"
+        and len(pm_items2) == 10
+        and page2_customers_ok,
+        f"status={pm_page2.status} total={page2_total} result={page2_result} "
+        f"n={len(pm_items2)} customers_ok={page2_customers_ok}",
+    )
+
+    # ---- galaxy-pm single reads ----------------------------------------
+    if po_a:
+        po_a_resp = api.request(API_PO, "GET", f"/productOrder/{po_a}", token=pm)
+        body_id = po_a_resp.body.get("id") if isinstance(po_a_resp.body, dict) else None
+        check(
+            "galaxy-pm GET /productOrder/{po-a} -> 200",
+            po_a_resp.status == 200 and body_id == po_a,
+            f"status={po_a_resp.status} id={body_id}",
+        )
+    else:
+        check(
+            "galaxy-pm GET /productOrder/{po-a} -> 200",
+            False,
+            "po-a not discovered from the admin seed",
+        )
+    if po_b:
+        po_b_resp = api.request(API_PO, "GET", f"/productOrder/{po_b}", token=pm)
+        po_b_problems = refusal_problems(
+            po_b_resp, 403, forbidden_substrings=(po_b, "customer-b")
+        )
+        check(
+            "galaxy-pm GET /productOrder/{po-b} -> 403 TMF Error, no order data "
+            "or count headers",
+            not po_b_problems,
+            "; ".join(po_b_problems)
+            if po_b_problems
+            else "status=403 keys subset of TMF Error, no counts",
+        )
+    else:
+        check(
+            "galaxy-pm GET /productOrder/{po-b} -> 403 TMF Error, no order data "
+            "or count headers",
+            False,
+            "po-b not discovered from the admin seed",
+        )
+    if po_n:
+        po_n_resp = api.request(API_PO, "GET", f"/productOrder/{po_n}", token=pm)
+        po_n_problems = refusal_problems(po_n_resp, 403, forbidden_substrings=(po_n,))
+        check(
+            "galaxy-pm GET /productOrder/{po-n} -> 403 TMF Error, no order data "
+            "or count headers",
+            not po_n_problems,
+            "; ".join(po_n_problems)
+            if po_n_problems
+            else "status=403 keys subset of TMF Error, no counts",
+        )
+    else:
+        check(
+            "galaxy-pm GET /productOrder/{po-n} -> 403 TMF Error, no order data "
+            "or count headers",
+            False,
+            "po-n not discovered from the admin seed",
+        )
+
+    # ---- galaxy-pm service collection ----------------------------------
+    pm_services = api.request(
+        API_SO, "GET", "/serviceOrder", token=pm, params={"limit": 1000, "offset": 0}
+    )
+    pm_service_items = pm_services.body if isinstance(pm_services.body, list) else []
+    service_total = pm_services.headers.get("x-total-count", "")
+    service_result = pm_services.headers.get("x-result-count", "")
+    so_a = next(
+        (
+            str(item["id"])
+            for item in pm_service_items
+            if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"]
+        ),
+        None,
+    )
+    check(
+        "galaxy-pm service list: X-Total-Count 30 / X-Result-Count 30",
+        pm_services.status == 200
+        and service_total == "30"
+        and service_result == "30"
+        and len(pm_service_items) == 30
+        and so_a is not None,
+        f"status={pm_services.status} total={service_total} result={service_result} "
+        f"n={len(pm_service_items)} so-a={so_a or 'missing'}",
+    )
+
+    # ---- unrestricted readers ------------------------------------------
+    for role_label, token in (("admin", admin), ("orderOperations", ops)):
+        resp = api.request(
+            API_PO,
+            "GET",
+            "/productOrder",
+            token=token,
+            params={"limit": 1000, "offset": 0},
+        )
+        total = resp.headers.get("x-total-count", "")
+        result = resp.headers.get("x-result-count", "")
+        items = resp.body if isinstance(resp.body, list) else []
+        check(
+            f"{role_label} product list: X-Total-Count 384 / X-Result-Count 384",
+            resp.status == 200
+            and total == "384"
+            and result == "384"
+            and len(items) == 384,
+            f"status={resp.status} total={total} result={result} n={len(items)}",
+        )
+    for role_label, token in (("orderOperations", ops), ("admin", admin)):
+        resp = api.request(
+            API_SO,
+            "GET",
+            "/serviceOrder",
+            token=token,
+            params={"limit": 1000, "offset": 0},
+        )
+        total = resp.headers.get("x-total-count", "")
+        result = resp.headers.get("x-result-count", "")
+        items = resp.body if isinstance(resp.body, list) else []
+        check(
+            f"{role_label} service list: X-Total-Count 100 / X-Result-Count 100",
+            resp.status == 200
+            and total == "100"
+            and result == "100"
+            and len(items) == 100,
+            f"status={resp.status} total={total} result={result} n={len(items)}",
+        )
+
+    # ---- machine Client (service-ordering M2M) -------------------------
+    m2m_product = api.request(
+        API_PO,
+        "GET",
+        "/productOrder",
+        token=m2m,
+        params={"limit": 1000, "offset": 0},
+    )
+    m2m_product_items = m2m_product.body if isinstance(m2m_product.body, list) else []
+    check(
+        "machine Client (service-ordering M2M) product list: 384",
+        m2m_product.status == 200
+        and m2m_product.headers.get("x-total-count", "") == "384"
+        and m2m_product.headers.get("x-result-count", "") == "384"
+        and len(m2m_product_items) == 384,
+        f"status={m2m_product.status} "
+        f"total={m2m_product.headers.get('x-total-count', '')} "
+        f"result={m2m_product.headers.get('x-result-count', '')} "
+        f"n={len(m2m_product_items)}",
+    )
+    m2m_service = api.request(
+        API_SO,
+        "GET",
+        "/serviceOrder",
+        token=m2m,
+        params={"limit": 1000, "offset": 0},
+    )
+    m2m_service_items = m2m_service.body if isinstance(m2m_service.body, list) else []
+    check(
+        "machine Client (service-ordering M2M) service list: 100",
+        m2m_service.status == 200
+        and m2m_service.headers.get("x-total-count", "") == "100"
+        and m2m_service.headers.get("x-result-count", "") == "100"
+        and len(m2m_service_items) == 100,
+        f"status={m2m_service.status} "
+        f"total={m2m_service.headers.get('x-total-count', '')} "
+        f"result={m2m_service.headers.get('x-result-count', '')} "
+        f"n={len(m2m_service_items)}",
+    )
+
+    # ---- auditRecord unchanged -----------------------------------------
+    audit_pm = api.request(API_PO, "GET", "/auditRecord", token=pm, params={"limit": 1})
+    audit_pm_problems = refusal_problems(audit_pm, 403)
+    check(
+        "auditRecord: galaxy-pm -> 403 TMF Error, no count headers",
+        not audit_pm_problems,
+        "; ".join(audit_pm_problems)
+        if audit_pm_problems
+        else "status=403 keys subset of TMF Error, no counts",
+    )
+    audit_ops = api.request(
+        API_PO, "GET", "/auditRecord", token=ops, params={"limit": 1}
+    )
+    audit_ops_items = audit_ops.body if isinstance(audit_ops.body, list) else []
+    check(
+        "auditRecord: orderOperations -> 200",
+        audit_ops.status == 200 and isinstance(audit_ops.body, list),
+        f"status={audit_ops.status} n={len(audit_ops_items)}",
+    )
+
+    # ---- Portal umbrella/child order ids -------------------------------
+    portal_ok, portal_detail = _portal_umbrella_child_check(api, pm, admin_items)
+    check(
+        "Portal umbrella/child order ids read 200 for galaxy-pm",
+        portal_ok,
+        portal_detail,
+    )
+
+    # ---- policy outage path not enabled in dev -------------------------
+    disabled, outage_detail = api.policy_outage_disabled()
+    outage_ok, outage_message = policy_outage_check(disabled, outage_detail)
+    check(
+        "policy outage path not enabled in dev (GALAXY_POLICY_FORCE_FAIL absent "
+        "on both ordering API functions)",
+        outage_ok,
+        outage_message,
+    )
+
+    # ---- TM-04 real Verified Permissions -------------------------------
+    tm04_result = api.evaluate_tm04()
+    for name, ok, detail in evaluate_tm04_checks(tm04_result):
+        check(name, ok, detail)
+    if not tm04_result.supported:
+        print(
+            "TM-04: route the _CONTAINS_ANY = False no-sentinel fallback "
+            "to backend-developer"
+        )
+
+    # ---- performance measurement ---------------------------------------
+    shape_specs: list[ShapeSpec] = [
+        ShapeSpec(
+            id="product_collection_limit_50",
+            label="product collection limit=50",
+            api=API_PO,
+            path="/productOrder",
+            params={"limit": 50, "offset": 0},
+            p50_ms=200.0,
+            p95_ms=600.0,
+        ),
+        ShapeSpec(
+            id="product_collection_limit_1000",
+            label="product collection limit=1000",
+            api=API_PO,
+            path="/productOrder",
+            params={"limit": 1000, "offset": 0},
+            p50_ms=200.0,
+            p95_ms=1000.0,
+        ),
+        ShapeSpec(
+            id="product_single_order",
+            label="product single order",
+            api=API_PO,
+            path=f"/productOrder/{po_a}" if po_a else "",
+            params=None,
+            p50_ms=150.0,
+            p95_ms=500.0,
+        ),
+        ShapeSpec(
+            id="product_item_relationships",
+            label="product item relationships",
+            api=API_PO,
+            path=(f"/productOrder/{po_a}/productOrderItemRelationship" if po_a else ""),
+            params={"limit": 50, "offset": 0},
+            p50_ms=150.0,
+            p95_ms=500.0,
+        ),
+        ShapeSpec(
+            id="service_collection_limit_50",
+            label="service collection limit=50",
+            api=API_SO,
+            path="/serviceOrder",
+            params={"limit": 50, "offset": 0},
+            p50_ms=200.0,
+            p95_ms=600.0,
+        ),
+        ShapeSpec(
+            id="service_single_order",
+            label="service single order",
+            api=API_SO,
+            path=f"/serviceOrder/{so_a}" if so_a else "",
+            params=None,
+            p50_ms=150.0,
+            p95_ms=500.0,
+        ),
+    ]
+    for shape in shape_specs:
+        if not shape.path:
+            check(
+                _perf_check_name(shape),
+                False,
+                "seed order id for this shape was not discovered",
+            )
+            continue
+        warmup = api.request(
+            shape.api, "GET", shape.path, token=pm, params=shape.params
+        )
+        if warmup.status != 200:
+            check(
+                _perf_check_name(shape),
+                False,
+                f"warm-up request status={warmup.status}",
+            )
+            continue
+        samples: list[float] = []
+        measurement_failure = ""
+        for _ in range(perf_requests):
+            started_ns = time.perf_counter_ns()
+            response = api.request(
+                shape.api, "GET", shape.path, token=pm, params=shape.params
+            )
+            elapsed_ms = (time.perf_counter_ns() - started_ns) / 1_000_000.0
+            if response.status != 200:
+                measurement_failure = f"measured request status={response.status}"
+                break
+            samples.append(elapsed_ms)
+        if measurement_failure:
+            check(_perf_check_name(shape), False, measurement_failure)
+            continue
+        ok, detail = performance_verdict(shape, samples)
+        check(_perf_check_name(shape), ok, detail)
+
+    return 1 if failures else 0
+
+
+# ---------------------------------------------------------------------------
+# Self-check and entry points
+# ---------------------------------------------------------------------------
+
+
+def self_check() -> int:
+    api = FakeSmokeApi()
+    tokens = {
+        "admin": "tok-admin",
+        "pm": "tok-pm",
+        "ops": "tok-ops",
+        "m2m": "tok-m2m",
+    }
+    code = run_smoke(api, tokens, perf_requests=MIN_PERF_SAMPLES)
+    if code != 0:
+        print(f"smoke self-check FAILED (exit {code})")
+        return code
+
+    failures: list[str] = []
+
+    def check(name: str, ok: bool, detail: str = "") -> None:
+        print(
+            f"{'PASS' if ok else 'FAIL'}  {name}" + (f" — {detail}" if detail else "")
+        )
+        if not ok:
+            failures.append(name)
+
+    # Negative control: unsupported containsAny records the routing.
+    unsupported = evaluate_tm04_checks(
+        Tm04Result(supported=False, reason="ValidationException", decisions={})
+    )
+    unsupported_detail = " | ".join(detail for _, ok, detail in unsupported if not ok)
+    check(
+        "self-check: TM-04 unsupported containsAny fails and routes the "
+        "_CONTAINS_ANY = False no-sentinel fallback to backend-developer",
+        len(unsupported) == 1
+        and not unsupported[0][1]
+        and "backend-developer" in unsupported_detail
+        and "_CONTAINS_ANY = False" in unsupported_detail
+        and "no-sentinel" in unsupported_detail,
+        unsupported_detail[:200],
+    )
+
+    # Negative control: a wrong TM-04 decision is a failing check.
+    wrong_decisions = {case.id: "DENY" for case in TM04_CASES}
+    wrong_decisions["assigned_multi_customer"] = "ALLOW"
+    wrong_checks = evaluate_tm04_checks(
+        Tm04Result(supported=True, reason=None, decisions=wrong_decisions)
+    )
+    check(
+        "self-check: TM-04 decision mismatch is reported as a failure",
+        any(not ok for _, ok, _ in wrong_checks),
+        f"failed={[name for name, ok, _ in wrong_checks if not ok][:1]}",
+    )
+
+    # Negative control: performance target comparison rejects over-budget data.
+    shape = ShapeSpec(
+        id="synthetic",
+        label="synthetic",
+        api=API_PO,
+        path="/productOrder",
+        params=None,
+        p50_ms=200.0,
+        p95_ms=600.0,
+    )
+    bad_ok, bad_detail = performance_verdict(shape, [1000.0] * MIN_PERF_SAMPLES)
+    good_ok, good_detail = performance_verdict(shape, [100.0] * MIN_PERF_SAMPLES)
+    check(
+        "self-check: performance comparison rejects an over-budget sample set "
+        "and accepts an in-budget set",
+        not bad_ok and good_ok,
+        f"bad={bad_detail[:80]} good={good_detail[:80]}",
+    )
+
+    # Negative control: URL guard.
+    guard_ok = True
+    guard_notes: list[str] = []
+    for bad_url in ("http://example.test/orders", "https://evil.example.test/orders"):
+        try:
+            validate_api_url(bad_url, "test", allow_any=False)
+            guard_ok = False
+            guard_notes.append(f"accepted {bad_url}")
+        except ConfigError:
+            pass
+    try:
+        accepted = validate_api_url(
+            "https://abc.execute-api.us-east-2.amazonaws.com",
+            "test",
+            allow_any=False,
+        )
+        if accepted != "https://abc.execute-api.us-east-2.amazonaws.com":
+            guard_ok = False
+            guard_notes.append("execute-api URL altered")
+    except ConfigError:
+        guard_ok = False
+        guard_notes.append("rejected execute-api URL")
+    check(
+        "self-check: URL guard accepts only https us-east-2 API Gateway endpoints "
+        "unless --allow-url is set",
+        guard_ok,
+        "; ".join(guard_notes) or "ok",
+    )
+
+    # Negative control: refusal integrity checks.
+    good_refusal = HttpResponse(
+        403, {"code": "403", "reason": "Forbidden", "status": "403"}, {}
+    )
+    bad_refusal = HttpResponse(
+        403,
+        {
+            "code": "403",
+            "reason": "Forbidden",
+            "relatedParty": [{"role": "customer"}],
+        },
+        {"x-total-count": "1"},
+    )
+    wrong_status = HttpResponse(200, {"id": "po-1", "state": "inProgress"}, {})
+    check(
+        "self-check: refusal check rejects order data, non-TMF keys, count headers "
+        "and a non-403 status",
+        not refusal_problems(good_refusal, 403)
+        and bool(refusal_problems(bad_refusal, 403))
+        and bool(refusal_problems(wrong_status, 403)),
+        "valid refusal accepted; invalid refusals rejected",
+    )
+
+    # Negative control: policy outage check.
+    outage_ok, _ = policy_outage_check(True, "absent")
+    outage_bad, outage_bad_detail = policy_outage_check(
+        False, "GALAXY_POLICY_FORCE_FAIL present on ProductOrderingApiFunction"
+    )
+    check(
+        "self-check: policy outage check fails when GALAXY_POLICY_FORCE_FAIL "
+        "is present",
+        outage_ok
+        and not outage_bad
+        and "GALAXY_POLICY_FORCE_FAIL" in outage_bad_detail,
+        outage_bad_detail[:160],
+    )
+
+    # Negative control: seed distribution drift.
+    drifted = distribution_problems(
+        {
+            "customer-a": 59,
+            "cust-1": 27,
+            "customer-b": 17,
+            "party-acme": 17,
+            "<none>": 263,
+        },
+        EXPECTED_PRODUCT_DISTRIBUTION,
+    )
+    clean = distribution_problems(
+        dict(EXPECTED_PRODUCT_DISTRIBUTION), EXPECTED_PRODUCT_DISTRIBUTION
+    )
+    check(
+        "self-check: seed distribution drift is reported with the measured counts",
+        bool(drifted) and not clean,
+        " | ".join(drifted)[:160],
+    )
+
+    if failures:
+        print(f"smoke self-check FAILED ({len(failures)} failures)")
+        return 1
+    print("smoke self-check PASS")
+    return 0
+
+
+def run_live(args: Any) -> int:
+    if args.perf_requests < MIN_PERF_SAMPLES:
+        raise ConfigError(
+            f"--perf-requests must be >= {MIN_PERF_SAMPLES} (got {args.perf_requests})"
+        )
+    outputs = _load_outputs()
+    allow_any = bool(args.allow_url)
+    product_ordering_url = _resolve_api_url(
+        outputs,
+        PRODUCT_ORDERING_STACK,
+        "ApiEndpoint",
+        PO_BASE_PATH,
+        args.product_ordering_url,
+        "--product-ordering-url",
+        allow_any,
+    )
+    service_ordering_url = _resolve_api_url(
+        outputs,
+        SERVICE_ORDERING_STACK,
+        "ApiEndpoint",
+        SO_BASE_PATH,
+        args.service_ordering_url,
+        "--service-ordering-url",
+        allow_any,
+    )
+    project_management_url = _resolve_api_url(
+        outputs,
+        PROJECT_MANAGEMENT_STACK,
+        "ApiEndpoint",
+        PM_BASE_PATH,
+        args.project_management_url,
+        "--project-management-url",
+        allow_any,
+    )
+    policy_store_id = args.policy_store_id or _resolve_output_value(
+        outputs, IDENTITY_STACK, "PolicyStoreId"
+    )
+    if not policy_store_id:
+        raise ConfigError(
+            "--policy-store-id is required "
+            f"({IDENTITY_STACK}.PolicyStoreId not found in outputs)"
+        )
+    dsql_endpoint = args.dsql_endpoint or _resolve_output_value(
+        outputs, FOUNDATION_STACK, "DsqlClusterEndpoint"
+    )
+    if not dsql_endpoint:
+        raise ConfigError(
+            "--dsql-endpoint is required "
+            f"({FOUNDATION_STACK}.DsqlClusterEndpoint not found in outputs)"
+        )
+    tokens = resolve_tokens(args, outputs, REGION)
+    api = LiveSmokeApi(
+        product_ordering_url=product_ordering_url,
+        service_ordering_url=service_ordering_url,
+        project_management_url=project_management_url,
+        policy_store_id=str(policy_store_id),
+        dsql_endpoint=str(dsql_endpoint),
+        region=REGION,
+    )
+    code = run_smoke(api, tokens, perf_requests=args.perf_requests)
+    if code == 0:
+        print("smoke checks PASS")
+    return code
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Dev smoke gate and performance harness for "
+            "scope-order-reads-to-assigned-customers"
+        )
+    )
+    parser.add_argument(
+        "--self-check",
+        action="store_true",
+        help="run every leg against an in-process fake API (no network, no AWS)",
+    )
+    parser.add_argument(
+        "--product-ordering-url",
+        default=None,
+        help=(
+            "product-ordering API base URL including "
+            f"{PO_BASE_PATH} (default: outputs ApiEndpoint + base path)"
+        ),
+    )
+    parser.add_argument(
+        "--service-ordering-url",
+        default=None,
+        help=(
+            "service-ordering API base URL including "
+            f"{SO_BASE_PATH} (default: outputs ApiEndpoint + base path)"
+        ),
+    )
+    parser.add_argument(
+        "--project-management-url",
+        default=None,
+        help=(
+            "project-management API base URL including "
+            f"{PM_BASE_PATH} (default: outputs ApiEndpoint + base path)"
+        ),
+    )
+    parser.add_argument(
+        "--policy-store-id",
+        default=None,
+        help="Verified Permissions policy store id (default: outputs PolicyStoreId)",
+    )
+    parser.add_argument(
+        "--dsql-endpoint",
+        default=None,
+        help="Foundation DSQL cluster endpoint for the projection/service seed counts",
+    )
+    parser.add_argument("--admin-token", default=None, help="galaxy-admin access token")
+    parser.add_argument("--pm-token", default=None, help="galaxy-pm access token")
+    parser.add_argument(
+        "--ops-token", default=None, help="ops-1 orderOperations access token"
+    )
+    parser.add_argument(
+        "--m2m-token",
+        default=None,
+        help="service-ordering M2M client-credentials access token",
+    )
+    parser.add_argument(
+        "--perf-requests",
+        type=int,
+        default=MIN_PERF_SAMPLES,
+        help=f"measured requests per performance shape (default {MIN_PERF_SAMPLES}, minimum {MIN_PERF_SAMPLES})",
+    )
+    parser.add_argument(
+        "--allow-url",
+        action="store_true",
+        help="allow non-us-east-2/non-https API URLs for local testing only",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if args.self_check:
+        return self_check()
+    try:
+        return run_live(args)
+    except ConfigError as exc:
+        print(f"config error: {exc}", file=sys.stderr)
+        return 2
+    except SmokeError as exc:
+        print(f"smoke failed: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

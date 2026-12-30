@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-30T00:42:04.273Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 5.3 stack wiring pins (service-ordering, identity-access)",
+  "body": "Task 5.3 implemented: production stack files infra/lib/service-ordering-stack.ts and infra/lib/identity-access-stack.ts are UNCHANGED (confirmed by git diff); only infra/test/service-ordering-stack.test.ts and infra/test/identity-access-stack.test.ts were extended. New assertions pin: service-ordering API env keeps GALAXY_VP_POLICY_STORE_ID and exact unchanged GALAXY_AUTH_AUDIENCE (web + own M2M + orchestration), all four Lambda env key sets unchanged, no GALAXY_POLICY_FORCE_FAIL or GALAXY_CEDAR_TARGET_ANY_MODE on any Lambda, API role IsAuthorized on policyStoreArn (no wildcard) + DSQL grants, exactly the three delivered component Cedar policies with no readProductOrderData/readServiceOrderData/targetCustomers text, exact resource-type inventory (no secret/table/scheduler/url/policy-store/authorizer), and one Custom::GalaxyServiceOrderingMigrations with only contentHash. identity-access stack asserts ZERO AWS::VerifiedPermissions::Policy/PolicyStore, no order-read Cedar identifiers in the template, exactly four delivered grant statements, unchanged env key set and exact resource inventory. Risky spots: the absolute resource-count maps are intentionally tight (no new resource) so future legitimate infra additions must update them; the red for TDD was observed by a temporary injected GALAXY_POLICY_FORCE_FAIL env var (3 failures) then reverted before the green run. Checks: target jest 47/47 pass; npm run synth --workspace @galaxy/infra exit 0 with AwsSolutionsChecks (nag clean); lint and typecheck clean.",
+  "refs": [
+    "infra/test/service-ordering-stack.test.ts",
+    "infra/test/identity-access-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4770"
+}

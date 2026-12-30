@@ -147,7 +147,10 @@ def create_assignment(request: TmfRequest) -> TmfResponse:
         body = CustomerAssignmentCreate.model_validate(request.json)
     except ValidationError as exc:
         raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput") from exc
-    if body.user.id is None or body.customer.id is None:
+    # The customer key is a required non-empty reference (TM-04: an empty key
+    # is rejected at the boundary, never looked up or stored — the order-scope
+    # fallback relies on no assignment carrying "").
+    if body.user.id is None or not body.customer.id:
         raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput")
 
     user_sub = body.user.id

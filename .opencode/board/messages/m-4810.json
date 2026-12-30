@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T01:06:23.039Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-4807",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Factory decision: accept the observed supervised-PGM collection cost and correct the design wording; no implementation change. A PGM collection read resolves the caller's scope twice (the gate authorize() context and the handler customer_scope_for_reads), each 3 directory queries, plus count + page = 8 round trips; PM stays 4 (<=5) and single/sub-resource budgets hold. Update the design.md NFR/round-trip wording to <=5 (<=8 for supervised PGM) so it matches the measured behavior; the test asserting the observed 8 stands. Routing the wording correction to technical-designer; raiser backend-developer (4.4) verifies/closes after the text fix.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4810"
+}

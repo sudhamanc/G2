@@ -3,6 +3,41 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## scope-order-reads-to-assigned-customers (2026-12-29)
+
+### Changed
+
+- **product-ordering, service-ordering:** every order read is now a fail-closed
+  Verified Permissions decision. A caller holding `customerProjectManager` or
+  `programManager` and none of `admin`, `orderOperations`, `integrationEngineer`
+  or `internalReadOnly` reads only orders of assigned customers — collections,
+  single orders, item relationships, cancellations and decomposition status —
+  with totals and the `state` filter counting only visible orders; out-of-scope
+  and no-customer reads return 403 with no data. Assignments take effect on the
+  next request. Audit history (`GET /auditRecord`) and every write path are
+  unchanged.
+- **identity-access:** two Cedar actions (`readProductOrderData`,
+  `readServiceOrderData`), three resource types (`ProductOrderCollection`,
+  `ServiceOrderCollection`, `ServiceOrderDecomposition`) and five additive
+  permits (`orderReadUnrestricted`, `orderReadScopedCollections`,
+  `orderReadScopedProductOrderRecord`, `orderReadScopedServiceOrderRecord`,
+  `orderReadClient`) in `infra/lib/identity-stack.ts`. See ADR-0050.
+- **data:** the `product_order_customer` projection (owned by product-ordering,
+  read-only joined by service-ordering), maintained in the accept and
+  `PATCH relatedParty` transactions; migrations 0037–0040 (table, async
+  `customer_key` index, own-reference and 4-hop inherited-revision backfills).
+  See ADR-0049.
+- **contracts:** `contracts/openapi/product-ordering.yaml` 1.5.0 and
+  `contracts/openapi/service-ordering.yaml` 1.1.0 add 403 and 503 TMF `Error`
+  responses to the eight read operations (`GET /productOrder`,
+  `/productOrder/{id}`, `/productOrder/{id}/productOrderItemRelationship`,
+  `/cancelProductOrder/{id}`; `GET /serviceOrder`, `/serviceOrder/{id}`,
+  `/cancelServiceOrder/{id}`, `/decomposition/{productOrderId}`).
+  `packages/api-clients` regenerated. No AsyncAPI change; no UI or write-path
+  change.
+
+Dev release and smoke checks are pending.
+
 ## Project Portal commands (2026-12-29)
 
 ### Fixed

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T00:54:40.283Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: build PASS from backend-developer",
+  "body": "Implemented policy-decided GET /cancelProductOrder/{id} (parse/validate first, collection gate before load, load+effective keys in one transaction, record decision on parent ProductOrder with resource_id and targetCustomers, 403/404/503 fail closed; POST unchanged). Focused lint/format/mypy and task tests pass, full product-ordering suite 1024 passed. Remaining risk: package-wide ruff format --check fails only in sibling-owned services/product-ordering/tests/test_relationships.py, so that check is reported SKIP and needs a rerun once the sibling finishes.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "f612056f-56b8-48b6-902b-65fa29c9a8d5",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4794"
+}

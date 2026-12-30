@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T02:37:53.865Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 5.4 product-ordering migration bundle parity and backfill SQL checks",
+  "body": "Task 5.4 done. Changed: copied 0037/0038/0039/0040 SQL byte-identically from services/product-ordering/migrations into infra/lambda/product-ordering-migrations/src/galaxy_product_ordering_migrations/sql/ (bundle now 42 files); updated infra/lambda/product-ordering-migrations/tests/test_migrations.py counts (42 files, 25 DDL, 18 async waits, handler applied 42) and added test_customer_scoping_backfill_sql_text_shape for 0039/0040 (no %, one ; in comment-stripped SQL, INSERT INTO product_order_customer, ON CONFLICT (product_order_id, customer_key) DO NOTHING, jsonb_array_elements, jsonb_typeof). Checks: product-ordering-migrations pytest 13 passed; service-ordering-migrations unchanged and pytest 11 passed; ruff check/format clean. Risky spot: 0040 opens with WITH CTEs then INSERT, so the starts-with-INSERT assertion applies to 0039 while 0040 asserts WITH prefix plus INSERT INTO product_order_customer line. Check: parity test byte equality, counts, and that no service-ordering migration was added.",
+  "refs": [
+    "infra/lambda/product-ordering-migrations/tests/test_migrations.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4814"
+}

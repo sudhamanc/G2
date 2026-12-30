@@ -36,12 +36,21 @@ from galaxy_common import (
 )
 from galaxy_common.events import OutboxRow
 from galaxy_common.observability import get_correlation
+from galaxy_common.order_scope import order_read_item_authorize
+from galaxy_common.policy import authorize
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from service_ordering import deps, domain, events, orders, repository
 from service_ordering.config import API_BASE_PATH, auth_config
 
 _logger = logging.getLogger(__name__)
+
+#: The order-read authorization action and resource types (design › Handlers
+#: row 7, D2): the collection gate before any load and the record decision
+#: on the parent service order carrying the product order's current keys.
+_READ_ACTION = "readServiceOrderData"
+_COLLECTION_RESOURCE = "ServiceOrderCollection"
+_SERVICE_ORDER_RESOURCE = "ServiceOrder"
 
 __all__ = [
     "CancellationResult",
@@ -366,8 +375,27 @@ def create_cancellation(request: TmfRequest) -> TmfResponse:
 # --------------------------------------------------------------------------
 
 
+def _authorize_read_gate() -> None:
+    """The collection gate every order-read handler makes before any load."""
+    authorize(
+        action=_READ_ACTION,
+        resource=_COLLECTION_RESOURCE,
+        vp_client=deps.get_vp_client(),
+        provider=deps.get_provider(),
+    )
+
+
 def get_cancellation(request: TmfRequest) -> TmfResponse:
-    """Read one cancellation resource (incl. the ``pastPonrReport``)."""
+    """Read one cancellation resource (incl. the ``pastPonrReport``).
+
+    Policy-decided read flow (design › Handlers row 7): parse/validate first
+    (a malformed cancellation id is 404 with no policy call), collection gate
+    before any load, then the cancellation with its service order's
+    product-order customer keys in one transaction (unknown cancellation or a
+    missing parent service order → 404), the record decision on ``ServiceOrder``
+    with the parent service order id and the product order's current keys
+    (deny/no customer → 403 with no cancellation data), then the resource.
+    """
     segments = [segment for segment in request.path.split("/") if segment]
     cancellation_id: str | None = None
     if "cancelServiceOrder" in segments:
@@ -380,12 +408,38 @@ def get_cancellation(request: TmfRequest) -> TmfResponse:
         uuid.UUID(cancellation_id)
     except ValueError as exc:
         raise TmfApiError(TmfErrorKind.NOT_FOUND) from exc
-    cancellation = db.transaction(
-        lambda conn: repository.load_cancellation(conn, cancellation_id),
-        provider=deps.get_provider(),
+    cancel_id = cancellation_id
+
+    _authorize_read_gate()
+
+    def load(conn: Any) -> tuple[dict[str, Any] | None, str, list[str]]:
+        cancellation = repository.load_cancellation(conn, cancel_id)
+        if cancellation is None:
+            return None, "", []
+        service_order_id = str(cancellation["service_order_id"])
+        product_order_id = repository.service_order_product_order_id(
+            conn, service_order_id
+        )
+        if product_order_id is None:
+            # Defensive 404: a cancellation whose parent service order is gone.
+            return None, "", []
+        customer_keys = repository.list_product_order_customers(conn, product_order_id)
+        return cancellation, service_order_id, customer_keys
+
+    cancellation, service_order_id, customer_keys = db.transaction(
+        load, provider=deps.get_provider()
     )
     if cancellation is None:
         raise TmfApiError(TmfErrorKind.NOT_FOUND)
+
+    order_read_item_authorize(
+        action=_READ_ACTION,
+        resource=_SERVICE_ORDER_RESOURCE,
+        resource_id=service_order_id,
+        target_customers=customer_keys,
+        vp_client=deps.get_vp_client(),
+        provider=deps.get_provider(),
+    )
     return TmfResponse(200, cancellation_to_resource(cancellation))
 
 

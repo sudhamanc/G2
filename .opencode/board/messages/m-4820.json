@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T02:43:11.991Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: build PASS from backend-developer",
+  "body": "Task 3.1 complete: GET /productOrder and GET /productOrder/{id} now validate first, make the ProductOrderCollection gate decision before any load, scope collections through customer_scope_for_reads (None unchanged, empty 200/0/0 with no order query, scoped count/page with state), and decide single reads on ProductOrder with effective targetCustomers (empty set no customer) returning 403 TMF Error or 200; PATCH unchanged. Focused 46 tests pass; ruff/format/mypy src clean. Full product-ordering suite: 1053 passed, 1 failed outside assigned files (test_accept.py::test_reads_make_no_cedar_call pins auth-only reads; issue 3.1-A1, red-flag m-4818).",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "08147018-a6cc-42e6-bde5-c6d1715c7114",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4820"
+}

@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
@@ -59,6 +60,7 @@ __all__ = [
     "IsAuthorizedResult",
     "PolicyClient",
     "authorize",
+    "record_denial",
 ]
 
 _logger = logging.getLogger(__name__)
@@ -80,6 +82,13 @@ _ACTION_ENTITY_TYPE = "GalaxyIdentity::Action"
 
 #: Resource entity id used for collection-level decisions (no specific item).
 _COLLECTION_RESOURCE_ID = "collection"
+
+#: Decision-context keys owned by the helper (TM-03, scope-order-reads-to-
+#: assigned-customers): a call site may not supply them through ``extra_context``
+#: — the dedicated parameters are authoritative.
+_RESERVED_CONTEXT_KEYS = frozenset(
+    {"assignedCustomers", "supervisedPMs", "targetCustomer", "targetCustomers"}
+)
 
 #: Verified Permissions call timeout (seconds) — one attempt, no retry.
 _VP_TIMEOUT_S = 3
@@ -207,12 +216,63 @@ def _write_audit_entry(
     transaction(work, provider=provider)
 
 
+def record_denial(
+    caller: Caller | None = None,
+    *,
+    action: str,
+    resource: str,
+    resource_id: str | None = None,
+    provider: ConnectionProvider | None = None,
+    directory_provider: ConnectionProvider | None = None,
+) -> None:
+    """Write the single ``request.denied`` audit row for a handler-side refusal.
+
+    Exposes the same ``identity_audit_entry`` insert :func:`authorize` uses
+    (``outcome="denied"``, target ``resource`` or ``resource:<id>``) for
+    refusals that are not a Cedar deny (for example the service-ordering
+    ``productOrderId`` filter refusal). ``caller`` defaults to the verified
+    caller from the contextvar. ``directory_provider`` routes the audit write
+    to the shared identity-directory cluster when a component owns a dedicated
+    one (ADR-0034).
+
+    Any audit-write exception (DSQL error included) is wrapped as
+    ``RuntimeError("authorization audit write failed; request stays denied")``
+    — the existing TM-05 shape: a contained 500 while the refusal stands, never
+    an allow/success path.
+    """
+    resolved_caller = caller if caller is not None else current_caller()
+    if resolved_caller is None:
+        raise RuntimeError(
+            "galaxy_common.policy.record_denial() requires an authenticated caller"
+        )
+    target = resource if resource_id is None else f"{resource}:{resource_id}"
+    dir_provider = directory_provider if directory_provider is not None else provider
+    try:
+        _write_audit_entry(
+            resolved_caller,
+            outcome="denied",
+            action=action,
+            target=target,
+            provider=dir_provider,
+        )
+    except Exception as audit_exc:
+        _logger.error(
+            "authorization audit write failed; the request stays denied",
+            exc_info=audit_exc,
+            extra={"outcome": "denied", "action": action, "target": target},
+        )
+        raise RuntimeError(
+            "authorization audit write failed; request stays denied"
+        ) from audit_exc
+
+
 def authorize(
     *,
     action: str,
     resource: str,
     resource_id: str | None = None,
     target_customer: str | None = None,
+    target_customers: Iterable[str] | None = None,
     extra_context: dict[str, Any] | None = None,
     require_environment: bool = False,
     policy_store_id: str | None = None,
@@ -245,6 +305,19 @@ def authorize(
     component's domain data keeps ``provider``. ``None`` (the default) routes
     everything through ``provider`` — byte-identical behaviour for every
     existing component.
+
+    ``target_customers`` (scope-order-reads-to-assigned-customers, TM-03):
+    the sorted distinct customer keys of the target order, serialized as the
+    Cedar set ``context["targetCustomers"]`` (``{"set": []}`` when empty). The
+    dedicated context keys (``assignedCustomers``, ``supervisedPMs``,
+    ``targetCustomer``, ``targetCustomers``) are overlaid after
+    ``extra_context`` and may not be supplied through ``extra_context`` (a
+    reserved key raises ``ValueError`` before any VP call or audit write).
+    When ``target_customers`` is ``None`` the key is omitted and the context is
+    byte-identical to the pre-change behaviour. An identity-directory read
+    failure inside this helper takes the same fail-closed path as a VP failure
+    (TM-02): ``request.unavailable`` audit, TMF 503
+    ``PolicyServiceUnavailable``, contained 500 if the audit write also fails.
     """
     # 1. The verified caller (the handler authenticated first).
     caller = current_caller()
@@ -254,9 +327,21 @@ def authorize(
             "galaxy_common.policy.authorize() requires an authenticated caller"
         )
 
+    # TM-03: the dedicated decision-context keys are authoritative — a call
+    # site must never supply them through extra_context. Reject loudly before
+    # any VP call or audit write (a programming error; no detail leaks).
+    if extra_context:
+        reserved = sorted(_RESERVED_CONTEXT_KEYS.intersection(extra_context))
+        if reserved:
+            raise ValueError(
+                f"extra_context must not carry reserved key {reserved[0]!r}"
+            )
+
     store_id = policy_store_id or os.environ.get("GALAXY_VP_POLICY_STORE_ID")
     if not store_id:
         raise RuntimeError("GALAXY_VP_POLICY_STORE_ID is required for authorization")
+
+    target = resource if resource_id is None else f"{resource}:{resource_id}"
 
     # 2. Principal + inline principal entity (roles and sub attributes, user
     #    only — m-3425: the owning-PM permit reads principal.sub). Client
@@ -286,6 +371,7 @@ def authorize(
     dir_provider = directory_provider if directory_provider is not None else provider
     assigned_customers: list[str] = []
     supervised_pms: list[str] = []
+    directory_failed = False
     if caller.kind == "user":
         # ADR-0024 decision 3 (add-pm-assignment-and-checklists): decision-time
         # scope resolution — the caller's own assignments plus, ONLY for a
@@ -295,16 +381,35 @@ def authorize(
         # identical union. Backward compatible: every other role (and every
         # M2M client) gets a byte-identical context and ZERO extra queries —
         # the py-common guard (design › Handlers › Py-common).
-        assigned_customers, supervised_pms = customer_scope(
-            caller.subject, caller.roles, provider=dir_provider
-        )
+        try:
+            assigned_customers, supervised_pms = customer_scope(
+                caller.subject, caller.roles, provider=dir_provider
+            )
+        except Exception as exc:
+            # TM-02 (scope-order-reads-to-assigned-customers): the identity-
+            # directory read is part of the decision context — any failure
+            # fails closed through the existing request.unavailable path and
+            # never allows. Only the AWS/DSQL client error detail is logged
+            # (exc_info); the context map and customer keys are never logged.
+            _logger.warning(
+                "identity directory read failed; failing closed",
+                exc_info=exc,
+                extra={"action": action, "target": target},
+            )
+            directory_failed = True
 
-    # 4. Context (CedarValue-typed for contextMap). targetCustomer is omitted
-    #    when absent: collection decisions do not reference it; item decisions
-    #    always pass the item's customer.
+    # 4. Context (CedarValue-typed for contextMap). Build from extra_context
+    #    first, then overlay the dedicated keys so the decision-time scope and
+    #    target are authoritative (TM-03): a call site cannot override them
+    #    through extra_context. targetCustomer is omitted when absent:
+    #    collection decisions do not reference it; item decisions always pass
+    #    the item's customer. targetCustomers is omitted when target_customers
+    #    is None so callers without an order target keep a byte-identical
+    #    context.
     context: dict[str, Any] = {
-        "assignedCustomers": _to_cedar_value(assigned_customers),
+        key: _to_cedar_value(value) for key, value in (extra_context or {}).items()
     }
+    context["assignedCustomers"] = _to_cedar_value(assigned_customers)
     if caller.kind == "user" and _PROGRAM_MANAGER_ROLE in caller.roles:
         # The supervisedPMs key is present for EVERY programManager caller (an
         # empty set when it supervises no one) — the PGM permits read it; a
@@ -312,8 +417,8 @@ def authorize(
         context["supervisedPMs"] = _to_cedar_value(supervised_pms)
     if target_customer is not None:
         context["targetCustomer"] = _to_cedar_value(target_customer)
-    for key, value in (extra_context or {}).items():
-        context[key] = _to_cedar_value(value)
+    if target_customers is not None:
+        context["targetCustomers"] = _to_cedar_value(sorted(set(target_customers)))
 
     # TM-01 defense-in-depth (add-catalog-effective-dates-and-promotion): an
     # authoring evaluation must carry the environment key. A call site that
@@ -337,7 +442,10 @@ def authorize(
     # 5. One VP call — fail closed, no retry. The test-only toggle forces the
     #    unavailable path (availability-only; never an allow).
     decision: IsAuthorizedResult | None = None
-    vp_failed = os.environ.get("GALAXY_POLICY_FORCE_FAIL", "").lower() == "true"
+    vp_failed = (
+        directory_failed
+        or os.environ.get("GALAXY_POLICY_FORCE_FAIL", "").lower() == "true"
+    )
     if not vp_failed:
         client: PolicyClient = (
             vp_client
@@ -367,7 +475,6 @@ def authorize(
 
     outcome = "failed" if vp_failed else "denied"
     audit_action = "request.unavailable" if vp_failed else "request.denied"
-    target = resource if resource_id is None else f"{resource}:{resource_id}"
 
     # TM-05: the audit write is never swallowed — a failure propagates as a
     # contained 500 and the request stays denied. The audit write is a

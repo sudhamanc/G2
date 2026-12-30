@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T00:38:00.398Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 1.1: policy.authorize target_customers, TM-02/TM-03 and record_denial ready for test",
+  "body": "Files: packages/py-common/src/galaxy_common/policy.py (keyword-only target_customers with sorted/distinct Cedar set and {set: []} for empty; extra_context built first then dedicated keys overlaid; reserved extra_context keys rejected with ValueError before any directory/VP call or audit; identity-directory read wrapped into the existing fail-closed vp_failed path -> request.unavailable audit + 503 PolicyServiceUnavailable, audit-write failure -> contained 500 RuntimeError; new record_denial(caller=None, *, action, resource, resource_id=None, provider=None, directory_provider=None) writing one denied row and wrapping audit failure as RuntimeError), packages/py-common/tests/test_policy.py (18 new tests: sorted set, empty set, default key omitted and context byte-identical, both target keys, client targetCustomers, 4 reserved keys rejected with vp.calls==[] and no audit, directory failure 503 + one request.unavailable row, directory+audit failure contained 500, record_denial denied row/explicit caller/resource_id/directory provider/audit insert failure/provider connect failure/no caller). Risky spots: reserved-key check precedes store_id lookup; directory-failure audit uses directory provider; target key ordering/byte-identity. What to check: full packages/py-common suite (638 passed), ruff check/format, mypy --strict with packages/py-common/pyproject.toml.",
+  "refs": [
+    "packages/py-common/src/galaxy_common/policy.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": "1.1",
+  "stage": "build",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4766"
+}

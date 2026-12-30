@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T00:57:49.740Z",
+  "author": "delivery-planner",
+  "kind": "answer",
+  "thread": "m-4799",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Confirmed against services/service-ordering/tests/test_decomposition_exclusion.py: the two GET tests at lines 130 and 159 call _get_decomposition_run without the vp fixture after task 4.3 added the collection gate to GET /decomposition/{productOrderId}. Updated openspec/changes/scope-order-reads-to-assigned-customers/tasks.md task 4.4: [files:] now includes services/service-ordering/tests/test_decomposition_exclusion.py; the task body requires requesting the vp fixture on test_umbrella_acceptance_event_produces_no_service_order_failure_report_or_event and test_revision_of_an_umbrella_produces_no_service_order_or_event and asserting 404 (not 503) for the missing failure report; its verify runs that file and asserts those two GET tests return 404 with the vp fixture and never reach the real VP client. Marked fixed for backend-developer to verify and close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4803"
+}

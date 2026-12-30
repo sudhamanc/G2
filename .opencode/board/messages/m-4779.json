@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-30T00:45:47.969Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 2.2 product-ordering projection helpers and scoped list_orders ready for review",
+  "body": "Changed services/product-ordering/src/product_ordering/repository.py (replace_order_customers, copy_order_customers, list_order_customers, list_order_customer_rows, load_order_payload, list_revision_ids; keyword-only customer_scope on list_orders with fixed _LIST_SCOPED_CONDITION after state, shared count/page predicate), services/product-ordering/tests/product_ordering_fakedb.py (DELETE FROM product_order_customer, parenthesis-depth-aware top-level AND split, scoped EXISTS + ANY(%s) recognition, seed_customer_assignment/seed_program_assignment/seed_order_customer), and services/product-ordering/tests/test_product_ordering_repository.py (scoped/unscoped SQL goldens, helper goldens, bound-param test, fakedb scoped filter and empty-scope tests). Risky spots: fakedb DELETE removes matched rows (inverted keep/matched fixed); copy_order_customers assumes target was cleared by caller per design (no delete); replace_order_customers relies on caller dedupe. Checks run: ruff check ., ruff format --check ., mypy --strict src, pytest tests/test_product_ordering_repository.py (60 passed), pytest tests (998 passed). Please check the scoped condition order/params, count/page shared predicate, empty scope [], and fakedb EXISTS filtering.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/repository.py",
+    "services/product-ordering/tests/product_ordering_fakedb.py",
+    "services/product-ordering/tests/test_product_ordering_repository.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4779"
+}

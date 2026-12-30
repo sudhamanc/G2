@@ -12,7 +12,14 @@ nested on order items; those can also be declared at order creation):
   ``AlreadyProcessed``. ``Idempotency-Key`` required.
 - ``GET /productOrder/{id}/productOrderItemRelationship`` — the order's
   relationships with paging, ``fields=`` and the ``productOrderItemId`` filter
-  matching **from either side**.
+  matching **from either side**. The read is policy-decided and customer-scoped
+  (scope-order-reads-to-assigned-customers, design › Handlers row 3): parse and
+  validate first (malformed path id → 404 with no policy call), a collection
+  gate decision on ``ProductOrderCollection`` before any load, ``load_order`` +
+  ``list_order_customers`` in one transaction (unknown order → 404), then the
+  item decision on the parent ``ProductOrder`` with the order's effective
+  customer keys (deny/no customer → 403 with no data or count). The page and
+  total are derived from the loaded order's relationships (no extra query).
 """
 
 from __future__ import annotations
@@ -30,6 +37,8 @@ from galaxy_common import (
     db,
     tmf_handler,
 )
+from galaxy_common.order_scope import order_read_item_authorize
+from galaxy_common.policy import authorize
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from product_ordering import deps, orders, repository
@@ -66,6 +75,14 @@ _RELATIONSHIP_TYPES = frozenset(
         "brings",
     }
 )
+
+#: The read-scoping Cedar decision constants (design › Handlers; constants
+#: shared by both components live in ``orders.py`` for the order handlers — the
+#: relationship GET keeps its own local copies so this module needs no edit to
+#: the order handler module).
+_READ_ACTION = "readProductOrderData"
+_READ_COLLECTION_RESOURCE = "ProductOrderCollection"
+_READ_RECORD_RESOURCE = "ProductOrder"
 
 
 class ProductOrderItemRef(BaseModel):
@@ -243,7 +260,17 @@ def create_relationship(request: TmfRequest) -> TmfResponse:
 
 
 def list_relationships(request: TmfRequest) -> TmfResponse:
-    """List the order's item relationships (filter matches from either side)."""
+    """List the order's item relationships (filter matches from either side).
+
+    Read flow (scope-order-reads-to-assigned-customers, design › Handlers
+    row 3): parse/validate (malformed path id → 404, no policy call) → gate
+    decision on ``ProductOrderCollection`` before any load → ``load_order`` +
+    ``list_order_customers`` in one transaction (unknown order → 404) → item
+    decision on the parent ``ProductOrder`` with the order's effective customer
+    keys → 403 with no data or count on deny → 200 with the page/total derived
+    from the loaded order's relationships (no extra query; ``created_at`` order
+    and the either-side ``productOrderItemId`` filter preserved).
+    """
     order_id = orders.path_id(request, "productOrder")
     if order_id is None:
         raise TmfApiError(TmfErrorKind.NOT_FOUND)
@@ -262,23 +289,63 @@ def list_relationships(request: TmfRequest) -> TmfResponse:
             message="productOrderItemId filter must be a non-empty string",
         )
 
-    def work(conn: Any) -> tuple[int, list[dict[str, Any]], dict[str, str]]:
+    # Gate decision on the collection resource before loading anything
+    # (fail closed: deny → 403, policy outage → 503, no order load).
+    authorize(
+        action=_READ_ACTION,
+        resource=_READ_COLLECTION_RESOURCE,
+        vp_client=deps.get_vp_client(),
+        provider=deps.get_provider(),
+    )
+
+    def work(conn: Any) -> tuple[dict[str, Any], list[str]]:
         order = repository.load_order(conn, order_uuid)
         if order is None:
             raise TmfApiError(TmfErrorKind.NOT_FOUND)
-        key_map = {
-            str(item["id"]): str(item["item_key"]) for item in order.get("items") or []
-        }
-        total, relationships = repository.list_item_relationships(
-            conn, order_uuid, item_key=item_filter, offset=offset, limit=limit
-        )
-        return total, relationships, key_map
+        customer_keys = repository.list_order_customers(conn, order_uuid)
+        return order, customer_keys
 
-    total, relationships, key_map = db.transaction(work, provider=deps.get_provider())
+    order, customer_keys = db.transaction(work, provider=deps.get_provider())
+
+    # Item decision on the parent order with its effective customer keys (the
+    # empty set when the order has no customer: denied for scoped callers).
+    order_read_item_authorize(
+        action=_READ_ACTION,
+        resource=_READ_RECORD_RESOURCE,
+        resource_id=order_uuid,
+        target_customers=customer_keys,
+        vp_client=deps.get_vp_client(),
+        provider=deps.get_provider(),
+    )
+
+    key_map = {
+        str(item["id"]): str(item["item_key"]) for item in order.get("items") or []
+    }
+    relationships = list(order.get("relationships") or [])
+    if item_filter is not None:
+        item_uuid = next(
+            (
+                item_uuid
+                for item_uuid, item_key in key_map.items()
+                if item_key == item_filter
+            ),
+            None,
+        )
+        if item_uuid is None:
+            relationships = []
+        else:
+            relationships = [
+                relationship
+                for relationship in relationships
+                if str(relationship["item_id"]) == item_uuid
+                or str(relationship["related_item_id"]) == item_uuid
+            ]
+    total = len(relationships)
+    page = relationships[offset : offset + limit]
     items = orders.apply_fields(
         [
             relationship_to_resource(relationship, order_uuid, key_map)
-            for relationship in relationships
+            for relationship in page
         ],
         fields,
     )

@@ -21,18 +21,28 @@ from galaxy_common import (
     TmfErrorKind,
     TmfRequest,
     TmfResponse,
+    authorize,
     db,
     tmf_handler,
 )
 from galaxy_common.auth import current_caller
 from galaxy_common.events import OutboxRow
 from galaxy_common.observability import get_correlation
+from galaxy_common.order_scope import order_read_item_authorize
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from product_ordering import audit, deps, domain, events, orders, repository, rollup
 from product_ordering.config import API_BASE_PATH, auth_config
 
 __all__ = ["cancel_handler", "cancel_item_handler"]
+
+#: The dedicated Cedar read action and resource types (ADR-0050, design ›
+#: Handlers row 4): the collection gate is decided before any load and the
+#: record decision on the cancellation's parent ``ProductOrder`` carries the
+#: order's effective customer keys.
+_READ_ACTION = "readProductOrderData"
+_COLLECTION_RESOURCE = "ProductOrderCollection"
+_RECORD_RESOURCE = "ProductOrder"
 
 
 # --------------------------------------------------------------------------
@@ -266,25 +276,51 @@ def create_cancellation(request: TmfRequest) -> TmfResponse:
 
 
 def get_cancellation(request: TmfRequest) -> TmfResponse:
-    """Read one cancellation resource (incl. the ``pastPonrReport``)."""
-    segments = [segment for segment in request.path.split("/") if segment]
-    cancellation_id: str | None = None
-    if "cancelProductOrder" in segments:
-        index = segments.index("cancelProductOrder")
-        if index + 1 < len(segments):
-            cancellation_id = segments[index + 1]
-    if cancellation_id is None:
-        raise TmfApiError(TmfErrorKind.NOT_FOUND)
-    try:
-        uuid.UUID(cancellation_id)
-    except ValueError as exc:
-        raise TmfApiError(TmfErrorKind.NOT_FOUND) from exc
-    cancellation = db.transaction(
-        lambda conn: repository.load_cancellation(conn, cancellation_id),
+    """Read one cancellation resource (design › Handlers row 4; fail closed).
+
+    Order of checks: parse/validate the path id first (malformed → 404 with no
+    policy call or SQL); collection gate decision on ``ProductOrderCollection``
+    before any load (deny → 403, unavailable → 503 before any order load);
+    ``load_cancellation`` plus the parent order's effective customer keys in
+    one transaction (unknown cancellation → 404); record decision on the
+    parent ``ProductOrder`` with ``resource_id`` = parent order id and
+    ``targetCustomers`` = the effective keys (out-of-scope or no-customer →
+    403 with no cancellation data); allow → the cancellation resource.
+    """
+    cancellation_id = str(
+        orders.uuid_or_404(orders.path_id(request, "cancelProductOrder"))
+    )
+    # Gate decision always before loading anything: an unauthorized caller
+    # cannot probe existence and an outage fails closed before any load.
+    authorize(
+        action=_READ_ACTION,
+        resource=_COLLECTION_RESOURCE,
+        vp_client=deps.get_vp_client(),
         provider=deps.get_provider(),
     )
+
+    def work(conn: Any) -> tuple[dict[str, Any] | None, list[str]]:
+        cancellation = repository.load_cancellation(conn, cancellation_id)
+        if cancellation is None:
+            return None, []
+        effective_keys = repository.list_order_customers(
+            conn, str(cancellation["order_id"])
+        )
+        return cancellation, effective_keys
+
+    cancellation, effective_keys = db.transaction(work, provider=deps.get_provider())
     if cancellation is None:
         raise TmfApiError(TmfErrorKind.NOT_FOUND)
+    # Record decision on the parent order; loaded rows are discarded on a
+    # deny (no cancellation data in the 403/503 body).
+    order_read_item_authorize(
+        action=_READ_ACTION,
+        resource=_RECORD_RESOURCE,
+        resource_id=str(cancellation["order_id"]),
+        target_customers=effective_keys,
+        vp_client=deps.get_vp_client(),
+        provider=deps.get_provider(),
+    )
     return TmfResponse(200, cancellation_to_resource(cancellation))
 
 

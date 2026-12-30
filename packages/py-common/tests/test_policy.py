@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from fakes import FakeExecutor, FakeProvider, FakeResult
 
+from galaxy_common import policy
 from galaxy_common.auth import Caller, use_caller
 from galaxy_common.policy import IsAuthorizedResult, authorize
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
@@ -74,6 +75,22 @@ class AssignmentsExecutor(FakeExecutor):
             assert params is not None
             self.executed.append((sql, params))  # record like the base fake
             return FakeResult([(row,) for row in self._assignments])
+        if sql.startswith("INSERT INTO identity_audit_entry") and self._audit_fails:
+            raise RuntimeError("DSQL unavailable")
+        return super().execute(sql, params)
+
+
+class DirectoryFailingExecutor(FakeExecutor):
+    """FakeExecutor whose identity-directory read fails (TM-02); the audit
+    INSERT still works unless ``audit_fails`` is set."""
+
+    def __init__(self, *, audit_fails: bool = False) -> None:
+        super().__init__()
+        self._audit_fails = audit_fails
+
+    def execute(self, sql: str, params: Any = None) -> FakeResult:
+        if sql.startswith("SELECT customer_key FROM identity_customer_assignment"):
+            raise RuntimeError("directory read failed")
         if sql.startswith("INSERT INTO identity_audit_entry") and self._audit_fails:
             raise RuntimeError("DSQL unavailable")
         return super().execute(sql, params)
@@ -726,3 +743,314 @@ def test_default_directory_provider_routes_everything_through_the_component() ->
     assert vp.calls[0]["context"]["assignedCustomers"] == {
         "set": [{"string": "customer-a"}]
     }
+
+
+# --------------------------------------------------------------------------
+# Order-read scoping context (scope-order-reads-to-assigned-customers, task
+# 1.1): dedicated targetCustomers (TM-02, TM-03) and policy.record_denial.
+# --------------------------------------------------------------------------
+
+
+def test_target_customers_serializes_sorted_distinct_set() -> None:
+    """TM-03 / task 1.1: ``target_customers`` becomes a sorted, deduplicated
+    Cedar set under ``context["targetCustomers"]``."""
+    vp = FakePolicyClient(decision="ALLOW")
+    with use_caller(_user()):
+        authorize(
+            action="readProductOrderData",
+            resource="ProductOrder",
+            resource_id="po-1",
+            target_customers=["b", "a", "a"],
+            vp_client=vp,
+            provider=FakeProvider(AssignmentsExecutor()),
+        )
+    assert vp.calls[0]["context"]["targetCustomers"] == {
+        "set": [{"string": "a"}, {"string": "b"}]
+    }
+
+
+def test_target_customers_empty_serializes_to_empty_set() -> None:
+    """An order with no customer reference passes an empty target set."""
+    vp = FakePolicyClient(decision="ALLOW")
+    with use_caller(_user()):
+        authorize(
+            action="readProductOrderData",
+            resource="ProductOrder",
+            resource_id="po-n",
+            target_customers=[],
+            vp_client=vp,
+            provider=FakeProvider(AssignmentsExecutor()),
+        )
+    assert vp.calls[0]["context"]["targetCustomers"] == {"set": []}
+
+
+def test_default_target_customers_omits_key_and_keeps_context_identical() -> None:
+    """Backward-compatibility guard: callers that pass no target keep a
+    byte-identical context (no ``targetCustomers`` key)."""
+    vp = FakePolicyClient(decision="ALLOW")
+    with use_caller(_user()):
+        authorize(
+            action="readDemoCollection",
+            resource="DemoCollection",
+            vp_client=vp,
+            provider=FakeProvider(AssignmentsExecutor(assignments=["customer-a"])),
+        )
+    context = vp.calls[0]["context"]
+    assert "targetCustomers" not in context
+    assert context == {"assignedCustomers": {"set": [{"string": "customer-a"}]}}
+
+
+def test_target_customer_and_target_customers_are_both_present() -> None:
+    vp = FakePolicyClient(decision="ALLOW")
+    with use_caller(_user()):
+        authorize(
+            action="readDemoRecord",
+            resource="DemoRecord",
+            resource_id="record-1",
+            target_customer="customer-a",
+            target_customers=["customer-b", "customer-a"],
+            vp_client=vp,
+            provider=FakeProvider(AssignmentsExecutor()),
+        )
+    context = vp.calls[0]["context"]
+    assert context["targetCustomer"] == {"string": "customer-a"}
+    assert context["targetCustomers"] == {
+        "set": [{"string": "customer-a"}, {"string": "customer-b"}]
+    }
+
+
+def test_client_principal_gets_target_customers_and_no_assignments() -> None:
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = AssignmentsExecutor(assignments=["should-not-be-read"])
+    with use_caller(_client()):
+        authorize(
+            action="readServiceOrderData",
+            resource="ServiceOrder",
+            resource_id="so-b",
+            target_customers=["customer-b"],
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    context = vp.calls[0]["context"]
+    assert context["targetCustomers"] == {"set": [{"string": "customer-b"}]}
+    assert context["assignedCustomers"] == {"set": []}
+    assert not any(sql.startswith("SELECT customer_key") for sql, _ in conn.executed)
+
+
+_RESERVED_CONTEXT_KEYS = (
+    "assignedCustomers",
+    "supervisedPMs",
+    "targetCustomer",
+    "targetCustomers",
+)
+
+
+@pytest.mark.parametrize("reserved_key", _RESERVED_CONTEXT_KEYS)
+def test_reserved_extra_context_key_raises_before_vp_and_audit(
+    reserved_key: str,
+) -> None:
+    """TM-03: a reserved decision-context key in extra_context is rejected
+    loudly with ValueError before any VP call or audit write."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = AssignmentsExecutor(assignments=["customer-a"])
+    with (
+        use_caller(_user()),
+        pytest.raises(ValueError, match="reserved key"),
+    ):
+        authorize(
+            action="readProductOrderData",
+            resource="ProductOrder",
+            resource_id="po-1",
+            extra_context={reserved_key: "customer-b"},
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    assert vp.calls == []
+    assert not any(
+        sql.startswith("INSERT INTO identity_audit_entry") for sql, _ in conn.executed
+    )
+
+
+def test_extra_context_merges_while_dedicated_keys_stay_authoritative() -> None:
+    """TM-03: non-reserved extra_context still merges, and the dedicated
+    scope/target keys carry the decision-time values."""
+    vp = FakePolicyClient(decision="ALLOW")
+    with use_caller(_user()):
+        authorize(
+            action="readProductOrderData",
+            resource="ProductOrder",
+            resource_id="po-1",
+            target_customer="customer-a",
+            target_customers=["customer-a", "customer-b"],
+            extra_context={"purpose": {"string": "demo"}},
+            vp_client=vp,
+            provider=FakeProvider(AssignmentsExecutor(assignments=["customer-a"])),
+        )
+    context = vp.calls[0]["context"]
+    assert context["purpose"] == {"string": "demo"}
+    assert context["assignedCustomers"] == {"set": [{"string": "customer-a"}]}
+    assert context["targetCustomer"] == {"string": "customer-a"}
+    assert context["targetCustomers"] == {
+        "set": [{"string": "customer-a"}, {"string": "customer-b"}]
+    }
+
+
+# --------------------------------------------------------------------------
+# TM-02: identity-directory read failure inside authorize() fails closed
+# (scope-order-reads-to-assigned-customers, task 1.1).
+# --------------------------------------------------------------------------
+
+
+def test_directory_read_failure_inside_authorize_fails_closed_503() -> None:
+    """TM-02: a failing identity-directory read inside authorize() takes the
+    existing fail-closed path: no VP call, one request.unavailable audit row,
+    TMF 503 PolicyServiceUnavailable."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = DirectoryFailingExecutor()
+    with use_caller(_user()), pytest.raises(TmfApiError) as exc_info:
+        authorize(
+            action="readProductOrderData",
+            resource="ProductOrder",
+            resource_id="po-1",
+            target_customers=["customer-a"],
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    exc = exc_info.value
+    assert exc.kind is TmfErrorKind.DOWNSTREAM_UNAVAILABLE
+    assert exc.reason == "PolicyServiceUnavailable"
+    assert vp.calls == []
+    audits = [
+        params
+        for sql, params in conn.executed
+        if sql.startswith("INSERT INTO identity_audit_entry")
+    ]
+    assert len(audits) == 1
+    assert audits[0] is not None
+    assert audits[0][2] == "request.unavailable"
+    assert audits[0][3] == "ProductOrder:po-1"
+    assert audits[0][4] == "failed"
+
+
+def test_directory_read_and_audit_failure_inside_authorize_is_contained_500() -> None:
+    """TM-02 / TM-05: when the same directory outage also breaks the audit
+    write, the failure is the contained 500 (RuntimeError) and the request
+    stays denied — no VP call is made."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = DirectoryFailingExecutor(audit_fails=True)
+    with use_caller(_user()), pytest.raises(RuntimeError, match="stays denied"):
+        authorize(
+            action="readProductOrderData",
+            resource="ProductOrder",
+            resource_id="po-1",
+            target_customers=["customer-a"],
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    assert vp.calls == []
+
+
+# --------------------------------------------------------------------------
+# policy.record_denial: the handler-side refusal audit entry (TM-02, TM-05,
+# scope-order-reads-to-assigned-customers task 1.1).
+# --------------------------------------------------------------------------
+
+
+class _ConnectFailingProvider:
+    """ConnectionProvider whose connect() always raises."""
+
+    def connect(self) -> FakeExecutor:
+        raise RuntimeError("connect failed")
+
+
+def test_record_denial_writes_one_denied_audit_row() -> None:
+    conn = AssignmentsExecutor()
+    with use_caller(_user()):
+        policy.record_denial(
+            action="request.denied",
+            resource="ServiceOrderCollection",
+            provider=FakeProvider(conn),
+        )
+    audits = [
+        params
+        for sql, params in conn.executed
+        if sql.startswith("INSERT INTO identity_audit_entry")
+    ]
+    assert len(audits) == 1
+    assert audits[0] is not None
+    assert audits[0][0] == "user-1"
+    assert audits[0][1] == "user"
+    assert audits[0][2] == "request.denied"
+    assert audits[0][3] == "ServiceOrderCollection"
+    assert audits[0][4] == "denied"
+    assert isinstance(audits[0][5], str) and audits[0][5]
+
+
+def test_record_denial_accepts_explicit_caller_and_resource_id() -> None:
+    conn = AssignmentsExecutor()
+    policy.record_denial(
+        _client(),
+        action="request.denied",
+        resource="ProductOrder",
+        resource_id="po-1",
+        provider=FakeProvider(conn),
+    )
+    audits = [
+        params
+        for sql, params in conn.executed
+        if sql.startswith("INSERT INTO identity_audit_entry")
+    ]
+    assert len(audits) == 1
+    assert audits[0] is not None
+    assert audits[0][0] == "client-m2m"
+    assert audits[0][1] == "client"
+    assert audits[0][3] == "ProductOrder:po-1"
+    assert audits[0][4] == "denied"
+
+
+def test_record_denial_audit_insert_failure_raises_runtime_error() -> None:
+    conn = AssignmentsExecutor(audit_fails=True)
+    with use_caller(_user()), pytest.raises(RuntimeError, match="stays denied"):
+        policy.record_denial(
+            action="request.denied",
+            resource="ServiceOrderCollection",
+            provider=FakeProvider(conn),
+        )
+
+
+def test_record_denial_provider_failure_raises_runtime_error() -> None:
+    with use_caller(_user()), pytest.raises(RuntimeError, match="stays denied"):
+        policy.record_denial(
+            action="request.denied",
+            resource="ServiceOrderCollection",
+            provider=_ConnectFailingProvider(),
+        )
+
+
+def test_record_denial_without_caller_is_a_contained_error() -> None:
+    with pytest.raises(RuntimeError, match="authenticated caller"):
+        policy.record_denial(
+            action="request.denied",
+            resource="ServiceOrderCollection",
+            provider=FakeProvider(AssignmentsExecutor()),
+        )
+
+
+def test_record_denial_routes_to_directory_provider() -> None:
+    dir_conn = AssignmentsExecutor()
+    component_conn = _IdentityGuardExecutor()
+    with use_caller(_user()):
+        policy.record_denial(
+            action="request.denied",
+            resource="ServiceOrderCollection",
+            provider=FakeProvider(component_conn),
+            directory_provider=FakeProvider(dir_conn),
+        )
+    audits = [
+        params
+        for sql, params in dir_conn.executed
+        if sql.startswith("INSERT INTO identity_audit_entry")
+    ]
+    assert len(audits) == 1
+    assert audits[0] is not None
+    assert audits[0][4] == "denied"

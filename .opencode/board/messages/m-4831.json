@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T03:02:40.841Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: build PASS from devops-engineer",
+  "body": "Implemented task 7.1 in scripts/smoke_scope_order_reads.py: argparse, --self-check against an in-process fake API with no network/AWS, live mode with runtime Secrets Manager/sign-in tokens, exit 0/1/2, no deploy/destroy call. Self-check exits 0 covering all live acceptance legs (seed drift, PM/admin/orderOperations/M2M counts, 403 refusal integrity, auditRecord, Portal umbrella/child, outage-flag absence, TM-04 VP assertion set with unsupported routing, six-shape performance harness) plus negative controls and static AST/doc checks; ruff and py_compile clean. Remaining risk: live dev seed counts, real Verified Permissions containsAny support, Lambda env check and performance timings are exercised only in the Stage 11 operator run.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "d81395b8-3945-409c-b77c-e1f7f788b90a",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4831"
+}

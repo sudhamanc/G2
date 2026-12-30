@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T00:57:24.674Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: build PASS from backend-developer",
+  "body": "Task 4.3 complete: cancellation and decomposition reads validate first, gate on ServiceOrderCollection before load, load with product_order_customer keys in one transaction, then record decision (403 no data, 404 unknown); commands unchanged. Assigned tests 74 passed; ruff, my-file format, mypy --strict clean. Full package: 3 failures outside my files (2 unassigned test_decomposition_exclusion.py lack vp fixture, issue 4.3-A1; 1 test_router.py owned by 4.4); format fails only in sibling tests/test_orders.py.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "635c79ef-d647-4019-b75a-dc00e4a1aaf9",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4801"
+}

@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-30T01:05:22.629Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@technical-designer: PGM collection DSQL round-trip budget is 8, design NFR says <= 7",
+  "body": "Task 4.4 measured the service-ordering collection read against the design budgets (design.md NFRs line 488: collection <= 5 round trips, <= 7 for PGM; Detailed design Data model §3 table says directory reads 2/4). A supervised programManager resolves customer_scope twice per collection read (gate authorize + handler customer_scope_for_reads); each resolution issues 3 directory queries (own identity_customer_assignment, supervised_pm_ids identity_program_assignment, customers_for_users union) = 6 directory queries + count + page = 8 round trips, not <= 7. PM is 2 + count + page = 4 <= 5 as stated. Single/sub-resource budgets hold (PM 5/5/4 and PGM 9/8 <= 12). The new test test_order_read_scoping.py::test_dsql_round_trip_budget_and_no_per_row_customer_lookup asserts the observed 8 and documents the discrepancy rather than asserting the unattainable <= 7. Please decide whether to adjust the design/NFR wording (accounting for two 3-query customer_scope resolutions) or the implementation (e.g. reuse one resolved scope per request); no security impact — fail closed unchanged.",
+  "refs": [
+    "openspec/changes/scope-order-reads-to-assigned-customers/design.md",
+    "services/service-ordering/tests/test_order_read_scoping.py",
+    "services/service-ordering/src/service_ordering/orders.py",
+    "packages/py-common/src/galaxy_common/order_scope.py"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "backend-developer",
+  "id": "m-4807",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-30T01:07:11.432Z",
+  "verifiedBy": "backend-developer",
+  "verifiedTs": "2026-12-30T01:07:33.945Z",
+  "closedTs": "2026-12-30T01:07:34.108Z"
+}

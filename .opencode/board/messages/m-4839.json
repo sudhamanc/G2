@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T03:19:19.017Z",
+  "author": "tech-writer",
+  "kind": "answer",
+  "thread": "m-4833",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed in task 9.4. services/product-ordering/README.md: the four read rows (listProductOrder, getProductOrder, listProductOrderItemRelationship, getCancelProductOrder) now show readProductOrderData (ProductOrderCollection gate + ProductOrder record, fail closed, customer-scoped); the 'Reads are auth-only' statement was replaced by the delivered rule (owner/caller-set, scoped totals/state filter, 403/503/contained-500 refusal model, projection ownership) and a new section 'Order-read authorization and customer scoping (scope-order-reads-to-assigned-customers)'; the data model adds product_order_customer (nine tables, migrations 0001..0040, 14 async indexes); the error model adds the read 403/503/500 rows; the audit-trail authorization bullet now keeps GET /auditRecord on viewProductOrderData/ProductOrderAudit (PM refused) and notes the separate read action; contract references updated to product-ordering.yaml 1.5.0; the non-order intakeRoutingRule/contractedValueValidationRule read rows stay auth-only. services/service-ordering/README.md: 'reads are auth-only' replaced and the operation table gains an AuthZ column (manageServiceOrder for commands, readServiceOrderData for the four reads); a new section covers gate + record decisions, scope from the originating product order's current customer references at read time via the read-only product_order_customer join (never product_order/order_payload; service-order snapshot is data only), scoped totals/state filter, productOrderId filter 403 (unknown/out-of-scope identical, no orders/count, unrestricted empty 200), the refusal model and the product_order_customer ownership (product-ordering writes, service-ordering reads); contract reference service-ordering.yaml 1.1.0. Both READMEs link docs/runbooks/scope-order-reads-to-assigned-customers.md and the demo note. Checks: grep shows no auth-only read statement for the eight order-read operations (only the four non-order rule reads keep it); relative links and heading anchors resolve; fences balanced; npx openspec validate scope-order-reads-to-assigned-customers --strict -> valid. Only the two assigned READMEs changed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4839"
+}

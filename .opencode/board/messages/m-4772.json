@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-30T00:43:55.444Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 5.2: product-ordering stack read-scoping wiring confirmed and pinned (test-only change)",
+  "body": "Files: infra/test/product-ordering-stack.test.ts (new describe block, 8 tests: exact six-client GALAXY_AUTH_AUDIENCE and GALAXY_VP_POLICY_STORE_ID on the API env; exhaustive API/consumer env key sets unchanged incl. TM-PO-01 consumer split; GALAXY_POLICY_FORCE_FAIL absent from every Lambda env and the template; only the API role grants verifiedpermissions:IsAuthorized on the exact policyStoreArn with no wildcard; five DSQL roles keep DbConnect/DbConnectAdmin on the cluster ARN; exactly three Cedar policies with exact names, in the existing store, no read-scoping permit; migrations CR contentHash equals bundledContentHash(entry) and an added bundled sql file changes it; pinned resource inventory with no secret/table/schedule/SSM param/URL/IAM user/event/state machine, 2 queues, 3 VP policies, 8 roles, 8 Lambdas, 6 log groups, 3 CRs). infra/lib/product-ordering-stack.ts is UNCHANGED (git diff empty) per the task no env/IAM/audience/resource change rule. Risky spots: exhaustive env key pinning and exact audience string will flag any future env edit; contentHash equality reads the live bundle (sibling task 5.4 adds 0037-0040 to infra/lambda/product-ordering-migrations) and asserts an added sql file changes the hash. What to check: verify stack source diff is empty; run npm test --workspace @galaxy/infra -- --runInBand test/product-ordering-stack.test.ts (47 passed); npm run synth --workspace @galaxy/infra (cdk-nag plugin clean); npm run lint/typecheck -w @galaxy/infra.",
+  "refs": [
+    "infra/test/product-ordering-stack.test.ts",
+    "infra/lib/product-ordering-stack.ts"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": "5.2",
+  "stage": "build",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4772"
+}

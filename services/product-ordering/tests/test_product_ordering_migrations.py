@@ -31,8 +31,9 @@ OUTBOX_DIR = Path(__file__).resolve().parent.parent / "outbox"
 
 #: The tables the design's data model defines (design §2 + the intake
 #: routing/agreement additions, tasks 1.1 + the add-entity-audit-trail
-#: ``audit_record`` trail, ADR-0021); the outbox (``product_ordering_outbox``)
-#: lives in ``outbox/``.
+#: ``audit_record`` trail, ADR-0021 + the customer-scoping projection
+#: ``product_order_customer``, ADR-0049); the outbox
+#: (``product_ordering_outbox``) lives in ``outbox/``.
 EXPECTED_TABLES = {
     "product_order",
     "product_order_item",
@@ -42,14 +43,16 @@ EXPECTED_TABLES = {
     "intake_routing_rule",
     "contracted_value_validation_rule",
     "audit_record",
+    "product_order_customer",
 }
 
 #: The async index statements in ``migrations/`` (design §2 — seven delivered
 #: indexes + the two rule-table ``(enabled, priority)`` indexes, task 1.1 +
 #: the add-entity-audit-trail entity+time index + the add-four-date-model
 #: expected-completion-date index (0027) + the two add-project-hierarchy-model
-#: hierarchy indexes, 0035/0036).
-EXPECTED_ASYNC_INDEXES = 13
+#: hierarchy indexes, 0035/0036 + the customer-scoping projection's
+#: ``customer_key`` index, 0038).
+EXPECTED_ASYNC_INDEXES = 14
 
 #: The six-value order classification enum (design › Data model ›
 #: product-ordering; contracts/openapi/product-ordering.yaml).
@@ -255,8 +258,14 @@ def test_dsql_unsupported_syntax_absent() -> None:
 
 
 def test_uuid_primary_keys_use_gen_random_uuid() -> None:
+    """Every uuid-keyed table uses ``gen_random_uuid()``. The projection
+    ``product_order_customer`` is the documented exception (ADR-0049): it has
+    a composite PK ``(product_order_id, customer_key)`` and no ``id`` column —
+    asserted by ``test_product_order_customer_table_shape``."""
     for stmt in _statements():
-        if stmt.lower().startswith("create table "):
+        if stmt.lower().startswith("create table ") and not stmt.lower().startswith(
+            "create table product_order_customer "
+        ):
             assert "uuid primary key default gen_random_uuid()" in stmt.lower(), stmt
 
 
@@ -713,3 +722,178 @@ def test_hierarchy_migrations_apply_in_dependency_order() -> None:
     positions = [stems.index(version) for version in HIERARCHY_VERSIONS]
     assert positions == sorted(positions)
     assert len(HIERARCHY_VERSIONS) == 9
+
+
+# --------------------------------------------------------------------------
+# 6. Customer-scoping projection (scope-order-reads-to-assigned-customers,
+#    task 2.1; ADR-0049; design › Data model §§1–2)
+# --------------------------------------------------------------------------
+
+#: The four projection migration versions, in application order.
+CUSTOMER_PROJECTION_VERSIONS = (
+    "0037_product_order_customer",
+    "0038_idx_product_order_customer_customer_idx",
+    "0039_backfill_product_order_customer",
+    "0040_backfill_product_order_customer_revisions",
+)
+
+#: The service-ordering migrations directory (read-only sibling check: the
+#: projection is product-ordering-owned and adds no service-ordering migration).
+SERVICE_ORDERING_MIGRATIONS_DIR = (
+    Path(__file__).resolve().parents[2] / "service-ordering" / "migrations"
+)
+
+
+def test_product_order_customer_table_shape() -> None:
+    """0037: composite PK ``(product_order_id, customer_key)``, plain FK to
+    ``product_order`` without cascade, ``inherited`` provenance flag, an
+    informational ``created_at`` and no ``id`` column (ADR-0049)."""
+    table = _normalized(_statement_for_version("0037_product_order_customer"))
+    assert table.startswith("create table product_order_customer (")
+    for column in (
+        "product_order_id uuid not null references product_order(id)",
+        "customer_key text not null",
+        "inherited boolean not null default false",
+        "created_at timestamptz not null default now()",
+        "primary key (product_order_id, customer_key)",
+    ):
+        assert column in table, f"column/constraint {column!r} missing"
+    assert "uuid primary key default gen_random_uuid()" not in table
+    assert " id " not in table  # no surrogate ``id`` column
+    assert "on delete cascade" not in table
+    assert "if not exists" not in table  # plain CREATE TABLE (component convention)
+
+
+def test_product_order_customer_index_is_async_on_customer_key() -> None:
+    """0038: the only index on the projection — ``CREATE INDEX ASYNC`` on
+    ``customer_key`` (DSQL rule 6, separate file, never DESC, never jsonb)."""
+    index = _normalized(
+        _statement_for_version("0038_idx_product_order_customer_customer_idx")
+    )
+    assert index == (
+        "create index async product_order_customer_customer_idx "
+        "on product_order_customer (customer_key);"
+    )
+    assert "desc" not in index
+    assert "jsonb" not in index
+    projection_indexes = [
+        stmt
+        for stmt in _statements()
+        if stmt.lower().startswith(("create index", "create unique index"))
+        and "product_order_customer" in stmt.lower()
+    ]
+    assert len(projection_indexes) == 1
+
+
+def test_customer_projection_migrations_apply_in_version_order() -> None:
+    """0037–0040 are the last four migrations, in application order."""
+    stems = [path.stem for path in _migration_files()]
+    assert stems[-4:] == list(CUSTOMER_PROJECTION_VERSIONS)
+    positions = [stems.index(version) for version in CUSTOMER_PROJECTION_VERSIONS]
+    assert positions == sorted(positions)
+    assert positions == [
+        len(stems) - 4,
+        len(stems) - 3,
+        len(stems) - 2,
+        len(stems) - 1,
+    ]
+
+
+def test_backfill_statements_are_dml_only_idempotent_and_guarded() -> None:
+    """0039/0040 are DML-only (0039 is a bare ``INSERT … SELECT``; 0040 is
+    ``WITH own AS (…) INSERT INTO product_order_customer … SELECT``), idempotent
+    (``ON CONFLICT DO NOTHING``), guarded against malformed payloads
+    (``jsonb_typeof`` + ``'[]'::jsonb`` + non-object element skip), mirror
+    ``validation.customer_party_ids`` case by case, and carry no ``%`` (static
+    SQL only, DSQL rule 10)."""
+    own = _normalized(_statement_for_version("0039_backfill_product_order_customer"))
+    inherited = _normalized(
+        _statement_for_version("0040_backfill_product_order_customer_revisions")
+    )
+    assert own.startswith("insert into product_order_customer")
+    assert inherited.startswith("with own as (")
+    for version, stmt in (
+        ("0039_backfill_product_order_customer", own),
+        ("0040_backfill_product_order_customer_revisions", inherited),
+    ):
+        assert "insert into product_order_customer" in stmt, version
+        assert not stmt.startswith(("create ", "alter ", "drop ")), version
+        assert "on conflict (product_order_id, customer_key) do nothing" in stmt
+        assert "jsonb_array_elements" in stmt
+        assert "jsonb_typeof" in stmt
+        assert "'[]'::jsonb" in stmt
+        assert "select distinct" in stmt
+        assert "%" not in stmt
+        assert "create type" not in stmt
+        assert "truncate" not in stmt
+        assert "temporary" not in stmt
+        assert "recursive" not in stmt
+        assert _statement_for_version(version).count(";") == 1
+        # Mirrors validation.customer_party_ids case by case.
+        assert "entry->>'role' = 'customer'" in stmt
+        assert "jsonb_typeof(entry) = 'object'" in stmt
+        assert "jsonb_typeof(entry->'partyorpartyrole') = 'object'" in stmt
+        assert "jsonb_typeof(entry->'partyorpartyrole'->'id') = 'string'" in stmt
+        assert "jsonb_typeof(entry->'id') = 'string'" in stmt
+        assert "<> ''" in stmt
+
+
+def test_own_reference_backfill_inserts_own_non_inherited_rows() -> None:
+    """0039 backfills each order's own references only (``inherited = false``)
+    from ``product_order.order_payload`` via a guarded JSON array expansion."""
+    stmt = _normalized(_statement_for_version("0039_backfill_product_order_customer"))
+    assert "from product_order po" in stmt
+    assert "cross join lateral jsonb_array_elements(" in stmt
+    assert " as e(entry)" in stmt
+    assert ", false" in stmt
+    assert "not exists" not in stmt
+
+
+def test_revision_backfill_is_bounded_to_four_hops_and_zero_row_only() -> None:
+    """0040 walks ``product_order_revision`` with non-recursive CTEs capped at
+    4 hops to the nearest own-reference ancestor and copies only to revisions
+    that currently have zero projection rows (``inherited = true``)."""
+    stmt = _normalized(
+        _statement_for_version("0040_backfill_product_order_customer_revisions")
+    )
+    assert "with own as (" in stmt
+    for hop in ("hop1", "hop2", "hop3", "hop4"):
+        assert f"{hop} as (" in stmt, hop
+    assert "hop5" not in stmt
+    assert "union all" in stmt
+    assert "nearest as (" in stmt
+    assert "c2.depth < c.depth" in stmt
+    assert "where not exists (" in stmt
+    assert "from product_order_customer x" in stmt
+    assert "select distinct n.product_order_id, n.customer_key, true" in stmt
+    assert "from product_order_revision pr" in stmt
+
+
+def test_projection_backfill_rerun_is_a_noop() -> None:
+    """Idempotence: 0039/0040 apply once in version order, their
+    ``INSERT … SELECT`` statements never re-execute on a second ``migrate``
+    call, and the SQL itself is guarded by ``ON CONFLICT DO NOTHING``."""
+    conn = FakeExecutor(
+        index_job_ids=[f"job-{i}" for i in range(EXPECTED_ASYNC_INDEXES)]
+    )
+    applied_first = migrate(conn, MIGRATIONS_DIR)
+    assert "0039_backfill_product_order_customer" in applied_first
+    assert "0040_backfill_product_order_customer_revisions" in applied_first
+    executed_after_first = len(conn.executed)
+    applied_second = migrate(conn, MIGRATIONS_DIR)
+    assert applied_second == []
+    rerun = [sql for sql, _ in conn.executed[executed_after_first:]]
+    assert not [sql for sql in rerun if "product_order_customer" in sql], (
+        "the projection backfill must not re-execute on a second migrate run"
+    )
+
+
+def test_no_service_ordering_migration_is_added() -> None:
+    """``service-ordering`` is read-only on ``product_order_customer``
+    (ADR-0049): its 12-file migration set is unchanged and never names the
+    projection table."""
+    files = sorted(SERVICE_ORDERING_MIGRATIONS_DIR.glob("*.sql"))
+    assert len(files) == 12
+    assert files[-1].stem == "0012_idx_service_order_revision_revision_order"
+    for path in files:
+        assert "product_order_customer" not in path.read_text(encoding="utf-8")
