@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T17:26:35.042Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review Stage 11 deploy report — release exit 0, live smoke 37/37 PASS",
+  "body": "Stage 11 tasks 10.1/10.2 complete for scope-order-reads-to-assigned-customers. Changed: openspec/changes/scope-order-reads-to-assigned-customers/factory/deploy-report.md only. Evidence: self-check 56 PASS exit 0 (run ec5a3c60); aws sts get-caller-identity exit 0 (account 203407759531); `node scripts/release.mjs apply --target=dev` run once exit 0 (Released 66910cf5 to dev. Smoke test passed.; 4 stacks updated: Baseline 3, ProductOrdering 8, ServiceOrdering 4, PortalEvents 2; ProductOrdering 17:20:05Z before ServiceOrdering 17:21:02Z; no deletions/replacements); live smoke run once exit 0, 37 PASS / 0 FAIL (TM-04 real-VP containsAny 5/5; D1 dynamic counts product 396 = 64/35/17/17/263, service 185 = 163/10/0/12, projection 133 own / 0 inherited, admin-derived; D2 Portal 26 linked = 12 in-scope 200 + 14 unknown 404; D3 both ordering API Lambdas found via CloudFormation stack resources, GALAXY_POLICY_FORCE_FAIL and GALAXY_CEDAR_TARGET_ANY_MODE absent; D4 all six baseline-adjusted p50/p95 within budgets with raw/baseline recorded; CR-6 unknown-404 and CR-10 state=inProgress legs PASS; backfill re-run read-only returns 0 rows for 0039 and 0 rows for 0040; migration ledger 0037-0040 applied once 04:13Z). Risky spots to check: the release's built-in smoke added one cust-1 order (0f58bb72-...), so counts moved 395->396 product and 132->133 own projection rows (all expectations derived dynamically, no hard-coded constants); run 4 applied 4 stacks (Identity not a candidate; unchanged since run 2's Identity->ProductOrdering->ServiceOrdering order); report preserves earlier run history. Check the report numbers against test-report.md and runbook section 10, confirm D1-D4/CR-6/CR-10 resolution wording, and note advisory CR-11 (runbook 51 vs 56 self-check lines) remains open for tech-writer.",
+  "refs": [
+    "openspec/changes/scope-order-reads-to-assigned-customers/factory/deploy-report.md"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4935"
+}

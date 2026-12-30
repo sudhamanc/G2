@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T05:48:30.825Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Stage 11 deploy BLOCKED: aws-toolkit session expired (run aws login --profile aws-toolkit)",
+  "body": "Deploy attempt 2 (run 0fcf2c75) BLOCKED at preflight: aws sts get-caller-identity --profile aws-toolkit exit 255, session expired. Offline smoke --self-check passed 56/56 exit 0. Release command and live smoke not run; dev remains at 0c3e6ab9. All prior gates current: evidence check PASS at digest 2f8e25fc, testRun 9cdd93f1:1, validationRun 46aad894-4cc6-4f60-85cb-3b67d33dc238:1. Human action: run 'aws login --profile aws-toolkit' in a terminal, then Stage 11 deploy (10.1,10.2) is re-dispatched.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4933"
+}
