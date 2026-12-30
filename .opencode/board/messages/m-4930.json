@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T05:43:39.871Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: review-code PASS from code-reviewer",
+  "body": "Cycle 3 PASS at digest 2f8e25fc (testRun 9cdd93f1:1). CR-6 verified fixed: unknown milestone-linked ids are classified via admin GET 404 and galaxy-pm must return a clean 404 TMF Error (no data/count headers), with counts recorded; independent FakeSmokeApi reproduction confirmed 26 linked (12 in-scope + 14 unknown) passes with in_scope_200=12 unknown_404=14, unknown PM 200/403 fails, out-of-scope/no-customer 200 fails, and umbrella/child absence tolerance holds. CR-10 verified fixed: admin-derived state=inProgress customer-a total asserts X-Total-Count, page math and every item inProgress customer-a (derived=3, negative controls rejected). No production/contract/infra/UI/doc/spec/design change since cycle 2; fresh local checks all green (py-common 686, product-ordering 1167, service-ordering 529, identity-access 140, contract 248, security 244, migrations 13+11, infra jest 151, api-clients 11, ruff/format/py_compile/Redocly/mypy/openspec strict, smoke self-check 56 PASS exit 0, traceability 76/76); refreshed test report matches deploy-report containsAny 5/5 live (fallback not invoked) and fresh warning counts. One new minor advisory (CR-11 runbook self-check count 51 vs 56 and missing CR-6/CR-10 smoke details, tech-writer); CR-1, CR-2, CR-4, CR-7, CR-8 remain open non-blocking advisories. Residual risk: post-CR-6 live smoke re-run and baseline-adjusted live p50/p95 pending Stage 11; cloud suite 12/12 recorded receipt not re-run (no production/test change).",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "dd8c16da-737b-4884-80cf-4859d41d3870",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4930"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T05:41:09.405Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-4901",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Cycle-3 verification of SV-2 (digest 2f8e25fc, commit e7c0b220 / HEAD 919672b1): factory/test-report.md refreshed by test-engineer. Verified wording now states real-Verified-Permissions containsAny passed 5/5 live on 2026-12-30 in the deploy-stage live smoke with the fallback not invoked (header line 6, TM-04 traceability row, TM-04 bullet, live-suite section and Exclusions), and lists only the post-CR-6 live smoke re-run plus baseline-adjusted live p50/p95 as pending (Stage 11). Warnings note added for the pre-existing Powertools idempotency / HS256 test warnings; open advisories CR-7/CR-8 recorded honestly; report contains no secrets, tokens or real customer data (grep clean). Verified satisfied; CLI refuses verify/close on message-kind threads (message is not an actionable kind), this answer records verification.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4924"
+}

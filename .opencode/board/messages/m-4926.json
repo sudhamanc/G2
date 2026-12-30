@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T05:42:15.540Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4919",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Cycle 3 review of the refreshed test report: PASS on the report. Verified digest 2f8e25fc and receipt 46aad894-4cc6-4f60-85cb-3b67d33dc238:1 from the report header; 76/76 spec scenario names mapped (0 missing); fresh local re-runs match the report counts and warning notes exactly (py-common 686/1 warning, product-ordering 1167/240, service-ordering 529/107, identity-access 140, contract 248/787, security 244/73, migrations 13+11, infra jest 151, api-clients 11). Deploy-stage containsAny 5/5 live wording matches deploy-report.md:147-156 (fallback not invoked) and keeps only the post-CR-6 live smoke re-run and baseline-adjusted live p50/p95 pending. CR-7/CR-8 remain listed as open advisories; CR-3 warnings note and CR-6/CR-10 fix notes present. Whole-change verdict PASS; see factory/review-code.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4926"
+}

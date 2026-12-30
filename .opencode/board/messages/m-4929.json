@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T05:42:48.120Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: review-security PASS from security-reviewer",
+  "body": "Cycle-3 security review PASS at digest 2f8e25fc (unchanged before/after review; testRun 9cdd93f1-c092-4954-acdd-04a64379f73c:1). No production service/package/infra/contract/UI change since cycle 2; delta is the CR-6/CR-10 smoke-script fix plus test-report refresh. SV-1 verified fixed (unknown linked ids classified by admin GET 404; PM must return clean 404 TMF Error with no data/count headers; PM 200/403 and out-of-scope 200 leak fail; 3 new self-check controls pass; read-only GET only, URL guard and AST guard intact, no secrets). SV-2 verified fixed (test-report now records real-VP containsAny 5/5 live, fallback not invoked; only post-CR-6 live smoke re-run and baseline-adjusted live p50/p95 pending; warnings note and open advisories recorded; no sensitive data). One new minor advisory SV-3 (runbook says 51 PASS self-check lines, now 56; wording only, no security impact, owner tech-writer, thread m-4925). Fresh checks green: smoke --self-check exit 0 56 PASS/0 FAIL, security 244, contract scope 45, ruff check/format clean, infra jest 151/4 suites, cdk synth/cdk-nag clean, npm audit --omit=dev 0, pip-audit only pre-existing pillow 13.0.0 CVE-2026-137940 (unchanged lockfile), openspec --strict valid; validation check CLI denied -> SKIP with receipt 46aad894-4cc6-4f60-85cb-3b67d33dc238:1 confirmed in report/log. Threat-model mitigations remain satisfied. m-4902/m-4901 answered in-thread (replies m-4923/m-4924) because verify/close is refused for message-kind threads. Residual risk: post-CR-6 live smoke re-run pending Stage 11; pre-existing pillow advisory; carried non-security code-review advisories CR-1..CR-4, CR-7, CR-8.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "2fa7a62b-22bd-4dbc-ab83-1f42aa2223fc",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4929"
+}

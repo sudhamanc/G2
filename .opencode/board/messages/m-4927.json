@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T05:42:15.809Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4904",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "CR-6 verified fixed in e7c0b220 (scripts/smoke_scope_order_reads.py). Independent reproduction at digest 2f8e25fc: (a) FakeSmokeApi with 26 linked ids (12 customer-a in-scope + 14 unknown) -> leg PASS, detail records linked=26 in_scope=12 in_scope_200=12 out_scope=0 out_scope_403_ok=0 unknown=14 unknown_404=14; (b) unknown linked id whose PM GET returns 200 or 403 -> leg FAIL with unknown_bad=1 unknown_404=0; unknown_linked_order_problems accepts the clean 404 body and rejects 200, 403 and an id-leaking 404; (c) existing customer-b or no-customer linked order returning 200 to galaxy-pm -> leg FAIL out_scope_bad=1; (d) no customer-a umbrella/child fixture tolerated (umbrella=0 child=0, leg passes; an umbrella linked order counts as info umbrella=1). Production 404 shape checked: TmfApiError(NOT_FOUND) -> {code:404, reason:NotFound, status:404}, error proxy carries no count headers and no id (handler.py:295/304, tmf.py:145). Self-check exits 0 with 56 PASS lines including the three CR-6 controls and the CR-10 controls; TM-04, D1-D4, D3 guards unchanged and PASS. Closing as verified.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4927"
+}
