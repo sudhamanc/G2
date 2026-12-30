@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T03:45:30.212Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4766",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": "1.1",
+  "subject": null,
+  "body": "Verified. packages/py-common 686 passed at 95% coverage (policy.py 89%, order_scope.py 100%, directory.py 100%; test_policy.py 18 new tests incl reserved extra_context keys, target_customers sorted/empty set, directory failure 503 + request.unavailable audit, contained 500, record_denial). Security suite adds test_tm03__reserved_extra_context_keys_rejected_before_vp_and_audit and the full TM-02 refusal matrix (gate/item outage, directory failure, directory+audit contained 500, handler-side scope 503 no audit, filter-refusal audit 500, order-store DSQL 503). Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4846"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T03:46:17.516Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: test PASS from test-engineer",
+  "body": "Tasks 8.1-8.5 complete. Extended both WSGI contract harnesses with the order-read policy evaluator, set_policy(decision, raises, on_call), clear_policy, policy_calls and reset semantics; added 45 contract tests covering all eight read operations (allow/403 TMF Error no data or counts/force-fail 503/item outage 503/malformed path zero policy calls/pm-empty/filter oracle/scoped totals/state/paging) and updated the auth-only contract pin; added a 144-test security suite covering all 67 spec scenarios, TM-01..TM-04, TM-02 refusal matrix, refusal integrity/logs, mixed-role and full role matrices; updated the two security auth-only pins and the two dev integration suites; added a 12-test cloud-gated dev suite (skipped pending Stage 11). All local suites green: py-common 686 (95%), product-ordering 1167 (91%), service-ordering 529 (93%), identity-access 140 (89%), contract+Schemathesis 248, security 244, migrations 13+11, infra jest 151/4 suites, api-clients 11, openspec validate --strict, smoke --self-check, redocly lint, ruff check. No defects. Remaining risk/SKIP: live dev cloud suite, live smoke, real Verified Permissions containsAny, dev projection backfill counts and live p50/p95 await the Stage 11 release; combined root pytest of contract+security hits the pre-existing m-0066 duplicate-basename class because the two assigned scope test files share a basename (per-folder/suite runs are the source of truth and pass).",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "1b454850-aae9-4069-a74d-f86b9d729c5c",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4862"
+}

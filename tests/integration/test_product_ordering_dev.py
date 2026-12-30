@@ -1850,7 +1850,13 @@ def test_product_ordering_dev__caller_without_action__403_no_order(
 ) -> None:
     """Spec: *Caller without order-intake authorization is forbidden* — an
     authenticated caller without ``manageProductOrder`` (``galaxy-pm``) gets a
-    TMF 403; no order is created."""
+    TMF 403; no order is created.
+
+    The same caller's read is policy-decided and customer-scoped
+    (scope-order-reads-to-assigned-customers): the assigned PM sees the 60
+    seeded ``customer-a`` orders (page 50, offset) and no order of another
+    customer.
+    """
     baseline = _order_count(po_config, admin_token)
     st, body, _ = po_call(
         po_config,
@@ -1862,6 +1868,32 @@ def test_product_ordering_dev__caller_without_action__403_no_order(
     )
     assert st == 403, f"expected 403, got HTTP {st}: {tmf_error_detail(body)}"
     assert _order_count(po_config, admin_token) == baseline, "no order may be created"
+
+    st, orders, headers = po_call(
+        po_config, "GET", "/productOrder?offset=0&limit=50", token=pm_token
+    )
+    assert st == 200, (
+        f"policy-allowed PM product read expected 200, got HTTP {st}: "
+        f"{tmf_error_detail(orders)}"
+    )
+    total = headers.get("X-Total-Count") or headers.get("x-total-count")
+    result = headers.get("X-Result-Count") or headers.get("x-result-count")
+    assert total is not None and result is not None, "TMF630 totals required"
+    assert int(total) == 60, (
+        f"galaxy-pm (assigned customer-a) should count the 60 customer-a "
+        f"orders, got {total}"
+    )
+    assert isinstance(orders, list) and len(orders) == 50
+    assert int(result) == len(orders)
+    for order in orders:
+        refs = {
+            str((entry.get("partyOrPartyRole") or {}).get("id") or entry.get("id"))
+            for entry in order.get("relatedParty") or []
+            if isinstance(entry, dict) and entry.get("role") == "customer"
+        }
+        assert refs == {"customer-a"}, (
+            f"galaxy-pm saw an order outside customer-a: {refs}"
+        )
 
 
 def test_product_ordering_dev__authorized_machine_caller__201(

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T03:45:31.463Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4790",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified. services/product-ordering 1167 passed at 91% coverage (accept.py 94%). Security suite confirms sync/async projection behavior through revision inheritance (transactional revision without relatedParty readable/counted for original PM, 403 for other), product-order PATCH move of product + service orders, TM-01 recopy cases; existing accept tests cover own rows, inherited copy, zero rows, duplicate rollback and rejections. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4851"
+}

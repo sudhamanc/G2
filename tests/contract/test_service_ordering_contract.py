@@ -82,10 +82,12 @@ from service_ordering_wsgi import (
     FULFILLABLE_SPEC_ID,
     M2M_CALLER,
     NON_FULFILLABLE_SPEC_ID,
+    ORDER_OPERATIONS_CALLER,
     PM_CALLER,
     app,
     call,
     catalog,
+    clear_policy,
     dsql,
     evaluation_result,
     idempotency_table_env,
@@ -761,13 +763,19 @@ def test_service_ordering__unauthenticated__401_tmf_shape_no_state_change() -> N
 
 
 def test_service_ordering__caller_without_action__403_nothing_created() -> None:
-    """Scenario: Caller without service-ordering authorization is forbidden."""
+    """Scenario: Caller without service-ordering authorization is forbidden.
+
+    The baseline count is taken before the scripted deny (a read is itself
+    policy-decided) and re-checked after restoring the healthy default.
+    """
     _register_order()
+    before = _service_order_count()
     set_caller(PM_CALLER)
     set_policy(decision="EXPLICIT_DENY")
-    before = _service_order_count()
     result = _decompose(key="key-denied")
     _assert_tmf_error(result, 403)
+    clear_policy()
+    set_caller(ORDER_OPERATIONS_CALLER)
     assert _service_order_count() == before, "no service orders are created"
 
 
@@ -780,25 +788,77 @@ def test_service_ordering__authorized_machine_caller__201() -> None:
     assert created.body["state"] == "acknowledged"
 
 
-def test_service_ordering__any_authenticated_caller__can_read() -> None:
-    """Scenario: Any authenticated caller can read."""
-    _register_order()
-    _decompose(key="key-read-seed")
+def test_service_ordering__policy_allowed_project_manager__reads_only_assigned_customers_service_orders() -> (
+    None
+):
+    """Scenarios: A policy-allowed project manager reads only assigned customers'
+    service orders / A policy-denied caller cannot read service orders.
+
+    Rewritten auth-only pin (scope-order-reads-to-assigned-customers tasks 8.2
+    and 8.3; previously ``test_service_ordering__any_authenticated_caller__can_read``
+    asserted 200 under EXPLICIT_DENY): reads are policy-decided. A policy allow
+    for a customer-scoped PM (assigned only to customer-a) returns 200 with
+    only customer-a's service order and scoped totals; a scripted policy deny
+    returns 403 TMF Error with no service order data and no count headers.
+    """
+    po_a = PO_ID
+    po_b = PO_ID_2
+    _register_order(po_a)
+    _register_order(po_b)
+    created_a = _decompose(po_a, key="key-read-seed-a")
+    created_b = _decompose(po_b, key="key-read-seed-b")
+    assert created_a.status == 201, created_a.body
+    assert created_b.status == 201, created_b.body
+    # Scope projection: po-a belongs to customer-a, po-b to customer-b; the
+    # contract PM caller is assigned only to customer-a.
+    dsql().seed(
+        "product_order_customer",
+        [
+            {"product_order_id": po_a, "customer_key": "customer-a", "inherited": False},
+            {"product_order_id": po_b, "customer_key": "customer-b", "inherited": False},
+        ],
+    )
+    dsql().seed(
+        "identity_customer_assignment",
+        [{"user_id": PM_CALLER.subject, "customer_key": "customer-a"}],
+    )
     set_caller(PM_CALLER)
+    allowed = call("GET", COLLECTION)
+    assert allowed.status == 200, allowed.body
+    assert allowed.headers["x-total-count"] == "1"
+    assert allowed.headers["x-result-count"] == "1"
+    assert [item["id"] for item in allowed.body] == [created_a.body["id"]]
+    # A scripted deny refuses the read 403 TMF Error only, no data or counts.
     set_policy(decision="EXPLICIT_DENY")
-    read = call("GET", COLLECTION)
-    assert read.status == 200, "reads are auth-only — no Cedar call (D13)"
+    denied = call("GET", COLLECTION)
+    _assert_tmf_error(denied, 403)
+    assert set(denied.body) <= {
+        "code",
+        "reason",
+        "message",
+        "status",
+        "referenceError",
+        "@type",
+    }
+    assert "x-total-count" not in denied.headers
+    assert "x-result-count" not in denied.headers
+    assert str(created_a.body["id"]) not in str(denied.body)
 
 
 def test_service_ordering__policy_unavailable__503_fail_closed() -> None:
     """T-11: an unavailable policy service fails closed — access is never
-    granted without an explicit allow."""
+    granted without an explicit allow.
+
+    The baseline count is taken before the outage (a read is itself
+    policy-decided) and re-checked after restoring the healthy default.
+    """
     _register_order()
-    set_policy(raises=RuntimeError("VP timeout"))
     before = _service_order_count()
+    set_policy(raises=RuntimeError("VP timeout"))
     result = _decompose(key="key-vp-outage")
     _assert_tmf_error(result, 503)
     assert result.body["reason"] == "PolicyServiceUnavailable"
+    clear_policy()
     assert _service_order_count() == before, "fail closed — nothing is created"
 
 

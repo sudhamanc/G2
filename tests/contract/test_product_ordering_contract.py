@@ -73,11 +73,13 @@ from hypothesis import settings as _hypothesis_settings
 from product_ordering_wsgi import (
     ACTIVE_VERSION_ID,
     DRAFT_VERSION_ID,
+    ORDER_OPERATIONS_CALLER,
     PM_CALLER,
     RETIRED_VERSION_ID,
     agreement_client,
     app,
     call,
+    clear_policy,
     dsql,
     idempotency_table_env,
     installed_base_client,
@@ -1663,14 +1665,18 @@ def test_product_ordering__unauthenticated__401_tmf_shape_no_order() -> None:
 
 
 def test_product_ordering__caller_without_action__403_no_order() -> None:
-    """Scenario: Caller without order-intake authorization is forbidden."""
-    from product_ordering_wsgi import PM_CALLER
+    """Scenario: Caller without order-intake authorization is forbidden.
 
+    The baseline count is taken before the scripted deny (a read is itself
+    policy-decided) and re-checked after restoring the healthy default.
+    """
+    before = _order_count()
     set_caller(PM_CALLER)
     set_policy(decision="EXPLICIT_DENY")
-    before = _order_count()
     result = _create("ext-denied", key="key-denied")
     _assert_tmf_error(result, 403)
+    clear_policy()
+    set_caller(ORDER_OPERATIONS_CALLER)
     assert _order_count() == before, "no order is created"
 
 
@@ -1685,12 +1691,17 @@ def test_product_ordering__authorized_machine_caller__201() -> None:
 
 
 def test_product_ordering__policy_unavailable__fails_closed_503() -> None:
-    """A command with the policy service unavailable fails closed (503)."""
+    """A command with the policy service unavailable fails closed (503).
+
+    The baseline count is taken before the outage (a read is itself
+    policy-decided) and re-checked after restoring the healthy default.
+    """
     before = _order_count()
     set_policy(raises=RuntimeError("VP timeout"))
     result = _create("ext-vp-outage", key="key-vp-outage")
     _assert_tmf_error(result, 503)
     assert result.body["reason"] == "PolicyServiceUnavailable"
+    clear_policy()
     assert _order_count() == before, "fail closed — nothing is created"
 
 

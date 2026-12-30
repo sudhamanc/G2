@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T03:45:39.367Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: Stage 9 tests and test-report ready for review",
+  "body": "Stage 9 test artifacts complete for scope-order-reads-to-assigned-customers. Changed/added: tests/contract/product_ordering_wsgi.py, tests/contract/service_ordering_wsgi.py (policy evaluator + set_policy/clear_policy/policy_calls), tests/contract/test_scope_order_reads_to_assigned_customers.py (new, 45 tests), tests/contract/test_product_ordering_contract.py, tests/contract/test_service_ordering_contract.py, tests/security/test_scope_order_reads_to_assigned_customers.py (new, 144 tests covering all 67 spec scenarios, TM-01..TM-04, TM-02 matrix, refusal integrity/logs, role + mixed-role matrix), tests/security/test_product_ordering_security.py, tests/security/test_service_ordering_security.py, tests/integration/test_scope_order_reads_to_assigned_customers.py (new cloud suite, 12 skipped pending Stage 11), tests/integration/test_product_ordering_dev.py, tests/integration/test_service_ordering_dev.py, and openspec/changes/scope-order-reads-to-assigned-customers/factory/test-report.md. Risky spots to check: the WSGI harness policy evaluator mirrors the Cedar permits (including audit viewProductOrderData gating and Client deny); the rewritten auth-only pins now assert 403-deny and 200-allow; refusal-integrity/no-leak assertions and audit rows; the cloud suite's temp-user/assignment cleanup and assumptions (pgm built from pm-3 + programManager role; pm-1/pm-2 assignments; throwaway catalog chain without simulator re-point); test-report traceability completeness. Checks run: py-common 686 (95%), product-ordering 1167 (91%), service-ordering 529 (93%), identity-access 140 (89%), contract+Schemathesis 248, security 244, migration bundles 13+11, infra jest 151/4 suites, api-clients 11, openspec validate --strict, smoke --self-check, redocly lint, ruff check - all PASS; validationRun 46aad894-4cc6-4f60-85cb-3b67d33dc238:1; implementation digest 9f1b9eddc9f59265edad149b2acfc37aa3d656d8d6049513a0a239ca701c3064 unchanged before/after suite. Live dev cloud/smoke/real-VP containsAny and p50/p95 remain SKIP pending Stage 11.",
+  "refs": [
+    "tests/contract/test_scope_order_reads_to_assigned_customers.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4861"
+}

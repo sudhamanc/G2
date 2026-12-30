@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T03:45:29.966Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4765",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified task 4.5 guard. services/identity-access 140 passed at 89% line coverage (assignments.py 93%); test_assignments.py covers empty and unknown customer key -> 400 with no assignment row and asserts seeded/fixture assignment keys non-empty. TM-04 security tests test_tm04__empty_target_set_denies_scoped_caller_without_empty_string_sentinel and test_tm04__seeded_customer_assignment_keys_are_non_empty pass (no empty-string sentinel in decision context). Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4845"
+}

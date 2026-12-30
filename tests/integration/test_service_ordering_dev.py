@@ -2682,7 +2682,7 @@ def test_so_dev__unauthenticated__401_tmf_shape_no_service_order(
     assert len(_service_orders_for(cfg, admin_token, order_id)) >= baseline
 
 
-def test_so_dev__caller_without_action__403_command_200_read(
+def test_so_dev__caller_without_action__403_command_pm_read_is_scoped(
     so_config: dict[str, str],
     pm_token: str,
     admin_token: str,
@@ -2691,8 +2691,11 @@ def test_so_dev__caller_without_action__403_command_200_read(
     run_id: str,
 ) -> None:
     """An authenticated caller without ``manageServiceOrder`` (``galaxy-pm``)
-    gets a TMF 403 on the command; the same caller reads the collection 200
-    (reads are auth-only — D13)."""
+    gets a TMF 403 on the command; the same caller reads the collection with
+    the policy allow and sees only assigned customers' service orders
+    (scope-order-reads-to-assigned-customers: reads are policy-decided and
+    customer-scoped — the no-customer order just created is hidden, the seeded
+    customer-a orders remain visible with total 30)."""
     cfg = so_config
     order_id = _create_order(
         cfg,
@@ -2712,9 +2715,25 @@ def test_so_dev__caller_without_action__403_command_200_read(
     )
     assert st == 403, f"expected 403, got HTTP {st}: {tmf_error_detail(body)}"
 
-    # The same caller reads (auth-only).
-    st, body, _ = so_call(cfg, "GET", "/serviceOrder", token=pm_token)
-    assert st == 200, f"reads are auth-only: expected 200, got {st}"
+    # The same caller reads: policy allow on the collection gate, customer
+    # scoped to the seeded customer-a service orders (30); the order this test
+    # created carries no customer reference and is hidden.
+    st, orders, headers = so_call(
+        cfg, "GET", "/serviceOrder?limit=50", token=pm_token
+    )
+    assert st == 200, f"policy-allowed PM read expected 200, got HTTP {st}"
+    total = _header(headers, "X-Total-Count")
+    result = _header(headers, "X-Result-Count")
+    assert total is not None and result is not None, "TMF630 totals required"
+    assert int(total) == 30, (
+        f"galaxy-pm (assigned customer-a) should count the 30 seeded "
+        f"customer-a service orders, got {total}"
+    )
+    assert isinstance(orders, list) and len(orders) <= 50
+    assert int(result) == len(orders)
+    assert all(
+        item.get("relatedEntity", [{}])[0].get("id") != order_id for item in orders
+    ), "the no-customer order's service order must be hidden from the PM"
 
 
 def test_so_dev__authorized_machine_caller__201(

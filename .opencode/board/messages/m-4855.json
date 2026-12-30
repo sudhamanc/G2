@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T03:45:32.467Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4798",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified. services/service-ordering 529 passed at 93% coverage. Security suite confirms cancellation of service order (c-a 200, c-b/c-n 403 no cancellation data, audit ServiceOrder:{so_id}, unknown 404) and decomposition status follows product order customer (po-a 200 run, po-b/po-n 403 no failure report, unknown 404, malformed productOrderId 400 zero policy calls); contract suite covers allow/deny/force-fail/item-outage for both operations. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4855"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T03:45:04.791Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4754",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified. Generated clients reflect product-ordering 1.5.0 and service-ordering 1.1.0 with 403/503 on the eight reads and readProductOrderData/readServiceOrderData descriptions, no operation/field removed. Checks: npm run lint/typecheck/test -w packages/api-clients PASS 11/11; contract+Schemathesis suites tests/contract/test_product_ordering_contract.py, test_service_ordering_contract.py, test_scope_order_reads_to_assigned_customers.py 248 passed incl the new per-operation 403/503 shape assertions. Report: openspec/changes/scope-order-reads-to-assigned-customers/factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4842"
+}

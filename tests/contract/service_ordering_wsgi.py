@@ -18,10 +18,17 @@ The harness runs a *healthy service-ordering* configuration by default:
   — they are covered by the unit suites (see README.md).
   :func:`set_caller` switches the injected principal (the service-ordering
   M2M client for the machine-caller leg; a customer-PM for the read leg);
-- the policy client is a **scriptable** fake (``set_policy``): it returns
-  ``ALLOW`` by default, and the contract test module scripts
-  ``EXPLICIT_DENY`` (→ 403) and a raise (→ 503 fail closed) for the explicit
-  shape tests;
+- the policy client is a **scriptable** fake (``set_policy``): with no
+  scripted ``decision``/``raises`` it evaluates the order-read permits for the
+  injected caller (scope-order-reads-to-assigned-customers task 8.1: Client,
+  unrestricted roles and users holding neither scoped role → ALLOW; a
+  customer-scoped ``customerProjectManager``/``programManager`` → ALLOW on the
+  collection resource, and on ``ServiceOrder``/``ServiceOrderDecomposition``
+  only when the context's ``assignedCustomers`` intersects the non-empty
+  ``targetCustomers`` set, else ``IMPLICIT_DENY``; other actions default
+  ALLOW so the command shapes stay healthy). Scripting ``decision`` (→ 403) or
+  ``raises`` (→ 503 fail closed) overrides that evaluation, optionally on a
+  single 1-based policy call via ``on_call`` (gate-only / item-only failure);
 - DSQL is the service's in-memory fake
   (``services/service-ordering/tests/fakedb.py``, loaded under a unique
   module name so it cannot collide with the other harnesses' ``fakedb``);
@@ -128,8 +135,8 @@ ORDER_OPERATIONS_CALLER = Caller(
 #: scenario "Authorized machine caller is accepted").
 M2M_CALLER = Caller(kind="client", subject="client-service-ordering-m2m", roles=())
 
-#: A user holding only the customer-project-manager role (denied commands;
-#: reads are auth-only — any valid token reads).
+#: A user holding only the customer-project-manager role (denied commands; the
+#: order-read evaluator scopes this caller to its assigned customers).
 PM_CALLER = Caller(
     kind="user", subject="pm-contract-sub", roles=("customerProjectManager",)
 )
@@ -290,18 +297,98 @@ class _HarnessDSQL:
         return _Constrained()
 
 
-class _ScriptedPolicyClient:
-    """Policy client with a scriptable decision (healthy harness: ALLOW).
+#: The customer-scoped / unrestricted role sets of the order-read permits
+#: (design D2; identity-access spec).
+_SCOPED_ROLES = frozenset({"customerProjectManager", "programManager"})
+_UNRESTRICTED_ROLES = frozenset(
+    {"admin", "orderOperations", "integrationEngineer", "internalReadOnly"}
+)
 
-    ``set_policy(decision=...)`` scripts an ``EXPLICIT_DENY`` (→ 403) and
-    ``set_policy(raises=...)`` scripts an unavailable policy service (→ 503
-    fail closed). The default is an explicit ALLOW.
+#: The order-read action and resource types of this component.
+_READ_ACTION = "readServiceOrderData"
+_COLLECTION_RESOURCE = "ServiceOrderCollection"
+_RECORD_RESOURCES = frozenset({"ServiceOrder", "ServiceOrderDecomposition"})
+
+
+def _roles_from_entities(entities: list[dict[str, Any]] | None) -> set[str]:
+    """The caller's roles from the inline principal entity."""
+    roles: set[str] = set()
+    for entity in entities or []:
+        attributes = entity.get("attributes") or {}
+        role_value = attributes.get("roles") or {}
+        for item in role_value.get("set") or []:
+            name = item.get("string")
+            if isinstance(name, str):
+                roles.add(name)
+    return roles
+
+
+def _cedar_strings(value: Any) -> set[str]:
+    """The string members of a Cedar set context value."""
+    if not isinstance(value, dict):
+        return set()
+    return {
+        item["string"]
+        for item in value.get("set") or []
+        if isinstance(item, dict) and isinstance(item.get("string"), str)
+    }
+
+
+class _ScriptedPolicyClient:
+    """Policy client with a scriptable decision and an order-read evaluator.
+
+    With no scripted ``decision``/``raises`` (the default) the order-read
+    actions are evaluated against the order-read permits (design D2/D4):
+    Client → ALLOW; unrestricted users (admin, orderOperations,
+    integrationEngineer, internalReadOnly, or a user holding neither scoped
+    role) → ALLOW; a customer-scoped user (customerProjectManager or
+    programManager and none of the four unrestricted roles) → ALLOW on
+    ``ServiceOrderCollection``, and on ``ServiceOrder`` /
+    ``ServiceOrderDecomposition`` only when the context carries a non-empty
+    ``targetCustomers`` set intersecting ``assignedCustomers`` (else
+    IMPLICIT_DENY). Other actions default ALLOW so the existing command shapes
+    stay green.
+
+    ``set_policy(decision=...)`` scripts a fixed decision for every call (or
+    only the 1-based ``on_call`` index); ``set_policy(raises=...)`` scripts an
+    unavailable policy service (→ 503 fail closed) the same way.
     """
 
     def __init__(self) -> None:
-        self.decision = "ALLOW"
+        self.decision: str | None = None
         self.raises: Exception | None = None
+        self.on_call: int | None = None
         self.calls: list[dict[str, Any]] = []
+
+    def _evaluate(
+        self,
+        *,
+        principal: dict[str, Any],
+        action: dict[str, Any],
+        resource: dict[str, Any],
+        context: dict[str, Any],
+        entities: list[dict[str, Any]] | None,
+    ) -> str:
+        action_id = action.get("actionId")
+        if action_id != _READ_ACTION:
+            # Commands and other non-order-read surfaces keep the healthy
+            # default ALLOW (the suites script deny/outage when exercising
+            # those paths).
+            return "ALLOW"
+        if principal.get("entityType") == "Client":
+            return "ALLOW"
+        roles = _roles_from_entities(entities)
+        scoped = bool(roles & _SCOPED_ROLES) and not (roles & _UNRESTRICTED_ROLES)
+        if not scoped:
+            return "ALLOW"
+        resource_type = resource.get("entityType")
+        if resource_type == _COLLECTION_RESOURCE:
+            return "ALLOW"
+        if resource_type in _RECORD_RESOURCES:
+            assigned = _cedar_strings(context.get("assignedCustomers"))
+            targets = _cedar_strings(context.get("targetCustomers"))
+            return "ALLOW" if targets and assigned & targets else "IMPLICIT_DENY"
+        return "IMPLICIT_DENY"
 
     def is_authorized(
         self,
@@ -323,9 +410,21 @@ class _ScriptedPolicyClient:
                 "entities": entities,
             }
         )
-        if self.raises is not None:
+        call_number = len(self.calls)
+        scripted = self.on_call is None or self.on_call == call_number
+        if scripted and self.raises is not None:
             raise self.raises
-        return IsAuthorizedResult(decision=self.decision)
+        if scripted and self.decision is not None:
+            return IsAuthorizedResult(decision=self.decision)
+        return IsAuthorizedResult(
+            decision=self._evaluate(
+                principal=principal,
+                action=action,
+                resource=resource,
+                context=context,
+                entities=entities,
+            )
+        )
 
 
 class _FakePublisher:
@@ -459,18 +558,33 @@ def reset_harness() -> None:
     _install_fakes()
 
 
-def set_policy(decision: str | None = None, raises: Exception | None = None) -> None:
-    """Script the policy fake's next decisions (contract shape tests).
+def set_policy(
+    decision: str | None = None,
+    raises: Exception | None = None,
+    on_call: int | None = None,
+) -> None:
+    """Script the policy fake's decisions (contract/security shape tests).
 
-    ``decision="EXPLICIT_DENY"`` → the command answers a TMF 403;
-    ``raises=<exception>`` → the policy service is unavailable → TMF 503
-    (fail closed). ``reset_harness()`` restores the default ALLOW.
+    ``decision="EXPLICIT_DENY"`` → every decision (or only the 1-based
+    ``on_call`` index) answers accordingly (a deny → TMF 403);
+    ``raises=<exception>`` → the policy service is unavailable → TMF 503 (fail
+    closed). ``on_call=2`` with ``raises`` simulates an item-only outage (the
+    gate call 1 evaluates normally and allows). ``clear_policy()`` removes the
+    script so the order-read evaluator applies again; ``reset_harness()``
+    restores a fresh evaluator and clears the recorded calls.
     """
     assert _policy is not None
-    if decision is not None:
-        _policy.decision = decision
-    if raises is not None:
-        _policy.raises = raises
+    _policy.decision = decision
+    _policy.raises = raises
+    _policy.on_call = on_call
+
+
+def clear_policy() -> None:
+    """Remove any scripted override (the order-read evaluator applies again)."""
+    assert _policy is not None
+    _policy.decision = None
+    _policy.raises = None
+    _policy.on_call = None
 
 
 def set_product_orders(raises: Exception | None = None) -> None:
