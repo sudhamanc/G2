@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T17:55:37.414Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@devops-engineer: TM-5 advisory — recreated distribution leaves stale origin in Cognito callback, CORS and CSP",
+  "body": "Threat model add-web-hosting §6 TM-5 (advisory minor, informational). infra/lib/web-origins.ts:10-12 constants are copied into identity-stack.ts:152 callbackUrls, project-management-stack.ts:743 documents-bucket CORS and web-hosting-stack.ts:62 portal CSP. Recreating a distribution leaves the old cloudfront.net address in all three until the constants are edited and released; the smoke test fails loudly with the expected value (scripts/smoke-test.mjs:820). Blast radius is limited: PKCE requires the verifier for a stale callback, the bucket rejects unsigned requests, and the old origin is not the portal. No code change required; add the removal of stale callback/CORS/CSP entries to the runbook step for a recreated distribution.",
+  "refs": [
+    "infra/lib/web-origins.ts"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4947"
+}

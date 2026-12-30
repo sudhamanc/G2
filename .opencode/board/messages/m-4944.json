@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T17:55:31.715Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-1 major — portal CSP connect-src host does not match the presigned document URLs",
+  "body": "Threat model add-web-hosting §6 TM-1 (factory/threat-model.md). The portal response headers policy allows connect-src 'self' https://galaxy-dev-users.auth.us-east-2.amazoncognito.com https://galaxy-dev-project-management-documents.s3.us-east-2.amazonaws.com (infra/lib/web-hosting-stack.ts:62,188; synthesized template confirmed). services/project-management/src/project_management/deps.py:165-185 builds boto3 with endpoint_url=https://s3.us-east-2.amazonaws.com and the default addressing style, which emits path-style presigned URLs on https://s3.us-east-2.amazonaws.com/galaxy-dev-project-management-documents/<key> (reproduced with the lockfile's boto3 1.44.18, no network). The portal upload does fetch(uploadUrl, PUT) in apps/project-portal/src/components/documents/UploadDialog.tsx:133-143, which connect-src governs, so the browser blocks the upload before sending it; spec scenario specs/project-portal/spec.md:34-36 fails in the hosted portal. The smoke test only checks headers, config and a 401 (scripts/smoke-test.mjs:805-821) so it does not catch this. Fix: pin virtual-hosted addressing (Config(s3={'addressing_style': 'virtual'}) in deps.py alongside endpoint_url) so presigned hosts are https://<bucket>.s3.<region>.amazonaws.com matching the CSP, or add the exact path-style host https://s3.us-east-2.amazonaws.com (no wildcard) to connect-src; do NOT widen to *.amazonaws.com. Add unit/template tests for the host alignment and a hosted-upload verification step; update design.md:58. Full detail, evidence and verification items in openspec/changes/add-web-hosting/factory/threat-model.md.",
+  "refs": [
+    "infra/lib/web-hosting-stack.ts"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4944"
+}

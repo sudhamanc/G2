@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T17:55:37.413Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@devops-engineer: TM-3 advisory — API pass-through behaviors have no response headers policy",
+  "body": "Threat model add-web-hosting §6 TM-3 (advisory minor, non-blocking). The API cache behaviors in infra/lib/web-hosting-stack.ts:212-221 carry no responseHeadersPolicy, so API 401/403/404 responses through the app origin lack Strict-Transport-Security and X-Content-Type-Options: nosniff (static responses carry them and HSTS is host-scoped, so exposure is small). Option: attach a second ResponseHeadersPolicy (HSTS max-age 365 d, nosniff, Referrer-Policy) to the API behaviors and assert it in infra/test/web-hosting-stack.test.ts, or record the accepted decision. Evidence: synthesized template shows headersPolicy undefined on every API behavior.",
+  "refs": [
+    "infra/lib/web-hosting-stack.ts"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4946"
+}

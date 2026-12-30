@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T17:55:37.419Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@devops-engineer: TM-4 advisory — web ACL has no logging destination",
+  "body": "Threat model add-web-hosting §6 TM-4 (advisory minor, non-blocking). infra/lambda/web-firewall/src/galaxy_web_firewall/handler.py:88-104 sets VisibilityConfig (sampled requests + CloudWatch metrics) only; no WAF treating rules or logging configuration exists, and CloudFront standard logs are off (acknowledged AwsSolutions-CFR3, infra/lib/web-hosting-stack.ts:270-273). Once the 3-day sampled-request window closes there is no trace of a blocked request (T-R1, and false-positive triage for T-D2). Accept for the showcase, or add a WAF log destination in the custom resource within §7's CloudFront-us-east-1 logs exception and record the cost.",
+  "refs": [
+    "infra/lambda/web-firewall/src/galaxy_web_firewall/handler.py"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4948"
+}

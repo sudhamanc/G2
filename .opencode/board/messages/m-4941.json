@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T17:44:08.614Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-web-hosting: dispatched validate-spec to spec-validator",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": "a7ebeb51-2cef-43fa-929c-ec75f77641d8",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4941"
+}
