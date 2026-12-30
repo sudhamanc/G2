@@ -15,7 +15,7 @@
  */
 import { useState } from 'react';
 import { ConfirmAction, DataTable, EmptyState, type ColumnDef } from '@galaxy/ui-kit';
-import { useUnassignedQueue, useClaimProject, useAssignProject, useTransferProject, type CustomerProject } from '@/hooks/queries';
+import { useUnassignedQueue, useClaimProject, useAssignProject, useTransferProject, type UnassignedQueueEntry } from '@/hooks/queries';
 import { useCapabilities } from '@/hooks/useCapabilities';
 import { useRoles } from '@/lib/auth/AuthProvider';
 import { ROLES, hasAnyRole } from '@/lib/roles';
@@ -40,12 +40,12 @@ function QueueContent() {
   const transfer = useTransferProject();
   const groups = useRoles();
   const { can } = useCapabilities();
-  const [dialog, setDialog] = useState<{ mode: 'assign' | 'transfer'; project: CustomerProject } | null>(null);
+  const [dialog, setDialog] = useState<{ mode: 'assign' | 'transfer'; project: UnassignedQueueEntry } | null>(null);
 
   const isPm = groups.includes(ROLES.customerProjectManager);
   const isPgmOrAdmin = hasAnyRole(groups, [ROLES.programManager, ROLES.admin]);
 
-  const columns: ColumnDef<CustomerProject>[] = [
+  const columns: ColumnDef<UnassignedQueueEntry>[] = [
     { header: 'Project', render: (p) => p.name },
     { header: 'Customer', render: (p) => p.customerExternalId, cellTestId: 'queue-customer' },
     { header: 'Created', render: (p) => formatDate(p.createdDate) },

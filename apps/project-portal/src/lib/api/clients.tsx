@@ -40,7 +40,10 @@ export interface ClientFactoryOptions {
 export function createGalaxyClients(opts: ClientFactoryOptions): GalaxyClients {
   const baseFetch = opts.fetchImpl ?? fetch;
   const authFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const headers = new Headers(init?.headers);
+    // The generated client passes a Request that already carries Content-Type and
+    // Idempotency-Key. Headers given to fetch replace them, so start from those.
+    const headers = new Headers(input instanceof Request ? input.headers : undefined);
+    if (init?.headers) new Headers(init.headers).forEach((value, key) => headers.set(key, value));
     const token = opts.getAccessToken();
     if (token) headers.set('Authorization', `Bearer ${token}`);
     if (!headers.has('X-Correlation-Id')) headers.set('X-Correlation-Id', crypto.randomUUID());
