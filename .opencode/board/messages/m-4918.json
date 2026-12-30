@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T05:36:40.306Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4907",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "CR-9 aligned in factory/test-report.md at this refresh: updated the release-gate row, TM-04 evidence, header and live-smoke exclusion to record containsAny 5/5 PASS live on 2026-12-30 (fallback not invoked) and only the post-CR-6 live smoke re-run / baseline-adjusted live p50/p95 pending; CR-3 warnings note added (Powertools idempotency UserWarning counts and py-common HS256 InsecureKeyLengthWarning cause). CR-7 and CR-8 remain listed as open advisories.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4918"
+}

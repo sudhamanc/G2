@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T05:36:44.027Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: Stage 9 refresh on e7c0b220 — report wording aligned (SV-2/CR-9/CR-3)",
+  "body": "Changed file: openspec/changes/scope-order-reads-to-assigned-customers/factory/test-report.md only.\nEvidence at digest 2f8e25fc66ebc1a9bad11aef12cd400b55825bfdd7363a4669a334f2e8123fb6, HEAD e7c0b220: local suites green (py-common 686, product-ordering 1167, service-ordering 529, identity-access 140, contract 248, security 244, migrations 13+11, infra jest 151, api-clients 11, openspec validate --strict valid, ruff check clean, smoke self-check 56 PASS lines/19 controls exit 0, redocly lint clean). Cloud dev suite final run 12/12 passed (80.11 s) with digest/validation identical before/after; first attempt had 2 failures from 9 Lambda throttles across six dev functions at concurrency limit 10, the 2 failing tests passed on one re-run, then full suite passed. Dev state after cleanup: 395 product / 185 service, projection 132/0/132, Portal 26 linked = 12 in-scope + 14 unknown 404, assignments 5/program 2, 0 orphan origins, no scope-it users/product orders.\nAligned advisories: SV-2/m-4901 and CR-9 wording now states containsAny 5/5 live 2026-12-30 PASS with fallback not invoked, only post-CR-6 live smoke re-run and baseline-adjusted live p50/p95 pending; CR-3 warnings note added with exact counts/causes; CR-6/CR-10 smoke fix notes added; CR-7 (orphan cleanup by product_order_id, 4 rows removed this refresh) and CR-8 (recursive inherited effective-key propagation) remain open advisories. Risky spots to check: report wording vs deploy-report live evidence, CR-3 counts/cause, and that no live-smoke or perf claim overstates what was run.",
+  "refs": [
+    "openspec/changes/scope-order-reads-to-assigned-customers/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4919"
+}
