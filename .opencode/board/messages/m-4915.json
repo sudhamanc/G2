@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T05:28:43.542Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: build PASS from devops-engineer",
+  "body": "Fixed CR-6 and CR-10 in scripts/smoke_scope_order_reads.py only. CR-6: milestone-linked ids absent from the admin product list are now classified unknown via admin GET /productOrder/{id}; admin 404 asserts galaxy-pm GET returns 404 TMF Error with keys subset, reason NotFound, no order data and no count headers, with unknown/unknown_404 counts recorded in portal_check_verdict alongside in_scope_200/out_scope_403_ok; admin 200 classified from refs; non-404 PM results fail. CR-10: added galaxy-pm product list state=inProgress leg deriving the expected customer-a inProgress count from admin paging and asserting X-Total-Count, page math and every item inProgress customer-a. Docstring and leg descriptions updated; TM-04/D3/D4 and dev rules intact. Self-check exits 0 (56 PASS / 0 FAIL); ruff check/format and py_compile clean; system Python self-check also exits 0. Live smoke was not run. Runbook wording tech-writer must confirm: section 10/item 10 should state the smoke classifies unknown linked ids by admin GET 404 and asserts PM 404 with no data/count headers, recording in_scope_200/out_scope_403_ok/unknown_404 counts (dev 12 in scope, 14 unknown, 0 out-of-scope/no-customer). Board m-4904 answered and marked fixed.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "33854e65-8a92-4d8a-afbe-f0fc5b68768d",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4915"
+}

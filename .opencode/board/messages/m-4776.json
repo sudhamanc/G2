@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T00:45:06.553Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: dispatched lld to technical-designer",
+  "body": "Assigned: m-4773",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "804b875e-77cc-4d9a-a2b8-5ccd19fa1c0f",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4776"
+}

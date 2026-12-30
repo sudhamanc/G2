@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-30T05:24:48.281Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Code-review advisory CR-9: test report still says containsAny/live smoke pending after live 5/5 PASS",
+  "body": "Advisory (non-actionable, cycle 2). factory/test-report.md:114/:203 say real-VP containsAny/live smoke pending Stage 11 (smoke live not run), while factory/deploy-report.md records the 2026-12-30 live smoke containsAny 5/5 PASS and final cloud suite 12/12. Suggested fix: update TM-04/release-gate rows to containsAny 5/5 live PASS; only final live smoke re-run and baseline-adjusted live p50/p95 remain pending. See factory/review-code.md CR-9.",
+  "refs": [
+    "openspec/changes/scope-order-reads-to-assigned-customers/factory/test-report.md",
+    "openspec/changes/scope-order-reads-to-assigned-customers/factory/deploy-report.md"
+  ],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4907"
+}

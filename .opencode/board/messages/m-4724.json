@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-29T23:57:52.900Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD D1: typed product_order_customer projection owned by product-ordering, read-only join from service-ordering",
+  "body": "Decision: add typed table product_order_customer(product_order_id, customer_key, inherited, created_at), PK (product_order_id, customer_key), async index on customer_key, owned and written only by product-ordering in the same transaction as accept (sync and async accept module) and PATCH relatedParty; rows hold the effective customer set (own relatedParty customer ids; inherited copy of the supplemented order via product_order_revision for a revision without own refs); PATCH recopies inheriting revisions; DML-only idempotent backfills for existing dev data. product-ordering filters its collection/item decisions on it; service-ordering joins its typed service_order.product_order_id to it read-only for collection/count predicates and item/sub-resource targetCustomers. Rationale: jsonb (order_payload relatedParty) is not indexable and stored arrays are unsupported in DSQL; scoped X-Total-Count/paging needs one indexed SQL predicate; read-time product-order scope must move both components synchronously on a relatedParty PATCH without an event. Alternatives rejected: typed text[]/jsonb column on product_order; SQL filter on order_payload; service-ordering HTTP N+1 to GET /productOrder/{id} (cannot compute totals/paging); event-fed projection in service-ordering (new event type + staleness, out of scope); decomposition-time snapshot (contradicts spec). Ref: ADR-0049, design.md D1.",
+  "refs": [
+    "openspec/changes/scope-order-reads-to-assigned-customers/design.md",
+    "docs/adr/0049-order-customer-scoping-projection-and-shared-read.md"
+  ],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4724"
+}

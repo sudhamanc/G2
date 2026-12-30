@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-30T00:14:24.606Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory TM-03 (technical-designer): keep dedicated targetCustomers authoritative over extra_context",
+  "body": "Threat model finding TM-03 (minor, advisory) in openspec/changes/scope-order-reads-to-assigned-customers/factory/threat-model.md §6. design.md line 984 adds the dedicated target_customers parameter to authorize() and line 985 says targetCustomers 'is not accepted through extra_context'; the delivered authorize() applies the extra_context loop after the dedicated keys (packages/py-common/src/galaxy_common/policy.py:315-316), so a future call site passing extra_context={'targetCustomers': ...} would overwrite the dedicated value. No request input reaches extra_context today (all call sites internal), so no exploit; the guard is for future call sites. Apply the dedicated key after the extra_context merge or reject targetCustomers in extra_context loudly, plus a unit test asserting the dedicated value wins. No design rework.",
+  "refs": [
+    "openspec/changes/scope-order-reads-to-assigned-customers/design.md",
+    "packages/py-common/src/galaxy_common/policy.py"
+  ],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4738"
+}

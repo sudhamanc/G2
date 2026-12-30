@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T00:46:51.219Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: build PASS from backend-developer",
+  "body": "Created galaxy_common.order_scope (SCOPED_ROLES, UNRESTRICTED_ORDER_ROLES, is_customer_scoped, customer_scope_for_reads fail-closed 503 PolicyServiceUnavailable with one correlation-id warning and no customer keys, order_read_item_authorize with _CONTAINS_ANY switch and per-key fallback, no empty-string sentinel) plus 48 tests. py-common suite 686 passed; ruff/format clean; mypy --strict clean on src and new test; package-wide mypy src tests still has pre-existing errors in untouched test files (test_tmf.py, test_envelope_extensions.py, test_common_events.py, test_auth.py, test_common_outbox.py). Only assigned files created; policy.py/test_policy.py changes were pre-existing task 1.1.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "95358032-3f24-4236-a094-b04e8f54360e",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4784"
+}

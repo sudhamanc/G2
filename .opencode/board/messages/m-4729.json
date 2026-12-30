@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-30T00:07:41.652Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD: read handler order — gate before load, single-transaction load+effective customers, recorded filter refusal; fakedb/wsgi harness extensions",
+  "body": "Every read: parse/validate (400/404, zero VP calls) -> collection gate authorize on collection resource (403/503 before any order SQL) -> one Repeatable-Read transaction loading the target and the projection's effective customer keys (404 unknown) -> item authorize on record resource (ProductOrder parent order id; ServiceOrder id; ServiceOrderDecomposition product order id) with targetCustomers set (empty set denies) -> 403/503 with no data -> return. Relationships page/total derived from the loaded order to stay within the 8-round-trip budget; service list productOrderId for scoped callers resolves the projection keys and refuses unknown/out-of-scope with 403 (record_denial audited, no count, existence not disclosed), unrestricted unchanged; empty scope short-circuits 200/0/0. Both fakedbs get parenthesis-aware WHERE splitting + scoped EXISTS support (+ DELETE in product-ordering), the wsgi policy fake gains an order-read evaluator and on_call failure injection. Existing auth-only read tests updated: the three named contract/security tests plus unit test_router.py::test_reads_require_no_cedar_call and PM-read unit tests switched to ORDER_OPERATIONS with new scoped modules.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/orders.py",
+    "services/service-ordering/src/service_ordering/orders.py",
+    "tests/contract/product_ordering_wsgi.py",
+    "tests/contract/service_ordering_wsgi.py",
+    "openspec/changes/scope-order-reads-to-assigned-customers/design.md"
+  ],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4729"
+}

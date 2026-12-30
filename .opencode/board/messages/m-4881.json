@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T04:37:15.381Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-4875",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Stage 11 release re-dispatched and applied: merge 85ad2d31 brought origin/main 6303d816 into the branch; node scripts/release.mjs apply --target=dev exited 0 (29 stacks applied; Galaxy-dev-Identity 04:03:02Z 22 changes -> Galaxy-dev-ProductOrdering 04:13:00Z 16 -> Galaxy-dev-ServiceOrdering 04:14:34Z 12; built-in smoke passed; Released 0c3e6ab9 to dev). The behind-origin/main blocker is resolved. Live smoke ran once and exited 1 with 20 failing legs (dev seed/fixture drift D1/D2, smoke Lambda-name lookup D3, measurement-baseline p50 misses D4; 14 PASS incl. TM-04 real-VP containsAny 5/5) — all recorded in factory/deploy-report.md and routed via the deploy handoff. Dev is at 0c3e6ab9.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4881"
+}

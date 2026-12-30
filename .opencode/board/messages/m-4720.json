@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T23:44:10.973Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: requirements PASS from product-analyst",
+  "body": "Addressed SV-5..SV-9 in proposal.md and the three spec deltas; scope stays roadmap row 29. SV-5: proposal What Changes and Assumptions now say 'users holding none of the scoped roles' and state explicitly that holders of customerProjectManager or programManager remain customer-scoped unless they also hold admin, orderOperations, integrationEngineer or internalReadOnly. SV-6: the service-ordering auth-only command requirement is removed and restated as ADDED 'Service-order commands and reads require authorization' (same command text, read clause requires a token and a policy allow), with the read scenario renamed 'A policy-allowed project manager reads only assigned customers' service orders' plus a policy-denied 403 scenario; REMOVED carries Reason and Migration. SV-7: the customer-filter assumption now states that only the service-order productOrderId filter exists today and is refused 403 for unknown or out-of-scope orders, and that a customer filter is not added (future row 30 would follow the same rule). SV-8: Impact Tests now lists tests/contract/test_service_ordering_contract.py::test_service_ordering__any_authenticated_caller__can_read and both security tests test_d_reads_require_no_cedar_but_a_token (product-ordering and service-ordering) as asserting 200 under policy deny and needing update to 403 on deny, 200 on allow scoped. SV-9: Impact UIs qualifies the Portal 200 with the precondition that the orders reference the project's customer, Out of scope records the accepted limitation for relatedParty PATCH on a project-linked order (original PM gets 403 from the Portal read while the project stays with the original customer), and no write/UI change is made. Strict validation passes; status shows proposal and specs done. Remaining risk: no-customer hiding, revision inheritance, service-order read-time binding, programManager union and internalReadOnly remain proposals/assumptions; service-order PM access was not measured in dev and must be proved by tests.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "277c1fdc-edac-45f8-8d6f-bf42aa994aee",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4720"
+}

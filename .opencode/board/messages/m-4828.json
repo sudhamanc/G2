@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T02:52:38.279Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-4818",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified the delivery-planner plan update (m-4822) and task 3.4's rewrite. services/product-ordering/tests/test_accept.py::test_reads_make_no_cedar_call now calls as_caller(ORDER_OPERATIONS), scripts IMPLICIT_DENY and asserts 403 with TMF Error keys only, no count headers, one ProductOrderCollection gate decision with no targetCustomers, zero order-store/projection SQL, and one request.denied audit row; the positive leg is vp.decision=ALLOW, 200, the same single gate decision, and one COUNT query (no vp.calls == [] auth-only pin). Grep confirms the remaining vp.calls == [] tests are validation-before-policy, async consumer, or intake-rule cases, not order reads. tasks.md task 3.4 now includes services/product-ordering/tests/test_accept.py in [files:] and requires this rewrite. Checks: uv run pytest services/product-ordering/tests/test_accept.py::test_reads_make_no_cedar_call services/product-ordering/tests/test_order_read_scoping.py -q -> 114 passed; uv run pytest services/product-ordering/tests -q -> 1167 passed. Fix verified; closing as raiser.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4828"
+}

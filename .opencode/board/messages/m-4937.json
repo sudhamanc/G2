@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T17:27:54.134Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Archived scope-order-reads-to-assigned-customers at openspec/changes/archive/2026-12-30-scope-order-reads-to-assigned-customers",
+  "body": "Archived after Stage 11 PASS and evidence check PASS (digest 2f8e25fc; testRun 9cdd93f1:1; validationRun 46aad894:1). Delta specs synced to main: identity-access (+3 requirements, 17 scenarios), product-ordering (+4 requirements, 2 modified with one new scenario each, 34 delta scenarios), service-ordering (removed old commands-only requirement, added 4 requirements incl. the combined service-order commands and reads requirement, 25 delta scenarios). npx openspec validate --specs: 24 passed, 0 failed. Archive path: openspec/changes/archive/2026-12-30-scope-order-reads-to-assigned-customers. Deploy: release 66910cf5 applied to dev, live smoke 37/37, dev resources retained (cost/cleanup in factory/deploy-report.md).",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "archive",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4937"
+}

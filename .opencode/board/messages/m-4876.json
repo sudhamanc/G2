@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T03:58:27.831Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: deploy BLOCKED from devops-engineer",
+  "body": "Preflight self-check PASS (exit 0); preview and the single apply run exited 3: 'This branch is behind origin/main. Merge main first, or the release undoes merged work.' (HEAD 43163dd8 lacks origin/main 6303d816). No stack changed, dev unchanged at c2204823; tasks 10.1/10.2 blocked, live smoke/TM-04/perf not run; deploy-report.md records evidence and next action.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "6e1b15d2-392b-4e67-82bf-357b0f0aa97d",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4876"
+}

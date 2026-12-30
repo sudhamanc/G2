@@ -107,7 +107,7 @@ def test_applies_all_bundled_migrations_in_order() -> None:
 
     expected = sorted(p.stem for p in BUNDLED_SQL_DIR.glob("*.sql"))
     assert (
-        len(expected) == 38
+        len(expected) == 42
     )  # five product_order* tables + seven async indexes + outbox + its index
     # + add-intake-routing-and-agreement: intake_routing_rule +
     # contracted_value_validation_rule + product_order_intake + their two
@@ -119,6 +119,9 @@ def test_applies_all_bundled_migrations_in_order() -> None:
     # + add-project-hierarchy-model: three plain ADD COLUMNs (0028–0030), two
     # NOT VALID constraints (0031/0032), their two async validations
     # (0033/0034) and two async indexes (0035/0036)
+    # + scope-order-reads-to-assigned-customers: 0037 product_order_customer
+    # table, 0038 its customer_key async index, and the two DML-only backfills
+    # 0039/0040 (no DDL statement, no async wait)
     assert applied == expected
 
     # The bookkeeping table is created first, then one DDL per migration, each
@@ -136,8 +139,10 @@ def test_applies_all_bundled_migrations_in_order() -> None:
     # 0016/0017 async indexes) + audit_record (0024 table, 0025 async index)
     # + 0027 (add-four-date-model expected_completion_date async index)
     # + the two add-project-hierarchy-model async indexes (0035/0036);
-    # 0015/0018/0019/0026 and 0028–0034 are ALTER TABLE (not counted).
-    assert len(ddl_statements) == 23
+    # 0015/0018/0019/0026 and 0028–0034 are ALTER TABLE (not counted);
+    # + scope-order-reads-to-assigned-customers: 0037 CREATE TABLE and
+    # 0038 CREATE INDEX ASYNC (0039/0040 are INSERT INTO backfills, not counted).
+    assert len(ddl_statements) == 25
     assert conn.applied == set(expected)
     # Never nested: each statement commits in its own transaction.
     assert conn.max_transaction_depth == 1
@@ -188,8 +193,10 @@ def test_async_index_jobs_are_waited_on() -> None:
     # 0025 (audit_record entity index, CREATE INDEX ASYNC), 0027
     # (add-four-date-model expected_completion_date index, CREATE INDEX ASYNC)
     # and the four add-project-hierarchy-model async jobs: 0033/0034 async
-    # constraint validations and 0035/0036 async indexes.
-    assert len(waits) == 17
+    # constraint validations and 0035/0036 async indexes — plus 0038
+    # (scope-order-reads-to-assigned-customers product_order_customer customer_key
+    # index, CREATE INDEX ASYNC).
+    assert len(waits) == 18
     assert all(params == (f"job-{i + 1}",) for i, (_, params) in enumerate(waits))
 
 
@@ -282,6 +289,47 @@ def test_bundled_sql_is_byte_identical_to_service_migrations() -> None:
         assert bundled[name] == content, f"{name} drifted from the source migrations"
 
 
+# ------------------------------------------------- customer-scoping backfill SQL
+
+
+def test_customer_scoping_backfill_sql_text_shape() -> None:
+    """0039/0040 are static, idempotent DML-only INSERTs (task 5.4).
+
+    Each backfill is one statement (one ``;``), carries no parameter marker
+    (static SQL only), starts with the projection INSERT and relies on the
+    required JSONB traversal/conflict clauses.
+    """
+    for name in (
+        "0039_backfill_product_order_customer.sql",
+        "0040_backfill_product_order_customer_revisions.sql",
+    ):
+        sql = (BUNDLED_SQL_DIR / name).read_text(encoding="utf-8")
+        stripped = _strip_sql_comments(sql)
+
+        assert "%" not in sql, f"{name} must not contain a parameter marker"
+        assert stripped.count(";") == 1, f"{name} must hold exactly one statement"
+        assert stripped.endswith(";"), f"{name} must end with the statement terminator"
+        if name.startswith("0039"):
+            assert stripped.startswith("INSERT INTO product_order_customer"), (
+                f"{name} must start with INSERT INTO product_order_customer"
+            )
+        else:
+            # 0040 uses non-recursive CTEs before the projection INSERT.
+            assert stripped.startswith("WITH "), f"{name} must open with its CTEs"
+            assert "\nINSERT INTO product_order_customer" in stripped, (
+                f"{name} must insert into product_order_customer"
+            )
+        assert "ON CONFLICT (product_order_id, customer_key) DO NOTHING" in stripped, (
+            f"{name} must be idempotent via ON CONFLICT DO NOTHING"
+        )
+        assert "jsonb_array_elements" in stripped, (
+            f"{name} must unnest relatedParty with jsonb_array_elements"
+        )
+        assert "jsonb_typeof" in stripped, (
+            f"{name} must guard non-array/non-object shapes with jsonb_typeof"
+        )
+
+
 # ------------------------------------------------------------------ handler
 
 
@@ -301,7 +349,7 @@ def test_handler_create_runs_migrations(monkeypatch: pytest.MonkeyPatch) -> None
     response = lambda_handler(event, None)
 
     assert response["PhysicalResourceId"] == "migrations"
-    assert response["Data"] == {"status": "migrated", "applied": 38}
+    assert response["Data"] == {"status": "migrated", "applied": 42}
     assert conn.applied == {p.stem for p in BUNDLED_SQL_DIR.glob("*.sql")}
 
 

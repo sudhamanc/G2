@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T03:45:29.455Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4755",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified against design Security and IAM. infra jest affected stacks 4 suites / 151 tests PASS: identity-stack.test.ts asserts 18 policies, 15 role-keyed, 12 action==, 54 schema actions, exact five statements, containsAny(context.targetCustomers), four role negations, principal is Client only on orderReadClient, existing productOrderAuditReadAccess unchanged; product-ordering-stack/service-ordering-stack keep three component policies, existing env/audience/IAM, no GALAXY_POLICY_FORCE_FAIL; identity-access-stack adds no Cedar policy. Security harness evaluator mirrors the permits (test_harness__product_ordering_policy_evaluator_semantics, test_harness__service_ordering_policy_evaluator_semantics, role matrix + mixed-role precedence) and 244 security tests PASS. Real-VP containsAny remains pending Stage 11 live smoke; smoke self-check TM-04 controls PASS. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4843"
+}

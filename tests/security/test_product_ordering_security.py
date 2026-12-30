@@ -47,9 +47,11 @@ from product_ordering_wsgi import (
     ACTIVE_VERSION_ID,
     CPQ_M2M_CALLER,
     IDEMPOTENCY_TABLE,
+    ORDER_OPERATIONS_CALLER,
     PM_CALLER,
     agreement_client,
     call,
+    clear_policy,
     dsql,
     idempotency_table_env,
     reset_harness,
@@ -404,20 +406,110 @@ def test_d_machine_caller_accepted_on_command() -> None:
 
 def test_d_user_without_action_denied_403() -> None:
     """T-2: an authenticated caller without the action is denied 403."""
+    before = _order_count()
     set_caller(PM_CALLER)
     set_policy(decision="EXPLICIT_DENY")
-    before = _order_count()
     result = _create("ext-denied-sec", key="key-denied-sec")
     _assert_tmf_error(result, 403)
+    clear_policy()
+    set_caller(ORDER_OPERATIONS_CALLER)
     assert _order_count() == before, "no order is created"
 
 
-def test_d_reads_require_no_cedar_but_a_token() -> None:
-    """T-2: reads are auth-only — a denied policy does not block a read."""
+def _assert_read_refused(result: Any) -> None:
+    """A refused read is 403 TMF Error only, no data and no count headers."""
+    _assert_tmf_error(result, 403)
+    assert set(result.body) <= {
+        "code",
+        "reason",
+        "message",
+        "status",
+        "referenceError",
+        "@type",
+    }
+    assert "x-total-count" not in result.headers
+    assert "x-result-count" not in result.headers
+    assert "relatedParty" not in str(result.body)
+    assert "productOrderItem" not in str(result.body)
+
+
+def test_d_reads_require_a_policy_allow_not_just_a_token() -> None:
+    """T-2 / spec: reads are policy-decided — a denied policy blocks every
+    read (collection, item, sub-resources) with 403 and a policy allow
+    returns 200 (rewritten auth-only pin, tasks 8.2/8.3).
+
+    Scenarios: A policy-denied caller cannot read orders; A project manager
+    reads an assigned customer's order by id / item relationships / a
+    cancellation (the allow leg runs as the unrestricted orderOperations
+    caller; the customer-scoped cases live in the dedicated scope suite).
+    """
     created = _create("ext-read-sec", key="key-read-sec")
+    order_id = created.body["id"]
+    # Seed a second item, one relationship and one cancellation for the
+    # sub-resource reads.
+    items = dsql().tables["product_order_item"]
+    first_item = next(row for row in items if row["order_id"] == order_id)
+    second_item = dict(first_item)
+    second_item["id"] = "11111111-1111-4111-8111-111111111111"
+    second_item["item_key"] = "2"
+    dsql().seed("product_order_item", [second_item])
+    dsql().seed(
+        "product_order_item_relationship",
+        [
+            {
+                "id": "22222222-2222-4222-8222-222222222222",
+                "order_id": order_id,
+                "item_id": str(first_item["id"]),
+                "related_item_id": str(second_item["id"]),
+                "relationship_type": "bundles",
+                "created_at": "2026-12-06T18:00:02+00:00",
+            }
+        ],
+    )
+    dsql().seed(
+        "product_order_cancellation",
+        [
+            {
+                "id": "33333333-3333-4333-8333-333333333333",
+                "order_id": order_id,
+                "state": "inProgress",
+                "cancellation_reason": "withdrawn",
+                "requested_cancellation_date": None,
+                "ponr_report": None,
+                "effective_cancellation_date": None,
+                "created_at": "2026-06-06T18:00:00+00:00",
+                "updated_at": "2026-06-06T18:00:00+00:00",
+            }
+        ],
+    )
+
+    # Deny: every read is refused 403 TMF Error with no data or counts.
     set_policy(decision="EXPLICIT_DENY")
-    read = call("GET", f"{COLLECTION}/{created.body['id']}")
-    assert read.status == 200, "reads make no Cedar call (D12)"
+    for path in (
+        COLLECTION,
+        f"{COLLECTION}/{order_id}",
+        f"{COLLECTION}/{order_id}/productOrderItemRelationship",
+        f"{CANCEL_COLLECTION}/33333333-3333-4333-8333-333333333333",
+    ):
+        refused = call("GET", path)
+        _assert_read_refused(refused)
+
+    # Allow: the healthy default returns 200 on the same reads.
+    clear_policy()
+    set_caller(ORDER_OPERATIONS_CALLER)
+    collection = call("GET", COLLECTION)
+    assert collection.status == 200
+    assert collection.headers.get("x-total-count") is not None
+    assert call("GET", f"{COLLECTION}/{order_id}").status == 200
+    relationships = call(
+        "GET", f"{COLLECTION}/{order_id}/productOrderItemRelationship"
+    )
+    assert relationships.status == 200
+    assert relationships.headers.get("x-total-count") == "1"
+    cancellation = call(
+        "GET", f"{CANCEL_COLLECTION}/33333333-3333-4333-8333-333333333333"
+    )
+    assert cancellation.status == 200
 
 
 def test_d_policy_unavailable_fails_closed_503() -> None:
@@ -427,6 +519,7 @@ def test_d_policy_unavailable_fails_closed_503() -> None:
     result = _create("ext-vp-outage-sec", key="key-vp-outage-sec")
     _assert_tmf_error(result, 503)
     assert result.body["reason"] == "PolicyServiceUnavailable"
+    clear_policy()
     assert _order_count() == before, "fail closed — nothing is created"
 
 

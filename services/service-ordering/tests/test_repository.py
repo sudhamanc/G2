@@ -4,8 +4,11 @@ interpolated into SQL text)."""
 
 from __future__ import annotations
 
+import ast
+import re
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 from fakedb import FakeDSQL
@@ -583,3 +586,325 @@ def test_hostile_patch_fragment_is_rejected_at_composition_time(
         )
     assert hostile not in str(excinfo.value)
     assert conn.executed == []
+
+
+# --------------------------------------------------------------------------
+# scope-order-reads-to-assigned-customers (task 4.1): customer scoping
+# --------------------------------------------------------------------------
+
+_SCOPED_PREDICATE_GOLDEN = (
+    "EXISTS (SELECT 1 FROM product_order_customer c "
+    "WHERE c.product_order_id::text = service_order.product_order_id "
+    "AND c.customer_key = ANY(%s))"
+)
+
+
+def test_list_product_order_customers_returns_sorted_keys(conn: FakeDSQL) -> None:
+    conn.seed(
+        "product_order_customer",
+        [
+            {
+                "product_order_id": "po-1",
+                "customer_key": "customer-b",
+                "inherited": False,
+            },
+            {
+                "product_order_id": "po-1",
+                "customer_key": "customer-a",
+                "inherited": True,
+            },
+            {
+                "product_order_id": "po-2",
+                "customer_key": "customer-c",
+                "inherited": False,
+            },
+        ],
+    )
+    assert repository.list_product_order_customers(conn, "po-1") == [
+        "customer-a",
+        "customer-b",
+    ]
+    assert repository.list_product_order_customers(conn, "po-2") == ["customer-c"]
+    assert repository.list_product_order_customers(conn, "po-unknown") == []
+
+
+def test_service_order_product_order_id_returns_parent_or_none(
+    conn: FakeDSQL,
+) -> None:
+    order_id = repository.insert_service_order(
+        conn,
+        product_order_id="po-1",
+        order_payload={},
+        category=None,
+        description=None,
+        priority=None,
+        requested_start_date=None,
+        requested_completion_date=None,
+    )
+    assert repository.service_order_product_order_id(conn, order_id) == "po-1"
+    assert repository.service_order_product_order_id(conn, "unknown") is None
+
+
+def test_projection_lookup_goldens_are_byte_identical() -> None:
+    assert repository._SELECT_PRODUCT_ORDER_CUSTOMERS == (
+        "SELECT customer_key FROM product_order_customer "
+        "WHERE product_order_id = %s ORDER BY customer_key"
+    )
+    assert repository._SELECT_SERVICE_ORDER_PRODUCT_ORDER_ID == (
+        "SELECT product_order_id FROM service_order WHERE id = %s"
+    )
+
+
+def test_list_service_orders_scoped_sql_goldens_are_byte_identical(
+    conn: FakeDSQL,
+) -> None:
+    assert repository._LIST_SCOPED_CONDITION == _SCOPED_PREDICATE_GOLDEN
+
+    repository.list_service_orders(
+        conn,
+        state=None,
+        product_order_id=None,
+        offset=0,
+        limit=10,
+        customer_scope=["customer-a"],
+    )
+    count_sql, count_params = conn.executed[-2]
+    select_sql, select_params = conn.executed[-1]
+    assert count_sql == (
+        f"SELECT COUNT(*) FROM service_order WHERE {_SCOPED_PREDICATE_GOLDEN}"
+    )
+    assert count_params == (["customer-a"],)
+    assert select_sql == (
+        f"{_ORDER_COLUMNS_GOLDEN} "
+        f"WHERE {_SCOPED_PREDICATE_GOLDEN} "
+        "ORDER BY created_at DESC LIMIT %s OFFSET %s"
+    )
+    assert select_params == (["customer-a"], 10, 0)
+
+    repository.list_service_orders(
+        conn,
+        state="inProgress",
+        product_order_id="po-1",
+        offset=2,
+        limit=5,
+        customer_scope=["customer-a", "customer-b"],
+    )
+    count_sql, count_params = conn.executed[-2]
+    select_sql, select_params = conn.executed[-1]
+    assert count_sql == (
+        "SELECT COUNT(*) FROM service_order "
+        "WHERE state = %s AND product_order_id = %s AND "
+        f"{_SCOPED_PREDICATE_GOLDEN}"
+    )
+    assert count_params == ("inProgress", "po-1", ["customer-a", "customer-b"])
+    assert select_sql == (
+        f"{_ORDER_COLUMNS_GOLDEN} "
+        "WHERE state = %s AND product_order_id = %s AND "
+        f"{_SCOPED_PREDICATE_GOLDEN} "
+        "ORDER BY created_at DESC LIMIT %s OFFSET %s"
+    )
+    assert select_params == (
+        "inProgress",
+        "po-1",
+        ["customer-a", "customer-b"],
+        5,
+        2,
+    )
+    # Count and page share the identical predicate and bound params.
+    assert count_params == select_params[:3]
+    assert count_sql.count(_SCOPED_PREDICATE_GOLDEN) == 1
+    assert select_sql.count(_SCOPED_PREDICATE_GOLDEN) == 1
+
+
+def test_list_service_orders_scoped_keeps_only_assigned_customers(
+    conn: FakeDSQL,
+) -> None:
+    def insert(product_order_id: str) -> str:
+        return repository.insert_service_order(
+            conn,
+            product_order_id=product_order_id,
+            order_payload={},
+            category=None,
+            description=None,
+            priority=None,
+            requested_start_date=None,
+            requested_completion_date=None,
+        )
+
+    so_a = insert("po-a")
+    so_a2 = insert("po-a")
+    so_b = insert("po-b")
+    insert("po-n")
+    insert("cust-1")
+    conn.seed(
+        "product_order_customer",
+        [
+            {
+                "product_order_id": "po-a",
+                "customer_key": "customer-a",
+                "inherited": False,
+            },
+            {
+                "product_order_id": "po-b",
+                "customer_key": "customer-b",
+                "inherited": False,
+            },
+            {
+                "product_order_id": "cust-1",
+                "customer_key": "cust-1",
+                "inherited": False,
+            },
+        ],
+    )
+
+    total, page = repository.list_service_orders(
+        conn,
+        state=None,
+        product_order_id=None,
+        offset=0,
+        limit=50,
+        customer_scope=["customer-a"],
+    )
+    assert total == 2
+    assert {order["id"] for order in page} == {so_a, so_a2}
+    assert all(order["product_order_id"] == "po-a" for order in page)
+    assert so_b not in {order["id"] for order in page}
+
+    # Unrestricted callers keep every service order, including those whose
+    # product order has no customer (no projection rows).
+    total, page = repository.list_service_orders(
+        conn, state=None, product_order_id=None, offset=0, limit=50
+    )
+    assert total == 5
+    assert {order["product_order_id"] for order in page} == {
+        "po-a",
+        "po-b",
+        "po-n",
+        "cust-1",
+    }
+
+    # No matching projection row => empty result, no error.
+    total, page = repository.list_service_orders(
+        conn,
+        state=None,
+        product_order_id=None,
+        offset=0,
+        limit=50,
+        customer_scope=["customer-z"],
+    )
+    assert (total, page) == (0, [])
+
+    # An empty scope matches nothing and returns (0, []) without error.
+    total, page = repository.list_service_orders(
+        conn,
+        state=None,
+        product_order_id=None,
+        offset=0,
+        limit=50,
+        customer_scope=[],
+    )
+    assert (total, page) == (0, [])
+
+
+def test_list_service_orders_scoped_counts_state_and_product_order_filter(
+    conn: FakeDSQL,
+) -> None:
+    def insert(product_order_id: str, state: str | None = None) -> str:
+        order_id = repository.insert_service_order(
+            conn,
+            product_order_id=product_order_id,
+            order_payload={},
+            category=None,
+            description=None,
+            priority=None,
+            requested_start_date=None,
+            requested_completion_date=None,
+        )
+        if state is not None:
+            repository.update_service_order_state(conn, order_id, state)
+        return order_id
+
+    insert("po-a", "inProgress")
+    insert("po-a")
+    insert("po-b", "inProgress")
+    conn.seed(
+        "product_order_customer",
+        [
+            {
+                "product_order_id": "po-a",
+                "customer_key": "customer-a",
+                "inherited": False,
+            },
+            {
+                "product_order_id": "po-b",
+                "customer_key": "customer-b",
+                "inherited": False,
+            },
+        ],
+    )
+
+    total, page = repository.list_service_orders(
+        conn,
+        state="inProgress",
+        product_order_id="po-b",
+        offset=0,
+        limit=50,
+        customer_scope=["customer-a"],
+    )
+    assert (total, page) == (0, [])
+
+    total, page = repository.list_service_orders(
+        conn,
+        state="inProgress",
+        product_order_id=None,
+        offset=0,
+        limit=50,
+        customer_scope=["customer-a"],
+    )
+    assert total == 1
+    assert all(
+        order["state"] == "inProgress" and order["product_order_id"] == "po-a"
+        for order in page
+    )
+
+    total, page = repository.list_service_orders(
+        conn,
+        state="inProgress",
+        product_order_id=None,
+        offset=0,
+        limit=50,
+    )
+    assert total == 2
+
+
+def test_service_ordering_is_read_only_on_projection_and_never_reads_product_order() -> (
+    None
+):
+    """Task 4.1 / threat-model T-10: service-ordering reads the narrow
+    ``product_order_customer`` projection read-only and never reads the
+    product-ordering ``product_order`` table or its stored payload."""
+    src_dir = Path(__file__).resolve().parents[1] / "src"
+    literals: list[str] = []
+    for path in sorted(src_dir.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        literals.extend(
+            node.value
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Constant) and isinstance(node.value, str)
+        )
+
+    write_to_projection = re.compile(
+        r"\b(?:insert\s+into|update|delete\s+from)\s+product_order_customer\b",
+        re.IGNORECASE,
+    )
+    touches_product_order_table = re.compile(
+        r"\b(?:from|join|into|update)\s+product_order\b",
+        re.IGNORECASE,
+    )
+    reads_product_order_payload = re.compile(
+        r"\bproduct_order\.order_payload\b", re.IGNORECASE
+    )
+
+    assert not any(write_to_projection.search(lit) for lit in literals)
+    assert not any(touches_product_order_table.search(lit) for lit in literals)
+    assert not any(reads_product_order_payload.search(lit) for lit in literals)

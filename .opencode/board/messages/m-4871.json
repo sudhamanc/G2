@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-30T03:53:43.643Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Code-review advisory CR-4: Stage 9 record says 67 scenarios; spec deltas contain 76 (matrix complete)",
+  "body": "Advisory (non-actionable, PASS). factory/log.md:209 and board m-4861 say the 144-test security suite covers all 67 spec scenarios; the three deltas contain 76 #### Scenario headings (34 product-ordering, 25 service-ordering, 17 identity-access) and factory/test-report.md maps all 76 verbatim (verified 76/76, 0 unmapped). Only the narrative count is wrong. Suggested fix: change 67 to 76 in the Stage 9 record/board note; the 144 test count is correct. See factory/review-code.md CR-4.",
+  "refs": [
+    "openspec/changes/scope-order-reads-to-assigned-customers/factory/log.md",
+    "openspec/changes/scope-order-reads-to-assigned-customers/factory/test-report.md"
+  ],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4871"
+}

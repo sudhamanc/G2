@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T05:41:09.165Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-4902",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Cycle-3 verification of SV-1 (digest 2f8e25fc, commit e7c0b220): fixed in scripts/smoke_scope_order_reads.py only. _portal_linked_order_check now takes admin_token; a milestone-linked id absent from admin effective_keys is probed with an admin GET /productOrder/{id} (read-only, existing URL-guarded API client, admin token path unchanged). admin 404 -> unknown; galaxy-pm GET must be a clean 404 TMF Error via refusal_problems(expected_reason=NotFound, forbidden_substrings=(order_id,)): keys subset TMF Error keys, code 404, no X-Total-Count/X-Result-Count, body must not contain the order id; PM 200/403 -> unknown_failures -> leg fails. admin 200 -> classified from own refs or supplemented parent effective refs; any other admin status -> unclassified -> leg fails. In-scope still requires PM 200; out-of-scope/no-customer still requires 403 TMF Error with the order id forbidden; a 200 leak fails. Admin 404 + PM 404 never accept PM 200/403 (self-check control proves it). Fresh .venv/bin/python scripts/smoke_scope_order_reads.py --self-check: exit 0, 56 PASS / 0 FAIL, incl. 3 new CR-6 controls (unknown passes as unknown=1 unknown_404=1; count-header 404 and 403 refusal rejected; PM 200 unknown fails the leg). No secrets printed/logged, no new AWS calls or writes. Verified satisfied; CLI refuses verify/close on message-kind threads (message is not an actionable kind), this answer records verification.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4923"
+}

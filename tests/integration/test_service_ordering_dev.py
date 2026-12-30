@@ -2682,7 +2682,7 @@ def test_so_dev__unauthenticated__401_tmf_shape_no_service_order(
     assert len(_service_orders_for(cfg, admin_token, order_id)) >= baseline
 
 
-def test_so_dev__caller_without_action__403_command_200_read(
+def test_so_dev__caller_without_action__403_command_pm_read_is_scoped(
     so_config: dict[str, str],
     pm_token: str,
     admin_token: str,
@@ -2691,8 +2691,13 @@ def test_so_dev__caller_without_action__403_command_200_read(
     run_id: str,
 ) -> None:
     """An authenticated caller without ``manageServiceOrder`` (``galaxy-pm``)
-    gets a TMF 403 on the command; the same caller reads the collection 200
-    (reads are auth-only — D13)."""
+    gets a TMF 403 on the command; the same caller reads the collection with
+    the policy allow and sees only assigned customers' service orders
+    (scope-order-reads-to-assigned-customers: reads are policy-decided and
+    customer-scoped — the no-customer order just created is hidden, and the
+    expected customer-a total is derived at run time from the live admin state:
+    dev seed drift means no fixed seed count is assumed; see
+    factory/deploy-report.md D1)."""
     cfg = so_config
     order_id = _create_order(
         cfg,
@@ -2712,9 +2717,86 @@ def test_so_dev__caller_without_action__403_command_200_read(
     )
     assert st == 403, f"expected 403, got HTTP {st}: {tmf_error_detail(body)}"
 
-    # The same caller reads (auth-only).
-    st, body, _ = so_call(cfg, "GET", "/serviceOrder", token=pm_token)
-    assert st == 200, f"reads are auth-only: expected 200, got {st}"
+    # Derive the expected customer-a service-order total from live admin state:
+    # page admin product orders (current customer references) and admin service
+    # orders (origin product order id -> that product order's references).
+    order_has_customer_a: dict[str, bool] = {}
+    offset = 0
+    admin_orders: list[dict[str, Any]] = []
+    while True:
+        st_admin, admin_page, admin_headers = po_call(
+            cfg,
+            "GET",
+            f"/productOrder?limit=1000&offset={offset}",
+            token=admin_token,
+        )
+        assert st_admin == 200, f"admin product list returned HTTP {st_admin}"
+        assert isinstance(admin_page, list)
+        admin_total = _header(admin_headers, "X-Total-Count")
+        assert admin_total is not None, "admin product list requires X-Total-Count"
+        admin_orders.extend(admin_page)
+        if len(admin_orders) >= int(admin_total) or not admin_page:
+            break
+        offset += len(admin_page)
+    for admin_order in admin_orders:
+        refs = set()
+        for entry in admin_order.get("relatedParty") or []:
+            if not isinstance(entry, dict) or entry.get("role") != "customer":
+                continue
+            party = entry.get("partyOrPartyRole")
+            if isinstance(party, dict):
+                value = party.get("id")
+            else:
+                value = entry.get("id")
+            if isinstance(value, str) and value:
+                refs.add(value)
+        order_has_customer_a[str(admin_order["id"])] = "customer-a" in refs
+
+    expected_total = 0
+    offset = 0
+    admin_service_orders: list[dict[str, Any]] = []
+    while True:
+        st_s, service_page, service_page_headers = so_call(
+            cfg,
+            "GET",
+            f"/serviceOrder?limit=1000&offset={offset}",
+            token=admin_token,
+        )
+        assert st_s == 200, f"admin service list returned HTTP {st_s}"
+        assert isinstance(service_page, list)
+        service_total_admin = _header(service_page_headers, "X-Total-Count")
+        assert service_total_admin is not None, (
+            "admin service list requires X-Total-Count"
+        )
+        admin_service_orders.extend(service_page)
+        if len(admin_service_orders) >= int(service_total_admin) or not service_page:
+            break
+        offset += len(service_page)
+    for service_order in admin_service_orders:
+        related = service_order.get("relatedEntity") or []
+        product_order_id = (
+            str(related[0].get("id"))
+            if related and isinstance(related[0], dict) and related[0].get("id")
+            else ""
+        )
+        if order_has_customer_a.get(product_order_id, False):
+            expected_total += 1
+
+    st, orders, headers = so_call(cfg, "GET", "/serviceOrder?limit=50", token=pm_token)
+    assert st == 200, f"policy-allowed PM read expected 200, got HTTP {st}"
+    total = _header(headers, "X-Total-Count")
+    result = _header(headers, "X-Result-Count")
+    assert total is not None and result is not None, "TMF630 totals required"
+    assert int(total) == expected_total, (
+        f"galaxy-pm (assigned customer-a) should count the {expected_total} "
+        f"customer-a service orders derived from admin state, got {total}"
+    )
+    expected_page = min(50, expected_total)
+    assert isinstance(orders, list) and len(orders) == expected_page
+    assert int(result) == len(orders)
+    assert all(
+        item.get("relatedEntity", [{}])[0].get("id") != order_id for item in orders
+    ), "the no-customer order's service order must be hidden from the PM"
 
 
 def test_so_dev__authorized_machine_caller__201(

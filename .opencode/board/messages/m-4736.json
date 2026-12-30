@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-30T00:14:24.606Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory TM-02 (technical-designer): pin handler-side directory-failure and record_denial failure status/reason",
+  "body": "Threat model finding TM-02 (minor, advisory) in openspec/changes/scope-order-reads-to-assigned-customers/factory/threat-model.md §6. design.md Failure recovery row 3 says a directory failure inside authorize/customer_scope fails closed via '403 or 503 path, never open', and Error model maps policy unavailability to 503 PolicyServiceUnavailable. When the handler's own customer_scope_for_reads read or record_denial audit write fails, the response is whatever map_exception catches (likely 503 ServiceUnavailable for DSQL OperationalError; contained 500 for audit-write failure per TM-05). No security gap (all fail closed), but pin the status/reason in the Error model and assert it with a test so refusal contract and audit expectations are deterministic. One error-model row + test hook; no design rework.",
+  "refs": [
+    "openspec/changes/scope-order-reads-to-assigned-customers/design.md",
+    "packages/py-common/src/galaxy_common/tmf.py"
+  ],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4736"
+}

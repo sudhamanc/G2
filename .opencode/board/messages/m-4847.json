@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T03:45:30.459Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4770",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified task 5.3 pins. Affected infra jest 4 suites / 151 tests PASS including service-ordering-stack.test.ts and identity-access-stack.test.ts; assertions cover unchanged env/audience, IsAuthorized on policyStoreArn, DSQL grants, three component Cedar policies, no GALAXY_POLICY_FORCE_FAIL, resource inventory, and zero Verified Permissions Policy/PolicyStore in identity-access-stack. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4847"
+}

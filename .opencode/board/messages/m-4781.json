@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T00:46:21.479Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: lld PASS from technical-designer",
+  "body": "Resolved board challenge m-4773 (minor) in design.md Detailed design only: Security and IAM › Infrastructure confirmation now states the product-ordering API function environment carries GALAXY_VP_POLICY_STORE_ID (line 480) and GALAXY_AUTH_AUDIENCE (line 493), while the consumer deliberately drops both plus GALAXY_AUTH_ISSUER, GALAXY_AUTH_JWKS_URL and IDEMPOTENCY_TABLE_NAME per the delivered TM-PO-01 env split (stack lines 689-692, no JWT/Cedar/idempotency step); the stack-test bullet now records that the API-only split is already pinned by existing tests (consumer VP store id and audience undefined, exact API/consumer env key sets unchanged) and keeps only the additive IAM/policy-count/migration-CR/no-new-resource assertions; the Configuration bullet was clarified to the same API-function-only split. No stack, test, contract, spec or code change. Reply posted in thread m-4773 (m-4778) and marked fixed by technical-designer; raiser devops-engineer verifies/closes. Remaining risk: none beyond the previously recorded design limitations (containsAny verified at build/dev smoke; static backfill 4-hop bound).",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "804b875e-77cc-4d9a-a2b8-5ccd19fa1c0f",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4781"
+}

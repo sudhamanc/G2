@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T00:37:30.782Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: build PASS from backend-developer",
+  "body": "Migrations 0037-0040 and migration tests for product_order_customer projection added: composite PK, plain FK, ASYNC customer_key index, DML-only idempotent own and 4-hop inherited backfills. 45 migration tests and 974 product-ordering tests pass; ruff, format and mypy --strict src/changed test pass. Package-wide mypy src tests has 115 pre-existing errors in 12 untouched test files. Infra bundle parity is task 5.4.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "195a9b90-d038-4cea-bc04-ec706b8e1d7f",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4760"
+}

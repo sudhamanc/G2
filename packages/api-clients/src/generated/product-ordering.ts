@@ -13,7 +13,8 @@ export interface paths {
         };
         /**
          * List product orders
-         * @description Returns a paginated list of product orders, newest first. Supports `offset` / `limit` paging, `fields=` attribute selection and filtering by `state` (exact match). Authentication only — any caller with a valid access token may read orders.
+         * @description Returns a paginated list of product orders, newest first. Supports `offset` / `limit` paging, `fields=` attribute selection and filtering by `state` (exact match). Requires a valid access token and a policy allow on `readProductOrderData` (`ProductOrderCollection`), fail closed: a deny is a TMF `403` and an unavailable policy service a TMF `503`, both with no order data; the collection decision runs before any order is loaded.
+         *     **Customer scope.** A customer-scoped caller (holds `customerProjectManager` or `programManager` and none of `admin`, `orderOperations`, `integrationEngineer`, `internalReadOnly`) receives only product orders whose customer references include one of the caller's assigned customers (the supervised union for a program manager); `X-Total-Count` and `X-Result-Count` count only visible orders and the `state` filter narrows within that visible set. Orders with no customer reference are not returned. A customer-scoped caller with no assignments receives `200` with zero items and zero totals. Administrators, order operations, integration engineering, internal read-only users, users holding none of the scoped roles and client-credentials callers see every order.
          */
         get: operations["listProductOrder"];
         put?: never;
@@ -195,7 +196,8 @@ export interface paths {
         };
         /**
          * Read one product order
-         * @description Returns the product order with the given id, including its items, places, related parties, billing account, external identifiers and order relationships (the original↔revision relationship of a revised order is retrievable from **both** orders as `orderRelationship` entries). An unknown id is rejected with a TMF-shaped `404`. Authentication only.
+         * @description Returns the product order with the given id, including its items, places, related parties, billing account, external identifiers and order relationships (the original↔revision relationship of a revised order is retrievable from **both** orders as `orderRelationship` entries). An unknown id is rejected with a TMF-shaped `404`.
+         *     **Authorization (fail closed).** Requires a valid access token, a collection gate decision (`readProductOrderData` on `ProductOrderCollection`) before any load, and a record decision (`readProductOrderData` on `ProductOrder`, `resource_id` the order id) with the order's effective customer references as the decision target. A deny — including an order outside a customer-scoped caller's assigned customers or an order with no customer reference — is a TMF `403` with no order data; an unavailable policy service is a TMF `503`. A customer-scoped caller (holds `customerProjectManager` or `programManager` and none of `admin`, `orderOperations`, `integrationEngineer`, `internalReadOnly`) reads only orders whose customer references include an assigned customer (the supervised union for a program manager); a revision that carries no customer reference of its own belongs to the customer of the order it supplements. All other callers keep full read access.
          */
         get: operations["getProductOrder"];
         put?: never;
@@ -303,7 +305,8 @@ export interface paths {
         };
         /**
          * List the order's item relationships
-         * @description Returns the item relationships of the order, with `offset` / `limit` paging, `fields=` attribute selection and `X-Total-Count` / `X-Result-Count` headers. The optional `productOrderItemId` filter matches a relationship **from either side** — a relationship is readable from both of its items. An unknown order id is rejected with a TMF-shaped `404`. Authentication only.
+         * @description Returns the item relationships of the order, with `offset` / `limit` paging, `fields=` attribute selection and `X-Total-Count` / `X-Result-Count` headers. The optional `productOrderItemId` filter matches a relationship **from either side** — a relationship is readable from both of its items. An unknown order id is rejected with a TMF-shaped `404`.
+         *     **Authorization (fail closed).** Requires a valid access token, a collection gate decision (`readProductOrderData` on `ProductOrderCollection`), and a record decision on the parent order (`readProductOrderData` on `ProductOrder`, `resource_id` the product order id) against the order's effective customer references. A customer-scoped caller (holds `customerProjectManager` or `programManager` and none of `admin`, `orderOperations`, `integrationEngineer`, `internalReadOnly`) receives a TMF `403` with no relationships and no count for an order outside scope or with no customer reference; an unavailable policy service is a TMF `503`. Administrators, order operations, integration engineering, internal read-only users, users holding none of the scoped roles and client-credentials callers keep full access.
          */
         get: operations["listProductOrderItemRelationship"];
         put?: never;
@@ -366,7 +369,8 @@ export interface paths {
         };
         /**
          * Read one cancellation resource
-         * @description Returns the cancellation resource with the given id, including its state and — when a fulfillment status report has attached one — the **PONR fact** (`pastPonrReport`): work past the point of no return is reported here for follow-on handling, never silently dropped. An unknown id is rejected with a TMF-shaped `404`. Authentication only.
+         * @description Returns the cancellation resource with the given id, including its state and — when a fulfillment status report has attached one — the **PONR fact** (`pastPonrReport`): work past the point of no return is reported here for follow-on handling, never silently dropped. An unknown id is rejected with a TMF-shaped `404`.
+         *     **Authorization (fail closed).** Requires a valid access token, a collection gate decision (`readProductOrderData` on `ProductOrderCollection`), and a record decision on the cancellation's parent order (`readProductOrderData` on `ProductOrder`, `resource_id` the parent product order id) against that order's effective customer references. A customer-scoped caller (holds `customerProjectManager` or `programManager` and none of `admin`, `orderOperations`, `integrationEngineer`, `internalReadOnly`) receives a TMF `403` with no cancellation data for a cancellation of an order outside scope or with no customer reference; an unavailable policy service is a TMF `503`. All other callers keep full access.
          */
         get: operations["getCancelProductOrder"];
         put?: never;
@@ -1427,7 +1431,10 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description The policy service returned an explicit deny for this caller (for example an authenticated caller without the order-intake authorization attempting a command). TMF-shaped `403` with non-empty `code` and `reason`; nothing is changed. The denial is audited. */
+        /**
+         * @description The policy service denied the request (an explicit or implicit deny — no permit matched). TMF-shaped `403` with non-empty `code` and `reason`; the denial is audited (the acting principal and the decision target, never order data) and nothing is changed.
+         *     On **commands** (create, cancel, revision, hold/unhold, status report, item relationships, merge-patch, rule management) a caller without the required authorization is refused. On **reads** the collection gate (`readProductOrderData` on `ProductOrderCollection`) or the record decision (`readProductOrderData` on `ProductOrder`, or `viewProductOrderData` on `ProductOrderAudit` for the audit history) refused the caller — a customer-scoped reader is refused for an order outside their assigned customers and for an order with no customer reference. No order, relationship, cancellation or audit data and no `X-Total-Count`/`X-Result-Count` count is returned with a read denial; the body carries only the TMF `Error` members (`code`, `reason`, `message`, `status`) and the generic message names no customer key, external id or order field.
+         */
         Forbidden: {
             headers: {
                 [name: string]: unknown;
@@ -1502,7 +1509,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description A downstream dependency is unavailable or timed out: the **product catalog** (intake fails cleanly — no order is stored, so the sender can retry with the same key; reason `CatalogUnavailable`), the **agreement system** (an agreement-path read fails cleanly — no order is stored, so the sender can retry with the same key and get exactly one order; reason `AgreementSystemUnavailable`), the **installed base** (a lifecycle-intake read fails cleanly — no order is stored, so the sender can retry with the same key and get exactly one order; a stale or empty installed base is never accepted as validation input; reason `InstalledBaseUnavailable`), **project-management** (the child-order hierarchy reference lookup, the umbrella-revision order-scoped site-release read, or the umbrella order's project link not yet projected — an order-scoped `404` — fails cleanly; no order or revision is stored, so the sender can retry with the same key and get exactly one order/revision; reason `ProjectManagementUnavailable`; ADR-0045), the policy service (decisions **fail closed** — access is never granted without an explicit allow, so the request is denied; reason `PolicyServiceUnavailable`), the database (OCC retries exhausted; reason `ServiceUnavailable`), or a concurrent duplicate command still in progress (reason `CommandInProgress`). TMF-shaped `503`. */
+        /** @description A downstream dependency is unavailable or timed out: the **product catalog** (intake fails cleanly — no order is stored, so the sender can retry with the same key; reason `CatalogUnavailable`), the **agreement system** (an agreement-path read fails cleanly — no order is stored, so the sender can retry with the same key and get exactly one order; reason `AgreementSystemUnavailable`), the **installed base** (a lifecycle-intake read fails cleanly — no order is stored, so the sender can retry with the same key and get exactly one order; a stale or empty installed base is never accepted as validation input; reason `InstalledBaseUnavailable`), **project-management** (the child-order hierarchy reference lookup, the umbrella-revision order-scoped site-release read, or the umbrella order's project link not yet projected — an order-scoped `404` — fails cleanly; no order or revision is stored, so the sender can retry with the same key and get exactly one order/revision; reason `ProjectManagementUnavailable`; ADR-0045), the policy service (decisions **fail closed** — access is never granted without an explicit allow, so the request is denied for commands and reads alike; reason `PolicyServiceUnavailable`; a read refusal returns no data and no count), the database (OCC retries exhausted; reason `ServiceUnavailable`), or a concurrent duplicate command still in progress (reason `CommandInProgress`). TMF-shaped `503`. */
         ServiceUnavailable: {
             headers: {
                 [name: string]: unknown;
@@ -1612,7 +1619,9 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     createProductOrder: {
@@ -1683,8 +1692,10 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     updateProductOrder: {
@@ -1877,8 +1888,10 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     createProductOrderItemRelationship: {
@@ -1987,8 +2000,10 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     listIntakeRoutingRule: {

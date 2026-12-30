@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T00:45:45.745Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-4773",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Corrected design.md Detailed design › Security and IAM › Infrastructure confirmation and Configuration: the product-ordering API function carries GALAXY_VP_POLICY_STORE_ID (line 480) and GALAXY_AUTH_AUDIENCE (line 493); the consumer deliberately drops both (plus GALAXY_AUTH_ISSUER, GALAXY_AUTH_JWKS_URL, IDEMPOTENCY_TABLE_NAME) per the delivered TM-PO-01 env split (stack lines 689-692) because the queue path runs the shared accept module with no JWT/Cedar/idempotency step. The stack-test bullet now says the delivered API-only split is already pinned (existing tests assert consumer GALAXY_VP_POLICY_STORE_ID and GALAXY_AUTH_AUDIENCE are undefined, exact API/consumer env key sets unchanged) and only adds the IAM/policy-count/migration-CR/no-new-resource assertions. No stack, test or code change; only design.md edited.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4778"
+}

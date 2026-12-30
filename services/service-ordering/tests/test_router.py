@@ -169,14 +169,39 @@ def test_policy_service_unavailable_is_503_fail_closed(
 
 
 def test_reads_require_no_cedar_call(as_caller: Any, dsql: Any, vp: Any) -> None:
-    """Reads are auth-only (D13): a caller without the action can read."""
+    """Reads make the collection gate decision: a policy deny returns 403
+    before any load (no longer 200 with zero VP calls — scope-order-reads-to-
+    assigned-customers, spec › A policy-denied caller cannot read service
+    orders)."""
     as_caller(PM)
-    vp.decision = "IMPLICIT_DENY"  # would deny a command
+    vp.decision = "IMPLICIT_DENY"
     result = router.handler(
         make_api_event(method="GET", path=f"{BASE}/serviceOrder"), None
     )
-    assert result["statusCode"] == 200
-    assert vp.calls == []  # no Cedar call on a read
+    assert result["statusCode"] == 403
+    body = _body(result)
+    assert body["code"] == "403"
+    assert body["reason"] == "Forbidden"
+    assert set(body) <= {
+        "code",
+        "reason",
+        "message",
+        "status",
+        "referenceError",
+        "@type",
+    }
+    assert "x-total-count" not in result["headers"]
+    assert "x-result-count" not in result["headers"]
+    # The gate decision was made (and denied) before any order load.
+    assert len(vp.calls) == 1
+    assert vp.calls[0]["action"]["actionId"] == "readServiceOrderData"
+    assert vp.calls[0]["resource"]["entityType"] == "ServiceOrderCollection"
+    assert dsql.sql_for("FROM service_order") == []
+    audit = dsql.tables.get("identity_audit_entry", [])
+    assert len(audit) == 1
+    assert audit[0]["action"] == "request.denied"
+    assert audit[0]["outcome"] == "denied"
+    assert audit[0]["target"] == "ServiceOrderCollection"
 
 
 def test_authorized_machine_caller_is_accepted(

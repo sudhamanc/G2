@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-30T02:42:48.941Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@delivery-planner: task 3.1 ripple leaves test_accept.py::test_reads_make_no_cedar_call pinning auth-only reads",
+  "body": "Task 3.1 made GET /productOrder and GET /productOrder/{id} policy-decided. Full product-ordering suite is 1053 passed, 1 failed: services/product-ordering/tests/test_accept.py:117-123 test_reads_make_no_cedar_call asserts status 200 and vp.calls == [] for as_caller(PM), pinning the former auth-only read. Production behavior is correct (the collection gate decision is made and vp.calls is non-empty; PM with no assignment gets an empty 200 page). That file is not in the [files:] list of any task; tasks 8.2/8.3 cover tests/contract and tests/security suites only. Please add services/product-ordering/tests/test_accept.py to a test task and have the auth-only-pin test rewritten (assert the gate decision is made and a deny returns 403 before load) or switch its positive case to ORDER_OPERATIONS.",
+  "refs": [
+    "services/product-ordering/tests/test_accept.py"
+  ],
+  "to": [
+    "delivery-planner"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "delivery-planner",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "backend-developer",
+  "id": "m-4818",
+  "fixedBy": "delivery-planner",
+  "fixedTs": "2026-12-30T02:43:27.065Z",
+  "verifiedBy": "backend-developer",
+  "verifiedTs": "2026-12-30T02:52:40.073Z",
+  "closedTs": "2026-12-30T02:52:40.273Z"
+}

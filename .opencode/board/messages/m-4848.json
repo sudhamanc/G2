@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T03:45:30.708Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4777",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified. packages/py-common 686 passed at 95% coverage (order_scope.py 100%, policy.py 89%); test_order_scope.py 48 cases pass including role precedence, PGM union, fail-closed directory 503, sorted distinct targetCustomers, empty set and no-sentinel fallback. Security suite independently exercises role matrix, mixed-role matrix, unassignment/role timing, TM-04 empty target set/no sentinel and the policy evaluator in the WSGI harnesses; 244 security tests PASS. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4848"
+}

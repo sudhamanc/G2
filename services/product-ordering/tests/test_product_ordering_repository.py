@@ -1020,3 +1020,363 @@ def test_composed_audit_list_sql_is_byte_identical() -> None:
         ),
         (50, 0),
     )
+
+
+# --------------------------------------------------------------------------
+# Customer-scoping projection helpers and scoped list_orders (task 2.2,
+# design › Data model §§2–4; threat-model T-2, T-10, T-19, T-25)
+# --------------------------------------------------------------------------
+
+#: The fixed scoped-collection predicate (design › Data model §3) — the
+#: customer keys are always a bound ``ANY(%s)`` parameter (T-19).
+_SCOPED_EXISTS = (
+    "EXISTS (SELECT 1 FROM product_order_customer c "
+    "WHERE c.product_order_id = product_order.id "
+    "AND c.customer_key = ANY(%s))"
+)
+_DELETE_CUSTOMERS_SQL = "DELETE FROM product_order_customer WHERE product_order_id = %s"
+_INSERT_CUSTOMER_SQL = (
+    "INSERT INTO product_order_customer "
+    "(product_order_id, customer_key, inherited) VALUES (%s, %s, %s)"
+)
+_SELECT_CUSTOMERS_SQL = (
+    "SELECT customer_key FROM product_order_customer "
+    "WHERE product_order_id = %s ORDER BY customer_key"
+)
+_SELECT_CUSTOMER_ROWS_SQL = (
+    "SELECT customer_key, inherited FROM product_order_customer "
+    "WHERE product_order_id = %s ORDER BY customer_key"
+)
+_SELECT_PAYLOAD_SQL = "SELECT order_payload FROM product_order WHERE id = %s"
+_SELECT_REVISIONS_SQL = (
+    "SELECT revision_order_id FROM product_order_revision "
+    "WHERE original_order_id = %s ORDER BY created_at"
+)
+
+
+def _seed_scoped_orders(conn: FakeDSQL) -> tuple[str, str, str]:
+    po_a = _insert_order(conn, external_id="po-a")
+    po_b = _insert_order(conn, external_id="po-b")
+    po_n = _insert_order(conn, external_id="po-n")
+    conn.seed_order_customer(po_a, "customer-a")
+    conn.seed_order_customer(po_b, "customer-b")
+    return po_a, po_b, po_n
+
+
+def test_list_orders_scoped_predicate_constant_matches_design() -> None:
+    assert repository._LIST_SCOPED_CONDITION == _SCOPED_EXISTS
+
+
+def test_list_orders_scoped_filters_rows_and_totals() -> None:
+    conn = FakeDSQL()
+    po_a, _po_b, _po_n = _seed_scoped_orders(conn)
+    total, page = repository.list_orders(
+        conn, state=None, offset=0, limit=50, customer_scope=["customer-a"]
+    )
+    assert total == 1
+    assert [order["id"] for order in page] == [po_a]
+
+
+def test_list_orders_scoped_matches_any_assigned_key_once() -> None:
+    conn = FakeDSQL()
+    po = _insert_order(conn, external_id="po-multi")
+    conn.seed_order_customer(po, "customer-a")
+    conn.seed_order_customer(po, "customer-b")
+    total, page = repository.list_orders(
+        conn,
+        state=None,
+        offset=0,
+        limit=50,
+        customer_scope=["customer-a", "customer-b"],
+    )
+    assert total == 1
+    assert [order["id"] for order in page] == [po]
+
+
+def test_list_orders_scoped_state_filter_counts_only_visible_orders() -> None:
+    conn = FakeDSQL()
+    po_a, po_b, po_n = _seed_scoped_orders(conn)
+    repository.update_order_state(conn, po_a, "inProgress")
+    repository.update_order_state(conn, po_b, "inProgress")
+    repository.update_order_state(conn, po_n, "inProgress")
+    total, page = repository.list_orders(
+        conn,
+        state="inProgress",
+        offset=0,
+        limit=50,
+        customer_scope=["customer-a"],
+    )
+    assert total == 1
+    assert [order["id"] for order in page] == [po_a]
+
+
+def test_list_orders_empty_scope_returns_zero_without_error() -> None:
+    conn = FakeDSQL()
+    _seed_scoped_orders(conn)
+    total, page = repository.list_orders(
+        conn, state=None, offset=0, limit=50, customer_scope=[]
+    )
+    assert total == 0
+    assert page == []
+
+
+def test_list_orders_scoped_sql_golden_is_byte_identical() -> None:
+    conn = FakeDSQL()
+    repository.list_orders(
+        conn, state=None, offset=0, limit=50, customer_scope=["customer-a"]
+    )
+    assert conn.executed[0] == (
+        f"SELECT COUNT(*) FROM product_order WHERE {_SCOPED_EXISTS}",
+        (["customer-a"],),
+    )
+    assert conn.executed[1] == (
+        (
+            f"SELECT {_ORDER_COLUMN_TEXT} FROM product_order "
+            f"WHERE {_SCOPED_EXISTS} "
+            "ORDER BY created_at DESC LIMIT %s OFFSET %s"
+        ),
+        (["customer-a"], 50, 0),
+    )
+
+
+def test_list_orders_scoped_condition_order_is_state_then_scope() -> None:
+    conn = FakeDSQL()
+    repository.list_orders(
+        conn,
+        state="inProgress",
+        offset=10,
+        limit=20,
+        customer_scope=["customer-a", "customer-b"],
+    )
+    assert conn.executed[0] == (
+        (f"SELECT COUNT(*) FROM product_order WHERE state = %s AND {_SCOPED_EXISTS}"),
+        ("inProgress", ["customer-a", "customer-b"]),
+    )
+    assert conn.executed[1] == (
+        (
+            f"SELECT {_ORDER_COLUMN_TEXT} FROM product_order "
+            f"WHERE state = %s AND {_SCOPED_EXISTS} "
+            "ORDER BY created_at DESC LIMIT %s OFFSET %s"
+        ),
+        ("inProgress", ["customer-a", "customer-b"], 20, 10),
+    )
+
+
+def test_list_orders_unscoped_sql_has_no_scope_predicate() -> None:
+    conn = FakeDSQL()
+    repository.list_orders(conn, state=None, offset=0, limit=50)
+    assert "product_order_customer" not in conn.executed[0][0]
+    assert "product_order_customer" not in conn.executed[1][0]
+
+
+def test_list_orders_scoped_binds_customer_keys_as_parameters() -> None:
+    conn = FakeDSQL()
+    repository.list_orders(
+        conn, state=None, offset=0, limit=50, customer_scope=["customer-a"]
+    )
+    for sql, params in conn.executed:
+        assert "ANY(%s)" in sql
+        assert "customer-a" not in sql
+        assert params is not None
+        assert ["customer-a"] in params
+
+
+def test_replace_order_customers_stores_keys_as_own_rows() -> None:
+    conn = FakeDSQL()
+    order_id = _insert_order(conn)
+    repository.replace_order_customers(conn, order_id, ["customer-b", "customer-a"])
+    assert repository.list_order_customers(conn, order_id) == [
+        "customer-a",
+        "customer-b",
+    ]
+    assert repository.list_order_customer_rows(conn, order_id) == [
+        ("customer-a", False),
+        ("customer-b", False),
+    ]
+
+
+def test_replace_order_customers_replaces_previous_rows() -> None:
+    conn = FakeDSQL()
+    order_id = _insert_order(conn)
+    repository.replace_order_customers(conn, order_id, ["customer-a"])
+    repository.replace_order_customers(conn, order_id, ["customer-b"], inherited=True)
+    assert repository.list_order_customer_rows(conn, order_id) == [("customer-b", True)]
+
+
+def test_replace_order_customers_empty_clears_rows() -> None:
+    conn = FakeDSQL()
+    order_id = _insert_order(conn)
+    repository.replace_order_customers(conn, order_id, ["customer-a"])
+    repository.replace_order_customers(conn, order_id, [])
+    assert repository.list_order_customers(conn, order_id) == []
+    assert repository.list_order_customer_rows(conn, order_id) == []
+
+
+def test_copy_order_customers_copies_source_rows_as_inherited() -> None:
+    conn = FakeDSQL()
+    source = _insert_order(conn, external_id="ext-source")
+    target = _insert_order(conn, external_id="ext-target")
+    repository.replace_order_customers(conn, source, ["customer-a", "cust-1"])
+    repository.copy_order_customers(
+        conn, source_order_id=source, target_order_id=target
+    )
+    assert repository.list_order_customer_rows(conn, target) == [
+        ("cust-1", True),
+        ("customer-a", True),
+    ]
+    # The source order's own rows are untouched.
+    assert repository.list_order_customer_rows(conn, source) == [
+        ("cust-1", False),
+        ("customer-a", False),
+    ]
+
+
+def test_copy_order_customers_from_no_customer_source_writes_nothing() -> None:
+    conn = FakeDSQL()
+    source = _insert_order(conn, external_id="ext-source")
+    target = _insert_order(conn, external_id="ext-target")
+    repository.copy_order_customers(
+        conn, source_order_id=source, target_order_id=target
+    )
+    assert repository.list_order_customers(conn, target) == []
+    assert repository.list_order_customer_rows(conn, target) == []
+
+
+def test_copy_order_customers_honours_inherited_flag() -> None:
+    conn = FakeDSQL()
+    source = _insert_order(conn, external_id="ext-source")
+    target = _insert_order(conn, external_id="ext-target")
+    repository.replace_order_customers(conn, source, ["customer-a"])
+    repository.copy_order_customers(
+        conn,
+        source_order_id=source,
+        target_order_id=target,
+        inherited=False,
+    )
+    assert repository.list_order_customer_rows(conn, target) == [("customer-a", False)]
+
+
+def test_load_order_payload_returns_payload_or_none() -> None:
+    conn = FakeDSQL()
+    payload = _payload(relatedParty=[{"role": "customer", "id": "customer-a"}])
+    order_id = _insert_order(conn, order_payload=payload)
+    assert repository.load_order_payload(conn, order_id) == payload
+    assert repository.load_order_payload(conn, OTHER_ORDER_ID) is None
+
+
+def test_list_revision_ids_returns_revisions_in_created_order() -> None:
+    conn = FakeDSQL()
+    original = _insert_order(conn, external_id="ext-original")
+    first = _insert_order(conn, external_id="ext-rev-1")
+    second = _insert_order(conn, external_id="ext-rev-2")
+    repository.insert_revision(
+        conn, original_order_id=original, revision_order_id=first
+    )
+    conn.tables["product_order_revision"][-1]["created_at"] = datetime(
+        2026, 12, 1, tzinfo=UTC
+    )
+    repository.insert_revision(
+        conn, original_order_id=original, revision_order_id=second
+    )
+    conn.tables["product_order_revision"][-1]["created_at"] = datetime(
+        2026, 12, 2, tzinfo=UTC
+    )
+    assert repository.list_revision_ids(conn, original) == [first, second]
+    assert repository.list_revision_ids(conn, first) == []
+
+
+def test_replace_order_customers_sql_golden_is_byte_identical() -> None:
+    conn = FakeDSQL()
+    order_id = _insert_order(conn)
+    conn.executed.clear()
+    repository.replace_order_customers(conn, order_id, ["customer-a"], inherited=True)
+    assert conn.executed == [
+        (_DELETE_CUSTOMERS_SQL, (order_id,)),
+        (_INSERT_CUSTOMER_SQL, (order_id, "customer-a", True)),
+    ]
+
+
+def test_copy_order_customers_sql_golden_is_byte_identical() -> None:
+    conn = FakeDSQL()
+    source = _insert_order(conn, external_id="ext-source")
+    target = _insert_order(conn, external_id="ext-target")
+    conn.seed_order_customer(source, "customer-a")
+    conn.executed.clear()
+    repository.copy_order_customers(
+        conn, source_order_id=source, target_order_id=target
+    )
+    assert conn.executed == [
+        (_SELECT_CUSTOMERS_SQL, (source,)),
+        (_INSERT_CUSTOMER_SQL, (target, "customer-a", True)),
+    ]
+
+
+def test_list_order_customers_and_rows_sql_goldens_are_byte_identical() -> None:
+    conn = FakeDSQL()
+    conn.executed.clear()
+    repository.list_order_customers(conn, ORDER_ID)
+    assert conn.executed[0] == (_SELECT_CUSTOMERS_SQL, (ORDER_ID,))
+
+    conn = FakeDSQL()
+    conn.executed.clear()
+    repository.list_order_customer_rows(conn, ORDER_ID)
+    assert conn.executed[0] == (_SELECT_CUSTOMER_ROWS_SQL, (ORDER_ID,))
+
+
+def test_load_order_payload_sql_golden_is_byte_identical() -> None:
+    conn = FakeDSQL()
+    conn.executed.clear()
+    repository.load_order_payload(conn, ORDER_ID)
+    assert conn.executed[0] == (_SELECT_PAYLOAD_SQL, (ORDER_ID,))
+
+
+def test_list_revision_ids_sql_golden_is_byte_identical() -> None:
+    conn = FakeDSQL()
+    conn.executed.clear()
+    repository.list_revision_ids(conn, ORDER_ID)
+    assert conn.executed[0] == (_SELECT_REVISIONS_SQL, (ORDER_ID,))
+
+
+def test_projection_helpers_use_bound_parameters_only() -> None:
+    """T-19: every projection helper binds its values with ``%s`` — no value
+    or identifier ever reaches the SQL text."""
+    hostile = "customer-a'; DROP TABLE product_order_customer; --"
+    conn = FakeDSQL()
+    order_id = _insert_order(conn)
+    source = _insert_order(conn, external_id="ext-source")
+    conn.executed.clear()
+    repository.replace_order_customers(conn, order_id, [hostile])
+    repository.list_order_customers(conn, order_id)
+    repository.list_order_customer_rows(conn, order_id)
+    repository.copy_order_customers(
+        conn, source_order_id=order_id, target_order_id=source
+    )
+    repository.load_order_payload(conn, order_id)
+    repository.list_revision_ids(conn, order_id)
+    for sql, params in conn.executed:
+        assert hostile not in sql
+        assert order_id not in sql
+        assert "%s" in sql
+        assert params is not None
+
+
+def test_fakedb_seed_helpers_insert_directory_and_projection_rows() -> None:
+    conn = FakeDSQL()
+    conn.seed_customer_assignment("pm-1", "customer-a")
+    conn.seed_program_assignment("pgm-1", "pm-1")
+    conn.seed_order_customer(ORDER_ID, "customer-a", inherited=True)
+    assert conn.tables["identity_customer_assignment"][0]["user_id"] == "pm-1"
+    assert conn.tables["identity_customer_assignment"][0]["customer_key"] == (
+        "customer-a"
+    )
+    assert (
+        conn.tables["identity_program_assignment"][0]["program_manager_user_id"]
+        == "pgm-1"
+    )
+    assert (
+        conn.tables["identity_program_assignment"][0]["project_manager_user_id"]
+        == "pm-1"
+    )
+    assert conn.tables["product_order_customer"][0]["product_order_id"] == ORDER_ID
+    assert conn.tables["product_order_customer"][0]["customer_key"] == "customer-a"
+    assert conn.tables["product_order_customer"][0]["inherited"] is True

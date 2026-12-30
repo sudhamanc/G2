@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-29T23:57:52.900Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD D2: dedicated Cedar actions readProductOrderData/readServiceOrderData with five additive permits in identity-stack; audit unchanged",
+  "body": "Decision: introduce readProductOrderData and readServiceOrderData (do not reuse viewProductOrderData, which stays on ProductOrderAudit for GET /auditRecord), new resource types ProductOrderCollection, ServiceOrderCollection, ServiceOrderDecomposition, reuse ProductOrder and ServiceOrder record types. Schema actions/types and five additive permits live in infra/lib/identity-stack.ts (cedarPolicies): orderReadUnrestricted (User: admin/orderOperations/integrationEngineer/internalReadOnly or neither customerProjectManager nor programManager), orderReadScopedCollections (User: scoped roles without an unrestricted role), orderReadScopedProductOrderRecord and orderReadScopedServiceOrderRecord (User: scoped roles and context has targetCustomers && context.assignedCustomers.containsAny(context.targetCustomers)), orderReadClient (principal is Client; unchanged GALAXY_AUTH_AUDIENCE lists are the registered-system boundary). No existing policy or audit permit changes; admin rides adminFullAccess. py-common authorize() gains an additive targetCustomers context; a shared helper classifies customer-scoped callers per the identity-access definition and uses galaxy_common.directory.customer_scope (own + supervised union) for the SQL row filter. Rationale: one authored rule for both components prevents drift; separate actions keep audit-history permission independent; overlap decided in Cedar not handler. Alternatives rejected: reuse viewProductOrderData; one shared action; permits per component stack or in identity-access-stack; named-client permits; handler-chosen customer. containsAny support in deployed VP is verified at build; fallback is a py-common per-customer item-decision loop with identical semantics. Ref: ADR-0050, design.md D2/D3.",
+  "refs": [
+    "openspec/changes/scope-order-reads-to-assigned-customers/design.md",
+    "docs/adr/0050-dedicated-cedar-actions-and-permits-for-order-reads.md"
+  ],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4725"
+}

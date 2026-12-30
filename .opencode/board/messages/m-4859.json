@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T03:45:33.465Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4825",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": "3.4",
+  "subject": null,
+  "body": "Verified. services/product-ordering 1167 passed at 91% coverage; my independent tests/security/test_scope_order_reads_to_assigned_customers.py (144 tests) plus the developer scoping suite cover the 384-order layout, exact VP call counts (1 collection / 2 single / 0 malformed), DSQL round-trip budget assertions, TM-02 contained-500/directory-failure and item-outage non-leak logs, and refusal integrity across all eight operations. Contract+Schemathesis 248 passed. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4859"
+}

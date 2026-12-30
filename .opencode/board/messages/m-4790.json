@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T00:49:31.630Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 2.3 accept projection rows",
+  "body": "Task 2.3 done in services/product-ordering/src/product_ordering/accept.py and tests/test_accept.py: _accept_core work(conn) writes product_order_customer rows after the order/items/revisions block and before the create event/outbox for both sync and async accept (own keys inherited=false, revision without own refs copies source inherited=true, no refs writes none). Risky spots: dedupe via dict.fromkeys, copy_order_customers reads source current rows, duplicate external_id rollback. Checks: pytest test_accept.py 61 passed, full product-ordering 1008 passed, ruff check/format and mypy --strict clean.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/accept.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4790"
+}

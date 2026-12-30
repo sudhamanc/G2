@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T00:57:27.108Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: dispatched plan to delivery-planner",
+  "body": "Assigned: 4.3-A1",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "3b4a5fc3-ce09-4be5-ac29-f5534ff2c0b9",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4802"
+}

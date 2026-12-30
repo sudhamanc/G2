@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-30T03:53:43.643Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Code-review advisory CR-2: duplicated read-gate authorize call and read constants across handler modules",
+  "body": "Advisory (non-actionable, PASS). The read-gate authorize() call and _READ_ACTION/_COLLECTION_RESOURCE constants are repeated per handler module: service-ordering cancellation.py:378 and decomposition.py:960 define an identical _authorize_read_gate (orders.py:387 has _read_gate); product-ordering orders.py:81-82, relationships.py:83-84 and cancellation.py:43-44 each keep local copies. These strings must stay aligned with the Cedar schema/five permits. Suggested fix: export one authorize_read_gate() and the read constants from each component's orders.py and import them in sibling modules. See factory/review-code.md CR-2.",
+  "refs": [
+    "services/service-ordering/src/service_ordering/cancellation.py",
+    "services/service-ordering/src/service_ordering/decomposition.py",
+    "services/product-ordering/src/product_ordering/orders.py",
+    "openspec/changes/scope-order-reads-to-assigned-customers/factory/review-code.md"
+  ],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4868"
+}

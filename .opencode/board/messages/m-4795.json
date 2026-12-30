@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T00:54:43.534Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 3.2 GET productOrderItemRelationship read scoping ready for review",
+  "body": "Task 3.2 implemented in services/product-ordering/src/product_ordering/relationships.py and services/product-ordering/tests/test_relationships.py. GET list_relationships: parse/validate first (malformed id 404, 0 VP calls, 0 SQL) -> gate authorize(readProductOrderData, ProductOrderCollection) before load -> load_order + list_order_customers in one transaction (unknown 404) -> order_read_item_authorize(readProductOrderData, ProductOrder, resource_id=parent order id, target_customers=effective keys) -> 403 TMF Error with no data/count on deny/no-customer -> 200 with page/total derived from the loaded order's relationships (created_at order and either-side productOrderItemId filter preserved). POST create_relationship path unchanged. Risky spots to check: messages/decisions use targetCustomers as Cedar set (empty set when no customer); gate deny/outage perform no order load SQL; refusal bodies carry no count headers; pagination/total derived from loaded relationships (no extra query). Checks: ruff check/format, mypy --strict src, test_relationships.py 17 passed, full product-ordering suite 1024 passed.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/relationships.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4795"
+}

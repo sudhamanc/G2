@@ -423,6 +423,66 @@ export class IdentityStack extends cdk.Stack {
       setProductOrderCommitmentDateAccess:
         'permit(principal, action == GalaxyIdentity::Action::"setProductOrderCommitmentDate", resource) ' +
         'when { principal is User && principal.roles.contains("orderOperations") };',
+      // scope-order-reads-to-assigned-customers (task 5.1; ADR-0050, design ›
+      // Security and IAM › Cedar / five additive permits): the order-read
+      // rule for both product-ordering and service-ordering, defined once in
+      // the identity policy store. Every User permit carries the ICA-08
+      // `principal is User` guard (`principal.roles` is never evaluated for a
+      // Client); `orderReadClient` is the only Client principal and carries no
+      // role attribute access. Additive: no existing permit (including
+      // productOrderAuditReadAccess and adminFullAccess) is changed.
+      orderReadUnrestricted:
+        'permit(principal, action in [\n' +
+        '    GalaxyIdentity::Action::"readProductOrderData",\n' +
+        '    GalaxyIdentity::Action::"readServiceOrderData"\n' +
+        '  ], resource)\n' +
+        '  when { principal is User && (principal.roles.contains("admin") ' +
+        '|| principal.roles.contains("orderOperations") ' +
+        '|| principal.roles.contains("integrationEngineer") ' +
+        '|| principal.roles.contains("internalReadOnly") ' +
+        '|| (!principal.roles.contains("customerProjectManager") ' +
+        '&& !principal.roles.contains("programManager"))) };',
+      orderReadScopedCollections:
+        'permit(principal, action in [\n' +
+        '    GalaxyIdentity::Action::"readProductOrderData",\n' +
+        '    GalaxyIdentity::Action::"readServiceOrderData"\n' +
+        '  ], resource)\n' +
+        '  when { principal is User ' +
+        '&& (resource is ProductOrderCollection || resource is ServiceOrderCollection) ' +
+        '&& (principal.roles.contains("customerProjectManager") ' +
+        '|| principal.roles.contains("programManager")) ' +
+        '&& !principal.roles.contains("admin") ' +
+        '&& !principal.roles.contains("orderOperations") ' +
+        '&& !principal.roles.contains("integrationEngineer") ' +
+        '&& !principal.roles.contains("internalReadOnly") };',
+      orderReadScopedProductOrderRecord:
+        'permit(principal, action == GalaxyIdentity::Action::"readProductOrderData", resource)\n' +
+        '  when { principal is User && resource is ProductOrder ' +
+        '&& (principal.roles.contains("customerProjectManager") ' +
+        '|| principal.roles.contains("programManager")) ' +
+        '&& !principal.roles.contains("admin") ' +
+        '&& !principal.roles.contains("orderOperations") ' +
+        '&& !principal.roles.contains("integrationEngineer") ' +
+        '&& !principal.roles.contains("internalReadOnly") ' +
+        '&& context has targetCustomers ' +
+        '&& context.assignedCustomers.containsAny(context.targetCustomers) };',
+      orderReadScopedServiceOrderRecord:
+        'permit(principal, action == GalaxyIdentity::Action::"readServiceOrderData", resource)\n' +
+        '  when { principal is User ' +
+        '&& (resource is ServiceOrder || resource is ServiceOrderDecomposition) ' +
+        '&& (principal.roles.contains("customerProjectManager") ' +
+        '|| principal.roles.contains("programManager")) ' +
+        '&& !principal.roles.contains("admin") ' +
+        '&& !principal.roles.contains("orderOperations") ' +
+        '&& !principal.roles.contains("integrationEngineer") ' +
+        '&& !principal.roles.contains("internalReadOnly") ' +
+        '&& context has targetCustomers ' +
+        '&& context.assignedCustomers.containsAny(context.targetCustomers) };',
+      orderReadClient:
+        'permit(principal is Client, action in [\n' +
+        '    GalaxyIdentity::Action::"readProductOrderData",\n' +
+        '    GalaxyIdentity::Action::"readServiceOrderData"\n' +
+        '  ], resource);',
     };
     for (const [name, statement] of Object.entries(cedarPolicies)) {
       new verifiedpermissions.CfnPolicy(this, name, {
@@ -1219,6 +1279,27 @@ function buildCedarSchema(): Record<string, unknown> {
         readProjectReleaseView: {
           appliesTo: { principalTypes: ['Client'], resourceTypes: ['ProjectReleaseView'] },
         },
+        // scope-order-reads-to-assigned-customers (task 5.1; ADR-0050, design ›
+        // Security and IAM › Cedar schema): the two dedicated order-read
+        // actions — readProductOrderData (collection gate + ProductOrder
+        // records) and readServiceOrderData (collection gate + ServiceOrder /
+        // ServiceOrderDecomposition records). Both principal kinds apply: users
+        // through the five additive permits above, and machine clients through
+        // `orderReadClient` (the unchanged GALAXY_AUTH_AUDIENCE lists remain
+        // the registered-system boundary). Reference-only (validation is OFF);
+        // the resource types match the handlers' Cedar `resource=` strings.
+        readProductOrderData: {
+          appliesTo: {
+            principalTypes: ['User', 'Client'],
+            resourceTypes: ['ProductOrderCollection', 'ProductOrder'],
+          },
+        },
+        readServiceOrderData: {
+          appliesTo: {
+            principalTypes: ['User', 'Client'],
+            resourceTypes: ['ServiceOrderCollection', 'ServiceOrder', 'ServiceOrderDecomposition'],
+          },
+        },
       },
       entityTypes: {
         // add-pm-assignment-and-checklists (task 11.2): the `User` entity also
@@ -1366,6 +1447,15 @@ function buildCedarSchema(): Record<string, unknown> {
         RolloutGroup: entityType(),
         Release: entityType(),
         ProjectReleaseView: entityType(),
+        // scope-order-reads-to-assigned-customers (task 5.1; ADR-0050, design ›
+        // Security and IAM › Cedar schema): the three new order-read decision
+        // resources — the collection gate types (ProductOrderCollection,
+        // ServiceOrderCollection) and the decomposition-status record type
+        // (ServiceOrderDecomposition). ProductOrder and ServiceOrder already
+        // exist above. Reference-only (validation is OFF).
+        ProductOrderCollection: entityType(),
+        ServiceOrderCollection: entityType(),
+        ServiceOrderDecomposition: entityType(),
       },
     },
   };

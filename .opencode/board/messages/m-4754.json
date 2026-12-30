@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T00:35:11.406Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 6.1 regenerated api-clients from product-ordering 1.5.0 and service-ordering 1.1.0",
+  "body": "Regenerated packages/api-clients via npm run codegen --workspace @galaxy/api-clients. Changed: packages/api-clients/src/generated/product-ordering.ts, packages/api-clients/src/generated/service-ordering.ts, packages/api-clients/tests/codegen-output.test.mjs. Risky spots: the eight read operations now expose 403 Forbidden and 503 ServiceUnavailable; descriptions document readProductOrderData / readServiceOrderData; command operations and audit read unchanged. Checks: codegen clean; npm run lint, typecheck, test -w packages/api-clients PASS (11/11); redocly lint both contracts 0 errors/0 warnings. Please verify generated types reflect 1.5.0/1.1.0 and no operation/field removed.",
+  "refs": [
+    "packages/api-clients/src/generated/product-ordering.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4754"
+}

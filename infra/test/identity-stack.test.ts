@@ -123,13 +123,14 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
     });
   });
 
-  test('the thirteen Cedar policies are created', () => {
+  test('the eighteen Cedar policies are created', () => {
     const template = synthIdentity();
     const policies = template.findResources('AWS::VerifiedPermissions::Policy');
     // Ten delivered policies plus the two additive integrationEngineer
-    // capability-routing policies (add-capability-registry task 1.7)
-    // and setProductOrderCommitmentDateAccess (add-four-date-model 5.1).
-    expect(Object.keys(policies)).toHaveLength(13);
+    // capability-routing policies (add-capability-registry task 1.7),
+    // setProductOrderCommitmentDateAccess (add-four-date-model 5.1) and the
+    // five order-read permits (scope-order-reads-to-assigned-customers 5.1).
+    expect(Object.keys(policies)).toHaveLength(18);
     const statements = Object.values(policies).map(
       (p) =>
         (p.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition?.Static
@@ -144,9 +145,10 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
     // instead of failing closed with a 503.
     const roleKeyed = statements.filter((s) => s.includes('principal.roles.contains'));
     // Eight delivered role-keyed policies plus capabilityRoutingManage and
-    // capabilityRoutingRead (add-capability-registry task 1.7) and
-    // setProductOrderCommitmentDateAccess (add-four-date-model 5.1).
-    expect(roleKeyed.length).toBe(11);
+    // capabilityRoutingRead (add-capability-registry task 1.7),
+    // setProductOrderCommitmentDateAccess (add-four-date-model 5.1) and the
+    // four new role-keyed order-read permits (orderReadClient has no roles).
+    expect(roleKeyed.length).toBe(15);
     for (const statement of roleKeyed) {
       expect(statement).toContain('principal is User');
     }
@@ -160,9 +162,10 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
     }
     const actionStatements = statements.filter((s) => s.includes('action =='));
     // Eight delivered plus capabilityRoutingManage (capabilityRoutingRead uses
-    // `action in [...]`, add-capability-registry task 1.7) and
-    // setProductOrderCommitmentDateAccess (add-four-date-model 5.1).
-    expect(actionStatements.length).toBe(10);
+    // `action in [...]`, add-capability-registry task 1.7),
+    // setProductOrderCommitmentDateAccess (add-four-date-model 5.1) and the two
+    // scoped record permits (the other three order-read permits use `action in`).
+    expect(actionStatements.length).toBe(12);
     for (const statement of actionStatements) {
       expect(statement).toMatch(/GalaxyIdentity::Action::"[a-zA-Z]+"/);
       expect(statement).not.toMatch(/GalaxyIdentity::Action::[a-zA-Z]/);
@@ -1147,7 +1150,8 @@ describe('IdentityStack — capability-routing Cedar schema and grants (add-capa
     for (const [name, text] of Object.entries(delivered)) {
       expect(statements[`name/${name}`]).toBe(text);
     }
-    // Beyond the delivered ten: the new pair plus the committed-date grant.
+    // Beyond the delivered ten: the new pair plus the committed-date grant plus
+    // the five additive order-read permits (scope-order-reads-to-assigned-customers 5.1).
     const names = Object.keys(statements).sort();
     expect(names).toEqual(
       [
@@ -1164,6 +1168,11 @@ describe('IdentityStack — capability-routing Cedar schema and grants (add-capa
         'operateNotificationsAccess',
         'productOrderAuditReadAccess',
         'setProductOrderCommitmentDateAccess',
+        'orderReadUnrestricted',
+        'orderReadScopedCollections',
+        'orderReadScopedProductOrderRecord',
+        'orderReadScopedServiceOrderRecord',
+        'orderReadClient',
       ]
         .map((n) => `name/${n}`)
         .sort(),
@@ -1289,11 +1298,193 @@ describe('IdentityStack — hierarchy Cedar schema (add-project-hierarchy-model 
       }
     }
     // The schema action list carries the three new actions alongside the
-    // delivered ones (48 delivered + 3, plus one from add-pm-assignment-and-checklists = 52).
+    // delivered ones (48 delivered + 3, plus one from
+    // add-pm-assignment-and-checklists = 52; plus the two order-read actions
+    // from scope-order-reads-to-assigned-customers 5.1 = 54).
     const actionNames = Object.keys(schema.GalaxyIdentity.actions);
-    expect(actionNames).toHaveLength(52);
+    expect(actionNames).toHaveLength(54);
     for (const [name] of expected) {
       expect(actionNames).toContain(name);
     }
+  });
+});
+
+describe('IdentityStack — order-read Cedar schema and five additive permits (scope-order-reads-to-assigned-customers 5.1, ADR-0050)', () => {
+  function cedarSchema(): {
+    GalaxyIdentity: {
+      actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+      entityTypes: Record<string, unknown>;
+    };
+  } {
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as { Schema?: { CedarJson?: string } };
+    return JSON.parse(store.Schema?.CedarJson ?? '{}');
+  }
+
+  function policyStatements(): Record<string, string> {
+    const policies = synthIdentity().findResources('AWS::VerifiedPermissions::Policy');
+    const out: Record<string, string> = {};
+    for (const policy of Object.values(policies)) {
+      const name = (policy.Properties as { Name?: string }).Name ?? '';
+      out[name] =
+        (policy.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition
+          ?.Static?.Statement ?? '';
+    }
+    return out;
+  }
+
+  test('registers readProductOrderData and readServiceOrderData actions and the three entity types', () => {
+    // design › Security and IAM › Cedar schema: both actions apply to User and
+    // Client principals; the three new resource types are declared entity types
+    // (ProductOrder and ServiceOrder already exist).
+    const schema = cedarSchema();
+    const expected: Record<string, { principals: string[]; resources: string[] }> = {
+      readProductOrderData: {
+        principals: ['User', 'Client'],
+        resources: ['ProductOrderCollection', 'ProductOrder'],
+      },
+      readServiceOrderData: {
+        principals: ['User', 'Client'],
+        resources: ['ServiceOrderCollection', 'ServiceOrder', 'ServiceOrderDecomposition'],
+      },
+    };
+    for (const [name, spec] of Object.entries(expected)) {
+      const action = schema.GalaxyIdentity.actions[name];
+      expect(action).toBeDefined();
+      expect(action.appliesTo.principalTypes).toEqual(spec.principals);
+      expect(action.appliesTo.resourceTypes).toEqual(spec.resources);
+      for (const r of spec.resources) {
+        expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
+      }
+    }
+    for (const entity of ['ProductOrderCollection', 'ServiceOrderCollection', 'ServiceOrderDecomposition']) {
+      expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(entity);
+    }
+  });
+
+  test('the five order-read permits match the design statement texts byte-identically', () => {
+    const statements = policyStatements();
+    const expected: Record<string, string> = {
+      orderReadUnrestricted:
+        'permit(principal, action in [\n' +
+        '    GalaxyIdentity::Action::"readProductOrderData",\n' +
+        '    GalaxyIdentity::Action::"readServiceOrderData"\n' +
+        '  ], resource)\n' +
+        '  when { principal is User && (principal.roles.contains("admin") ' +
+        '|| principal.roles.contains("orderOperations") ' +
+        '|| principal.roles.contains("integrationEngineer") ' +
+        '|| principal.roles.contains("internalReadOnly") ' +
+        '|| (!principal.roles.contains("customerProjectManager") ' +
+        '&& !principal.roles.contains("programManager"))) };',
+      orderReadScopedCollections:
+        'permit(principal, action in [\n' +
+        '    GalaxyIdentity::Action::"readProductOrderData",\n' +
+        '    GalaxyIdentity::Action::"readServiceOrderData"\n' +
+        '  ], resource)\n' +
+        '  when { principal is User ' +
+        '&& (resource is ProductOrderCollection || resource is ServiceOrderCollection) ' +
+        '&& (principal.roles.contains("customerProjectManager") ' +
+        '|| principal.roles.contains("programManager")) ' +
+        '&& !principal.roles.contains("admin") ' +
+        '&& !principal.roles.contains("orderOperations") ' +
+        '&& !principal.roles.contains("integrationEngineer") ' +
+        '&& !principal.roles.contains("internalReadOnly") };',
+      orderReadScopedProductOrderRecord:
+        'permit(principal, action == GalaxyIdentity::Action::"readProductOrderData", resource)\n' +
+        '  when { principal is User && resource is ProductOrder ' +
+        '&& (principal.roles.contains("customerProjectManager") ' +
+        '|| principal.roles.contains("programManager")) ' +
+        '&& !principal.roles.contains("admin") ' +
+        '&& !principal.roles.contains("orderOperations") ' +
+        '&& !principal.roles.contains("integrationEngineer") ' +
+        '&& !principal.roles.contains("internalReadOnly") ' +
+        '&& context has targetCustomers ' +
+        '&& context.assignedCustomers.containsAny(context.targetCustomers) };',
+      orderReadScopedServiceOrderRecord:
+        'permit(principal, action == GalaxyIdentity::Action::"readServiceOrderData", resource)\n' +
+        '  when { principal is User ' +
+        '&& (resource is ServiceOrder || resource is ServiceOrderDecomposition) ' +
+        '&& (principal.roles.contains("customerProjectManager") ' +
+        '|| principal.roles.contains("programManager")) ' +
+        '&& !principal.roles.contains("admin") ' +
+        '&& !principal.roles.contains("orderOperations") ' +
+        '&& !principal.roles.contains("integrationEngineer") ' +
+        '&& !principal.roles.contains("internalReadOnly") ' +
+        '&& context has targetCustomers ' +
+        '&& context.assignedCustomers.containsAny(context.targetCustomers) };',
+      orderReadClient:
+        'permit(principal is Client, action in [\n' +
+        '    GalaxyIdentity::Action::"readProductOrderData",\n' +
+        '    GalaxyIdentity::Action::"readServiceOrderData"\n' +
+        '  ], resource);',
+    };
+    for (const [name, text] of Object.entries(expected)) {
+      expect(statements[`name/${name}`]).toBe(text);
+    }
+  });
+
+  test('the four role-keyed permits guard principal is User; orderReadClient is the only Client permit', () => {
+    const statements = policyStatements();
+    for (const name of [
+      'orderReadUnrestricted',
+      'orderReadScopedCollections',
+      'orderReadScopedProductOrderRecord',
+      'orderReadScopedServiceOrderRecord',
+    ]) {
+      const statement = statements[`name/${name}`];
+      expect(statement).toContain('principal is User');
+      expect(statement).not.toContain('principal is Client');
+    }
+    const clientStatement = statements['name/orderReadClient'];
+    expect(clientStatement).toContain('principal is Client');
+    expect(clientStatement).not.toContain('principal is User');
+    expect(clientStatement).not.toContain('principal.roles.contains');
+  });
+
+  test('the three scoped permits negate all four unrestricted roles', () => {
+    // T-7: mixed-role precedence — a holder of a scoped role plus any
+    // unrestricted role misses every scoped permit and uses orderReadUnrestricted.
+    const statements = policyStatements();
+    for (const name of [
+      'orderReadScopedCollections',
+      'orderReadScopedProductOrderRecord',
+      'orderReadScopedServiceOrderRecord',
+    ]) {
+      const statement = statements[`name/${name}`];
+      for (const role of ['admin', 'orderOperations', 'integrationEngineer', 'internalReadOnly']) {
+        expect(statement).toContain(`!principal.roles.contains("${role}")`);
+      }
+      expect(statement).toContain('principal.roles.contains("customerProjectManager")');
+      expect(statement).toContain('principal.roles.contains("programManager")');
+    }
+  });
+
+  test('the two record permits require targetCustomers and containsAny', () => {
+    const statements = policyStatements();
+    for (const name of [
+      'orderReadScopedProductOrderRecord',
+      'orderReadScopedServiceOrderRecord',
+    ]) {
+      const statement = statements[`name/${name}`];
+      expect(statement).toContain('context has targetCustomers');
+      expect(statement).toContain('context.assignedCustomers.containsAny(context.targetCustomers)');
+    }
+    // The unrestricted and collection permits carry no target condition.
+    for (const name of ['orderReadUnrestricted', 'orderReadScopedCollections']) {
+      expect(statements[`name/${name}`]).not.toContain('targetCustomers');
+    }
+  });
+
+  test('productOrderAuditReadAccess and adminFullAccess remain byte-identical', () => {
+    const statements = policyStatements();
+    expect(statements['name/productOrderAuditReadAccess']).toBe(
+      'permit(principal, action == GalaxyIdentity::Action::"viewProductOrderData", resource) ' +
+        'when { principal is User && (principal.roles.contains("orderOperations") ' +
+        '|| principal.roles.contains("integrationEngineer")) };',
+    );
+    expect(statements['name/adminFullAccess']).toBe(
+      'permit(principal, action, resource) when { principal is User && ' +
+        'principal.roles.contains("admin") };',
+    );
   });
 });

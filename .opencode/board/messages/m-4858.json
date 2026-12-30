@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T03:45:33.214Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4814",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified. infra/lambda/product-ordering-migrations 13 passed incl byte-identical parity, 42 files / 25 DDL / 18 async waits / applied 42 and 0039/0040 SQL text shape; service-ordering-migrations 11 passed unchanged; full product-ordering suite 1167 passed (45 migration tests, 0037-0040 shape/PK/FK/async index/backfill idempotence); security TM-01 tests pass. Dev backfill counts 121 own + inherited rows and re-run no-op pending Stage 11 cloud suite (skipped). Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4858"
+}

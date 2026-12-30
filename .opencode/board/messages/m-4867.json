@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-30T03:53:43.639Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Code-review advisory CR-3: test-report omits warning noise emitted by suites",
+  "body": "Advisory (non-actionable, PASS). factory/test-report.md:113 Suites table records no warnings column/note while current runs emit pre-existing Powertools idempotency UserWarnings (787 contract, 240 product-ordering, 107 service-ordering, 73 security) plus the py-common HS256 InsecureKeyLengthWarning. They are pre-existing harness noise, not regressions, but the report should disclose them (counts/cause) or the harness should suppress them. See factory/review-code.md CR-3.",
+  "refs": [
+    "openspec/changes/scope-order-reads-to-assigned-customers/factory/test-report.md",
+    "openspec/changes/scope-order-reads-to-assigned-customers/factory/review-code.md"
+  ],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4867"
+}

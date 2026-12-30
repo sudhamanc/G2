@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T03:45:31.209Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4780",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": "4.1",
+  "subject": null,
+  "body": "Verified. services/service-ordering 529 passed at 93% coverage (repository.py 97%, orders.py 92%). Security suite covers PM 30/30, paging 30/10, state 4, PGM 50, pm-ops 100, pm-empty 200/0/0, productOrderId filter oracle identical 403 for unknown/out-of-scope/no-customer, 400 malformed productOrderId with zero VP calls, snapshot ignored, product-order PATCH moving service orders and service-order-only PATCH not moving; contract scoped totals/paging/state/filter oracle PASS. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4850"
+}

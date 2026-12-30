@@ -18,6 +18,7 @@ the repository dict (typed columns + ``order_payload`` + the item table; the
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import datetime
 from typing import Any
@@ -31,7 +32,12 @@ from galaxy_common import (
     db,
     tmf_handler,
 )
-from galaxy_common.policy import authorize
+from galaxy_common.auth import current_caller
+from galaxy_common.order_scope import (
+    customer_scope_for_reads,
+    order_read_item_authorize,
+)
+from galaxy_common.policy import authorize, record_denial
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from service_ordering import deps, domain, repository
@@ -53,6 +59,15 @@ __all__ = [
 
 _MANAGE_ACTION = "manageServiceOrder"
 _MANAGE_RESOURCE = "ServiceOrder"
+
+#: The order-read policy constants (scope-order-reads-to-assigned-customers,
+#: design › Handlers › constants): the gate decision is on the collection
+#: resource type, the item decision on the ``ServiceOrder`` record type.
+_READ_ACTION = "readServiceOrderData"
+_READ_COLLECTION_RESOURCE = "ServiceOrderCollection"
+_READ_RECORD_RESOURCE = "ServiceOrder"
+
+_logger = logging.getLogger(__name__)
 
 #: The product-ordering base path (the ``relatedEntity`` product-order link's
 #: href — contract › ServiceOrder.relatedEntity example).
@@ -365,8 +380,22 @@ def service_order_to_resource(
 
 
 # --------------------------------------------------------------------------
-# Read handlers (auth-only — no Cedar call, D13)
+# Read handlers (policy-decided, customer-scoped — task 4.2)
 # --------------------------------------------------------------------------
+
+
+def _read_gate() -> None:
+    """The collection gate decision — always, before loading anything.
+
+    An unauthorized caller cannot probe existence, and a policy outage fails
+    closed before any order load (design › Handlers › shared flow step 2).
+    """
+    authorize(
+        action=_READ_ACTION,
+        resource=_READ_COLLECTION_RESOURCE,
+        vp_client=deps.get_vp_client(),
+        provider=deps.get_provider(),
+    )
 
 
 def list_service_orders(request: TmfRequest) -> TmfResponse:
@@ -389,6 +418,47 @@ def list_service_orders(request: TmfRequest) -> TmfResponse:
             request.query["productOrderId"], field_name="productOrderId"
         )
     fields = parse_fields(request)
+
+    _read_gate()
+    scope = customer_scope_for_reads(provider=deps.get_provider())
+
+    # Scoped caller + productOrderId filter: resolve the product order's
+    # effective customer keys from the projection. Unknown, no-customer and
+    # out-of-scope product orders produce the identical 403 (existence is not
+    # disclosed; design › Handlers row 5, threat-model T-4). An empty scope
+    # also fails this check.
+    if scope is not None and product_order_id is not None:
+        product_order_keys = db.transaction(
+            lambda conn: repository.list_product_order_customers(
+                conn, product_order_id
+            ),
+            provider=deps.get_provider(),
+        )
+        assigned = set(scope)
+        if not product_order_keys or not any(
+            key in assigned for key in product_order_keys
+        ):
+            record_denial(
+                action="request.denied",
+                resource=_READ_COLLECTION_RESOURCE,
+                provider=deps.get_provider(),
+            )
+            caller = current_caller()
+            _logger.warning(
+                "authorization denied",
+                extra={
+                    "action": "request.denied",
+                    "target": _READ_COLLECTION_RESOURCE,
+                    "principal": caller.subject if caller is not None else None,
+                },
+            )
+            raise TmfApiError(TmfErrorKind.AUTHORIZATION)
+
+    # A scoped caller with no assignments and no filter sees an empty 200 page
+    # with zero totals, without any count/page query.
+    if scope == [] and product_order_id is None:
+        return TmfResponse(200, [], headers=page_headers(0, 0))
+
     total, orders = db.transaction(
         lambda conn: repository.list_service_orders(
             conn,
@@ -396,6 +466,7 @@ def list_service_orders(request: TmfRequest) -> TmfResponse:
             product_order_id=product_order_id,
             offset=offset,
             limit=limit,
+            customer_scope=scope,
         ),
         provider=deps.get_provider(),
     )
@@ -415,15 +486,37 @@ def list_service_orders(request: TmfRequest) -> TmfResponse:
 
 
 def get_service_order(request: TmfRequest) -> TmfResponse:
-    """``GET /serviceOrder/{id}`` — one service order with its items."""
+    """``GET /serviceOrder/{id}`` — one service order with its items.
+
+    Flow: parse/validate (malformed path id → 404, 0 policy calls) → gate
+    decision → load the order and its originating product order's effective
+    customer keys in one transaction (unknown → 404) → item decision on the
+    ``ServiceOrder`` record with the product order's current keys (never the
+    service order's own ``relatedParty`` snapshot) → allow returns the order.
+    """
     fields = parse_fields(request)
     order_id = str(uuid_or_404(path_id(request, "serviceOrder")))
-    order = db.transaction(
-        lambda conn: repository.load_service_order(conn, order_id),
-        provider=deps.get_provider(),
-    )
+
+    _read_gate()
+
+    def work(conn: Any) -> tuple[dict[str, Any] | None, list[str]]:
+        order = repository.load_service_order(conn, order_id)
+        if order is None:
+            return None, []
+        keys = repository.list_product_order_customers(conn, order["product_order_id"])
+        return order, keys
+
+    order, customer_keys = db.transaction(work, provider=deps.get_provider())
     if order is None:
         raise TmfApiError(TmfErrorKind.NOT_FOUND)
+    order_read_item_authorize(
+        action=_READ_ACTION,
+        resource=_READ_RECORD_RESOURCE,
+        resource_id=order_id,
+        target_customers=customer_keys,
+        vp_client=deps.get_vp_client(),
+        provider=deps.get_provider(),
+    )
     return TmfResponse(200, apply_fields_one(service_order_to_resource(order), fields))
 
 

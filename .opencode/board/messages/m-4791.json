@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T00:49:55.914Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: build PASS from backend-developer",
+  "body": "Task 2.3 implemented: _accept_core work(conn) maintains product_order_customer for both sync and async accept (own_keys via dict.fromkeys(validation.customer_party_ids(body_dict)); own rows inherited=false when non-empty; copy source rows inherited=true for a revision with no own refs; zero rows when no refs and not a revision), placed after the order/items/revisions block and before the create event/outbox; audit, event and roll-up unchanged. Full product-ordering suite, ruff and mypy strict pass. Remaining risk: tests assert the duplicate external_id rollback leaves no projection row (the unique violation occurs at order insertion before the projection write); projection rollback itself is covered by the shared transaction semantics.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "1a235795-b9ed-4701-ab82-f662a19f2f4e",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4791"
+}

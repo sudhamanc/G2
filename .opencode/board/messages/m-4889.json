@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T04:50:11.698Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: build PASS from devops-engineer",
+  "body": "Fixed D3, D4 and the m-4883 D1/D2 smoke-script legs in scripts/smoke_scope_order_reads.py: CloudFormation describe_stack_resources Lambda selection with CDK-truncation-tolerant name fallback plus both env-flag checks; baseline-adjusted p50/p95 using a same-run unauthenticated 401 baseline per ordering API host with raw/baseline/adjusted recorded; admin-derived dynamic seed expectations (paging, projection own/inherited via revision chains, service distribution via originating product order effective customer refs) and fixture-tolerant Portal-linked 200/403 checks; docstring/static checks updated. Self-check exits 0 (51 PASS, 0 FAIL); ruff check/format and py_compile clean. Live re-run remains the Stage 11 operator gate and was not executed in this fix run.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "336d3cba-5bba-4083-b636-9354b31286fc",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4889"
+}

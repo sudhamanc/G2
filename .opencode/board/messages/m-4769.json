@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T00:39:42.543Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: build PASS from backend-developer",
+  "body": "Task 4.5 done: create_assignment rejects an empty customer key at the boundary (400 InvalidInput, no registry lookup, no assignment row); unknown key remains 400 with no row; tests assert persisted and seeded/fixture identity_customer_assignment.customer_key are non-empty. All identity-access checks pass (140 tests). Residual risk: fixture-key test reads infra seed constants via AST and imports sibling test fixture helpers.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "0d50bb83-e89a-4ae1-8bd9-565cf5283e1e",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4769"
+}

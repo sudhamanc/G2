@@ -19,7 +19,7 @@ import pytest
 from conftest import ACTIVE_VERSION_ID, active_version
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
-from product_ordering_principals import CPQ_M2M, PM
+from product_ordering_principals import CPQ_M2M, ORDER_OPERATIONS, PM
 
 from product_ordering import accept, router, seed
 
@@ -117,10 +117,60 @@ def test_sync_submission_creates_the_order(
 def test_reads_make_no_cedar_call(
     as_caller: Any, dsql: Any, vp: Any, catalog: Any
 ) -> None:
-    as_caller(PM)
-    result = router.handler(make_api_event(method="GET", path=COLLECTION), None)
-    assert result["statusCode"] == 200
-    assert vp.calls == []
+    """Rewritten auth-only pin (scope-order-reads-to-assigned-customers, task
+    3.4 / board m-4818): order reads are policy-decided. The collection gate
+    decision on ``ProductOrderCollection`` is made before any order load
+    (one decision, no ``targetCustomers``), a scripted deny returns 403 with a
+    TMF ``Error`` body and no order-store SQL, and the positive leg (an
+    unrestricted caller) is 200 while still making that gate decision."""
+    as_caller(ORDER_OPERATIONS)
+    vp.decision = "IMPLICIT_DENY"
+    denied = router.handler(make_api_event(method="GET", path=COLLECTION), None)
+    assert denied["statusCode"] == 403
+    body = _body(denied)
+    assert body["code"] == "403"
+    assert body["reason"] == "Forbidden"
+    assert set(body) <= {
+        "code",
+        "reason",
+        "message",
+        "status",
+        "referenceError",
+        "@type",
+    }
+    assert "x-total-count" not in denied["headers"]
+    assert "x-result-count" not in denied["headers"]
+    # The gate decision was made (and denied) before any order load.
+    assert len(vp.calls) == 1
+    assert vp.calls[0]["action"]["actionId"] == "readProductOrderData"
+    assert vp.calls[0]["resource"] == {
+        "entityType": "ProductOrderCollection",
+        "entityId": "collection",
+    }
+    assert "targetCustomers" not in vp.calls[0]["context"]
+    assert dsql.sql_for("FROM product_order WHERE") == []
+    assert dsql.sql_for("product_order_customer") == []
+    audit_rows = dsql.tables.get("identity_audit_entry", [])
+    assert len(audit_rows) == 1
+    assert audit_rows[0]["action"] == "request.denied"
+    assert audit_rows[0]["outcome"] == "denied"
+    assert audit_rows[0]["target"] == "ProductOrderCollection"
+
+    # Positive leg with the unrestricted caller: 200 and the same single gate
+    # decision (reads are no longer authentication-only with zero VP calls).
+    vp.decision = "ALLOW"
+    vp.calls.clear()
+    dsql.executed.clear()
+    allowed = router.handler(make_api_event(method="GET", path=COLLECTION), None)
+    assert allowed["statusCode"] == 200
+    assert len(vp.calls) == 1
+    assert vp.calls[0]["action"]["actionId"] == "readProductOrderData"
+    assert vp.calls[0]["resource"] == {
+        "entityType": "ProductOrderCollection",
+        "entityId": "collection",
+    }
+    assert "targetCustomers" not in vp.calls[0]["context"]
+    assert len(dsql.sql_for("SELECT COUNT(*) FROM product_order")) == 1
 
 
 # ==========================================================================
@@ -1301,3 +1351,244 @@ def test_patch_rejects_the_new_fields(
     )
     assert result["statusCode"] == 400
     assert key in _body(result)["message"]
+
+
+# ==========================================================================
+# Order-customer projection maintenance in the accept transaction (task 2.3;
+# ADR-0049; design › Data model §2 accept points)
+# ==========================================================================
+
+
+def _customer_parties(*customer_ids: str) -> list[dict[str, Any]]:
+    return [
+        {"role": "customer", "partyOrPartyRole": {"id": customer_id}}
+        for customer_id in customer_ids
+    ]
+
+
+def _projection_rows(dsql: Any, order_id: str) -> list[tuple[str, bool]]:
+    return sorted(
+        (str(row["customer_key"]), bool(row["inherited"]))
+        for row in dsql.tables.get("product_order_customer", [])
+        if str(row["product_order_id"]) == order_id
+    )
+
+
+def test_sync_accept_writes_own_customer_projection_rows(
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    publisher: Any,
+    moto_table: Any,
+) -> None:
+    """The sync accept writes one own row (``inherited=false``) per distinct
+    ``relatedParty`` customer reference, in the same transaction."""
+    as_caller(CPQ_M2M)
+    body = _create_body(
+        relatedParty=_customer_parties("customer-a", "customer-b", "customer-a")
+    )
+    result = router.handler(_create(body), None)
+    assert result["statusCode"] == 201
+    order_id = _body(result)["id"]
+    assert _projection_rows(dsql, order_id) == [
+        ("customer-a", False),
+        ("customer-b", False),
+    ]
+
+
+def test_async_accept_writes_own_customer_projection_rows(
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    publisher: Any,
+) -> None:
+    """The async SQS accept runs the same core and writes the same own rows."""
+    body = _create_body(
+        external_id="ext-async-proj-1",
+        relatedParty=_customer_parties("customer-a"),
+    )
+    result = accept.accept_async(
+        body, external_id_attribute="ext-async-proj-1", correlation_id="corr-1"
+    )
+    assert result.outcome == "accepted"
+    assert _projection_rows(dsql, result.order_id) == [("customer-a", False)]
+
+
+def test_transactional_revision_without_related_party_copies_the_source_rows(
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    publisher: Any,
+    moto_table: Any,
+) -> None:
+    """A transactional revision carrying no ``relatedParty`` copies the
+    supplemented order's current projection rows with ``inherited=true``."""
+    as_caller(CPQ_M2M)
+    original = _seed_order(dsql, state="inProgress", external_id="ext-orig-proj")
+    dsql.seed_order_customer(original, "customer-a")
+    body = _create_body(
+        external_id="ext-rev-proj",
+        orderRelationship=[{"id": original, "relationshipType": "supplements"}],
+    )
+    result = router.handler(_create(body), None)
+    assert result["statusCode"] == 201
+    revision_id = _body(result)["id"]
+    assert _projection_rows(dsql, revision_id) == [("customer-a", True)]
+    assert _projection_rows(dsql, original) == [("customer-a", False)]
+
+
+def test_revision_with_own_customer_references_owns_its_rows(
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    publisher: Any,
+    moto_table: Any,
+) -> None:
+    """A revision carrying its own customer reference gets its own
+    ``inherited=false`` rows, not the supplemented order's rows."""
+    as_caller(CPQ_M2M)
+    original = _seed_order(dsql, state="inProgress", external_id="ext-orig-own")
+    dsql.seed_order_customer(original, "customer-a")
+    body = _create_body(
+        external_id="ext-rev-own",
+        relatedParty=_customer_parties("customer-b"),
+        orderRelationship=[{"id": original, "relationshipType": "supplements"}],
+    )
+    result = router.handler(_create(body), None)
+    assert result["statusCode"] == 201
+    revision_id = _body(result)["id"]
+    assert _projection_rows(dsql, revision_id) == [("customer-b", False)]
+    assert _projection_rows(dsql, original) == [("customer-a", False)]
+
+
+def test_order_without_customer_references_writes_no_projection_rows(
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    publisher: Any,
+    moto_table: Any,
+) -> None:
+    as_caller(CPQ_M2M)
+    result = router.handler(_create(_create_body()), None)
+    assert result["statusCode"] == 201
+    assert dsql.tables.get("product_order_customer", []) == []
+
+
+def test_transactional_revision_of_no_customer_order_writes_no_projection_rows(
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    publisher: Any,
+    moto_table: Any,
+) -> None:
+    as_caller(CPQ_M2M)
+    original = _seed_order(dsql, state="inProgress", external_id="ext-orig-none")
+    body = _create_body(
+        external_id="ext-rev-none",
+        orderRelationship=[{"id": original, "relationshipType": "supplements"}],
+    )
+    result = router.handler(_create(body), None)
+    assert result["statusCode"] == 201
+    revision_id = _body(result)["id"]
+    assert _projection_rows(dsql, revision_id) == []
+
+
+def test_duplicate_external_id_rollback_leaves_no_projection_rows(
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    publisher: Any,
+    moto_table: Any,
+) -> None:
+    as_caller(CPQ_M2M)
+    original_id = str(uuid.uuid4())
+    dsql.seed(
+        "product_order",
+        [
+            {
+                "id": original_id,
+                "external_id": "ext-1",
+                "state": "acknowledged",
+                "category": None,
+                "description": None,
+                "priority": None,
+                "requested_start_date": None,
+                "requested_completion_date": None,
+                "order_payload": {"@type": "ProductOrder"},
+                "created_at": "2026-12-06T18:00:00+00:00",
+                "updated_at": "2026-12-06T18:00:00+00:00",
+            }
+        ],
+    )
+    dsql._unique_violation_on = "INSERT INTO product_order "
+    try:
+        result = router.handler(
+            _create(
+                _create_body(relatedParty=_customer_parties("customer-a")), key="key-x"
+            ),
+            None,
+        )
+    finally:
+        dsql._unique_violation_on = None
+    assert result["statusCode"] == 201
+    assert _body(result)["id"] == original_id
+    assert dsql.tables.get("product_order_customer", []) == []
+
+
+def test_routing_rejection_writes_no_projection_rows(
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    publisher: Any,
+    moto_table: Any,
+) -> None:
+    as_caller(CPQ_M2M)
+    seed.seed(dsql)
+    body = _create_body(place=_sites(12), relatedParty=_customer_parties("customer-a"))
+    result = router.handler(_create(body), None)
+    assert result["statusCode"] == 400
+    assert _body(result)["reason"] == "IntakeRoutingRejected"
+    assert dsql.tables.get("product_order_customer", []) == []
+
+
+def test_catalog_rejection_writes_no_projection_rows(
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    moto_table: Any,
+) -> None:
+    as_caller(CPQ_M2M)
+    body = _create_body(
+        spec_id="99999999-9999-4999-8999-999999999999",
+        relatedParty=_customer_parties("customer-a"),
+    )
+    result = router.handler(_create(body), None)
+    assert result["statusCode"] == 400
+    assert _body(result)["reason"] == "InvalidInput"
+    assert dsql.tables.get("product_order_customer", []) == []
+
+
+def test_hierarchy_rejection_writes_no_projection_rows(
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    moto_table: Any,
+) -> None:
+    as_caller(CPQ_M2M)
+    body = _create_body(
+        relatedParty=_customer_parties("customer-a"),
+        projectReference={"id": "proj-incomplete"},
+    )
+    result = router.handler(_create(body), None)
+    assert result["statusCode"] == 400
+    assert _body(result)["reason"] == "InvalidReference"
+    assert dsql.tables.get("product_order_customer", []) == []

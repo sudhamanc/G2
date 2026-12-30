@@ -26,7 +26,7 @@ import pytest
 from conftest import ACTIVE_VERSION_ID
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
-from product_ordering_principals import CPQ_M2M, PM
+from product_ordering_principals import CPQ_M2M, ORDER_OPERATIONS
 
 from product_ordering import accept, deps, project_client, router, validation
 
@@ -113,8 +113,8 @@ def _get(order_id: str, **query: Any) -> dict[str, Any]:
 # ==========================================================================
 
 
-def test_get_by_id_returns_hierarchy_fields(as_caller: Any, dsql: Any) -> None:
-    as_caller(PM)
+def test_get_by_id_returns_hierarchy_fields(as_caller: Any, dsql: Any, vp: Any) -> None:
+    as_caller(ORDER_OPERATIONS)
     order_id = _seed_order(
         dsql,
         classification="child",
@@ -212,9 +212,9 @@ def test_async_duplicate_natural_key_response_carries_hierarchy_fields(
 
 
 def test_fields_selection_returns_hierarchy_fields_and_unknown_still_400(
-    as_caller: Any, dsql: Any
+    as_caller: Any, dsql: Any, vp: Any
 ) -> None:
-    as_caller(PM)
+    as_caller(ORDER_OPERATIONS)
     order_id = _seed_order(
         dsql,
         classification="child",

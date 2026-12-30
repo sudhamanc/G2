@@ -107,6 +107,7 @@ def _get_decomposition_run(as_caller: Any, order_id: str) -> dict[str, Any]:
 def test_umbrella_acceptance_event_produces_no_service_order_failure_report_or_event(
     as_caller: Any,
     dsql: Any,
+    vp: Any,
     publisher: Any,
     product_orders: Any,
     catalog: Any,
@@ -126,14 +127,19 @@ def test_umbrella_acceptance_event_produces_no_service_order_failure_report_or_e
     assert publisher.published == []
     # The consumer decided from the event's classification — no order read.
     assert product_orders.calls == []
-    # No retrievable failure report: GET /decomposition/{po-u} is 404.
+    # No retrievable failure report: GET /decomposition/{po-u} is 404 (the
+    # policy stand-in allows the collection gate; the real VP client is never
+    # reached and the missing run is not a 503).
     fetched = _get_decomposition_run(as_caller, PO_ID)
     assert fetched["statusCode"] == 404
+    assert len(vp.calls) == 1
+    assert vp.calls[0]["resource"]["entityType"] == "ServiceOrderCollection"
 
 
 def test_revision_of_an_umbrella_produces_no_service_order_or_event(
     as_caller: Any,
     dsql: Any,
+    vp: Any,
     publisher: Any,
     product_orders: Any,
     catalog: Any,
@@ -158,6 +164,8 @@ def test_revision_of_an_umbrella_produces_no_service_order_or_event(
     assert product_orders.calls == []
     fetched = _get_decomposition_run(as_caller, revision_id)
     assert fetched["statusCode"] == 404
+    assert len(vp.calls) == 1
+    assert vp.calls[0]["resource"]["entityType"] == "ServiceOrderCollection"
 
 
 def test_async_entry_skips_umbrella_from_the_current_order_when_event_omits_classification(

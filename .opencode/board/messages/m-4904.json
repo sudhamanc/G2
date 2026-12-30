@@ -1,0 +1,33 @@
+{
+  "ts": "2026-12-30T05:24:42.218Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@devops-engineer: CR-6 smoke Portal check fails unknown milestone-linked 404 orders (D2 incomplete)",
+  "body": "Cycle 2 code review found a major defect in the D2 smoke fix: scripts/smoke_scope_order_reads.py:2236-2237 marks any milestone-linked order id absent from the admin product list as unclassified, and portal_check_verdict (:1105-1140) fails when unclassified is non-empty. Current dev has 26 linked ids: 12 in-scope 200 and 14 unknown to product-ordering (admin GET 404), per factory/test-report.md:187 and design.md:1157-1158, which require the smoke to assert spec-correct 404 unknown (runbook line 728 claims it does). Reproduced against FakeSmokeApi: adding one unknown milestone id returns ok=False ... unclassified=1; self-check has no unknown control. The live smoke re-run (Stage 11 gate) will exit 1 on these spec-correct 404s. Fix: classify missing linked ids as unknown, assert PM GET returns 404 TMF Error with no data/count headers, count/record them in portal_check_verdict, add self-check controls for unknown pass and wrong-status fail, and re-run --self-check (then live smoke at Stage 11). Evidence: factory/review-code.md CR-6.",
+  "refs": [
+    "scripts/smoke_scope_order_reads.py",
+    "openspec/changes/scope-order-reads-to-assigned-customers/design.md",
+    "docs/runbooks/scope-order-reads-to-assigned-customers.md"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "devops-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-4904",
+  "ackedBy": "devops-engineer",
+  "ackedTs": "2026-12-30T05:25:54.433Z",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-30T05:28:20.173Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-30T05:42:16.069Z",
+  "closedTs": "2026-12-30T05:42:16.280Z"
+}

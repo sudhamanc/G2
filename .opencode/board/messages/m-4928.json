@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-30T05:42:38.276Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Code-review advisory CR-11: runbook section 10 self-check count 51 is stale (now 56 PASS lines; CR-6/CR-10 legs missing)",
+  "body": "Advisory (non-actionable, cycle 3 PASS). docs/runbooks/scope-order-reads-to-assigned-customers.md:551-553 still says the smoke --self-check prints 51 PASS lines (legs and controls, D1-D4 only); fresh at digest 2f8e25fc it prints 56 PASS lines (37 legs + 19 controls, including the CR-10 state=inProgress leg and the three CR-6 plus CR-10 controls). Section 10 live expected bullets (:584-589) also do not name the recorded Portal counts (in_scope_200/out_scope_403_ok/unknown_404) or the scoped state=inProgress leg; item 10's per-order 200/403/404 wording does match delivered CR-6 behavior. Suggested fix: change 51 to 56 and list the CR-6/CR-10 controls/counts and state leg in section 10. No behavior misstatement; see factory/review-code.md CR-11.",
+  "refs": [
+    "docs/runbooks/scope-order-reads-to-assigned-customers.md"
+  ],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "tech-writer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4928"
+}

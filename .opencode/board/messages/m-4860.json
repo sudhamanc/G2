@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T03:45:33.714Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4830",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": "7.1",
+  "subject": null,
+  "body": "Verified. uv run python scripts/smoke_scope_order_reads.py --self-check exits 0: all live acceptance legs against FakeSmokeApi PASS incl PM 60/50, po-a 200, po-b/po-n 403 TMF Error no data/count headers, service 30/30, admin/ops/machine 384/100, auditRecord PM 403 / ops 200, Portal umbrella/child 200, policy outage absent, TM-04 fake-VP containsAny allow/deny/empty/mixed/client, six-shape performance harness and 7 self-check controls (fallback routing, mismatch, URL guard, refusal, outage, drift). Live smoke and real-VP/p50-p95 remain pending Stage 11 operator gate; report records SKIP honestly. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4860"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T03:16:16.770Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: dispatched docs to tech-writer",
+  "body": "Assigned: 9.4",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "3b6fa204-a007-44fe-b74c-132e34a6f55f",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4838"
+}

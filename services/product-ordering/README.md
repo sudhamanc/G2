@@ -49,8 +49,18 @@ carry the agreement, parent-order and project references and target only
 **released** sites of their project — see
 [Project hierarchy model](#project-hierarchy-model-add-project-hierarchy-model).
 
+Change `scope-order-reads-to-assigned-customers` makes every product-order read
+**policy-decided, fail-closed and customer-scoped**: a caller holding
+`customerProjectManager` or `programManager` and none of `admin`,
+`orderOperations`, `integrationEngineer` or `internalReadOnly` reads only
+orders of assigned customers, and page totals and the `state` filter count only
+visible orders — see
+[Order-read authorization and customer scoping](#order-read-authorization-and-customer-scoping-scope-order-reads-to-assigned-customers).
+
 Contracts: [`contracts/openapi/product-ordering.yaml`](../../contracts/openapi/product-ordering.yaml)
-1.4.0 (the API) and [`contracts/asyncapi/product-ordering.yaml`](../../contracts/asyncapi/product-ordering.yaml)
+1.5.0 (the API — 1.5.0 adds `403`/`503` TMF `Error` responses and the
+policy/scoping rules to the four read operations only) and
+[`contracts/asyncapi/product-ordering.yaml`](../../contracts/asyncapi/product-ordering.yaml)
 1.1.0 (the five event types — the parent roll-up rides the existing
 `ProductOrderStateChangeEvent`; no new event type). Spec deltas:
 [`openspec/changes/archive/2026-12-06-add-product-ordering/specs/product-ordering/spec.md`](../../openspec/changes/archive/2026-12-06-add-product-ordering/specs/product-ordering/spec.md)
@@ -69,17 +79,17 @@ marked.
 
 | Operation | Method + path | Idempotency-Key | AuthZ |
 |---|---|---|---|
-| `listProductOrder` | `GET /productOrder` (`offset`/`limit`, `fields=`, filter `state`; `X-Total-Count`/`X-Result-Count`) | n/a (read) | auth-only |
+| `listProductOrder` | `GET /productOrder` (`offset`/`limit`, `fields=`, filter `state`; `X-Total-Count`/`X-Result-Count`) | n/a (read) | `readProductOrderData` on `ProductOrderCollection` (fail closed; customer-scoped — see below) |
 | `createProductOrder` | `POST /productOrder` → `201` + `Location` (the sync entry; the async SQS entry runs the same accept module) | **required** | `manageProductOrder` |
-| `getProductOrder` | `GET /productOrder/{id}` | n/a (read) | auth-only |
+| `getProductOrder` | `GET /productOrder/{id}` | n/a (read) | `readProductOrderData`: `ProductOrderCollection` gate + `ProductOrder` record with the order's effective customer references (fail closed) |
 | `updateProductOrder` | `PATCH /productOrder/{id}` (`application/merge-patch+json`, closed patchable allowlist) | optional | field-scoped: `setProductOrderCommitmentDate` when the patch carries `expectedCompletionDate`; `manageProductOrder` for any other patchable field (a mixed patch needs both) |
 | `reportFulfillmentStatus` | `POST /productOrder/{id}/fulfillmentStatusReport` (**Galaxy extension**) | **required** | `manageProductOrder` |
 | `holdProductOrder` | `POST /productOrder/{id}/hold` (**Galaxy extension**) | optional | `manageProductOrder` |
 | `unholdProductOrder` | `POST /productOrder/{id}/unhold` (**Galaxy extension**) | optional | `manageProductOrder` |
 | `createProductOrderItemRelationship` | `POST /productOrder/{id}/productOrderItemRelationship` (**Galaxy extension path**) | **required** | `manageProductOrder` |
-| `listProductOrderItemRelationship` | `GET /productOrder/{id}/productOrderItemRelationship` (filter `productOrderItemId`, matches from either side) | n/a (read) | auth-only |
+| `listProductOrderItemRelationship` | `GET /productOrder/{id}/productOrderItemRelationship` (filter `productOrderItemId`, matches from either side) | n/a (read) | `readProductOrderData`: `ProductOrderCollection` gate + `ProductOrder` record on the parent order (fail closed) |
 | `createCancelProductOrder` | `POST /cancelProductOrder` → `201` + `Location` + `X-ProductOrderState` | **required** | `manageProductOrder` |
-| `getCancelProductOrder` | `GET /cancelProductOrder/{id}` (includes the `pastPonrReport`) | n/a (read) | auth-only |
+| `getCancelProductOrder` | `GET /cancelProductOrder/{id}` (includes the `pastPonrReport`) | n/a (read) | `readProductOrderData`: `ProductOrderCollection` gate + `ProductOrder` record on the parent order (fail closed) |
 | `listIntakeRoutingRule` | `GET /intakeRoutingRule` (`offset`/`limit`, `fields=`, filters `enabled`/`targetPath`; stored evaluation order) | n/a (read) | auth-only |
 | `createIntakeRoutingRule` | `POST /intakeRoutingRule` → `201` + `Location` (**Galaxy extension** — closed payload, save-time condition validation) | **required** | `manageIntakeRules` |
 | `getIntakeRoutingRule` | `GET /intakeRoutingRule/{id}` | n/a (read) | auth-only |
@@ -691,9 +701,10 @@ change) in one transaction.
 
 **Authentication — handler-side JWT (Cognito).** Every route is built with
 `tmf_handler(fn, auth=AuthConfig(...))` — required-by-default, RS256/JWKS
-against the Cognito pool, audience = the PKCE web client + the CPQ simulator's
-M2M client id (auth is at the handler, not the gateway, so 401s keep the TMF
-`Error` body).
+against the Cognito pool, audience = the PKCE web client and the registered M2M
+clients (`GALAXY_AUTH_AUDIENCE`: the CPQ simulator, service-ordering,
+project-management, orchestration and notifications — unchanged; auth is at
+the handler, not the gateway, so 401s keep the TMF `Error` body).
 
 **Authorization — Cedar via Verified Permissions, fail closed.** Every command
 makes `galaxy_common.policy.authorize` decisions before any work —
@@ -712,14 +723,115 @@ this action and `manageProductOrder`. `manageIntakeRules` is granted to the `cat
 `name/orderIntakeProductOrder` policy pinning its client id (the
 publish-binding pattern — an external-system identity, deliberately not a user
 role); admins are covered by the delivered `adminFullAccess` blanket permit.
-**Reads are auth-only** (no scoping dimension exists yet). The async consumer
-runs no JWT/Cedar step — the intake queue's IAM policy (SendMessage only from
-the CPQ simulator's execution role) is the authorization boundary for that
-entry.
+
+**Order reads are policy-decided (change `scope-order-reads-to-assigned-customers`).**
+Every read operation (`listProductOrder`, `getProductOrder`,
+`listProductOrderItemRelationship`, `getCancelProductOrder`) makes a
+`readProductOrderData` decision through the same `authorize()` path: a
+collection **gate** on `ProductOrderCollection` before any order load, then —
+for a single or sub-resource read — a **record** decision on `ProductOrder`
+with `resource_id` and `targetCustomers` (the order's effective customer keys
+from the `product_order_customer` projection; the empty set when none). Deny →
+TMF `403 Forbidden` with no order data and no count headers; policy or
+directory unavailable → TMF `503 PolicyServiceUnavailable`; a deny/503
+audit-write failure → the contained generic `500` while the request stays
+denied; an order-store DSQL failure → TMF `503 ServiceUnavailable`; unknown
+ids stay `404`. Machine callers that read orders are covered by the additive
+`orderReadClient` permit in the same policy store (the unchanged audience
+lists are the registered-system boundary). Details, scope rules and the
+projection:
+[Order-read authorization and customer scoping](#order-read-authorization-and-customer-scoping-scope-order-reads-to-assigned-customers).
+The async consumer runs no JWT/Cedar step — the intake queue's IAM policy
+(SendMessage only from the CPQ simulator's execution role) is the authorization
+boundary for that entry.
+
+## Order-read authorization and customer scoping (scope-order-reads-to-assigned-customers)
+
+Every product-order read is decided by Amazon Verified Permissions and fails
+closed. The Cedar schema and statements live in `infra/lib/identity-stack.ts`
+(ADR-0050): the action `readProductOrderData` applies to the resource types
+`ProductOrderCollection` and `ProductOrder`; the additive permits
+`orderReadUnrestricted`, `orderReadScopedCollections`,
+`orderReadScopedProductOrderRecord` and `orderReadClient` grant the rules
+below. No existing permit (including `viewProductOrderData` /
+`productOrderAuditReadAccess` and `adminFullAccess`) is changed.
+
+**Decision flow.**
+
+1. Validate first: paging bounds, `state`, `fields=` and the path UUID — a
+   malformed path id is `404` with **0 policy calls** and no SQL.
+2. Collection **gate**: `authorize(action="readProductOrderData",
+   resource="ProductOrderCollection")` before any order load. Deny → `403`;
+   unavailable → `503`. An unauthorized caller cannot probe existence.
+3. Collection reads: a customer-scoped caller gets the SQL row filter
+   `EXISTS (SELECT 1 FROM product_order_customer c WHERE c.product_order_id =
+   product_order.id AND c.customer_key = ANY(%s))` in the same predicate as
+   the count and the page, so `X-Total-Count`, `X-Result-Count` and the
+   `state` filter count only visible orders. An empty scope returns `200` with
+   0 items and totals 0 (no count/page query); unrestricted callers keep the
+   existing query.
+4. Single and sub-resource reads (`getProductOrder`,
+   `listProductOrderItemRelationship`, `getCancelProductOrder`): load the
+   target (unknown → `404`), then the **record** decision
+   `authorize(action="readProductOrderData", resource="ProductOrder",
+   resource_id=<order id>, targetCustomers=<effective keys>)` — the parent
+   order id for item relationships and product-order cancellations. Deny
+   (out-of-scope customer, or the order has no customer reference) → `403`
+   with no data and no count headers; unavailable → `503`. Loaded rows are
+   discarded on a deny.
+
+**Who is customer-scoped.** A user caller holding `customerProjectManager` or
+`programManager` and **none** of `admin`, `orderOperations`,
+`integrationEngineer`, `internalReadOnly`. A program manager's scope is its
+own customer assignments unioned with the customers of the project managers it
+supervises (`galaxy_common.directory.customer_scope`). Unrestricted: those four
+roles (a mixed role such as `customerProjectManager` + `orderOperations` is
+unrestricted), users holding neither scoped role, and M2M `Client` principals
+(the unchanged `GALAXY_AUTH_AUDIENCE` lists plus `orderReadClient`).
+Assignments and supervision are read at decision time: an assignment change
+takes effect on the next request; a role change needs a fresh token.
+
+**Customer attribution and the projection.** An order's customer references are
+its stored `relatedParty` entries with `role: customer` (id at
+`partyOrPartyRole.id` when it is an object, else the entry `id`; non-empty
+string only). The effective set is materialized in
+`product_order_customer(product_order_id, customer_key, inherited)` — owned and
+written only by this component, in the same DSQL transaction as the order write
+(sync REST accept and the async SQS consumer through the shared accept module,
+`PATCH relatedParty` including recopy of inheriting revisions, and migrations
+`0037`–`0040`). A revision with no customer reference of its own inherits the
+supplemented order's keys (`inherited = true`; zero-row revisions included); a
+revision with its own reference belongs to that customer; an order with no
+customer reference has no rows and is hidden from customer-scoped callers
+(403 on direct reads, absent from collections and totals), while unrestricted
+callers still see it. `service-ordering` reads the table read-only (see its
+README); no event is published for a scope change and there is no staleness
+window. See ADR-0049.
+
+**Refusal model.** `403 Forbidden` (`{"code":"403","reason":"Forbidden",
+"status":"403"}`) is a policy deny and writes one `identity_audit_entry` row
+(`request.denied`, outcome `denied`, target `ProductOrderCollection` or
+`ProductOrder:<id>`, actor subject, correlation id); `503 PolicyServiceUnavailable`
+is a failed decision context (Verified Permissions timeout/throttling/error
+after 3 s with no retry, or the identity-directory read failing inside
+`authorize()`) and writes `request.unavailable` / `failed`; a handler-side
+scope-lookup failure also returns `503 PolicyServiceUnavailable` with no audit
+row; a deny/503 audit-write failure is the contained generic `500`
+(`InternalServerError`, no detail) while the request stays denied; an
+order-store DSQL failure is `503 ServiceUnavailable`. Every refusal carries
+only TMF `Error` keys — no order fields, items, customer references or external
+ids — no `X-Total-Count`/`X-Result-Count` header, and an echoed
+`X-Correlation-Id`. Success reads write no audit row. `GET /auditRecord` keeps
+its own `viewProductOrderData` authorization (below).
+
+Runbook: [`docs/runbooks/scope-order-reads-to-assigned-customers.md`](../../docs/runbooks/scope-order-reads-to-assigned-customers.md).
+Demo: [`docs/demo/scope-order-reads-to-assigned-customers.md`](../../docs/demo/scope-order-reads-to-assigned-customers.md).
+Contract: `contracts/openapi/product-ordering.yaml` 1.5.0 (the four read
+operations add `403`/`503`; AsyncAPI unchanged).
 
 ## Data model and migrations
 
-Eight tables in the shared DSQL cluster (Foundation stack), all owned by
+Nine tables in the shared DSQL cluster (Foundation stack), all owned by
 `product-ordering`:
 
 | Table | Contents |
@@ -732,8 +844,9 @@ Eight tables in the shared DSQL cluster (Foundation stack), all owned by
 | `product_ordering_outbox` | py-common `OUTBOX_DDL` renamed per the m-0027 resolution (a parity unit test proves the derivation) |
 | `intake_routing_rule` | the intake routing rules — `condition` jsonb (opaque predicate list, never filtered), `target_path` text+CHECK, `enabled` + `priority` typed (the evaluation read), `condition_version`, `seeded` |
 | `contracted_value_validation_rule` | the contracted-value validation rules — `ordered_value` / `contracted_value` selector jsonb, `comparison` text+CHECK, `enabled` + `priority`, `seeded` |
+| `product_order_customer` | the effective customer projection (`scope-order-reads-to-assigned-customers`, ADR-0049): `product_order_id uuid NOT NULL REFERENCES product_order(id)` (plain FK, no cascade) + `customer_key text NOT NULL`, composite PK `(product_order_id, customer_key)`, `inherited boolean NOT NULL DEFAULT false`, `created_at timestamptz`; `CREATE INDEX ASYNC product_order_customer_customer_idx` on `customer_key` (the only index); **owned and written only by `product-ordering`** (accept sync+async, `PATCH relatedParty`, migrations `0037`–`0040`); `service-ordering` joins it read-only on `c.product_order_id::text = service_order.product_order_id`; a schema change is a shared-contract change |
 
-`migrations/0001..0036` (the tables + async indexes; `0013..0019` the
+`migrations/0001..0040` (the tables + async indexes; `0013..0019` the
 intake-routing/agreement additions — both rule tables, the `product_order`
 columns, the `intake_path` CHECK added `NOT VALID` then validated
 asynchronously; `0020..0023` the four nullable installed-base columns on
@@ -741,12 +854,16 @@ asynchronously; `0020..0023` the four nullable installed-base columns on
 `expected_completion_date` column and its async index; `0028..0036` the
 project-hierarchy additions — plain `ADD COLUMN` for the three new columns,
 each constraint added `NOT VALID` then validated asynchronously per the DSQL
-conformant pattern, two `CREATE INDEX ASYNC`; next free `0037`; 13 async
-indexes in total) and `outbox/0001..0002`
+conformant pattern, two `CREATE INDEX ASYNC`; `0037` the `product_order_customer`
+table, `0038` its async `customer_key` index, `0039`/`0040` the DML-only
+idempotent own-reference and 4-hop inherited-revision backfills —
+`scope-order-reads-to-assigned-customers`; next free `0041`; 14 async indexes
+in total) and `outbox/0001..0002`
 hold one DDL statement per file, applied by the
 `Galaxy-dev-ProductOrdering`
 stack's migration custom resource (byte-identical bundled copies, parity
-enforced by a unit test; `schema_migrations` ledger — re-deploys are no-ops).
+enforced by a unit test; `schema_migrations` ledger — re-deploys are no-ops;
+the backfill is idempotent and a re-run is a no-op for rows already present).
 No new DynamoDB tables: idempotency uses the shared `galaxy-idempotency` table.
 
 ## Error model
@@ -756,7 +873,11 @@ No new DynamoDB tables: idempotency uses the shared `galaxy-idempotency` table.
 | Missing / invalid / expired token, wrong audience | 401 | `MissingToken`, `InvalidToken`, `ExpiredToken`, `InvalidTokenType`, `InvalidAudience` |
 | Cedar deny on a command (no `manageProductOrder`; on a merge-patch carrying `expectedCompletionDate`, no `setProductOrderCommitmentDate`, or a mixed patch missing either decision) | 403 | `Forbidden` (+ `denied` audit) — no change, no event |
 | VP unavailable on a command | 503 | `PolicyServiceUnavailable` (+ `failed` audit — fail closed) |
-| Unknown order / cancellation id | 404 | `NotFound` |
+| Cedar deny on a read (collection gate, or record decision for an out-of-scope customer or an order with no customer reference) | 403 | `Forbidden` (+ `request.denied` audit) — TMF `Error` only, no order data, no `X-Total-Count`/`X-Result-Count` |
+| Decision context unavailable on a read — Verified Permissions timeout/throttling/error (3 s, no retry), the identity-directory read inside `authorize()`, or the handler-side scope lookup (`order_scope.customer_scope_for_reads`, which writes no audit row) | 503 | `PolicyServiceUnavailable` (+ `request.unavailable` / `failed` audit inside `authorize()`) — fail closed, no order data |
+| Deny/503 audit-write failure (inside `authorize()` or `policy.record_denial`) | 500 | `InternalServerError` — contained (`message: "Internal service error"`), no detail; the request stays denied |
+| Order-store DSQL failure on a read (load/projection transaction, OCC retries exhausted, connection loss) | 503 | `ServiceUnavailable` — distinct from `PolicyServiceUnavailable`, retryable |
+| Unknown order / cancellation id (or a malformed path id on a read — `404` with 0 policy calls) | 404 | `NotFound` |
 | Invalid payload (closed-payload key, missing required field, bad `action`, `null` in a merge-patch, unknown `fields=` attribute, unknown `signal`, duplicate `item_key`, non-`supplements` `orderRelationship`, async message missing the `externalId` attribute or attribute/body mismatch, catalog-validation violation — each names the offending field/item/characteristic) | 400 | `InvalidInput` |
 | Malformed `expectedCompletionDate` / `requestedCompletionDate` in a merge-patch — a bare date (`2027-02-20`), a naive timestamp or a non-date-time value (an offset timestamp is accepted and normalised to UTC) — nothing changed, no event | 400 | `InvalidInput` (message names the field) |
 | Retired new-sales reference — an `add`/`noChange` item cites a `retired` version; the message names the item, the version id, the state `retired` and the reason *"retired versions are not available for new sales"* (the action-aware rule accepts `retired` for `modify`/`delete` items only) | 400 | `InvalidInput` |
@@ -781,7 +902,8 @@ No new DynamoDB tables: idempotency uses the shared `galaxy-idempotency` table.
 | Any unexpected failure | 500 | `InternalServerError` — contained, no internal detail |
 
 A hub publish failure is **not** an API error — it is absorbed post-commit and
-recovered by the sweeper.
+recovered by the sweeper. A refused read carries no order data and no
+`X-Total-Count`/`X-Result-Count` headers; success reads write no audit row.
 
 ## The `product_spec_usage` writer seam (design › D10, ADR-0009)
 
@@ -857,14 +979,19 @@ secret-guarded by the shared `galaxy_common.audit` library (see
   (the reject-only case — an intake-rejected order is audited but never
   stored, so its trail is still reachable by its `externalId`; the check runs
   after authorization and leaks nothing).
-- **Authorization:** the new Cedar action **`viewProductOrderData`** (resource
-  type `ProductOrderAudit`) gates **only** the history read — order retrieval
-  stays auth-only (m-1555 item 1 / m-1662). Fail closed: no permit → 403, VP
-  outage → 503, **zero entries disclosed** on any deny. Permit: orderOperations
-  + integrationEngineer users; admin rides the `adminFullAccess` blanket; no
-  M2M grant. *Pending:* the infra registration (group 7) is held behind the
-  migration-CR fix — until the permit lands, the read gate **fails closed**
-  (every caller gets 403).
+- **Authorization:** the Cedar action **`viewProductOrderData`** (resource
+  type `ProductOrderAudit`) gates **only** the history read (fail closed: no
+  permit → 403, VP outage → 503, **zero entries disclosed** on any deny).
+  Permit: `productOrderAuditReadAccess` — orderOperations + integrationEngineer
+  users in `infra/lib/identity-stack.ts`; admin rides the `adminFullAccess`
+  blanket; no M2M grant; a caller holding only `customerProjectManager` is
+  refused 403 even when assigned to the order's customer (a mixed
+  `customerProjectManager` + `orderOperations` holder is unrestricted). Order
+  retrieval is a separate action (`readProductOrderData`) and is
+  policy-decided and customer-scoped since `scope-order-reads-to-assigned-customers`
+  — see
+  [Order-read authorization and customer scoping](#order-read-authorization-and-customer-scoping-scope-order-reads-to-assigned-customers);
+  the history read is unchanged by that change.
 
 ## Configuration
 
@@ -877,7 +1004,7 @@ project-management stack, this component only reads it):
 |---|---|---|---|
 | `GALAXY_DSQL_HOST` / `GALAXY_DSQL_REGION` / `GALAXY_DSQL_USER` | ✓ | ✓ | DSQL connection (user `admin`, ICA-12) |
 | `GALAXY_VP_POLICY_STORE_ID` | ✓ | — | Cedar policy store |
-| `GALAXY_AUTH_ISSUER` / `GALAXY_AUTH_JWKS_URL` / `GALAXY_AUTH_AUDIENCE` | ✓ | — | JWT verification (audience = PKCE + the CPQ simulator client id) |
+| `GALAXY_AUTH_ISSUER` / `GALAXY_AUTH_JWKS_URL` / `GALAXY_AUTH_AUDIENCE` | ✓ | — | JWT verification (audience = the PKCE web client + the CPQ simulator, service-ordering, project-management, orchestration and notifications M2M clients — unchanged) |
 | `IDEMPOTENCY_TABLE_NAME` | ✓ | — | shared idempotency table (DynamoDB) |
 | `GALAXY_HUB_PUBLISH_URL` | ✓ | ✓ | hub-boundary publish endpoint |
 | `GALAXY_HUB_URL` | ✓ | ✓ | IntegrationHub API base — the `/invoke` seam the agreement read goes through (D5; billing-bridge precedent) |
@@ -910,6 +1037,12 @@ Secrets: `galaxy/dev/product-ordering/m2m-client-secret` (Secrets Manager
 only — provisioned by the `Galaxy-dev-ComponentIdentities` registry, read at
 run time; the value is never logged, cached or returned). Feature flags: none.
 
+`scope-order-reads-to-assigned-customers` adds no environment variable, IAM
+grant, audience entry, secret or feature flag: the API function's existing
+`GALAXY_VP_POLICY_STORE_ID` and `verifiedpermissions:IsAuthorized` grant on the
+policy-store ARN serve the read decisions, and the consumer still drops the
+JWT/Cedar vars (the queue path has no policy decision).
+
 ## Run and test locally
 
 From this directory (the workspace is discovered automatically):
@@ -925,7 +1058,11 @@ Or from the repo root: `npm run test` (runs this workspace's pytest among all
 workspaces). The `add-four-date-model` units are
 `tests/test_product_ordering_committed_date.py`,
 `tests/test_product_ordering_events.py` and
-`tests/test_product_ordering_migrations.py`. The contract suite (Schemathesis
+`tests/test_product_ordering_migrations.py`. The
+`scope-order-reads-to-assigned-customers` units are
+`tests/test_order_read_scoping.py` and `tests/test_order_customer_projection.py`
+(plus the `0037`–`0040` assertions in
+`tests/test_product_ordering_migrations.py`). The contract suite (Schemathesis
 against `contracts/openapi/product-ordering.yaml`), the security suite and the
 real-AWS integration suites (`GALAXY_RUN_CLOUD_TESTS=1`, run **after deploy** —
 `tests/integration/test_product_ordering_dev.py`, incl. the routing /
@@ -936,10 +1073,12 @@ the action-aware retired-version rule, and the lifecycle installed-base legs of
 
 Deploy/teardown procedure: `docs/runbooks/deploy-dev.md` (§3i, §3t, §5).
 Rule-configuration / agreement-system runbook:
-`docs/runbooks/intake-routing-and-agreement.md`.
+`docs/runbooks/intake-routing-and-agreement.md`. Order-read scoping runbook:
+`docs/runbooks/scope-order-reads-to-assigned-customers.md`.
 Demo notes: `docs/demo/add-product-ordering.md`,
 `docs/demo/add-intake-routing-and-agreement.md`,
-`docs/demo/add-project-hierarchy-model.md`.
+`docs/demo/add-project-hierarchy-model.md`,
+`docs/demo/scope-order-reads-to-assigned-customers.md`.
 
 ## Seams for later changes (not built here)
 
@@ -965,11 +1104,12 @@ Demo notes: `docs/demo/add-product-ordering.md`,
 
 ## Links
 
-- Contracts: `contracts/openapi/product-ordering.yaml` (1.4.0 — includes
+- Contracts: `contracts/openapi/product-ordering.yaml` (1.5.0 — includes
   `expectedCompletionDate`, the field-scoped PATCH authorization, the read-only
   `auditRecord` collection, the `installedBaseReference` extension on order
-  items, and the `orderClassification` / `parentOrderReference` /
-  `projectReference` hierarchy extensions),
+  items, the `orderClassification` / `parentOrderReference` /
+  `projectReference` hierarchy extensions, and the `403`/`503` TMF `Error`
+  responses and policy/scoping rules on the four read operations),
   `contracts/asyncapi/product-ordering.yaml` (1.1.0 — includes
   `ProductOrderAttributeValueChangeEvent`; the parent roll-up emission is
   documented on the existing `ProductOrderStateChangeEvent`)
@@ -979,7 +1119,9 @@ Demo notes: `docs/demo/add-product-ordering.md`,
   `openspec/changes/archive/2026-12-23-add-entity-audit-trail/specs/product-ordering/spec.md`,
   `openspec/changes/archive/2026-12-23-add-installed-base-read-and-adopt/specs/product-ordering/spec.md`,
   `openspec/changes/archive/2026-12-29-add-project-hierarchy-model/specs/product-ordering/spec.md`,
-  `openspec/changes/archive/2026-12-28-add-four-date-model/specs/product-ordering/spec.md`
+  `openspec/changes/archive/2026-12-28-add-four-date-model/specs/product-ordering/spec.md`,
+  `openspec/changes/scope-order-reads-to-assigned-customers/specs/product-ordering/spec.md`
+  (read authorization and customer scoping — delta for this change)
 - Changes: `openspec/changes/archive/2026-12-06-add-product-ordering/`,
   `openspec/changes/archive/2026-12-13-add-intake-routing-and-agreement/` (proposal, design, tasks,
   `factory/threat-model.md`),
@@ -991,7 +1133,10 @@ Demo notes: `docs/demo/add-product-ordering.md`,
   `openspec/changes/archive/2026-12-28-add-four-date-model/` (committed date, date-change event,
   Cedar action),
   `openspec/changes/archive/2026-12-29-add-project-hierarchy-model/` (the release-driven project
-  hierarchy: roll-up, child-order intake, revision paths)
+  hierarchy: roll-up, child-order intake, revision paths),
+  `openspec/changes/scope-order-reads-to-assigned-customers/` (policy-decided,
+  fail-closed, customer-scoped order reads; the `product_order_customer`
+  projection)
 - ADRs: `docs/adr/0003-per-component-m2m-publisher-identity.md` (the dedicated
   publisher identity), `docs/adr/0004-component-identities-registry.md` (the
   registry that provisions it), `docs/adr/0001-hub-boundary-publish-api.md`
@@ -1015,7 +1160,16 @@ Demo notes: `docs/demo/add-product-ordering.md`,
   `docs/adr/0041-dedicated-cedar-action-for-committed-date.md`,
   `docs/adr/0042-per-component-scheduled-derived-date-evaluation.md`,
   `docs/adr/0043-jeopardy-as-or-of-reason-sources.md` (the four-date model
-  decisions)
+  decisions),
+  `docs/adr/0049-order-customer-scoping-projection-and-shared-read.md` (the
+  `product_order_customer` projection and the shared read seam),
+  `docs/adr/0050-dedicated-cedar-actions-and-permits-for-order-reads.md` (the
+  dedicated read actions, resource types and additive permits)
+- Contracts touched by `scope-order-reads-to-assigned-customers`:
+  `contracts/openapi/product-ordering.yaml` (1.5.0) and
+  `contracts/openapi/service-ordering.yaml` (1.1.0) — `403`/`503` TMF `Error`
+  responses and policy/scoping descriptions on the eight read operations;
+  `packages/api-clients` regenerated; no AsyncAPI change
 - Contracts touched by `add-four-date-model`:
   `contracts/openapi/product-ordering.yaml` (1.4.0),
   `contracts/asyncapi/product-ordering.yaml` (1.1.0),
@@ -1026,9 +1180,12 @@ Demo notes: `docs/demo/add-product-ordering.md`,
 - Deploy/teardown runbook: `docs/runbooks/deploy-dev.md`
 - Rule-configuration / agreement-system runbook:
   `docs/runbooks/intake-routing-and-agreement.md`
+- Order-read scoping runbook:
+  `docs/runbooks/scope-order-reads-to-assigned-customers.md`
 - Demo notes: `docs/demo/add-product-ordering.md`,
   `docs/demo/add-intake-routing-and-agreement.md`,
   `docs/demo/add-entity-audit-trail.md`,
   `docs/demo/allow-retired-versions-for-lifecycle-orders.md`,
   `docs/demo/add-installed-base-read-and-adopt.md`,
-  `docs/demo/add-project-hierarchy-model.md`
+  `docs/demo/add-project-hierarchy-model.md`,
+  `docs/demo/scope-order-reads-to-assigned-customers.md`

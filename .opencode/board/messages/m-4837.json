@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T03:16:16.503Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: plan PASS from delivery-planner",
+  "body": "Verified board red-flag m-4833 against services/product-ordering/README.md lines 72/74/80 and services/service-ordering/README.md line 47: both still document reads as auth-only while the delivered code and contracts (product-ordering.yaml 1.5.0, service-ordering.yaml 1.1.0) make all eight order-read operations policy-decided, fail-closed and customer-scoped. Added openspec/changes/scope-order-reads-to-assigned-customers/tasks.md task 9.4 [tech-writer] with [files: services/product-ordering/README.md, services/service-ordering/README.md], requiring the auth-only read documentation in both READMEs to be replaced with the delivered rules (ProductOrderCollection/ServiceOrderCollection gate + record decision, 403/503/contained-500 refusal model, scoped totals and state filter, productOrderId filter refusal 403 with no orders or count, product_order_customer projection ownership and service-ordering read-only join, runbook and contract-version references, while keeping the non-order intakeRoutingRule/contractedValueValidationRule reads and GET /auditRecord accurately documented), with a verify that no README says reads are auth-only for the eight order-read operations and that statements match contracts/code. Posted reply m-4836 in thread m-4833 and marked m-4833 fixed by delivery-planner (raiser tech-writer verifies and closes). openspec validate --strict passes, openspec status shows tasks done, and dispatch --build validates every build assignment (ready/deferred empty: all build tasks are complete and 9.4 is a docs-stage task).",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "38ab60b0-5cf7-4c5a-bc77-b2506bd5f12f",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4837"
+}

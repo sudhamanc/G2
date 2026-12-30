@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-30T05:19:02.094Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: Stage 9 final test refresh on 82eb8c3e — report updated",
+  "body": "Changed file: openspec/changes/scope-order-reads-to-assigned-customers/factory/test-report.md only.\nEvidence: final cloud suite 12/12 passed in 74.13 s on HEAD 82eb8c3e (digest e0bb5199291862784e8fa2e5cef91dba1ebf97d2b8bbeff602925427604430b7 identical before/after; validationRun 46aad894-4cc6-4f60-85cb-3b67d33dc238:1 unchanged). Local suites green on 82eb8c3e: py-common 686, product-ordering 1167, service-ordering 529, identity-access 140, contract+Schemathesis 248, security 244, migrations 13+11, infra jest 151, api-clients 11, openspec validate --strict valid, ruff check clean, smoke self-check 51 PASS lines (exit 0), redocly lint clean. First cloud attempt hit 5 admin-list 503s from 10 Lambda throttles at dev concurrency 10; the 5 failing tests re-ran once and passed, then full suite passed. Report records D1-D4 fix notes, live counts after cleanup (395 product / 185 service / projection 132-0-132 / Portal 26=12 in-scope + 14 unknown), transient observations, and honest pending Stage 11 SKIPs.\nRisky spots to check: dynamic expectations still derive from live admin state; report is honest about first-attempt throttling, orphan service-order test residue (6 rows cleaned via admin DSQL), and two transient project-management /milestone 500 probe observations; verdict remains PASS with no production defect claimed.",
+  "refs": [
+    "openspec/changes/scope-order-reads-to-assigned-customers/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4897",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2026-12-30T05:24:42.605Z"
+}

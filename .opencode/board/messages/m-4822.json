@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T02:43:26.820Z",
+  "author": "delivery-planner",
+  "kind": "answer",
+  "thread": "m-4818",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Confirmed against services/product-ordering/tests/test_accept.py lines 117-123: test_reads_make_no_cedar_call calls GET /productOrder as PM and asserts status 200 with vp.calls == [], pinning the former auth-only read after task 3.1 made the read policy-decided. Updated openspec/changes/scope-order-reads-to-assigned-customers/tasks.md task 3.4: [files:] now includes services/product-ordering/tests/test_accept.py; the task body requires rewriting test_reads_make_no_cedar_call to assert the ProductOrderCollection gate decision is made and a scripted policy deny returns 403 before any order load (no order SQL), switching the positive-case caller to ORDER_OPERATIONS if a 200 leg is kept; its verify runs that file and asserts the rewritten test, and that no product-ordering test asserts 200 under a policy deny or vp.calls == [] on a read. Marked fixed for backend-developer to verify and close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4822"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T05:36:40.064Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4901",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "SV-2 wording aligned in factory/test-report.md at this refresh (commit e7c0b220, digest 2f8e25fc...): line 6/114/TM-04/live-smoke sections now state real-Verified-Permissions containsAny passed 5/5 live on 2026-12-30 in the deploy-stage smoke with fallback not invoked, and only the post-CR-6 live smoke re-run and baseline-adjusted live p50/p95 remain pending (Stage 11).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4917"
+}

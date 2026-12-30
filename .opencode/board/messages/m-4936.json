@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T17:26:54.879Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: deploy PASS from devops-engineer",
+  "body": "Release run once (exit 0; 4 stacks updated, ProductOrdering 17:20:05Z before ServiceOrdering 17:21:02Z, no deletion/replacement; built-in smoke passed; Released 66910cf5 to dev). Live smoke run once (exit 0; 37 PASS / 0 FAIL): TM-04 real-VP containsAny 5/5; D1 dynamic counts product 396 / service 185 / projection 133 own / 0 inherited; D2 Portal 26 linked = 12 in-scope 200 + 14 unknown 404; D3 both API Lambdas found and both flags absent; D4 all six baseline-adjusted p50/p95 in budget; CR-6/CR-10 PASS; backfill re-run 0 rows. D1-D4 resolved; deploy-report.md finalized. Remaining risk: advisory CR-11 (runbook self-check line count).",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "ec5a3c60-ff03-4370-a3ac-96fa34ac797f",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4936"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T00:58:09.097Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: plan PASS from delivery-planner",
+  "body": "Verified board red-flag m-4799 against services/service-ordering/tests/test_decomposition_exclusion.py (the two GET tests at lines 130 and 159 call _get_decomposition_run without the vp fixture after task 4.3 added the decomposition collection gate). Updated only openspec/changes/scope-order-reads-to-assigned-customers/tasks.md task 4.4: [files:] now includes services/service-ordering/tests/test_decomposition_exclusion.py; the task body requires the vp fixture on test_umbrella_acceptance_event_produces_no_service_order_failure_report_or_event and test_revision_of_an_umbrella_produces_no_service_order_or_event and asserts 404 (not 503) for the missing failure report; the verify command now runs that file and asserts those two GET tests return 404 with the vp fixture and never reach the real VP client. Posted reply m-4803 in thread m-4799 and marked m-4799 fixed by delivery-planner (raiser backend-developer verifies and closes). openspec validate --strict passes, openspec status shows tasks done, and dispatch --build validates every build assignment with ready ids 2.4, 4.2, 5.4 (3.1, 3.4, 4.4, 7.1 deferred behind predecessors).",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "3b4a5fc3-ce09-4be5-ac29-f5534ff2c0b9",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4805"
+}

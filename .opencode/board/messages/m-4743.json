@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T00:24:31.287Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-4736",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "TM-02 resolved in design.md Detailed design: Error model pins the refusal-status matrix — VP outage, directory failure inside authorize() (wrapped into the vp_failed path: audit request.unavailable attempted, then 503 PolicyServiceUnavailable; if the audit write also fails, contained 500 per TM-05), and handler-side customer_scope_for_reads failure (wrapped in order_scope to 503 PolicyServiceUnavailable, no audit write attempted because the directory holding the audit row is the one that failed) are PolicyServiceUnavailable; order-store DSQL failures remain 503 ServiceUnavailable via map_exception; policy.record_denial wraps any audit-write exception into RuntimeError so the refusal's audit-write failure is the contained generic 500 (request stays denied, no order data). Security and IAM adds the fail-closed failure-mapping bullet; test hooks assert the matrix in py-common test_policy/test_order_scope, product/service scoping tests and the security suite.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4743"
+}

@@ -19,6 +19,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+import uuid
 from datetime import UTC, datetime
 from types import TracebackType
 from typing import Any
@@ -80,6 +81,10 @@ _UPDATE_RE = re.compile(
     r"UPDATE\s+(?P<table>\w+)\s+SET\s+(?P<sets>.+?)\s+WHERE\s+(?P<where>.+?)\s*$",
     re.IGNORECASE | re.DOTALL,
 )
+_DELETE_RE = re.compile(
+    r"DELETE\s+FROM\s+(?P<table>\w+)\s+WHERE\s+(?P<where>.+?)\s*$",
+    re.IGNORECASE | re.DOTALL,
+)
 #: One WHERE condition: ``col op %s`` (op in ``= >= <= > <``, ``= ANY(%s)``),
 #: ``col->>'key' op %s`` (a jsonb text extraction — the reject fold's
 #: ``context->>'reasonCode'`` predicate; queryable, not indexable) or
@@ -91,6 +96,48 @@ _WHERE_COND_RE = re.compile(
     r"|IS\s+(?P<not>NOT\s+)?NULL)",
     re.IGNORECASE,
 )
+#: Top-level ``AND`` separator (used by the parenthesis-depth-aware splitter).
+_AND_RE = re.compile(r"\s+AND\s+", re.IGNORECASE)
+#: The scoped-collection ``EXISTS`` fragment (task 2.2; design › Data model
+#: §3): ``EXISTS (SELECT 1 FROM product_order_customer c WHERE
+#: c.product_order_id = product_order.id AND c.customer_key = ANY(%s))``.
+#: The fake resolves the outer-table reference from ``c.product_order_id =
+#: <table>.id`` and consumes the any-list parameter.
+_SCOPED_EXISTS_RE = re.compile(
+    r"c\.product_order_id\s*=\s*(?P<table>\w+)\.id", re.IGNORECASE
+)
+
+
+def _split_top_level_and(where: str) -> list[str]:
+    """Split an AND-joined WHERE clause on **top-level** ``AND`` only.
+
+    Parentheses (for example the scoped ``EXISTS (… AND …)`` fragment) keep
+    their inner ``AND`` intact.
+    """
+    parts: list[str] = []
+    depth = 0
+    start = 0
+    i = 0
+    while i < len(where):
+        char = where[i]
+        if char == "(":
+            depth += 1
+            i += 1
+        elif char == ")":
+            depth -= 1
+            i += 1
+        elif depth == 0:
+            match = _AND_RE.match(where, i)
+            if match:
+                parts.append(where[start:i])
+                start = match.end()
+                i = match.end()
+            else:
+                i += 1
+        else:
+            i += 1
+    parts.append(where[start:])
+    return [part.strip() for part in parts if part.strip()]
 
 
 def _as_datetime(value: Any) -> Any:
@@ -128,11 +175,33 @@ def _sort_key(value: Any) -> tuple[int, object]:
 
 
 def _apply_where(
-    rows: list[dict[str, Any]], where: str, params: tuple[Any, ...]
+    rows: list[dict[str, Any]],
+    where: str,
+    params: tuple[Any, ...],
+    tables: dict[str, list[dict[str, Any]]] | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
-    """Apply an AND-joined WHERE clause; returns the rows and the param cursor."""
+    """Apply an AND-joined WHERE clause; returns the rows and the param cursor.
+
+    Splits on top-level ``AND`` only (parenthesis-depth-aware) and recognises
+    the scoped ``EXISTS (SELECT 1 FROM product_order_customer …)`` fragment:
+    it consumes the ``ANY(%s)`` list parameter and keeps rows whose ``id`` has
+    a ``product_order_customer`` row with a key in the list.
+    """
     idx = 0
-    for condition in re.split(r"\s+AND\s+", where, flags=re.IGNORECASE):
+    for condition in _split_top_level_and(where):
+        if condition.upper().startswith("EXISTS"):
+            assert _SCOPED_EXISTS_RE.search(condition), (
+                f"FakeDSQL: unsupported EXISTS condition {condition!r}"
+            )
+            allowed = {str(item) for item in params[idx]}
+            idx += 1
+            members = {
+                str(row.get("product_order_id"))
+                for row in (tables or {}).get("product_order_customer", [])
+                if str(row.get("customer_key")) in allowed
+            }
+            rows = [row for row in rows if str(row.get("id")) in members]
+            continue
         match = _WHERE_COND_RE.search(condition)
         assert match, f"FakeDSQL: unsupported WHERE condition {condition!r}"
         col = match.group("col")
@@ -226,7 +295,7 @@ class FakeDSQL:
             rows = [dict(row) for row in self.tables.get(table, [])]
             where = count.group("where")
             if where:
-                rows, _ = _apply_where(rows, where, params)
+                rows, _ = _apply_where(rows, where, params, tables=self.tables)
             return _Result([(len(rows),)])
 
         conditional = _INSERT_SELECT_RE.match(body)
@@ -240,6 +309,10 @@ class FakeDSQL:
         update = _UPDATE_RE.match(body)
         if update:
             return self._update(update, params)
+
+        delete = _DELETE_RE.match(body)
+        if delete:
+            return self._delete(delete, params)
 
         select = _SELECT_RE.match(body)
         if select:
@@ -295,7 +368,9 @@ class FakeDSQL:
         row_params = params[: len(cols)]
         fold_params = params[len(cols) :]
         candidates = [dict(row) for row in self.tables.get(fold_table, [])]
-        matched, _ = _apply_where(candidates, fold_where, fold_params)
+        matched, _ = _apply_where(
+            candidates, fold_where, fold_params, tables=self.tables
+        )
         if matched:
             return _Result([])  # the fold key exists — the insert folds away
         row: dict[str, Any] = {}
@@ -313,7 +388,7 @@ class FakeDSQL:
 
         where = match.group("where")
         if where:
-            rows, idx = _apply_where(rows, where, params)
+            rows, idx = _apply_where(rows, where, params, tables=self.tables)
 
         order = match.group("order")
         if order:
@@ -374,7 +449,9 @@ class FakeDSQL:
         # Identify the rows the WHERE matches (on copies, since _apply_where
         # filters a list), then apply the SET assignments to the live rows.
         where_params = params[set_param_count:]
-        live, _ = _apply_where([dict(r) for r in rows], where_clause, where_params)
+        live, _ = _apply_where(
+            [dict(r) for r in rows], where_clause, where_params, tables=self.tables
+        )
         live_keys = {tuple(sorted((k, str(v)) for k, v in row.items())) for row in live}
 
         for row in rows:
@@ -384,9 +461,70 @@ class FakeDSQL:
                     row[col] = value
         return _Result([])
 
+    def _delete(self, match: re.Match[str], params: tuple[Any, ...]) -> _Result:
+        table = match.group("table")
+        where_clause = match.group("where")
+        rows = self.tables.get(table, [])
+        matched, _ = _apply_where(
+            [dict(r) for r in rows], where_clause, params, tables=self.tables
+        )
+        matched_keys = {
+            tuple(sorted((k, str(v)) for k, v in row.items())) for row in matched
+        }
+        self.tables[table] = [
+            row
+            for row in rows
+            if tuple(sorted((k, str(v)) for k, v in row.items())) not in matched_keys
+        ]
+        return _Result([])
+
     # -- test helpers -----------------------------------------------------
     def seed(self, table: str, rows: list[dict[str, Any]]) -> None:
         self.tables.setdefault(table, []).extend(rows)
+
+    def seed_customer_assignment(self, user_id: str, customer_key: str) -> None:
+        """Seed an ``identity_customer_assignment`` row (decision-time scope)."""
+        self.seed(
+            "identity_customer_assignment",
+            [
+                {
+                    "id": str(uuid.uuid4()),
+                    "user_id": user_id,
+                    "customer_key": customer_key,
+                    "assigned_at": datetime.now(UTC),
+                }
+            ],
+        )
+
+    def seed_program_assignment(self, pgm: str, pm: str) -> None:
+        """Seed an ``identity_program_assignment`` row (supervision)."""
+        self.seed(
+            "identity_program_assignment",
+            [
+                {
+                    "id": str(uuid.uuid4()),
+                    "program_manager_user_id": pgm,
+                    "project_manager_user_id": pm,
+                    "assigned_at": datetime.now(UTC),
+                }
+            ],
+        )
+
+    def seed_order_customer(
+        self, order_id: str, customer_key: str, inherited: bool = False
+    ) -> None:
+        """Seed a ``product_order_customer`` projection row."""
+        self.seed(
+            "product_order_customer",
+            [
+                {
+                    "product_order_id": order_id,
+                    "customer_key": customer_key,
+                    "inherited": inherited,
+                    "created_at": datetime.now(UTC),
+                }
+            ],
+        )
 
     def sql_for(self, fragment: str) -> list[tuple[str, tuple[Any, ...] | None]]:
         return [entry for entry in self.executed if fragment in entry[0]]

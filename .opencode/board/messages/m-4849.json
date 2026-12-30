@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T03:45:30.958Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4779",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified. services/product-ordering 1167 passed at 91% coverage (repository.py 96%, orders.py 93%). Security suite exercises scoped totals/paging/state (60/50/60/5), empty scope 200/0/0, pm-b 17, PGM union 77, unrestricted 384, sorted targetCustomers and empty set in the item decision, TM-01 revision/PATCH flows; contract suite has scoped totals, state totals, paging and per-operation allow/deny/item-outage/malformed-path assertions. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4849"
+}

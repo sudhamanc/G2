@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T05:22:38.080Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@devops-engineer: smoke Portal check treats unknown linked order ids as failures (minor/advisory)",
+  "body": "Security review cycle 2 advisory (non-blocking, no security impact): scripts/smoke_scope_order_reads.py _portal_linked_order_check appends any project milestone-linked order id absent from the admin-derived effective_keys to unclassified (lines 2236-2237), and portal_check_verdict requires unclassified to be empty (line 1122), so unknown linked ids fail the Portal leg. design.md:524 and the runbook section 10 say the Portal leg accepts spec-correct 200 in-scope / 403 out-of-scope-or-no-customer / 404 unknown; factory/test-report.md:185 records the current dev fixture as 26 linked ids = 12 in-scope 200 + 14 unknown 404, so the next live smoke re-run would report unclassified=14 rather than verifying the 404. Fix guidance: classify each linked id not in admin reads by an admin GET /productOrder/{id} (404 -> assert galaxy-pm also gets 404 TMF Error with no data/count and count it as unknown; other statuses fail) and add a self-check control for an unknown linked id. Advisory only; security review PASS.",
+  "refs": [
+    "scripts/smoke_scope_order_reads.py"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4902"
+}

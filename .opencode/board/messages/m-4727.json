@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T23:58:25.403Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: hld PASS from solution-architect",
+  "body": "HLD and two ADRs written for scope-order-reads-to-assigned-customers. Settled: (1) typed product_order_customer projection owned and written by product-ordering in the same accept/PATCH transaction (effective customer set, revision inheritance via product_order_revision, recopy on relatedParty PATCH, idempotent DML backfill), read-only joined by service-ordering on typed service_order.product_order_id (ADR-0049); (2) new Cedar actions readProductOrderData/readServiceOrderData with ProductOrderCollection/ServiceOrderCollection/ServiceOrderDecomposition types and five additive permits in identity-stack.ts (unrestricted roles or none-scoped, scoped collections, scoped record with assignedCustomers.containsAny(targetCustomers), Client), viewProductOrderData and audit unchanged (ADR-0050); (3) shared py-common customer-scoped predicate plus targetCustomers context; (4) uniform handler flow: parse/validate, gate decision before load, load (404), item decision with targetCustomers (403 out of scope/no customer), scoped SQL count/page, productOrderId filter 403 for scoped unknown/out-of-scope, generic TMF errors with no order data; (5) contracts gain 403/503 on the eight read operations only, api-clients regenerated, no env/IAM/audience change in product-ordering-stack.ts or service-ordering-stack.ts, identity-access-stack.ts unchanged, stack tests to update; (6) measurable latency, query/decision budgets, volumes, idle-cost note (no hourly charge) and test criteria for gates 9/10/11. Residual risks: containsAny support in deployed Verified Permissions verified at build with a semantics-identical py-common fallback; shared-cluster read seam documented in ADR-0049; advisory spec wording SV-10/SV-11 routed to tech-writer; Portal relationship-PATCH limitation remains out of scope.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "26735208-6008-40eb-ba66-635ddaf318db",
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4727"
+}

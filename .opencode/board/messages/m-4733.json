@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T00:07:41.652Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD: py-common order_scope helpers + authorize(target_customers) + containsAny fallback switch",
+  "body": "New galaxy_common.order_scope: is_customer_scoped (user, PM or PGM, none of admin/orderOperations/integrationEngineer/internalReadOnly), customer_scope_for_reads (None unrestricted, else directory.customer_scope union, no cache), order_read_item_authorize (one call with target_customers sorted distinct via _to_cedar_value -> {\"set\":[...]} incl. empty set). authorize() gains optional target_customers (default None keeps existing context byte-identical; test asserts key omitted for non-order callers). Fallback if real VP rejects containsAny: module constant _CONTAINS_ANY=False, permits switch to context has targetCustomer && assignedCustomers.contains(targetCustomer), helper loops distinct keys (or [\"\"] sentinel for empty) allowing on first ALLOW and propagating 503 immediately. Added policy.record_denial to audit the handler-side service-order productOrderId filter refusal on the same identity_audit_entry trail.",
+  "refs": [
+    "packages/py-common/src/galaxy_common/policy.py",
+    "packages/py-common/src/galaxy_common/directory.py",
+    "openspec/changes/scope-order-reads-to-assigned-customers/design.md"
+  ],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4733"
+}

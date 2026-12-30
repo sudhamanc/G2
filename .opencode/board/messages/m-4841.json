@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T03:20:10.354Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: dispatched test to test-engineer",
+  "body": "Assigned: 8.1,8.2,8.3,8.4,8.5",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "1b454850-aae9-4069-a74d-f86b9d729c5c",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4841"
+}

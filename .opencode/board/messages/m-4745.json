@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T00:24:31.287Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-4737",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "TM-01 resolved in design.md Detailed design Data model §2: a revision inherits iff validation.customer_party_ids(its stored order_payload) is empty, regardless of its current row count (the inherited flag is provenance only). _recopy_inheriting_revisions now walks the product_order_revision graph with a visited set and no depth cap; a no-own-reference revision (including zero-row ones such as po-rn under no-customer po-n) is recopied with the patched order's effective keys and enqueued for its inheriting descendants; an own-reference revision is untouched and stops propagation. Accept path, Workflows item 2, Failing closed, runbook/limitations and test hooks updated (no-customer parent gains customer → zero-row revision readable/counted; five-hop chain under patched root; clearing parent clears descendants; own-ref revision stops propagation; cycle/visited termination; fixtures po-rn and po-h1..po-h5/po-m1..po-m3 added). Line 776 'any depth' claim corrected: accept copies direct parent current rows at any depth, PATCH recopies the full graph; static 4-hop backfill limitation stated explicitly.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4745"
+}

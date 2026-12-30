@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T03:45:32.964Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4808",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified. Full services/service-ordering suite 529 passed at 93% coverage; test_order_read_scoping.py assertions inspected against the five Cedar permit semantics and replicated independently in tests/security/test_scope_order_reads_to_assigned_customers.py (evaluator in service_ordering_wsgi.py, role matrix, mixed-role matrix, filter oracle, TM-02 matrix, refusal integrity/logs) all PASS. Board red-flag m-4807 (PGM round-trip 8 vs <=7) remains a design/technical-designer arbitration, not a failing test; local report notes the NFR budget without claiming dev measurement pending Stage 11. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4857"
+}

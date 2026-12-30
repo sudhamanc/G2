@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T00:36:14.136Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: build PASS from devops-engineer",
+  "body": "Task 5.1 implemented: Cedar actions readProductOrderData/readServiceOrderData, entity types ProductOrderCollection/ServiceOrderCollection/ServiceOrderDecomposition and five additive permits in identity-stack.ts (18 policies, 15 role-keyed, 12 action ==, 54 schema actions); existing permits and validation OFF unchanged. Tests, synth with AwsSolutionsChecks, lint and typecheck pass; real-VP containsAny verification remains for deploy smoke.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "090a94f4-630e-407e-8925-34996bfd4a5c",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4757"
+}

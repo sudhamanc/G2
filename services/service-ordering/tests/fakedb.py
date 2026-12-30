@@ -2,10 +2,15 @@
 
 Understands the fixed SQL vocabulary the repository issues (INSERT / SELECT
 with WHERE / ORDER BY (ASC|DESC) / LIMIT / OFFSET / COUNT / UPDATE with
-``now()`` literals / ``= ANY(%s)`` / ``IS [NOT] NULL``) so handler tests run
-with real read-your-write semantics and no AWS. Rows are stored as dicts and
-projected to positional tuples in the SELECT's column order (the repository
-maps rows positionally, as psycopg does).
+``now()`` literals / ``= ANY(%s)`` / ``IS [NOT] NULL`` / the service-ordering
+customer-scope ``EXISTS (… product_order_customer … ANY(%s))`` predicate) so
+handler tests run with real read-your-write semantics and no AWS. Rows are
+stored as dicts and projected to positional tuples in the SELECT's column
+order (the repository maps rows positionally, as psycopg does).
+
+``product_order_customer`` is seeded directly with
+``conn.seed("product_order_customer", [...])``; the fake reads it for the
+scope predicate (read-only, matching the component's contract).
 
 This is a test helper, not shipped surface. Comparison normalises values with
 ``str()`` so a ``uuid.UUID`` path id matches a stored uuid and a text sub
@@ -67,6 +72,20 @@ _WHERE_COND_RE = re.compile(
     r"|IS\s+(?P<not>NOT\s+)?NULL)",
     re.IGNORECASE,
 )
+#: The service-ordering customer-scope predicate (design › Data model §3):
+#: ``EXISTS (SELECT 1 FROM product_order_customer c WHERE
+#: c.product_order_id::text = service_order.product_order_id AND
+#: c.customer_key = ANY(%s))``. Consumes one bound ``ANY`` list parameter and
+#: keeps rows whose ``product_order_id`` has a projection row whose
+#: ``customer_key`` is in the list.
+_SCOPED_EXISTS_RE = re.compile(
+    r"EXISTS\s*\(\s*SELECT\s+1\s+FROM\s+product_order_customer\s+c\s+"
+    r"WHERE\s+c\.product_order_id::text\s*=\s*service_order\.product_order_id\s+"
+    r"AND\s+c\.customer_key\s*=\s*ANY\s*\(\s*%s\s*\)\s*\)",
+    re.IGNORECASE | re.DOTALL,
+)
+#: A top-level `` AND `` separator between WHERE conditions.
+_AND_RE = re.compile(r"\s+AND\s+", re.IGNORECASE)
 
 
 def _as_datetime(value: Any) -> Any:
@@ -103,12 +122,59 @@ def _sort_key(value: Any) -> tuple[int, object]:
     return (0, str(value))
 
 
+def _split_top_level_and(where: str) -> list[str]:
+    """Split a WHERE clause on ``AND`` at parenthesis depth 0 only.
+
+    The scoped ``EXISTS (… WHERE … AND …)`` subquery carries its own ``AND``
+    inside parentheses; only top-level ``AND`` separates conditions.
+    """
+    parts: list[str] = []
+    depth = 0
+    start = 0
+    index = 0
+    length = len(where)
+    while index < length:
+        char = where[index]
+        if char == "(":
+            depth += 1
+            index += 1
+        elif char == ")":
+            depth -= 1
+            index += 1
+        elif depth == 0:
+            match = _AND_RE.match(where, index)
+            if match:
+                parts.append(where[start:index].strip())
+                index = match.end()
+                start = index
+            else:
+                index += 1
+        else:
+            index += 1
+    parts.append(where[start:].strip())
+    return [part for part in parts if part]
+
+
 def _apply_where(
-    rows: list[dict[str, Any]], where: str, params: tuple[Any, ...]
+    rows: list[dict[str, Any]],
+    where: str,
+    params: tuple[Any, ...],
+    tables: dict[str, list[dict[str, Any]]],
 ) -> tuple[list[dict[str, Any]], int]:
     """Apply an AND-joined WHERE clause; returns the rows and the param cursor."""
     idx = 0
-    for condition in re.split(r"\s+AND\s+", where, flags=re.IGNORECASE):
+    for condition in _split_top_level_and(where):
+        if _SCOPED_EXISTS_RE.fullmatch(condition):
+            value = params[idx]
+            idx += 1
+            allowed = {str(item) for item in value}
+            matching = {
+                str(row.get("product_order_id"))
+                for row in tables.get("product_order_customer", [])
+                if str(row.get("customer_key")) in allowed
+            }
+            rows = [row for row in rows if str(row.get("product_order_id")) in matching]
+            continue
         match = _WHERE_COND_RE.search(condition)
         assert match, f"FakeDSQL: unsupported WHERE condition {condition!r}"
         col = match.group("col")
@@ -190,7 +256,7 @@ class FakeDSQL:
             rows = [dict(row) for row in self.tables.get(table, [])]
             where = count.group("where")
             if where:
-                rows, _ = _apply_where(rows, where, params)
+                rows, _ = _apply_where(rows, where, params, self.tables)
             return _Result([(len(rows),)])
 
         insert = _INSERT_RE.match(body)
@@ -233,7 +299,7 @@ class FakeDSQL:
 
         where = match.group("where")
         if where:
-            rows, idx = _apply_where(rows, where, params)
+            rows, idx = _apply_where(rows, where, params, self.tables)
 
         order = match.group("order")
         if order:
@@ -285,7 +351,9 @@ class FakeDSQL:
         # Identify the rows the WHERE matches (on copies, since _apply_where
         # filters a list), then apply the SET assignments to the live rows.
         where_params = params[set_param_count:]
-        live, _ = _apply_where([dict(r) for r in rows], where_clause, where_params)
+        live, _ = _apply_where(
+            [dict(r) for r in rows], where_clause, where_params, self.tables
+        )
         live_keys = {tuple(sorted((k, str(v)) for k, v in row.items())) for row in live}
 
         for row in rows:

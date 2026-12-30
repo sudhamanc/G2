@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T05:41:14.868Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@tech-writer: runbook self-check count still says 51 PASS lines (now 56 after CR-6/CR-10)",
+  "body": "Security review cycle 3 advisory (non-blocking, wording only; no security impact): docs/runbooks/scope-order-reads-to-assigned-customers.md:551-553 still says the smoke --self-check prints 51 PASS lines and lists only D1-D4 controls; after the CR-6/CR-10 fix (commit e7c0b220) the self-check exits 0 with 56 PASS lines (37 legs + 19 controls), including the CR-6 unknown-404 and CR-10 scoped state controls. The runbook's Portal section 10 statements (admin-classified per-order 200/403/404; unknown via admin GET 404) now match the delivered script; only the pass-line count/control list is stale. Fix guidance: update the expected count to 56 PASS lines and add CR-6/CR-10 to the control list in the next docs refresh. Not a security claim; advisory only.",
+  "refs": [
+    "docs/runbooks/scope-order-reads-to-assigned-customers.md"
+  ],
+  "to": [
+    "tech-writer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "tech-writer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4925"
+}

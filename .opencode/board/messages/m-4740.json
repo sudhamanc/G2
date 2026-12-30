@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T00:15:14.261Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: threat-model PASS from security-reviewer",
+  "body": "Threat model PASS for scope-order-reads-to-assigned-customers; no blocker or major. Report at openspec/changes/scope-order-reads-to-assigned-customers/factory/threat-model.md covers assets/data classification, trust boundaries and entry points, a 28-threat STRIDE table with mitigation coverage, Galaxy-specific checks, the explicit handoff coverage checklist, four minor advisories (TM-01..TM-04, owner technical-designer, disposition advisory), accepted residuals and build-verification points for review-security.md. All required mitigations are present: every order read (collection, single, sub-resources of both components) has a fail-closed Verified Permissions gate before load plus an item decision on the order's effective customer set with assignedCustomers.containsAny(targetCustomers); scoped count/page/state share one bound SQL predicate; sub-resources authorize on the parent record; productOrderId unknown and out-of-scope both 403; no-customer orders deny/hide; mixed-role precedence, decision-time assignment/role effect, 403/503 fail-closed with audit, TMF Error-only refusal bodies without counts, no new secret/IAM/env/event/queue/callback/SSRF/agent surface, audit history and writes unchanged. Remaining risk is accepted/spec-driven: broad reads for users holding none of the scoped roles and for all audience M2M clients (orderReadClient), shared-cluster DbConnectAdmin write isolation enforced by code ownership only, no success-read audit, spec-mandated 403-vs-404 existence distinction, Portal 403 limitation after relatedParty PATCH on a project-linked order, backfill 3,000-row/depth-4 bounds, containsAny real-VP build verification, and the fail-closed TM-01 zero-row/4-hop revision recopy edge (advisory).",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "37473755-4d82-47aa-a62e-e6445930c1df",
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4740"
+}

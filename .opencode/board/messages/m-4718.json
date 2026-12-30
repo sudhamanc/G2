@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T23:09:08.810Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: validate-spec CHANGES_REQUESTED from spec-validator",
+  "body": "Cycle 2 review. Independent source confirmed (intake check: confirmed true, stale false, 2026-12-25T18:07:38.337Z, OM-SEC-02 line 709, OM-PM-98 line 563, OM-NFR-40 line 678). Both validation digest runs (before and after review) matched the assignment: specDigest 972294c73d8eb357f30d980982747f886b621e0f67fec7885ecbc49d0f0c1b49, sourceDigest 9c1750dbd85f7c85b63fe9030b0c159ee837dfa2c64d9653ab8edaff7782a676. SV-1..SV-4 are verified resolved: (SV-1) product-ordering:7, service-ordering:7 and identity-access:49 share one customer-scoped definition and the mixed-role pm-ops scenarios agree; (SV-2) MODIFIED requirements replace the auth-only clauses in both ordering specs, add policy-denied scenarios and update the contract-test impact; (SV-3) transactional-revision customer rule is umbrella/child-only (contract product-ordering.yaml:3460-3467, accept.py:1097-1128), a product_order_revision link exists (repository.py:169-180,336-358) and inheritance scenarios are added; (SV-4) service-order read scope is bound to the product order's current relatedParty with both PATCH directions tested. Code/contract inspection supports the other four axes: reachability (read handlers auth-only today: product-ordering orders.py:439-479, service-ordering orders.py:368-427, decomposition.py:951-970; PM web client in both GALAXY_AUTH_AUDIENCE lists product-ordering-stack.ts:493 and service-ordering-stack.ts:337; Portal HierarchyPanel.tsx:156-195 reads GET /productOrder/{id}; VP store/IAM already wired; only MCP manifest is project-management's, no order-read tools); preconditions (order_payload relatedParty customer refs, 263 no-customer orders in dev, transactional revision without relatedParty legal, service order typed product_order_id, PATCH relatedParty allowed in acknowledged/inProgress, roles/groups and customer_scope/ADR-0024 live); controls (authorize() fail-closed policy.py:364-407, audit action viewProductOrderData excludes PM identity-stack.ts:407-410/1111-1112, PATCH state guards, child/umbrella intake customer guards, machine consumers included in audiences); alternatives (security tests product_ordering 415-420 and service_ordering 503-510 plus contract test 783-790 prove the gap is missing Cedar calls, not role mapping). However a contradiction remains in proposal.md lines 14 and 60 (SV-5): after listing admin/orderOperations/integrationEngineer/internalReadOnly it says 'users holding none of those roles ... keep their current read access'; literal reading includes galaxy-pm (holds customerProjectManager, none of those four), contradicting proposal.md:11, the three specs and every PM scoping scenario (expected 60, not 384). That is the concrete counterexample. Scope is therefore not fully supported until the wording is corrected. Minor findings SV-6..SV-9 are listed; no files were changed. Residual risks: service-order access for galaxy-pm was not measured in dev and tests must prove it; no-customer hiding, revision inheritance, service-order read-time binding, programManager union and internalReadOnly are proposals/assumptions (owner did not state them).",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "24bd5810-605b-403d-872a-eec523c8b6a3",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4718"
+}

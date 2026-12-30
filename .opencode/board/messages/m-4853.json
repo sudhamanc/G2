@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T03:45:31.963Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4795",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified. services/product-ordering 1167 passed at 91% coverage (relationships.py 90%). Security suite confirms PO-A relationships 200 with X-Total-Count/Result 2, PO-B and PO-N 403 TMF Error with no relationships/count and audit targets ProductOrder:{id}, unknown 404 after gate, malformed path 404 zero policy/SQL; contract suite covers all eight operations deny/503/malformed. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4853"
+}

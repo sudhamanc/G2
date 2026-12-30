@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-30T00:14:24.607Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory TM-01 (technical-designer): PATCH recopy skips zero-row inheriting revisions and caps revision walk at 4 hops",
+  "body": "Threat model finding TM-01 (minor, advisory, fail-closed, no unauthorized disclosure) in openspec/changes/scope-order-reads-to-assigned-customers/factory/threat-model.md §6. design.md Detailed design Data model §2 (lines 808-809, 829) recopies only revisions whose rows are non-empty and all inherited=true and caps the walk at max_depth=4; a transactional revision with no own relatedParty of a no-customer order has zero rows (line 816), so after an authorized PATCH relatedParty adds a customer to the parent the revision (and its descendants) is skipped and stays 403/absent even though specs/product-ordering/spec.md:85 says a revision with no own customer reference MUST belong to the customer of the order it supplements (ADR-0049 Decision 2: 'revisions without own references keep following'). Counterexample: po-n no customer + po-rn revision no relatedParty -> zero rows; PATCH po-n relatedParty=customer-b -> po-n readable by pm-b, po-rn 403. Same cap leaves >4-hop descendants un-recopied (line 776 'runtime accept/PATCH handle any depth' is inaccurate for PATCH). Fix: treat zero-row revisions with no own customer ref as inheriting (payload check or marker) and walk descendants without the fixed cap (or state the bound as an explicit limitation and correct line 776); add tests for parent-gains-customer and a 5-hop chain. No security boundary is widened; fold into LLD or a build task.",
+  "refs": [
+    "openspec/changes/scope-order-reads-to-assigned-customers/design.md",
+    "openspec/changes/scope-order-reads-to-assigned-customers/specs/product-ordering/spec.md"
+  ],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4737"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T03:54:31.175Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: review-code PASS from code-reviewer",
+  "body": "PASS. Reviewed the full change against the three spec deltas (76/76 scenarios mapped and verified), design.md/ADR-0049/ADR-0050, OpenAPI 1.5.0/1.1.0, threat model and test report. All eight reads are policy-decided and fail closed, customer-scoped collections use one shared bound EXISTS predicate for count/page/state, product_order_customer is maintained transactionally in accept/PATCH with payload-based full-graph revision inheritance and idempotent backfills, service-ordering joins read-only, Cedar adds exactly five permits/schema actions/types with 18/15/12/54 counts, no command/UI/event/AsyncAPI/env/IAM/resource change. Re-verified fresh: py-common 686 (95%), product-ordering 1167 (91%), service-ordering 529 (93%), identity-access 140 (89%), contract+Schemathesis 248, security 244, migration bundles 13+11, infra jest 151/4 suites, api-clients lint/typecheck/11 tests, ruff/format/mypy strict clean, Redocly clean, openspec --strict PASS, smoke --self-check PASS, cdk synth/nag clean, npm audit 0. Digest 9f1b9edd… unchanged before/after; testRun echoed. Five advisory-only findings (CR-1 dead repository.list_item_relationships; CR-2 duplicated read-gate constants/helpers; CR-3 test-report omits pre-existing warning noise; CR-4 Stage 9 record says 67 scenarios vs actual 76 — matrix itself complete; CR-5 design.md cloud-suite filename/migration-count drift). No blocker or major. Remaining risk is the honest Stage 11 deferral: live dev cloud suite, live smoke/real Verified Permissions containsAny, dev backfill counts and live p50/p95. validation check CLI is denied to agent sessions (receipt 46aad894-4cc6-4f60-85cb-3b67d33dc238:1 confirmed from report/log).",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "4bea3c91-acd2-4ba3-b010-10eee62f740e",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4873"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T00:47:00.844Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: build PASS from backend-developer",
+  "body": "Task 4.1 done: service-ordering scoped read SQL (EXISTS join on product_order_customer with c.product_order_id::text = service_order.product_order_id and customer_key = ANY(%s), appended after state and product_order_id with shared count/page predicate and params), keyword-only customer_scope on list_service_orders, list_product_order_customers and service_order_product_order_id helpers, fakedb top-level AND split and scoped EXISTS recognition, 7 new repository tests (goldens, empty scope (0,[]), src read-only guard). Risk: handler wiring of customer_scope is task 4.2.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "89ebcadd-7179-4ff2-8cc4-d355a0bada55",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4785"
+}

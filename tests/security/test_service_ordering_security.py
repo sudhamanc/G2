@@ -20,7 +20,9 @@ unit level:
 * **(d) T-2/T-3 — service-ordering authorization (fake-Cedar here).** The
   service-ordering M2M client is accepted on commands; an authenticated caller
   without the action is denied 403; an unavailable policy service fails closed
-  503; reads are auth-only (no Cedar call). The **real-Cedar** acceptance/deny
+  503; reads are policy-decided (a scripted deny refuses 403, a policy allow
+  returns 200 on collection, item, cancellation and decomposition). The
+  **real-Cedar** acceptance/deny
   against the deployed stack (the m-0015 lesson — moto cannot exercise real
   IAM) and the publisher-impersonation rejection at the hub boundary are the
   cloud-marked legs of ``tests/integration/test_service_ordering_dev.py``
@@ -55,8 +57,10 @@ sys.path.insert(0, str(ROOT / "tests" / "contract"))
 
 from service_ordering_wsgi import (
     M2M_CALLER,
+    ORDER_OPERATIONS_CALLER,
     PM_CALLER,
     call,
+    clear_policy,
     dsql,
     idempotency_table_env,
     product_orders,
@@ -491,34 +495,91 @@ def test_d_machine_caller_accepted_on_command() -> None:
 def test_d_user_without_action_denied_403() -> None:
     """T-2: an authenticated caller without the action is denied 403."""
     _register_order()
+    before = _service_order_count()
     set_caller(PM_CALLER)
     set_policy(decision="EXPLICIT_DENY")
-    before = _service_order_count()
     result = _decompose(key="key-denied-sec")
     _assert_tmf_error(result, 403)
+    clear_policy()
+    set_caller(ORDER_OPERATIONS_CALLER)
     assert _service_order_count() == before, "no service order is created"
     assert published_envelopes() == [], "no event is published"
 
 
-def test_d_reads_require_no_cedar_but_a_token() -> None:
-    """T-2: reads are auth-only — a denied policy does not block a read."""
+def _assert_read_refused(result: Any) -> None:
+    """A refused read is 403 TMF Error only, no data and no count headers."""
+    _assert_tmf_error(result, 403)
+    assert set(result.body) <= {
+        "code",
+        "reason",
+        "message",
+        "status",
+        "referenceError",
+        "@type",
+    }
+    assert "x-total-count" not in result.headers
+    assert "x-result-count" not in result.headers
+
+
+def test_d_reads_require_a_policy_allow_not_just_a_token() -> None:
+    """T-2 / spec: reads are policy-decided — a denied policy blocks every read
+    (collection, item, cancellation, decomposition) with 403 and a policy allow
+    returns 200 (rewritten auth-only pin, tasks 8.2/8.3).
+
+    Scenarios: A policy-denied caller cannot read service orders; A policy-
+    allowed project manager reads only assigned customers' service orders /
+    sub-resource reads (the allow leg runs unrestricted; the scoped PM cases
+    live in the dedicated scope suite).
+    """
     _register_order()
     created = _decompose(key="key-read-sec")
     assert created.status == 201
+    order_id = created.body["id"]
+    cancel = call(
+        "POST",
+        CANCEL_COLLECTION,
+        headers={"Idempotency-Key": "key-read-sec-cancel"},
+        json_body={
+            "@type": "CancelServiceOrder",
+            "serviceOrder": {"@type": "ServiceOrderRef", "id": order_id},
+            "cancellationReason": "Customer withdrew the request",
+        },
+    )
+    assert cancel.status == 201, cancel.body
+    cancellation_id = cancel.body["id"]
+
+    # Deny: every read is refused 403 TMF Error with no data or counts.
     set_policy(decision="EXPLICIT_DENY")
-    read = call("GET", f"{COLLECTION}/{created.body['id']}")
-    assert read.status == 200, "reads make no Cedar call (D13)"
+    for path in (
+        COLLECTION,
+        f"{COLLECTION}/{order_id}",
+        f"{CANCEL_COLLECTION}/{cancellation_id}",
+        f"{DECOMPOSITION}/{PO_ID}",
+    ):
+        refused = call("GET", path)
+        _assert_read_refused(refused)
+
+    # Allow: the healthy default returns 200 on the same reads.
+    clear_policy()
+    set_caller(ORDER_OPERATIONS_CALLER)
+    collection = call("GET", COLLECTION)
+    assert collection.status == 200
+    assert collection.headers.get("x-total-count") == "1"
+    assert call("GET", f"{COLLECTION}/{order_id}").status == 200
+    assert call("GET", f"{CANCEL_COLLECTION}/{cancellation_id}").status == 200
+    assert call("GET", f"{DECOMPOSITION}/{PO_ID}").status == 200
 
 
 def test_d_policy_unavailable_fails_closed_503() -> None:
     """T-3/T-11: an unavailable policy service fails closed — access is never
     granted without an explicit allow."""
     _register_order()
-    set_policy(raises=RuntimeError("VP timeout"))
     before = _service_order_count()
+    set_policy(raises=RuntimeError("VP timeout"))
     result = _decompose(key="key-vp-outage-sec")
     _assert_tmf_error(result, 503)
     assert result.body["reason"] == "PolicyServiceUnavailable"
+    clear_policy()
     assert _service_order_count() == before, "fail closed — nothing is created"
 
 

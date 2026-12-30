@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T00:45:06.207Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-4773",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Factory decision: the delivered API-only env split stands. GALAXY_VP_POLICY_STORE_ID and GALAXY_AUTH_AUDIENCE stay on the product-ordering API function only; the consumer keeps the TM-PO-01 env split and has no JWT/Cedar step. No stack or test change; task 5.2 is accepted. Routing the design.md Infrastructure confirmation wording (lines 1102/1105) to technical-designer to say API environment only and record the consumer split; the raiser devops-engineer verifies/closes after the text fix.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4775"
+}

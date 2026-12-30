@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-30T00:37:54.670Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 4.5 identity-access empty/unknown customer key guard (TM-04) ready for test",
+  "body": "Changed: services/identity-access/src/identity_access/assignments.py (create_assignment rejects an empty customer key at the boundary before any registry lookup; unknown key still 400 via identity_demo_customer; no assignment row written) and services/identity-access/tests/test_assignments.py (empty-key 400 no-lookup/no-row test, stored customer_key non-empty assertion, seeded/fixture assignment key non-empty test covering the dev seed constants and the identity-access fixture helpers). Risky spots: the fixture-invariant test reads infra/lambda/seed/src/galaxy_seed/seed.py constants via AST and imports test_demo/test_read_operations fixture helpers; check this stays stable. Checks run fresh in services/identity-access: ruff check ., ruff format --check ., mypy --strict src, pytest 140 passed. What to check: empty (\"\") and unknown customer key -> 400 and no identity_customer_assignment row; every seeded/fixture customer_key non-empty; identity-access behavior otherwise unchanged; existing identity-access tests green.",
+  "refs": [
+    "services/identity-access/src/identity_access/assignments.py",
+    "services/identity-access/tests/test_assignments.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4765"
+}

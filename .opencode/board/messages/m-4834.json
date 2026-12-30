@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T03:15:34.827Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: docs PASS from tech-writer",
+  "body": "Tasks 9.1, 9.2, 9.3 done. Wrote docs/runbooks/scope-order-reads-to-assigned-customers.md (all required sections: what changed, customer-scoped definition/unrestricted set, product_order_customer projection + inspection queries, deploy order Identity->ProductOrdering->ServiceOrdering and rollback never re-enabling auth-only reads, assignment/role timing, backfill re-run and >3,000-row id-range chunking, payload-based revision inheritance with zero-row revisions and runtime full-graph PATCH recopy vs 4-hop static backfill, 403/404/503/500 troubleshooting including PolicyServiceUnavailable vs ServiceUnavailable vs contained 500 and identity_audit_entry correlation, containsAny verification/no-sentinel fallback, evidence commands, SV-10/SV-11 advisory wording recorded for archive, all accepted limitations, configuration), docs/demo/scope-order-reads-to-assigned-customers.md (proposal Demo story mapped 1:1 to API/UI steps with exact counts/403/200/no-data refusals, optional PATCH relatedParty flip beat with reset restoring relatedParty and removing the temporary assignment, limitations and no-UI-change stated), and exactly one CHANGELOG entry for this change with dev release and smoke marked pending. Only the three assigned files changed. Remaining risk: live dev smoke (Stage 11 operator gate) and real Verified Permissions containsAny verification are pending until recorded in factory/deploy-report.md; services/product-ordering/README.md and services/service-ordering/README.md still say reads are auth-only (not in task 9.x files; raised m-4833, advisory).",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "d143584c-8443-424d-b7b4-30134bd201f5",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4834"
+}

@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T00:45:45.653Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review task 1.2 order_scope: shared customer-scope helpers",
+  "body": "Task 1.2 adds galaxy_common.order_scope (SCOPED_ROLES, UNRESTRICTED_ORDER_ROLES, is_customer_scoped, customer_scope_for_reads, order_read_item_authorize with _CONTAINS_ANY switch and per-key fallback). Risky spots: role precedence (scoped + unrestricted -> unrestricted; clients never scoped), fail-closed directory error mapped to TMF 503 PolicyServiceUnavailable with one warning log carrying correlation_id and no customer keys, no audit write on that path, sorted distinct targetCustomers context with empty set {\"set\": []} and no targetCustomer key, fallback per-key loop (first ALLOW returns, first 503 propagates, all-deny re-raises last 403, empty target set makes exactly one call with neither targetCustomer nor targetCustomers - no empty-string sentinel). Tests in packages/py-common/tests/test_order_scope.py (48 cases) pass; full py-common 686 pass; ruff/format clean; mypy strict src + new test clean (package-wide mypy src tests has pre-existing errors in untouched tests).",
+  "refs": [
+    "packages/py-common/src/galaxy_common/order_scope.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4777"
+}

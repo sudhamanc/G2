@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T03:16:01.614Z",
+  "author": "delivery-planner",
+  "kind": "answer",
+  "thread": "m-4833",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Confirmed against services/product-ordering/README.md lines 72/74/80 and services/service-ordering/README.md line 47: the product-ordering read rows (listProductOrder, getProductOrder, listProductOrderItemRelationship, getCancelProductOrder) and the service-ordering paragraph still say auth-only, while the delivered contracts (product-ordering.yaml 1.5.0, service-ordering.yaml 1.1.0) and code make all eight reads policy-decided, fail-closed and customer-scoped. Added openspec/changes/scope-order-reads-to-assigned-customers/tasks.md task 9.4 [tech-writer] with [files: services/product-ordering/README.md, services/service-ordering/README.md]: replace the auth-only read documentation with the delivered rules (gate ProductOrderCollection/ServiceOrderCollection + record decision, 403/503/contained-500 refusal model, customer-scoped visibility and scoped X-Total-Count/X-Result-Count and state filter, productOrderId filter refusal 403 with no orders/count, product_order_customer projection ownership and read-only service-ordering join, runbook and contract-version references), keep the non-order intakeRoutingRule/contractedValueValidationRule reads and GET /auditRecord accurately documented, with a verify that no README says reads are auth-only for the eight order-read operations and statements match contracts/code. Marked fixed for tech-writer to verify and close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4836"
+}

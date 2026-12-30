@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T04:49:42.914Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review D3/D4 smoke script fixes and D1/D2 live-leg updates",
+  "body": "Fix run for D3,D4 (+ D1/D2 smoke legs in the same file per m-4883). Changed only scripts/smoke_scope_order_reads.py. D3: policy_outage_disabled now uses CloudFormation describe_stack_resources for Galaxy-dev-ProductOrdering/Galaxy-dev-ServiceOrdering (logical-id/construct selection) with a list_functions fallback and _cdk_name_matches tolerant of CDK 64-char truncated names (Galaxy-dev-ProductOrderin-ProductOrderingApiFuncti-..., Galaxy-dev-ServiceOrderin-ServiceOrderingApiFuncti-...); asserts both found and GALAXY_POLICY_FORCE_FAIL + GALAXY_CEDAR_TARGET_ANY_MODE absent; self-check covers truncated names, stack-resource/list selection, flags present/absent and missing stack. D4: performance_verdict is baseline-adjusted; run_smoke measures one same-run unauthenticated 401 baseline per ordering API host (1 warm-up + 30 measured GETs to the collection URL) and compares adjusted p50/p95 = percentile(max(0, sample - baseline_p50)); detail records raw p50/p95, baseline p50/p95 and adjusted p50/p95; self-check has adjusted pass (raw 245/baseline 137 -> adjusted 108 <= 200) and adjusted fail (raw 345 -> 208 > 200) cases. D1/D2: removed hard-coded seed counts/distributions (384/60/100/121 etc.); admin product/service collections are paged (limit 1000), product customer distribution comes from relatedParty role customer, projection own/inherited rows are derived from admin product refs and revision supplements chains and compared with DSQL, service distribution is derived from each service order's originating product order effective customer refs and compared with DSQL, PM/unrestricted/machine totals are admin-derived; Portal check picks a customer-a project's milestone-linked ids, classifies in-scope vs out-of-scope/no-customer from admin reads and asserts 200 vs 403 TMF Error, records customer-a umbrella/child=0 as info and never fails solely on missing hierarchy classification; fake seed mirrors current dev snapshot (395/185/132 own/0 inherited, 5 no-customer revision links). Risky spots to check: describe_stack_resources logical id fallback path, baseline timing loop status 401 assumption, DSQL consistency queries, portal unclassified/zero-linked handling, static doc phrase list. Checks: .venv/bin/python scripts/smoke_scope_order_reads.py --self-check exit 0 (51 PASS, 0 FAIL); ruff check; ruff format --check; py_compile all clean. TDD red observed: D3 self-check 3 FAIL (truncated name/selection/env), D4 self-check 1 FAIL (raw 245ms rejected), then green. Live re-run is Stage 11 and was not executed.",
+  "refs": [
+    "scripts/smoke_scope_order_reads.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": "D3",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4888"
+}

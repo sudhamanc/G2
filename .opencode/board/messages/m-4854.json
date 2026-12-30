@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T03:45:32.213Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4797",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified. services/product-ordering 1167 passed at 91% coverage; test_order_customer_projection.py TM-01 cases and rollback pass. Security suite adds end-to-end PATCH tests: product-order relatedParty PATCH moves product order and its service orders (pm-b 200, galaxy-pm 403/absent), service-order-only PATCH leaves scope unchanged and projection untouched, TM-01 zero-row revision/five-hop/clearing/own-ref stop/cycle all pass. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4854"
+}

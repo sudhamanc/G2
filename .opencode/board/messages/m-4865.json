@@ -1,0 +1,19 @@
+{
+  "ts": "2026-12-30T03:53:34.618Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4861",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Stage 9 review complete: PASS. Verified all claims on the checkout against the diff: 76/76 spec scenarios mapped verbatim in factory/test-report.md, contract 248, security 244 (144 scope tests), py-common 686, product-ordering 1167, service-ordering 529, identity-access 140, infra jest 151/4 suites, migrations 13+11, api-clients 11, smoke --self-check PASS, coverage re-measured 95/91/93/89%, Redocly/OpenSpec/mypy/ruff clean, digest 9f1b9ed… unchanged. Five advisory-only findings in factory/review-code.md (CR-1 dead repository.list_item_relationships; CR-2 duplicated read-gate constants/helpers; CR-3 test-report omits warning noise; CR-4 log says 67 scenarios vs actual 76 — matrix itself complete; CR-5 design.md cloud-suite filename/migration count drift). No blocker or major; Stage 11 SKIPs remain as you stated.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4865"
+}

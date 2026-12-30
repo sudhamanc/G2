@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T03:02:09.674Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 7.1 smoke/performance script",
+  "body": "Task 7.1 done. Changed: scripts/smoke_scope_order_reads.py (new; argparse, --self-check against an in-process FakeSmokeApi with no network/AWS, live mode with tokens from programmatic sign-in / Secrets Manager at run time, exit 0/1/2, never deploys or destroys). Live legs: dev-seed drift (product 60/27/17/17/263 + 384 total; service 30/20/10/40; product_order_customer 121 own rows + inherited), existing-seed po-a/po-b/po-n discovery from admin product read with no order submission (no CPQ targetUrl repoint needed; restore rule documented if a submit leg is ever added), galaxy-pm product list 60/50 all customer-a, offset 50 -> 10, po-a 200, po-b/po-n 403 TMF Error keys subset with no data/count headers, PM service 30/30, admin/orderOperations product 384 and service 100, service-ordering M2M Client 384/100, auditRecord PM 403 / ops 200, Portal umbrella/child ids 200 (project milestones with admin-seed fallback), policy outage off (GALAXY_POLICY_FORCE_FAIL absent on both ordering API functions), TM-04 real-VP containsAny assertions (multi-customer allow, disjoint deny, empty target set deny, mixed-role allow, Client allow; unsupported routed to backend-developer via _CONTAINS_ANY = False no-sentinel), and the 6-shape perf harness (1 warm-up + 30 measured, perf_counter_ns, p50/p95 targets). Risky spots to check: DSQL service-distribution join query on dev schema; direct VP IsAuthorized request shape mirrored from galaxy_common.policy (no entities for Client, empty targetCustomers as {\"set\": []}); Lambda function discovery prefix for the outage check; Portal milestone fallback behaviour; seed-drift wording/expected counts. Checks run: .venv/bin/python scripts/smoke_scope_order_reads.py --self-check exits 0 (34 legs + 7 self-check controls PASS); .venv/bin/ruff check and ruff format --check clean; py_compile clean; system Python 3.9 self-check also exits 0. TDD red observed first (self-check exit 1: live acceptance legs missing) then green.",
+  "refs": [
+    "scripts/smoke_scope_order_reads.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": "7.1",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4830"
+}

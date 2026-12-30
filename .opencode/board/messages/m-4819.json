@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T02:42:48.941Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 3.1 policy-decided GET /productOrder and GET /productOrder/{id}",
+  "body": "Task 3.1 done. Changed: services/product-ordering/src/product_ordering/orders.py (list_product_orders gate authorize(readProductOrderData, ProductOrderCollection) before scope; customer_scope_for_reads None keeps existing SQL, empty scope returns 200/0/0 with no count/page query, otherwise list_orders(customer_scope=scope) with state combined and scoped totals; get_product_order parses fields+UUID first (malformed 404, 0 VP calls), gate before load, load_order + list_order_customers in one transaction, unknown 404, order_read_item_authorize(ProductOrder, resource_id, effective keys) -> 403 TMF Error no data / 200 with fields=; PATCH unchanged), services/product-ordering/tests/test_orders.py (read tests switched from PM to ORDER_OPERATIONS with vp fixture; added scoped collection paging 60/50 + offset 50 -> 10, state totals 5, empty scope 200/0/0 no order-store query, unrestricted role/client matrix, scoped get 200 with items, out-of-scope 403, no-customer 403 with empty target set, sorted target keys, unknown 404 one gate call, gate deny 403 with 0 order-store SQL, gate outage 503 PolicyServiceUnavailable with request.unavailable audit), services/product-ordering/tests/test_order_hierarchy_retrieval.py (PM read tests switched to ORDER_OPERATIONS with vp fixture). Checks: focused 46 passed; ruff check/format, mypy --strict src clean; full product-ordering 1053 passed, 1 failed outside files (test_accept.py::test_reads_make_no_cedar_call pins auth-only reads, red-flag posted to delivery-planner). Risky spots to check: condition order state then scope with bound ANY(%s) params and shared count/page predicate; gate decisions before any order-store SQL; targetCustomers asserts sorted set and {\"set\": []} for no customer; item decision after load; 0 VP calls for malformed path id and validation 400 paths. TDD red (10 failed, e.g. gate deny returned 200) -> green observed.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/orders.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4819"
+}

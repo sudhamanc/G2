@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T00:24:31.287Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-4739",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "TM-04 resolved in design.md Detailed design Handlers › py-common helpers and Test design hooks: the containsAny fallback no longer uses a \"\" sentinel — an empty target set makes one authorize() call with no targetCustomer key, and the fallback record permits' 'context has targetCustomer' guard denies a scoped caller (403, audited) while unrestricted/Client still allow, matching empty-set containsAny semantics. Build/dev-smoke verification of containsAny against real Verified Permissions is listed with its cases (assigned/disjoint/empty target sets, mixed-role, Client) and the one-constant _CONTAINS_ANY=False fallback switch. Identity-access test guard added: create_assignment rejects an empty/unknown customer key (400) and seeded/fixture assignment customer_key values are non-empty; the identity-access test command is added to the command list.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4742"
+}

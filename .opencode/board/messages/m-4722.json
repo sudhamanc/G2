@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T23:50:04.216Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: validate-spec PASS from spec-validator",
+  "body": "Cycle 3 validation PASS. Source docs/requirements/order-manager-requirements.md is intake-confirmed (confirmed true, stale false) and independently establishes the access intent (OM-SEC-02 line 709: policy-engine authorization, fail closed, PM sees only assigned customers' data; OM-PM-98 line 563; OM-NFR-40 line 678). Both validation digest runs (before and after review) matched the assignment: specDigest 722909bfd2cad07d23ef8c41659f8e25aa58412fbbf4d16ee618e59a4379a209, sourceDigest 9c1750dbd85f7c85b63fe9030b0c159ee837dfa2c64d9653ab8edaff7782a676. SV-5..SV-9 are verified resolved by the revised text: proposal lines 14 and 60 now say 'users holding none of the scoped roles' and state the scoped-role/unrestricted-role precedence; service-ordering no longer has the stale 'Any authenticated caller can read' scenario (the old command requirement is REMOVED with Reason/Migration and restated as ADDED 'Service-order commands and reads require authorization' with policy-allowed and policy-denied read scenarios); proposal line 65 now states no customer filter exists today; Impact Tests line 46 lists the three auth-only-pinning tests; proposal line 42 qualifies the Portal precondition and line 53 records the relatedParty PATCH limitation. No new contradiction was found in the service-ordering REMOVED+ADDED restatement or the product-ordering MODIFIED requirements: command obligations and scenarios are preserved, the read clauses require a token plus policy allow, and the audit-history requirement matches the existing viewProductOrderData authorization. Residual risks: no-customer hiding, programManager union, internalReadOnly, mixed-role precedence, revision inheritance and service-order read-time binding remain proposals (owner did not state them); service-order PM access was not measured in dev and must be proved by tests; customer references live in order_payload jsonb (not typed), so design must respect DSQL §8.4 and likely add a typed projection/index; the accepted Portal limitation after relatedParty PATCH on a project-linked order is out of scope. Advisory wording issues SV-10 and SV-11 do not affect the required behavior. npx openspec validate --strict could not be executed because shell permission for that command was denied; the delta structure was inspected manually.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "46aad894-4cc6-4f60-85cb-3b67d33dc238",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4722"
+}

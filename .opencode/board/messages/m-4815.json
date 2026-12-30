@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T02:38:07.943Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: build PASS from devops-engineer",
+  "body": "Copied 0037/0038/0039/0040 byte-identically from services/product-ordering/migrations into the product-ordering migrations bundle (42 SQL files), updated counts in tests/test_migrations.py (42/25/18/applied 42) and added 0039/0040 SQL-text checks. Product-ordering-migrations pytest 13 passed; service-ordering-migrations unchanged and pytest 11 passed. Note: service-ordering-migrations has 14 SQL files (20 tracked files), not the 12 mentioned in the task text; no byte changed. Pre-existing note: mypy on bundle tests reports 3 import-untyped errors on existing imports; mypy src is clean.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "62304545-1960-42ad-8540-68960e278e1f",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4815"
+}

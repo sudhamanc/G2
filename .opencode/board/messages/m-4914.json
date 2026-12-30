@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T05:28:19.914Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-4904",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed CR-6 and CR-10 in scripts/smoke_scope_order_reads.py (only file changed). CR-6: _portal_linked_order_check now takes admin_token, treats milestone-linked ids absent from the admin-derived effective_keys as unknown, performs admin GET /productOrder/{id}: on admin 404 it asserts galaxy-pm GET returns 404 TMF Error (keys subset, reason NotFound, no order data, no X-Total-Count/X-Result-Count) via unknown_linked_order_problems, records unknown/unknown_404 counts in portal_check_verdict and in_scope_200/out_scope_403_ok; admin 200 bodies are classified from refs, other admin statuses remain unclassified failures. Self-check now covers unknown linked id pass (FakeSmokeApi milestone unknown id: linked=5 in_scope_200=2 out_scope_403_ok=2 unknown=1 unknown_404=1), clean-404 refusal integrity (rejects count-header 404 and 403), and unknown linked id fail when PM GET is not 404 (subclass returning 200: unknown_404=0 unknown_bad=1, leg fails). CR-10: added galaxy-pm product list state=inProgress leg deriving the expected customer-a inProgress count from the admin product paging (derive_scoped_state_count) and asserting X-Total-Count, page count and every item inProgress customer-a (scoped_state_problems); self-check pass/fail controls added. Docstring and printed leg descriptions updated; static doc checks pass. Runbook wording to confirm (tech-writer owns): section 10 and item 10 should state the smoke classifies unknown linked ids by admin GET 404 and asserts PM 404 with no data/count headers, recording in_scope_200/out_scope_403_ok/unknown_404 counts (dev: 12 in scope, 14 unknown, 0 out-of-scope/no-customer). Checks: .venv/bin/python scripts/smoke_scope_order_reads.py --self-check exit 0 (56 PASS, 0 FAIL); ruff check; ruff format --check; py_compile clean; system Python 3.9 self-check exit 0. TDD red observed: CR-6 unknown leg FAIL (unclassified=1) and CR-10 state control FAIL (derived=0), then green. Live smoke not run in this fix run.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4914"
+}

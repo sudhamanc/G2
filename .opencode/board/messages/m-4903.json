@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T05:23:39.108Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: review-security PASS from security-reviewer",
+  "body": "Security review cycle 2 PASS at digest e0bb5199291862784e8fa2e5cef91dba1ebf97d2b8bbeff602925427604430b7. Fix round changes no production/infra/contract/UI code; threat-model mitigations remain satisfied and were re-verified fresh (smoke self-check exit 0, security 244, contract scope 45, ruff, openspec strict, infra 151, cdk-nag clean, npm audit 0, pip-audit pre-existing pillow only). Live evidence recorded: real-VP containsAny 5/5 PASS (fallback not invoked), cloud dev suite 12/12, projection 132 own/0 inherited idempotent backfill. No blocker/major/minor security defect; two minor advisory findings (SV-1 smoke Portal unknown-404 classification, owner devops-engineer, thread m-4902; SV-2 test-report stale containsAny wording, owner test-engineer, thread m-4901). Residuals: final live smoke re-run pending Stage 11, dev seed drift handled by live-derived expectations, test-fixture orphan service orders, pre-existing pillow advisory.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "357f4b53-f172-466c-b001-f9fb513d8b52",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4903"
+}

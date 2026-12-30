@@ -13,7 +13,9 @@ export interface paths {
         };
         /**
          * List service orders
-         * @description Returns a paginated list of service orders, newest first. Supports `offset` / `limit` paging, `fields=` attribute selection and filtering by `state` (exact match) and by `productOrderId` (the product order the service order was decomposed from — a Galaxy filter parameter over the `relatedEntity` product-order link). Authentication only — any caller with a valid access token may read service orders.
+         * @description Returns a paginated list of service orders, newest first. Supports `offset` / `limit` paging, `fields=` attribute selection and filtering by `state` (exact match) and by `productOrderId` (the product order the service order was decomposed from — a Galaxy filter parameter over the `relatedEntity` product-order link). Requires a valid access token and a policy allow on `readServiceOrderData` (`ServiceOrderCollection`), fail closed: a deny is a TMF `403` and an unavailable policy service a TMF `503`, both with no service-order data; the collection decision runs before any order is loaded.
+         *     **Customer scope.** A customer-scoped caller (holds `customerProjectManager` or `programManager` and none of `admin`, `orderOperations`, `integrationEngineer`, `internalReadOnly`) receives only service orders whose product order carries one of the caller's assigned customers at read time (the supervised union for a program manager); `X-Total-Count` and `X-Result-Count` count only visible orders and the `state` filter narrows within that visible set. A service order of a product order with no customer reference is not returned. A customer-scoped caller with no assignments receives `200` with zero items and zero totals.
+         *     **`productOrderId` filter.** For a customer-scoped caller the named product order's current customer references are resolved first: if the product order is unknown or shares no assigned customer, the request is refused with a TMF `403` and no orders and no count are returned (existence is not disclosed). A product order that is in scope is filtered normally within the caller's visible set. Unrestricted callers keep the unchanged behaviour (an unknown `productOrderId` yields an empty `200` page). Administrators, order operations, integration engineering, internal read-only users, users holding none of the scoped roles and client-credentials callers see every service order.
          */
         get: operations["listServiceOrder"];
         put?: never;
@@ -36,7 +38,8 @@ export interface paths {
         };
         /**
          * Read one service order
-         * @description Returns the service order with the given id, including its items — each item carrying its service specification reference, its site (per-site items), its mapped characteristics and the Galaxy traceability fields (source product order item id, decomposition rule version, last applied revision id, PONR fact). An unknown id is rejected with a TMF-shaped `404`. Authentication only.
+         * @description Returns the service order with the given id, including its items — each item carrying its service specification reference, its site (per-site items), its mapped characteristics and the Galaxy traceability fields (source product order item id, decomposition rule version, last applied revision id, PONR fact). An unknown id is rejected with a TMF-shaped `404`.
+         *     **Authorization (fail closed).** Requires a valid access token, a collection gate decision (`readServiceOrderData` on `ServiceOrderCollection`) before any load, and a record decision (`readServiceOrderData` on `ServiceOrder`, `resource_id` the service order id) with the current customer references of the product order the service order was decomposed from as the decision target — the service order's own `relatedParty` snapshot does not decide scope. A deny — including a service order whose product order belongs to another customer or has no customer reference — is a TMF `403` with no service-order data; an unavailable policy service is a TMF `503`. Customer-scoped readers (holds `customerProjectManager` or `programManager` and none of `admin`, `orderOperations`, `integrationEngineer`, `internalReadOnly`) are scoped to assigned customers (supervised union for a program manager); all other callers keep full read access.
          */
         get: operations["getServiceOrder"];
         put?: never;
@@ -187,7 +190,8 @@ export interface paths {
         };
         /**
          * (Galaxy extension) Read the decomposition run record for a product order
-         * @description **Galaxy extension — not a published TMF641 operation.** Returns the durable decomposition run record for the product order: the outcome (`succeeded` | `failed`), the kind of run (`create` | `revision`), the created service order (on success), the rule versions used, the acting correlation id and — on failure — the **failure report** naming the offending item and reason; on a revision, the revision report (per-item `updated` / `added` / `unchanged` / `reported` outcomes — `reported` means the item is past PONR and was **not** modified). An unknown product order id (no run recorded) is rejected with a TMF-shaped `404`. Authentication only.
+         * @description **Galaxy extension — not a published TMF641 operation.** Returns the durable decomposition run record for the product order: the outcome (`succeeded` | `failed`), the kind of run (`create` | `revision`), the created service order (on success), the rule versions used, the acting correlation id and — on failure — the **failure report** naming the offending item and reason; on a revision, the revision report (per-item `updated` / `added` / `unchanged` / `reported` outcomes — `reported` means the item is past PONR and was **not** modified). An unknown product order id (no run recorded) is rejected with a TMF-shaped `404`.
+         *     **Authorization (fail closed).** Requires a valid access token, a collection gate decision (`readServiceOrderData` on `ServiceOrderCollection`), and a record decision (`readServiceOrderData` on `ServiceOrderDecomposition`, `resource_id` the product order id) with that product order's current customer references as the decision target. A customer-scoped caller (holds `customerProjectManager` or `programManager` and none of `admin`, `orderOperations`, `integrationEngineer`, `internalReadOnly`) receives a TMF `403` with no run record or failure report for a product order of another customer or with no customer reference; an unavailable policy service is a TMF `503`. All other callers keep full access.
          */
         get: operations["getDecomposition"];
         put?: never;
@@ -251,7 +255,8 @@ export interface paths {
         };
         /**
          * Read one cancellation resource
-         * @description Returns the cancellation resource with the given id, including its state and — when a cancellation was blocked by work past the point of no return — the **PONR report** (`pastPonrReport`): the situation is reported here for follow-on handling, never silently dropped. An unknown id is rejected with a TMF-shaped `404`. Authentication only.
+         * @description Returns the cancellation resource with the given id, including its state and — when a cancellation was blocked by work past the point of no return — the **PONR report** (`pastPonrReport`): the situation is reported here for follow-on handling, never silently dropped. An unknown id is rejected with a TMF-shaped `404`.
+         *     **Authorization (fail closed).** Requires a valid access token, a collection gate decision (`readServiceOrderData` on `ServiceOrderCollection`), and a record decision on the cancellation's parent service order (`readServiceOrderData` on `ServiceOrder`, `resource_id` the service order id) against the current customer references of the product order the service order was decomposed from. A customer-scoped caller (holds `customerProjectManager` or `programManager` and none of `admin`, `orderOperations`, `integrationEngineer`, `internalReadOnly`) receives a TMF `403` with no cancellation data for a cancellation of an out-of-scope service order or a service order of a product order with no customer reference; an unavailable policy service is a TMF `503`. All other callers keep full access.
          */
         get: operations["getCancelServiceOrder"];
         put?: never;
@@ -713,7 +718,10 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description The policy service returned an explicit deny for this caller (for example an authenticated caller without the service-ordering authorization attempting a command). TMF-shaped `403` with non-empty `code` and `reason`; nothing is changed. The denial is audited. */
+        /**
+         * @description The policy service denied the request (an explicit or implicit deny — no permit matched). TMF-shaped `403` with non-empty `code` and `reason`; the denial is audited (the acting principal and the decision target, never order data) and nothing is changed.
+         *     On **commands** (decomposition, cancellation, hold/unhold, status report, merge-patch) a caller without the required authorization is refused. On **reads** the collection gate (`readServiceOrderData` on `ServiceOrderCollection`) or the record decision (`readServiceOrderData` on `ServiceOrder` or `ServiceOrderDecomposition`) refused the caller — a customer-scoped reader is refused for a service order or decomposition run outside their assigned customers, for one whose product order has no customer reference, and for a `productOrderId` collection filter that names an unknown or out-of-scope product order (refused identically so existence is not disclosed). No service-order, cancellation or run data and no `X-Total-Count`/`X-Result-Count` count is returned with a read denial; the body carries only the TMF `Error` members (`code`, `reason`, `message`, `status`) and the generic message names no customer key, external id, product order id or order field.
+         */
         Forbidden: {
             headers: {
                 [name: string]: unknown;
@@ -770,7 +778,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description A downstream dependency is unavailable or timed out: the **product order** or the **service catalog** (decomposition fails cleanly — nothing is stored, so the trigger can be retried; reason `DependencyUnavailable`), the policy service (decisions **fail closed** — access is never granted without an explicit allow, so the request is denied; reason `PolicyServiceUnavailable`), or the database (OCC retries exhausted; reason `ServiceUnavailable`). TMF-shaped `503`. */
+        /** @description A downstream dependency is unavailable or timed out: the **product order** or the **service catalog** (decomposition fails cleanly — nothing is stored, so the trigger can be retried; reason `DependencyUnavailable`), the policy service (decisions **fail closed** — access is never granted without an explicit allow, so the request is denied for commands and reads alike; reason `PolicyServiceUnavailable`; a read refusal returns no data and no count), or the database (OCC retries exhausted; reason `ServiceUnavailable`). TMF-shaped `503`. */
         ServiceUnavailable: {
             headers: {
                 [name: string]: unknown;
@@ -801,7 +809,7 @@ export interface components {
         ServiceOrderFields: string;
         /** @description Filter the collection by service-order state (exact match). Every returned item reports this state; no item in another state is returned. */
         StateFilter: "pending" | "held" | "acknowledged" | "inProgress" | "assessingCancellation" | "pendingCancellation" | "partial" | "completed" | "failed" | "rejected" | "cancelled";
-        /** @description Filter the collection by the product order the service order was decomposed from (a Galaxy filter parameter over the `relatedEntity` product-order link — the service order's `relatedEntity` entry with `role: "productOrder"` carries the product order id). Every returned item belongs to the product order; no item of another product order is returned. Product-ordering ids are server-assigned UUIDs, so the filter value is validated as a UUID (`format: uuid`) at the boundary: a non-UUID value is rejected with a TMF `400` (`InvalidInput`) naming the field. */
+        /** @description Filter the collection by the product order the service order was decomposed from (a Galaxy filter parameter over the `relatedEntity` product-order link — the service order's `relatedEntity` entry with `role: "productOrder"` carries the product order id). Every returned item belongs to the product order; no item of another product order is returned. Product-ordering ids are server-assigned UUIDs, so the filter value is validated as a UUID (`format: uuid`) at the boundary: a non-UUID value is rejected with a TMF `400` (`InvalidInput`) naming the field. For a customer-scoped caller the named product order's current customer references are resolved first: a product order that is unknown or shares no assigned customer is refused with a TMF `403` and no orders and no count are returned (existence is not disclosed). For unrestricted callers the filter is unchanged — an unknown `productOrderId` yields an empty `200` page. */
         ProductOrderFilter: string;
     };
     requestBodies: never;
@@ -832,7 +840,7 @@ export interface operations {
                 fields?: components["parameters"]["ServiceOrderFields"];
                 /** @description Filter the collection by service-order state (exact match). Every returned item reports this state; no item in another state is returned. */
                 state?: components["parameters"]["StateFilter"];
-                /** @description Filter the collection by the product order the service order was decomposed from (a Galaxy filter parameter over the `relatedEntity` product-order link — the service order's `relatedEntity` entry with `role: "productOrder"` carries the product order id). Every returned item belongs to the product order; no item of another product order is returned. Product-ordering ids are server-assigned UUIDs, so the filter value is validated as a UUID (`format: uuid`) at the boundary: a non-UUID value is rejected with a TMF `400` (`InvalidInput`) naming the field. */
+                /** @description Filter the collection by the product order the service order was decomposed from (a Galaxy filter parameter over the `relatedEntity` product-order link — the service order's `relatedEntity` entry with `role: "productOrder"` carries the product order id). Every returned item belongs to the product order; no item of another product order is returned. Product-ordering ids are server-assigned UUIDs, so the filter value is validated as a UUID (`format: uuid`) at the boundary: a non-UUID value is rejected with a TMF `400` (`InvalidInput`) naming the field. For a customer-scoped caller the named product order's current customer references are resolved first: a product order that is unknown or shares no assigned customer is refused with a TMF `403` and no orders and no count are returned (existence is not disclosed). For unrestricted callers the filter is unchanged — an unknown `productOrderId` yields an empty `200` page. */
                 productOrderId?: components["parameters"]["ProductOrderFilter"];
             };
             header?: {
@@ -858,7 +866,9 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     getServiceOrder: {
@@ -891,8 +901,10 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     updateServiceOrder: {
@@ -1122,8 +1134,10 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     createCancelServiceOrder: {
@@ -1191,8 +1205,10 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
 }

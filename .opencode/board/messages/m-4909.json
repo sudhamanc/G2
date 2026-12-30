@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-30T05:24:48.281Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Code-review advisory CR-7: cloud-suite cleanup does not remove async orphan service orders by product_order_id",
+  "body": "Advisory (non-actionable, cycle 2). tests/integration/test_scope_order_reads_to_assigned_customers.py:528 _delete_throwaway_orders deletes service_order only by captured service_order_ids (:594); the service-ordering SQS consumer can create a late service order for a throwaway product order after cleanup. test-report.md:186/:219 records 6 orphan service-order rows manually removed and says cleanup should delete by product_order_id or drain the consumer. Suggested fix: delete service_order rows (and children/outbox) where product_order_id is in the throwaway product ids before deleting product_order, plus a post-cleanup no-orphan assertion. See factory/review-code.md CR-7.",
+  "refs": [
+    "tests/integration/test_scope_order_reads_to_assigned_customers.py",
+    "openspec/changes/scope-order-reads-to-assigned-customers/factory/test-report.md"
+  ],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4909"
+}

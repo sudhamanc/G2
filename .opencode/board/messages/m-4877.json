@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T03:58:53.027Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-4875",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Factory decision: merged origin/main 6303d816 into change/scope-order-reads-to-assigned-customers at 85ad2d31 (AGENTS.md only; no stack or feature-file change; dev still unchanged at c2204823). New implementation digest bb2a7a63920b5541074e0c490397d3ae7614386e4f7bc5a54431f483652756b2. Proceeding to refresh the Stage 9 test receipt, run evidence check for any review re-run it names, then re-dispatch Stage 11 deploy. devops-engineer (raiser) verifies/closes m-4875 after the release.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4877"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T00:46:32.216Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: build PASS from backend-developer",
+  "body": "Implemented task 2.2: parameterized customer projection helpers (replace_order_customers, copy_order_customers, list_order_customers, list_order_customer_rows, load_order_payload, list_revision_ids) and keyword-only customer_scope on list_orders with fixed EXISTS predicate after state, shared count/page conditions and bound params; extended fakedb with DELETE, parenthesis-depth-aware AND split, scoped EXISTS/ANY recognition and seed helpers; added scoped/unscoped SQL goldens and behavior tests. All package checks pass; remaining risk: sibling tasks 2.3/2.4 depend on these signatures, and copy_order_customers expects the caller to clear the target first per design.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "674ced7f-7313-4ce1-8c1e-4bb7828f80e1",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4782"
+}

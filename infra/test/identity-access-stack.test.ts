@@ -187,3 +187,88 @@ describe('IdentityAccessStack — outputs', () => {
     expect(Object.keys(outputs)).toContain('IdentityAccessApiUrl');
   });
 });
+
+describe('IdentityAccessStack — no Cedar policy added (task 5.3, design › Security and IAM)', () => {
+  test('the stack creates ZERO Verified Permissions policies and no policy store (the new permits live in identity-stack.ts)', () => {
+    const template = synthIdentityAccess();
+    expect(template.findResources('AWS::VerifiedPermissions::Policy')).toEqual({});
+    expect(template.findResources('AWS::VerifiedPermissions::PolicyStore')).toEqual({});
+  });
+
+  test('no order-read Cedar identifier or policy text appears anywhere in the template', () => {
+    const json = JSON.stringify(synthIdentityAccess().toJSON());
+    for (const needle of [
+      'readProductOrderData',
+      'readServiceOrderData',
+      'orderReadUnrestricted',
+      'orderReadScopedCollections',
+      'orderReadScopedProductOrderRecord',
+      'orderReadScopedServiceOrderRecord',
+      'orderReadClient',
+      'targetCustomers',
+    ]) {
+      expect(json).not.toContain(needle);
+    }
+  });
+
+  test('the execution role policy still carries exactly the four delivered grant statements', () => {
+    const template = synthIdentityAccess();
+    const policies = template.findResources('AWS::IAM::Policy');
+    const entry = Object.entries(policies).find(([pid]) =>
+      pid.includes('IdentityAccessFunctionExecutionRole'),
+    );
+    expect(entry).toBeDefined();
+    const doc =
+      ((entry![1].Properties as { PolicyDocument?: { Statement?: unknown } }).PolicyDocument ??
+        {}) as { Statement?: unknown };
+    const statements = Array.isArray(doc.Statement) ? doc.Statement : [doc.Statement];
+    expect(statements).toHaveLength(4);
+  });
+
+  test('the function environment key set is unchanged (no new environment variable)', () => {
+    const template = synthIdentityAccess();
+    const fns = template.findResources('AWS::Lambda::Function');
+    const fn = Object.values(fns).find((f) =>
+      ((f.Properties as { Handler?: string }).Handler ?? '').startsWith('identity_access.router'),
+    );
+    expect(fn).toBeDefined();
+    const vars =
+      ((fn!.Properties as { Environment?: { Variables?: Record<string, unknown> } }).Environment
+        ?.Variables ?? {}) as Record<string, unknown>;
+    expect(Object.keys(vars).sort()).toEqual(
+      [
+        'GALAXY_AUTH_AUDIENCE',
+        'GALAXY_AUTH_ISSUER',
+        'GALAXY_AUTH_JWKS_URL',
+        'GALAXY_DSQL_HOST',
+        'GALAXY_DSQL_REGION',
+        'GALAXY_DSQL_USER',
+        'GALAXY_VP_POLICY_STORE_ID',
+        'IDEMPOTENCY_TABLE_NAME',
+        'POWERTOOLS_METRICS_NAMESPACE',
+      ].sort(),
+    );
+  });
+
+  test('the stack resource inventory is pinned (unchanged: HTTP API routes + Lambda + role only)', () => {
+    const template = synthIdentityAccess().toJSON();
+    const resources = (template.Resources ?? {}) as Record<string, { Type: string }>;
+    const counts: Record<string, number> = {};
+    for (const resource of Object.values(resources)) {
+      // CDK adds its metadata resource to every stack; not a Galaxy resource.
+      if (resource.Type === 'AWS::CDK::Metadata') continue;
+      counts[resource.Type] = (counts[resource.Type] ?? 0) + 1;
+    }
+    expect(counts).toEqual({
+      'AWS::ApiGatewayV2::Api': 1,
+      'AWS::ApiGatewayV2::Integration': 1,
+      'AWS::Lambda::Permission': 25,
+      'AWS::ApiGatewayV2::Route': 25,
+      'AWS::Logs::LogGroup': 2,
+      'AWS::ApiGatewayV2::Stage': 1,
+      'AWS::IAM::Role': 1,
+      'AWS::IAM::Policy': 1,
+      'AWS::Lambda::Function': 1,
+    });
+  });
+});

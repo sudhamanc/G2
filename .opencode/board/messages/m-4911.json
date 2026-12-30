@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T05:25:33.278Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: review-code CHANGES_REQUESTED from code-reviewer",
+  "body": "Cycle 2 review at digest e0bb5199 (testRun 3131342c-7b4b-47dc-af40-b511a40e7a12:1): fix round touches only smoke script, three dev integration suites, docs, design and factory records — no production/contract/infra change (diff empty); local suites re-run green (py-common 686, product-ordering 1167, service-ordering 529, identity-access 140, contract 248, security 244, migrations 13+11, infra jest 151, ruff/mypy clean, openspec strict, smoke self-check exit 0 51 PASS, traceability 76/76). D1 data-derived expectations, D2 cloud-suite Portal 200/403/404 classification, D3 CloudFormation/truncated Lambda lookup and D4 baseline-adjusted performance are correct and self-checked; CR-5 design drift resolved; digest unchanged. One major finding CR-6: scripts/smoke_scope_order_reads.py:2236-2237 classifies milestone-linked order ids absent from the admin product list as 'unclassified' and portal_check_verdict (:1105-1140) fails on it, while current dev has 14 unknown linked ids (admin GET 404) and design.md:1157-1158/runbook require the smoke to assert spec-correct 404; reproduced against FakeSmokeApi (ok=False, unclassified=1) and no self-check control covers unknown. The Stage 11 live smoke re-run will exit 1 on spec-correct 404s. Advisory items remain: CR-7 cloud cleanup leaves async orphan service orders (delete by product_order_id), CR-8 cloud/dev dynamic derivations use own relatedParty refs only (inherited effective keys not propagated), CR-9 test report still calls containsAny/live smoke pending despite deploy 5/5 PASS, CR-10 design says smoke checks scoped state totals but smoke has no state leg; carried cycle-1 advisories CR-1..CR-4 still open. No production defect; next cycle needs CR-6 fixed and verified.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "c6b45f1b-cc43-49fb-8f5e-f6d3b76b5226",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4911"
+}

@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-30T00:07:41.656Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD: OpenAPI minor bumps (product-ordering 1.5.0, service-ordering 1.1.0) with 403/503 on the eight read operations",
+  "body": "Contracts-first per the project's additive-minor precedent (12411c8d bumped product-ordering to 1.1.0; add-project-hierarchy/ four-date-model carried it to 1.4.0). Added 403/503 TMF Error refs to GET /productOrder, /productOrder/{id}, /productOrder/{id}/productOrderItemRelationship, /cancelProductOrder/{id} and the four service-ordering reads; reused the shared Forbidden/ServiceUnavailable components with read-specific descriptions/examples (out-of-scope/no-customer, scoped productOrderId filter refusal); updated operation + top-level + ProductOrderFilter descriptions; auditRecord and all commands untouched; no AsyncAPI change; Redocly lint clean. packages/api-clients regeneration left to Stage 7.",
+  "refs": [
+    "contracts/openapi/product-ordering.yaml",
+    "contracts/openapi/service-ordering.yaml"
+  ],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4731"
+}

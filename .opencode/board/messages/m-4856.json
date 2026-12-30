@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T03:45:32.715Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4800",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified. services/service-ordering 529 passed at 93% coverage (orders.py 92%). Security suite covers all listed scenarios: PM 30/30/30, snapshot ignored, productOrderId filter unknown/out-of-scope identical 403 no count and handler request.denied audit row, in-scope filter page, unrestricted unknown filter 200 empty, single assigned 200 with items, out-of-scope/no-customer 403, unknown 404, gate/item outage 503, malformed productOrderId 400 zero VP. Contract service-ordering suite green incl rewritten policy_allowed_project_manager test. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4856"
+}
