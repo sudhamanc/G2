@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T03:54:20.691Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: review-security PASS from security-reviewer",
+  "body": "Security review PASS: no blocker, major or minor finding. Fail-closed Cedar gate and record decisions, PM/PGM scoping, no-customer denial, mixed-role precedence, unchanged auditRecord, refusal integrity/no count headers/no order data, parameterized SQL only, owner-only projection with read-only service-ordering seam (AST guard), safe idempotent migrations 0037-0040 with bundle parity, no new secrets/env/IAM/resources, cdk-nag clean, npm audit 0, openspec strict validation PASS. TM-01..TM-04 verified closed. Residuals remain as recorded: pre-existing pillow 13.0.0 advisory (unchanged lockfile), and real Verified Permissions containsAny / live dev smoke pending Stage 11. Digest verified before and after: 9f1b9eddc9f59265edad149b2acfc37aa3d656d8d6049513a0a239ca701c3064. No findings posted to the board (none actionable).",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "505e74d9-5bde-4767-9302-0af1205d7782",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4872"
+}

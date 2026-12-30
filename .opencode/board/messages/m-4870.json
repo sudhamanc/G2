@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-30T03:53:43.650Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Code-review advisory CR-1: unused repository.list_item_relationships after relationship GET refactor",
+  "body": "Advisory (non-actionable, PASS). After list_relationships moved to deriving its page/total from load_order()'s relationships (design Handlers row 3), services/product-ordering/src/product_ordering/repository.py:551 list_item_relationships and its SQL helpers (_SELECT_RELATIONSHIPS_BY_ITEM :174, _SELECT_RELATIONSHIPS_BY_RELATED_ITEM, _COUNT_RELATIONSHIPS :182, _SELECT_ITEM_BY_KEY) are called only by repository tests. Suggested fix: route the handler through the helper or remove it and its now-unused SQL literals/tests. See openspec/changes/scope-order-reads-to-assigned-customers/factory/review-code.md CR-1.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/repository.py",
+    "openspec/changes/scope-order-reads-to-assigned-customers/factory/review-code.md"
+  ],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4870"
+}

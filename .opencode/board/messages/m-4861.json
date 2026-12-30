@@ -17,8 +17,10 @@
   "stage": "test",
   "severity": null,
   "owner": null,
-  "status": "open",
+  "status": "acked",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-4861"
+  "id": "m-4861",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2026-12-30T03:53:34.617Z"
 }

@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-30T03:53:43.640Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Code-review advisory CR-5: design.md test-hook cloud-suite filename and migration count drift",
+  "body": "Advisory (non-actionable, PASS). design.md:1157 and :1170 name tests/integration/test_scope_order_reads_dev.py while the delivered cloud suite is tests/integration/test_scope_order_reads_to_assigned_customers.py (tasks.md 8.4, test-report, runbook); design.md:1156 says the service-ordering migration test is unchanged with 12 files while the bundle holds 14 SQL files (unchanged; build log task 5.4 records the correction). No behavior impact; align at archive. See factory/review-code.md CR-5.",
+  "refs": [
+    "openspec/changes/scope-order-reads-to-assigned-customers/design.md",
+    "openspec/changes/scope-order-reads-to-assigned-customers/factory/review-code.md"
+  ],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4869"
+}
