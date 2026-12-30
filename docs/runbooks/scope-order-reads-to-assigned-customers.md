@@ -11,18 +11,18 @@ fallback, the evidence commands, the recorded advisory wording (SV-10 / SV-11)
 and the accepted limitations.
 
 Design and decisions:
-[`openspec/changes/scope-order-reads-to-assigned-customers/design.md`](../../openspec/changes/scope-order-reads-to-assigned-customers/design.md)
+[`openspec/changes/archive/2026-12-30-scope-order-reads-to-assigned-customers/design.md`](../../openspec/changes/archive/2026-12-30-scope-order-reads-to-assigned-customers/design.md)
 (Contracts, Data model, Error model, Security and IAM, Migration Plan, Test
 design hooks, Docs and accepted limitations), ADR-0049
 ([`docs/adr/0049-order-customer-scoping-projection-and-shared-read.md`](../adr/0049-order-customer-scoping-projection-and-shared-read.md))
 and ADR-0050
 ([`docs/adr/0050-dedicated-cedar-actions-and-permits-for-order-reads.md`](../adr/0050-dedicated-cedar-actions-and-permits-for-order-reads.md)).
 Spec deltas:
-[`specs/product-ordering`](../../openspec/changes/scope-order-reads-to-assigned-customers/specs/product-ordering/spec.md),
-[`specs/service-ordering`](../../openspec/changes/scope-order-reads-to-assigned-customers/specs/service-ordering/spec.md),
-[`specs/identity-access`](../../openspec/changes/scope-order-reads-to-assigned-customers/specs/identity-access/spec.md).
+[`specs/product-ordering`](../../openspec/changes/archive/2026-12-30-scope-order-reads-to-assigned-customers/specs/product-ordering/spec.md),
+[`specs/service-ordering`](../../openspec/changes/archive/2026-12-30-scope-order-reads-to-assigned-customers/specs/service-ordering/spec.md),
+[`specs/identity-access`](../../openspec/changes/archive/2026-12-30-scope-order-reads-to-assigned-customers/specs/identity-access/spec.md).
 Threat model:
-[`factory/threat-model.md`](../../openspec/changes/scope-order-reads-to-assigned-customers/factory/threat-model.md).
+[`factory/threat-model.md`](../../openspec/changes/archive/2026-12-30-scope-order-reads-to-assigned-customers/factory/threat-model.md).
 Contracts: [`contracts/openapi/product-ordering.yaml`](../../contracts/openapi/product-ordering.yaml)
 (1.5.0) and [`contracts/openapi/service-ordering.yaml`](../../contracts/openapi/service-ordering.yaml)
 (1.1.0). Component overview:
@@ -33,12 +33,13 @@ deploy procedure: [`docs/runbooks/deploy-dev.md`](deploy-dev.md) (identity
 stack, product-ordering and service-ordering sections). Demo walkthrough:
 [`docs/demo/scope-order-reads-to-assigned-customers.md`](../demo/scope-order-reads-to-assigned-customers.md).
 Stage 11 operator gate:
-[`factory/deploy-report.md`](../../openspec/changes/scope-order-reads-to-assigned-customers/factory/deploy-report.md)
+[`factory/deploy-report.md`](../../openspec/changes/archive/2026-12-30-scope-order-reads-to-assigned-customers/factory/deploy-report.md)
 records the release applied 2026-12-30 (exit 0, order Identity →
 ProductOrdering → ServiceOrdering) and the first live smoke run (14 PASS /
 20 FAIL with findings D1–D4, all resolved: live-derived seed expectations,
 fixture-tolerant Portal check, truncated Lambda-name lookup, baseline-adjusted
-read latency). The final live smoke re-run remains the Stage 11 operator gate.
+read latency). The final release and live smoke passed the same day (37 PASS /
+0 FAIL).
 
 ## 0. Prerequisites and tokens
 
@@ -548,7 +549,7 @@ npx openspec validate scope-order-reads-to-assigned-customers --strict
 
 **Expected:** bundle tests 13 / 11 passed; migration tests 45 passed; the
 component suites green; Redocly reports 0 errors and 0 warnings; validation
-reports the change valid; the self-check prints 51 `PASS` lines (legs and
+reports the change valid; the self-check prints 56 `PASS` lines (legs and
 controls, including the D1 dynamic-seed, D2 Portal-linked, D3 Lambda-name and
 D4 baseline-adjusted controls) and ends `smoke self-check PASS` (exit 0).
 

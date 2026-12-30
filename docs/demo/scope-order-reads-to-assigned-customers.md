@@ -33,7 +33,7 @@ done once beforehand. Every step names the API/UI action and its expected
 observable result. Deep-dive and operations:
 [`docs/runbooks/scope-order-reads-to-assigned-customers.md`](../runbooks/scope-order-reads-to-assigned-customers.md),
 design
-[`openspec/changes/scope-order-reads-to-assigned-customers/design.md`](../../openspec/changes/scope-order-reads-to-assigned-customers/design.md),
+[`openspec/changes/archive/2026-12-30-scope-order-reads-to-assigned-customers/design.md`](../../openspec/changes/archive/2026-12-30-scope-order-reads-to-assigned-customers/design.md),
 ADRs
 [0049](../adr/0049-order-customer-scoping-projection-and-shared-read.md) and
 [0050](../adr/0050-dedicated-cedar-actions-and-permits-for-order-reads.md).
@@ -42,8 +42,8 @@ ADRs
 
 - The **operator release gate** has been run — the release applied 2026-12-30
   (exit 0, deploy order Identity → ProductOrdering → ServiceOrdering) and the
-  first live smoke run recorded findings D1–D4, now fixed (the final live smoke
-  re-run is the remaining Stage 11 gate). See
+  first live smoke run recorded findings D1–D4, now fixed; the final live smoke
+  passed 37 of 37 checks. See
   [`docs/runbooks/deploy-dev.md`](../runbooks/deploy-dev.md) and the change's
   `factory/deploy-report.md`. `Galaxy-dev-Identity` carries the Cedar actions,
   resource types and five additive permits; `Galaxy-dev-ProductOrdering` has

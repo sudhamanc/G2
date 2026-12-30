@@ -3,7 +3,7 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
-## scope-order-reads-to-assigned-customers (2026-12-29)
+## scope-order-reads-to-assigned-customers (2026-12-30)
 
 ### Changed
 
@@ -36,7 +36,7 @@ spec folders (AGENTS.md §2.1).
   `packages/api-clients` regenerated. No AsyncAPI change; no UI or write-path
   change.
 
-Dev release and smoke checks are pending.
+Released to dev and checked live on 2026-12-30 (37 of 37 smoke checks).
 
 ## Project Portal commands (2026-12-29)
 

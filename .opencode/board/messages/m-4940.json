@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T17:40:20.168Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Integrated: PR #5 merged to main (75aa4e63), roadmap row 29 done, claim released",
+  "body": "Verified integration complete. PR #5 merged with --match-head-commit b9d36374 (merge commit 75aa4e63 on main); verify gate reported 316 files, head b9d36374, target 32ed4df6. Coordinator fast-forwarded to main (75aa4e63), roadmap row 29 set done (ddaaf9aa) and pushed; claim 1c9e7c6a-98e6-497f-8cfd-551927111e8d released; dispatch --check ok true, open 18, problems none. Evidence: validationRun 46aad894:1, digest 9ea597b6, testRun b07d4379:1, reviews cycle-3 PASS kept; release 66910cf5 live on dev with smoke 37/37. Note 1: lessons save was refused by shell permission ('lessons' command) — no lessons saved; findings kept in the final report. Note 2: the coordinator main checkout had 16 pre-existing uncommitted files unrelated to this change; they were stashed as 'pre-existing uncommitted main worktrees state before row 29 integration' to fast-forward main and are not deleted.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "archive",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4940"
+}
