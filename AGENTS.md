@@ -410,6 +410,10 @@ Folders are created by the changes that need them. Do not scaffold empty folders
 - **TypeScript:** strict mode, no `any`, generated API clients only, access tokens kept in memory (never `localStorage`), WCAG 2.2 AA.
 - **Configuration and secrets:** configuration through environment variables and SSM. Secrets **only** in Secrets Manager, never in code, the repo, the database, logs or step results.
 - **Correlation:** propagate `X-Correlation-Id` and `traceparent` through HTTP, events, durable executions and agent tool calls.
+- **Shell commands:** run every command from the root of your checkout. Never use `cd ..` or any other path that climbs with `..`, even to return from a subfolder. OpenCode reads it as leaving the project and waits for a person to approve it, which stalls unattended runs. Point the tool at the folder instead, and run separate checks as separate commands:
+  - Python: `uv run --directory services/<component> pytest tests -q`
+  - npm: `npm --prefix infra test`
+  - Git: `git -C <folder> status`
 
 ### 8.6 Security
 - Every API is authenticated: Cognito JWT for users, client credentials for systems.
