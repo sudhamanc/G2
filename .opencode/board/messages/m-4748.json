@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T00:30:57.409Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: plan PASS from delivery-planner",
+  "body": "Corrected the specDigest value on line 21 of tasks.md to 722909bfd2cad07d23ef8c41659f8e25aa58412fbbf4d16ee618e59a4379a209 (the only change; validationRun 46aad894-4cc6-4f60-85cb-3b67d33dc238:1 unchanged). Re-ran all gates: openspec validate --strict passes, openspec status shows tasks done, and dispatch --build validates all build assignments with the same ready ids 1.1, 2.1, 4.5, 5.1, 6.1. Plan content and task ownership unchanged from the prior handoff.",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "8d458aaa-fb31-4734-ba20-6b3157a37b70",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4748"
+}
