@@ -279,6 +279,7 @@ def authorize(
     vp_client: PolicyClient | None = None,
     provider: ConnectionProvider | None = None,
     directory_provider: ConnectionProvider | None = None,
+    directory_scope: tuple[list[str], list[str]] | None = None,
 ) -> None:
     """Decide one request; return only on an explicit ALLOW, else raise.
 
@@ -318,6 +319,13 @@ def authorize(
     failure inside this helper takes the same fail-closed path as a VP failure
     (TM-02): ``request.unavailable`` audit, TMF 503
     ``PolicyServiceUnavailable``, contained 500 if the audit write also fails.
+
+    ``directory_scope``: optional caller scope already resolved through
+    :func:`galaxy_common.directory.customer_scope` for this request. A handler
+    that needs the same scope for its own row-filter passes it here so
+    authorization and row-filtering share **one** directory read instead of
+    resolving the identical scope twice. User principals only; ignored for
+    client callers (no assignments context).
     """
     # 1. The verified caller (the handler authenticated first).
     caller = current_caller()
@@ -381,22 +389,26 @@ def authorize(
         # identical union. Backward compatible: every other role (and every
         # M2M client) gets a byte-identical context and ZERO extra queries —
         # the py-common guard (design › Handlers › Py-common).
-        try:
-            assigned_customers, supervised_pms = customer_scope(
-                caller.subject, caller.roles, provider=dir_provider
-            )
-        except Exception as exc:
-            # TM-02 (scope-order-reads-to-assigned-customers): the identity-
-            # directory read is part of the decision context — any failure
-            # fails closed through the existing request.unavailable path and
-            # never allows. Only the AWS/DSQL client error detail is logged
-            # (exc_info); the context map and customer keys are never logged.
-            _logger.warning(
-                "identity directory read failed; failing closed",
-                exc_info=exc,
-                extra={"action": action, "target": target},
-            )
-            directory_failed = True
+        if directory_scope is not None:
+            assigned_customers = list(directory_scope[0])
+            supervised_pms = list(directory_scope[1])
+        else:
+            try:
+                assigned_customers, supervised_pms = customer_scope(
+                    caller.subject, caller.roles, provider=dir_provider
+                )
+            except Exception as exc:
+                # TM-02 (scope-order-reads-to-assigned-customers): the identity-
+                # directory read is part of the decision context — any failure
+                # fails closed through the existing request.unavailable path and
+                # never allows. Only the AWS/DSQL client error detail is logged
+                # (exc_info); the context map and customer keys are never logged.
+                _logger.warning(
+                    "identity directory read failed; failing closed",
+                    exc_info=exc,
+                    extra={"action": action, "target": target},
+                )
+                directory_failed = True
 
     # 4. Context (CedarValue-typed for contextMap). Build from extra_context
     #    first, then overlay the dedicated keys so the decision-time scope and

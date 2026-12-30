@@ -256,6 +256,7 @@ def _authorize_read(project_id: str) -> None:
 
 def _acceptance_project_scope(
     customer_filter: str | None,
+    scope: tuple[list[str], list[str]] | None = None,
 ) -> tuple[str | None, list[str] | None]:
     """The ``(customerProjectId filter, allowed project ids)`` pair for the
     acceptance collection read — the shared delivered sub-resource row-filter
@@ -263,7 +264,9 @@ def _acceptance_project_scope(
     unassigned customer (or an unknown project) is refused 403 with no data;
     otherwise the query is narrowed to the caller's scoped project ids; admins,
     M2M clients and the read-only role see all."""
-    return reads._subresource_project_ids(customer_project_filter=customer_filter)
+    return reads._subresource_project_ids(
+        customer_project_filter=customer_filter, scope=scope
+    )
 
 
 # --------------------------------------------------------------------------
@@ -394,14 +397,9 @@ def list_project_checklist(request: TmfRequest) -> TmfResponse:
     fields = parse_fields(request, domain.PROJECT_CHECKLIST_FIELDS)
     customer = parse_filter(request, "customerProjectId")
     kind = _enum_filter(request, "kind", checklists_domain.KINDS)
-    authorize(
-        action="readProjectData",
-        resource="ProjectCollection",
-        vp_client=deps.get_vp_client(),
-        provider=deps.get_provider(),
-    )
+    scope = reads._authorize_collection()
     customer, project_ids = reads._subresource_project_ids(
-        customer_project_filter=customer
+        customer_project_filter=customer, scope=scope
     )
     total, rows = checklists_domain.list_checklists(
         deps.get_provider(),
@@ -431,6 +429,7 @@ def get_project_checklist(request: TmfRequest) -> TmfResponse:
 
 def _checklist_item_scope(
     checklist_filter: str | None,
+    scope: tuple[list[str], list[str]] | None = None,
 ) -> tuple[str | None, list[str] | None]:
     """The ``(projectChecklistId filter, allowed checklist ids)`` pair for the
     checklist-item collection read.
@@ -451,9 +450,13 @@ def _checklist_item_scope(
             raise domain.forbidden()
         project_filter = str(checklist["customer_project_id"])
         # Delegates the customer-scope check (unknown/unassigned project → 403).
-        reads._subresource_project_ids(customer_project_filter=project_filter)
+        reads._subresource_project_ids(
+            customer_project_filter=project_filter, scope=scope
+        )
         return checklist_filter, None
-    _filter, project_ids = reads._subresource_project_ids(customer_project_filter=None)
+    _filter, project_ids = reads._subresource_project_ids(
+        customer_project_filter=None, scope=scope
+    )
     return None, checklists_domain.checklist_ids_for_projects(
         deps.get_provider(), project_ids or []
     )
@@ -470,13 +473,8 @@ def list_project_checklist_item(request: TmfRequest) -> TmfResponse:
     fields = parse_fields(request, domain.PROJECT_CHECKLIST_ITEM_FIELDS)
     checklist_id = parse_filter(request, "projectChecklistId")
     state = _enum_filter(request, "state", _CHECKLIST_ITEM_STATES)
-    authorize(
-        action="readProjectData",
-        resource="ProjectCollection",
-        vp_client=deps.get_vp_client(),
-        provider=deps.get_provider(),
-    )
-    checklist_id, checklist_ids = _checklist_item_scope(checklist_id)
+    scope = reads._authorize_collection()
+    checklist_id, checklist_ids = _checklist_item_scope(checklist_id, scope=scope)
     total, rows = checklists_domain.list_checklist_items(
         deps.get_provider(),
         offset=offset,
@@ -582,13 +580,8 @@ def list_project_acceptance(request: TmfRequest) -> TmfResponse:
     offset, limit = parse_paging(request)
     fields = parse_fields(request, domain.PROJECT_ACCEPTANCE_FIELDS)
     customer = parse_filter(request, "customerProjectId")
-    authorize(
-        action="readProjectData",
-        resource="ProjectCollection",
-        vp_client=deps.get_vp_client(),
-        provider=deps.get_provider(),
-    )
-    customer, project_ids = _acceptance_project_scope(customer)
+    scope = reads._authorize_collection()
+    customer, project_ids = _acceptance_project_scope(customer, scope=scope)
     total, rows = checklists_domain.list_acceptances(
         deps.get_provider(),
         offset=offset,

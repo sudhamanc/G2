@@ -158,16 +158,36 @@ def customer_scope(
     customers of the PMs it supervises (order-preserving, deduplicated) and the
     supervised PM ids. :func:`galaxy_common.policy.authorize` and the
     project-management collection row-filter both use this one resolution —
-    no second implementation."""
-    own = assigned_customers(user_id, provider=provider)
-    if _PROGRAM_MANAGER_ROLE not in set(roles):
-        return own, []
-    supervised = supervised_pm_ids(user_id, provider=provider)
-    if not supervised:
-        return own, []
-    supervised_customers = customers_for_users(supervised, provider=provider)
-    scope = list(dict.fromkeys([*own, *supervised_customers]))
-    return scope, supervised
+    no second implementation.
+
+    All of a caller's scope reads run in **one** transaction/connection: the
+    programManager path needs up to three queries, and opening three separate
+    transactions on every request multiplied DSQL connection overhead."""
+    is_program_manager = _PROGRAM_MANAGER_ROLE in set(roles)
+
+    def work(conn: Executor) -> tuple[list[str], list[str]]:
+        own = [
+            str(row[0])
+            for row in _rows_of(conn.execute(_SELECT_CUSTOMERS_FOR_USER, (user_id,)))
+        ]
+        if not is_program_manager:
+            return own, []
+        supervised = [
+            str(row[0])
+            for row in _rows_of(conn.execute(_SELECT_SUPERVISED_PMS, (user_id,)))
+        ]
+        if not supervised:
+            return own, []
+        supervised_customers = [
+            str(row[0])
+            for row in _rows_of(
+                conn.execute(_SELECT_CUSTOMERS_FOR_USERS, (supervised,))
+            )
+        ]
+        scope = list(dict.fromkeys([*own, *supervised_customers]))
+        return scope, supervised
+
+    return transaction(work, provider=provider)
 
 
 def customers_for_users(

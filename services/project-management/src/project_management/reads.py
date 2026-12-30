@@ -323,29 +323,37 @@ def assigned_customers(user_sub: str) -> list[str]:
     return scope
 
 
-def _collection_row_filter() -> list[str] | None:
+def _caller_scope() -> tuple[list[str], list[str]]:
+    """The caller's decision-time directory scope (one directory transaction).
+
+    Shared by authorization and the collection row-filter so a request
+    resolves its customer scope **once** instead of once per helper."""
+    caller = current_caller()
+    if caller is None or caller.kind != "user":
+        return [], []
+    return customer_scope(caller.subject, caller.roles, provider=deps.get_provider())
+
+
+def _collection_row_filter(
+    scope: tuple[list[str], list[str]] | None = None,
+) -> list[str] | None:
     """The row-filter for a collection read: the caller's scoped customer keys
     (PM: assigned; PGM: own + supervised PMs' union), or None (admins, M2M
     clients and the read-only role see all)."""
     if not row_filter_applies():
         return None
-    caller = current_caller()
-    return assigned_customers(caller.subject if caller else "")
+    resolved = scope if scope is not None else _caller_scope()
+    return list(resolved[0])
 
 
 def _assigned_project_ids(assigned: list[str]) -> list[str]:
     """The PM's assigned **project** ids (the sub-resource row-filter — the
-    scoping inherits through the project's ``customer_external_id``)."""
-
-    def work(conn: Any) -> list[str]:
-        project_ids: list[str] = []
-        for customer_key in assigned:
-            project_ids.extend(
-                repository.get_project_ids_by_customer(conn, customer_key)
-            )
-        return project_ids
-
-    return db.transaction(work, provider=deps.get_provider())
+    scoping inherits through the project's ``customer_external_id``). One
+    batched query for the whole assigned-customer set."""
+    return db.transaction(
+        lambda conn: repository.get_project_ids_by_customers(conn, assigned),
+        provider=deps.get_provider(),
+    )
 
 
 def _reject_unassigned_filter(customer_filter: str | None, assigned: list[str]) -> None:
@@ -354,14 +362,27 @@ def _reject_unassigned_filter(customer_filter: str | None, assigned: list[str]) 
         raise domain.forbidden()
 
 
-def _authorize_collection() -> None:
-    """One collection decision (``resource=ProjectCollection``, no target)."""
+def _authorize_collection() -> tuple[list[str], list[str]]:
+    """One collection decision (``resource=ProjectCollection``, no target).
+
+    Resolves the caller's directory scope once and hands it to
+    :func:`galaxy_common.policy.authorize`, then returns it so the handler's
+    row-filter reuses the same read (no duplicate directory transaction)."""
+    scope: tuple[list[str], list[str]] | None
+    try:
+        scope = _caller_scope()
+    except Exception:  # noqa: BLE001 — authorize() repeats and audits it
+        # Let authorize() repeat the read, so a directory failure takes its
+        # audited, fail-closed 503 path (TM-02) instead of an unaudited 500.
+        scope = None
     authorize(
         action=_READ_ACTION,
         resource=_PROJECT_COLLECTION,
         vp_client=deps.get_vp_client(),
         provider=deps.get_provider(),
+        directory_scope=scope,
     )
+    return scope if scope is not None else _caller_scope()
 
 
 def authorize_item(item_id: str, target_customer: str) -> None:
@@ -387,7 +408,9 @@ def _project_customer(conn: Any, project_id: str) -> str | None:
 
 
 def _subresource_project_ids(
-    *, customer_project_filter: str | None
+    *,
+    customer_project_filter: str | None,
+    scope: tuple[list[str], list[str]] | None = None,
 ) -> tuple[str | None, list[str] | None]:
     """The ``(customer_project_id filter, project_ids row-filter)`` pair for
     a sub-resource collection read.
@@ -395,11 +418,12 @@ def _subresource_project_ids(
     A PM filtering by a ``customerProjectId`` whose project belongs to an
     **unassigned** customer is rejected with a 403 (no data); otherwise the
     query is narrowed to the PM's assigned project ids. Admins/M2M get
-    ``(filter, None)`` — no row-filter.
+    ``(filter, None)`` — no row-filter. ``scope`` reuses the directory scope
+    already resolved by :func:`_authorize_collection`.
     """
     if not row_filter_applies():
         return customer_project_filter, None
-    assigned = _collection_row_filter() or []
+    assigned = _collection_row_filter(scope) or []
     if customer_project_filter is not None:
 
         def work(conn: Any) -> str | None:
@@ -1117,8 +1141,8 @@ def list_customer_projects(request: TmfRequest) -> TmfResponse:
     state = parse_filter(request, "state")
     if state is not None and state not in ("active", "closed"):
         raise domain.invalid_input("state must be one of active, closed")
-    _authorize_collection()
-    assigned = _collection_row_filter()
+    scope = _authorize_collection()
+    assigned = _collection_row_filter(scope)
     if assigned is not None:
         # The row-filter applies (a PM): filtering by an **unassigned**
         # customer is a 403 (the delivered ICA-09 pattern).
@@ -1179,9 +1203,9 @@ def list_project_sites(request: TmfRequest) -> TmfResponse:
         raise domain.invalid_input("releaseState must be one of unreleased, released")
     group_filter = parse_filter(request, "rolloutGroupId")
     release_filter = parse_filter(request, "releaseId")
-    _authorize_collection()
+    scope = _authorize_collection()
     project_filter, project_ids = _subresource_project_ids(
-        customer_project_filter=project_filter
+        customer_project_filter=project_filter, scope=scope
     )
     defaults = get_scheduling_defaults()
     clock = _now()
@@ -1523,9 +1547,9 @@ def list_milestones(request: TmfRequest) -> TmfResponse:
             "derivedStatus must be one of "
             + ", ".join(sorted(repository.PROJECT_DERIVED_STATUSES))
         )
-    _authorize_collection()
+    scope = _authorize_collection()
     project_filter, project_ids = _subresource_project_ids(
-        customer_project_filter=project_filter
+        customer_project_filter=project_filter, scope=scope
     )
 
     def work(conn: Any) -> tuple[int, list[dict[str, Any]]]:
@@ -1620,9 +1644,9 @@ def list_ra_items(request: TmfRequest) -> TmfResponse:
             f"status must be one of {', '.join(domain.RA_STATUSES)}"
         )
     site_id = parse_filter(request, "siteId")
-    _authorize_collection()
+    scope = _authorize_collection()
     project_filter, project_ids = _subresource_project_ids(
-        customer_project_filter=project_filter
+        customer_project_filter=project_filter, scope=scope
     )
     total, rows = db.transaction(
         lambda conn: repository.list_ra_items(
@@ -1681,9 +1705,9 @@ def list_project_tasks(request: TmfRequest) -> TmfResponse:
         )
     site_id = parse_filter(request, "siteId")
     owner = parse_filter(request, "owner")
-    _authorize_collection()
+    scope = _authorize_collection()
     project_filter, project_ids = _subresource_project_ids(
-        customer_project_filter=project_filter
+        customer_project_filter=project_filter, scope=scope
     )
     total, rows = db.transaction(
         lambda conn: repository.list_tasks(
@@ -1750,9 +1774,9 @@ def list_appointments(request: TmfRequest) -> TmfResponse:
         raise domain.invalid_input(
             f"status must be one of {', '.join(appointments.APPOINTMENT_STATUSES)}"
         )
-    _authorize_collection()
+    scope = _authorize_collection()
     project_filter, project_ids = _subresource_project_ids(
-        customer_project_filter=project_filter
+        customer_project_filter=project_filter, scope=scope
     )
     total, rows = db.transaction(
         lambda conn: repository.list_appointments(
@@ -1844,9 +1868,9 @@ def list_status_reports(request: TmfRequest) -> TmfResponse:
     offset, limit = parse_paging(request)
     fields = parse_fields(request, domain.STATUS_REPORT_FIELDS)
     project_filter = parse_filter(request, "customerProjectId")
-    _authorize_collection()
+    scope = _authorize_collection()
     project_filter, project_ids = _subresource_project_ids(
-        customer_project_filter=project_filter
+        customer_project_filter=project_filter, scope=scope
     )
     total, rows = db.transaction(
         lambda conn: repository.list_status_reports(
@@ -2064,8 +2088,8 @@ def list_audit_record(request: TmfRequest) -> TmfResponse:
         authorize_item(entity_id, customer)
     else:
         # Collection: one collection decision + the assigned-project row-filter.
-        _authorize_collection()
-        assigned = _collection_row_filter()
+        scope = _authorize_collection()
+        assigned = _collection_row_filter(scope)
         if assigned is not None:
             project_ids = _assigned_project_ids(assigned)
             entity_ids = db.transaction(

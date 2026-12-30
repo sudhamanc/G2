@@ -160,9 +160,9 @@ def list_note(request: TmfRequest) -> TmfResponse:
     project_filter = reads.parse_filter(request, "customerProjectId")
     site_filter = reads.parse_filter(request, "siteId")
     order_filter = reads.parse_filter(request, "orderId")
-    reads._authorize_collection()
+    scope = reads._authorize_collection()
     project_filter, project_ids = reads._subresource_project_ids(
-        customer_project_filter=project_filter
+        customer_project_filter=project_filter, scope=scope
     )
     total, rows = db.transaction(
         lambda conn: repository.list_notes(

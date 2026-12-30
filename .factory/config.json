@@ -1,4 +1,5 @@
 {
+  "model": "cmaclab/deepseek-v4.1-flash#high",
   "factoryVersion": "0.1.0",
   "project": {
     "name": "Galaxy 2.0",

@@ -23,7 +23,7 @@
  * and echoes its failing lines, and exits 1 if any workspace failed.
  * Usage: node scripts/workspace-tasks.mjs <lint|typecheck|test>
  */
-import { readdirSync, existsSync } from 'node:fs';
+import { readdirSync, existsSync, statSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
@@ -124,6 +124,74 @@ function failingLines(output) {
     .filter((l) => l.trim() !== '')
     .slice(-20)
     .map((line) => `    ${line.trimEnd()}`);
+}
+
+// ---------------------------------------------------------------- ordering
+
+/** Directories never worth walking when estimating workspace cost. */
+const COST_SKIP_DIRS = new Set([
+  'node_modules',
+  '.venv',
+  'venv',
+  '__pycache__',
+  '.pytest_cache',
+  '.mypy_cache',
+  '.ruff_cache',
+  '.tox',
+  'dist',
+  'build',
+  'cdk.out',
+  '.git',
+  'coverage',
+  '.hypothesis',
+  'test-results',
+]);
+
+function fileSizeOrZero(file) {
+  try {
+    return statSync(file).size;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Rough relative cost of one workspace for this task: byte size of the files
+ * that task executes. Used for longest-processing-time-first scheduling so the
+ * long suites (orchestration, project-management, infra jest) start at t=0
+ * instead of waiting behind short ones.
+ */
+function estimateCost(ws) {
+  let bytes = 0;
+  const walk = (dir, rel) => {
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (COST_SKIP_DIRS.has(entry.name)) continue;
+      const absolute = path.join(dir, entry.name);
+      const relative = rel === '' ? entry.name : `${rel}/${entry.name}`;
+      if (entry.isDirectory()) {
+        walk(absolute, relative);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      if (task === 'test') {
+        const isTest =
+          ws.kind === 'python'
+            ? relative === 'tests' || relative.startsWith('tests/')
+            : /(^|\/)(tests?|__tests__)\//.test(relative) ||
+              /\.(test|spec)\.[cm]?[jt]sx?$/.test(entry.name);
+        if (!isTest) continue;
+      }
+      bytes += fileSizeOrZero(absolute);
+    }
+  };
+  walk(ws.dir, '');
+  return bytes;
 }
 
 // ---------------------------------------------------------------- discovery
@@ -265,6 +333,12 @@ if (workspaces.length === 0) {
   console.log(`no workspaces discovered for task '${task}' — nothing to do`);
   process.exit(0);
 }
+
+// Longest-processing-time-first: the slowest workspace starts immediately, so
+// the bounded pool's tail is the single longest suite rather than that suite
+// starting late after short ones.
+for (const ws of workspaces) ws.cost = estimateCost(ws);
+workspaces.sort((a, b) => b.cost - a.cost);
 
 console.log(
   `running '${task}' across ${workspaces.length} workspace(s) ` +

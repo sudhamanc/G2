@@ -16,7 +16,7 @@ the readable guide.
 ## Switch an existing checkout
 
 1. Stop scheduling on the previous director. Drain outstanding writers, record unresolved approvals and inspect uncommitted records in every checkout. Never copy active control databases, leases or verification receipts.
-2. From a trusted Galaxy root with Node 24.5+ and Galaxy's normal dependencies installed, install the pinned [Factory](https://github.com/sudhamanc/factory/tree/3233c44fcc39361a5dbe852f985331f4c039d028) separately. Repeat the install in each new worktree.
+2. From a trusted Galaxy root with Node 24.5+ and Galaxy's normal dependencies installed, install the pinned [Factory](https://github.com/sudhamanc/factory/tree/9b48189f1285d3f562b99a63e783f0340797a222) separately. Repeat the install in each new worktree.
 
 ```bash
 npm ci --prefix .factory --ignore-scripts
@@ -40,16 +40,38 @@ In each assigned checkout use `sync --change <id>` only on `change/<id>`. Verify
 
 | Command | What it does |
 |---|---|
-| `/factory <high-level requirement>` | Runs the full pipeline: scope → requirements → independent validation → HLD → LLD → threat model → plan → build → test → review → docs → deploy → archive |
+| `/factory <high-level requirement>` | Plans the work with you, then starts features that each run the full pipeline: scope → requirements → independent validation → HLD → LLD → threat model → plan → build → test → review → docs → deploy → archive |
 | `/factory-resume <change-id>` | Resumes from the last stage recorded in `openspec/changes/<id>/factory/log.md` |
 | `/factory-status` | Read-only status of the roadmap, changes and factory logs |
+| `/factory-intake <idea>` | Interviews you and records confirmed requirements. Starts no work |
+| `/factory-diagnose <change-id>` | Explains a run from its records. Read-only |
 
 Add `--checkpoint plan` to a `/factory` requirement to pause for human approval
 after planning (default: fully automatic).
 
-The orchestrator is the `factory` agent (`.opencode/agents/factory.md`, mode:
-primary). It never writes product code itself — it dispatches specialists and
-records every stage in the change's factory log.
+Talk to the `coordinator` agent. It is the default in this project. It answers
+questions, investigates problems, plans features and starts them after you
+approve. Each started feature gets its own `factory` agent, which dispatches
+the specialists and records every stage in the change's factory log. Neither
+writes product code.
+
+### Models
+
+The model you choose in OpenCode is the coordinator's. Features run on the one
+model saved as `model` in [.factory/config.json](../.factory/config.json),
+currently DeepSeek V4.1 Flash at high effort. With the project CLI:
+
+- `model` shows the setting and what each feature runs on.
+- `model set <provider/model#variant>` checks that the model answers, then saves it for new features. Add `--running` for running features too, or `--feature <id>` for one.
+
+### Supervision
+
+`launch` starts ready features and supervises them. `supervise --background`
+runs supervision without a terminal, `supervise --stop` ends it, and
+`supervise --once` shows where each feature stands. With `--continue <roadmap>`
+it also releases merged features and starts the next ones. That is off by
+default. Agents in a feature are refused folders outside their checkout instead
+of waiting for an answer.
 
 ---
 
@@ -96,7 +118,8 @@ change; beyond that the factory escalates to the human.
 
 | Agent | Persona | Stage | Writes |
 |---|---|---|---|
-| `factory` (primary) | Delivery director / orchestrator | All | `openspec/changes/<id>/factory/log.md`, roadmap status |
+| `coordinator` (primary) | The agent you talk to | Intake, scope, starting and following features | `docs/roadmap/*`, the factory model |
+| `factory` (primary) | Director of one feature | Requirements to merge | `openspec/changes/<id>/factory/log.md` |
 | `product-analyst` | Product owner / business analyst | Scope, Requirements | `docs/roadmap/*`, `proposal.md`, `specs/**` |
 | `spec-validator` | Independent requirements reviewer | Validate spec | Read-only |
 | `solution-architect` | Solution architect | HLD | `design.md` (HLD part), `docs/adr/*` |
@@ -111,8 +134,7 @@ change; beyond that the factory escalates to the human.
 | `code-reviewer` | Staff engineer | Review | `factory/review-code.md` |
 | `tech-writer` | Technical writer | Docs | `docs/**`, READMEs, `docs/demo/*` |
 
-Agents use whatever model the human selects in opencode — agent files never pin
-a model. Each agent's write scope is enforced by opencode permissions: agents
+Agent files never pin a model. See [Models](#models). Each agent's write scope is enforced by opencode permissions: agents
 never edit outside their scope.
 
 ---
@@ -226,7 +248,7 @@ specs for components not yet built; only archiving updates the main specs.
 Dev releases run without a prompt through one command, `node scripts/release.mjs apply --target=dev`, set under `deployment` in [.factory/config.json](../.factory/config.json). It checks the AWS session, refuses a branch that is behind `main` or lacks what dev already runs, deploys the changed stacks and runs the smoke test. It stops before deleting or replacing a live resource or adding a standing charge. Use `preview` instead of `apply` to see the plan without changing anything. A teardown needs a person in a terminal. To turn releases off, set `stages.deploy` to `false` and run `sync`. Start fresh OpenCode sessions after either change, because running sessions can keep their old permissions.
 
 - **Permission prompts** for `cdk deploy` / `cdk destroy`, mutating `aws` CLI
-  commands and paths outside the repo (enforced in `opencode.jsonc`). `git push`
+  commands (enforced in `opencode.jsonc`). `git push`
   also asks in sessions outside the Factory.
 - **BLOCKED escalations** — when an agent needs a decision it cannot make
   (expired AWS credentials, spend-limit pauses, arbitration of blocker

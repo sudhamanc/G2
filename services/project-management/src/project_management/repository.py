@@ -95,6 +95,7 @@ __all__ = [
     "get_order_items",
     "get_project_by_id",
     "get_project_ids_by_customer",
+    "get_project_ids_by_customers",
     "get_ra_item_by_id",
     "get_site_by_code",
     "get_site_by_id",
@@ -526,6 +527,26 @@ def get_project_ids_by_customer(conn: Executor, customer_external_id: str) -> li
         conn.execute(
             "SELECT id FROM project_customer_project WHERE customer_external_id = %s",
             (customer_external_id,),
+        )
+    )
+    return [str(row[0]) for row in rows]
+
+
+def get_project_ids_by_customers(
+    conn: Executor, customer_external_ids: Sequence[str]
+) -> list[str]:
+    """The project ids of a set of customers in one parameterized query.
+
+    The PM sub-resource row-filter for a multi-customer scope: one
+    ``ANY(%s)`` read instead of one query per assigned customer. An empty
+    input issues no query."""
+    if not customer_external_ids:
+        return []
+    rows = _rows_of(
+        conn.execute(
+            "SELECT id FROM project_customer_project "
+            "WHERE customer_external_id = ANY(%s)",
+            (list(customer_external_ids),),
         )
     )
     return [str(row[0]) for row in rows]

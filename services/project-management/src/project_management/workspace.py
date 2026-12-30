@@ -36,7 +36,7 @@ from galaxy_common.directory import is_active_user
 from galaxy_common.policy import authorize
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from project_management import deps, domain, events, repository
+from project_management import deps, domain, events, reads, repository
 from project_management.config import BASE_PATH, auth_config
 from project_management.domain import assignment as assignment_domain
 from project_management.domain import workspace as workspace_domain
@@ -260,12 +260,7 @@ def list_overdue_task(request: TmfRequest) -> TmfResponse:
     offset, limit = parse_paging(request)
     fields = parse_fields(request, domain.OVERDUE_TASK_FIELDS)
     customer_project_id = parse_filter(request, "customerProjectId")
-    authorize(
-        action="readProjectData",
-        resource="ProjectCollection",
-        vp_client=deps.get_vp_client(),
-        provider=deps.get_provider(),
-    )
+    scope = reads._authorize_collection()
     total, entries = workspace_domain.list_overdue_tasks(
         deps.get_provider(),
         caller_sub=_actor(),
@@ -273,6 +268,7 @@ def list_overdue_task(request: TmfRequest) -> TmfResponse:
         customer_project_id=customer_project_id,
         offset=offset,
         limit=limit,
+        supervised_pm_ids=scope[1],
     )
     items = apply_fields(
         [_overdue_resource(entry) for entry in entries],

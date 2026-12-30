@@ -6,6 +6,6 @@
     "node": ">=22.20.0"
   },
   "dependencies": {
-    "software-factory": "https://codeload.github.com/sudhamanc/factory/tar.gz/3233c44fcc39361a5dbe852f985331f4c039d028"
+    "software-factory": "https://codeload.github.com/sudhamanc/factory/tar.gz/9b48189f1285d3f562b99a63e783f0340797a222"
   }
 }

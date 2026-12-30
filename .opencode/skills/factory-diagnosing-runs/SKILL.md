@@ -71,4 +71,4 @@ Reply with these sections:
 6. **Open questions.**
 
 Quote no secrets, personal data or raw logs. Shadow lessons stay reserved for
-verified review findings recorded by the director after integration.
+verified review findings recorded by the coordinator after integration.

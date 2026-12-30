@@ -34,7 +34,6 @@ const OUTPUTS_FILE = path.join(ROOT, 'infra', 'cdk-outputs.dev.json');
 const PROFILE = process.env.AWS_PROFILE ?? 'aws-toolkit';
 const REGION = process.env.AWS_REGION ?? 'us-east-2';
 const STACK_PREFIX = 'Galaxy-dev-';
-const CONCURRENCY = 8;
 
 async function aws(args) {
   const { stdout } = await execFileP('aws', args, {
@@ -45,75 +44,55 @@ async function aws(args) {
   return stdout;
 }
 
-/** All Galaxy-dev-* stack names currently in the account (any status). */
-async function listGalaxyStacks() {
+/**
+ * Every stack in the account with its outputs, in one DescribeStacks call
+ * (instead of one `describe-stacks --stack-name` per stack). The JMESPath query
+ * keeps TemplateBody out of the payload.
+ */
+async function describeAllStacks() {
   const raw = await aws([
     'cloudformation',
     'describe-stacks',
     '--region',
     REGION,
     '--query',
-    `Stacks[?starts_with(StackName, \`${STACK_PREFIX}\`)].StackName`,
+    'Stacks[*].{StackName:StackName,Outputs:Outputs}',
     '--output',
     'json',
   ]);
-  return JSON.parse(raw);
+  const list = JSON.parse(raw);
+  return Array.isArray(list) ? list : [];
 }
 
-/** The current Outputs of one stack as a {Key: Value} object. */
-async function stackOutputs(stackName) {
-  const raw = await aws([
-    'cloudformation',
-    'describe-stacks',
-    '--stack-name',
-    stackName,
-    '--region',
-    REGION,
-    '--query',
-    'Stacks[0].Outputs',
-    '--output',
-    'json',
-  ]);
-  const outputs = JSON.parse(raw);
+function outputsMap(outputs) {
   const map = {};
   for (const o of outputs ?? []) map[o.OutputKey] = o.OutputValue;
   return map;
 }
 
-/** Run `fn` over `items` with bounded concurrency, preserving input order. */
-async function mapConcurrent(items, limit, fn) {
-  const results = new Array(items.length);
-  let next = 0;
-  const worker = async () => {
-    for (;;) {
-      const index = next++;
-      if (index >= items.length) return;
-      results[index] = await fn(items[index]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return results;
-}
-
 async function main() {
   const argv = process.argv.slice(2);
+  const stacks = await describeAllStacks();
+  const byName = new Map(stacks.map((s) => [s.StackName, outputsMap(s.Outputs)]));
+  const galaxyStacks = stacks
+    .map((s) => s.StackName)
+    .filter((name) => name.startsWith(STACK_PREFIX));
+
   let targets;
-  let known;
   if (argv.length > 0) {
     targets = argv;
     // Confirm every named stack is deployed before touching the file (a
     // named-but-missing stack means it was never deployed — fail loudly rather
-    // than drop the entry). Listed once, not per stack.
-    known = await listGalaxyStacks();
+    // than drop the entry). Checked through the single description above.
+    const known = new Set(galaxyStacks);
     for (const stack of targets) {
-      if (!known.includes(stack)) {
+      if (!known.has(stack)) {
         console.error(`stack '${stack}' is not deployed in ${REGION} — refusing to merge.`);
         process.exit(1);
       }
     }
   } else {
-    targets = await listGalaxyStacks();
-    known = targets;
+    targets = galaxyStacks;
   }
   if (targets.length === 0) {
     console.error(`no ${STACK_PREFIX}* stacks found in ${REGION} — nothing to merge.`);
@@ -131,12 +110,11 @@ async function main() {
     }
   }
 
-  const refreshed = await mapConcurrent(targets, CONCURRENCY, async (stack) => {
-    const outputs = await stackOutputs(stack);
+  for (const stack of targets) {
+    const outputs = byName.get(stack) ?? {};
+    file[stack] = outputs;
     console.log(`refreshed ${stack} (${Object.keys(outputs).length} outputs)`);
-    return [stack, outputs];
-  });
-  for (const [stack, outputs] of refreshed) file[stack] = outputs;
+  }
 
   writeFileSync(OUTPUTS_FILE, JSON.stringify(file, null, 2) + '\n');
   console.log(`wrote ${OUTPUTS_FILE} (${Object.keys(file).length} stacks)`);

@@ -2,8 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { compareStack, dirtyFiles, isEmptyChangeSet, ordered, parseArgs, unsafeChanges } from '../../scripts/release.mjs';
+import { compareStack, dirtyFiles, isEmptyChangeSet, ordered, parseArgs, pruneAssets, unsafeChanges } from '../../scripts/release.mjs';
 
 const T = (Resources) => ({ Resources });
 const fn = (key) => ({ Type: 'AWS::Lambda::Function', Properties: { Code: key } });
@@ -83,4 +85,18 @@ test('teardown refuses to run without a terminal', () => {
   const r = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../../scripts/release.mjs'), 'teardown', '--target=dev'], { input: 'delete dev\n', encoding: 'utf8' });
   assert.equal(r.status, 3);
   assert.match(r.stderr, /A person must run it in a terminal/);
+});
+
+test('only packages that the latest build no longer names are removed', () => {
+  const out = mkdtempSync(path.join(tmpdir(), 'galaxy-prune-'));
+  try {
+    const [kept, stale] = ['a', 'b'].map((c) => 'asset.' + c.repeat(64));
+    for (const name of [kept, stale]) mkdirSync(path.join(out, name));
+    writeFileSync(path.join(out, 'S.assets.json'), JSON.stringify({ files: { x: { source: { path: kept } } } }));
+    writeFileSync(path.join(out, 'manifest.json'), '{}');
+    pruneAssets(out);
+    assert.deepEqual(readdirSync(out).sort(), ['S.assets.json', kept, 'manifest.json'].sort());
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
 });
