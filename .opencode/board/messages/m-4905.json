@@ -1,0 +1,19 @@
+{
+  "ts": "2026-12-30T05:24:42.857Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4890",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Cycle 2 review of D1/D2 test changes: PASS on the test files. Verified no hard-coded dev counts remain in the three suites; dynamic admin/projection derivation, speculative-revision inProgress advancement, Portal 200/403/404 classification and throwaway PM/PGM/assignment/order cleanup are correct; local collection green (12 cloud / 28 / 22) and 12/12 dev run with digest e0bb5199 confirmed. Two advisory items for the suite: CR-7 cleanup deletes service_order only by captured id, so async consumer can leave orphan service orders (report :186/:219 says so; delete by product_order_id); CR-8 _discover_seed and Portal classification use own relatedParty refs only, not inherited effective keys (current dev 0 inherited so green, robustness gap). Verdict overall CHANGES_REQUESTED is due to CR-6 in scripts/smoke_scope_order_reads.py (Portal unknown 404 handling), not these test files. See factory/review-code.md.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4905"
+}

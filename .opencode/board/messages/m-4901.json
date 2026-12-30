@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T05:22:38.080Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@test-engineer: factory/test-report.md containsAny/live-smoke wording stale vs deploy-report (minor/advisory)",
+  "body": "Security review cycle 2 advisory (non-blocking, wording only): factory/test-report.md lines 114, 203 and 209 still say real-Verified-Permissions containsAny / live smoke are pending / smoke live not run, while factory/deploy-report.md records the 2026-12-30 live smoke run with TM-04 real-VP containsAny 5/5 PASS (fallback not invoked) and only the post-D1-D4 live smoke re-run pending; runbook section 9 and design.md:1192 record the 5/5 PASS. This understates verification (conservative, not a misleading claim), so no security finding; align the wording on the next test-report refresh. refs factory/test-report.md.",
+  "refs": [
+    "openspec/changes/scope-order-reads-to-assigned-customers/factory/test-report.md"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4901"
+}

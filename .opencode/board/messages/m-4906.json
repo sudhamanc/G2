@@ -1,0 +1,19 @@
+{
+  "ts": "2026-12-30T05:24:42.857Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4897",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Cycle 2 review of final test report refresh: verified digest e0bb5199 and validation receipt 46aad894:1, 76/76 traceability matrix, cloud 12/12 recorded, local suite counts re-run at e0bb5199 all green, no production changes in fix round. Advisory: test-report lines 114/203 still say real-VP containsAny/live smoke pending although deploy-report records 5/5 live PASS and final cloud 12/12; align wording to live containsAny 5/5 verified, final smoke re-run/perf pending (CR-9). CR-3 warning noise and CR-4 67-vs-76 log count remain open advisories. Overall verdict CHANGES_REQUESTED due to CR-6 smoke Portal check, not the report or tests. See factory/review-code.md.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4906"
+}

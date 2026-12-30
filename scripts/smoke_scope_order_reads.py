@@ -23,21 +23,28 @@ an in-process fake API (no network, no AWS):
    afterwards, as ``scripts/smoke_pm_assignment_and_checklists.py`` does;
 3. ``galaxy-pm`` (assigned to ``customer-a``): admin-derived expectations for
    the product list total/result counts and every item ``customer-a``, offset
-   50/limit 50 page count derived from the scope total; ``GET
-   /productOrder/{po-a}`` 200; ``po-b`` and ``po-n`` 403 with TMF ``Error``
-   keys only, no order data and no count headers; service list total derived
-   from customer-a effective service orders;
+   50/limit 50 page count derived from the scope total, and a scoped
+   ``state=inProgress`` product list total derived from the admin paging
+   (``X-Total-Count`` equals the admin-derived customer-a inProgress count and
+   every item is inProgress customer-a); ``GET /productOrder/{po-a}`` 200;
+   ``po-b`` and ``po-n`` 403 with TMF ``Error`` keys only, no order data and
+   no count headers; service list total derived from customer-a effective
+   service orders;
 4. unrestricted and machine readers: admin and ``orderOperations`` product
    list totals, ``orderOperations`` and admin service list totals and the
    service-ordering M2M Client product/service totals all equal the
    admin-derived all-order counts; ``auditRecord`` PM 403 and
    ``orderOperations`` 200;
 5. Portal-linked reads: pick a customer-a project's milestone-linked order ids
-   and classify each from admin reads as in-scope (carries the project's
-   customer) or no-customer/out-of-scope; assert ``galaxy-pm`` 200 for
-   in-scope and 403 TMF ``Error`` for out-of-scope/no-customer; record the
-   customer-a umbrella/child fixture counts as info (0 on current dev — absence
-   never fails by itself);
+   and classify each from admin reads: in-scope (carries the project's
+   customer) asserts ``galaxy-pm`` 200; existing no-customer/out-of-scope
+   asserts 403 TMF ``Error``; an id absent from the admin product read is
+   classified unknown by an admin GET /productOrder/{id} and, when that admin
+   read is 404, asserts ``galaxy-pm`` GET /productOrder/{id} returns 404 TMF
+   ``Error`` with no order data or count headers (recorded as ``unknown_404``);
+   the leg records ``in_scope_200``, ``out_scope_403_ok`` and ``unknown_404``
+   counts and the customer-a umbrella/child fixture counts as info (0 on
+   current dev — absence never fails by itself);
 6. the test-only policy outage path is not enabled in dev: CloudFormation
    ``describe_stack_resources`` per ordering stack (with a truncated-prefix
    Lambda-name fallback tolerant of CDK 64-character truncation) selects both
@@ -133,6 +140,10 @@ API_PO = "productOrdering"
 API_SO = "serviceOrdering"
 API_PM = "projectManagement"
 
+#: Milestone-linked order id absent from the admin product list and from
+#: product-ordering entirely (admin/PM GET -> 404) used by the self-check.
+FAKE_UNKNOWN_MILESTONE_ORDER_ID = "00000000-0000-4000-8000-999999999999"
+
 ADMIN_SECRET = "galaxy/dev/identity/admin-user-password"
 PM_SECRET = "galaxy/dev/identity/pm-user-password"
 FIXTURE_SECRET = "galaxy/dev/identity/fixture-{username}-password"
@@ -198,6 +209,10 @@ REQUIRED_DOC_PHRASES = (
     "adjusted p50",
     "portal-linked",
     "effective customer references",
+    "state=inprogress",
+    "unknown_404",
+    "in_scope_200",
+    "out_scope_403_ok",
 )
 EXPECTED_CLI_FLAGS = frozenset(
     {
@@ -1109,35 +1124,148 @@ def portal_check_verdict(
     in_scope_failures: list[str],
     out_scope_total: int,
     out_scope_failures: list[str],
+    unknown_total: int,
+    unknown_failures: list[str],
     unclassified: list[str],
     umbrella_count: int,
     child_count: int,
     source: str,
 ) -> tuple[bool, str]:
-    """Verdict for the Portal-linked order read check (D2)."""
+    """Verdict for the Portal-linked order read check (D2/CR-6).
+
+    In-scope linked orders must return 200 to the assigned PM, existing
+    out-of-scope/no-customer linked orders must return 403 TMF Error, and
+    unknown linked ids (admin GET 404) must return 404 TMF Error; unknown ids
+    are acceptable and counted in the detail line.
+    """
     ok = (
         linked_total > 0
         and not in_scope_failures
         and not out_scope_failures
+        and not unknown_failures
         and not unclassified
-        and (in_scope_total == 0 or in_scope_total > len(in_scope_failures))
     )
     detail = (
         f"source={source} linked={linked_total} in_scope={in_scope_total} "
         f"in_scope_200={in_scope_total - len(in_scope_failures)} "
         f"out_scope={out_scope_total} "
         f"out_scope_403_ok={out_scope_total - len(out_scope_failures)} "
+        f"unknown={unknown_total} "
+        f"unknown_404={unknown_total - len(unknown_failures)} "
         f"customer-a umbrella={umbrella_count} child={child_count}"
     )
     if in_scope_failures:
         detail += f" in_scope_bad={len(in_scope_failures)}"
     if out_scope_failures:
         detail += f" out_scope_bad={len(out_scope_failures)}"
+    if unknown_failures:
+        detail += f" unknown_bad={len(unknown_failures)}"
     if unclassified:
         detail += f" unclassified={len(unclassified)}"
     if linked_total == 0:
         detail += " no project-linked milestone order ids"
     return ok, detail
+
+
+def unknown_linked_order_problems(
+    admin_response: HttpResponse,
+    pm_response: HttpResponse,
+    order_id: str,
+) -> list[str]:
+    """Assert an unknown milestone-linked order id is 404 at both layers.
+
+    The admin read must be 404 (the order does not exist in product-ordering),
+    and the assigned PM's read must be a 404 TMF ``Error`` with no order data
+    and no ``X-Total-Count``/``X-Result-Count`` headers.
+    """
+    problems: list[str] = []
+    if admin_response.status != 404:
+        problems.append(f"admin status={admin_response.status} expected 404")
+    pm_problems = refusal_problems(
+        pm_response,
+        404,
+        forbidden_substrings=(order_id,),
+        expected_reason="NotFound",
+    )
+    if pm_problems:
+        problems.extend(pm_problems)
+    return problems
+
+
+def _effective_keys_from_admin_body(
+    body: dict[str, Any],
+    effective_keys: dict[str, set[str]],
+) -> set[str]:
+    """The effective customer keys for an order read after the admin list
+    page (own references, or the supplemented order's effective keys for a
+    revision without own references)."""
+    keys = _customer_set(body)
+    if keys:
+        return keys
+    parent_id = _order_relationship_parent(body)
+    if parent_id and parent_id in effective_keys:
+        return set(effective_keys[parent_id])
+    return set()
+
+
+def derive_scoped_state_count(
+    orders: Iterable[Any],
+    effective_keys: dict[str, set[str]],
+    customer_key: str,
+    state: str,
+) -> int:
+    """Count admin-visible orders in ``state`` whose effective customer keys
+    include ``customer_key`` (CR-10 scoped state total)."""
+    count = 0
+    for order in orders:
+        if not isinstance(order, dict):
+            continue
+        order_id = order.get("id")
+        if not isinstance(order_id, str) or not order_id:
+            continue
+        if order.get("state") != state:
+            continue
+        if customer_key in effective_keys.get(order_id, set()):
+            count += 1
+    return count
+
+
+def scoped_state_problems(
+    response: HttpResponse,
+    *,
+    expected_total: int,
+    limit: int,
+    customer_key: str,
+    state: str,
+) -> list[str]:
+    """Validate the scoped ``state=`` collection page against the
+    admin-derived total (X-Total-Count, page math, state and customer scope)."""
+    problems: list[str] = []
+    if response.status != 200:
+        problems.append(f"status={response.status} expected=200")
+    items = response.body if isinstance(response.body, list) else []
+    total_header = response.headers.get("x-total-count", "")
+    result_header = response.headers.get("x-result-count", "")
+    expected_result = min(limit, expected_total)
+    if total_header != str(expected_total):
+        problems.append(f"X-Total-Count={total_header!r} expected={expected_total}")
+    if result_header != str(expected_result):
+        problems.append(f"X-Result-Count={result_header!r} expected={expected_result}")
+    if len(items) != expected_result:
+        problems.append(f"items={len(items)} expected={expected_result}")
+    for index, item in enumerate(items):
+        if not isinstance(item, dict):
+            problems.append(f"item[{index}] is not an object")
+            break
+        if item.get("state") != state:
+            problems.append(
+                f"item[{index}] state={item.get('state')!r} expected={state!r}"
+            )
+            break
+        if customer_key not in _customer_set(item):
+            problems.append(f"item[{index}] lacks customer {customer_key!r}")
+            break
+    return problems
 
 
 # ---------------------------------------------------------------------------
@@ -1246,7 +1374,7 @@ class FakeSmokeApi:
                     ]
                 self.orders[order_id] = {
                     "id": order_id,
-                    "state": "inProgress" if index == 1 else "acknowledged",
+                    "state": "inProgress" if index <= 3 else "acknowledged",
                     "relatedParty": related,
                     "orderClassification": classification,
                     "orderRelationship": order_relationship,
@@ -1293,8 +1421,9 @@ class FakeSmokeApi:
             "state": "active",
         }
         # Project-linked milestones: two in-scope customer-a orders, one
-        # customer-b order and one no-customer order (the current dev project
-        # has no customer-a umbrella/child classification).
+        # customer-b order, one no-customer order and one unknown order id
+        # (admin GET 404; the current dev project has 12 in-scope and 14
+        # unknown linked ids and no customer-a umbrella/child classification).
         self.milestones = [
             {
                 "id": "ms-a-1",
@@ -1323,6 +1452,13 @@ class FakeSmokeApi:
                 "@type": "Milestone",
                 "customerProjectId": "proj-a",
                 "orderId": none_order_ids[0],
+            },
+            {
+                "id": "ms-a-5",
+                "href": f"{PM_BASE_PATH}/milestone/ms-a-5",
+                "@type": "Milestone",
+                "customerProjectId": "proj-a",
+                "orderId": FAKE_UNKNOWN_MILESTONE_ORDER_ID,
             },
         ]
 
@@ -2150,15 +2286,18 @@ def _portal_linked_order_check(
     pm_token: str,
     admin_items: list[Any],
     effective_keys: dict[str, set[str]],
+    admin_token: str,
 ) -> tuple[bool, str]:
-    """D2: Portal-linked order reads follow the scope rule.
+    """D2/CR-6: Portal-linked order reads follow the scope rule.
 
     Pick a customer-a project's milestone-linked order ids; classify each from
-    the admin reads (effective customer references include the project's
-    customer -> in-scope; otherwise no-customer/out-of-scope) and assert
-    ``galaxy-pm`` 200 for in-scope and 403 TMF ``Error`` for out-of-scope/
-    no-customer. Customer-a umbrella/child counts are recorded as info only
-    (0 on current dev; absence never fails by itself)."""
+    the admin reads: effective customer references include the project's
+    customer -> in-scope (PM 200); otherwise existing no-customer/out-of-scope
+    -> PM 403 TMF ``Error``; ids absent from the admin product read are
+    classified unknown by an admin GET /productOrder/{id} -> when the admin
+    read is 404 the PM read must be 404 TMF ``Error`` with no data or count
+    headers (recorded as unknown_404). Customer-a umbrella/child counts are
+    recorded as info only (0 on current dev; absence never fails by itself)."""
     umbrella_count = sum(
         1
         for item in admin_items
@@ -2229,14 +2368,35 @@ def _portal_linked_order_check(
 
     in_scope_total = 0
     out_scope_total = 0
+    unknown_total = 0
     in_scope_failures: list[str] = []
     out_scope_failures: list[str] = []
+    unknown_failures: list[str] = []
     unclassified: list[str] = []
     for order_id in portal_ids:
-        if order_id not in effective_keys:
-            unclassified.append(order_id)
-            continue
-        keys = effective_keys[order_id]
+        keys = effective_keys.get(order_id)
+        if keys is None:
+            admin_response = api.request(
+                API_PO, "GET", f"/productOrder/{order_id}", token=admin_token
+            )
+            if admin_response.status == 404:
+                unknown_total += 1
+                pm_response = api.request(
+                    API_PO, "GET", f"/productOrder/{order_id}", token=pm_token
+                )
+                problems = unknown_linked_order_problems(
+                    admin_response, pm_response, order_id
+                )
+                if problems:
+                    unknown_failures.append(f"{order_id}:{'/'.join(problems)}")
+                continue
+            if admin_response.status == 200 and isinstance(admin_response.body, dict):
+                keys = _effective_keys_from_admin_body(
+                    admin_response.body, effective_keys
+                )
+            else:
+                unclassified.append(order_id)
+                continue
         response = api.request(
             API_PO, "GET", f"/productOrder/{order_id}", token=pm_token
         )
@@ -2255,6 +2415,8 @@ def _portal_linked_order_check(
         in_scope_failures=in_scope_failures,
         out_scope_total=out_scope_total,
         out_scope_failures=out_scope_failures,
+        unknown_total=unknown_total,
+        unknown_failures=unknown_failures,
         unclassified=unclassified,
         umbrella_count=umbrella_count,
         child_count=child_count,
@@ -2444,6 +2606,39 @@ def run_smoke(
         f"expected={pm_product_expected_total} result={page2_result} "
         f"expected_result={page2_expected_result} n={len(pm_items2)} "
         f"customers_ok={page2_customers_ok}",
+    )
+
+    # ---- galaxy-pm scoped state total (CR-10) ---------------------------
+    expected_state_total = derive_scoped_state_count(
+        admin_products, effective_keys, "customer-a", "inProgress"
+    )
+    pm_state_response = api.request(
+        API_PO,
+        "GET",
+        "/productOrder",
+        token=pm,
+        params={"state": "inProgress", "limit": 50, "offset": 0},
+    )
+    state_problems = scoped_state_problems(
+        pm_state_response,
+        expected_total=expected_state_total,
+        limit=50,
+        customer_key="customer-a",
+        state="inProgress",
+    )
+    state_items = (
+        pm_state_response.body if isinstance(pm_state_response.body, list) else []
+    )
+    check(
+        "galaxy-pm product list state=inProgress: X-Total-Count matches the "
+        "admin-derived customer-a inProgress count and every item is inProgress customer-a",
+        not state_problems,
+        f"status={pm_state_response.status} "
+        f"total={pm_state_response.headers.get('x-total-count', '')} "
+        f"expected={expected_state_total} "
+        f"result={pm_state_response.headers.get('x-result-count', '')} "
+        f"items={len(state_items)}"
+        + (" " + " ".join(state_problems) if state_problems else ""),
     )
 
     # ---- galaxy-pm single reads ----------------------------------------
@@ -2646,13 +2841,13 @@ def run_smoke(
         f"status={audit_ops.status} n={len(audit_ops_items)}",
     )
 
-    # ---- Portal-linked order reads (D2) --------------------------------
+    # ---- Portal-linked order reads (D2/CR-6) ---------------------------
     portal_ok, portal_detail = _portal_linked_order_check(
-        api, pm, admin_products, effective_keys
+        api, pm, admin_products, effective_keys, admin
     )
     check(
         "Portal-linked order reads for galaxy-pm follow the scope rule "
-        "(200 in-scope / 403 out-of-scope or no customer)",
+        "(200 in-scope / 403 out-of-scope or no customer / 404 unknown)",
         portal_ok,
         portal_detail,
     )
@@ -3228,6 +3423,8 @@ def self_check() -> int:
         in_scope_failures=[],
         out_scope_total=4,
         out_scope_failures=[],
+        unknown_total=0,
+        unknown_failures=[],
         unclassified=[],
         umbrella_count=0,
         child_count=0,
@@ -3239,6 +3436,8 @@ def self_check() -> int:
         in_scope_failures=["bad"],
         out_scope_total=1,
         out_scope_failures=[],
+        unknown_total=0,
+        unknown_failures=[],
         unclassified=[],
         umbrella_count=0,
         child_count=0,
@@ -3250,6 +3449,8 @@ def self_check() -> int:
         in_scope_failures=[],
         out_scope_total=1,
         out_scope_failures=["bad"],
+        unknown_total=0,
+        unknown_failures=[],
         unclassified=[],
         umbrella_count=0,
         child_count=0,
@@ -3263,6 +3464,178 @@ def self_check() -> int:
         and not out_scope_bad
         and "umbrella=0 child=0" in fixture_detail,
         fixture_detail[:180],
+    )
+
+    # CR-6 controls: an unknown milestone-linked id is classified unknown and
+    # passes when admin and PM GET /productOrder/{id} return clean 404 TMF
+    # Errors; it fails when the PM GET is not 404.
+    unknown_portal_api = FakeSmokeApi()
+    unknown_items, _, _ = _fetch_collection_all(
+        unknown_portal_api, API_PO, "/productOrder", "tok-admin"
+    )
+    unknown_expectation = derive_projection_expectation(unknown_items)
+    unknown_ok, unknown_detail = _portal_linked_order_check(
+        unknown_portal_api,
+        "tok-pm",
+        unknown_items,
+        unknown_expectation.effective_keys,
+        "tok-admin",
+    )
+    check(
+        "self-check: CR-6 unknown milestone-linked id passes when admin and PM "
+        "GET /productOrder/{id} return clean 404 TMF Error",
+        unknown_ok
+        and "unknown=1" in unknown_detail
+        and "unknown_404=1" in unknown_detail
+        and "in_scope_200=2" in unknown_detail
+        and "out_scope_403_ok=2" in unknown_detail,
+        unknown_detail[:200],
+    )
+    admin_404 = HttpResponse(
+        404, {"code": "404", "reason": "NotFound", "status": "404"}, {}
+    )
+    good_pm_404 = HttpResponse(
+        404, {"code": "404", "reason": "NotFound", "status": "404"}, {}
+    )
+    bad_pm_404_count = HttpResponse(
+        404,
+        {"code": "404", "reason": "NotFound", "status": "404"},
+        {"x-total-count": "0"},
+    )
+    bad_pm_403 = HttpResponse(
+        403, {"code": "403", "reason": "Forbidden", "status": "403"}, {}
+    )
+    check(
+        "self-check: CR-6 unknown 404 requires a clean TMF Error with no "
+        "data/count headers and rejects a non-404 PM status",
+        not unknown_linked_order_problems(admin_404, good_pm_404, "unknown-id")
+        and bool(
+            unknown_linked_order_problems(admin_404, bad_pm_404_count, "unknown-id")
+        )
+        and bool(unknown_linked_order_problems(admin_404, bad_pm_403, "unknown-id")),
+        "valid 404 accepted; count-header 404 and 403 refusal rejected",
+    )
+
+    class _Non404UnknownPortalApi(FakeSmokeApi):
+        def request(
+            self,
+            api: str,
+            method: str,
+            path: str,
+            *,
+            token: str | None = None,
+            params: dict[str, Any] | None = None,
+            headers: dict[str, str] | None = None,
+        ) -> HttpResponse:
+            if (
+                api == API_PO
+                and method == "GET"
+                and path == f"/productOrder/{FAKE_UNKNOWN_MILESTONE_ORDER_ID}"
+                and token == "tok-pm"
+            ):
+                return HttpResponse(
+                    200,
+                    {
+                        "id": FAKE_UNKNOWN_MILESTONE_ORDER_ID,
+                        "state": "acknowledged",
+                    },
+                    {},
+                )
+            return super().request(
+                api, method, path, token=token, params=params, headers=headers
+            )
+
+    bad_unknown_api = _Non404UnknownPortalApi()
+    bad_unknown_items, _, _ = _fetch_collection_all(
+        bad_unknown_api, API_PO, "/productOrder", "tok-admin"
+    )
+    bad_unknown_expectation = derive_projection_expectation(bad_unknown_items)
+    bad_unknown_ok, bad_unknown_detail = _portal_linked_order_check(
+        bad_unknown_api,
+        "tok-pm",
+        bad_unknown_items,
+        bad_unknown_expectation.effective_keys,
+        "tok-admin",
+    )
+    check(
+        "self-check: CR-6 unknown milestone-linked id fails when PM GET is not 404",
+        not bad_unknown_ok
+        and "unknown_bad=1" in bad_unknown_detail
+        and "unknown_404=0" in bad_unknown_detail,
+        bad_unknown_detail[:200],
+    )
+
+    # CR-10 control: scoped state count derivation pass and fail cases.
+    state_orders = [
+        {
+            "id": "a1",
+            "state": "inProgress",
+            "relatedParty": [
+                {"role": "customer", "partyOrPartyRole": {"id": "customer-a"}}
+            ],
+        },
+        {
+            "id": "a2",
+            "state": "inProgress",
+            "relatedParty": [
+                {"role": "customer", "partyOrPartyRole": {"id": "customer-a"}}
+            ],
+        },
+        {
+            "id": "a3",
+            "state": "acknowledged",
+            "relatedParty": [
+                {"role": "customer", "partyOrPartyRole": {"id": "customer-a"}}
+            ],
+        },
+        {
+            "id": "b1",
+            "state": "inProgress",
+            "relatedParty": [
+                {"role": "customer", "partyOrPartyRole": {"id": "customer-b"}}
+            ],
+        },
+        {"id": "n1", "state": "inProgress"},
+    ]
+    state_expectation = derive_projection_expectation(state_orders)
+    derived_state = derive_scoped_state_count(
+        state_orders,
+        state_expectation.effective_keys,
+        "customer-a",
+        "inProgress",
+    )
+    good_state_response = HttpResponse(
+        200,
+        [state_orders[0], state_orders[1]],
+        {"x-total-count": "2", "x-result-count": "2"},
+    )
+    bad_state_response = HttpResponse(
+        200,
+        [state_orders[0], state_orders[3]],
+        {"x-total-count": "3", "x-result-count": "2"},
+    )
+    check(
+        "self-check: CR-10 scoped state count derivation accepts an "
+        "admin-derived inProgress customer-a total and rejects a leaked/incorrect state page",
+        derived_state == 2
+        and not scoped_state_problems(
+            good_state_response,
+            expected_total=derived_state,
+            limit=50,
+            customer_key="customer-a",
+            state="inProgress",
+        )
+        and bool(
+            scoped_state_problems(
+                bad_state_response,
+                expected_total=derived_state,
+                limit=50,
+                customer_key="customer-a",
+                state="inProgress",
+            )
+        ),
+        f"derived={derived_state} good_total={good_state_response.headers.get('x-total-count', '')} "
+        f"bad_total={bad_state_response.headers.get('x-total-count', '')}",
     )
 
     if failures:

@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-30T05:24:48.282Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Code-review advisory CR-10: design says smoke asserts scoped state totals; smoke has no state filter leg",
+  "body": "Advisory (non-actionable, cycle 2). design.md:1158 says the smoke live acceptance covers paging math and state totals scoped to the same predicate; scripts/smoke_scope_order_reads.py has no state=inProgress live check (cloud suite covers it). Suggested fix: add a scoped state total check derived from admin state, or narrow the design wording. See factory/review-code.md CR-10.",
+  "refs": [
+    "scripts/smoke_scope_order_reads.py",
+    "openspec/changes/scope-order-reads-to-assigned-customers/design.md"
+  ],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4908"
+}

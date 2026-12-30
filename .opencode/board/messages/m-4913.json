@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T05:28:19.513Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: CR-6/CR-10 smoke script fix ready for verification",
+  "body": "Fixed CR-6 and CR-10 in scripts/smoke_scope_order_reads.py only. CR-6 unknown milestone-linked ids: admin GET /productOrder/{id} 404 -> classify unknown, assert galaxy-pm GET 404 TMF Error with no data/count headers, record unknown_404 in portal_check_verdict alongside in_scope_200/out_scope_403_ok; admin 200 classified from refs; bad PM status fails. Self-check covers unknown pass, clean-404 integrity and non-404 failure via a fake subclass. CR-10: added admin-derived state=inProgress scoped PM product list leg (derive_scoped_state_count + scoped_state_problems) with pass/fail self-check controls. Risky spots to check: admin GET per unknown linked id in live (dev 14 unknown) and PM 404 refusal shape; portal_verdict counts/format; state leg uses effective keys from admin paging. Checks: .venv/bin/python scripts/smoke_scope_order_reads.py --self-check exit 0 (56 PASS, 0 FAIL); ruff check/format --check; py_compile clean. TDD red (CR-6 unclassified=1; CR-10 derived=0) then green. Runbook wording to confirm (not edited): section 10/item 10 must state smoke asserts admin 404 -> unknown and PM 404 with no count headers, recording in_scope_200/out_scope_403_ok/unknown_404.",
+  "refs": [
+    "scripts/smoke_scope_order_reads.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": "CR-6",
+  "stage": "build",
+  "severity": "major",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4913"
+}

@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T05:24:48.282Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Code-review advisory CR-8: dynamic dev expectations use own relatedParty refs only (inherited revision keys not propagated)",
+  "body": "Advisory (non-actionable, cycle 2). tests/integration/test_scope_order_reads_to_assigned_customers.py:1199-1250 _discover_seed builds product_refs/service_refs and Portal classification from each order's own relatedParty refs only; inherited revision effective keys are not propagated (smoke derive_projection_expectation does it recursively). The two dev suites also count own refs only for expected PM totals. Current dev has 0 inherited rows so tests pass, but a customer-bearing transactional revision would cause wrong expectations/false failures. Suggested fix: derive effective keys recursively from orderRelationship supplements links and use them for visible counts, state counts and Portal classification. See factory/review-code.md CR-8.",
+  "refs": [
+    "tests/integration/test_scope_order_reads_to_assigned_customers.py",
+    "tests/integration/test_product_ordering_dev.py",
+    "tests/integration/test_service_ordering_dev.py"
+  ],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4910"
+}
