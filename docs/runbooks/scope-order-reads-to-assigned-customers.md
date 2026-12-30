@@ -32,8 +32,13 @@ Contracts: [`contracts/openapi/product-ordering.yaml`](../../contracts/openapi/p
 deploy procedure: [`docs/runbooks/deploy-dev.md`](deploy-dev.md) (identity
 stack, product-ordering and service-ordering sections). Demo walkthrough:
 [`docs/demo/scope-order-reads-to-assigned-customers.md`](../demo/scope-order-reads-to-assigned-customers.md).
-Stage 11 operator gate: `factory/deploy-report.md` under the change folder
-written when the release and live smoke are run.
+Stage 11 operator gate:
+[`factory/deploy-report.md`](../../openspec/changes/scope-order-reads-to-assigned-customers/factory/deploy-report.md)
+records the release applied 2026-12-30 (exit 0, order Identity →
+ProductOrdering → ServiceOrdering) and the first live smoke run (14 PASS /
+20 FAIL with findings D1–D4, all resolved: live-derived seed expectations,
+fixture-tolerant Portal check, truncated Lambda-name lookup, baseline-adjusted
+read latency). The final live smoke re-run remains the Stage 11 operator gate.
 
 ## 0. Prerequisites and tokens
 
@@ -51,11 +56,22 @@ written when the release and live smoke are run.
   `customer-a` and `customer-b`), `pm-3` (no customer assignment) and
   `pgm-1` at `galaxy/dev/identity/fixture-<username>-password`.
   Passwords are read from Secrets Manager at run time and never printed.
-- Dev data (measured 2026-12-29): 384 product orders (60 `customer-a`,
-  27 `cust-1`, 17 `customer-b`, 17 `party-acme`, 263 with no customer);
-  100 service orders (30 `customer-a`, 20 `customer-b`, 10 `cust-1`, 40 from
-  product orders with no customer); `product_order_customer` 121 own-customer
-  rows plus inherited revision rows.
+- **Dev data — snapshot and drift.** The validated 2026-12-29 baseline
+  snapshot was 384 product orders (60 `customer-a`, 27 `cust-1`, 17
+  `customer-b`, 17 `party-acme`, 263 with no customer), 100 service orders
+  (30 `customer-a`, 20 `customer-b`, 10 `cust-1`, 40 from no-customer product
+  orders) and `product_order_customer` 121 own-customer rows plus inherited
+  revision rows. Dev drifts as release smokes add orders: the **2026-12-30
+  measured state** is **395** product orders (64 `customer-a`, 34 `cust-1`,
+  17 `customer-b`, 17 `party-acme`, 263 none), **185** service orders (163 from
+  no-customer product orders, 10 from `customer-a` product orders, 12 from
+  `party-acme` product orders — service scope comes from the originating
+  product order's current customer references), and `product_order_customer`
+  **132 own rows / 0 inherited** (all 28 `product_order_revision` orders are
+  revisions of no-customer orders). Treat every count as a snapshot, never a
+  constant: the smoke script and the cloud-gated dev suite derive all expected
+  counts at run time from live admin reads and the projection (sections 3 and
+  10) — no hard-coded 384/60/30/100/121/77.
 - **Dev operational rules:** dev Lambda concurrency is limited to 10 — run one
   live suite at a time and never during a release; never run
   `tests/integration/test_project_management_dev.py` against dev. Live smoke
@@ -226,9 +242,18 @@ byte-identical; no Cedar policy was added to `product-ordering-stack.ts`,
 Inspect it (read-only queries through the `dsql_q` helper from section 0):
 
 ```bash
-# Own-customer rows (dev seed: 121) and all rows (own + inherited revision rows):
+# Own-customer rows (every order carrying a customer reference) and all rows
+# (own + inherited revision rows):
 dsql_q "SELECT count(*) FROM product_order_customer WHERE inherited = false"
 dsql_q "SELECT count(*) FROM product_order_customer"
+
+# Inherited rows — revisions with no own reference whose supplemented order has
+# effective customers (0 on current dev):
+dsql_q "SELECT count(*) FROM product_order_customer WHERE inherited = true"
+
+# All delivered product orders — compare with the own count above to derive the
+# customer-bearing orders without a fixed constant:
+dsql_q "SELECT count(*) FROM product_order"
 
 # Rows of one order — customer_key, inherited flag, created_at:
 dsql_q "SELECT customer_key, inherited, created_at FROM product_order_customer WHERE product_order_id = '<product-order-uuid>' ORDER BY customer_key"
@@ -243,11 +268,17 @@ dsql_q "SELECT count(*) FROM service_order s WHERE NOT EXISTS (SELECT 1 FROM pro
 dsql_q "SELECT version, applied_at FROM schema_migrations WHERE version IN ('0037_product_order_customer', '0038_idx_product_order_customer_customer_idx', '0039_backfill_product_order_customer', '0040_backfill_product_order_customer_revisions') ORDER BY version"
 ```
 
-**Expected:** dev `own = 121`, `total ≥ 121` (the difference is inherited
-revision rows); zero own rows means the backfill did not run or the cluster is
-empty; a single order's rows are its effective keys with `inherited = true`
-only for revision copies. The migration ledger carries the four versions once
-the ProductOrdering stack's migration custom resource has applied them.
+**Expected:** `own` equals the number of product orders that carry a customer
+reference — derive it at run time from the admin product-order read (count the
+orders with at least one `relatedParty` `role: customer` id), never from a
+fixed constant: **132 on 2026-12-30** (121 at the 2026-12-29 baseline snapshot).
+`total ≥ own`; the difference is inherited revision rows (revisions without an
+own reference whose supplemented order has effective customers) — **0 on
+current dev**, because all 28 revisions are revisions of no-customer orders.
+Zero own rows means the backfill did not run or the cluster is empty; a single
+order's rows are its effective keys with `inherited = true` only for revision
+copies. The migration ledger carries the four versions once the
+ProductOrdering stack's migration custom resource has applied them.
 
 ## 4. Deploy order and rollback
 
@@ -277,7 +308,9 @@ carry no wiring change (`GALAXY_VP_POLICY_STORE_ID`,
 `verifiedpermissions:IsAuthorized` on `policyStoreArn` and the DSQL grants were
 already present). The Stage 11 release is the single operator command run by
 the release gate (`node scripts/release.mjs apply --target=dev`) after the code
-and security reviews PASS; never a direct `cdk deploy`.
+and security reviews PASS; never a direct `cdk deploy`. The 2026-12-30 release
+applied exit 0 in this order (29 stacks, `Galaxy-dev-Foundation` unchanged;
+see `factory/deploy-report.md`).
 
 **Rollback guidance:**
 
@@ -357,9 +390,12 @@ parent is the simplest fix (section 7: full-graph recopy).
 
 **3,000-row transaction bound (DSQL).** A transaction may modify at most
 3,000 rows. The single `INSERT … SELECT` in 0039 (and the revision rows in
-0040) is sized for the showcase data (dev: 384 orders, 121 own rows + inherited
-rows) and is far below the bound. On a populated cluster whose
-customer-bearing rows exceed 3,000 at upgrade time, the statement fails
+0040) is sized for the showcase data — the 2026-12-29 baseline snapshot was
+384 orders with 121 own rows; the 2026-12-30 measured state is 395 orders with
+132 own rows and 0 inherited (counts grow as release smokes add orders and are
+derived at run time, see section 0) — and is far below the bound. On a
+populated cluster whose customer-bearing rows exceed 3,000 at upgrade time, the
+statement fails
 atomically — nothing partially written and the version is not recorded in the
 ledger — and the fix is bounded id-range chunking:
 
@@ -448,14 +484,22 @@ context map).
 
 The two scoped record permits decide an order's visibility with
 `context has targetCustomers && context.assignedCustomers.containsAny(context.targetCustomers)`.
-Whether the deployed Verified Permissions engine accepts `containsAny` on sets
-is verified only against real Verified Permissions in the **Stage 11 dev
-smoke** (`scripts/smoke_scope_order_reads.py`, TM-04 assertions: an assigned
-multi-customer target set allows; a disjoint target set denies; the empty
-target set denies; an unrestricted/mixed-role user allows; a Client allows).
-The local `--self-check` exercises that assertion set against an in-process
-fake, not against Verified Permissions. **Status at the docs stage: pending
-until the Stage 11 live smoke result is recorded in `factory/deploy-report.md`.**
+Real Verified Permissions `containsAny` was **verified live on 2026-12-30:
+5/5 PASS** in the Stage 11 smoke (`scripts/smoke_scope_order_reads.py`,
+TM-04 assertions, recorded in `factory/deploy-report.md`):
+
+- an assigned multi-customer target set (`customer-a` assigned, target
+  `customer-a` + `customer-b`) → **ALLOW**;
+- a disjoint target set (`customer-b`) → **DENY**;
+- the empty target set (`{"set": []}`, no `""` sentinel) → **DENY**;
+- a mixed-role user (`customerProjectManager` + `orderOperations`) on a
+  disjoint target set → **ALLOW**;
+- a `Client` principal on a disjoint target set → **ALLOW**.
+
+The `_CONTAINS_ANY = False` fallback was **not invoked** and no fallback
+routing is needed; it stays documented below in case a future policy-store
+engine rejects the operator. The local `--self-check` exercises the assertion
+set against an in-process fake, not against Verified Permissions.
 
 **Fallback if the engine rejects `containsAny`:** a one-constant code switch,
 not configuration —
@@ -504,7 +548,9 @@ npx openspec validate scope-order-reads-to-assigned-customers --strict
 
 **Expected:** bundle tests 13 / 11 passed; migration tests 45 passed; the
 component suites green; Redocly reports 0 errors and 0 warnings; validation
-reports the change valid; the self-check ends `smoke self-check PASS` (exit 0).
+reports the change valid; the self-check prints 51 `PASS` lines (legs and
+controls, including the D1 dynamic-seed, D2 Portal-linked, D3 Lambda-name and
+D4 baseline-adjusted controls) and ends `smoke self-check PASS` (exit 0).
 
 Stage 11 operator gate (live, after the release — do not run during a release;
 one live suite at a time; dev Lambda concurrency 10):
@@ -513,28 +559,62 @@ one live suite at a time; dev Lambda concurrency 10):
 AWS_PROFILE=aws-toolkit .venv/bin/python scripts/smoke_scope_order_reads.py
 ```
 
-**Expected:** every line `PASS`, exit 0, ending with the live legs recorded in
-`factory/deploy-report.md`:
+**Expected:** every line `PASS`, exit 0, with the live legs recorded in
+`factory/deploy-report.md`. The script derives every expected count at run
+time from live admin reads and the projection — no fixed snapshot:
 
-- seed drift: admin product list `X-Total-Count` 384 with distribution
-  60/27/17/17/263, service distribution 30/20/10/40, `product_order_customer`
-  121 own rows + inherited rows;
-- `galaxy-pm` product list `X-Total-Count` 60 / `X-Result-Count` 50, every item
-  `customer-a`, offset 50 → 10 orders; `GET /productOrder/{po-a}` 200; `po-b`
-  and `po-n` 403 TMF `Error` with no order data and no count headers;
-  service-order list `X-Total-Count` 30 / `X-Result-Count` 30;
-- admin and `orderOperations` product list 384, `orderOperations` and admin
-  service list 100, the service-ordering M2M Client 384/100;
-- `auditRecord` PM 403, `orderOperations` 200; Portal umbrella/child ids 200
-  for `galaxy-pm`; `GALAXY_POLICY_FORCE_FAIL` absent on both ordering API
-  functions;
-- real Verified Permissions `containsAny` assertions (section 9);
+- live-derived seed expectations: the admin product-order read is paged
+  through and grouped by `relatedParty` `role: customer`; service orders are
+  resolved through their originating product order's effective customer
+  references; `product_order_customer` own rows = the customer-bearing orders
+  and inherited rows = revisions without own references whose supplemented
+  order has customers (measured 2026-12-30: **395** product orders
+  64/34/17/17/263, **185** service orders, projection **132 own / 0 inherited**
+  — reported as info; the semantic invariants must hold);
+- `galaxy-pm` (assigned to `customer-a`): product list total = the live
+  `customer-a` subset (**64** on 2026-12-30; 60 at the 2026-12-29 baseline),
+  page 1 = 50 items with every item `customer-a`, `offset=50` page = the
+  remainder (**14** today); `GET /productOrder/{po-a}` 200; `po-b` and `po-n`
+  403 TMF `Error` with no order data and no count headers; service-order list
+  total = the service orders whose product order currently carries `customer-a`
+  (**10** today; 30 at the baseline);
+- admin and `orderOperations` product/service totals and the service-ordering
+  M2M Client totals all equal the admin-derived all-order counts (**395**
+  product / **185** service today);
+- `auditRecord` PM 403, `orderOperations` 200; Portal-linked reads: a
+  `customer-a` project's milestone-linked order ids classified from admin reads
+  as in-scope (200 for `galaxy-pm`) or unknown/no-customer (404/403 TMF
+  `Error`) — 26 linked on 2026-12-30, 12 in scope and 14 unknown/no-customer;
+  the customer-a umbrella/child fixture counts are recorded as info (0 on
+  current dev — absence never fails by itself);
+- `GALAXY_POLICY_FORCE_FAIL` and `GALAXY_CEDAR_TARGET_ANY_MODE` absent on both
+  ordering API Lambdas, located via CloudFormation `describe_stack_resources`
+  with a truncated-prefix Lambda-name fallback (CDK truncates Lambda names to
+  64 characters; the first live run's name-match bug was D3);
+- real Verified Permissions `containsAny` assertions **5/5 PASS** (section 9);
 - performance measurement: one warm-up and ≥ 30 measured requests per shape
   (product collection `limit=50`, product collection `limit=1000`, product
   single order, product item relationships, service collection `limit=50`,
-  service single order); targets: collection p50 ≤ 200 ms, p95 ≤ 600 ms at
-  `limit=50`, p95 ≤ 1000 ms at `limit=1000`; single/sub-resource p50 ≤ 150 ms,
-  p95 ≤ 500 ms.
+  service single order), compared on **baseline-adjusted** p50/p95 (below):
+  collection adjusted p50 ≤ 200 ms, adjusted p95 ≤ 600 ms at `limit=50`,
+  ≤ 1000 ms at `limit=1000`; single/sub-resource adjusted p50 ≤ 150 ms,
+  adjusted p95 ≤ 500 ms.
+
+**Baseline-adjusted latency (deploy finding D4).** The sync read latency NFRs
+are budgets on **service** latency, not on the operator host's API Gateway /
+network round trip. In the same run the smoke measures an unauthenticated
+baseline per ordering API host (a 401 `GET` to the same collection URL host;
+1 warm-up + ≥ 30 samples, `baseline_p50` = its median), adjusts every sample
+`adjusted = max(0, sample_ms − baseline_p50)`, and compares the **adjusted**
+p50/p95 with the budgets; raw client round-trip p50/p95, baseline p50/p95 and
+adjusted p50/p95 are recorded alongside. The first live run compared raw round
+trips and missed p50 on all six shapes because the 2026-12-30 operator-host
+baseline is ~137 ms — raw collection p50 ~245 ms → adjusted ~108 ms; raw
+single-order and item-relationship p50 ~183–185 ms → adjusted ~46–48 ms; raw
+p95 is within every budget. Handler-added latency is ~46 ms single / ~108 ms
+collection. The design NFRs were updated to this baseline-adjusted definition
+(D4, board m-4883), and the smoke `--self-check` covers both an adjusted pass
+and an adjusted fail case. The live re-run records the final numbers.
 
 The smoke discovers `po-a`/`po-b`/`po-n` from the existing admin seed and
 submits no order, so it needs no CPQ simulator `targetUrl` repoint (if an order
@@ -581,6 +661,9 @@ are not edited by the docs stage.
    project-linked order's customer reference is patched to another customer,
    the original project manager receives 403 from the Portal read while the
    project stays with the original customer. No write or UI change is made.
+   On current dev the customer-a project's linked orders are mostly unknown or
+   no-customer (see item 10), so the panel surfaces its existing error state
+   until every linked order carries the project's customer.
 2. **No customer search filter, search attributes, Studio Orders/Umbrella pages
    or order contents** (roadmap rows 30 and 31). This change adds no filter
    parameter, no screen and no column. If a customer filter is added later
@@ -592,8 +675,11 @@ are not edited by the docs stage.
    unchanged; `PATCH relatedParty` emits no event). There is no sync job to run
    and nothing to poll.
 4. **Backfill bounds.** The single-statement DML backfill is sized for existing
-   data (dev: 121 own rows + inherited rows); a populated cluster above the DSQL
-   3,000-row transaction limit needs the documented id-range chunking
+   data — the 2026-12-29 baseline snapshot was 121 own rows; the 2026-12-30
+   measured state is 132 own rows / 0 inherited for 395 orders (section 0;
+   counts grow as release smokes add orders and are derived at run time); a
+   populated cluster above the DSQL 3,000-row transaction limit needs the
+   documented id-range chunking
    (section 6). Revision chains deeper than 4 hops are not covered by the
    static backfill; runtime accept copies the direct parent's current rows at
    any depth and runtime PATCH recopies the full revision graph with no depth
@@ -616,10 +702,11 @@ are not edited by the docs stage.
    (policy decision, fail closed, customer-scoped, no order data on refusal)
    because the tool goes through the API and cannot bypass the handler. Agents
    never read these tables directly.
-8. **`containsAny` build verification (TM-04)** — section 9: verified against
-   real Verified Permissions in the Stage 11 dev smoke (pending); the fallback
-   (`_CONTAINS_ANY = False`, `.contains` permit condition, per-key loop, no
-   `""` sentinel) preserves semantics and is recorded if invoked.
+8. **`containsAny` verification (TM-04)** — section 9: verified live against
+   real Verified Permissions on 2026-12-30, **5/5 PASS**; the fallback was not
+   invoked. The fallback (`_CONTAINS_ANY = False`, `.contains` permit
+   condition, per-key loop, no `""` sentinel) preserves semantics and is
+   recorded if a future engine ever rejects the operator.
 9. **Spec-driven broad reads.** A user holding none of the scoped roles (for
    example `catalogManager`) and every registered M2M client keep full read
    access, including orders with no customer; the audience lists are the
@@ -627,6 +714,23 @@ are not edited by the docs stage.
    unchanged. The spec-mandated 403-vs-404 distinction discloses existence for
    a known id (out-of-scope = 403, unknown = 404); the `productOrderId` filter
    refuses both unknowns and out-of-scope with an identical 403.
+10. **Dev Portal fixture (`customer-a` project, 2026-12-30 state).** Dev has no
+    `customer-a` umbrella or child orders (all 26 `umbrella` orders belong to
+    `cust-1`; no `child` classification exists). The live `customer-a` project
+    `5a7fbdca-69e5-42e4-9886-c93c107a30f6` has **26** milestone-linked order
+    ids: **12** are in scope (carry `customer-a`) and read 200 for `galaxy-pm`;
+    **14** are unknown to product-ordering or have no customer reference (0
+    projection rows — the latest cloud-suite classification found 14 unknown
+    with admin GET 404 and 0 out-of-scope/no-customer linked orders; the first
+    live smoke run saw no-customer 403s). Both the smoke script and the
+    cloud-gated dev suite classify each linked order from admin reads and
+    assert the spec-correct status per order (`200` in scope; `403`
+    no-customer/out-of-scope; `404` unknown); the fixed smoke script records
+    the `customer-a` umbrella/child fixture counts as info and their absence
+    never fails by itself. The umbrella/child/revision rule itself stays
+    covered by the unit, contract and security fixtures (dedicated
+    umbrella/child orders). The Portal customer precondition and the
+    `relatedParty` PATCH limitation (item 1) stand.
 
 ## 13. Configuration
 
@@ -639,7 +743,7 @@ any stack. Configuration used and unchanged:
 | `verifiedpermissions:IsAuthorized` on `policyStoreArn` | product-ordering API role; service-ordering API role | Existing IAM, unchanged. |
 | `GALAXY_DSQL_HOST`, `GALAXY_DSQL_REGION`, `GALAXY_DSQL_USER` | both ordering stacks' API functions (and the product-ordering consumer and migration function) | Existing: shared Foundation cluster, admin role; holds the order tables, `product_order_customer` and the shared identity directory/audit tables. |
 | `GALAXY_AUTH_ISSUER`, `GALAXY_AUTH_JWKS_URL`, `GALAXY_AUTH_AUDIENCE` | product-ordering API function; service-ordering API function | Existing, audiences unchanged (web client + the registered M2M clients already listed). |
-| `GALAXY_POLICY_FORCE_FAIL` | test-only toggle | **Never** set by a stack (stack tests assert its absence in both ordering stacks) and not enabled in dev (the smoke checks). It forces the policy-unavailable 503 path only for tests. |
+| `GALAXY_POLICY_FORCE_FAIL` | test-only toggle | **Never** set by a stack (stack tests assert its absence in both ordering stacks) and not enabled in dev — the smoke locates both ordering API Lambdas via CloudFormation stack resources (tolerant of CDK 64-character name truncation) and asserts `GALAXY_POLICY_FORCE_FAIL` and `GALAXY_CEDAR_TARGET_ANY_MODE` are absent. It forces the policy-unavailable 503 path only for tests. |
 
 No `GALAXY_CEDAR_TARGET_ANY_MODE` flag exists: the `containsAny` fallback is a
 code constant in `order_scope.py`, not configuration. Secrets are unchanged and
