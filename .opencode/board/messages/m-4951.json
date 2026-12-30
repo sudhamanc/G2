@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T19:25:10.241Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-web-hosting: validate-spec PASS from spec-validator",
+  "body": "Re-validation PASS. validation digest add-web-hosting AGENTS.md returned specDigest 2b31ec4806dd7620a0b64bc7ce76d1f7ef99ed2cc6cca00697d1d398e52eed22 and sourceDigest 0bf5242f89a8812c2a842d5e6d2e20affef5c4bbbfbe43d974b6d89ddb88fa8c before and after review, both equal to the assignment; proposal and both spec deltas are byte-identical to the earlier run. Current AGENTS.md still establishes the intent in §1 (showcase with real UIs), §1.2 personas, §2.6 (Cognito PKCE login), §5 (frontend hosting S3 + CloudFront + AWS WAF), §7 (us-east-2 with the CloudFront WAF exception; standing charge needs an ADR and human approval, met by ADR-0048 dated 2026-12-28 with owner approval) and §8.6 (every API authenticated); its §4 factory change does not alter hosting intent. The previous open advisories remain: SV-1 'Unencrypted requests are redirected' reads on the app address while forwarded API paths return 403 (HTTPS_ONLY); SV-2 'The Project Portal' capitalization. Counterexample tried: hosted portal document upload fails today because the portal CSP connect-src names the virtual-hosted documents bucket host while project-management presigns a path-style host (threat-model TM-1, major, fix in progress; tracked outside this validation). It confirms the spec scenario is the right target and does not refute the spec. Residual risk: deploy-report.md records owner sign-in as galaxy-admin on both apps only, not the demo-story order-operations user or galaxy-pm in the browser. No open board threads.",
+  "refs": [],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": "a92e1cf9-c871-4c0c-ac6a-e653ff205447",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4951"
+}

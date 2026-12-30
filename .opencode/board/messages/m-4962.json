@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T19:31:40.903Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-web-hosting: threat-model PASS from security-reviewer",
+  "body": "TM-1 (major) resolved and verified. deps.get_s3() pins Config(s3={'addressing_style':'virtual'}) with the regional endpoint_url; presigned PUT/GET URLs are https://galaxy-dev-project-management-documents.s3.us-east-2.amazonaws.com/<key>, the exact virtual-hosted host in the portal CSP connect-src and matching the bucket PORTAL_ORIGIN CORS rule. Portal CSP unchanged and exact (no *.amazonaws.com wildcard; synthesized template inspected). Regression test test_deps.py:88-115 asserts the host (red under path-style, green now); tests/test_deps.py 4 passed, full project-management suite 1201 passed, infra web-hosting-stack.test.ts 8 passed. m-4944 verified and closed by security-reviewer (reply m-4960). Advisory only: TM-2..TM-5 carried over, TM-6 new (template test lacks the no-wildcard assertion named in design.md:62; posted as m-4961 to devops-engineer, director to forward). Remaining risk: live hosted-upload scenario (specs/project-portal/spec.md:34-36) can only be exercised after the fixed service is committed and deployed; verify at deploy/review-security.",
+  "refs": [],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": "7a813dfa-355e-40d4-b9fa-2ca157893df0",
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4962"
+}

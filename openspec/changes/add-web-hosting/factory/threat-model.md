@@ -1,14 +1,21 @@
 # Threat Model — add-web-hosting
 
-- **Mode:** threat-model (after detailed design; applied to the already-built and
-  deployed change, commits `4ba9e31b`, `e9c5b3fc`, `9f9d90ac`)
+- **Mode:** threat-model (cycle 2 — re-verification of TM-1 after the fix: design
+  updated in `openspec/changes/add-web-hosting/design.md`, code and regression
+  test in `services/project-management/src/project_management/deps.py` and
+  `services/project-management/tests/test_deps.py`; applied to the already-built
+  and deployed change, commits `4ba9e31b`, `e9c5b3fc`, `9f9d90ac`, plus the
+  uncommitted TM-1 fix on HEAD `a0b6e80b`)
 - **Reviewer:** security-reviewer
 - **Date:** 2026-12-30
-- **Run:** `6fcd2f4c-e903-4b8a-89d4-f0e598c3bb04`, attempt 1
-- **Validation context:** `a7ebeb51-2cef-43fa-929c-ec75f77641d8:1` (accepted
+- **Run:** `7a813dfa-355e-40d4-b9fa-2ca157893df0`, attempt 1
+- **Prior cycle:** run `6fcd2f4c-e903-4b8a-89d4-f0e598c3bb04`, attempt 1 —
+  CHANGES_REQUESTED on TM-1 (challenge `m-4944`, now verified and closed)
+- **Validation context:** `a92e1cf9-c871-4c0c-ac6a-e653ff205447:1` (accepted
   requirements-validation context only; no test run or review receipt exists for
   this change)
-- **Inputs:** `proposal.md`, `design.md`, `specs/studio/spec.md`,
+- **Inputs:** `proposal.md`, `design.md` (cycle 2, Detailed design security
+  headers and portal document uploads), `specs/studio/spec.md`,
   `specs/project-portal/spec.md`, ADR-0048, `docs/architecture/architecture-brief.md`,
   `infra/lib/web-hosting-stack.ts`, `infra/lib/web-origins.ts`,
   `infra/lambda/web-firewall/src/galaxy_web_firewall/handler.py` + its tests,
@@ -16,14 +23,16 @@
   `infra/bin/galaxy.ts`, `scripts/release.mjs`, `scripts/smoke-test.mjs`,
   `apps/studio|project-portal/{index.html,src/lib/auth/{config,cognito}.ts,src/lib/auth/AuthProvider.tsx}`,
   `apps/project-portal/src/components/documents/*`, `services/project-management/src/project_management/{deps,document_storage}.py`,
-  `infra/test/web-hosting-stack.test.ts`, `openspec/changes/add-web-hosting/factory/deploy-report.md`,
-  AGENTS.md §7/§8.6.
+  `services/project-management/tests/test_deps.py`,
+  `infra/test/web-hosting-stack.test.ts`, board `m-4944`/`m-4954`/`m-4955`/`m-4957`,
+  `openspec/changes/add-web-hosting/factory/deploy-report.md`, AGENTS.md §7/§8.6.
 - **Scope note:** roadmap row 8c only. Row 8d (live updates) is out of scope; the
   apps showing "Live updates are not configured" and polling every 30 s is the
   accepted position (ADR-0047, deploy-report:27-28) and is not treated as a defect.
-- **Verdict:** **CHANGES_REQUESTED** — one major finding (**TM-1**, browser CSP
-  blocks the portal's own presigned document upload) and four advisory minors
-  (**TM-2 … TM-5**). See §6 and §10.
+- **Verdict:** **PASS** — the one major finding (**TM-1**, browser CSP blocked the
+  portal's own presigned document upload) is **resolved and verified** (§6, §9
+  cycle 2, §10). Five advisory minors (**TM-2 … TM-5** carried over, plus
+  **TM-6** from this cycle) do not block. See §6 and §10.
 
 ---
 
@@ -53,7 +62,7 @@ the public PKCE client id and the API base `/` (`web-hosting-stack.ts:64-71`).
 | TB1 | Public internet ↔ Studio distribution `d3ilccxboutahx.cloudfront.net` and Portal distribution `d1c89ifg7dyng9.cloudfront.net` (CloudFront, one web ACL `galaxy-dev-web`) | Static routes (`/`, deep links, `/assets/*`, `/runtime-config.js`, viewer-request rewrite `web-hosting-stack.ts:203-210`) and `/tmf-api/*` behaviors (`web-hosting-stack.ts:212-221`) | None for app shell files (public content). TLS; HTTP redirected (`REDIRECT_TO_HTTPS`, `web-hosting-stack.ts:227`) or rejected on API behaviors (`HTTPS_ONLY`, `:220`) | WAF rules: rate limit 2,000/5 min per IP, AWS Known Bad Inputs, AWS Common Rule Set (`handler.py:52-66`). No data behind an unauthenticated request |
 | TB2 | Browser ↔ component APIs through the app origin (`/tmf-api/<app paths>/*`) | Studio: orchestration, product-ordering, product-catalog, service-catalog. Portal: project-management, identity-access, product-ordering (`web-hosting-stack.ts:76-81, 28-35`) | Cognito user JWT (unchanged, handler-side verification); smoke test confirms an unauthenticated API request through the distribution returns 401 (`smoke-test.mjs:818-819`) | Verified Permissions (Cedar), fail closed, handler-side (unchanged). Pass-through behaviors are uncached (`CACHING_DISABLED`, `web-hosting-stack.ts:217`), forward all viewer headers except `Host` (`ALL_VIEWER_EXCEPT_HOST_HEADER`, `:219`) so `Authorization` and `Idempotency-Key` reach the API. **Direct API Gateway endpoints remain publicly reachable without WAF** (accepted, ADR-0048:36) |
 | TB3 | Browser ↔ Cognito hosted UI / token endpoint | OAuth 2.0 authorization-code + PKCE (`cognito.ts:54-97`; `AuthProvider.tsx:127-167`) | Public PKCE client `galaxy-dev-web`; `state` compared before exchange (`AuthProvider.tsx:133-146`); PKCE verifier in `sessionStorage` only (`cognito.ts:135-149`); allowed callbacks are exactly the two app origins plus one demo placeholder (`identity-stack.ts:44,152`) | Scopes `openid email profile` (`identity-stack.ts:150`); authorization at the APIs by Cedar |
-| TB4 | Browser ↔ S3 documents bucket via presigned GET/PUT | Presigned PUT `uploadIntent` → `UploadDialog.tsx:133-143`; presigned GET `document/{id}/content` → `window.open` (`DocumentDetailView.tsx:99-102`) | Presigned URL is the bearer credential (15 min, one key, pinned Content-Type on PUT; `document_storage.py:109-180`) | Issued only after Cedar on the project (`documents.py:210, 430, 796` — existing). S3 CORS allows only `PORTAL_ORIGIN` (`project-management-stack.ts:743-748`). Browser CSP must allow the presigned host (`web-hosting-stack.ts:62,188`) — **misaligned, see TM-1** |
+| TB4 | Browser ↔ S3 documents bucket via presigned GET/PUT | Presigned PUT `uploadIntent` → `UploadDialog.tsx:133-143`; presigned GET `document/{id}/content` → `window.open` (`DocumentDetailView.tsx:99-102`) | Presigned URL is the bearer credential (15 min, one key, pinned Content-Type on PUT; `document_storage.py:109-180`) | Issued only after Cedar on the project (`documents.py:210, 430, 796` — existing). S3 CORS allows only `PORTAL_ORIGIN` (`project-management-stack.ts:743-748`). Browser CSP allows the virtual-hosted documents host; the S3 seam pins virtual-hosted addressing so presigned PUT/GET URLs use that host (`deps.py:185-190`) — **aligned (TM-1 resolved)** |
 | TB5 | Home-region (us-east-2) stack ↔ WAF API in us-east-1 (`CLOUDFRONT` scope) | Custom resource `Custom::GalaxyWebFirewall` → Lambda `WebFirewallFunction` → `CreateWebACL`/`UpdateWebACL`/`DeleteWebACL`/`ListWebACLs`/`TagResource` (`handler.py:69-138`) | Lambda IAM role: `ListWebACLs` on `*`; create/update on `…/webacl/galaxy-dev-web/*` + `…/managedruleset/*/*`; delete/tag on `…/webacl/galaxy-dev-web/*` only (`web-hosting-stack.ts:105-113`; synthesized policy confirmed) | Name-derived, fail-closed: any other ACL name is denied by IAM; delete is guarded by ARN equality (`handler.py:109-111`) |
 | TB6 | CDK release (`scripts/release.mjs`) ↔ S3 app buckets | `BucketDeployment` assets (hashed) and pages/runtime-config (`web-hosting-stack.ts:241-260`) | CDK internal deployment Lambda/role (acknowledged, `:88-92`) | Writes only to the two app buckets; no secrets in the sources |
 | TB7 | CloudFront ↔ API Gateway origins | Fixed origin hostnames from CDK tokens (`web-hosting-stack.ts:215`); HTTPS only, TLS ≥ 1.2 (synthesized `CustomOriginConfig`) | CloudFront service | Host header not taken from the viewer (`ALL_VIEWER_EXCEPT_HOST_HEADER`), so the origin requires its own Host |
@@ -78,7 +87,7 @@ mistake.
 |---|---|---|---|---|---|
 | T-S1 | Unauthenticated caller reaches a TMF API through the app address | TB2 `/tmf-api/*` behaviors | L / M | API keeps its own Cognito JWT verification; edge is transparent (no cache, auth header forwarded); unauthenticated API call refused with the API's own 401 | **Yes** — `web-hosting-stack.ts:212-221`; `smoke-test.mjs:818-819`; no auth logic changed in component APIs |
 | T-S2 | Sign-in code intercepted / login CSRF against a hosted app | TB3 callback to `…/` | L / H | PKCE S256, random `state` verified against `sessionStorage` before token exchange, exact callback URL registration | **Yes** — `identity-stack.ts:144-171`; `cognito.ts:36-64,135-149`; `AuthProvider.tsx:127-157`; `web-hosting-stack.test.ts:119-123` |
-| T-S3 | Malicious site uses the portal user's browser to upload/download to the documents bucket | TB4 | L / M | Bucket CORS restricted to `PORTAL_ORIGIN`; bucket private; presigned URL is the only credential; app tokens in memory (no cookie ambient authority) | **Yes** — `project-management-stack.ts:743-748`; `project-management-stack.ts:740`; CSP `connect-src` (host mismatch is TM-1, not an auth bypass) |
+| T-S3 | Malicious site uses the portal user's browser to upload/download to the documents bucket | TB4 | L / M | Bucket CORS restricted to `PORTAL_ORIGIN`; bucket private; presigned URL is the only credential; app tokens in memory (no cookie ambient authority) | **Yes** — `project-management-stack.ts:743-748`; `project-management-stack.ts:740`; CSP `connect-src` names the same virtual-hosted documents host (TM-1 resolved, `deps.py:185-190`) |
 | T-S4 | A second actor/stack adopts or overwrites the ACL by name | TB5 | L / M | IAM limits writes to name `galaxy-dev-web`; handler adopts an existing ACL so retried creates do not duplicate; delete only when the listed ACL ARN equals the state's physical id | **Yes** — `web-hosting-stack.ts:97-113`; `handler.py:97-111`; `test_handler.py:83-108`. Residual: same-account name collision is overwritten by design (§7) |
 | T-S5 | Someone claims an old `*.cloudfront.net` name after a distribution is recreated | `web-origins.ts:10-12` constants in Cognito callback, bucket CORS, CSP | L / L | Smoke test fails with the new address to copy (`smoke-test.mjs:820`); PKCE still requires the verifier for any code sent to a stale callback; bucket rejects unsigned requests | **Partial** — stale values are not auto-removed (§7, TM-5) |
 
@@ -109,7 +118,7 @@ mistake.
 | T-I3 | Public listing/read of app bucket | Two S3 buckets | L / H | Block all public access (all four flags), no website hosting, no ListBucket in policy; only OAC `GetObject` from the owning distribution | **Yes** — synthesized template (§9); `web-hosting-stack.test.ts:71-78` |
 | T-I4 | Presigned URL or secret leaked via `Referer` or logs | TB4, browser → S3 | L / M | `Referrer-Policy: no-referrer`; presigned URLs never logged (existing `document_storage.py:102-103`); no new logging added | **Yes** — `web-hosting-stack.ts:196`; error bodies unchanged (T-T2) |
 | T-I5 | App embedded in another site (clickjacking) | Both apps | L / M | `frame-ancestors 'none'` + `X-Frame-Options: DENY` | **Yes** — `web-hosting-stack.ts:191,195`; `smoke-test.mjs:813` |
-| T-I6 | Documents-bucket URL host blocked or exposed by CSP/CORS mismatch | TB4, portal CSP | M / M | CSP `connect-src` must match the presigned-URL host actually produced by the portal's S3 client; keep it exact (one bucket host), never a `*.amazonaws.com` wildcard | **No** — **TM-1** (`web-hosting-stack.ts:62,188` vs `deps.py:180-185`) |
+| T-I6 | Documents-bucket URL host blocked or exposed by CSP/CORS mismatch | TB4, portal CSP | M / M | CSP `connect-src` must match the presigned-URL host actually produced by the portal's S3 client; keep it exact (one bucket host), never a `*.amazonaws.com` wildcard | **Yes — TM-1 resolved.** `deps.py:185-190` pins `Config(s3={'addressing_style': 'virtual'})` with the regional `endpoint_url`; presigned PUT/GET host is `https://galaxy-dev-project-management-documents.s3.us-east-2.amazonaws.com`, exactly the portal CSP host (`web-hosting-stack.ts:62,188`; synthesized, §9 cycle 2); regression test `test_deps.py:88-115`; no wildcard in the CSP |
 | T-I7 | Direct API calls bypass the web firewall | Component API Gateway endpoints | M / L | Accepted architecture trade-off (ADR-0048:36); APIs require Cognito tokens and enforce throttling (`GalaxyHttpApi` 100/50) | **Partial (accepted)** — §7 residual |
 
 ### D — Denial of service
@@ -120,7 +129,7 @@ mistake.
 | T-D2 | WAF false positive blocks a legitimate TMF body or field | TB2 | M / M | Only `SizeRestrictions_BODY` is overridden to Count (`handler.py:63-65`, `test_handler.py:111-116`); other Common Rule Set rules still block; WAF sampled requests show the rule to switch to Count | **Partial** — no WAF logs to trace a block after 3 days of samples (TM-4); design risk `design.md:66` |
 | T-D3 | Cost abuse from public distribution (bandwidth, WAF requests) | CloudFront/WAF/S3 | L / L | WAF rate limit; scale-to-zero; showcase cost accepted; slow-cost/standing-charge guard in release script (`release.mjs:200-206`) | **Yes (accepted)** — `design.md:51`, `proposal.md:31` |
 | T-D4 | Stack deletion fails because CloudFront still holds the ACL | TB5 Delete | L / L | Handler retries `WAFAssociatedItemException` 8×/30 s (210 s of the 300 s timeout); re-run stack delete succeeds after CloudFront releases; name-adoption makes a re-create recover | **Partial (operational)** — `handler.py:107-125,133-136`; §7 residual |
-| T-D5 | The portal cannot upload documents from its hosted address | TB4, browser CSP | **M / H** | `connect-src` allow-list equal to the presigned URL host; an end-to-end check of the hosted upload scenario | **No** — **TM-1**; spec scenario `specs/project-portal/spec.md:34-36` fails in the hosted portal |
+| T-D5 | The portal cannot upload documents from its hosted address | TB4, browser CSP | **M / H** | `connect-src` allow-list equal to the presigned URL host; an end-to-end check of the hosted upload scenario | **Yes — TM-1 resolved.** Presigned upload host now equals the portal's exact `connect-src` host (`deps.py:185-190`; `test_deps.py:88-115`); spec scenario `specs/project-portal/spec.md:34-36` can be met from the hosted portal; the live hosted-upload check is a deploy/review item (§8 item 3, §9 cycle 2) |
 
 ### E — Elevation of privilege
 
@@ -150,10 +159,10 @@ mistake.
 | **Least-privilege IAM + cdk-nag** | **Covered.** WAF role scoped as T-E1; bucket policy as T-E2; cdk-nag acknowledgements read (custom-resource internals, payload role, CFR1/CFR3/CFR4, S1) with written reasons; `cdk synth Galaxy-dev-WebHosting --quiet` exits 0 with no cdk-nag error | `web-hosting-stack.ts:97-144,262-277`; §9 |
 | **S3 privacy / OAC** | **Covered.** Two buckets: BPA all four flags, SSE-S3, TLS-only deny, OAC (SigV4 always), `GetObject` limited to the owning distribution ARN; no website hosting, no ListBucket | synthesized template (§9); `web-hosting-stack.test.ts:71-78` |
 | **API pass-through: uncached, headers, error bodies** | **Covered.** `CACHING_DISABLED` on all API behaviors; `ALL_VIEWER_EXCEPT_HOST_HEADER` (Authorization, Idempotency-Key, query strings); all methods allowed; HTTPS-only origins with TLS ≥ 1.2; no `CustomErrorResponses`; viewer function not attached to API behaviors | `web-hosting-stack.ts:212-236`; `web-hosting-stack.test.ts:49-68`; synthesized template (§9) |
-| **Response security headers / CSP** | **Mostly covered; CSP `connect-src` misaligned for the documents bucket (TM-1).** `default-src 'none'`, `script-src 'self'`, `frame-ancestors 'none'`, `base-uri 'none'`, `form-action 'self'`, X-Content-Type-Options, X-Frame-Options DENY, Referrer-Policy no-referrer, HSTS 365 d; `style-src 'unsafe-inline'` needed by UI inline styles; no `worker-src` (no workers found in the apps); API behaviors have no headers policy (TM-3); AppSync `wss` origin will be needed by row 8d | `web-hosting-stack.ts:177-199`; synthesized ResponseHeadersPolicy (§9); `smoke-test.mjs:813` |
+| **Response security headers / CSP** | **Covered (TM-1 resolved).** `default-src 'none'`, `script-src 'self'`, `frame-ancestors 'none'`, `base-uri 'none'`, `form-action 'self'`, X-Content-Type-Options, X-Frame-Options DENY, Referrer-Policy no-referrer, HSTS 365 d; portal `connect-src` is exactly `'self'`, the sign-in host and the virtual-hosted documents-bucket host (no `*.amazonaws.com` wildcard; synthesized, §9 cycle 2); `style-src 'unsafe-inline'` needed by UI inline styles; no `worker-src` (no workers found in the apps); API behaviors have no headers policy (TM-3); AppSync `wss` origin will be needed by row 8d | `web-hosting-stack.ts:177-199`; synthesized ResponseHeadersPolicy (§9 cycle 2); `smoke-test.mjs:813` |
 | **`/runtime-config.js` holds no secret** | **Covered.** Exactly three values: Cognito domain, public PKCE client id (no secret), API base `/`; file served from the private origin bucket, `no-cache`, invalidated on release | `web-hosting-stack.ts:64-71,251-257`; `identity-stack.ts:144-152`; smoke asserts the config carries the client id (`smoke-test.mjs:816-817`) |
 | **Sign-in callback addresses** | **Covered (one stale placeholder).** `callbackUrls` = demo placeholder + `${STUDIO_ORIGIN}/` + `${PORTAL_ORIGIN}/`; app redirect URI defaults to `${window.location.origin}/`, an exact match; `DEMO_CALLBACK_URL` remains an unused allowed callback (TM-2) | `identity-stack.ts:44,152`; `apps/*/src/lib/auth/config.ts:46,29`; `web-hosting-stack.test.ts:119-123` |
-| **Documents bucket CORS / CSP alignment** | **CORS aligned; CSP not aligned (TM-1).** CORS origin = `PORTAL_ORIGIN`, methods GET/PUT, headers `*` (TM-4 note); CSP allows `https://galaxy-dev-project-management-documents.s3.us-east-2.amazonaws.com` but the S3 client's presigned URLs use `https://s3.us-east-2.amazonaws.com/galaxy-dev-project-management-documents/…` | `project-management-stack.ts:743-748`; `web-hosting-stack.ts:62,188`; `deps.py:165-185`; reproduction in §9 |
+| **Documents bucket CORS / CSP alignment** | **Covered — aligned (TM-1 resolved).** CORS origin = `PORTAL_ORIGIN`, methods GET/PUT, headers `*` (TM-4 note); CSP `connect-src` holds `https://galaxy-dev-project-management-documents.s3.us-east-2.amazonaws.com`; `deps.get_s3()` now pins `Config(s3={'addressing_style': 'virtual'})` with the regional endpoint, so presigned PUT and GET URLs are virtual-hosted on that exact host (reproduced with the lockfile boto3, §9 cycle 2). Template test asserts the host appears once, but has no negative wildcard assertion (TM-6, advisory) | `project-management-stack.ts:743-748`; `web-hosting-stack.ts:62,188`; `deps.py:185-190`; `test_deps.py:88-115`; §9 cycle 2 |
 | **Frontend token handling / CSP compatibility** | **Covered.** Access/ID/refresh tokens only in module memory; `sessionStorage` holds only PKCE verifier/state, removed on use; no `localStorage` token writes; no `dangerouslySetInnerHTML`; no `eval`/`new Function` in apps | `cognito.ts:4-7,135-149`; `AuthProvider.tsx:78-124`; platform security tests (`apps/studio/src/test/orderOperationsSecurity.test.tsx`) |
 | **Dependencies** | **No new npm dependency in this change.** The web-firewall Lambda pins `boto3>=1.35,<2` (already in the workspace lock; compiled lock `infra/lambda/web-firewall/uv.lock`). Network dependency audit not run in this session (SKIP, §9) | `infra/lambda/web-firewall/pyproject.toml`; `uv.lock` (boto3 1.44.18) |
 | **Release path** | **Covered.** `release.mjs:180-184` builds both apps before synth; releases stop on deletions/standing charges (`release.mjs:200-206`); smoke runs hosting checks | `scripts/release.mjs:180-184,195-206`; `smoke-test.mjs:795-828` |
@@ -174,7 +183,7 @@ mistake.
 | Firewall rules: 2,000 / 5 min per address, known bad inputs, common set (body size counts) | design.md:59 | `handler.py:24-25,52-66`; `test_handler.py:111-116` | Verified |
 | Buckets readable only by their own distribution | design.md:60 | BPA, OAC, `AWS:SourceArn` bucket policy; `web-hosting-stack.test.ts:71-78` | Verified |
 | Security headers: scripts from own origin only, no framing, HSTS, calls to own origin and sign-in | design.md:58; spec "browser refuses foreign scripts / embedding" | `web-hosting-stack.ts:177-199`; template CSP; smoke `frame-ancestors` check | Verified |
-| **Portal may also call the documents bucket** | design.md:58; `project-portal/spec.md:31-40` | `web-hosting-stack.ts:62,80,188` vs `deps.py:165-185` presigned host | **Mismatch — TM-1** |
+| **Portal may also call the documents bucket** | design.md:58-59; `project-portal/spec.md:31-40` | `web-hosting-stack.ts:62,80,188` (portal `connect-src` exact host) + `deps.py:185-190` (`Config(s3={'addressing_style': 'virtual'})`); presigned host reproduced and equal (§9 cycle 2); `test_deps.py:88-115` | **Verified — TM-1 resolved** |
 | Settings arrive at run time; one build per environment; no secret in the app | design.md:23; `studio/spec.md:21`, `project-portal/spec.md:21` | `web-hosting-stack.ts:64-71,251-257`; `apps/*/src/lib/auth/config.ts`; `index.html:10`; app tests `runtimeConfig.test.ts` | Verified |
 | App addresses are constants, checked by the smoke test | design.md:24 | `web-origins.ts:10-13`; `smoke-test.mjs:820`; `web-hosting-stack.test.ts:119-123` | Verified |
 | Sign-in returns to the app's own address; PKCE public client | design.md:20; `studio/spec.md:21-25` | `identity-stack.ts:144-171,152`; `cognito.ts`; `AuthProvider.tsx:127-157` | Verified |
@@ -188,11 +197,42 @@ mistake.
 
 | ID | Severity | Location | Finding | Fix guidance | Owner |
 |---|---|---|---|---|---|
-| **TM-1** | **major** | `infra/lib/web-hosting-stack.ts:62,188` (portal CSP); `services/project-management/src/project_management/deps.py:165-185` (S3 client); `apps/project-portal/src/components/documents/UploadDialog.tsx:133-143` | **The portal's CSP `connect-src` does not match the host of the presigned URLs the portal actually uses.** The stack allows `https://galaxy-dev-project-management-documents.s3.us-east-2.amazonaws.com` (`web-hosting-stack.ts:62,188`; synthesized policy confirmed). The portal's storage client creates boto3 with `endpoint_url=https://s3.us-east-2.amazonaws.com` and the default addressing style (`deps.py:180-184`), so `generate_presigned_url` returns **path-style** URLs on `https://s3.us-east-2.amazonaws.com/galaxy-dev-project-management-documents/…` (reproduced with the lockfile's boto3 1.44.18, §9). The browser `fetch` PUT to that URL (`UploadDialog.tsx:137`) is governed by `connect-src {self, cognito, documents-bucket-virtual-host}` and is therefore **blocked before the request is sent**. The spec scenario "Upload is allowed from the portal" (`specs/project-portal/spec.md:34-36`) fails in the hosted portal; downloads via `window.open` navigation (`DocumentDetailView.tsx:102`) are not governed by `connect-src`. The smoke test only checks headers, config and 401 (`smoke-test.mjs:805-821`), so the gap was not caught, and the deploy report records no document upload check. **Do not fix by widening `connect-src` to a wildcard (`*.amazonaws.com`);** that would allow the portal page to call any AWS endpoint on that suffix. | Pick one, keep it exact, and align design.md:58 with the mechanism: **(a) preferred** — pin virtual-hosted addressing in the project-management S3 client (`Config(s3={'addressing_style': 'virtual'})` alongside the regional `endpoint_url`), so presigned hosts are `https://<bucket>.s3.<region>.amazonaws.com`, exactly what the CSP already allows and what the bucket CORS expects; add a unit test asserting the presigned URL host and a template test asserting the portal CSP `connect-src` contains the same host shape. **(b)** Or add the exact path-style host `https://s3.us-east-2.amazonaws.com` (no wildcard) to the portal `connect-src` and its template test — broader (every bucket path on the regional S3 endpoint) and second-best. In both cases add a verification step for the hosted upload scenario (e2e or recorded manual check in the deploy report) so host/CSP drift is caught. | **technical-designer** (design decision + `design.md` security-headers row); implementation in `infra/lib/web-hosting-stack.ts` (devops-engineer) or `services/project-management` (backend-developer) |
+| **TM-1** | **major** (resolved, cycle 2) | `infra/lib/web-hosting-stack.ts:62,188` (portal CSP); `services/project-management/src/project_management/deps.py:165-185` (S3 client); `apps/project-portal/src/components/documents/UploadDialog.tsx:133-143` | **Resolved in cycle 2 (verified; see below).** Cycle-1 finding: the portal's CSP `connect-src` does not match the host of the presigned URLs the portal actually uses. The stack allows `https://galaxy-dev-project-management-documents.s3.us-east-2.amazonaws.com` (`web-hosting-stack.ts:62,188`; synthesized policy confirmed). The portal's storage client creates boto3 with `endpoint_url=https://s3.us-east-2.amazonaws.com` and the default addressing style (`deps.py:180-184`), so `generate_presigned_url` returns **path-style** URLs on `https://s3.us-east-2.amazonaws.com/galaxy-dev-project-management-documents/…` (reproduced with the lockfile's boto3 1.44.18, §9). The browser `fetch` PUT to that URL (`UploadDialog.tsx:137`) is governed by `connect-src {self, cognito, documents-bucket-virtual-host}` and is therefore **blocked before the request is sent**. The spec scenario "Upload is allowed from the portal" (`specs/project-portal/spec.md:34-36`) fails in the hosted portal; downloads via `window.open` navigation (`DocumentDetailView.tsx:102`) are not governed by `connect-src`. The smoke test only checks headers, config and 401 (`smoke-test.mjs:805-821`), so the gap was not caught, and the deploy report records no document upload check. **Do not fix by widening `connect-src` to a wildcard (`*.amazonaws.com`);** that would allow the portal page to call any AWS endpoint on that suffix. | Pick one, keep it exact, and align design.md:58 with the mechanism: **(a) preferred** — pin virtual-hosted addressing in the project-management S3 client (`Config(s3={'addressing_style': 'virtual'})` alongside the regional `endpoint_url`), so presigned hosts are `https://<bucket>.s3.<region>.amazonaws.com`, exactly what the CSP already allows and what the bucket CORS expects; add a unit test asserting the presigned URL host and a template test asserting the portal CSP `connect-src` contains the same host shape. **(b)** Or add the exact path-style host `https://s3.us-east-2.amazonaws.com` (no wildcard) to the portal `connect-src` and its template test — broader (every bucket path on the regional S3 endpoint) and second-best. In both cases add a verification step for the hosted upload scenario (e2e or recorded manual check in the deploy report) so host/CSP drift is caught. | **technical-designer** (design decision + `design.md` security-headers row); implementation in `infra/lib/web-hosting-stack.ts` (devops-engineer) or `services/project-management` (backend-developer) |
 | **TM-2** | minor (advisory) | `infra/lib/identity-stack.ts:44,152` | `DEMO_CALLBACK_URL = 'https://galaxy-dev.example.com/oauth2/idpresponse'` remains one of the three allowed callback URLs on the shared PKCE web client even though neither hosted app nor the sign-in e2e uses it for hosted sign-in. Not exploitable today (`example.com` is IANA-reserved; PKCE still requires the verifier), but it is an unused allowed redirect and a stale artifact in a security-relevant allow-list. | Remove the placeholder from `callbackUrls` (or document the exact test that still needs it and point its e2e at `http://localhost`). Keep `callbackUrls` to `STUDIO_ORIGIN + '/'` and `PORTAL_ORIGIN + '/'`. | devops-engineer (infra) |
 | **TM-3** | minor (advisory) | `infra/lib/web-hosting-stack.ts:212-221` | API cache behaviors carry no `responseHeadersPolicy`: API 401/403/404 responses through the app origin lack `Strict-Transport-Security` and `X-Content-Type-Options: nosniff` (the static responses carry them, and HSTS is host-scoped once set, so the practical exposure is small). | Attach a second CloudFront response-headers policy to the API behaviors with HSTS (same max-age) + `X-Content-Type-Options` + `Referrer-Policy` (CSP on JSON responses is harmless and can be omitted or shared), or record the decision as accepted. A template assertion on the API behaviors keeps it from drifting. | devops-engineer (infra) |
 | **TM-4** | minor (advisory) | `infra/lambda/web-firewall/src/galaxy_web_firewall/handler.py:88-104` (no logging configuration); `web-hosting-stack.ts:270-273` (CFR3 acknowledgement) | The web ACL sets only CloudWatch metrics and sampled requests; there is no WAF log destination, so once the 3-day sampled-request window closes there is no trace of a blocked request (T-R1, T-D2 false-positive investigation). Cost trade-off is acknowledged. | Accept for the showcase; if triage needs it, add a WAF logging configuration in the custom resource (destination chosen to respect §7's us-east-1 CloudFront-logs exception or a us-east-2 destination, whichever the WAF API requires for the scope) and document the monthly cost. | devops-engineer (infra) |
 | **TM-5** | minor (informational) | `infra/lib/web-origins.ts:10-12`; `identity-stack.ts:152`; `project-management-stack.ts:743`; `web-hosting-stack.ts:62` | The distribution addresses are compile-time constants copied into the Cognito callback list, the documents-bucket CORS, and the portal CSP. Recreating a distribution leaves the old address in all three until the constants are edited and released; the smoke test fails loudly and prints the expected value (`smoke-test.mjs:820`), and the trimmed blast radius is limited (PKCE verifier required for a stale callback; bucket rejects unsigned requests; old origin is not the portal). | No code change needed for this change. Add the removal of stale callback/CORS/CSP entries to the runbook step for a recreated distribution. | devops-engineer (infra, runbook) |
+| **TM-6** | minor (advisory) | `infra/test/web-hosting-stack.test.ts:80-84`; `openspec/changes/add-web-hosting/design.md:62` | The design's test criterion says the template test asserts the portal `connect-src` holds the exact documents-bucket host and contains no `*.amazonaws.com` wildcard, but the test only asserts the exact host string appears once across the `ResponseHeadersPolicy` resources; there is no negative wildcard assertion and no scoping to `connect-src`. The stack itself is correct (`web-hosting-stack.ts:62,188`; synthesized CSP inspected in §9 cycle 2 shows no wildcard), so this is test-strength drift against the stated criterion, not an exposure today. | Add `expect(policies).not.toMatch(/\*\.amazonaws\.com/)` (and, if desired, extract the `connect-src` token list) so a future CSP edit that widens the allow-list fails the template test. | devops-engineer (infra) |
+
+### TM-1 resolution (verified in cycle 2)
+
+- **Design:** `design.md:58-62` — portal `connect-src` names exactly `'self'`, the
+  sign-in host and the virtual-hosted documents-bucket host, never a
+  `*.amazonaws.com` wildcard or the path-style host; the project-management S3
+  client pins virtual-hosted addressing; test hooks documented.
+- **Code:** `services/project-management/src/project_management/deps.py:185-190`
+  constructs boto3 with `region_name=region`, `endpoint_url=f"https://s3.{region}.amazonaws.com"`
+  and `config=Config(s3={"addressing_style": "virtual"})`. No other file changed
+  (`git diff -- services/project-management`).
+- **Reproduction (local signing, dummy credentials, lockfile boto3):** without
+  the config, `put_object`/`get_object` presign path-style on
+  `https://s3.us-east-2.amazonaws.com/galaxy-dev-project-management-documents/<key>`;
+  with the pinned virtual style they presign on
+  `https://galaxy-dev-project-management-documents.s3.us-east-2.amazonaws.com/<key>`.
+- **CSP:** unchanged and exact — synthesized portal `connect-src` is
+  `'self' https://galaxy-dev-users.auth.us-east-2.amazoncognito.com https://documents-bucket.s3.us-east-2.amazonaws.com`
+  (placeholder bucket name in the template test; deployed value is
+  `DOCUMENTS_BUCKET = galaxy-dev-project-management-documents`,
+  `infra/bin/galaxy.ts:1007` / `project-management-stack.ts:271`); no wildcard.
+- **Regression test:** `services/project-management/tests/test_deps.py:88-115`
+  asserts the presigned upload URL host equals
+  `PORTAL_ALLOWED_DOCUMENTS_HOST = https://galaxy-dev-project-management-documents.s3.us-east-2.amazonaws.com`
+  and path `/documents/staging/project/upload-1.pdf`. The same URL before the fix
+  is path-style (§9 cycle 2), so the assertion was red under the old code and is
+  green now (full suite 1201 passed).
+- **Board:** challenge `m-4944` verified and closed by security-reviewer
+  (`m-4960` reply; thread status `closed`). Design decision `m-4955`; developer
+  review request `m-4957`.
 
 ---
 
@@ -240,14 +280,18 @@ mistake.
 
 ## 8. Verification items (for the later `review-security` stage)
 
-1. **TM-1 fix:** re-run the presign host reproduction (same locked boto3 version)
-   and assert the URL host equals the host in the portal CSP and the documents
-   bucket CORS. Add the unit/template tests named in TM-1; read the new CSP in the
-   synthesized template.
-2. Confirm no wildcard was added to `connect-src` (must be exactly `'self'`, the
-   Cognito domain, the documents host, or nothing broader).
+1. **TM-1 fix — verified in cycle 2 (§9 cycle 2):** the presign host reproduction
+   (same locked boto3 version) now returns the virtual-hosted documents host,
+   equal to the portal CSP host and acceptable to the bucket's `PORTAL_ORIGIN`
+   CORS rule; the unit test `test_deps.py:88-115` is added and green; the new CSP
+   was read in the synthesized template. The template test still lacks the
+   no-wildcard negative assertion named in `design.md:62` (advisory TM-6).
+2. **No wildcard in `connect-src` — verified in cycle 2 (§9 cycle 2):** synthesized
+   portal `connect-src` is exactly `'self'`, the Cognito domain and the
+   documents-bucket virtual host; no `*.amazonaws.com`.
 3. Check the hosted document upload scenario end-to-end (or a recorded manual
-   check reproducing the spec scenario) after the fix.
+   check reproducing the spec scenario) after the fixed service is deployed —
+   still open; the fix is uncommitted/undeployed at this stage.
 4. Re-confirm the runtime config in the deployed response contains only the
    Cognito domain, public client id and API base (no secret), and that the app
    merge order (`import.meta.env` then `window.__GALAXY_CONFIG__`) did not change.
@@ -285,22 +329,52 @@ Run in the assigned checkout `add-web-hosting` at `b810225e` (branch
 | Live smoke / deploy verification | not run in this session (no live AWS calls from a review session; the change is already deployed and the deployment is recorded in `factory/deploy-report.md:8-31`) | **SKIP** — deployment is external evidence |
 | Dependency audit | `npm audit` / `uvx pip-audit` not run (no npm dependency changed by the hosting commits; the web-firewall Lambda's only dependency is `boto3`, already present in the workspace lock) | **SKIP** — recorded as a review-stage item (§8 item 8) |
 
+### Cycle 2 verification (run `7a813dfa-355e-40d4-b9fa-2ca157893df0`, checkout `add-web-hosting`, HEAD `a0b6e80b` + uncommitted TM-1 fix)
+
+| Check | Command / inspection | Result |
+|---|---|---|
+| Diff scope | `git diff -- services/project-management` | **PASS** — only `deps.py` (`Config(s3={"addressing_style": "virtual"})`, docstring) and `tests/test_deps.py` (new regression test) changed |
+| Dependency seam tests | `uv run --directory services/project-management pytest tests/test_deps.py -q` | **PASS** — 4 passed |
+| Full package tests | `uv run --directory services/project-management pytest tests -q` | **PASS** — 1201 passed (warnings only, pre-existing Powertools/idempotency warnings) |
+| Template tests | `npm --prefix infra test -- web-hosting-stack.test.ts --runInBand` | **PASS** — 8 passed |
+| Presigned URL host reproduction (dummy credentials, local signing, same lockfile boto3) | `uv run --directory services/project-management python -c ...` building clients with/without `Config(s3={'addressing_style': 'virtual'})`, `generate_presigned_url` for `put_object` (staging upload), `get_object` (document content) and `get_object` (report export) | **PASS** — old/default style: `https://s3.us-east-2.amazonaws.com/galaxy-dev-project-management-documents/<key>` (path-style, blocked by the portal CSP); pinned virtual style: `https://galaxy-dev-project-management-documents.s3.us-east-2.amazonaws.com/<key>` for all three, equal to the portal CSP host; `test_deps.py:88-115` asserts the PUT host (red under the old code, green after the fix) |
+| Synthesized CSP (no wildcard) | inline `npx tsx` building `WebHostingStack` and reading `ResponseHeadersPolicy` from `Template.fromStack` (run from `infra/`) | **PASS** — portal `connect-src 'self' https://galaxy-dev-users.auth.us-east-2.amazoncognito.com https://documents-bucket.s3.us-east-2.amazonaws.com`; studio `connect-src 'self' https://galaxy-dev-users.auth.us-east-2.amazoncognito.com`; `amazonaws.com*` wildcard absent; deployed `documentsBucketName` is `DOCUMENTS_BUCKET = galaxy-dev-project-management-documents` (`infra/bin/galaxy.ts:1007`) |
+| Secret scan of the changed files | `git grep -nE "(api[_-]?key|secret|password|token)\s*[:=]" -- services/project-management/src/project_management/deps.py services/project-management/tests/test_deps.py` | **PASS** — no matches (test uses `AWS_ACCESS_KEY_ID=testing` dummy string only) |
+| Board inbox | `board threads --open --to security-reviewer --change add-web-hosting --run 7a813dfa-355e-40d4-b9fa-2ca157893df0` | **PASS** — no open threads addressed to security-reviewer; `m-4944` verified and closed (`m-4960` reply) |
+| Hosted upload end-to-end / deploy | not run (no live AWS or browser check from a review session; the fix is uncommitted and not deployed) | **SKIP** — remains a deploy/review-security verification item (§8 item 3) |
+| Dependency audit / cdk-nag | not re-run in cycle 2 (no dependency or infra code changed by the TM-1 fix) | **SKIP** — unchanged from cycle 1 (§9) |
+
 ---
 
 ## 10. Verdict
 
-**CHANGES_REQUESTED.** One **major** finding (**TM-1**): the portal's CSP
-`connect-src` allow-list names the virtual-hosted documents-bucket URL the portal
-never uses, while the project-management S3 client emits path-style presigned
-URLs, so the browser blocks the portal's own document upload PUT — the spec
-scenario "Upload is allowed from the portal" fails in the hosted portal and the
-fix must not be a wildcard `connect-src`. Four **advisory minor** findings
-(TM-2 stale demo callback URL, TM-3 API-behavior response headers, TM-4 no WAF
-log destination, TM-5 stale-origin constants on a distribution recreate) do not
-block.
+**PASS (cycle 2).** The single major finding from cycle 1, **TM-1**, is resolved
+and verified: `services/project-management/src/project_management/deps.py:185-190`
+pins virtual-hosted addressing (`Config(s3={'addressing_style': 'virtual'})`
+with the regional `endpoint_url`), so the presigned upload PUT (and the document
+and report presigned GETs through the same seam) use
+`https://galaxy-dev-project-management-documents.s3.us-east-2.amazonaws.com/<key>`
+— the exact host the portal's unchanged, exact `connect-src` allows and the
+documents bucket's `PORTAL_ORIGIN` CORS rule accepts. The regression test in
+`test_deps.py:88-115` asserts the host and the full package (1201 tests), the
+template tests (8) and the synthesized CSP inspection (no wildcard) pass; the
+design (`design.md:58-62`) records the decision and test hooks.
 
-Everything else in the delivered design holds up against the STRIDE and
-Galaxy-specific checks: the edge is transparent to authentication and
+**Advisory only (non-blocking):** TM-2 stale demo callback URL, TM-3 API-behavior
+response headers, TM-4 no WAF log destination, TM-5 stale-origin constants on a
+distribution recreate, and **TM-6** (new this cycle: the template test asserts the
+exact documents host but not the absence of a `*.amazonaws.com` wildcard that
+`design.md:62` names; the stack itself has no wildcard). Posted as non-actionable
+board messages (`m-4945`…`m-4948`, `m-4961`).
+
+**Remaining risk for the later review-security/deploy stage:** the live hosted
+document upload scenario (`specs/project-portal/spec.md:34-36`) cannot be
+exercised until the fixed service is committed and deployed; verify it then
+(§8 item 3). Also note that pre-existing `documents.py` callers share the same
+`get_s3()` seam, so the addressing change applies to all presigned URLs
+(verified for upload PUT, document GET, report export GET in §9 cycle 2).
+
+Everything else from cycle 1 holds: the edge is transparent to authentication and
 authorization (uncached pass-through, auth/idempotency headers forwarded, API
 error bodies preserved), the two origin buckets are private with OAC and exact
 source-ARN bucket policies, the us-east-1-only web ACL is managed by a tightly
@@ -308,7 +382,3 @@ scoped custom resource with converging create/update and ARN-guarded delete, the
 runtime config holds only public identifiers, sign-in uses PKCE + state with
 exact callback URLs, and the firewall rules and cdk-nag acknowledgements are
 recorded with reasons.
-
-**Re-run this threat model after TM-1 is fixed** to re-verify the CSP host,
-because the fix changes a security boundary (the browser's `connect-src`
-allow-list) and must keep it to the single documents-bucket host.

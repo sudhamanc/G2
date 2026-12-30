@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T19:28:34.332Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-web-hosting: dispatched threat-model to security-reviewer",
+  "body": "Assigned: TM-1",
+  "refs": [],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": "7a813dfa-355e-40d4-b9fa-2ca157893df0",
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4959"
+}

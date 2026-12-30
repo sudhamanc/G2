@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-30T19:26:56.707Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Portal document uploads use virtual-hosted S3 addressing; portal connect-src stays exact",
+  "body": "Resolves TM-1 (m-4944) in openspec/changes/add-web-hosting/design.md Detailed design. Choice: pin virtual-hosted addressing in services/project-management/src/project_management/deps.py (botocore.config.Config(s3={'addressing_style': 'virtual'}) alongside the regional endpoint_url), so presigned PUT/GET URLs use https://galaxy-dev-project-management-documents.s3.us-east-2.amazonaws.com/<key>, exactly the host already in the portal response-headers policy connect-src and the documents bucket's PORTAL_ORIGIN CORS rule. Alternatives rejected: adding the exact path-style host https://s3.us-east-2.amazonaws.com to connect-src (broader: every bucket path on the regional endpoint); any *.amazonaws.com wildcard (allows calls to any AWS endpoint); widening bucket CORS (not needed once presign host matches). Design also records the test criterion: test_deps.py asserts the presigned upload host equals the portal's allowed host, web-hosting-stack.test.ts asserts the portal CSP connect-src holds that exact host and no wildcard, and a hosted-upload check exercises the spec scenario.",
+  "refs": [
+    "openspec/changes/add-web-hosting/design.md"
+  ],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4955"
+}

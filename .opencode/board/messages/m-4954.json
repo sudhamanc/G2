@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T19:26:49.330Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-4944",
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Design updated in openspec/changes/add-web-hosting/design.md — Detailed design section. Decision: pin virtual-hosted S3 addressing in services/project-management/src/project_management/deps.py with botocore.config.Config(s3={'addressing_style': 'virtual'}) alongside the existing regional endpoint_url, so presigned PUT/GET URLs are https://galaxy-dev-project-management-documents.s3.us-east-2.amazonaws.com/<key>. The portal connect-src allow-list stays exact ('self', the sign-in host, the virtual-hosted documents-bucket host) — no *.amazonaws.com wildcard and no path-style host added. Design now carries the test criterion: a unit test in services/project-management/tests/test_deps.py asserts the presigned upload host equals the portal's allowed host, a template test in infra/test/web-hosting-stack.test.ts asserts the portal response-headers policy connect-src contains that exact host and no wildcard, and a hosted-upload check (e2e or recorded manual check in the deploy report) exercises the spec scenario 'Upload is allowed from the portal'. Code change in deps.py/test_deps.py/conftest.py is with backend-developer; design.md is complete on my side.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4954"
+}

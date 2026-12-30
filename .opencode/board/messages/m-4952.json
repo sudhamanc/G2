@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T19:25:41.243Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-web-hosting: dispatched build to backend-developer",
+  "body": "Assigned: TM-1",
+  "refs": [],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": "f48f14a4-0550-474a-b254-dd4148bc7967",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4952"
+}
