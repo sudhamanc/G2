@@ -10,5 +10,7 @@ module.exports = {
   // Tests run against TypeScript sources via ts-jest's transpile-only mode
   // (tsconfig `isolatedModules`); full type checking is enforced separately
   // by `npm run typecheck`.
-  maxWorkers: '50%',
+  // CDK stack tests are independent files and dominate the test wall time;
+  // use up to 80% of CPUs (still bounded inside the workspace task pool).
+  maxWorkers: '80%',
 };

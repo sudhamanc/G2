@@ -10,6 +10,13 @@ spec folders (AGENTS.md §2.1).
 - **Coordinator:** a new `coordinator` agent is the OpenCode default. It answers questions, plans features and starts them after approval. `factory` now directs one feature only.
 - **One factory model:** features run on `model` in `.factory/config.json`, set to DeepSeek V4.1 Flash at high effort. The model picked in OpenCode is the coordinator's.
 - **Fewer stalls:** unattended agents are refused folders outside their checkout instead of waiting for an answer.
+## Faster project reads and builds (2026-12-30)
+
+### Changed
+
+- **project-management, py-common:** a collection read looks up the caller's customers once instead of twice or more, in one transaction. A failed lookup is still an audited 503.
+- **Releases:** unchanged Lambda packages are reused, so a repeat synth takes about 2 seconds instead of 10. The next release updates every Python Lambda once, because package names now come from their inputs.
+- **Scripts:** outputs refresh with one AWS call, both web apps build at the same time, and the slowest test suites start first.
 
 ## scope-order-reads-to-assigned-customers (2026-12-30)
 

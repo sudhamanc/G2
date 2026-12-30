@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, type Hash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -40,6 +40,8 @@ let uvVersionCache: string | undefined;
 const requirementsCache = new Map<string, string>();
 /** In-process memo of dependency keys per entry (pyproject/lock are immutable during a synth). */
 const dependencyKeyCache = new Map<string, string>();
+/** In-process memo of content-addressed asset keys per (entry, requirements file). */
+const assetKeyCache = new Map<string, string>();
 
 function uvVersion(): string {
   if (uvVersionCache !== undefined) return uvVersionCache;
@@ -163,6 +165,87 @@ function copySourceTree(srcDir: string, destDir: string): void {
   });
 }
 
+/** Bump when the bundled asset's hash inputs/layout change. */
+const ASSET_HASH_FORMAT = 'v1';
+
+/**
+ * Hash the relative paths and contents of a source tree with the same
+ * exclusions copySourceTree applies, so the asset hash changes on any shipped
+ * source edit (and never on caches or build output).
+ */
+function hashSourceTree(root: string, hash: Hash): void {
+  const walk = (dir: string, rel: string): void => {
+    if (!fs.existsSync(dir)) return;
+    const entries = fs
+      .readdirSync(dir, { withFileTypes: true })
+      .sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      if (EXCLUDED_SOURCE_DIRS.has(entry.name)) continue;
+      if (EXCLUDED_SOURCE_FILE.test(entry.name)) continue;
+      const absolute = path.join(dir, entry.name);
+      const relative = rel === '' ? entry.name : `${rel}/${entry.name}`;
+      if (entry.isDirectory()) {
+        walk(absolute, relative);
+      } else if (entry.isSymbolicLink()) {
+        hash.update(relative);
+        hash.update('\0link:');
+        hash.update(fs.readlinkSync(absolute));
+        hash.update('\0');
+      } else if (entry.isFile()) {
+        hash.update(relative);
+        hash.update('\0');
+        hash.update(fs.readFileSync(absolute));
+        hash.update('\0');
+      }
+    }
+  };
+  walk(root, '');
+}
+
+/**
+ * Content key for one bundled Python asset: the shipped sources (service
+ * `src/` plus uv-workspace library sources), the filtered requirements and the
+ * target platform/uv version. Supplied to CDK as the asset's custom hash so
+ * CDK can reuse an already-staged `asset.<hash>/` directory on the next synth
+ * without re-bundling or re-fingerprinting gigabytes of installed wheels.
+ */
+function assetCacheKey(entry: string, requirementsFile: string): string {
+  const hash = createHash('sha256');
+  hash.update(ASSET_HASH_FORMAT);
+  hash.update('\0');
+  hash.update(uvVersion());
+  hash.update('\0');
+  hash.update(PYTHON_VERSION);
+  hash.update('\0');
+  hash.update(PYTHON_PLATFORM);
+  hash.update('\0requirements\0');
+  hash.update(fs.readFileSync(requirementsFile));
+  hash.update('\0service\0');
+  hashSourceTree(path.join(entry, 'src'), hash);
+  const workspaceRoot = findWorkspaceRoot(entry);
+  for (const libSrc of findWorkspaceLibrarySrcs(entry).sort()) {
+    hash.update('\0lib\0');
+    hash.update(
+      workspaceRoot !== undefined
+        ? path.relative(workspaceRoot, libSrc)
+        : path.basename(path.dirname(libSrc)),
+    );
+    hash.update('\0');
+    hashSourceTree(libSrc, hash);
+  }
+  return hash.digest('hex');
+}
+
+/** Memoized {@link assetCacheKey} (sources cannot change during one synth). */
+function cachedAssetKey(entry: string, requirementsFile: string): string {
+  const memoKey = `${entry}\0${requirementsFile}`;
+  const cached = assetKeyCache.get(memoKey);
+  if (cached !== undefined) return cached;
+  const key = assetCacheKey(entry, requirementsFile);
+  assetKeyCache.set(memoKey, key);
+  return key;
+}
+
 /**
  * Local (host) bundling for a Galaxy Python service using `uv`.
  *
@@ -171,6 +254,12 @@ function copySourceTree(srcDir: string, destDir: string): void {
  * manylinux `aarch64-unknown-linux-gnu` wheels for the Lambda target regardless
  * of host architecture, then copies the service's `src/` tree into the asset
  * output.
+ *
+ * Asset reuse: the function passes a content hash of every shipped input as
+ * CDK's custom asset hash. CDK then stages under `asset.<hash>/` and skips
+ * both bundling and its default OUTPUT fingerprinting when that directory
+ * already exists in the cloud-assembly output — so a repeated synth (same
+ * output dir) only builds the assets whose sources/lock changed.
  *
  * Any failure (no `uv` on PATH, stale/missing `uv.lock`, install error) returns
  * `false` so CDK falls back to the Docker bundling command. A stale lock fails
@@ -379,6 +468,21 @@ export class GalaxyPythonFunction extends lambda.Function {
     const forceDocker =
       props.forceDockerBundling === true || process.env.GALAXY_DOCKER_BUNDLING === '1';
 
+    // Supply a CUSTOM asset hash that covers every shipped input (service src,
+    // uv-workspace library sources, locked requirements, target platform/uv).
+    // With a known hash, CDK stages the bundled output under that name and
+    // skips its default OUTPUT fingerprint — which would otherwise re-read and
+    // hash ~2.9 GB of installed wheels on every synth. Falls back to CDK's
+    // default hash when uv/local bundling is unavailable (Docker fallback).
+    let assetHash: string | undefined;
+    if (!forceDocker) {
+      try {
+        assetHash = cachedAssetKey(props.entry, exportRequirementsFile(props.entry));
+      } catch {
+        assetHash = undefined;
+      }
+    }
+
     // The log group must exist before super() (the Function consumes it via the
     // `logGroup` prop), and `this` is not accessible before super(), so it is
     // created as a sibling of the function under the same scope. The Function
@@ -447,6 +551,7 @@ export class GalaxyPythonFunction extends lambda.Function {
       // `DurableConfig` on AWS::Lambda::Function — enabled AT CREATION only.
       durableConfig: props.durableConfig,
       code: lambda.Code.fromAsset(props.entry, {
+        assetHash,
         bundling: {
           image: lambda.Runtime.PYTHON_3_13.bundlingImage,
           // Docker fallback: install uv inside the SAM Python 3.13 build image

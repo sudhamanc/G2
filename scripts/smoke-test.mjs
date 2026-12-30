@@ -306,6 +306,12 @@ const deadline = Date.now() + TIMEOUT_S * 1000;
 let lastStatus = 'no request completed yet';
 let healthPassed = false;
 let healthMessage = '';
+// Start polling quickly after a deploy (the API can be ready within a few
+// hundred ms) and back off to the configured interval, instead of waiting a
+// full interval after the first miss.
+const POLL_INTERVAL_MS = POLL_INTERVAL_S * 1000;
+const INITIAL_POLL_MS = Math.min(250, POLL_INTERVAL_MS);
+let pollDelayMs = INITIAL_POLL_MS;
 
 while (Date.now() < deadline) {
   try {
@@ -359,7 +365,8 @@ while (Date.now() < deadline) {
 
   const remaining = deadline - Date.now();
   if (remaining <= 0) break;
-  await sleep(Math.min(POLL_INTERVAL_S * 1000, remaining));
+  await sleep(Math.min(pollDelayMs, remaining));
+  pollDelayMs = Math.min(POLL_INTERVAL_MS, Math.max(INITIAL_POLL_MS, pollDelayMs * 2));
 }
 
 if (!healthPassed) {
@@ -802,23 +809,30 @@ async function runWebHostingChecks() {
     ['Portal', hosting.PortalUrl, 'PORTAL_ORIGIN', '/projects/demo', '/tmf-api/projectManagement/v5/customerProject'],
   ];
   const failures = [];
-  for (const [name, url, constant, deepLink, api] of apps) {
-    const check = (ok, what) => {
-      if (!ok) failures.push(`${name}: ${what}`);
-      else console.log(`smoke test: ${name} ${what} ✓`);
-    };
-    const page = await get(url + deepLink);
-    const html = await page.text();
-    check(page.status === 200 && html.includes('<div id="root">'), 'serves the app at a deep link');
-    check(/frame-ancestors 'none'/.test(page.headers.get('content-security-policy') ?? ''), 'sends its security headers');
-    const script = /src="(\/assets\/[^"]+)"/.exec(html)?.[1];
-    check(script && (await get(url + script)).status === 200, 'serves its script');
-    const config = await (await get(`${url}/runtime-config.js`)).text();
-    check(config.includes(outputs['Galaxy-dev-Identity'].UserPoolClientId), 'has its sign-in settings');
-    const denied = await get(url + api);
-    check(denied.status === 401, `passes API calls through (HTTP ${denied.status} without a token)`);
-    check(constants.includes(`${constant}: string | null = '${url}'`), `address matches ${constant} in infra/lib/web-origins.ts`);
-  }
+  await Promise.all(
+    apps.map(async ([name, url, constant, deepLink, api]) => {
+      const check = (ok, what) => {
+        if (!ok) failures.push(`${name}: ${what}`);
+        else console.log(`smoke test: ${name} ${what} ✓`);
+      };
+      const page = await get(url + deepLink);
+      const html = await page.text();
+      check(page.status === 200 && html.includes('<div id="root">'), 'serves the app at a deep link');
+      check(/frame-ancestors 'none'/.test(page.headers.get('content-security-policy') ?? ''), 'sends its security headers');
+      const script = /src="(\/assets\/[^"]+)"/.exec(html)?.[1];
+      // The remaining checks are independent of each other — issue them in
+      // parallel instead of serially per app.
+      const [scriptResponse, config, denied] = await Promise.all([
+        script ? get(url + script) : Promise.resolve({ status: 0 }),
+        get(`${url}/runtime-config.js`).then((r) => r.text()),
+        get(url + api),
+      ]);
+      check(script && scriptResponse.status === 200, 'serves its script');
+      check(config.includes(outputs['Galaxy-dev-Identity'].UserPoolClientId), 'has its sign-in settings');
+      check(denied.status === 401, `passes API calls through (HTTP ${denied.status} without a token)`);
+      check(constants.includes(`${constant}: string | null = '${url}'`), `address matches ${constant} in infra/lib/web-origins.ts`);
+    }),
+  );
   if (failures.length) {
     for (const f of failures) console.error(`smoke test: FAILED ${f}`);
     process.exit(1);

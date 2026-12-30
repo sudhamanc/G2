@@ -245,6 +245,37 @@ def test_policy_unavailable_fails_closed_503(
     assert body["reason"] == "PolicyServiceUnavailable"
 
 
+def test_directory_failure_on_a_collection_read_fails_closed_503(
+    as_caller: Any, vp: Any, dsql: Any, seeded: Any, publisher: Any
+) -> None:
+    """TM-02: a failed directory read is an audited 503, never a bare 500."""
+    as_caller(PM)
+    dsql._fail_on = "FROM identity_customer_assignment"
+    response = _get(reads.list_customer_project_handler, f"{BASE_PATH}/customerProject")
+    assert response["statusCode"] == 503
+    assert json.loads(response["body"])["reason"] == "PolicyServiceUnavailable"
+    audits = [
+        params
+        for sql, params in dsql.executed
+        if sql.startswith("INSERT INTO identity_audit_entry")
+    ]
+    assert len(audits) == 1
+    assert "request.unavailable" in (audits[0] or ())
+
+
+def test_collection_read_resolves_the_directory_scope_once(
+    as_caller: Any, vp: Any, dsql: Any, seeded: Any, publisher: Any
+) -> None:
+    as_caller(PM)
+    dsql.executed.clear()
+    response = _get(reads.list_customer_project_handler, f"{BASE_PATH}/customerProject")
+    assert response["statusCode"] == 200
+    lookups = [
+        sql for sql, _ in dsql.executed if "FROM identity_customer_assignment" in sql
+    ]
+    assert len(lookups) == 1
+
+
 def test_unauthenticated_request_is_refused_tmf_shape(
     as_caller: Any, monkeypatch: pytest.MonkeyPatch, dsql: Any, seeded: Any
 ) -> None:

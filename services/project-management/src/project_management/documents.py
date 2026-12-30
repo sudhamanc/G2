@@ -625,9 +625,9 @@ def list_document(request: TmfRequest) -> TmfResponse:
     site_filter = reads.parse_filter(request, "siteId")
     order_filter = reads.parse_filter(request, "orderId")
     type_filter = reads.parse_filter(request, "documentType")
-    reads._authorize_collection()
+    scope = reads._authorize_collection()
     project_filter, project_ids = reads._subresource_project_ids(
-        customer_project_filter=project_filter
+        customer_project_filter=project_filter, scope=scope
     )
 
     def work(conn: Any) -> tuple[int, list[dict[str, Any]], dict[str, dict[str, Any]]]:

@@ -817,9 +817,9 @@ def list_rollout_group(request: TmfRequest) -> TmfResponse:
     offset, limit = reads.parse_paging(request)
     fields = reads.parse_fields(request, ROLLOUT_GROUP_FIELDS)
     project_filter = reads.parse_filter(request, "customerProjectId")
-    reads._authorize_collection()
+    scope = reads._authorize_collection()
     customer_project_id, project_ids = reads._subresource_project_ids(
-        customer_project_filter=project_filter
+        customer_project_filter=project_filter, scope=scope
     )
 
     def work(
@@ -1172,9 +1172,9 @@ def list_release(request: TmfRequest) -> TmfResponse:
     state = reads.parse_filter(request, "state")
     if state is not None and state not in (_PENDING, _RELEASED):
         raise domain.invalid_input("state must be one of pending, released")
-    reads._authorize_collection()
+    scope = reads._authorize_collection()
     customer_project_id, project_ids = reads._subresource_project_ids(
-        customer_project_filter=project_filter
+        customer_project_filter=project_filter, scope=scope
     )
 
     def work(

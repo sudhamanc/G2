@@ -45,7 +45,7 @@ from galaxy_common.db import (
     count_from,
     select_from,
 )
-from galaxy_common.directory import supervised_pm_ids
+from galaxy_common.directory import supervised_pm_ids as directory_supervised_pm_ids
 from galaxy_common.events import OutboxRow
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 
@@ -432,15 +432,27 @@ def transfer_task(
 
 
 def _visible_project_ids(
-    provider: ConnectionProvider | None, *, caller_sub: str, roles: Sequence[str]
+    provider: ConnectionProvider | None,
+    *,
+    caller_sub: str,
+    roles: Sequence[str],
+    supervised_pm_ids: Sequence[str] | None = None,
 ) -> list[str] | None:
     """The project ids the caller's role may see overdue tasks for. ``None``
-    means **all** (admin / internal-read-only)."""
+    means **all** (admin / internal-read-only).
+
+    ``supervised_pm_ids`` lets the handler pass the supervision list already
+    resolved for authorization (one directory read per request); direct
+    callers fall back to the directory helper."""
     role_set = set(roles)
     if "admin" in role_set or "internalReadOnly" in role_set:
         return None
     if "programManager" in role_set:
-        supervised = supervised_pm_ids(caller_sub, provider=provider)
+        supervised = (
+            supervised_pm_ids
+            if supervised_pm_ids is not None
+            else directory_supervised_pm_ids(caller_sub, provider=provider)
+        )
         owners = [caller_sub, *supervised]
     elif "customerProjectManager" in role_set:
         owners = [caller_sub]
@@ -476,6 +488,7 @@ def list_overdue_tasks(
     customer_project_id: str | None = None,
     offset: int = 0,
     limit: int = 100,
+    supervised_pm_ids: Sequence[str] | None = None,
 ) -> tuple[int, list[dict[str, Any]]]:
     """The overdue tasks derived at query time, scoped to the caller's role.
     Each entry carries the task, its project, its owner, its due date and
@@ -486,7 +499,12 @@ def list_overdue_tasks(
     project scope is refused 403 (the collection row-filter convention);
     admins and the read-only role may filter any project. The count and the
     page are both executed in SQL (``COUNT(*)`` plus ``LIMIT``/``OFFSET``)."""
-    visible = _visible_project_ids(provider, caller_sub=caller_sub, roles=roles)
+    visible = _visible_project_ids(
+        provider,
+        caller_sub=caller_sub,
+        roles=roles,
+        supervised_pm_ids=supervised_pm_ids,
+    )
     if (
         customer_project_id is not None
         and visible is not None

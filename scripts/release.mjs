@@ -20,8 +20,7 @@
  * 2 usage, 3 stopped by a safety check (a person or a merge must resolve it).
  */
 import { execFile, spawn } from 'node:child_process';
-import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { promisify } from 'node:util';
@@ -179,9 +178,15 @@ async function checkSource() {
 
 async function plan(out) {
   console.log('Building the web apps...');
-  await run('npm', ['run', 'build', '-w', '@galaxy/studio', '-w', '@galaxy/project-portal']);
+  // The two SPAs are independent; build them concurrently to halve the
+  // typecheck+Vite build wall time.
+  await Promise.all([
+    run('npm', ['run', 'build', '-w', '@galaxy/studio']),
+    run('npm', ['run', 'build', '-w', '@galaxy/project-portal']),
+  ]);
   console.log('Synthesizing the stacks...');
   await run(CDK, ['synth', '--quiet', '--profile', PROFILE, '--output', out], INFRA);
+  pruneAssets(out);
   const manifest = JSON.parse(readFileSync(path.join(out, 'manifest.json'), 'utf8'));
   const next = new Map();
   for (const a of Object.values(manifest.artifacts)) {
@@ -274,10 +279,31 @@ async function lock() {
   return () => rmSync(file, { force: true });
 }
 
+/**
+ * Persistent cloud-assembly output for this checkout and action. Keeping the
+ * directory between runs lets CDK reuse unchanged `asset.<hash>/` directories
+ * (the Python Lambda construct supplies content hashes), which makes repeat
+ * synths faster. It lives in the checkout, not the system temp folder: macOS
+ * deletes old files there one by one, which could leave a reused asset partial.
+ */
+function assemblyDir(action) {
+  return path.join(INFRA, 'cdk.out', `release-${action}`);
+}
+
+/** Drop assets that the latest synth no longer names. One full set is about 3 GB. */
+export function pruneAssets(out) {
+  const names = readdirSync(out);
+  const used = names.filter((n) => n.endsWith('.assets.json')).map((n) => readFileSync(path.join(out, n), 'utf8')).join('\n');
+  for (const name of names) {
+    if (/^asset\.[0-9a-f]{64}/.test(name) && !used.includes(name)) rmSync(path.join(out, name), { recursive: true, force: true });
+  }
+}
+
 async function release(action) {
   await login();
   const unlock = action === 'apply' ? await lock() : () => {};
-  const out = mkdtempSync(path.join(tmpdir(), 'galaxy-release-'));
+  const out = assemblyDir(action);
+  mkdirSync(out, { recursive: true });
   try {
     const source = await checkSource();
     // A preview still shows the stack changes when the branch is not ready.
@@ -297,11 +323,13 @@ async function release(action) {
     for (const name of ordered(manifest, new Set(stacks.keys()))) await deploy(name, stacks.get(name).isNew, out);
 
     console.log('\nRefreshing outputs and running the smoke test');
+    // Always every stack: an interrupted release may have left stale outputs,
+    // and the refresh is a single DescribeStacks call.
     await run(process.execPath, ['scripts/merge-cdk-outputs.mjs']);
     await run(process.execPath, ['scripts/smoke-test.mjs']);
     console.log(`\nReleased ${commit.slice(0, 8)} to dev. Smoke test passed.`);
   } finally {
-    rmSync(out, { recursive: true, force: true });
+    // The assembly directory is intentionally retained for asset reuse.
     unlock();
   }
 }
