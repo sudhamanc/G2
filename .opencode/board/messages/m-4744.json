@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T00:24:31.287Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-4738",
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "TM-03 resolved in design.md Detailed design Handlers › py-common helpers: authorize() builds the context from extra_context first and overlays the dedicated keys (assignedCustomers, supervisedPMs, targetCustomer, targetCustomers) after it, and rejects reserved keys (assignedCustomers, supervisedPMs, targetCustomer, targetCustomers) in extra_context with ValueError before any VP call or audit write. Verified all delivered extra_context call sites use only non-reserved keys (environment, purpose, sourceComponent, targetOwner, targetUserId), so this is backward compatible. Security and IAM adds the context-integrity bullet; test_policy asserts the ValueError with vp.calls == [] and that dedicated values win.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4744"
+}

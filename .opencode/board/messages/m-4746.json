@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T00:24:52.047Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "scope-order-reads-to-assigned-customers: lld PASS from technical-designer",
+  "body": "Resolved TM-01..TM-04 in design.md Detailed design only. TM-01: Data model §2 now defines inheritance by payload (validation.customer_party_ids of the revision's order_payload, not row count), adds repository.load_order_payload/list_revision_ids, and replaces the depth-4 recopy with _recopy_inheriting_revisions over the full revision graph (visited set, no depth cap, zero-row revisions included, own-reference revisions stop propagation); accept, PATCH step 5, Workflows, Failing closed, line-776 backfill note, runbook and accepted limitation 4 corrected; test hooks and fixtures added (po-rn, five-hop chain po-h1..po-h5, po-m1..po-m3). TM-02: Error model pins the refusal matrix (decision-context/directory failures -> 503 PolicyServiceUnavailable with request.unavailable audit attempted inside authorize and no audit write for handler-side scope failure; order-store DSQL -> 503 ServiceUnavailable; audit-write failures inside authorize or record_denial -> contained 500, refusal stands); order_scope/policy/record_denial wrapping specified; Security and IAM bullet plus py-common, ordering and security test hooks added. TM-03: authorize() merges extra_context first, overlays dedicated keys, and rejects reserved keys (assignedCustomers, supervisedPMs, targetCustomer, targetCustomers) with ValueError before any VP call; verified delivered call sites use only non-reserved keys; test_policy hooks added. TM-04: fallback no longer uses the \"\" sentinel (empty target set makes one no-target authorize call denied by the context has targetCustomer guard), real-VP containsAny smoke cases and one-constant switch documented, identity-access empty/unknown customer key guard test and command added. Unresolved risk: containsAny is still verified only at build/dev smoke; static backfill remains 4-hop (runtime PATCH covers any depth).",
+  "refs": [],
+  "to": [],
+  "change": "scope-order-reads-to-assigned-customers",
+  "run": "fae6d190-8c3a-4f8e-9d68-c6f5e908c66d",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4746"
+}
