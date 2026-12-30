@@ -169,10 +169,15 @@ def get_s3() -> Any:
     ``project-reports/*`` prefix. The explicit regional ``endpoint_url`` is
     required (PM-DEFECT-3): without it botocore's presign path emits the
     global S3 host while signing with a regional credential scope, which S3
-    rejects with 400 ``AuthorizationQueryParametersError``."""
+    rejects with 400 ``AuthorizationQueryParametersError``. Addressing is
+    pinned to virtual-hosted (TM-1): the presigned PUT URL the portal fetches
+    then carries ``https://<bucket>.s3.<region>.amazonaws.com/<key>``, the
+    exact host its CSP ``connect-src`` allows (path-style is blocked by the
+    browser before the upload is sent)."""
     global _s3_client
     if _s3_client is None:
         import boto3
+        from botocore.config import Config
 
         from project_management import config
 
@@ -181,6 +186,7 @@ def get_s3() -> Any:
             "s3",
             region_name=region,
             endpoint_url=f"https://s3.{region}.amazonaws.com",
+            config=Config(s3={"addressing_style": "virtual"}),
         )
     return _s3_client
 
