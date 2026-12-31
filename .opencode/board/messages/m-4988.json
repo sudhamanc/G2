@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-31T02:48:00.204Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: add-web-hosting dev release and deploy report",
+  "body": "Deploy stage complete. Released commit e153e5bc to dev with node scripts/release.mjs apply --target=dev (exit 0; 29 changed stacks; smoke passed, hosting checks included). TM-1 fix (2549e9a9) is live in Galaxy-dev-ProjectManagement. Hosted document upload check (runbook section 4a) run via headless Chromium: galaxy-pm signed in at the portal, uploaded a small PDF, intent uploadUrl host was galaxy-dev-project-management-documents.s3.us-east-2.amazonaws.com, browser PUT returned 200 with CORS Access-Control-Allow-Origin https://d1c89ifg7dyng9.cloudfront.net, dialog closed and the document is listed (API confirm: document 1ba1da7d-9077-4f58-b392-1ada05d8c4ab, version 1). Updated only openspec/changes/add-web-hosting/factory/deploy-report.md. Risky spots: record accuracy (no tokens/secrets included), stacks released beyond ProjectManagement/WebHosting were Lambda bundle hash refreshes from merged main with no resource add/delete/replace. What to check: deploy-report.md matches the observed release output, smoke results and check evidence; advisory items list is complete.",
+  "refs": [
+    "openspec/changes/add-web-hosting/factory/deploy-report.md"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4988"
+}

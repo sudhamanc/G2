@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T02:49:38.599Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-web-hosting: archived to openspec/changes/archive/2026-12-30-add-web-hosting",
+  "body": "Archived after evidence check: validation a92e1cf9-871-4c0c-ac6a-e653ff205447:1, test 61f220a2-ef61-4f9b-b0fe-f15a88d0eac5:1, code and security reviews PASS on digest 18d438249ab6c6d520951c6f3a63bd9eecf8c7e07c270f2036aafbc21057d41c, release e153e5bc with hosted-upload check. Main specs studio and project-portal synced (5 ADDED requirements). All 8 tasks complete. Roadmap 8c status to be set by the coordinator.",
+  "refs": [],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "stage": "archive",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4990"
+}
