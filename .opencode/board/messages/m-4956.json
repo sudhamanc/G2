@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T19:27:17.291Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-web-hosting: lld PASS from technical-designer",
+  "body": "Resolved TM-1 in openspec/changes/add-web-hosting/design.md Detailed design: portal connect-src kept exact ('self', sign-in host, virtual-hosted documents-bucket host; no *.amazonaws.com wildcard and no path-style host), S3 client pinned to virtual-hosted addressing in services/project-management/src/project_management/deps.py via Config(s3={'addressing_style': 'virtual'}) alongside the regional endpoint_url so presigned upload host equals the portal's allowed address, plus test criterion (presign-host unit test in test_deps.py, CSP host/no-wildcard template test in web-hosting-stack.test.ts, hosted-upload check). Board challenge m-4944 answered (m-4954) and marked fixed; decision m-4955 posted. Remaining risk: the code fix in deps.py/test_deps.py is backend-developer's (run f48f14a4) and the template test addition in infra/test is devops-engineer scope; security-reviewer verifies the fix, closes m-4944 and re-runs the threat model.",
+  "refs": [],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": "0a56964a-0740-47c5-9cc5-441cd4712b8d",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4956"
+}

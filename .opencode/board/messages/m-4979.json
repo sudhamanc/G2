@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-30T19:54:31.414Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-7 (minor, devops-engineer): origin constants stay stale after a distribution recreate",
+  "body": "Review-code advisory (TM-5, non-blocking). infra/lib/web-origins.ts:7-11 constants are copied into the Cognito callback list, documents-bucket CORS and portal CSP; recreating a distribution leaves the old address in all three until the constants are edited and released. Smoke fails loudly. Runbook docs/runbooks/deploy-dev.md:2939-2943 now notes confirming the old address is gone; keep as accepted residual.",
+  "refs": [
+    "infra/lib/web-origins.ts",
+    "docs/runbooks/deploy-dev.md"
+  ],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4979"
+}

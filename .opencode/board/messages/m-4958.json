@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T19:28:32.212Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-web-hosting: build PASS from backend-developer",
+  "body": "TM-1 fixed: deps.get_s3() pins botocore Config(s3={'addressing_style': 'virtual'}) with the regional endpoint_url, so presigned upload URLs are virtual-hosted (https://galaxy-dev-project-management-documents.s3.us-east-2.amazonaws.com/<key>) and match the portal CSP connect-src; regression test asserts the presigned PUT host matches the portal-allowed host. Changed only deps.py and test_deps.py (conftest.py untouched). Residual risk: hosted portal document-upload path still needs an end-to-end check in the test stage; CSP unchanged. Note: mypy --strict src tests reports 313 pre-existing errors in test files (tests are outside the repo mypy scope; mypy --strict src is clean).",
+  "refs": [],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": "f48f14a4-0550-474a-b254-dd4148bc7967",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4958"
+}

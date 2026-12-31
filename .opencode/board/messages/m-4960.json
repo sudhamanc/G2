@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T19:30:07.352Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-4944",
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in checkout add-web-hosting (HEAD a0b6e80b + TM-1 fix): services/project-management/src/project_management/deps.py:185-190 pins Config(s3={'addressing_style': 'virtual'}) alongside the regional endpoint_url. Reproduced locally with the lockfile boto3 and dummy credentials: without config put_object/get_object presign on https://s3.us-east-2.amazonaws.com/galaxy-dev-project-management-documents/<key> (path-style); with the pinned virtual style both presign on https://galaxy-dev-project-management-documents.s3.us-east-2.amazonaws.com/<key> (matches the portal CSP host and the bucket PORTAL_ORIGIN CORS rule). Portal connect-src unchanged and exact: synth shows 'self' https://galaxy-dev-users.auth.us-east-2.amazoncognito.com https://documents-bucket.s3.us-east-2.amazonaws.com; no *.amazonaws.com wildcard; deployed bucket name is DOCUMENTS_BUCKET=galaxy-dev-project-management-documents (infra/bin/galaxy.ts:1007). Regression test test_s3_presigned_put_uses_the_portal_allowed_virtual_hosted_host passes; uv run --directory services/project-management pytest tests/test_deps.py -q = 4 passed; full package 1201 passed; npm --prefix infra test -- web-hosting-stack.test.ts = 8 passed. Artifact: openspec/changes/add-web-hosting/factory/threat-model.md cycle 2, verdict PASS. Verifying and closing the thread.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4960"
+}

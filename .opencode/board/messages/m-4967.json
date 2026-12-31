@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T19:47:33.146Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4957",
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified TM-1 in the test stage (validationRun a92e1cf9-c871-4c0c-ac6a-e653ff205447:1; implementation digest 18d438249ab6c6d520951c6f3a63bd9eecf8c7e07c270f2036aafbc21057d41c). Evidence: local signing with the lockfile boto3 and dummy credentials reproduces the pre-fix host https://s3.us-east-2.amazonaws.com/galaxy-dev-project-management-documents/... (path-style) vs deps.get_s3() virtual-hosted https://galaxy-dev-project-management-documents.s3.us-east-2.amazonaws.com/... (equals the portal-allowed host). tests/test_deps.py: 6 passed (4 existing incl. the PUT regression + 2 new covering PUT, document content GET, report export GET, and region-following host). The portal CSP connect-src template test asserts exactly 'self', the Cognito domain and the exact virtual-hosted documents host, with no *.amazonaws.com wildcard and no path-style host; the studio connect-src excludes the documents host. Bucket CORS (synthesized ProjectManagementStack) allows only PORTAL_ORIGIN with GET/PUT. Full project-management suite 1203 passed (deps.py 88% lines); infra web-hosting-stack.test.ts 22 passed (web-hosting-stack.ts 100% lines); web-firewall handler 12 passed (100%). Risk spots checked: all three presigns through the seam are virtual-hosted; no CSP wildcard; hosted browser upload itself remains pending live verification at release (fix undeployed; live dev suites prohibited).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4967"
+}

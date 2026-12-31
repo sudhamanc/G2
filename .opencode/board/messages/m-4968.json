@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T19:48:28.471Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-web-hosting: test PASS from test-engineer",
+  "body": "All 12 spec scenarios (5 studio, 7 project-portal) map to passing automated tests; factory/test-report.md written with traceability, suites, coverage and operational evidence. TM-1 verified: local signing reproduces path-style pre-fix host vs deps.get_s3() virtual-hosted host equal to the portal-allowed host; all three presigns (upload PUT, document GET, report GET) are virtual-hosted; portal CSP connect-src exact with no wildcard/path-style host. Suites: infra web-hosting jest 22 passed (web-hosting-stack.ts 100% lines, web-origins.ts 100%); web-firewall pytest 12 passed (handler.py 100% lines); project-management pytest 1203 passed (deps.py 88% lines); studio vitest 276 passed; portal vitest 202 passed; openspec validate --strict valid; infra typecheck/lint and ruff clean; cdk synth exit 0. Board m-4957 acked and answered (m-4967) with verification; m-4966 review-request posted for code-reviewer. Remaining risk: live hosted browser upload and unauthenticated-401-through-distribution are pending release (fix undeployed; live dev suites prohibited here); Playwright e2e live-gated (SKIP); vitest --coverage unavailable because @vitest/coverage-v8 is absent from the lockfile (SKIP with manual line audit showing all executable lines exercised); advisory SV-1 spec wording (API paths return 403 via HTTPS_ONLY) noted.",
+  "refs": [],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": "61f220a2-ef61-4f9b-b0fe-f15a88d0eac5",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4968"
+}

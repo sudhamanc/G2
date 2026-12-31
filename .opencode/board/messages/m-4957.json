@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-30T19:27:50.745Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "TM-1 fix ready for verification: S3 presigned URLs now virtual-hosted",
+  "body": "Fixed threat-model TM-1 in services/project-management. deps.get_s3() now pins botocore Config(s3={'addressing_style': 'virtual'}) alongside the regional endpoint_url, so generate_presigned_url('put_object', Bucket='galaxy-dev-project-management-documents', ...) emits https://galaxy-dev-project-management-documents.s3.us-east-2.amazonaws.com/<key> — the exact host the portal CSP connect-src allows (infra/lib/web-hosting-stack.ts:62,188). Files changed: services/project-management/src/project_management/deps.py, services/project-management/tests/test_deps.py (conftest.py untouched). Risky spots: (1) the adding-style config applies to all S3 presigns through this seam (uploadIntent PUT, document content GET, report export GET); verify all still sign against the regional virtual-hosted host; (2) portal document upload PUT must now succeed from the hosted portal (browser CSP connect-src); (3) no CSP wildcard was added — portal CSP unchanged. What to check: regression test test_s3_presigned_put_uses_the_portal_allowed_virtual_hosted_host asserts the presigned upload host matches the portal-allowed virtual-hosted documents bucket host; full package suite green (1201 passed); ruff check/format and mypy --strict src clean.",
+  "refs": [
+    "services/project-management/src/project_management/deps.py",
+    "services/project-management/tests/test_deps.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4957",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-30T19:40:46.617Z"
+}

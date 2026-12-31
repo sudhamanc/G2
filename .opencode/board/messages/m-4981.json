@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-30T19:54:31.504Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-9 (minor, product-analyst): spec wording 'Unencrypted requests are redirected' vs API paths 403",
+  "body": "Review-code advisory (SV-1, non-blocking). specs/studio/spec.md:16-18 and specs/project-portal/spec.md:16-18: the scenario reads on the app address; the app address redirects (redirect-to-https) while forwarded API paths use HTTPS_ONLY and return 403. Suggested fix: clarify the scenario wording (from the app address / refused or redirected) or record the 403 as intended.",
+  "refs": [
+    "openspec/changes/add-web-hosting/specs/studio/spec.md",
+    "openspec/changes/add-web-hosting/specs/project-portal/spec.md"
+  ],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "product-analyst",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4981"
+}

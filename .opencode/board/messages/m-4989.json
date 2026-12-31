@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T02:48:30.699Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-web-hosting: deploy PASS from devops-engineer",
+  "body": "Released e153e5bc to dev via node scripts/release.mjs apply --target=dev (exit 0; 29 changed stacks; no deletions/replacements/standing charges); smoke green incl. hosting checks. TM-1 fix live in Galaxy-dev-ProjectManagement. Hosted document upload check (runbook 4a, headless Chromium) passed: galaxy-pm sign-in, virtual-hosted intent URL, PUT 200 with portal-origin CORS, document listed and API-confirmed. Only factory/deploy-report.md changed; dev kept. Remaining: advisory minors and owner keep/teardown decision.",
+  "refs": [],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": "1d5cbc1a-3086-4887-af3b-4ef316712f2b",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4989"
+}

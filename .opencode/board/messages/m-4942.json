@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T17:49:42.740Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-web-hosting: validate-spec PASS from spec-validator",
+  "body": "PASS: both spec deltas are supported by the independent source AGENTS.md (§1/§1.2 showcase intent and personas, §2.6 Cognito PKCE browser sign-in, §5 S3+CloudFront+WAF frontend hosting, §7 us-east-2 with CloudFront WAF exception and ADR for a standing charge, §8.6 authenticated APIs) and by delivered implementation evidence. validation digest before and after review unchanged and equal to the assignment (specDigest 2b31ec48..., sourceDigest 6effd580...); no open board threads. Advisories only: the 'Unencrypted requests are redirected' scenario does not cover forwarded API paths, which return 403 under HTTPS_ONLY, and 'The Project Portal' capitalization. Residual risks: deploy-report.md records no hosted-browser document upload or galaxy-pm hosted sign-in (admin signed in on both apps); WAF CommonRuleSet false-positive risk is documented design.md:66; factory/deploy-report.md:33-36 notes no independent code or security review on record yet (director/archive gate, outside validate-spec). Shell-denied checks skipped: npx openspec validate --strict and git rev-parse base revision.",
+  "refs": [],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": "a7ebeb51-2cef-43fa-929c-ec75f77641d8",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4942"
+}

@@ -2939,12 +2939,44 @@ the stacks. The addresses are the `StudioUrl` and `PortalUrl` outputs of
 
 - **Smoke test says an address does not match `infra/lib/web-origins.ts`:** the
   distribution is new. Copy the output into that file, commit and release again.
-  Until then sign-in fails with `redirect_mismatch`.
+  Until then sign-in fails with `redirect_mismatch`. The Cognito callback list
+  and the documents-bucket CORS are generated from that file; a release redeploys
+  those stacks, so confirm the old address is gone from both.
 - **An app shows "not built":** the stack was synthesized without a build. Release
   through the script.
 - **An API call returns an HTML 403:** the web firewall blocked it. Look at the
   sampled requests of the `galaxy-dev-web` ACL in the WAF console (CloudFront scope).
 - **A screen needs a new API:** add its path to `infra/lib/web-hosting-stack.ts`.
+
+### Hosted document upload check (TM-1)
+
+Run this after a release that changes hosting, sign-in or the portal's S3
+client. The smoke test does not open a browser or upload a document, so the
+portal's document upload from its public address is checked here at release (no
+live browser upload check is recorded yet):
+
+1. Sign in at the Portal address as a caller allowed to upload on a project it is
+   assigned to (for example `galaxy-pm` on a `customer-a` project) and open
+   `/projects/<projectId>/documents`.
+2. Click **Upload document** (`documents-upload-button`), pick a small PDF with a
+   document type and scope, and submit. **Expected:** the dialog closes and the
+   document appears in the list.
+3. In the browser's Network panel the PUT goes directly to
+   `https://galaxy-dev-project-management-documents.s3.us-east-2.amazonaws.com/…`
+   (the virtual-hosted documents-bucket host) and returns 200. A path-style host
+   `https://s3.us-east-2.amazonaws.com/…` means the browser's content security
+   policy blocked the PUT before it was sent — the addressing pin is missing.
+
+**Why (TM-1, virtual-hosted addressing).** The portal's `connect-src` allows
+exactly three destinations: `'self'`, the Cognito sign-in host and the
+virtual-hosted documents-bucket host — never a `*.amazonaws.com` wildcard.
+`services/project-management/src/project_management/deps.py` (`get_s3()`)
+therefore pins `botocore.config.Config(s3={'addressing_style': 'virtual'})`
+alongside the regional `endpoint_url`, so presigned PUT and GET URLs use that
+exact host. The unit regression test
+`services/project-management/tests/test_deps.py` asserts the presigned PUT host.
+The documents bucket is private and its CORS allows only the portal origin. Do
+not fix a path-style host by widening the CSP.
 
 ## 5. Rollback and teardown
 

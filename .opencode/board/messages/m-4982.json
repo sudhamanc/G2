@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-30T19:54:31.548Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-10 (nit, product-analyst): 'The Project Portal' capitalization in spec delta",
+  "body": "Review-code advisory (SV-2, non-blocking). specs/project-portal/spec.md:6,9,24 capitalize 'The Project Portal' mid-sentence. Normalize capitalization for consistency.",
+  "refs": [
+    "openspec/changes/add-web-hosting/specs/project-portal/spec.md"
+  ],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "product-analyst",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4982"
+}

@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T17:55:37.409Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@devops-engineer: TM-2 advisory — unused demo callback URL on the PKCE web client",
+  "body": "Threat model add-web-hosting §6 TM-2 (advisory minor, non-blocking). infra/lib/identity-stack.ts:44,152 keeps DEMO_CALLBACK_URL = https://galaxy-dev.example.com/oauth2/idpresponse in callbackUrls alongside the two hosted origins. example.com is IANA-reserved and PKCE still needs the verifier, so not exploitable today, but it is an unused allowed redirect on the shared web client. Remove it or document the exact test that needs it and point that test at localhost. Evidence: infra/lib/identity-stack.ts:44,152; tests/e2e/identity-signin.spec.ts:45.",
+  "refs": [
+    "infra/lib/identity-stack.ts"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4945"
+}

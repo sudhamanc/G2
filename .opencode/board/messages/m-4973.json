@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-30T19:54:31.127Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-1 (minor, devops-engineer): API behaviors have no response-headers policy",
+  "body": "Review-code advisory (TM-3, non-blocking). infra/lib/web-hosting-stack.ts:212-221: additionalBehaviors carry no responseHeadersPolicy, so API 401/403/404 responses through the app origin lack Strict-Transport-Security and X-Content-Type-Options: nosniff (static responses carry them; HSTS is host-scoped once set). Suggested fix: attach a second response-headers policy with HSTS + X-Content-Type-Options + Referrer-Policy to API behaviors or record the decision as accepted; add a template assertion. Report: openspec/changes/add-web-hosting/factory/review-code.md.",
+  "refs": [
+    "infra/lib/web-hosting-stack.ts"
+  ],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4973"
+}

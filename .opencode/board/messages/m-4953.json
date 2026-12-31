@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T19:25:41.241Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-web-hosting: dispatched lld to technical-designer",
+  "body": "Assigned: TM-1",
+  "refs": [],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": "0a56964a-0740-47c5-9cc5-441cd4712b8d",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4953"
+}

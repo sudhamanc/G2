@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T19:05:47.493Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-web-hosting: threat-model CHANGES_REQUESTED from security-reviewer",
+  "body": "Threat model recorded in openspec/changes/add-web-hosting/factory/threat-model.md for the built and deployed web hosting (two CloudFront distributions on private S3 via OAC, one us-east-1 CloudFront web ACL managed by a us-east-2 custom resource, uncached same-origin API forwarding, runtime-config.js, Cognito PKCE). Delivered controls largely hold: uncached API behaviors with Authorization/Idempotency-Key forwarded and API error bodies preserved, exact-source-ARN S3 bucket policies with BPA and OAC, tightly scoped WAF custom-resource IAM and converging create/update with ARN-guarded delete, runtime config holding only public identifiers, PKCE with state and exact callback URLs, compliance checks clean. One major finding TM-1: the portal CSP connect-src names the virtual-hosted documents-bucket URL while the project-management S3 client emits path-style presigned URLs, so the browser blocks the portal's own document upload PUT (spec scenario 'Upload is allowed from the portal' fails). Four advisory minors (TM-2 stale demo callback URL, TM-3 no response headers on API behaviors, TM-4 no WAF log destination, TM-5 stale origin constants on distribution recreate). Residual risks recorded: direct API calls bypass WAF, per-IP WAF rate limit, fixed viewer TLS policy, no WAF/CloudFront logs, no recorded test/code/security review before this threat model.",
+  "refs": [],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": "6fcd2f4c-e903-4b8a-89d4-f0e598c3bb04",
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4949"
+}

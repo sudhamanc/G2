@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T19:30:11.696Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@devops-engineer: TM-6 advisory — template test lacks the no-wildcard assertion the design names",
+  "body": "Advisory (minor, non-blocking) from threat-model cycle 2, factory/threat-model.md §6 TM-6. design.md:62 says the template test asserts the portal response-headers policy connect-src contains the exact documents-bucket host and 'contains no *.amazonaws.com wildcard'. infra/test/web-hosting-stack.test.ts:80-84 only asserts the exact host string appears once in the ResponseHeadersPolicy resources; it has no negative assertion for a wildcard and does not scope the match to connect-src. The stack itself is correct (infra/lib/web-hosting-stack.ts:62,188; synth shows portal connect-src 'self' https://galaxy-dev-users.auth.us-east-2.amazoncognito.com https://documents-bucket.s3.us-east-2.amazonaws.com, no wildcard), so this is test-strength drift against the design criterion, not a hole today. Suggested: add expect(policies).not.toMatch(/\\*\\.amazonaws\\.com/) and assert the connect-src line contains the exact host for the stack region/bucket. No action required for this change's PASS.",
+  "refs": [
+    "infra/test/web-hosting-stack.test.ts"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4961"
+}

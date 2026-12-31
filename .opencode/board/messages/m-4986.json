@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T02:11:09.144Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-web-hosting: review-code PASS from code-reviewer",
+  "body": "Reviewed the whole add-web-hosting change (merged commits 4ba9e31b, e9c5b3fc, 9f9d90ac and branch changes since main including the TM-1 fix 2549e9a9). All 12 spec scenarios (5 studio, 7 project-portal) are implemented per design/ADR-0048 and traceable to passing tests. Verified fresh: infra web-hosting template tests 22 passed (web-hosting-stack.ts 100% lines, web-origins.ts 100%), web-firewall handler 12 passed, test_deps 6 passed and full project-management 1203 passed, studio 276 and portal 202 passed, openspec validate --strict valid, infra typecheck/lint clean, compliance synth of WebHostingStack clean, synthesized CSP/origins/ACL inspected (portal connect-src exactly 'self', sign-in, virtual-hosted documents host; no wildcard; studio excludes documents host), TM-1 presign reproduced (seam virtual-hosted vs default path-style), secret scan clean. Owner focus areas hold: us-east-1 CloudFront web ACL via us-east-2 custom resource with scoped IAM and ARN-guarded/bounded delete; robust CSP/headers; runtime-config holds only three public identifiers; API pass-through CACHING_DISABLED + ALL_VIEWER_EXCEPT_HOST_HEADER with no CustomErrorResponses; private buckets with BPA/SSE-S3/enforceSSL/OAC/source-ARN policy; callback/CORS/CSP alignment. Findings are advisory only (CR-1..CR-11: API-behavior response headers, WAF tags on update/adopt, WAF handler logging, managed-rule-set ARN account, stale demo callback, no WAF log destination, stale origin constants, pending live hosted-upload and 401 checks for the release stage, SV-1/SV-2 spec wording, vitest coverage tooling). Remaining risk: live hosted browser upload and live unauthenticated-401-through-distribution cannot be recorded until the release carrying the TM-1 fix; Playwright live e2e and dependency audit not run in this session.",
+  "refs": [],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": "05dc08b6-084a-40a1-b19f-354cd0b6ed2b",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4986"
+}

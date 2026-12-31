@@ -95,6 +95,22 @@ Released to dev, where all ten live checks passed. See ADR-0024.
   https://d1c89ifg7dyng9.cloudfront.net. Each address also serves the API paths its
   app calls, behind one web firewall (about 8 USD a month). See ADR-0048.
 
+### Fixed
+
+- **project-management:** presigned document upload URLs now use the virtual-hosted
+  documents bucket host
+  (`https://galaxy-dev-project-management-documents.s3.us-east-2.amazonaws.com/…`),
+  the exact host the portal's content security policy allows. Path-style URLs were
+  blocked by the browser before the upload was sent (TM-1); the S3 client pins
+  virtual-hosted addressing and a unit regression test asserts the presigned PUT
+  host.
+
+Released to dev with the pre-approved release command
+(`node scripts/release.mjs apply --target=dev`) on 2026-12-29: the hosting smoke
+checks passed and the project owner signed in on both apps as `galaxy-admin`. The
+upload fix needs the next release, where the hosted document upload is checked; no
+independent code or security review is on record yet.
+
 ## Reconciliation of the parallel features (2026-12-28)
 
 ### Changed

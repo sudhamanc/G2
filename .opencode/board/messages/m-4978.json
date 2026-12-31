@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-30T19:54:31.370Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-6 (minor, devops-engineer): no WAF log destination",
+  "body": "Review-code advisory (TM-4, non-blocking). infra/lib/web-hosting-stack.ts:270-273 and handler.py:28-33: the web ACL sets only CloudWatch metrics and sampled requests; after the 3-day sample window there is no trace of a blocked request. Cost trade-off acknowledged. Suggested action: accept for the showcase or add a WAF logging configuration in the custom resource and record the monthly cost.",
+  "refs": [
+    "infra/lib/web-hosting-stack.ts",
+    "infra/lambda/web-firewall/src/galaxy_web_firewall/handler.py"
+  ],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4978"
+}

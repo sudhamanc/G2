@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-30T19:54:31.326Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-5 (minor, devops-engineer): stale demo callback URL remains an allowed redirect",
+  "body": "Review-code advisory (TM-2, non-blocking). infra/lib/identity-stack.ts:44,152: DEMO_CALLBACK_URL = https://galaxy-dev.example.com/oauth2/idpresponse remains in callbackUrls of the shared PKCE web client. Not exploitable today (example.com is IANA-reserved; PKCE verifier still required) but it is an unused allowed redirect. Suggested fix: remove it or document the exact test that still needs it; keep callbackUrls to STUDIO_ORIGIN and PORTAL_ORIGIN roots.",
+  "refs": [
+    "infra/lib/identity-stack.ts"
+  ],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4977"
+}
