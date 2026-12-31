@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T19:54:31.460Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-8 (minor, devops-engineer): hosted-upload manual check and live 401 check not yet recorded",
+  "body": "Review-code advisory (non-blocking). openspec/changes/add-web-hosting/design.md:62 asks for a hosted-upload check (e2e or recorded manual check in the deploy report); factory/deploy-report.md:33-36 lacks it and the live unauthenticated 401-through-distribution check is also pending release, because the TM-1 fix (2549e9a9) is not deployed yet. Suggested action: after the next release, record the runbook §4a upload check (virtual-hosted PUT host, 200, document listed) and the smoke 401 line in the deploy report; this is the last unverified spec evidence.",
+  "refs": [
+    "openspec/changes/add-web-hosting/factory/deploy-report.md",
+    "openspec/changes/add-web-hosting/design.md",
+    "docs/runbooks/deploy-dev.md"
+  ],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4980"
+}

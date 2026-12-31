@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-30T19:47:32.908Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: add-web-hosting test stage ready for review",
+  "body": "Test stage for add-web-hosting: written factory/test-report.md (PASS, validationRun a92e1cf9-c871-4c0c-ac6a-e653ff205447:1, digest 18d438249ab6c6d520951c6f3a63bd9eecf8c7e07c270f2036aafbc21057d41c) and added tests: infra/test/web-hosting-stack.test.ts (+14 tests: both-app screen/OAC/SPA routing, redirect-to-https, API CACHING_DISABLED + ALL_VIEWER_EXCEPT_HOST_HEADER + https-only origins, CSP script-src/frame-ancestors/X-Frame-Options/HSTS/no wildcard/exact documents host, private bucket + OAC policies, runtime-config public-only + no-cache invalidation, cross-stack documents-bucket CORS origin), infra/lambda/web-firewall/tests/test_handler.py (+8: rules, us-east-1/CLOUDFRONT scope/client, adopt existing ACL, delete ARN guard/no-op, tag sorting), services/project-management/tests/test_deps.py (+2: all three presigns through the seam virtual-hosted, host follows region). Risky spots to check: (1) web-hosting-stack.test.ts synthesizes ProjectManagementStack in one test with a 300s timeout (cold uv bundle cache could be slow; cached here ~1.7s); (2) the CORS assertion duplicates PM stack props from project-management-stack.test.ts; (3) test names/assertions must map every spec scenario in both deltas (12 scenarios, all PASS locally); (4) vitest coverage on apps auth config.ts is SKIP because @vitest/coverage-v8 is absent from the lockfile (manual line audit: all executable lines exercised). Checks run: infra web-hosting jest 22 passed / 100% lines; web-firewall pytest 12 passed / 100% handler lines; project-management pytest 1203 passed / deps.py 88%; studio vitest 276 passed; portal vitest 202 passed; openspec validate --strict valid; infra typecheck+lint and ruff check/format clean. Live hosted-upload and 401-through-distribution remain pending release; Playwright live-gated.",
+  "refs": [
+    "openspec/changes/add-web-hosting/factory/test-report.md",
+    "infra/test/web-hosting-stack.test.ts",
+    "infra/lambda/web-firewall/tests/test_handler.py",
+    "services/project-management/tests/test_deps.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4966",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2026-12-30T19:54:48.335Z"
+}

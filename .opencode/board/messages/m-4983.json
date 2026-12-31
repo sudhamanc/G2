@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-30T19:54:31.594Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-11 (nit, test-engineer): vitest coverage unavailable for the two app auth config files",
+  "body": "Review-code advisory (non-blocking). factory/test-report.md:50-51 records SKIP for apps/*/src/lib/auth/config.ts coverage because @vitest/coverage-v8 is not in the repo lockfile (manual line audit: all executable lines exercised). AGENTS.md §8.7(2) asks for >=80% line coverage on changed packages. Suggested follow-up: add @vitest/coverage-v8 to the app dev dependencies/lockfile and keep the manual audit until then.",
+  "refs": [
+    "openspec/changes/add-web-hosting/factory/test-report.md"
+  ],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4983"
+}

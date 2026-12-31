@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-30T19:54:31.189Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-2 (minor, devops-engineer): WAF custom resource does not reconcile tags on update or adopt",
+  "body": "Review-code advisory (non-blocking). infra/lambda/web-firewall/src/galaxy_web_firewall/handler.py:88-104: _apply adds Tags only on create; update_web_acl and the adopt-existing-ACL path never call tag_resource. An adopted galaxy-dev-web ACL can lack the required project=galaxy, env=dev, component=web-hosting tags (AGENTS.md §7), and a change to the Tags custom-resource property never reaches AWS. Suggested fix: call tag_resource with sorted tags for the ACL ARN after create/update and cover adopt/update in test_handler.py.",
+  "refs": [
+    "infra/lambda/web-firewall/src/galaxy_web_firewall/handler.py",
+    "infra/lambda/web-firewall/tests/test_handler.py"
+  ],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4974"
+}

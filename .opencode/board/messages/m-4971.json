@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T19:54:05.777Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: SEC-1 advisory — pre-existing pillow CVE in workspace lock (not this change)",
+  "body": "Advisory (minor, non-blocking) from review-security, factory/review-security.md §6 SEC-1. pip-audit on the project-management workspace environment reports pillow 13.0.0, CVE-2026-137940, no fix version listed, pulled in by fpdf2 (report PDF export). The add-web-hosting change adds or changes no Python dependency (uv.lock unchanged; web-firewall Lambda pins boto3 only); npm audit --omit=dev is clean and the web-firewall Lambda audit found no known vulnerabilities. Track separately from add-web-hosting; record when an upgraded pillow is available. No action required for this change's PASS.",
+  "refs": [
+    "uv.lock"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4971"
+}

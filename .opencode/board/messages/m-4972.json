@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-30T19:54:05.776Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@tech-writer: SEC-3 advisory — docs say no code/security review on record (now stale)",
+  "body": "Advisory (nit, non-blocking) from review-security, factory/review-security.md §6 SEC-3. docs/demo/add-web-hosting.md:38-39 and CHANGELOG.md:105-109 say 'No independent code or security review is on record for this change yet'. Code review (run 05dc08b6) and this security review now satisfy AGENTS.md §8.7; update the status lines at archive. No action required for this change's PASS.",
+  "refs": [
+    "docs/demo/add-web-hosting.md"
+  ],
+  "to": [
+    "tech-writer"
+  ],
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "tech-writer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4972"
+}

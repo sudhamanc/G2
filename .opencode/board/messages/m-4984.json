@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-30T19:54:40.342Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4966",
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Code review (run 05dc08b6-084a-40a1-b19f-354cd0b6ed2b) answered: PASS with advisory minors only. Report at openspec/changes/add-web-hosting/factory/review-code.md. Verified fresh: digest 18d438249ab6c6d520951c6f3a63bd9eecf8c07c270f2036aafbc21057d41c unchanged; infra web-hosting tests 22 passed; web-firewall handler 12 passed; test_deps 6 passed; project-management 1203 passed; studio 276 and portal 202 passed; openspec validate strict valid; infra typecheck/lint clean; cdk-nag synth clean; synthesized CSP/origins/ACL inspected; TM-1 presign reproduced. Advisory minors CR-1..CR-11 posted as m-4973..m-4983.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4984"
+}

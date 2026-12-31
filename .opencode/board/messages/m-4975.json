@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-30T19:54:31.235Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-3 (minor, devops-engineer): WAF handler logging unconfigured",
+  "body": "Review-code advisory (non-blocking). infra/lambda/web-firewall/src/galaxy_web_firewall/handler.py:17,124: stdlib logging is unconfigured (root logger defaults to WARNING), so the delete-retry logger.info line is never emitted in CloudWatch; AGENTS.md §8.5 asks for Powertools structured logging. Suggested fix: configure logging or switch to Powertools logger, one structured line for create/adopt/update/delete-retry.",
+  "refs": [
+    "infra/lambda/web-firewall/src/galaxy_web_firewall/handler.py"
+  ],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4975"
+}

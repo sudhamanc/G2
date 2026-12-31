@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-30T19:54:31.280Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-4 (minor, devops-engineer): managed-rule-set ARN in WAF IAM may use the wrong account",
+  "body": "Review-code advisory (T-E4, non-blocking). infra/lib/web-hosting-stack.ts:98,108-111: the managed-rule-set grant is arn:...:<account>:global/managedruleset/*/* while AWS-managed rule group ARNs use the aws pseudo-account. The deployed ACL created successfully, so the grant is either unnecessary or does not match what it names. Suggested fix: confirm with aws wafv2 list-managed-rule-groups --scope CLOUDFRONT --region us-east-1 and IAM policy simulation; correct or drop the grant and keep the template test aligned.",
+  "refs": [
+    "infra/lib/web-hosting-stack.ts",
+    "infra/test/web-hosting-stack.test.ts"
+  ],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4976"
+}

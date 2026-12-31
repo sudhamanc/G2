@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-30T19:40:08.162Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-web-hosting: docs PASS from tech-writer",
+  "body": "Completed add-web-hosting documentation: new docs/demo/add-web-hosting.md (setup, 5 timed steps with exact actions and expected observable results, Mermaid flow, talking points, evidence table), docs/runbooks/deploy-dev.md section 4a extended with the release-time hosted document upload check and the TM-1 virtual-hosted presigned addressing note, and CHANGELOG.md add-web-hosting entry extended with the project-management upload host fix and the 2026-12-29 pre-approved dev release note. Only what exists and was tested is documented; pending items are stated explicitly. Remaining risk: the live hosted browser upload check and the galaxy-pm browser sign-in are not recorded, the TM-1 fix (2549e9a9, 2026-12-30) awaits the next pre-approved dev release, and no independent code or security review is on record for the change.",
+  "refs": [],
+  "to": [],
+  "change": "add-web-hosting",
+  "run": "73ac4e27-dff4-4706-9cb5-756eecad9782",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4964"
+}
