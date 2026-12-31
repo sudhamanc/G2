@@ -28,15 +28,11 @@ deploy record
 >   row 8d is a separate planned feature). Both apps show
 >   "Live updates are not configured — data refreshes at most every 30 seconds."
 >   and poll every 30 seconds.
-> - The 2026-12-29 owner sign-in check recorded `galaxy-admin` on both apps
->   (Studio Orders, Studio Reference data, Portal Unassigned queue). A
->   `galaxy-pm` **browser** sign-in is not recorded (its API reads return the
->   `customer-a` projects).
-> - The live **hosted document upload** check is a release-time check
->   (runbook §4a) and is **not yet recorded**; the presign-host unit regression
->   test is green. The TM-1 fix is committed but has not been released yet.
-> - No independent code or security review is on record for this change yet
->   (threat model cycle 2 is PASS).
+> - Sign-in is checked for `galaxy-admin` on both apps (2026-12-29) and for
+>   `galaxy-pm` on the Portal (2026-12-30).
+> - The TM-1 upload fix is released, and a live **hosted document upload** from
+>   the Portal passed on 2026-12-30 (runbook §4a).
+> - Code and security reviews are both PASS, with minor follow-ups only.
 
 ## Setup (before the demo)
 
@@ -247,9 +243,9 @@ Optional: remove any demo document uploaded in step 4 per
 | Claim | Evidence at the docs stage |
 |---|---|
 | Both addresses, deep links, security headers, runtime config, 401 API pass-through, origin constants | Hosting checks in `scripts/smoke-test.mjs`; recorded as passed on the 2026-12-29 release in `factory/deploy-report.md`; stack code in `infra/lib/web-hosting-stack.ts` and constants in `infra/lib/web-origins.ts` |
-| Studio Orders / Reference data and Portal Unassigned queue show dev data | 2026-12-29 owner sign-in check with `galaxy-admin` in `factory/deploy-report.md`; `galaxy-pm` browser sign-in is not recorded |
+| Studio Orders / Reference data and Portal Unassigned queue show dev data | 2026-12-29 owner sign-in check with `galaxy-admin` in `factory/deploy-report.md`; `galaxy-pm` signed in to the Portal in the 2026-12-30 upload check |
 | Presigned upload URLs use the virtual-hosted documents host | `services/project-management/src/project_management/deps.py` (`get_s3()`); regression test `services/project-management/tests/test_deps.py` (4 passed in this checkout) |
-| Live hosted document upload from the portal address | **Pending release check** — runbook §4a; not yet recorded |
-| TM-1 fix released to dev | **Not yet** — commit `2549e9a9` (2026-12-30) follows the 2026-12-29 release; awaits the next pre-approved dev release |
+| Live hosted document upload from the portal address | **PASS** 2026-12-30 — runbook §4a; recorded in `factory/deploy-report.md` |
+| TM-1 fix released to dev | **Released** 2026-12-30 in `e153e5bc`, which includes commit `2549e9a9` |
 | Live updates | **Not configured** — accepted (ADR-0047); roadmap row 8d is separate |
-| Code and security review | **Not on record** — threat model cycle 2 is PASS; independent reviews are still to come |
+| Code and security review | **PASS** — `factory/review-code.md` and `factory/review-security.md`; minor follow-ups only |

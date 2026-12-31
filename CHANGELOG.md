@@ -108,8 +108,8 @@ Released to dev, where all ten live checks passed. See ADR-0024.
 Released to dev with the pre-approved release command
 (`node scripts/release.mjs apply --target=dev`) on 2026-12-29: the hosting smoke
 checks passed and the project owner signed in on both apps as `galaxy-admin`. The
-upload fix needs the next release, where the hosted document upload is checked; no
-independent code or security review is on record yet.
+upload fix was released on 2026-12-30, and a document upload from the hosted Portal
+passed. Code and security reviews are both PASS.
 
 ## Reconciliation of the parallel features (2026-12-28)
 

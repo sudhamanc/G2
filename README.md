@@ -102,7 +102,7 @@ mappings are **planned** per the [full-platform roadmap](docs/roadmap/full-platf
 ## Architecture at a glance
 
 The end-to-end flow. Every component and simulator below is built. The **ADK
-agents are planned**, and the two UIs are partly built and not hosted yet
+agents are planned**, and the two UIs are partly built and hosted in dev
 ([full platform](docs/roadmap/full-platform.md)).
 
 ```mermaid
@@ -371,7 +371,8 @@ workflow), **TMF672** (identity), **TMF652 / TMF640** (integration hub).
 Two React SPAs, extended one factory run at a time. Today the Project Portal has
 projects, documents and notes, the release hierarchy, and live order and site
 status. Galaxy Studio has reference data, orders with the live plan graph, the
-fallout queue and the umbrella-order cockpit. Neither is hosted yet. The full
+fallout queue and the umbrella-order cockpit. Both are hosted
+in dev at public addresses with sign-in. The full
 target scope:
 
 - **Project Portal** — for customer project managers: portfolio health (RAG)
