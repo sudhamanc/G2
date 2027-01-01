@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T20:12:28.027Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: review-security PASS from security-reviewer",
+  "body": "PASS re-review of harden-studio-shell-and-admin on the merged checkout at digest 9dcf30bd9de3e71e04cbcdff0d8e4c7976431dcee753b236b7121559c26e6c5d (test receipt 0eb9322c-abb1-4802-8e07-535758e70814:1; digest verified identical before and after). Reviewed the whole change vs merge-base origin/main 896ec001 (HEAD 5ef9632d, implementation 807656bb): changed set contains no banned paths, and main's merged delta 9ec87ce1..896ec001 does not touch apps/studio, the web-hosting/identity/model-registry stacks, or identity-access/model-registry services/contracts, so this change's security controls are unchanged. TH-1/TH-2 test-harness fixes reviewed and confirmed not to weaken the security suite: _base_ref() now uses merge-base(HEAD, origin/main|main) (verified origin/main = main = merge-base = 896ec001); the scope test still asserts a non-empty diff and the same banned prefixes/names; additive-only rules unchanged; merge-base cannot be moved by branch state (if the branch were merged into main, merge-base==HEAD makes 'assert changed' fail loudly rather than pass vacuously). The contract digest guard pins Studio-consumed contract digests and asserts no contracts/** delta vs branch base (36-file count kept). Re-ran in this checkout: security+contract+integration 34 passed, seed 21 passed, infra 22 passed, Studio 766/766 on two runs, npm audit root+Studio 0 vulnerabilities, pip-audit SKIP (no Python manifest changed), no credential patterns in added lines. V-1..V-18 remain covered and the threat-model mitigations are present; accepted residuals R1/TM-3, R2, R3, R5, R6 and the ui-kit Dialog.Trigger follow-up recorded with owners. Advisory minors, non-blocking: F-1 (adminNavigation.test.tsx:379 jsdom window.scrollTo flake, unchanged, owner frontend-developer; both full Studio runs passed this time) and F-2 (new, owner test-engineer: _base_ref() falls back to HEAD if both main refs are absent, which could let the scope/additive checks pass vacuously; both refs present in this checkout). No blocker or major. Thread m-6107 acked and answered (m-6114); F-2 posted as m-6113.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "2deda5a7-c9f9-4e18-a355-59412adf9bda",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6115"
+}

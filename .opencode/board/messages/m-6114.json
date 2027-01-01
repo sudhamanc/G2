@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T20:11:33.355Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-6107",
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Re-review on the merged checkout complete: PASS. Report updated at openspec/changes/harden-studio-shell-and-admin/factory/review-security.md for digest 9dcf30bd9de3e71e04cbcdff0d8e4c7976431dcee753b236b7121559c26e6c5d, test receipt 0eb9322c-abb1-4802-8e07-535758e70814:1 (digest re-verified identical before/after). TH-1/TH-2 reviewed and confirmed not to weaken the security suite: _base_ref() is now merge-base(HEAD, origin/main|main) (verified origin/main = main = merge-base = 896ec001); the scope test still asserts a non-empty diff and the same banned prefixes/names, the additive-only rules are unchanged, and if the branch were merged into main merge-base==HEAD makes 'assert changed' fail loudly rather than pass vacuously; main cannot absorb this branch's out-of-scope edits. Contract digest guard now pins Studio-consumed contracts and asserts no contracts/** delta vs branch base (CONTRACT_FILE_COUNT 36 kept). Main's merged delta (9ec87ce1..896ec001) does not touch apps/studio, infra web-hosting/identity/model-registry stacks, or identity-access/model-registry services/contracts, so this change's security controls are unchanged. Re-ran in this checkout: security+contract+integration 34 passed, seed 21, infra 22, Studio 766/766 on two runs, npm audit root+studio 0 vulns, no credential patterns in added lines. V-1..V-18 remain covered; residuals R1/TM-3, R2, R3, R5, R6 and the ui-kit Dialog.Trigger follow-up recorded with owners. F-1/OBS-1 remains advisory (passed 766/766 both runs this time). New advisory F-2 (owner test-engineer, non-blocking): _base_ref() falls back to 'HEAD' if both origin/main and main refs are absent, which could let the scope/additive checks pass vacuously; normal review/CI checkout has the refs (verified), suggest fail-loud guard. No blocker or major.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6114"
+}

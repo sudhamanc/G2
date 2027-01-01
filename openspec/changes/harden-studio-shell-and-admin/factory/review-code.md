@@ -1,98 +1,158 @@
 # Code review: harden-studio-shell-and-admin
 
-- **Verdict: PASS** (no blocker or major findings; three advisory items below)
-- **Implementation digest reviewed:** `e42ecded2699b2b21b7ea775537e499b0437955b2ab37b4aa0dfde09aaafb534`
-  — `evidence digest harden-studio-shell-and-admin` returned this value before the
-  review began and again after it finished; it matches the digest handed to this
-  stage.
-- **Test receipt:** `testRun` `a429dd3c-d203-401e-9728-7f763cf5e54e:1`
+- **Verdict: PASS** (no blocker or major findings; advisory items listed below)
+- **Implementation digest reviewed:** `9dcf30bd9de3e71e04cbcdff0d8e4c7976431dcee753b236b7121559c26e6c5d`
+  — `evidence digest harden-studio-shell-and-admin` returned this value before
+  the review began and again after it finished; it matches the digest handed to
+  this stage.
+- **Test receipt:** `testRun` `0eb9322c-abb1-4802-8e07-535758e70814:1`
   (validation run `e0954ba5-bb89-49d9-8de6-93b7a20c2e30:1`)
-- **Run:** `441ef3c0-2383-47ef-ab99-4917284aa2c3`, attempt 1
-- **Branch / base:** `change/harden-studio-shell-and-admin` at base `9ec87ce1`
+- **Run:** `0f10aa77-adbd-4d11-a90b-def14533e8e7`, attempt 1 (repeat review on the
+  merged, re-tested checkout)
+- **Branch / history:** `change/harden-studio-shell-and-admin` at HEAD
+  `5ef9632d`; product commit `807656bb`; parent and merge-base with
+  `origin/main` `896ec001`.
 - **Reviewed by:** code-reviewer; all checks run in this checkout.
+
+## Review history
+
+- **First review** (run `441ef3c0-…`, digest `e42ecded…b534`, base `9ec87ce1`):
+  PASS with advisory CR-1..CR-3, no blocker or major finding. The product code
+  at digest `9dcf30bd` is the same product code (`807656bb`): the files under
+  `apps/studio`, `infra`, `docs/demo`, `docs/runbooks`, `tests/contract`,
+  `tests/integration`, `tests/security` and `tests/e2e` are unchanged since that
+  review, and the only edits after the main merge are `5ef9632d` (two test-harness
+  base-scope fixes, the test report and board messages) — confirmed by
+  `git show 5ef9632d --stat`.
+- **This review** covers the whole change at the merged digest again, the main
+  merge delta, and the TH-1 / TH-2 test-harness changes called out in the
+  handoff.
 
 ## Scope reviewed
 
-Every file the change touches (modified and untracked) was read:
+Every file the change touches relative to its branch base `896ec001` was
+re-read/verified:
 
-- **Modified app files:** `apps/studio/src/App.tsx`,
-  `src/lib/api/clients.tsx`, `src/lib/auth/config.ts`, `src/lib/roles.ts`,
-  `src/router.tsx`, `src/routes/RootLayout.tsx`, `apps/studio/vite.config.ts`,
-  `apps/studio/vite.proxy.ts`, `apps/studio/README.md`.
-- **New app files:** `src/lib/navigation.ts`,
-  `src/lib/auth/SessionCacheReset.tsx`, `src/lib/a11y/useDialogFocusReturn.ts`,
-  `src/routes/RouteLoading.tsx`, `src/components/AdminScreenFrame.tsx`,
-  `src/components/ConfirmDialog.tsx`, `src/components/RefusalBanner.tsx`,
+- **App (`apps/studio`):** modified `src/App.tsx`, `src/lib/api/clients.tsx`,
+  `src/lib/auth/config.ts`, `src/lib/roles.ts`, `src/router.tsx`,
+  `src/routes/RootLayout.tsx`, `vite.config.ts`, `vite.proxy.ts`, `README.md`;
+  new `src/lib/navigation.ts`, `src/lib/auth/SessionCacheReset.tsx`,
+  `src/lib/a11y/useDialogFocusReturn.ts`, `src/routes/RouteLoading.tsx`,
+  `src/components/{AdminScreenFrame,ConfirmDialog,RefusalBanner}.tsx`,
   `src/features/admin-common/{adminCommand,adminQueryKeys,adminResponse,adminState}.ts`,
   `src/features/role-definitions/{RoleDefinitionsScreen.tsx,RoleFormDialog.tsx,roleDefinitionsQueries.ts}`,
   `src/features/model-registry/{ModelRegistryScreen.tsx,ModelProfileFormDialog.tsx,AgentBindingDialog.tsx,modelRegistryFormat.ts,modelRegistryQueries.ts}`,
   `src/features/audit-trail/{AuditTrailScreen.tsx,AuditFilters.tsx,AuditEntryDetailDialog.tsx,auditTrailFormat.ts,auditTrailQueries.ts}`.
-- **Modified infra files (write-scope-granted tasks 4.1 / 4.2):**
-  `infra/lambda/seed/src/galaxy_seed/seed.py`,
-  `infra/lambda/seed/src/galaxy_seed/store.py`,
+- **Infra (write-scope-granted tasks 4.1 / 4.2):**
+  `infra/lambda/seed/src/galaxy_seed/{seed.py,store.py}`,
   `infra/lambda/seed/tests/test_seed.py`, `infra/lib/model-registry-stack.ts`,
   `infra/lib/web-hosting-stack.ts`, `infra/bin/galaxy.ts`,
   `infra/test/web-hosting-stack.test.ts`.
-- **Tests:** the 12 Studio test files under `apps/studio/src/test/` (new and
-  changed), `apps/studio/src/lib/navigation.test.ts`,
-  `tests/{contract,integration,security}/test_studio_shell_and_admin.py`,
+- **Tests:** the 12 Studio test files under `apps/studio/src/test/` plus
+  `apps/studio/src/lib/navigation.test.ts`;
+  `tests/{contract,integration,security}/test_studio_shell_and_admin.py`;
   `tests/e2e/studio-shell-and-admin.spec.ts`.
 - **Docs:** `docs/demo/harden-studio-shell-and-admin.md`,
   `docs/runbooks/studio-shell-and-admin.md`.
 - **Change records:** `proposal.md`, `specs/studio/spec.md`, `design.md`,
-  `tasks.md`, `factory/threat-model.md`, `factory/test-report.md`.
+  `tasks.md`, `factory/{threat-model,test-report}.md`.
+- **Delta since the first review:** `5ef9632d — tests/contract/test_studio_shell_and_admin.py`
+  (TH-1), `tests/security/test_studio_shell_and_admin.py` (TH-2),
+  `factory/test-report.md`.
+- **Merged main delta (`9ec87ce1..896ec001`):** `contracts/openapi/orchestration.yaml`,
+  `contracts/asyncapi/orchestration.yaml`, `services/orchestration/**`,
+  `docs/adr/0053-plan-item-site-binding-at-creation.md`, the orchestration spec
+  and its tests, `docs/roadmap/full-platform.md` and the walking-skeleton demo
+  scripts/docs. None of it touches `apps/studio`, `packages/**`, the consumed
+  `identity-access`/`model-registry` contracts, `openspec/specs/studio` or this
+  change's docs.
 
-Delivered tests modified by the change only receive the new required
-`modelRegistry` client member (`auth.test.tsx`, `usersAndGroupsEditors.test.tsx`,
-`usersAndGroupsScreen.test.tsx`); no delivered assertion was changed or
-weakened. `packages/**`, `contracts/**`, `package.json`/lockfiles, `services/**`,
-`simulators/**`, `agents/**` and `CHANGELOG.md` have an empty diff against
-`9ec87ce1`. The modified `.opencode/agents/*.md` files in the working tree are
-the factory permission sync (they grant this stage's allowed write and the
-planner's task writes), not part of the change's code.
+`git diff 896ec001..HEAD --name-only -- contracts services simulators agents packages docs/architecture docs/adr CHANGELOG.md package.json package-lock.json uv.lock pyproject.toml`
+is empty: this branch adds no production, contract, service, package or
+shared-package change beyond the reviewed change. The modified
+`openspec/changes/harden-studio-shell-and-admin/factory/log.md` and the two
+untracked board messages in the working tree are director/board records, not
+change code.
 
 ## Summary
 
-The implementation matches the delta spec and the design (HLD + LLD) closely.
-The Studio shell renders the Operations and Admin areas from one `NAV_AREAS`
-source, filtered by `useRoles()` and `canSeeEntry`; `ADMIN_ROLES = [ROLES.admin]`
-is the single gate for the navigation entries and the three routes. Each admin
-route mounts its screen inside `<RoleGate roles={ADMIN_ROLES}>`, so a gate miss
-renders the delivered `AccessRefused` naming `admin` and the gated child never
-mounts — verified by component tests asserting zero recorded calls.
+The change still implements every requirement of the studio delta and the
+design (HLD + LLD) at the merged digest:
 
-The three screens consume only delivered operations through the generated
-clients: roles list/create/patch, profile list/create/patch/activate/deactivate/
-test, binding list/create/patch, platform and registry audit lists plus the
-audit detail read. Commands carry one `Idempotency-Key` per submission, reused on
-a 503/network retry, cleared on success, edit and 400/409; the connectivity test
-carries no key and no body; `PATCH` requests use `application/merge-patch+json`.
-Error mapping is as designed: 403 → screen-level `AccessRefused` with the server
-reason and correlation id and `removeQueries` on the `admin` prefix; 400/409 →
-`RefusalBanner` (`role="alert"`) rendering the server reason, message and
-correlation id verbatim with list refresh via `onSettled`; 503/network/non-JSON
-200 → `ErrorState` with correlation id (null for network/non-JSON) and a Retry
-that re-reads only the failed interface. List reads use `expectList`, the audit
-detail uses `expectRecord`, `staleTime: 0`, `refetchOnMount: 'always'`, no
-polling and no live subscription.
+- **Navigation and gating.** `lib/navigation.ts` `NAV_AREAS` + `canSeeEntry` is
+  the one source for the grouped Operations/Admin areas; `RootLayout` filters by
+  `useRoles()`. `ADMIN_ROLES = [ROLES.admin]` gates the three admin entries and
+  the three routes, each mounted inside `<RoleGate roles={ADMIN_ROLES}>` so a
+  gate miss renders `AccessRefused` naming `admin` and the gated child never
+  mounts — component tests assert zero recorded calls and no screen test id.
+- **Screens.** Role definitions (`/admin/roles`), Model registry
+  (`/admin/model-registry`) and Audit trail (`/admin/audit`) consume only
+  delivered operations through the generated clients; loading, empty, refused
+  and error-with-correlation-id-and-retry states are all rendered; a failed read
+  never renders an empty list; the audit screen keeps two independent list
+  states.
+- **Commands and idempotency.** One `Idempotency-Key` per submission or
+  confirmation, reused on a 503/network retry with the same body, cleared on
+  success, on an edit and on 400/409/403; the connectivity test sends no key and
+  no body; the three `PATCH` operations send `application/merge-patch+json`.
+- **Error mapping.** 403 → screen `AccessRefused` with the server reason and
+  correlation id and `removeQueries` on the `admin` prefix; 400/409 →
+  `RefusalBanner` (`role="alert"`) with the server reason, message and
+  correlation id verbatim and list refresh via `onSettled`; 503/network and a
+  non-JSON 200 SPA fallback → `ErrorState` with the correlation id (null for
+  network/non-JSON) and a retry re-reading only the failed interface.
+- **Secrets and accessibility.** Secret references only (no credential field
+  anywhere, secret reference text field with help text); A11Y-1 focus return
+  lives in `apps/studio` (`useDialogFocusReturn` + local `ConfirmDialog` on the
+  delivered `Modal`) with `packages/ui-kit` unchanged; WCAG labels, live
+  regions, text-plus-icon status, axe checks over every state and dialog.
+- **Infra / seed.** Additive deferred hosting lines (six Studio forwarding
+  paths, Studio API pick, Studio runtime config `VITE_MODEL_REGISTRY_API_BASE_URL: '/'`,
+  `ModelRegistryStack.apiEndpoint`, `galaxy.ts` wiring) with no new origin, CSP
+  entry, IAM, secret or resource; the seed converges the `admin` `identity_role`
+  row to `is_system = true` with one parameterized `UPDATE` scoped to
+  `name = %s AND is_system = false` and adds no group, user, user-role row,
+  IAM or secret.
 
-Secret references only: the profile form has no credential-value control, the
-secret-reference field is a plain labelled text input with help text, and the
-reference is rendered as text in the form and the table. System-role names are
-read-only text with no input control; profile names are read-only in edit; there
-is no state field. The A11Y-1 focus-return fix stays inside `apps/studio`
-(`lib/a11y/useDialogFocusReturn.ts` plus the local `ConfirmDialog` on the
-delivered `Modal`); `packages/ui-kit` is unchanged. The deferred hosting lines
-are additive (six Studio forwarding paths, Studio `apis` pick, Studio runtime
-config `VITE_MODEL_REGISTRY_API_BASE_URL: '/'`, `ModelRegistryStack.apiEndpoint`,
-`galaxy.ts` wiring) with no new origin, CSP entry, IAM role, secret or resource.
-The seed adds the `admin` `identity_role` row as a system role with one
-parameterized converging `UPDATE` scoped to `name = %s AND is_system = false`
-and no new group, user, user-role row, IAM or secret.
+No blocker or major finding in the product code. The TH-1 and TH-2 test-harness
+changes did not weaken any assertion (verified below). Advisory CR-1..CR-3 remain
+open as non-blocking notes for the frontend owner, and one new advisory (CR-4)
+and one merged-main observation (O-1) are recorded.
 
-No blocker or major finding. Three advisory items (documentation drift, unused
-speculative formatter exports, and a numeric-input serialisation nit) are listed
-below and were posted to the board as non-actionable adviser messages.
+## TH-1 and TH-2 strictness check (the test-harness delta)
+
+| Item | Change | Is any assertion weakened? |
+|---|---|---|
+| **TH-1** — `tests/contract/test_studio_shell_and_admin.py` `test_studio_contract__contracts__digest_guard_unchanged` | The pre-merge whole-set SHA-256 digest over all 36 contract files is replaced by: (a) the three pinned SHA-256 digests for the Studio-consumed contracts (`openapi/identity-access.yaml`, `openapi/model-registry.yaml`, `asyncapi/model-registry.yaml`); (b) the unchanged contract-file count (`CONTRACT_FILE_COUNT = 36`); (c) a new assertion that `git diff --name-only <merge-base HEAD origin/main> -- contracts` is empty and `git ls-files --others --exclude-standard contracts` is empty (no contract/AsyncAPI file changed or added by this change). | **No.** The absolute byte-pin still guards every Studio-consumed contract; the whole-set pin could not remain absolute once main legitimately edited `orchestration.yaml`. The new delta assertion is stricter than a whole-set pin for *this* change's edits (it reports the exact changed paths) and covers both committed and untracked files. The only reduction is that a change to a *non-consumed* contract already merged on main is allowed — which is the correct scope, not this change's edit. |
+| **TH-2** — `tests/security/test_studio_shell_and_admin.py` `_base_ref()`, used by `_changed_paths()` (scope assertion) and `_added_lines()` (additive infra diff) | The fixed pre-merge base `9ec87ce1` is replaced by `git merge-base HEAD origin/main` (falling back to `main`, then `HEAD`). | **No.** `_changed_paths()` = `git diff --name-only <base>` + `git ls-files --others --exclude-standard`, so it still enumerates every file this change touches (including untracked) and still fails on any file under the banned prefixes or manifests. `_added_lines()` still scopes the additive-only infra check to this change's added lines. The fallback to `HEAD` only applies in a checkout with neither `origin/main` nor `main`, the same fallback shape the pre-merge code had. |
+
+Both tests pass in this checkout (34/34 Python tests). Neither change touches
+product code, and neither weakens the contract digest pin, the scope assertion or
+the additive-diff assertion.
+
+## Merged main delta — effect on this change
+
+- Main's merge (`896ec001`) adds the plan-item-site work: orchestration
+  `commands.py` / `plan_builder.py` changes, orchestration contract and AsyncAPI
+  edits, ADR-0053, orchestration spec and tests, roadmap and walking-skeleton
+  demo updates. **No file** in that delta touches `apps/studio`, `packages/**`,
+  the consumed `identity-access`/`model-registry` contracts, `tests/contract/test_studio_shell_and_admin.py`,
+  `tests/integration/test_studio_shell_and_admin.py` or this change's demo/runbook.
+- The change's own behaviour is unaffected: its Studio, contract, integration and
+  security suites are green at this digest, and the orchestration service change
+  is not called by the admin screens (they call `identity-access` and
+  `model-registry` only).
+- **Merged-main observation O-1 (not a finding against this change):**
+  `tests/security/test_plan_item_sites.py::test_threat_model__v12__no_infra_migration_package_ui_agent_simulator_or_generated_client_change`
+  (from main, change `bind-plan-items-to-their-site`) hard-codes base commit
+  `8e2f56b6` and asserts `git diff --name-only 8e2f56b6 -- infra packages apps …`
+  is empty. On this branch it fails because this branch changes `apps/studio`,
+  `infra/**` and `packages`-adjacent paths — i.e. the test fails for any later
+  branch that touches those paths, not because of this change. It is outside
+  this change's required suites and is recorded as a known environment note in
+  `factory/test-report.md`; it should be fixed by its owner (test-engineer of
+  the merged change) to scope the check to the branch merge-base or the change's
+  own file list.
 
 ## Findings
 
@@ -100,61 +160,36 @@ below and were posted to the board as non-actionable adviser messages.
 |---|---|---|---|---|---|
 | CR-1 | minor | advisory | frontend-developer | `apps/studio/src/features/model-registry/ModelRegistryScreen.tsx:26-28` | Header comment still says activate/deactivate is wired through "the delivered `ConfirmAction`", but the screen uses the local `ConfirmDialog` (A11Y-1). |
 | CR-2 | minor | advisory | frontend-developer | `apps/studio/src/features/model-registry/modelRegistryFormat.ts:37-39,48-51,64-66,72-76`; `apps/studio/src/features/audit-trail/auditTrailFormat.ts:30-33` | Unused exported helpers (`formatChangedField`, `formatList`, `auditOutcomeTone`, `profileStateTriggerTestId`, audit `formatList`) are called only by tests; `auditOutcomeTone` duplicates the inline tone mapping in `AuditTrailScreen.tsx:142` and `AuditEntryDetailDialog.tsx:86`. |
-| CR-3 | nit | advisory | frontend-developer | `apps/studio/src/features/model-registry/ModelProfileFormDialog.tsx:68-72` | `parseNumeric` returns `Number(trimmed)` with no finite check, so a malformed timeout/max-tokens entry yields `NaN`, serialised as `null` in the JSON body instead of a client omission. |
+| CR-3 | nit | advisory | frontend-developer | `apps/studio/src/features/model-registry/ModelProfileFormDialog.tsx:68-72` | `parseNumeric` returns `Number(trimmed)` with no finite check, so a malformed timeout/max-tokens entry yields `NaN`, serialised as `null` in the JSON body instead of being omitted. |
+| CR-4 | minor | advisory | test-engineer | `tests/contract/test_studio_shell_and_admin.py:948-952` (`_git`) | The new TH-1 helper `_git` returns the `CompletedProcess` without asserting `returncode == 0` (the security suite's `_git` does assert it). If `git` fails (not a repository, missing binary, permissions), `stdout` is empty and the no-contract-delta assertion passes silently. |
 
-### CR-1 — stale header comment in `ModelRegistryScreen.tsx` (minor, advisory)
+### CR-1..CR-3 — unchanged from the first review (advisory)
 
-**Problem.** The file header states the confirmations are wired through "the
-delivered `ConfirmAction`" and "the delivered `ConfirmAction`" plus
-`useTestModelProfile`; the implementation replaced `ConfirmAction` with the local
-`ConfirmDialog` (as design › UI › Dialog focus return prescribes).
+The product code is unchanged since the first review, so CR-1 (stale header
+comment), CR-2 (unused/speculative formatter exports and duplicated audit outcome
+tone) and CR-3 (malformed numeric input serialises as `null`) stand exactly as
+reported before. None affects observable behaviour, tests or security properties.
 
-**Why it matters.** Maintainability: a reader of the screen's own contract
-description would expect ui-kit `ConfirmAction` and could reintroduce the
-focus-return gap, or look for a dependency that is not there.
+### CR-4 — TH-1 `_git` helper does not assert the git exit code (minor, advisory)
 
-**Suggested fix.** Update the header comment to name `ConfirmDialog` (local, on
-the delivered `Modal`). No behavior change.
+**Problem.** `_git()` in `tests/contract/test_studio_shell_and_admin.py` returns
+the `CompletedProcess` and both new calls (`git diff --name-only base -- contracts`
+and `git ls-files --others --exclude-standard contracts`) only read `.stdout`
+without checking `returncode`. The companion helper in
+`tests/security/test_studio_shell_and_admin.py` asserts `returncode == 0`
+(`f"git {' '.join(args)} failed …"`).
 
-### CR-2 — unused formatter exports and duplicated audit outcome tone (minor, advisory)
+**Why it matters.** The no-contract-delta check is the part of TH-1 that
+protects contracts other than the three consumed ones; if git fails (not a git
+checkout, missing binary, permission), the assertion silently sees no changed
+paths and passes. The three consumed contracts remain protected by their pinned
+digests, so the risk is limited to the non-consumed contract files.
 
-**Problem.** `modelRegistryFormat.ts` exports `formatChangedField`, `formatList`,
-`auditOutcomeTone` and `profileStateTriggerTestId`, and `auditTrailFormat.ts`
-exports `formatList`, but no production module calls them — only the unit tests
-in `modelRegistryDialogs.test.tsx` and `auditTrailScreen.test.tsx`. The audit
-outcome tone (`outcome === 'success' ? 'success' : 'danger'`) is written inline
-in `AuditTrailScreen.tsx:142` and again in `AuditEntryDetailDialog.tsx:86`
-instead of using the helper whose documented purpose is exactly that mapping.
+**Suggested fix.** Assert `returncode == 0` in `_git` (mirroring the security
+suite's `_git`), or check `completed.returncode == 0` at the two call sites.
+Advisory only.
 
-**Why it matters.** Dead code ships in the JS chunks and the tests that cover it
-exercise unreferenced functions rather than screen behaviour; two sources of
-truth for the outcome tone can drift.
-
-**Suggested fix.** Either use `auditOutcomeTone` in the two audit screens and
-delete the helpers with no consumer, or drop the unused exports and their unit
-assertions. Note that `design.md` › Rendering conventions lists `formatValue` /
-`formatChangedField` / `formatTimestamp` / `formatList` as the shared formatter
-set, so the design owner may prefer to keep the names and actually use them on
-the audit screens; the tone helper and the trigger-test-id helper are not in the
-design and can go.
-
-### CR-3 — malformed numeric timeout/max-tokens serialises as `null` (nit, advisory)
-
-**Problem.** `parseNumeric` returns `Number(trimmed)`; for `"90s"` or `"ten"` it
-returns `NaN`, and `JSON.stringify` turns `NaN` into `null`, so the request body
-carries `timeoutSeconds: null` / `maxTokens: null` rather than being omitted or
-rejected client-side.
-
-**Why it matters.** Low: the platform still answers 400 naming the field, which
-D9 requires to be rendered verbatim, so the user sees a refusal either way. The
-body misstates the input, though, and no test covers the malformed case.
-
-**Suggested fix.** Return `undefined` when `!Number.isFinite(value)` (treating a
-malformed value like an empty one per design D9's "empty string → omitted"), or
-keep `Number` and add a test that a malformed value is refused with the server
-400. Advisory only.
-
-## Correctness against the spec delta and the design
+## Correctness against the spec delta and the design (re-verified at this digest)
 
 | Requirement / design decision | Verified in code | Result |
 |---|---|---|
@@ -162,7 +197,7 @@ keep `Number` and add a test that a malformed value is refused with the server
 | Three admin screens usable only by platform admins; non-admin sees `AccessRefused` naming the role, no data, zero requests; 403 renders access refused with reason and correlation id; access change needs a new token | `<RoleGate roles={ADMIN_ROLES}>` wraps each screen (`RoleDefinitionsScreen.tsx:197`, `ModelRegistryScreen.tsx:730`, `AuditTrailScreen.tsx:328`); gate miss renders before any hook mounts; 403 paths set screen refusal and call `removeQueries` on the `admin` prefix | PASS |
 | Loading, empty and retryable failure states; never an empty list in place of a failed read; failed read shows correlation id and a retry that re-reads the failed interface | `DataTable` receives `isLoading`/`error`/`onRetry`/`correlationId`; `listState` precedence error→loading→empty; `expectList`/`expectRecord` throw on non-JSON 200 with no correlation id; two independent lists on the audit screen | PASS |
 | Role definitions: list, create, update; system role name read-only with no input control; blank name rejected before a request; minimal merge-patch diff; empty diff sends nothing; refusals leave the list unchanged | `RoleDefinitionsScreen.tsx`, `RoleFormDialog.tsx` (`validate`, `buildAttempt`, `isSameBody` key reuse), `roleDefinitionsQueries.ts` (`onSettled` invalidate) | PASS |
-| Admin commands carry one `Idempotency-Key` per submission/confirmation, reused on retry; duplicate applies once; connectivity test sends no key | dialogs keep `PendingCommand` on retryable outcomes and clear on success/edit/400/409/403; `executeStateChange` keeps the per-`profileId|action` key ref on 503; `useTestModelProfile` sends `params.path` only (no header, no body) | PASS |
+| Admin commands carry one `Idempotency-Key` per submission/confirmation, reused on retry; duplicate applies once; connectivity test sends no key | dialogs keep `PendingCommand` on retryable outcomes and clear on success/edit/400/409/403; `executeStateChange` keeps the per-profile-and-action (`profileId` + `action`) key ref on 503; `useTestModelProfile` sends `params.path` only (no header, no body) | PASS |
 | Model registry lists every profile field and bindings; secret reference only; no credential field | `profileColumns` (10 fields + state badge + actions), `bindingColumns`; `ModelProfileFormDialog` secret-reference text input with `aria-describedby` help, no `type="password"` | PASS |
 | Create/edit profiles; name and state not editable; fallback choice from existing profiles plus "No fallback" | `ModelProfileFormDialog` read-only name in edit, no state field, fallback select excludes the edited profile; create omits an absent fallback, edit sends `null` when cleared | PASS |
 | Activate/deactivate with keyboard-operable confirmation; dismiss sends nothing; 409 refreshes state; 403 leaves the state | `ConfirmDialog` (cancel/Escape through `Modal.onOpenChange`), `openConfirmation` triggers, `executeStateChange` outcome mapping, `onSettled` invalidation | PASS |
@@ -172,72 +207,66 @@ keep `Number` and add a test that a malformed value is refused with the server
 | Client wiring: `MODEL_REGISTRY_TMF_BASE`, `VITE_MODEL_REGISTRY_API_BASE_URL` with runtime-config override and empty/`/` = same-origin; `authFetch` keeps `Idempotency-Key` and merge-patch `Content-Type` | `clients.tsx:37,146-149`, `config.ts:94`, `App.tsx:47` (added to the `useMemo` dependency array) | PASS |
 | Guarded dev proxy: `GALAXY_MODEL_REGISTRY_PROXY_TARGET`, https + `execute-api.us-east-2` host only, no userinfo/path/query/hash, invalid stops the dev server, not in the build, no raw echo | `vite.proxy.ts` (`resolveGuardedProxyTarget` shared with the event hub), `vite.config.ts:22,38-58`; env literal absent from `apps/studio/src` and `dist` | PASS |
 | Sign-out clears the in-memory query cache (TM-2) | `SessionCacheReset.tsx` rendered in `AppInner` under `ClientsProvider`; clears only on `signedOut`, deps `[status, queryClient]` | PASS |
-| A11Y-1 focus return within `apps/studio`; `packages/ui-kit` unchanged | `useDialogFocusReturn.ts` + `ConfirmDialog.tsx`; `packages/**` diff is empty | PASS |
+| A11Y-1 focus return within `apps/studio`; `packages/ui-kit` unchanged | `useDialogFocusReturn.ts` + `ConfirmDialog.tsx`; `packages/**` diff empty against `896ec001` | PASS |
 | Seeded `admin` system role (TM-1) | `seed.py` calls `store.ensure_system_role("admin", ADMIN_ROLE_DESCRIPTION)`; `store.py` insert-or-scoped-UPDATE, parameterized; no new group/user/user-role | PASS |
 | Deferred hosting lines (D8) | `web-hosting-stack.ts` prefix + Studio pick + runtime config; `model-registry-stack.ts` `apiEndpoint`; `galaxy.ts` wiring; stack test asserts six Studio paths | PASS |
-| Contracts unchanged; generated clients unchanged and in sync | `contracts/**` diff empty; contract digest guard and codegen byte-comparison test pass | PASS |
+| Contracts unchanged; generated clients unchanged and in sync | consumed-contract digests pinned and green; no contract/AsyncAPI delta vs `896ec001`; codegen byte-comparison test green | PASS |
 
-## Standards and constraints checked
+## Standards and constraints checked at this digest
 
-- **TypeScript strict, no `any`:** `npm run typecheck -w apps/studio` exits 0; grep
-  finds no `: any` / `as any` / `<any>` in the change's sources (the matches
-  found are prose in comments).
+- **TypeScript strict, no `any`:** `npm run typecheck -w apps/studio` exits 0; no
+  `: any` / `as any` / `<any>` in the change's sources (matches are comments).
 - **Untrusted text / no HTML injection:** no `dangerouslySetInnerHTML`,
-  `dangerously`, `innerHTML`, `href={`, `src={`, `window.open`, `eval(` or
-  `new Function` in non-test Studio sources; every server string is a JSX text
-  child or `<code>`; `baseUrl` rendered with `formatValue` as text.
-- **Tokens and secrets:** tokens stay in memory (delivered `AuthProvider`);
-  `localStorage` appears nowhere in Studio sources; `sessionStorage` only in the
-  delivered `lib/auth/cognito.ts` PKCE verifier/state; no `console.*` in
-  non-test Studio sources; no credential-value control or value anywhere; the
-  proxy target env var is non-`VITE_` and absent from `src`/`dist`.
-- **No new dependency / manifest change:** `package.json`,
-  `package-lock.json`, `apps/studio/package.json` unchanged; no new workspace
-  package.
-- **TMF630 / contracts:** generated clients only, `params.path`/`params.query`,
-  merge-patch `Content-Type` on the three `PATCH` operations, `Idempotency-Key`
-  via `params.header` on commands and absent on the connectivity test,
-  collections `limit=200` with `X-Total-Count` footer text, TMF `Error` rendered
-  verbatim.
-- **WCAG 2.2 AA:** labelled controls, `aria-invalid`/`aria-describedby` on the
-  invalid role-name input, `role="alert"` on refusal/error/access-refused,
-  `aria-live="polite"` on the connectivity region, `role="status"` on
-  `RouteLoading`, status conveyed by `StatusBadge` label + icon and by text for
-  the system-role cell, axe checks over every screen state and open dialog.
+  `innerHTML`, `href={`, `src={}`, `window.open`, `eval(` or `new Function` in
+  non-test Studio sources.
+- **Tokens and secrets:** tokens in memory only; no `localStorage` in Studio
+  sources; no `console.*` in non-test Studio sources; no credential-value control
+  or value; the proxy env var is non-`VITE_` and absent from `src`/`dist`.
+- **No new dependency / manifest change:** `package.json`, `package-lock.json`,
+  `uv.lock`, `pyproject.toml`, `apps/studio/package.json` unchanged vs `896ec001`.
+- **TMF630 / contracts:** generated clients only, merge-patch `Content-Type` on
+  the three `PATCH` operations, `Idempotency-Key` via `params.header` on commands
+  and absent on the connectivity test, collections `limit=200` with
+  `X-Total-Count` footer, TMF `Error` rendered verbatim.
+- **WCAG 2.2 AA:** labelled controls, `aria-invalid`/`aria-describedby`, `role="alert"`
+  on refusal/error/access-refused, `aria-live="polite"` on connectivity,
+  `role="status"` on `RouteLoading`, text-plus-icon status, axe checks per state.
 - **No new AWS resource / cost:** additive forwarding lines on the existing
   distribution and runtime config; seed is a get-or-create insert/correction; no
-  IAM, secret, origin, CSP entry or hourly charge added; tags unchanged.
-- **Maintainability:** thin screens delegating to per-screen query modules,
-  shared `admin-common` helpers, a single navigation source, no `TODO`/`FIXME`
-  in the new files. Advisory CR-1/CR-2/CR-3 remain.
+  IAM, secret, origin, CSP entry or hourly charge added.
+- **Maintainability:** thin screens with per-screen query modules and
+  `admin-common` helpers; one navigation source; no `TODO`/`FIXME` in new files.
+  Advisory CR-1..CR-4 remain.
 - **Tests not weakened:** delivered Studio tests changed only by the new required
-  `modelRegistry` client member; `test_seed.py`'s PM-role assertion was scoped
-  from an exact-set check to a per-role check because the seed now adds the
-  `admin` role, and new tests assert the exact role set (`{"customerProjectManager",
-  "admin"}`) and the `admin` row explicitly — no coverage was lost.
+  `modelRegistry` client member; `test_seed.py`'s PM-role assertion scoping is
+  covered by new exact-set and `admin`-row assertions; TH-1/TH-2 checked above.
 
-## Checks performed (this checkout)
+## Checks performed (this checkout, at digest `9dcf30bd…`)
 
 | Check | Command | Result |
 |---|---|---|
-| Evidence digest before review | `node .factory/node_modules/software-factory/bin/software-factory.mjs evidence digest harden-studio-shell-and-admin` | `e42ecded…b534` (matches director) |
+| Evidence digest before review | `node .factory/node_modules/software-factory/bin/software-factory.mjs evidence digest harden-studio-shell-and-admin` | `9dcf30bd…6c5d` (matches director) |
 | Studio tests | `npm run test -w apps/studio` | PASS — 33 files, 766/766 passed, 0 failed, 0 skipped |
 | Studio typecheck | `npm run typecheck -w apps/studio` | PASS (exit 0) |
 | Studio lint | `npm run lint -w apps/studio` | PASS (exit 0) |
-| Studio build | `npm run build -w apps/studio` | PASS — lazy admin chunks: RoleDefinitions 8.56 kB, AuditTrail 11.97 kB, ModelRegistry 27.86 kB raw |
-| Contract + integration + security suites | `uv run pytest tests/contract/test_studio_shell_and_admin.py tests/integration/test_studio_shell_and_admin.py tests/security/test_studio_shell_and_admin.py -q` | PASS — 34 passed (9 warnings, all from the delivered Powertools idempotency logger) |
+| Studio build | `npm run build -w apps/studio` | PASS — lazy chunks RoleDefinitions 8.56 kB, AuditTrail 11.97 kB, ModelRegistry 27.86 kB raw |
+| Contract + integration + security suites | `uv run pytest tests/contract/test_studio_shell_and_admin.py tests/integration/test_studio_shell_and_admin.py tests/security/test_studio_shell_and_admin.py -q` | PASS — 34 passed (10/9/15; 9 delivered Powertools idempotency warnings) |
 | Seed tests | `uv run --directory infra/lambda/seed pytest tests -q` | PASS — 21/21 |
 | Infra web-hosting stack tests | `npm test --workspace @galaxy/infra -- --runInBand test/web-hosting-stack.test.ts` | PASS — 22/22 |
 | Infra typecheck / lint | `npm run typecheck --workspace @galaxy/infra`; `npm run lint --workspace @galaxy/infra` | PASS (exit 0 each) |
-| Python lint / types on touched files | `uv run ruff check infra/lambda/seed tests/…`; `uv run --directory infra/lambda/seed mypy src` | PASS — ruff "All checks passed", mypy "Success: no issues found in 5 source files" |
+| Python lint / types | `uv run ruff check infra/lambda/seed tests/…`; `uv run --directory infra/lambda/seed mypy src` | PASS — ruff "All checks passed", mypy "Success: no issues found in 5 source files" |
 | OpenSpec strict validation | `npx openspec validate harden-studio-shell-and-admin --strict` | PASS |
 | Traceability matrix check | script over `specs/studio/spec.md` vs `factory/test-report.md` | PASS — 12 requirements, 56 scenarios, 56 rows, 0 unmapped/failing |
-| E2E spec compiles and is gated | `npx playwright test tests/e2e/studio-shell-and-admin.spec.ts --list` | PASS — 3 tests listed; runtime gated on `GALAXY_STUDIO_BASE_URL`/`GALAXY_E2E_USERNAME`/`GALAXY_E2E_PASSWORD` (not set here) |
-| Prohibited constructs / scope grep | `grep` over `apps/studio/src`, `vite.config.ts`, `vite.proxy.ts`; `git diff --name-only 9ec87ce1 -- packages package.json package-lock.json contracts apps/studio/package.json` | PASS — none found; empty diff for packages/contracts/manifests |
-| Line coverage | ephemeral `@vitest/coverage-v8` measurement | SKIP — could not be re-measured here: the coverage provider is not installed in the checkout and the ephemeral npx vitest cannot resolve `jsdom`; the report's denominator (8503 lines) matches the coverage summary's total but the 93.26 % figure was not independently reproduced (see Risks) |
-| Evidence digest after review | same command as above | `e42ecded…b534` (unchanged) |
+| E2E spec compiles and is gated | `npx playwright test tests/e2e/studio-shell-and-admin.spec.ts --list` | PASS — 3 tests listed; runtime gated on `GALAXY_STUDIO_BASE_URL`/`GALAXY_E2E_USERNAME`/`GALAXY_E2E_PASSWORD` (unset) |
+| Scope and changed-file checks | `git diff 896ec001..HEAD --name-only -- contracts services simulators agents packages docs/architecture docs/adr CHANGELOG.md package.json package-lock.json uv.lock pyproject.toml`; `git diff --name-only 896ec001..HEAD` grouped | PASS — empty for banned scope; branch touches only `apps/studio`, `docs/demo`, `docs/runbooks`, `infra`, `tests`, `openspec/changes/…`, board messages |
+| Merged main delta review | `git diff 9ec87ce1..896ec001 --stat`; `git log … -- contracts/openapi/identity-access.yaml contracts/openapi/model-registry.yaml openspec/specs/studio packages apps/studio` | PASS — main touches orchestration only; no overlap with this change's scope or consumed contracts |
+| TH-1 / TH-2 strictness | read the changed test bodies; ran both suites | PASS — no assertion weakened (see table above) |
+| Prohibited constructs / TODO grep | `grep` over `apps/studio/src`, `vite.config.ts`, `vite.proxy.ts` | PASS — no prohibited construct in non-test sources; no `TODO`/`FIXME` in new files |
+| Merged-main v12 evidence test | `uv run pytest tests/security/test_plan_item_sites.py -q -k v12` | FAIL (pre-existing main test hard-coded to `8e2f56b6`; outside this change's required suites — observation O-1) |
+| Line coverage | ephemeral `@vitest/coverage-v8` measurement | SKIP — not independently re-measured here: coverage provider is not installed in the checkout and the ephemeral npx vitest cannot resolve `jsdom`. The report re-measured 93.26 % (7930/8503) at this digest; 8503 matches the coverage summary total; `apps/studio` is unchanged by the merge. |
+| Evidence digest after review | same command as above | `9dcf30bd…6c5d` (unchanged) |
 
-## Test-report claims checked
+## Test-report claims checked at this digest
 
 | Claim | Verification | Result |
 |---|---|---|
@@ -246,74 +275,59 @@ keep `Number` and add a test that a malformed value is refused with the server
 | 56/56 scenarios mapped, 0 unmapped, 0 failing | scenario-to-row script | confirmed |
 | Seed 21/21, infra 22/22 | re-ran both | confirmed |
 | Studio lint/typecheck/build green | re-ran all three | confirmed |
-| Coverage 93.26 % on `apps/studio` | attempted, could not reproduce in-checkout | not independently verified (SKIP) |
+| TH-1 and TH-2 resolved, no production code changed | inspected `git show 5ef9632d --stat` and the two test diffs | confirmed — only two test files, the report and board messages |
+| Coverage 93.26 % (7930/8503) re-measured on merged HEAD | could not re-measure in this checkout | not independently verified (SKIP); denominator matches |
 | Gated e2e spec skipped cleanly | `--list` shows 3 tests; not executed | confirmed gated |
-| No TDD exemptions or root-cause claims forwarded | test report contains none; only advisory OBS-1 (a coverage-instrumented isolated-run timing flake of the delivered `adminNavigation` Users-and-groups test) | confirmed; OBS-1 is advisory and its owner is `frontend-developer` |
-| Suites non-vacuous | read the test bodies: assertions on request bodies/headers/call counts, rendered server reason/message/correlation id, zero-call gate misses, same-key retry equality, no-key connectivity test, event envelope shape and resolution, closed-schema rejections, positive-control detectors in the static scans, additive-diff checks against base including untracked files | confirmed |
+| No TDD exemptions or root-cause claims forwarded | test report records TH-1/TH-2 as resolved harness defects, OBS-1 advisory, no exemptions | confirmed |
+| Suites non-vacuous | test bodies assert request bodies/headers/call counts, rendered server reason/message/correlation id, zero calls on gate misses, same-key retry equality, no-key connectivity, event envelope and resolution, closed-schema rejections, positive-control detectors | confirmed |
 
 ## What was done well
 
-- One navigation source of truth reused by the shell and readable by tests; the
-  route guards use the same `ADMIN_ROLES` constant, so nav and guard cannot drift.
-- Gate-first mounting: the screens' query hooks live below `RoleGate`, which
-  makes "zero requests on a gate miss" structurally true rather than a test-only
-  promise.
-- The idempotency lifecycle is genuinely per submission/confirmation: the same
-  key is re-sent on Retry with the same body, an edit clears it, a 400/409 clears
-  it, and the connectivity test carries no key and no body; the tests assert the
-  header equality across attempts.
-- Honest error rendering: no hard-coded server refusal text; the screens render
-  the TMF `reason`, `message` and `X-Correlation-Id` they receive, and the
-  non-JSON 200 SPA fallback is rejected by `expectList`/`expectRecord` with a
-  message that names the local-proxy path.
-- The A11Y-1 fix is minimal and contained (`useDialogFocusReturn` +
-  `ConfirmDialog`), leaves `packages/ui-kit` untouched, keeps the delivered
-  confirm copy/test ids, and has a red-to-green keyboard/focus test.
-- The seed change is additive, idempotent and parameterized, and converges an
-  existing non-system `admin` row with one scoped statement; the infra lines are
-  strictly additive and covered by stack tests.
-- The static security assertions carry positive controls and the infra diff
-  assertion includes untracked files, so the scans are not vacuous.
+- One navigation source of truth shared by the shell and tests, with route guards
+  using the same `ADMIN_ROLES` constant.
+- Gate-first mounting makes "zero requests on a gate miss" structural.
+- The idempotency lifecycle is per submission/confirmation with header-equality
+  assertions across retries and a no-key connectivity call.
+- Honest error rendering with no hard-coded server refusal text and an explicit
+  non-JSON 200 guard naming the local-proxy path.
+- The A11Y-1 fix is minimal and contained; `packages/ui-kit` untouched.
+- The seed and infra changes are additive, idempotent and covered by stack tests.
+- The TH-1/TH-2 fixes correctly re-scope the two base-pinned harness assertions
+  to the branch merge-base without loosening what they check, and the test report
+  documents both defects and their fixes.
 
-## Advisory items (non-blocking, posted to the board)
+## Advisory items (non-blocking)
 
 - **CR-1** — stale header comment in `ModelRegistryScreen.tsx:26-28`
-  (frontend-developer). Board message `m-5902`.
+  (frontend-developer).
 - **CR-2** — unused formatter exports and duplicated audit outcome tone
-  (frontend-developer). Board message `m-5903`.
-- **CR-3** — malformed numeric input serialises as `null`
-  (frontend-developer). Board message `m-5904`.
+  (frontend-developer).
+- **CR-3** — malformed numeric input serialises as `null` (frontend-developer).
+- **CR-4** — TH-1 `_git` helper does not assert the git exit code
+  (test-engineer).
+- **O-1** — merged-main `tests/security/test_plan_item_sites.py` V-12 assertion
+  hard-coded to `8e2f56b6` fails on any later branch that changes
+  infra/apps/packages; outside this change's suites, owner is the merged
+  change's test-engineer.
 
-The test-engineer's review request `m-5882` was acknowledged and answered in
-thread (`m-5905`) and marked fixed for its raiser to close; no board challenge
-was raised because there is no blocker or major finding.
-
-None of these changes observable behaviour, tests or security properties, so the
-verdict stands at PASS; the director may carry them as advisory notes for the
-frontend owner.
+None of these changes observable behaviour, tests or security properties of this
+change, so the verdict stands at PASS.
 
 ## Risks remaining
 
-- **Coverage not re-measured in this review.** The reported 93.26 % line coverage
-  (7930/8503) could not be independently reproduced here because the coverage
-  provider is not part of the checkout and the ephemeral npx vitest cannot resolve
-  `jsdom`. The denominator matches and every changed source file has direct
-  behaviour tests, so the risk is low, but the number itself rests on the
-  test-engineer's measurement.
-- **Gated Playwright suite not executed.** The three e2e tests compile and list,
-  but the env-gated run against a live Studio has not been performed in this
-  checkout; every scenario they cover has a passing component, contract,
-  integration or security test.
+- **Coverage not re-measured in this review** (same environment limitation as the
+  first review; the test report re-measured 93.26 % at this digest).
+- **Gated Playwright suite not executed**; every scenario it covers has a
+  passing component, contract, integration or security test.
 - **Deploy-stage operator gates remain:** the dev release
   (`node scripts/release.mjs apply --target=dev`), running the seed task on dev,
   and the hosted-Studio swap verification after the deferred hosting lines
   release are recorded in `factory/deploy-report.md`, not verified here.
-- **Accepted residuals** R1/TM-3 (non-admin authenticated reads of model-registry
-  configuration), R2 (revoked `admin` claim effective on the next token), R3
-  (dev-proxy host guard accepts any `execute-api.us-east-2` host), R5 (direct API
-  calls bypass CloudFront/WAF) and R6 (platform/Cedar role names without a seeded
-  row remain renamable) are unchanged and recorded with owners in the threat
-  model and runbook.
+- **Merged-main V-12 evidence test fails on this branch** for reasons outside
+  this change (O-1); it is not in this change's required suites but will need a
+  fix from its owner before branch-wide security runs are clean.
+- **Accepted residuals** R1/TM-3, R2, R3, R5 and R6 remain unchanged and recorded
+  with owners in the threat model and runbook.
 - **Advisory OBS-1** (coverage-instrumented isolated run of the delivered
-  `adminNavigation` Users-and-groups test flaking on `window.scrollTo`) remains
-  with owner `frontend-developer`; it does not affect the standard suite.
+  `adminNavigation` Users-and-groups test) remains with owner
+  `frontend-developer`; the standard suite is green.
