@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dev smoke gate for add-user-groups (task 7.1).
+"""Dev smoke gate for add-user-groups (task 7.1, SMOKE-FIX-1).
 
 Covers every live leg of the change against the deployed dev environment and
 the offline ``--self-check`` against an in-process fake API (no network, no
@@ -9,33 +9,49 @@ AWS):
    (booleans only);
 2. admin discovers the seeded customer-a and customer-b demo records (no order
    submission; no project created);
-3. admin ``POST /userGroup`` with an ``Idempotency-Key`` naming
+3. precondition: ``pm-3``, the seeded user without direct assignments, has no
+   customer coverage — its collection is 200 empty and the customer-b record
+   is 403 TMF ``Error``. Dev also keeps the PM demo seed's direct assignments
+   for ``pm-1`` (customer-a, customer-b) and ``pm-2`` (customer-a, customer-b),
+   so every coverage assertion in this smoke uses ``pm-3``; if the ``pm-3``
+   precondition is false the run stops with a clear message and never deletes
+   or edits assignments;
+4. ``pm-3`` (neither admin nor group admin) probe returns
+   ``{platformAdmin: false, groupAdmin: false}`` and its group list is 403;
+5. group-admin designation gives no coverage: admin creates a second temporary
+   group "Smoke PM-3 admin group" administered by ``pm-3`` covering
+   ``customer-b`` with no members; ``pm-3``'s probe is ``groupAdmin: true``,
+   its list names only that group and it still gets 403 on the customer-b
+   record (and 200 empty collection); admin deletes that group (204) and
+   ``pm-3`` is back to ``{false, false}`` with a 403 list;
+6. admin ``POST /userGroup`` with an ``Idempotency-Key`` naming
    "Smoke Connectivity PMs", admin ``pm-1`` and covered customer ``customer-b``
    -> 201 + ``Location``;
-4. before the membership, ``pm-2`` sees no customer records and cannot read
-   the customer-b record (403 TMF ``Error``); group admin ``pm-1`` is not a
-   member and gets no coverage either (403);
-5. admin ``POST /userGroupMember`` adding ``pm-2`` -> 201 + ``Location``; on
-   the next request ``pm-2`` reads the covered customer-b record (200) and only
-   customer-b in its collection, while the customer-a record and the
-   customer-a filter are refused 403 TMF ``Error`` with the correlation id
-   echoed and no data or count headers;
-6. ``pm-3`` (neither admin nor group admin) probe returns
-   ``{platformAdmin: false, groupAdmin: false}`` and its group list is 403;
-7. ``pm-1`` ``GET /userGroupAuthority`` -> ``groupAdmin: true`` and
+7. admin ``POST /userGroupMember`` adding ``pm-2`` -> 201 + ``Location`` (no
+   coverage assertions on ``pm-2``: its direct assignments stay as seeded);
+8. ``pm-1`` ``GET /userGroupAuthority`` -> ``groupAdmin: true`` and
    ``GET /userGroup`` names only its administered group;
-8. ``pm-1`` adds ``pm-3`` -> 201 and ``pm-3`` reads the covered customer-b
-   record on the next request;
-9. ``pm-1`` ``PATCH /userGroup/{id}`` adding ``customer-a`` -> 403 TMF
-   ``Error`` with a correlation id, and the group still covers ``customer-b``
-   only;
-10. admin reads ``/role`` and ``/userRole`` for ``galaxy-pm`` and confirms the
+9. ``pm-1`` adds ``pm-3`` -> 201 + ``Location``; on the next request ``pm-3``
+   reads the covered customer-b record (200) and sees only customer-b in its
+   collection, while the customer-a record and the customer-a filter are
+   refused 403 TMF ``Error`` with the correlation id echoed and no data or
+   count headers;
+10. ``pm-1`` ``PATCH /userGroup/{id}`` adding ``customer-a`` -> 403 TMF
+    ``Error`` with a correlation id, and the group still covers ``customer-b``
+    only with admins ``pm-1`` and members ``pm-2`` and ``pm-3``;
+11. admin reads ``/role`` and ``/userRole`` for ``galaxy-pm`` and confirms the
     ``customerProjectManager`` role record exists;
-11. if an unassigned ``customer-a`` project is discoverable read-only through
-    ``GET /customerProject``, ``galaxy-pm`` claims it; no project is created
-    and the leg is skipped cleanly when none is discoverable;
-12. admin ``DELETE /userGroup/{id}`` -> 204, the group is gone (404) and
-    ``pm-2``/``pm-3`` no longer cover ``customer-b`` on the next request.
+12. opt-in only: ``--claim-project`` (off by default) discovers an unassigned
+    ``customer-a`` project read-only through ``GET /customerProject`` and lets
+    ``galaxy-pm`` claim it; no project is created, and without the flag no
+    project is claimed;
+13. admin ``DELETE /userGroup/{id}`` -> 204, the group is gone (404) and
+    ``pm-3`` no longer covers ``customer-b`` on the next request (403 TMF
+    ``Error`` on the record and an empty 200 collection).
+
+The script always deletes the temporary groups it created in a ``finally``
+block, also when a leg fails, and never touches other dev data (assignments or
+groups it did not create).
 
 The script never submits an order: no order submission happens, so no CPQ
 simulator repoint is needed. If an order-submitting leg is ever added it MUST
@@ -43,15 +59,19 @@ point the CPQ simulator ``targetUrl`` at product ordering and restore the
 prior value afterwards, as ``scripts/smoke_pm_assignment_and_checklists.py``
 does.
 
-The ``--self-check`` runs the same legs against an in-process fake API, prints
-the dev rules and the CPQ restore rule, exercises negative controls (a 403
-without a TMF ``Error`` body or without the ``X-Correlation-Id`` header fails
-the leg; a group-admin PATCH that changed the covered customers fails the leg;
-a delete that does not revoke coverage fails the leg), verifies the 503 policy
-outage fail-closed mapping locally (never forced in dev: the live run checks
-``GALAXY_POLICY_FORCE_FAIL`` is absent on the identity-access Lambda) and runs
-the static check (no deploy/destroy call, no shell command, no order
-submission).
+The ``--self-check`` runs the same legs against an in-process fake API shaped
+like dev (``pm-1`` and ``pm-2`` already hold direct coverage of customer-a and
+customer-b; ``pm-3`` has none), prints the dev rules and the CPQ restore rule,
+exercises negative controls (a 403 without a TMF ``Error`` body or without the
+``X-Correlation-Id`` header fails the leg; a group-admin PATCH that changed
+the covered customers fails the leg; a delete that does not revoke coverage
+fails the leg; a covered ``pm-3`` precondition fails with a clear message; an
+admin-designation-grants-coverage fake fails the not-a-member leg; failed
+delete legs still leave the temporary groups deleted by cleanup), verifies the
+503 policy outage fail-closed mapping locally (never forced in dev: the live
+run checks ``GALAXY_POLICY_FORCE_FAIL`` is absent on the identity-access
+Lambda) and runs the static check (no deploy/destroy call, no shell command,
+no order submission).
 
 Live dev operational rules: Lambda concurrency in dev is limited to 10 — run
 one live suite at a time and never during a release; never run
@@ -66,6 +86,7 @@ Usage
         --project-management-url https://<pm-api>/tmf-api/projectManagement/v5 \\
         --admin-token "$ADMIN" --pm1-token "$PM1" --pm2-token "$PM2" \\
         --pm3-token "$PM3" --pm-token "$GALAXY_PM"
+    # opt-in (off by default; claims a real dev project): add --claim-project
 
 Tokens are optional; when omitted they are obtained by programmatic sign-in
 (USER_PASSWORD_AUTH) of the seeded users, with passwords read from Secrets
@@ -113,6 +134,7 @@ API_IDENTITY = "identityAccess"
 API_PM = "projectManagement"
 
 SMOKE_GROUP_NAME = "Smoke Connectivity PMs"
+PM3_ADMIN_GROUP_NAME = "Smoke PM-3 admin group"
 COVERED_CUSTOMER = "customer-b"
 UNCOVERED_CUSTOMER = "customer-a"
 PM_ROLE_NAME = "customerProjectManager"
@@ -199,6 +221,7 @@ REQUIRED_DOC_PHRASES = (
     "--pm3-token",
     "--pm-token",
     "--allow-url",
+    "--claim-project",
     "no order submission",
     "cpq simulator",
     "targeturl",
@@ -217,6 +240,8 @@ REQUIRED_DOC_PHRASES = (
     "x-correlation-id",
     "negative controls",
     "dev rules",
+    "pm-3",
+    "temporary groups",
 )
 EXPECTED_CLI_FLAGS = frozenset(
     {
@@ -229,6 +254,7 @@ EXPECTED_CLI_FLAGS = frozenset(
         "--pm3-token",
         "--pm-token",
         "--allow-url",
+        "--claim-project",
     }
 )
 ORDER_SUBMISSION_CALLS = frozenset(
@@ -245,6 +271,10 @@ ORDER_PATH_NEEDLES = ("/_sim/", "/submissions")
 
 class SmokeError(Exception):
     """A smoke leg failed or a precondition is missing."""
+
+
+class _SmokeStopped(Exception):
+    """Internal: a precondition failed; stop the legs, the finally cleans up."""
 
 
 class ConfigError(Exception):
@@ -426,6 +456,7 @@ def created_group_problems(
     response: HttpResponse,
     *,
     expected_correlation: str,
+    group_name: str,
     admin_sub: str,
     customer_key: str,
 ) -> list[str]:
@@ -448,8 +479,8 @@ def created_group_problems(
                 problems.append(f"href={href!r}")
         if body.get("@type") != "UserGroup":
             problems.append(f"@type={body.get('@type')!r}")
-        if body.get("name") != SMOKE_GROUP_NAME:
-            problems.append(f"name={body.get('name')!r} expected={SMOKE_GROUP_NAME!r}")
+        if body.get("name") != group_name:
+            problems.append(f"name={body.get('name')!r} expected={group_name!r}")
         admins = body.get("administrators")
         admin_ids = (
             [ref.get("id") for ref in admins if isinstance(ref, dict)]
@@ -527,6 +558,7 @@ def group_item_problems(
     *,
     expected_correlation: str,
     group_id: str,
+    group_name: str,
     admin_sub: str,
     customer_keys: Iterable[str],
     member_users: Iterable[str] | None = None,
@@ -542,8 +574,8 @@ def group_item_problems(
     else:
         if body.get("id") != group_id:
             problems.append(f"id={body.get('id')!r} expected={group_id!r}")
-        if body.get("name") != SMOKE_GROUP_NAME:
-            problems.append(f"name={body.get('name')!r} expected={SMOKE_GROUP_NAME!r}")
+        if body.get("name") != group_name:
+            problems.append(f"name={body.get('name')!r} expected={group_name!r}")
         admins = body.get("administrators")
         admin_ids = (
             [ref.get("id") for ref in admins if isinstance(ref, dict)]
@@ -1022,8 +1054,12 @@ class FakeSmokeApi:
                 "status": "active",
             },
         }
-        #: Direct assignments at seed time: only galaxy-pm holds customer-a.
+        #: The dev-shape direct assignments: the PM-assignment demo seed gives
+        #: pm-1 customer-a and pm-2 customer-a + customer-b (plus pm-1
+        #: customer-b in dev); galaxy-pm holds customer-a; pm-3 holds none.
         self.direct_customers: dict[str, list[str]] = {
+            "sub-pm-1": [UNCOVERED_CUSTOMER, COVERED_CUSTOMER],
+            "sub-pm-2": [UNCOVERED_CUSTOMER, COVERED_CUSTOMER],
             "sub-galaxy-pm": [UNCOVERED_CUSTOMER],
         }
         self.customers: dict[str, str] = {
@@ -1789,6 +1825,58 @@ class _NoRevokeFake(FakeSmokeApi):
     delete_revokes = False
 
 
+class _Pm3CoveredFake(FakeSmokeApi):
+    """A dev shape where pm-3 also holds a direct assignment.
+
+    The precondition leg must fail with a clear message before any group is
+    created rather than silently passing coverage assertions.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.direct_customers["sub-pm-3"] = [COVERED_CUSTOMER]
+
+
+class _AdminCoverageFake(FakeSmokeApi):
+    """A broken coverage rule where administering a group grants its customers."""
+
+    def _coverage(self, sub: str) -> set[str]:
+        keys = super()._coverage(sub)
+        for group in self.groups.values():
+            if sub in group["admins"]:
+                keys |= set(group["customers"])
+        return keys
+
+
+class _DeleteFailsOnceFake(FakeSmokeApi):
+    """A broken delete that answers 500 once per group and succeeds afterwards.
+
+    The delete legs fail, the groups stay in place until the ``finally`` cleanup
+    retries them, so the cleanup check proves the temporary groups are always
+    removed.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.failed_delete_ids: set[str] = set()
+
+    def _delete_group(
+        self,
+        caller: dict[str, Any],
+        group_id: str,
+        idempotency_key: str | None,
+        corr: str,
+    ) -> HttpResponse:
+        if (
+            self._is_admin(caller)
+            and group_id in self.groups
+            and group_id not in self.failed_delete_ids
+        ):
+            self.failed_delete_ids.add(group_id)
+            return self._error(500, "InternalServerError", corr)
+        return super()._delete_group(caller, group_id, idempotency_key, corr)
+
+
 # ---------------------------------------------------------------------------
 # Live API (HTTP)
 # ---------------------------------------------------------------------------
@@ -1993,10 +2081,49 @@ def _join(problems: list[str]) -> str:
     return "ok" if not problems else "; ".join(problems)
 
 
+def _cleanup_groups(
+    api: SmokeApi, admin_token: str, group_ids: Iterable[str]
+) -> list[str]:
+    """Delete every temporary group this run created, also after a failed leg.
+
+    A ``404 NotFound`` TMF ``Error`` is accepted (a leg already deleted the
+    group); any other non-204 response is reported as a cleanup failure.
+    """
+    problems: list[str] = []
+    for group_id in group_ids:
+        corr = _new_correlation()
+        response = api.request(
+            API_IDENTITY,
+            "DELETE",
+            f"/userGroup/{group_id}",
+            token=admin_token,
+            idempotency_key=_new_idem("cleanup-delete"),
+            correlation_id=corr,
+        )
+        if response.status == 204:
+            continue
+        if response.status == 404:
+            error_problems = tmf_error_problems(
+                response,
+                expected_status=404,
+                expected_reason="NotFound",
+                expected_correlation=corr,
+            )
+            if error_problems:
+                problems.append(
+                    f"cleanup delete group {group_id} 404 malformed: "
+                    + "; ".join(error_problems)
+                )
+            continue
+        problems.append(f"cleanup delete group {group_id} status={response.status}")
+    return problems
+
+
 def run_smoke(
     api: SmokeApi,
     tokens: dict[str, str],
     *,
+    claim_project: bool = False,
     emit: Callable[[str], None] = print,
 ) -> int:
     """Run every smoke leg; return 0 on all-green, 1 otherwise."""
@@ -2032,616 +2159,815 @@ def run_smoke(
     pm3_sub = api.actor_sub(pm3)
     pm_sub = api.actor_sub(pm)
 
-    # 1. admin authority probe ------------------------------------------
-    corr = _new_correlation()
-    probe = api.request(
-        API_IDENTITY, "GET", "/userGroupAuthority", token=admin, correlation_id=corr
-    )
-    problems = authority_problems(probe, expected_correlation=corr, platform_admin=True)
-    check(
-        "admin authority probe: GET /userGroupAuthority returns 200 with "
-        "platformAdmin true and booleans only",
-        not problems,
-        _join(problems),
-    )
-
-    # 2. seeded demo records discovery ----------------------------------
-    corr = _new_correlation()
-    records = api.request(
-        API_IDENTITY,
-        "GET",
-        "/demoCustomerRecord",
-        token=admin,
-        params={"limit": 200},
-        correlation_id=corr,
-    )
-    discovery_problems: list[str] = []
-    record_a: str | None = None
-    record_b: str | None = None
-    if records.status != 200 or not isinstance(records.body, list):
-        discovery_problems.append(f"status={records.status}")
-    else:
-        for item in records.body:
-            if not isinstance(item, dict):
-                continue
-            customer = item.get("customer")
-            key = customer.get("id") if isinstance(customer, dict) else None
-            record_id = item.get("id")
-            if not isinstance(record_id, str) or not record_id:
-                continue
-            if key == UNCOVERED_CUSTOMER and record_a is None:
-                record_a = record_id
-            if key == COVERED_CUSTOMER and record_b is None:
-                record_b = record_id
-        if record_a is None:
-            discovery_problems.append("no customer-a demo record")
-        if record_b is None:
-            discovery_problems.append("no customer-b demo record")
-    check(
-        "seeded demo records discovery: admin reads a customer-a and a "
-        "customer-b demoCustomerRecord",
-        not discovery_problems,
-        _join(discovery_problems)
-        if discovery_problems
-        else f"customer-a={record_a} customer-b={record_b}",
-    )
-    if record_a is None or record_b is None:
+    created_group_ids: list[str] = []
+    try:
+        # 1. admin authority probe --------------------------------------
+        corr = _new_correlation()
+        probe = api.request(
+            API_IDENTITY,
+            "GET",
+            "/userGroupAuthority",
+            token=admin,
+            correlation_id=corr,
+        )
+        problems = authority_problems(
+            probe, expected_correlation=corr, platform_admin=True
+        )
         check(
-            "smoke run completed without error",
-            False,
-            "seeded demo records missing; remaining legs skipped",
+            "admin authority probe: GET /userGroupAuthority returns 200 with "
+            "platformAdmin true and booleans only",
+            not problems,
+            _join(problems),
         )
-        emit(f"smoke run FAILED ({len(failures)} failures)")
-        return 1
 
-    # 3. admin creates the user group -----------------------------------
-    corr = _new_correlation()
-    idem = _new_idem("group-create")
-    create_body = {
-        "name": SMOKE_GROUP_NAME,
-        "administrators": [{"id": pm1_sub}],
-        "members": [],
-        "coveredCustomers": [{"id": COVERED_CUSTOMER}],
-    }
-    created = api.request(
-        API_IDENTITY,
-        "POST",
-        "/userGroup",
-        token=admin,
-        body=create_body,
-        idempotency_key=idem,
-        correlation_id=corr,
-    )
-    create_problems = created_group_problems(
-        created,
-        expected_correlation=corr,
-        admin_sub=pm1_sub,
-        customer_key=COVERED_CUSTOMER,
-    )
-    group_id = _resource_id(created.body)
-    check(
-        "admin creates the user group 'Smoke Connectivity PMs' with admin "
-        "pm-1 and covered customer customer-b (201 + Location)",
-        not create_problems and group_id is not None,
-        _join(create_problems) if create_problems else f"group={group_id}",
-    )
-    if group_id is None:
-        check(
-            "smoke run completed without error",
-            False,
-            "group creation failed; remaining legs skipped",
+        # 2. seeded demo records discovery ------------------------------
+        corr = _new_correlation()
+        records = api.request(
+            API_IDENTITY,
+            "GET",
+            "/demoCustomerRecord",
+            token=admin,
+            params={"limit": 200},
+            correlation_id=corr,
         )
-        emit(f"smoke run FAILED ({len(failures)} failures)")
-        return 1
-
-    # 4. before membership: pm-2 and the group admin have no coverage ---
-    corr = _new_correlation()
-    pm2_before = api.request(
-        API_IDENTITY,
-        "GET",
-        "/demoCustomerRecord",
-        token=pm2,
-        params={"limit": 200},
-        correlation_id=corr,
-    )
-    before_problems = records_visible_problems(
-        pm2_before, expected_correlation=corr, allowed_customers=set()
-    )
-    corr = _new_correlation()
-    pm2_before_item = api.request(
-        API_IDENTITY,
-        "GET",
-        f"/demoCustomerRecord/{record_b}",
-        token=pm2,
-        correlation_id=corr,
-    )
-    before_problems += tmf_error_problems(
-        pm2_before_item,
-        expected_status=403,
-        expected_reason="Forbidden",
-        expected_correlation=corr,
-        forbidden=(record_b,),
-    )
-    check(
-        "before membership: pm-2 sees no customer records and cannot read "
-        "the customer-b record (403 TMF Error)",
-        not before_problems,
-        _join(before_problems),
-    )
-    corr = _new_correlation()
-    pm1_record = api.request(
-        API_IDENTITY,
-        "GET",
-        f"/demoCustomerRecord/{record_b}",
-        token=pm1,
-        correlation_id=corr,
-    )
-    problems = tmf_error_problems(
-        pm1_record,
-        expected_status=403,
-        expected_reason="Forbidden",
-        expected_correlation=corr,
-        forbidden=(record_b,),
-    )
-    check(
-        "group admin pm-1 is not a member: the customer-b record read is "
-        "refused 403 TMF Error (admin designation gives no coverage)",
-        not problems,
-        _join(problems),
-    )
-
-    # 5. admin adds pm-2; the next request covers customer-b ------------
-    corr = _new_correlation()
-    idem = _new_idem("member-add-pm2")
-    added = api.request(
-        API_IDENTITY,
-        "POST",
-        "/userGroupMember",
-        token=admin,
-        body={"group": {"id": group_id}, "user": {"id": pm2_sub}},
-        idempotency_key=idem,
-        correlation_id=corr,
-    )
-    problems = member_created_problems(
-        added, expected_correlation=corr, group_id=group_id, user_sub=pm2_sub
-    )
-    check(
-        "admin adds pm-2 as a member (201 + Location)",
-        not problems,
-        _join(problems),
-    )
-
-    corr = _new_correlation()
-    pm2_record = api.request(
-        API_IDENTITY,
-        "GET",
-        f"/demoCustomerRecord/{record_b}",
-        token=pm2,
-        correlation_id=corr,
-    )
-    covered_problems = record_problems(
-        pm2_record,
-        expected_correlation=corr,
-        record_id=record_b,
-        customer_key=COVERED_CUSTOMER,
-    )
-    corr = _new_correlation()
-    pm2_list = api.request(
-        API_IDENTITY,
-        "GET",
-        "/demoCustomerRecord",
-        token=pm2,
-        params={"limit": 200},
-        correlation_id=corr,
-    )
-    covered_problems += records_visible_problems(
-        pm2_list, expected_correlation=corr, allowed_customers={COVERED_CUSTOMER}
-    )
-    check(
-        "next request: pm-2 reads the covered customer-b record and sees only "
-        "customer-b in its collection",
-        not covered_problems,
-        _join(covered_problems),
-    )
-
-    corr = _new_correlation()
-    pm2_a = api.request(
-        API_IDENTITY,
-        "GET",
-        f"/demoCustomerRecord/{record_a}",
-        token=pm2,
-        correlation_id=corr,
-    )
-    problems = tmf_error_problems(
-        pm2_a,
-        expected_status=403,
-        expected_reason="Forbidden",
-        expected_correlation=corr,
-        forbidden=(record_a,),
-    )
-    check(
-        "next request: the pm-2 customer-a record read is refused 403 TMF "
-        "Error with correlation id and no data",
-        not problems,
-        _join(problems),
-    )
-
-    corr = _new_correlation()
-    pm2_filter = api.request(
-        API_IDENTITY,
-        "GET",
-        "/demoCustomerRecord",
-        token=pm2,
-        params={"customer": UNCOVERED_CUSTOMER, "limit": 50},
-        correlation_id=corr,
-    )
-    problems = tmf_error_problems(
-        pm2_filter,
-        expected_status=403,
-        expected_reason="Forbidden",
-        expected_correlation=corr,
-        forbidden=(UNCOVERED_CUSTOMER, record_a),
-    )
-    check(
-        "next request: the pm-2 collection filtered to customer-a is refused "
-        "403 TMF Error",
-        not problems,
-        _join(problems),
-    )
-
-    # 6. pm-3 has neither authority ------------------------------------
-    corr = _new_correlation()
-    pm3_probe = api.request(
-        API_IDENTITY, "GET", "/userGroupAuthority", token=pm3, correlation_id=corr
-    )
-    problems = authority_problems(
-        pm3_probe, expected_correlation=corr, platform_admin=False, group_admin=False
-    )
-    corr = _new_correlation()
-    pm3_list = api.request(
-        API_IDENTITY,
-        "GET",
-        "/userGroup",
-        token=pm3,
-        params={"limit": 50},
-        correlation_id=corr,
-    )
-    problems += tmf_error_problems(
-        pm3_list,
-        expected_status=403,
-        expected_reason="Forbidden",
-        expected_correlation=corr,
-        forbidden=(group_id, SMOKE_GROUP_NAME),
-    )
-    check(
-        "caller with neither authority: pm-3 probe is 200 with platformAdmin "
-        "false and groupAdmin false, and its group list is refused 403 TMF Error",
-        not problems,
-        _join(problems),
-    )
-
-    # 7. group admin pm-1 probe and list --------------------------------
-    corr = _new_correlation()
-    pm1_probe = api.request(
-        API_IDENTITY, "GET", "/userGroupAuthority", token=pm1, correlation_id=corr
-    )
-    problems = authority_problems(
-        pm1_probe, expected_correlation=corr, platform_admin=False, group_admin=True
-    )
-    check(
-        "group admin pm-1 authority probe: platformAdmin false, groupAdmin true",
-        not problems,
-        _join(problems),
-    )
-    corr = _new_correlation()
-    pm1_list = api.request(
-        API_IDENTITY,
-        "GET",
-        "/userGroup",
-        token=pm1,
-        params={"limit": 50},
-        correlation_id=corr,
-    )
-    problems = group_admin_list_problems(
-        pm1_list,
-        expected_correlation=corr,
-        group_id=group_id,
-        group_name=SMOKE_GROUP_NAME,
-    )
-    check(
-        "group admin pm-1 lists only its administered group",
-        not problems,
-        _join(problems),
-    )
-
-    # 8. group admin pm-1 adds pm-3; pm-3 covers customer-b -------------
-    corr = _new_correlation()
-    idem = _new_idem("member-add-pm3")
-    added = api.request(
-        API_IDENTITY,
-        "POST",
-        "/userGroupMember",
-        token=pm1,
-        body={"group": {"id": group_id}, "user": {"id": pm3_sub}},
-        idempotency_key=idem,
-        correlation_id=corr,
-    )
-    problems = member_created_problems(
-        added, expected_correlation=corr, group_id=group_id, user_sub=pm3_sub
-    )
-    check(
-        "group admin pm-1 adds pm-3 as a member (201 + Location)",
-        not problems,
-        _join(problems),
-    )
-    corr = _new_correlation()
-    pm3_record = api.request(
-        API_IDENTITY,
-        "GET",
-        f"/demoCustomerRecord/{record_b}",
-        token=pm3,
-        correlation_id=corr,
-    )
-    problems = record_problems(
-        pm3_record,
-        expected_correlation=corr,
-        record_id=record_b,
-        customer_key=COVERED_CUSTOMER,
-    )
-    check(
-        "group-admin-added member pm-3 covers customer-b on the next request",
-        not problems,
-        _join(problems),
-    )
-
-    # 9. group admin pm-1 cannot change covered customers ----------------
-    corr = _new_correlation()
-    idem = _new_idem("group-patch-ga")
-    patch = api.request(
-        API_IDENTITY,
-        "PATCH",
-        f"/userGroup/{group_id}",
-        token=pm1,
-        body={"coveredCustomers": [{"id": UNCOVERED_CUSTOMER}]},
-        idempotency_key=idem,
-        correlation_id=corr,
-    )
-    problems = tmf_error_problems(
-        patch,
-        expected_status=403,
-        expected_reason="Forbidden",
-        expected_correlation=corr,
-        forbidden=(UNCOVERED_CUSTOMER,),
-    )
-    check(
-        "group admin pm-1 PATCH adding customer-a is refused 403 TMF Error "
-        "with correlation id",
-        not problems,
-        _join(problems),
-    )
-    corr = _new_correlation()
-    after = api.request(
-        API_IDENTITY,
-        "GET",
-        f"/userGroup/{group_id}",
-        token=admin,
-        correlation_id=corr,
-    )
-    problems = group_item_problems(
-        after,
-        expected_correlation=corr,
-        group_id=group_id,
-        admin_sub=pm1_sub,
-        customer_keys=[COVERED_CUSTOMER],
-        member_users={pm2_sub, pm3_sub},
-    )
-    check(
-        "after the refused PATCH the group still covers customer-b only",
-        not problems,
-        _join(problems),
-    )
-
-    # 10. galaxy-pm holds the customerProjectManager role record ---------
-    corr = _new_correlation()
-    roles = api.request(
-        API_IDENTITY,
-        "GET",
-        "/role",
-        token=admin,
-        params={"limit": 50},
-        correlation_id=corr,
-    )
-    corr = _new_correlation()
-    user_roles = api.request(
-        API_IDENTITY,
-        "GET",
-        "/userRole",
-        token=admin,
-        params={"user": pm_sub, "limit": 50},
-        correlation_id=corr,
-    )
-    role_problems: list[str] = []
-    role_id: str | None = None
-    if roles.status != 200 or not isinstance(roles.body, list):
-        role_problems.append(f"role list status={roles.status}")
-    else:
-        for role in roles.body:
-            if isinstance(role, dict) and role.get("name") == PM_ROLE_NAME:
-                candidate = role.get("id")
-                if isinstance(candidate, str) and candidate:
-                    role_id = candidate
-        if role_id is None:
-            role_problems.append(f"{PM_ROLE_NAME} role record not found")
-    if user_roles.status != 200 or not isinstance(user_roles.body, list):
-        role_problems.append(f"userRole list status={user_roles.status}")
-    elif role_id is not None:
-        holds = any(
-            isinstance(assignment, dict)
-            and isinstance(assignment.get("role"), dict)
-            and assignment["role"].get("id") == role_id
-            and isinstance(assignment.get("user"), dict)
-            and assignment["user"].get("id") == pm_sub
-            for assignment in user_roles.body
-        )
-        if not holds:
-            role_problems.append(
-                "galaxy-pm does not hold the customerProjectManager role record"
-            )
-    check(
-        "galaxy-pm holds the customerProjectManager role record",
-        not role_problems,
-        _join(role_problems) if role_problems else f"role={role_id}",
-    )
-
-    # 11. galaxy-pm claims a discoverable unassigned customer-a project --
-    corr = _new_correlation()
-    projects = api.request(
-        API_PM,
-        "GET",
-        "/customerProject",
-        token=pm,
-        params={"limit": 100},
-        correlation_id=corr,
-    )
-    claim_leg_name = (
-        "galaxy-pm claims an unassigned customer-a project when one is "
-        "discoverable (read-only discovery, no project created)"
-    )
-    if projects.status != 200 or not isinstance(projects.body, list):
-        check(claim_leg_name, False, f"project list status={projects.status}")
-    else:
-        candidate: str | None = None
-        for project in projects.body:
-            if not isinstance(project, dict):
-                continue
-            project_id = project.get("id")
-            if (
-                isinstance(project_id, str)
-                and project_id
-                and project.get("customerExternalId") == UNCOVERED_CUSTOMER
-                and project.get("state") == "active"
-                and project.get("ownerUserId") is None
-            ):
-                candidate = project_id
-                break
-        if candidate is None:
-            check(
-                claim_leg_name,
-                True,
-                "skipped: no unassigned active customer-a project discoverable; "
-                "no project created",
-            )
+        discovery_problems: list[str] = []
+        record_a: str | None = None
+        record_b: str | None = None
+        if records.status != 200 or not isinstance(records.body, list):
+            discovery_problems.append(f"status={records.status}")
         else:
+            for item in records.body:
+                if not isinstance(item, dict):
+                    continue
+                customer = item.get("customer")
+                key = customer.get("id") if isinstance(customer, dict) else None
+                record_id = item.get("id")
+                if not isinstance(record_id, str) or not record_id:
+                    continue
+                if key == UNCOVERED_CUSTOMER and record_a is None:
+                    record_a = record_id
+                if key == COVERED_CUSTOMER and record_b is None:
+                    record_b = record_id
+            if record_a is None:
+                discovery_problems.append("no customer-a demo record")
+            if record_b is None:
+                discovery_problems.append("no customer-b demo record")
+        check(
+            "seeded demo records discovery: admin reads a customer-a and a "
+            "customer-b demoCustomerRecord",
+            not discovery_problems,
+            _join(discovery_problems)
+            if discovery_problems
+            else f"customer-a={record_a} customer-b={record_b}",
+        )
+        if record_a is None or record_b is None:
+            check(
+                "smoke run completed without error",
+                False,
+                "seeded demo records missing; remaining legs skipped",
+            )
+            raise _SmokeStopped
+
+        # 3. pm-3 precondition: no direct customer coverage -------------
+        # Dev keeps the PM demo seed's direct assignments for pm-1 and pm-2
+        # (customer-a and customer-b), so every coverage assertion in this
+        # smoke uses pm-3, the seeded user without assignments.
+        corr = _new_correlation()
+        pm3_empty = api.request(
+            API_IDENTITY,
+            "GET",
+            "/demoCustomerRecord",
+            token=pm3,
+            params={"limit": 200},
+            correlation_id=corr,
+        )
+        precondition_problems = records_visible_problems(
+            pm3_empty, expected_correlation=corr, allowed_customers=set()
+        )
+        corr = _new_correlation()
+        pm3_blocked = api.request(
+            API_IDENTITY,
+            "GET",
+            f"/demoCustomerRecord/{record_b}",
+            token=pm3,
+            correlation_id=corr,
+        )
+        precondition_problems += tmf_error_problems(
+            pm3_blocked,
+            expected_status=403,
+            expected_reason="Forbidden",
+            expected_correlation=corr,
+            forbidden=(record_b,),
+        )
+        check(
+            "pm-3 precondition: pm-3 has no direct customer coverage (empty "
+            "collection and 403 TMF Error on the customer-b record)",
+            not precondition_problems,
+            "ok"
+            if not precondition_problems
+            else (
+                "pm-3 precondition failed: pm-3 has direct customer coverage or "
+                "a legacy group membership; stop and inspect "
+                "identity_customer_assignment (this smoke never deletes "
+                "assignments): " + _join(precondition_problems)
+            ),
+        )
+        if precondition_problems:
+            check(
+                "smoke run completed without error",
+                False,
+                "pm-3 precondition false; remaining legs skipped",
+            )
+            raise _SmokeStopped
+
+        # 4. pm-3 has neither authority --------------------------------
+        corr = _new_correlation()
+        pm3_probe = api.request(
+            API_IDENTITY,
+            "GET",
+            "/userGroupAuthority",
+            token=pm3,
+            correlation_id=corr,
+        )
+        problems = authority_problems(
+            pm3_probe,
+            expected_correlation=corr,
+            platform_admin=False,
+            group_admin=False,
+        )
+        corr = _new_correlation()
+        pm3_list = api.request(
+            API_IDENTITY,
+            "GET",
+            "/userGroup",
+            token=pm3,
+            params={"limit": 50},
+            correlation_id=corr,
+        )
+        problems += tmf_error_problems(
+            pm3_list,
+            expected_status=403,
+            expected_reason="Forbidden",
+            expected_correlation=corr,
+            forbidden=(SMOKE_GROUP_NAME, PM3_ADMIN_GROUP_NAME),
+        )
+        check(
+            "caller with neither authority: pm-3 probe is 200 with "
+            "platformAdmin false and groupAdmin false, and its group list is "
+            "refused 403 TMF Error",
+            not problems,
+            _join(problems),
+        )
+
+        # 5. group-admin designation gives no coverage ------------------
+        # A second temporary group administered by pm-3 covers customer-b with
+        # no members: pm-3 must still be refused the customer-b record.
+        corr = _new_correlation()
+        idem = _new_idem("pm3-group-create")
+        pm3_group_body = {
+            "name": PM3_ADMIN_GROUP_NAME,
+            "administrators": [{"id": pm3_sub}],
+            "members": [],
+            "coveredCustomers": [{"id": COVERED_CUSTOMER}],
+        }
+        pm3_group_created = api.request(
+            API_IDENTITY,
+            "POST",
+            "/userGroup",
+            token=admin,
+            body=pm3_group_body,
+            idempotency_key=idem,
+            correlation_id=corr,
+        )
+        pm3_group_problems = created_group_problems(
+            pm3_group_created,
+            expected_correlation=corr,
+            group_name=PM3_ADMIN_GROUP_NAME,
+            admin_sub=pm3_sub,
+            customer_key=COVERED_CUSTOMER,
+        )
+        pm3_group_id = _resource_id(pm3_group_created.body)
+        if pm3_group_id is not None:
+            created_group_ids.append(pm3_group_id)
+        check(
+            "admin creates the temporary group 'Smoke PM-3 admin group' "
+            "administered by pm-3 with no members and covered customer "
+            "customer-b (201 + Location)",
+            not pm3_group_problems and pm3_group_id is not None,
+            _join(pm3_group_problems)
+            if pm3_group_problems
+            else f"group={pm3_group_id}",
+        )
+        if pm3_group_id is not None:
             corr = _new_correlation()
-            idem = _new_idem("claim")
-            claim = api.request(
-                API_PM,
-                "POST",
-                f"/customerProject/{candidate}/claim",
-                token=pm,
+            pm3_admin_probe = api.request(
+                API_IDENTITY,
+                "GET",
+                "/userGroupAuthority",
+                token=pm3,
+                correlation_id=corr,
+            )
+            problems = authority_problems(
+                pm3_admin_probe,
+                expected_correlation=corr,
+                platform_admin=False,
+                group_admin=True,
+            )
+            corr = _new_correlation()
+            pm3_admin_list = api.request(
+                API_IDENTITY,
+                "GET",
+                "/userGroup",
+                token=pm3,
+                params={"limit": 50},
+                correlation_id=corr,
+            )
+            problems += group_admin_list_problems(
+                pm3_admin_list,
+                expected_correlation=corr,
+                group_id=pm3_group_id,
+                group_name=PM3_ADMIN_GROUP_NAME,
+            )
+            check(
+                "group admin pm-3 probe: platformAdmin false, groupAdmin true, "
+                "and its group list names only the administered temporary group",
+                not problems,
+                _join(problems),
+            )
+            corr = _new_correlation()
+            pm3_admin_record = api.request(
+                API_IDENTITY,
+                "GET",
+                f"/demoCustomerRecord/{record_b}",
+                token=pm3,
+                correlation_id=corr,
+            )
+            problems = tmf_error_problems(
+                pm3_admin_record,
+                expected_status=403,
+                expected_reason="Forbidden",
+                expected_correlation=corr,
+                forbidden=(record_b,),
+            )
+            corr = _new_correlation()
+            pm3_admin_collection = api.request(
+                API_IDENTITY,
+                "GET",
+                "/demoCustomerRecord",
+                token=pm3,
+                params={"limit": 200},
+                correlation_id=corr,
+            )
+            problems += records_visible_problems(
+                pm3_admin_collection,
+                expected_correlation=corr,
+                allowed_customers=set(),
+            )
+            check(
+                "group admin pm-3 is not a member: the customer-b record read is "
+                "refused 403 TMF Error and its collection is empty (admin "
+                "designation gives no coverage)",
+                not problems,
+                _join(problems),
+            )
+            corr = _new_correlation()
+            idem = _new_idem("pm3-group-delete")
+            pm3_group_deleted = api.request(
+                API_IDENTITY,
+                "DELETE",
+                f"/userGroup/{pm3_group_id}",
+                token=admin,
                 idempotency_key=idem,
                 correlation_id=corr,
             )
-            problems = claim_problems(
-                claim, expected_correlation=corr, owner_sub=pm_sub
+            problems = delete_problems(pm3_group_deleted, expected_correlation=corr)
+            check(
+                "admin deletes the temporary pm-3-administered group (204, no body)",
+                not problems,
+                _join(problems),
+            )
+            corr = _new_correlation()
+            pm3_after_group = api.request(
+                API_IDENTITY,
+                "GET",
+                "/userGroupAuthority",
+                token=pm3,
+                correlation_id=corr,
+            )
+            problems = authority_problems(
+                pm3_after_group,
+                expected_correlation=corr,
+                platform_admin=False,
+                group_admin=False,
+            )
+            corr = _new_correlation()
+            pm3_after_list = api.request(
+                API_IDENTITY,
+                "GET",
+                "/userGroup",
+                token=pm3,
+                params={"limit": 50},
+                correlation_id=corr,
+            )
+            problems += tmf_error_problems(
+                pm3_after_list,
+                expected_status=403,
+                expected_reason="Forbidden",
+                expected_correlation=corr,
+                forbidden=(pm3_group_id, PM3_ADMIN_GROUP_NAME),
             )
             check(
-                claim_leg_name,
+                "after the temporary group is deleted pm-3 has neither "
+                "authority again (probe false/false and group list 403 TMF "
+                "Error)",
                 not problems,
-                f"project={candidate} {_join(problems)}",
+                _join(problems),
+            )
+        else:
+            check(
+                "group admin pm-3 is not a member: the customer-b record read is "
+                "refused 403 TMF Error and its collection is empty (admin "
+                "designation gives no coverage)",
+                False,
+                "temporary group creation failed; pm-3 group-admin legs skipped",
             )
 
-    # 12. admin deletes the group; coverage is revoked on the next request
-    corr = _new_correlation()
-    idem = _new_idem("group-delete")
-    deleted = api.request(
-        API_IDENTITY,
-        "DELETE",
-        f"/userGroup/{group_id}",
-        token=admin,
-        idempotency_key=idem,
-        correlation_id=corr,
-    )
-    problems = delete_problems(deleted, expected_correlation=corr)
-    check(
-        "admin deletes the user group (204, no body)",
-        not problems,
-        _join(problems),
-    )
-    corr = _new_correlation()
-    gone = api.request(
-        API_IDENTITY,
-        "GET",
-        f"/userGroup/{group_id}",
-        token=admin,
-        correlation_id=corr,
-    )
-    gone_problems = tmf_error_problems(
-        gone,
-        expected_status=404,
-        expected_reason="NotFound",
-        expected_correlation=corr,
-        forbidden=(SMOKE_GROUP_NAME,),
-    )
-    corr = _new_correlation()
-    admin_list = api.request(
-        API_IDENTITY,
-        "GET",
-        "/userGroup",
-        token=admin,
-        params={"limit": 50},
-        correlation_id=corr,
-    )
-    if admin_list.status != 200 or not isinstance(admin_list.body, list):
-        gone_problems.append(f"admin group list status={admin_list.status}")
-    else:
-        listed_ids = [
-            item.get("id") for item in admin_list.body if isinstance(item, dict)
-        ]
-        if group_id in listed_ids:
-            gone_problems.append("deleted group still appears in the group list")
-    check(
-        "after delete: the group is gone (admin GET 404 TMF Error and absent "
-        "from the list)",
-        not gone_problems,
-        _join(gone_problems),
-    )
-    corr = _new_correlation()
-    pm2_after = api.request(
-        API_IDENTITY,
-        "GET",
-        f"/demoCustomerRecord/{record_b}",
-        token=pm2,
-        correlation_id=corr,
-    )
-    revoked = tmf_error_problems(
-        pm2_after,
-        expected_status=403,
-        expected_reason="Forbidden",
-        expected_correlation=corr,
-        forbidden=(record_b,),
-    )
-    corr = _new_correlation()
-    pm3_after = api.request(
-        API_IDENTITY,
-        "GET",
-        f"/demoCustomerRecord/{record_b}",
-        token=pm3,
-        correlation_id=corr,
-    )
-    revoked += tmf_error_problems(
-        pm3_after,
-        expected_status=403,
-        expected_reason="Forbidden",
-        expected_correlation=corr,
-        forbidden=(record_b,),
-    )
-    check(
-        "after delete: pm-2 and pm-3 no longer cover customer-b "
-        "(403 TMF Error on the next request)",
-        not revoked,
-        _join(revoked),
-    )
+        # 6. admin creates the main user group --------------------------
+        corr = _new_correlation()
+        idem = _new_idem("group-create")
+        create_body = {
+            "name": SMOKE_GROUP_NAME,
+            "administrators": [{"id": pm1_sub}],
+            "members": [],
+            "coveredCustomers": [{"id": COVERED_CUSTOMER}],
+        }
+        created = api.request(
+            API_IDENTITY,
+            "POST",
+            "/userGroup",
+            token=admin,
+            body=create_body,
+            idempotency_key=idem,
+            correlation_id=corr,
+        )
+        create_problems = created_group_problems(
+            created,
+            expected_correlation=corr,
+            group_name=SMOKE_GROUP_NAME,
+            admin_sub=pm1_sub,
+            customer_key=COVERED_CUSTOMER,
+        )
+        group_id = _resource_id(created.body)
+        if group_id is not None:
+            created_group_ids.append(group_id)
+        check(
+            "admin creates the user group 'Smoke Connectivity PMs' with admin "
+            "pm-1 and covered customer customer-b (201 + Location)",
+            not create_problems and group_id is not None,
+            _join(create_problems) if create_problems else f"group={group_id}",
+        )
+        if group_id is None:
+            check(
+                "smoke run completed without error",
+                False,
+                "group creation failed; remaining legs skipped",
+            )
+            raise _SmokeStopped
+
+        # 7. admin adds pm-2 (membership only; no coverage assertions on pm-2)
+        corr = _new_correlation()
+        idem = _new_idem("member-add-pm2")
+        added = api.request(
+            API_IDENTITY,
+            "POST",
+            "/userGroupMember",
+            token=admin,
+            body={"group": {"id": group_id}, "user": {"id": pm2_sub}},
+            idempotency_key=idem,
+            correlation_id=corr,
+        )
+        problems = member_created_problems(
+            added, expected_correlation=corr, group_id=group_id, user_sub=pm2_sub
+        )
+        check(
+            "admin adds pm-2 as a member (201 + Location)",
+            not problems,
+            _join(problems),
+        )
+
+        # 8. group admin pm-1 probe and list ----------------------------
+        corr = _new_correlation()
+        pm1_probe = api.request(
+            API_IDENTITY,
+            "GET",
+            "/userGroupAuthority",
+            token=pm1,
+            correlation_id=corr,
+        )
+        problems = authority_problems(
+            pm1_probe,
+            expected_correlation=corr,
+            platform_admin=False,
+            group_admin=True,
+        )
+        check(
+            "group admin pm-1 authority probe: platformAdmin false, groupAdmin true",
+            not problems,
+            _join(problems),
+        )
+        corr = _new_correlation()
+        pm1_list = api.request(
+            API_IDENTITY,
+            "GET",
+            "/userGroup",
+            token=pm1,
+            params={"limit": 50},
+            correlation_id=corr,
+        )
+        problems = group_admin_list_problems(
+            pm1_list,
+            expected_correlation=corr,
+            group_id=group_id,
+            group_name=SMOKE_GROUP_NAME,
+        )
+        check(
+            "group admin pm-1 lists only its administered group",
+            not problems,
+            _join(problems),
+        )
+
+        # 9. pm-1 adds pm-3; pm-3 covers customer-b on the next request --
+        corr = _new_correlation()
+        idem = _new_idem("member-add-pm3")
+        added = api.request(
+            API_IDENTITY,
+            "POST",
+            "/userGroupMember",
+            token=pm1,
+            body={"group": {"id": group_id}, "user": {"id": pm3_sub}},
+            idempotency_key=idem,
+            correlation_id=corr,
+        )
+        problems = member_created_problems(
+            added, expected_correlation=corr, group_id=group_id, user_sub=pm3_sub
+        )
+        check(
+            "group admin pm-1 adds pm-3 as a member (201 + Location)",
+            not problems,
+            _join(problems),
+        )
+
+        corr = _new_correlation()
+        pm3_record = api.request(
+            API_IDENTITY,
+            "GET",
+            f"/demoCustomerRecord/{record_b}",
+            token=pm3,
+            correlation_id=corr,
+        )
+        covered_problems = record_problems(
+            pm3_record,
+            expected_correlation=corr,
+            record_id=record_b,
+            customer_key=COVERED_CUSTOMER,
+        )
+        corr = _new_correlation()
+        pm3_collection = api.request(
+            API_IDENTITY,
+            "GET",
+            "/demoCustomerRecord",
+            token=pm3,
+            params={"limit": 200},
+            correlation_id=corr,
+        )
+        covered_problems += records_visible_problems(
+            pm3_collection,
+            expected_correlation=corr,
+            allowed_customers={COVERED_CUSTOMER},
+        )
+        check(
+            "next request: pm-3 reads the covered customer-b record and sees "
+            "only customer-b in its collection",
+            not covered_problems,
+            _join(covered_problems),
+        )
+
+        corr = _new_correlation()
+        pm3_a = api.request(
+            API_IDENTITY,
+            "GET",
+            f"/demoCustomerRecord/{record_a}",
+            token=pm3,
+            correlation_id=corr,
+        )
+        problems = tmf_error_problems(
+            pm3_a,
+            expected_status=403,
+            expected_reason="Forbidden",
+            expected_correlation=corr,
+            forbidden=(record_a,),
+        )
+        check(
+            "next request: the pm-3 customer-a record read is refused 403 TMF "
+            "Error with correlation id and no data",
+            not problems,
+            _join(problems),
+        )
+
+        corr = _new_correlation()
+        pm3_filter = api.request(
+            API_IDENTITY,
+            "GET",
+            "/demoCustomerRecord",
+            token=pm3,
+            params={"customer": UNCOVERED_CUSTOMER, "limit": 50},
+            correlation_id=corr,
+        )
+        problems = tmf_error_problems(
+            pm3_filter,
+            expected_status=403,
+            expected_reason="Forbidden",
+            expected_correlation=corr,
+            forbidden=(UNCOVERED_CUSTOMER, record_a),
+        )
+        check(
+            "next request: the pm-3 collection filtered to customer-a is "
+            "refused 403 TMF Error",
+            not problems,
+            _join(problems),
+        )
+
+        # 10. group admin pm-1 cannot change covered customers -----------
+        corr = _new_correlation()
+        idem = _new_idem("group-patch-ga")
+        patch = api.request(
+            API_IDENTITY,
+            "PATCH",
+            f"/userGroup/{group_id}",
+            token=pm1,
+            body={"coveredCustomers": [{"id": UNCOVERED_CUSTOMER}]},
+            idempotency_key=idem,
+            correlation_id=corr,
+        )
+        problems = tmf_error_problems(
+            patch,
+            expected_status=403,
+            expected_reason="Forbidden",
+            expected_correlation=corr,
+            forbidden=(UNCOVERED_CUSTOMER,),
+        )
+        check(
+            "group admin pm-1 PATCH adding customer-a is refused 403 TMF Error "
+            "with correlation id",
+            not problems,
+            _join(problems),
+        )
+        corr = _new_correlation()
+        after = api.request(
+            API_IDENTITY,
+            "GET",
+            f"/userGroup/{group_id}",
+            token=admin,
+            correlation_id=corr,
+        )
+        problems = group_item_problems(
+            after,
+            expected_correlation=corr,
+            group_id=group_id,
+            group_name=SMOKE_GROUP_NAME,
+            admin_sub=pm1_sub,
+            customer_keys=[COVERED_CUSTOMER],
+            member_users={pm2_sub, pm3_sub},
+        )
+        check(
+            "after the refused PATCH the group still covers customer-b only",
+            not problems,
+            _join(problems),
+        )
+
+        # 11. galaxy-pm holds the customerProjectManager role record -----
+        corr = _new_correlation()
+        roles = api.request(
+            API_IDENTITY,
+            "GET",
+            "/role",
+            token=admin,
+            params={"limit": 50},
+            correlation_id=corr,
+        )
+        corr = _new_correlation()
+        user_roles = api.request(
+            API_IDENTITY,
+            "GET",
+            "/userRole",
+            token=admin,
+            params={"user": pm_sub, "limit": 50},
+            correlation_id=corr,
+        )
+        role_problems: list[str] = []
+        role_id: str | None = None
+        if roles.status != 200 or not isinstance(roles.body, list):
+            role_problems.append(f"role list status={roles.status}")
+        else:
+            for role in roles.body:
+                if isinstance(role, dict) and role.get("name") == PM_ROLE_NAME:
+                    candidate = role.get("id")
+                    if isinstance(candidate, str) and candidate:
+                        role_id = candidate
+            if role_id is None:
+                role_problems.append(f"{PM_ROLE_NAME} role record not found")
+        if user_roles.status != 200 or not isinstance(user_roles.body, list):
+            role_problems.append(f"userRole list status={user_roles.status}")
+        elif role_id is not None:
+            holds = any(
+                isinstance(assignment, dict)
+                and isinstance(assignment.get("role"), dict)
+                and assignment["role"].get("id") == role_id
+                and isinstance(assignment.get("user"), dict)
+                and assignment["user"].get("id") == pm_sub
+                for assignment in user_roles.body
+            )
+            if not holds:
+                role_problems.append(
+                    "galaxy-pm does not hold the customerProjectManager role record"
+                )
+        check(
+            "galaxy-pm holds the customerProjectManager role record",
+            not role_problems,
+            _join(role_problems) if role_problems else f"role={role_id}",
+        )
+
+        # 12. opt-in claim leg (--claim-project, off by default) ---------
+        claim_leg_name = (
+            "galaxy-pm claims an unassigned customer-a project when "
+            "--claim-project is set (opt-in; off by default)"
+        )
+        if not claim_project:
+            check(
+                claim_leg_name,
+                True,
+                "skipped: opt-in --claim-project is off; no project claimed",
+            )
+        else:
+            corr = _new_correlation()
+            projects = api.request(
+                API_PM,
+                "GET",
+                "/customerProject",
+                token=pm,
+                params={"limit": 100},
+                correlation_id=corr,
+            )
+            if projects.status != 200 or not isinstance(projects.body, list):
+                check(claim_leg_name, False, f"project list status={projects.status}")
+            else:
+                candidate: str | None = None
+                for project in projects.body:
+                    if not isinstance(project, dict):
+                        continue
+                    project_id = project.get("id")
+                    if (
+                        isinstance(project_id, str)
+                        and project_id
+                        and project.get("customerExternalId") == UNCOVERED_CUSTOMER
+                        and project.get("state") == "active"
+                        and project.get("ownerUserId") is None
+                    ):
+                        candidate = project_id
+                        break
+                if candidate is None:
+                    check(
+                        claim_leg_name,
+                        True,
+                        "skipped: no unassigned active customer-a project "
+                        "discoverable; no project created",
+                    )
+                else:
+                    corr = _new_correlation()
+                    idem = _new_idem("claim")
+                    claim = api.request(
+                        API_PM,
+                        "POST",
+                        f"/customerProject/{candidate}/claim",
+                        token=pm,
+                        idempotency_key=idem,
+                        correlation_id=corr,
+                    )
+                    problems = claim_problems(
+                        claim, expected_correlation=corr, owner_sub=pm_sub
+                    )
+                    check(
+                        claim_leg_name,
+                        not problems,
+                        f"project={candidate} {_join(problems)}",
+                    )
+
+        # 13. admin deletes the main group; pm-3 coverage is revoked -----
+        corr = _new_correlation()
+        idem = _new_idem("group-delete")
+        deleted = api.request(
+            API_IDENTITY,
+            "DELETE",
+            f"/userGroup/{group_id}",
+            token=admin,
+            idempotency_key=idem,
+            correlation_id=corr,
+        )
+        problems = delete_problems(deleted, expected_correlation=corr)
+        check(
+            "admin deletes the user group (204, no body)",
+            not problems,
+            _join(problems),
+        )
+        corr = _new_correlation()
+        gone = api.request(
+            API_IDENTITY,
+            "GET",
+            f"/userGroup/{group_id}",
+            token=admin,
+            correlation_id=corr,
+        )
+        gone_problems = tmf_error_problems(
+            gone,
+            expected_status=404,
+            expected_reason="NotFound",
+            expected_correlation=corr,
+            forbidden=(SMOKE_GROUP_NAME,),
+        )
+        corr = _new_correlation()
+        admin_list = api.request(
+            API_IDENTITY,
+            "GET",
+            "/userGroup",
+            token=admin,
+            params={"limit": 50},
+            correlation_id=corr,
+        )
+        if admin_list.status != 200 or not isinstance(admin_list.body, list):
+            gone_problems.append(f"admin group list status={admin_list.status}")
+        else:
+            listed_ids = [
+                item.get("id") for item in admin_list.body if isinstance(item, dict)
+            ]
+            if group_id in listed_ids:
+                gone_problems.append("deleted group still appears in the group list")
+        check(
+            "after delete: the group is gone (admin GET 404 TMF Error and absent "
+            "from the list)",
+            not gone_problems,
+            _join(gone_problems),
+        )
+        corr = _new_correlation()
+        pm3_after = api.request(
+            API_IDENTITY,
+            "GET",
+            f"/demoCustomerRecord/{record_b}",
+            token=pm3,
+            correlation_id=corr,
+        )
+        revoked = tmf_error_problems(
+            pm3_after,
+            expected_status=403,
+            expected_reason="Forbidden",
+            expected_correlation=corr,
+            forbidden=(record_b,),
+        )
+        corr = _new_correlation()
+        pm3_after_collection = api.request(
+            API_IDENTITY,
+            "GET",
+            "/demoCustomerRecord",
+            token=pm3,
+            params={"limit": 200},
+            correlation_id=corr,
+        )
+        revoked += records_visible_problems(
+            pm3_after_collection,
+            expected_correlation=corr,
+            allowed_customers=set(),
+        )
+        check(
+            "after delete: pm-3 no longer covers customer-b (403 TMF Error on "
+            "the record and an empty 200 collection on the next request)",
+            not revoked,
+            _join(revoked),
+        )
+    except _SmokeStopped:
+        pass
+    finally:
+        if created_group_ids:
+            try:
+                cleanup_problems = _cleanup_groups(api, admin, created_group_ids)
+            except SmokeError as exc:
+                cleanup_problems = [f"cleanup request failed ({exc})"]
+            check(
+                "cleanup: every temporary smoke group was deleted (also after a "
+                "failed leg)",
+                not cleanup_problems,
+                _join(cleanup_problems)
+                if cleanup_problems
+                else f"groups={len(created_group_ids)}",
+            )
 
     if failures:
         emit(f"smoke run FAILED ({len(failures)} failures)")
@@ -2811,7 +3137,7 @@ def run_live(args: Any) -> int:
         project_management_url=project_management_url,
         region=REGION,
     )
-    code = run_smoke(api, tokens)
+    code = run_smoke(api, tokens, claim_project=args.claim_project)
     if code == 0:
         print("smoke checks PASS")
     return code
@@ -2848,14 +3174,31 @@ def self_check() -> int:
         code == 0,
         f"exit={code}",
     )
+    dev_shape_ok = (
+        set(fake.direct_customers.get("sub-pm-1", []))
+        == {UNCOVERED_CUSTOMER, COVERED_CUSTOMER}
+        and set(fake.direct_customers.get("sub-pm-2", []))
+        == {UNCOVERED_CUSTOMER, COVERED_CUSTOMER}
+        and "sub-pm-3" not in fake.direct_customers
+    )
+    check(
+        "self-check: the passing run used the dev-shape direct coverage "
+        "(pm-1 and pm-2 already cover customer-a and customer-b; pm-3 has none)",
+        dev_shape_ok,
+        f"pm1={fake.direct_customers.get('sub-pm-1')} "
+        f"pm2={fake.direct_customers.get('sub-pm-2')} "
+        f"pm3={fake.direct_customers.get('sub-pm-3')}",
+    )
     owner = fake.projects["proj-a-unassigned"]["ownerUserId"]
     check(
-        "self-check: the claim leg ran in the fake (galaxy-pm owns the unassigned customer-a project)",
-        owner == "sub-galaxy-pm",
+        "self-check: leg 11 is opt-in and off by default (no project claimed: "
+        "galaxy-pm does not own the discoverable project)",
+        owner is None,
         f"owner={owner}",
     )
     check(
-        "self-check: the smoke leaves no smoke group behind (group deleted, coverage revoked)",
+        "self-check: the smoke leaves no smoke group behind (temporary groups "
+        "deleted, coverage revoked)",
         fake.groups == {},
         f"groups={len(fake.groups)}",
     )
@@ -2864,6 +3207,26 @@ def self_check() -> int:
         "self-check: a second consecutive smoke run on a fresh fake also passes",
         second_code == 0,
         f"exit={second_code}",
+    )
+    claim_api = FakeSmokeApi()
+    claim_lines: list[str] = []
+    claim_code = run_smoke(
+        claim_api, FAKE_TOKENS, claim_project=True, emit=claim_lines.append
+    )
+    claim_owner = claim_api.projects["proj-a-unassigned"]["ownerUserId"]
+    check(
+        "self-check: --claim-project runs the claim leg (galaxy-pm owns the "
+        "unassigned customer-a project) and cleans up",
+        claim_code == 0
+        and claim_owner == "sub-galaxy-pm"
+        and claim_api.groups == {}
+        and any(
+            line.startswith("PASS")
+            and "claims an unassigned customer-a project" in line
+            and "skipped" not in line
+            for line in claim_lines
+        ),
+        f"exit={claim_code} owner={claim_owner}",
     )
 
     def run_lines(api_obj: FakeSmokeApi) -> tuple[int, list[str]]:
@@ -3014,9 +3377,56 @@ def self_check() -> int:
             line.startswith("FAIL") and "the group is gone" in line for line in lines
         )
         and any(
-            line.startswith("FAIL") and "no longer cover customer-b" in line
+            line.startswith("FAIL") and "no longer covers customer-b" in line
             for line in lines
         ),
+        f"exit={rc} failed={sum(line.startswith('FAIL') for line in lines)}",
+    )
+    pm3_covered_fake = _Pm3CoveredFake()
+    rc, lines = run_lines(pm3_covered_fake)
+    check(
+        "self-check: a covered pm-3 (precondition false) fails the smoke run "
+        "with a clear message before creating any group",
+        rc == 1
+        and any(
+            line.startswith("FAIL")
+            and "pm-3 precondition" in line
+            and "identity_customer_assignment" in line
+            for line in lines
+        )
+        and pm3_covered_fake.groups == {}
+        and not any("admin creates the user group" in line for line in lines),
+        f"exit={rc} failed={sum(line.startswith('FAIL') for line in lines)}",
+    )
+    admin_coverage_fake = _AdminCoverageFake()
+    rc, lines = run_lines(admin_coverage_fake)
+    check(
+        "self-check: a fake where administering a group grants its customers "
+        "fails the group-admin pm-3 not-a-member leg",
+        rc == 1
+        and any(
+            line.startswith("FAIL") and "group admin pm-3 is not a member" in line
+            for line in lines
+        )
+        and admin_coverage_fake.groups == {},
+        f"exit={rc} failed={sum(line.startswith('FAIL') for line in lines)}",
+    )
+    delete_fake = _DeleteFailsOnceFake()
+    rc, lines = run_lines(delete_fake)
+    check(
+        "self-check: temporary groups are deleted in cleanup even when the "
+        "delete legs fail",
+        rc == 1
+        and any(
+            line.startswith("FAIL") and "admin deletes the user group" in line
+            for line in lines
+        )
+        and any(
+            line.startswith("PASS")
+            and "cleanup: every temporary smoke group was deleted" in line
+            for line in lines
+        )
+        and delete_fake.groups == {},
         f"exit={rc} failed={sum(line.startswith('FAIL') for line in lines)}",
     )
 
@@ -3416,6 +3826,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--allow-url",
         action="store_true",
         help="allow non-us-east-2/non-https API URLs for local testing only",
+    )
+    parser.add_argument(
+        "--claim-project",
+        action="store_true",
+        help=(
+            "opt-in (off by default): discover an unassigned customer-a project "
+            "read-only and claim it as galaxy-pm; claims a real dev project"
+        ),
     )
     return parser
 

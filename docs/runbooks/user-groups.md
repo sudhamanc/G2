@@ -34,13 +34,17 @@ Contracts: [`contracts/openapi/identity-access.yaml`](../../contracts/openapi/id
 deploy procedure: [`docs/runbooks/deploy-dev.md`](deploy-dev.md). Demo
 walkthrough: [`docs/demo/add-user-groups.md`](../demo/add-user-groups.md).
 
-> **Deployment status (docs stage, 2026-12-31).** The dev release and the
-> live smoke have **not** run yet; they are the deploy stage's operator gate
-> (tasks 10.1 and 10.2; `factory/deploy-report.md` does not exist yet). Every
-> live command in this runbook is that gate. Local evidence is recorded in
-> section 9. The deployed Verified Permissions `.isEmpty()` check and the
-> DSQL `LIKE … ESCAPE '\'` / `CHECK (length(name) BETWEEN 1 AND 200)` checks
-> are part of that gate (section 7).
+> **Deployment status.** The deploy report
+> ([`factory/deploy-report.md`](../../openspec/changes/add-user-groups/factory/deploy-report.md))
+> is the record of the dev release and the live checks: the release applied,
+> and the first live smoke run of the original script exited 1 (20 PASS / 6
+> FAIL) on fresh-state legs that assumed `pm-1` and `pm-2` had no coverage —
+> dev keeps the PM demo seed's direct assignments (`pm-1` → `customer-a`;
+> `pm-2` → `customer-a` and `customer-b`). The smoke script now uses `pm-3`
+> (the seeded user without direct assignments) for every coverage assertion
+> (`SMOKE-FIX-1`); **its live rerun is still pending**, so do not claim the
+> live smoke passed until the deploy report records it. Local evidence is
+> recorded in section 9; the live smoke legs are section 7.
 
 ## 0. Prerequisites, tokens and inspection helpers
 
@@ -53,15 +57,24 @@ walkthrough: [`docs/demo/add-user-groups.md`](../demo/add-user-groups.md).
 - `infra/cdk-outputs.dev.json` present, valid AWS credentials
   (`aws sts get-caller-identity --profile aws-toolkit`), region `us-east-2`,
   profile `aws-toolkit`.
-- Demo users come from the delivered seed: `galaxy-admin` (`admin`),
-  `galaxy-pm` (`customerProjectManager`, assigned directly to `customer-a`
-  and now holding the `customerProjectManager` role record), `pm-1`, `pm-2`,
-  `pm-3` and `pm-noemail` (active `customerProjectManager` fixtures, no
-  direct customer assignment) and `ops-1` (`orderOperations`). Seeded
-  customers are `customer-a` and `customer-b` in `identity_demo_customer`.
-  No user group is seeded; each group is created through the API or the
-  Studio screen. Passwords are read from Secrets Manager at run time and
-  never printed: `galaxy/dev/identity/admin-user-password`,
+- **Seeded demo users and assignments** come from two idempotent seeds. The
+  identity seed creates `galaxy-admin` (`admin`), `galaxy-pm`
+  (`customerProjectManager`, assigned directly to `customer-a`, now holding
+  the `customerProjectManager` role record), the active
+  `customerProjectManager` fixtures `pm-1`, `pm-2`, `pm-3`, `pm-noemail` and
+  `ops-1` (`orderOperations`). The PM demo seed
+  (`scripts/seed_pm_assignment_and_checklists.py`) adds the real seeded demo
+  data through the delivered APIs: `pm-1` → `customer-a`, `pm-2` →
+  `customer-a` and `customer-b`, `pm-3` **no direct assignment**, `pgm-1`
+  (`programManager`) supervising `pm-1` and `pm-2` through
+  `/programAssignment`, plus the demo role rows and `/userRole` memberships.
+  Dev keeps those assignments: never edit or delete them for a smoke run.
+  Every coverage assertion in the smoke script therefore uses `pm-3`
+  (section 7). Seeded customers are `customer-a` and `customer-b` in
+  `identity_demo_customer`. No user group is seeded; each group is created
+  through the API or the Studio screen. Passwords are read from Secrets
+  Manager at run time and never printed:
+  `galaxy/dev/identity/admin-user-password`,
   `galaxy/dev/identity/pm-user-password` and
   `galaxy/dev/identity/fixture-<username>-password`.
 - **Dev operational rules:** dev Lambda concurrency 10 (dev Lambda
@@ -76,8 +89,8 @@ walkthrough: [`docs/demo/add-user-groups.md`](../demo/add-user-groups.md).
 
 > The shell setup, the `dsql_q` queries and the API/smoke commands in
 > sections 0, 2, 6 and 7 are **operator commands** run against the deployed
-> dev environment after the release gate (section 4); they were not executed
-> at the docs stage because dev has not been deployed yet.
+> dev environment; the release and live-check state is recorded in the
+> deploy report (section 4).
 
 Shell setup for every section below (from the repo root; secrets are read at
 run time into variables and never echoed):
@@ -333,17 +346,18 @@ dsql_q "SELECT g.id, g.name FROM identity_user_group_admin a JOIN identity_user_
 dsql_q "SELECT r.name, r.is_system, r.description, ur.user_id FROM identity_user_role ur JOIN identity_role r ON r.id = ur.role_id JOIN identity_user u ON u.user_id = ur.user_id WHERE u.user_id = '<galaxy-pm-sub>' ORDER BY r.name"
 ```
 
-**Documented DSQL fallbacks** (verification tasks 3.2/3.4/8.4/10.2): if the
-dev cluster rejects `lower(email) LIKE %s ESCAPE '\'`, the documented
-fallback is a Python filter over the ≤ 50-row user mirror (same observable
-result, same 400/status rules); if it rejects `CHECK (length(name) BETWEEN 1
-AND 200)`, the documented fallback is `CHECK (name <> '')` with the
-200-character bound enforced in the handler (already enforced there:
-`_MAX_NAME_LENGTH = 200`). The local DSQL-subset Postgres exercise of the
-`LIKE … ESCAPE` predicate and the `length(name)` check is task 8.4 (test
-stage, **pending at docs time**); the dev-cluster confirmation is task 10.2
-(deploy stage, **not yet run at docs time**). Route a fallback to
-`backend-developer`; never loosen a constraint or a permit by hand.
+**Documented DSQL fallbacks** (verification tasks 3.2/3.4/8.4/10.2): if a
+cluster rejects `lower(email) LIKE %s ESCAPE '\'`, the documented fallback
+is a Python filter over the ≤ 50-row user mirror (same observable result,
+same 400/status rules); if it rejects `CHECK (length(name) BETWEEN 1 AND
+200)`, the documented fallback is `CHECK (name <> '')` with the 200-character
+bound enforced in the handler (already enforced there:
+`_MAX_NAME_LENGTH = 200`). The deploy report records the dev-cluster checks:
+`LIKE … ESCAPE '\'` and `CHECK (length(name) BETWEEN 1 AND 200)` work, so
+neither fallback is needed; the local DSQL-subset Postgres exercise is in
+the test report (task 8.4). If a future cluster rejects either, route a
+fallback to `backend-developer`; never loosen a constraint or a permit by
+hand.
 
 ## 3. How changes take effect
 
@@ -413,14 +427,16 @@ carry no grant, environment, audience or resource change (their existing
 shared-cluster connects cover the reads); the only `party-account-stack.ts`
 change is the two additive Cedar policies (section 5).
 
-**Release command (deploy-stage operator gate; not yet run):** exactly
+**Release command (deploy-stage operator gate):** exactly
 `node scripts/release.mjs apply --target=dev` once, run by `devops-engineer`
 after the deploy stage is assigned (evidence check) and the code and security
 reviews PASS. Exit 0 = released and smoke-tested; exit 1 = deploy or smoke
 failure routed to its owner; exit 3 = safety stop, report BLOCKED with the
 printed reason and leave dev untouched. Never a direct `cdk deploy` and no
 other deployment command form. Preflight (not deployment):
-`npm run synth --workspace @galaxy/infra` is cdk-nag clean.
+`npm run synth --workspace @galaxy/infra` is cdk-nag clean. The deploy report
+records the release run (exit 0) and its stack order; the post-release live
+smoke rerun of the fixed script is still pending (task 10.2).
 
 **Rollback guidance:** every change is additive (tables, indexes, routes,
 Cedar actions/entities/permits, helper functions with unchanged signatures,
@@ -543,15 +559,19 @@ permit(principal, action == GalaxyIdentity::Action::"readPartyData", resource)
 
 **Cedar verification note (`.isEmpty()`):** the policy store validation is
 `OFF`; the stack tests pin the five statements, counts and
-`principal is User` guards. Real Verified Permissions behaviour — admin
-allow, group-admin allow/deny on the item, collection and search paths,
+`principal is User` guards. The deploy report records the real Verified
+Permissions checks against the deployed store: admin allow, group-admin
+allow/deny on the item, collection, membership and search paths,
 empty-administered-set deny, missing-context deny, non-admin/other-group
-deny and the outage 503 — is asserted at the deploy-stage live smoke
-(task 10.2) and was **not yet run at docs time**. If the deployed engine
-rejects `.isEmpty()`, the documented semantically identical fallback is
+deny, the M2M client denials and the two additive `programManager`
+party-account permits, all matching — `.isEmpty()` is accepted and evaluated
+correctly, so the documented semantically identical fallback
 `context.administeredGroups.containsAny(context.administeredGroups)` in
-`groupAdminReadUserGroupCollection` and `groupAdminSearchDirectoryUsers`
-(true iff the set is non-empty; no policy-shape or spec change). Route the
+`groupAdminReadUserGroupCollection` and
+`groupAdminSearchDirectoryUsers` (true iff the set is non-empty; no
+policy-shape or spec change) is **not needed**. The policy outage 503 is
+covered by the smoke `--self-check` and the unit/contract/security suites
+(not induced live). If a future engine rejects `.isEmpty()`, route the
 switch to `backend-developer`; a predicate failure denies (fail closed),
 never allows — never widen a permit.
 
@@ -661,25 +681,32 @@ dsql_q "SELECT created_at, actor, action, target, outcome, correlation_id FROM i
 
 ## 7. Smoke script and dev verification
 
-`scripts/smoke_user_groups.py` has two modes:
+`scripts/smoke_user_groups.py` (fixed `SMOKE-FIX-1`) has two modes:
 
 - **Offline self-check (no network, no AWS):**
   `.venv/bin/python scripts/smoke_user_groups.py --self-check`. Runs every
-  live leg against an in-process fake API, prints the dev rules and the CPQ
-  restore rule, exercises the negative controls (a 403 without a TMF `Error`
-  body or without the `X-Correlation-Id` header fails the leg; a group-admin
-  PATCH that changed the covered customers fails; a delete that does not
-  revoke coverage fails), checks the 503 fail-closed mapping locally (never
-  forced in dev), the 503 `PolicyServiceUnavailable` reason, the absence of
-  `GALAXY_POLICY_FORCE_FAIL`, the authority verdict (booleans only, no group
-  data), the group-admin list verdict (one group, no leak), idempotency
-  replay, and the static guard (no deploy/destroy call, no shell command, no
-  order submission). **Expected today:** 47 `PASS` lines and
-  `smoke self-check PASS`, exit 0 (recorded in section 9).
-- **Live run (deploy-stage operator gate; not yet run):**
+  live leg against an in-process fake API shaped like dev (`pm-1` and `pm-2`
+  already hold direct coverage of `customer-a` and `customer-b`; `pm-3` has
+  none), prints the dev rules and the CPQ restore rule, and exercises the
+  negative controls: a 403 without a TMF `Error` body or without the
+  `X-Correlation-Id` header fails the leg; a group-admin PATCH that changed
+  the covered customers fails; a delete that does not revoke coverage fails;
+  a covered `pm-3` precondition fails with a clear message; an
+  admin-designation-grants-coverage fake fails the not-a-member leg; failed
+  delete legs still leave the temporary groups deleted by cleanup. It also
+  checks the 503 fail-closed mapping locally (never forced in dev), the 503
+  `PolicyServiceUnavailable` reason, the absence of `GALAXY_POLICY_FORCE_FAIL`,
+  the authority verdict (booleans only, no group data), the group-admin list
+  verdict (one group, no leak), idempotency replay, and the static guard (no
+  deploy/destroy call, no shell command, no order submission). **Expected
+  today:** 56 `PASS` lines, 0 `FAIL`, `smoke self-check PASS`, exit 0
+  (recorded in section 9).
+- **Live run (deploy-stage operator gate; the fixed script's rerun is still
+  pending — see the deploy report):**
 
   ```bash
   AWS_PROFILE=aws-toolkit .venv/bin/python scripts/smoke_user_groups.py
+  # opt-in only (off by default; claims a real dev project): add --claim-project
   ```
 
   Tokens are obtained by programmatic sign-in of the seeded users with
@@ -687,35 +714,72 @@ dsql_q "SELECT created_at, actor, action, target, outcome, correlation_id FROM i
   passed with `--admin-token`, `--pm1-token`, `--pm2-token`, `--pm3-token`,
   `--pm-token`); the API URLs default from `infra/cdk-outputs.dev.json`
   (`IdentityAccessApiUrl` and `ProjectManagement.ApiEndpoint`). Legs (one
-  live suite at a time, sequential, few calls, never during a release): admin
-  probe 200 `platformAdmin: true` (booleans only); seeded `customer-a` /
-  `customer-b` demo records discovered; admin creates "Smoke Connectivity PMs"
-  with admin `pm-1` and covered customer `customer-b` → 201 + `Location`;
-  before membership `pm-2` sees no records and is 403 on the `customer-b`
-  record while group admin `pm-1` (not a member) is also 403; admin adds
-  `pm-2` → 201 + `Location`, and on the next request `pm-2` reads the
-  `customer-b` record (200), sees only `customer-b` in the collection, and is
-  403 on `customer-a` and on the `customer-a` filter (TMF `Error`, no data, no
-  count headers); `pm-3` probe 200 `{platformAdmin: false, groupAdmin: false}`
-  and group list 403; `pm-1` probe `groupAdmin: true` and lists only its
-  group; `pm-1` adds `pm-3` → 201 and `pm-3` covers `customer-b` next
-  request; `pm-1` PATCH adding `customer-a` → 403 TMF `Error` with a
-  correlation id and the group still covers `customer-b` only; admin `/role`
-  and `/userRole` confirm `galaxy-pm` holds the `customerProjectManager`
-  record; if an unassigned `customer-a` project is discoverable read-only,
-  `galaxy-pm` claims it (skipped cleanly when none, no project created); admin
-  deletes the group → 204, GET 404 and absent from the list, and `pm-2`/`pm-3`
-  are 403 on `customer-b` next request. The script never submits an order, so
-  the CPQ simulator `targetUrl` is untouched; it never deploys or destroys
-  anything; exit codes 0 pass, 1 fail, 2 usage/config.
+  live suite at a time, sequential, few calls, never during a release):
 
-The deploy-stage gate also records: real Verified Permissions behaviour
-(admin allow, group-admin allow/deny, empty-set deny, missing-context deny,
-non-admin/other-group deny, outage 503) and the `.isEmpty()` / `containsAny`
-result; the dev-cluster `LIKE … ESCAPE '\'` and
-`CHECK (length(name) BETWEEN 1 AND 200)` results (or the documented
-fallbacks routed to `backend-developer`); that `GALAXY_POLICY_FORCE_FAIL` is
-absent on the identity Lambda; and that no order was submitted by the smoke.
+  1. Admin probe `GET /userGroupAuthority` → 200 `platformAdmin: true`
+     (booleans only).
+  2. Admin discovers the seeded `customer-a` and `customer-b` demo records
+     (no order submission, no project created).
+  3. `pm-3` precondition: `pm-3`, the seeded user without direct assignments,
+     has no customer coverage — its collection is 200 empty and the
+     `customer-b` record is 403 TMF `Error`. Dev keeps the PM demo seed's
+     direct assignments for `pm-1` (`customer-a`) and `pm-2` (`customer-a`
+     and `customer-b`), so **every coverage assertion uses `pm-3`**; if the
+     `pm-3` precondition is false the run stops with a clear message and
+     never deletes or edits assignments.
+  4. `pm-3` (neither admin nor group admin): probe 200 `{platformAdmin:
+     false, groupAdmin: false}` and group list 403.
+  5. Group-admin designation gives no coverage: admin creates a second
+     temporary group "Smoke PM-3 admin group" administered by `pm-3`
+     covering `customer-b` with no members; `pm-3`'s probe is
+     `groupAdmin: true`, its list names only that group, and it still gets
+     403 on the `customer-b` record (and 200 empty collection); admin
+     deletes that group (204) and `pm-3` is back to `{false, false}` with a
+     403 list.
+  6. Admin creates "Smoke Connectivity PMs" with admin `pm-1`, no members and
+     covered customer `customer-b` → 201 + `Location`.
+  7. Admin adds `pm-2` as a member (`POST /userGroupMember`) → 201 +
+     `Location` (no coverage assertions on `pm-2`: its direct assignments
+     stay as seeded).
+  8. `pm-1` `GET /userGroupAuthority` → `groupAdmin: true`, and
+     `GET /userGroup` names only its administered group.
+  9. `pm-1` adds `pm-3` → 201 + `Location`; on the next request `pm-3` reads
+     the covered `customer-b` record (200) and sees only `customer-b` in its
+     collection, while the `customer-a` record and the `customer-a` filter
+     are refused 403 TMF `Error` with the correlation id echoed and no data
+     or count headers.
+  10. `pm-1` PATCH adding `customer-a` → 403 TMF `Error` with a correlation
+      id; the group still covers `customer-b` only, with admins `pm-1` and
+      members `pm-2` and `pm-3`.
+  11. Admin `/role` and `/userRole` confirm `galaxy-pm` holds the
+      `customerProjectManager` role record.
+  12. Opt-in only: `--claim-project` (off by default) discovers an unassigned
+      `customer-a` project read-only through `GET /customerProject` and lets
+      `galaxy-pm` claim it; no project is created, and without the flag no
+      project is claimed (the leg reports a skipped `PASS`).
+  13. Admin deletes the group → 204; the group is gone (admin GET 404 TMF
+      `Error` and absent from the list) and `pm-3` no longer covers
+      `customer-b` on the next request (403 TMF `Error` on the record and an
+      empty 200 collection).
+
+  The script always deletes the temporary groups it created in a `finally`
+  block, also when a leg fails (a `404 NotFound` for a group a leg already
+  deleted is accepted; any other non-204 response is reported as a cleanup
+  failure), and never touches other dev data (assignments or groups it did
+  not create). It never submits an order, so the CPQ simulator `targetUrl`
+  is untouched; it never deploys or destroys anything; exit codes 0 pass,
+  1 fail, 2 usage/config.
+
+The deploy report records the real Verified Permissions checks (`.isEmpty()`
+accepted; the `containsAny` fallback not needed) and the dev-cluster DSQL
+checks (`LIKE … ESCAPE '\'` and `CHECK (length(name) BETWEEN 1 AND 200)`
+work; no fallback needed). The first live run of the original smoke script
+exited 1 on six fresh-state legs because dev's seeded PM demo assignments
+give `pm-1` and `pm-2` direct coverage; the fixed script above replaces
+those assertions with `pm-3` assertions of the same strictness, and its live
+rerun is pending. The deploy-stage gate also checks that
+`GALAXY_POLICY_FORCE_FAIL` is absent on the identity-access Lambda and that
+no order was submitted by the smoke.
 
 ## 8. Accepted residual risks (R-1–R-10) and limitations
 
@@ -725,7 +789,7 @@ blocking finding and none requires a design change now.
 | ID | Residual risk | Mitigation / owner note |
 |---|---|---|
 | **R-1** | A group admin can add any active user, **including themselves**, to a group they administer, giving that user the group's admin-set covered customers (and possibly extending a supervised program manager's union) on the next request. Inherent in the owner's model (group admin manages membership; platform admin controls covered customers). ADR-0051 records it as accepted. | Every membership change is audited (actor, action, target group, outcome, correlation id); platform admins review `userGroup.member.add`/`userGroup.member.remove` and the group roster and can remove the member or the covered customer at any time; no group-admin path changes covered customers or admins; removal revokes on the next request. Security verdict: accepted, not blocking. |
-| **R-2** | Policy store validation is `OFF`; a mistake in the additive Cedar policies or engine support for `.isEmpty()` could open an action or deny all group operations. | Additive policies only; stack tests pin counts/statements; real-VP allow/deny/outage assertions at dev smoke (task 10.2, pending); documented `containsAny(context.administeredGroups)` fallback. Predicate errors fail closed (deny/503). Owner noted in the threat model: `technical-designer`/implementation. |
+| **R-2** | Policy store validation is `OFF`; a mistake in the additive Cedar policies or engine support for `.isEmpty()` could open an action or deny all group operations. | Additive policies only; stack tests pin counts/statements; the deploy report records the real-VP allow/deny checks (`.isEmpty()` accepted; the `containsAny(context.administeredGroups)` fallback not needed); the fixed smoke's live rerun is pending (task 10.2). Predicate errors fail closed (deny/503). Owner noted in the threat model: `technical-designer`/implementation. |
 | **R-3** | Platform admin authority rides the Cognito access token; a removed admin keeps admin until token expiry (up to ~60 min). | Delivered identity model, unchanged. Group-admin authority is data and revokes on the next request. |
 | **R-4** | The audit trail is append-only by convention; the shared DSQL role can update/delete audit rows (delivered limitation). | Not introduced or worsened: no update/delete endpoint, same-transaction appends. |
 | **R-5** | The audit row for a membership change records the **target group id only** (single `target` column; the member user id/membership id is not a separate field) and carries no email/roles; historical attribution of which member changed is limited. | Accepted; actor + action + time + current roster (with `addedAt`) reveal self-add; admin can revoke. Non-blocking recommendation for a later audit enhancement (a private detail without PII and without changing the spec target). |
@@ -765,7 +829,7 @@ Additional accepted limitations:
 ## 9. Evidence commands
 
 Local checks (run from the repo root; results recorded 2026-12-31 at the docs
-stage):
+stage, smoke self-check re-run 2027-01-01 after the `SMOKE-FIX-1` change):
 
 ```bash
 # Migration bundle parity (byte-identical copies under infra/lambda/migrations), counts and apply-in-order tests:
@@ -800,25 +864,27 @@ uv run ruff check scripts/smoke_user_groups.py
 uv run ruff format --check scripts/smoke_user_groups.py
 ```
 
-**Expected (measured 2026-12-31 at this docs stage):** bundle tests 13
-passed; identity-access 294 passed; py-common 714 passed (1 warning);
-party-account 187 passed (40 warnings); portal-events-authorizer 39 passed;
-seed 15 passed; Redocly valid; `add-user-groups` valid; api-clients 15
-passed; ui-kit 147 passed (14 files); Studio 338 passed (17 files); infra 168
-passed (6 suites); smoke self-check 47 `PASS` / 0 `FAIL`, exit 0; ruff
-clean and formatted. The `test_identity_access_migrations.py` file is part
-of the 294 identity-access tests.
+**Expected (measured 2026-12-31 at this docs stage; smoke self-check
+re-measured 2027-01-01):** bundle tests 13 passed; identity-access 294
+passed; py-common 714 passed (1 warning); party-account 187 passed (40
+warnings); portal-events-authorizer 39 passed; seed 15 passed; Redocly
+valid; `add-user-groups` valid; api-clients 15 passed; ui-kit 147 passed
+(14 files); Studio 338 passed (17 files); infra 168 passed (6 suites); smoke
+self-check 56 `PASS` / 0 `FAIL`, exit 0; ruff check and format on the smoke
+script clean. The `test_identity_access_migrations.py` file is part of the
+294 identity-access tests.
 
-> **Pending test stage (tasks 8.1–8.7).** The new contract, security,
-> integration and Playwright e2e suites (`tests/contract/test_user_groups.py`,
-> `tests/security/test_user_groups.py`, `tests/integration/test_user_groups.py`,
-> `tests/e2e/users-and-groups.spec.ts`) and the scalar coverage fallback
-> exercise on local Postgres are written and run by the test stage, after
-> this docs stage; their commands appear in the design's Test design hooks
-> and in `factory/test-report.md` once those files exist. Do not cite a
-> suite that is not yet in the tree.
+> **Test stage (tasks 8.1–8.7) is complete.** The contract, security,
+> integration and Playwright e2e suites live at
+> `tests/contract/test_user_groups.py`, `tests/security/test_user_groups.py`,
+> `tests/integration/test_user_groups.py` and
+> `tests/e2e/users-and-groups.spec.ts`. `factory/test-report.md` records
+> Verdict PASS, 80/80 spec scenarios mapped (0 unmapped, 0 failing) and
+> coverage ≥ 80% on every changed package; run them per the design's Test
+> design hooks.
 
-**Deploy-stage operator gate (not run yet):**
+**Deploy-stage operator gate (release recorded in the deploy report; the
+fixed smoke's live rerun is pending):**
 
 ```bash
 # Preflight (synth is not deployment; cdk-nag clean):
@@ -827,13 +893,18 @@ npm run synth --workspace @galaxy/infra
 node scripts/release.mjs apply --target=dev
 # Live smoke, after the release, one live suite at a time, never during a release:
 AWS_PROFILE=aws-toolkit .venv/bin/python scripts/smoke_user_groups.py
+# opt-in only (off by default; claims a real dev project): add --claim-project
 ```
 
-**Expected:** synth clean; release exit 0 with stacks Identity →
-IdentityAccess → WebHosting (exit 1/3 routed or BLOCKED per section 4); live
-smoke every line `PASS` and exit 0, recorded in the change's
-`factory/deploy-report.md` with the `.isEmpty()`/`containsAny` and `LIKE
-ESCAPE`/`CHECK length` results.
+**Expected (fixed-script live rerun pending):** synth clean; release exit 0
+with stacks Identity → IdentityAccess → WebHosting (exit 1/3 routed or
+BLOCKED per section 4); the fixed live smoke every line `PASS` and exit 0,
+recorded in the change's `factory/deploy-report.md`. The deploy report
+records the release, the first live smoke run of the original script (20
+PASS / 6 FAIL on seeded data), the real Verified Permissions checks
+(`.isEmpty()` accepted; the `containsAny` fallback not needed) and the
+dev-cluster `LIKE ESCAPE` / `CHECK length` results; the live smoke rerun of
+the fixed script is pending.
 
 ## 10. Configuration
 

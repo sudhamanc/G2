@@ -3,15 +3,19 @@
 **Change `add-user-groups`** (roadmap row 32, the prerequisite for row 33).
 An administrator creates the user group **"Connectivity PMs"** on the Studio
 Users and groups screen covering Customer B, with `pm-1` and `pm-2` as
-members and `pm-1` as the group admin. On their next request both members see
-Customer B's projects, read Customer B's customer records and subscribe to
-Customer B's live project updates — with no direct customer assignment — and
-`galaxy-pm` (whose seeded `customerProjectManager` role record now exists)
-claims a Customer A project it covers. `pm-1` opens the screen, sees only that
-group with no user roles or direct customers, adds `pm-3` from the picker and
-is refused on changing the group's admins or covered customers (403
-`Forbidden` with the reason and correlation id). The administrator's audit
-trail lists every change.
+members and `pm-1` as the group admin. Both members see Customer B's
+projects, read Customer B's customer records and subscribe to Customer B's
+live project updates — `pm-1` covers `customer-a` directly and `pm-2` covers
+`customer-a` and `customer-b` from the seeded PM demo data, so membership of
+the group covers Customer B for both as well. `pm-3`, the seeded project
+manager with no direct customer assignment, is refused Customer B before the
+group exists and gets Customer B's coverage from the group membership on the
+next request after `pm-1` adds them. `galaxy-pm` (whose seeded
+`customerProjectManager` role record now exists) claims a Customer A project
+it covers. `pm-1` opens the screen, sees only that group with no user roles
+or direct customers, adds `pm-3` from the picker and is refused on changing
+the group's admins or covered customers (403 `Forbidden` with the reason and
+correlation id). The administrator's audit trail lists every change.
 
 About **5 minutes** of beats against the deployed dev environment, plus the
 setup below done once beforehand. Every beat names the exact screen step or
@@ -30,12 +34,17 @@ Threat model:
 
 ## Setup (before the demo)
 
-- **Release gate.** The deploy stage's one pre-approved dev release
+- **Release and live smoke status.** The deploy report
+  ([`factory/deploy-report.md`](../../openspec/changes/add-user-groups/factory/deploy-report.md))
+  is the record: the one pre-approved dev release
   (`node scripts/release.mjs apply --target=dev`, order Identity →
-  IdentityAccess → WebHosting) and its live smoke
-  (`scripts/smoke_user_groups.py`) are the operator gate; both had **not**
-  run at docs time (2026-12-31). The screen and API steps below need that
-  release. `Galaxy-dev-Identity` carries the five additive Cedar
+  IdentityAccess → WebHosting) ran, and the first live smoke run of the
+  original script exited 1 on six fresh-state legs that assumed `pm-1`/`pm-2`
+  had no coverage — dev keeps the seeded PM demo assignments. The smoke
+  script now uses `pm-3` for every coverage assertion and its **live rerun
+  is pending**; do not claim the live smoke passed until the deploy report
+  records it. The screen and API steps below need the release.
+  `Galaxy-dev-Identity` carries the five additive Cedar
   actions/entities/policies, migrations 0015–0021 and the seed role record;
   `Galaxy-dev-IdentityAccess` carries the eight new routes;
   `Galaxy-dev-WebHosting` forwards `/tmf-api/identityAccessManagement/*` to
@@ -44,18 +53,27 @@ Threat model:
   No new stack, seed script or simulator is needed.
 - `infra/cdk-outputs.dev.json` present; valid AWS credentials
   (`aws sts get-caller-identity --profile aws-toolkit`), region `us-east-2`.
-- **Seed state** (delivered seed): users `galaxy-admin` (`admin`),
-  `galaxy-pm` (`customerProjectManager`, assigned directly to `customer-a`,
-  now with the `customerProjectManager` role record), `pm-1`, `pm-2`, `pm-3`
-  and `pm-noemail` (active `customerProjectManager` fixtures, **no direct
-  customer assignment**), `ops-1` (`orderOperations`). Customers `customer-a`
-  "Customer A" and `customer-b` "Customer B" in `identity_demo_customer`, each
-  with a demo record. **No user group is seeded** — the demo creates
-  "Connectivity PMs" and deletes it in the reset. Passwords are read from
-  Secrets Manager at run time and never printed:
-  `galaxy/dev/identity/admin-user-password`,
+- **Seed state** (two idempotent seeds; this is the real seeded demo data,
+  not drift — never edit or delete it): the identity seed provides
+  `galaxy-admin` (`admin`), `galaxy-pm` (`customerProjectManager`, assigned
+  directly to `customer-a`, now with the `customerProjectManager` role
+  record), the active `customerProjectManager` fixtures `pm-1`, `pm-2`,
+  `pm-3`, `pm-noemail` and `ops-1` (`orderOperations`). The PM demo seed
+  (`scripts/seed_pm_assignment_and_checklists.py`) adds the demo assignments
+  and supervision through the delivered APIs: **`pm-1` → `customer-a`**,
+  **`pm-2` → `customer-a` and `customer-b`**, **`pm-3` no direct
+  assignment**, **`pgm-1` (`programManager`) supervises `pm-1` and `pm-2`**
+  (`/programAssignment`), plus the demo role rows and `/userRole`
+  memberships (`pm-1`, `pm-2`, `pgm-1` `programManager`, `internal-ro-1`
+  `internalReadOnly`). `pm-3` is the no-coverage user for every
+  group-coverage assertion. Customers `customer-a` "Customer A" and
+  `customer-b` "Customer B" in `identity_demo_customer`, each with a demo
+  record. **No user group is seeded** — the demo creates "Connectivity PMs"
+  and deletes it in the reset. Passwords are read from Secrets Manager at
+  run time and never printed: `galaxy/dev/identity/admin-user-password`,
   `galaxy/dev/identity/pm-user-password`,
-  `galaxy/dev/identity/fixture-<username>-password`.
+  `galaxy/dev/identity/fixture-<username>-password` (which covers `pm-1`,
+  `pm-2`, `pm-3` and `pgm-1`).
 - **Dev operational rules:** dev Lambda concurrency is limited to 10 — run
   live suites one at a time and never during a release; never run
   `tests/integration/test_project_management_dev.py`; dev teardown is
@@ -64,9 +82,8 @@ Threat model:
   commands below, never hard-code them. The screen does not create projects,
   customers or users.
 - **Operator commands.** The shell, `curl` and `jq` commands below are
-  operator commands against the deployed dev environment after the release
-  gate; they were not executed at the docs stage because dev has not been
-  deployed yet.
+  operator commands against the deployed dev environment; the release and
+  live-check state is recorded in the deploy report.
 
 Shell setup (from the repo root; secrets read at run time, never echoed):
 
@@ -100,6 +117,7 @@ GALAXY_PM_TOKEN=$(sign_in galaxy-pm galaxy/dev/identity/pm-user-password)
 PM1_TOKEN=$(sign_in pm-1 galaxy/dev/identity/fixture-pm-1-password)
 PM2_TOKEN=$(sign_in pm-2 galaxy/dev/identity/fixture-pm-2-password)
 PM3_TOKEN=$(sign_in pm-3 galaxy/dev/identity/fixture-pm-3-password)
+PGM1_TOKEN=$(sign_in pgm-1 galaxy/dev/identity/fixture-pgm-1-password)
 PM1_SUB=$(sub_of "$PM1_TOKEN")
 PM2_SUB=$(sub_of "$PM2_TOKEN")
 PM3_SUB=$(sub_of "$PM3_TOKEN")
@@ -126,6 +144,8 @@ curl -s "$PA_BASE/tmf-api/customerManagement/v5/customer?limit=50" -H "Authoriza
   | jq -r '.[] | "\(.id) \([.externalId[]?.id])"'
 CUST_A_ID=$(curl -s "$PA_BASE/tmf-api/customerManagement/v5/customer?limit=50" -H "Authorization: Bearer $ADMIN_TOKEN" \
   | jq -r '.[] | select([.externalId[]?.id] | index("customer-a")) | .id' | head -1)
+CUST_B_ID=$(curl -s "$PA_BASE/tmf-api/customerManagement/v5/customer?limit=50" -H "Authorization: Bearer $ADMIN_TOKEN" \
+  | jq -r '.[] | select([.externalId[]?.id] | index("customer-b")) | .id' | head -1)
 
 # Projects: find a customer-b project (PROJ_B) and an unassigned active customer-a project (PROJ_A):
 curl -s "$PM_BASE/customerProject?limit=100" -H "Authorization: Bearer $ADMIN_TOKEN" \
@@ -138,39 +158,58 @@ PROJ_A=$(curl -s "$PM_BASE/customerProject?limit=100" -H "Authorization: Bearer 
 
 **Expected:** two non-empty `RECORD_*` ids (one `customer-b`, one
 `customer-a`); one platform id per seeded party-account customer reference
-(empty only if the party-account projection has not synced yet); a
-`customer-b` project `PROJ_B` and an unassigned active `customer-a` project
-`PROJ_A` **when they exist in dev**. If no `customer-b` project exists, skip
-the project and live-channel lines of Beat 2 (no project is created by this
-change) and keep the seeded demo-record and party-account reads; if no
-unassigned `customer-a` project is discoverable, skip the claim in Beat 3
-exactly as the smoke script does.
+(`CUST_A_ID`, `CUST_B_ID`; empty only if the party-account projection has not
+synced yet); a `customer-b` project `PROJ_B` and an unassigned active
+`customer-a` project `PROJ_A` **when they exist in dev**. If no `customer-b`
+project exists, skip the project and live-channel lines of Beat 2 (no project
+is created by this change) and keep the seeded demo-record and party-account
+reads; if no unassigned `customer-a` project is discoverable, skip the claim
+in Beat 3 — the smoke script only claims with the opt-in `--claim-project`
+flag (off by default), as described there.
 
 > Every refusal below is a real policy decision in dev (Amazon Verified
 > Permissions, fail closed) with a TMF `Error` body (`code`, `reason`),
 > no data and no count headers, and an echoed `X-Correlation-Id` with a
 > matching `identity_audit_entry` row.
 
-## Beat 0 — Before the group: no direct assignment, Customer B refused (0:30)
+## Beat 0 — Before the group: the seeded assignments and the no-coverage user (0:30)
 
-`pm-2` has no direct customer assignment and is not in any group yet.
+The seeded PM demo data is `pm-1` → `customer-a` and `pm-2` → `customer-a`
+and `customer-b`, with `pgm-1` supervising `pm-1` and `pm-2`. `pm-3` has no
+direct customer assignment and is in no group yet — it is the user whose
+group-only coverage the demo proves.
 
 ```bash
-# Admin lists pm-2's direct customer assignments:
+# Admin lists the seeded direct customer assignments (pm-1, pm-2, pm-3):
+curl -s "$ID_BASE/customerAssignment?user=$PM1_SUB&limit=50" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" | jq 'length'
 curl -s "$ID_BASE/customerAssignment?user=$PM2_SUB&limit=50" \
   -H "Authorization: Bearer $ADMIN_TOKEN" | jq 'length'
+curl -s "$ID_BASE/customerAssignment?user=$PM3_SUB&limit=50" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" | jq 'length'
 
-# pm-2 reads the seeded customer-b demo record:
+# pm-3 (no direct assignment, no group) reads the seeded customer-b demo record and collection:
 curl -si "$ID_BASE/demoCustomerRecord/$RECORD_B" \
-  -H "Authorization: Bearer $PM2_TOKEN" \
+  -H "Authorization: Bearer $PM3_TOKEN" \
   -H "X-Correlation-Id: $(uuidgen)" | sed -n '1p;/^x-correlation-id:/Ip'
+curl -s "$ID_BASE/demoCustomerRecord?limit=200" -H "Authorization: Bearer $PM3_TOKEN" \
+  | jq 'length'
+
+# pm-3's party-account view is empty and a Customer B reference read is refused (once synced):
+curl -s "$PA_BASE/tmf-api/customerManagement/v5/customer?limit=50" -H "Authorization: Bearer $PM3_TOKEN" | jq 'length'
+curl -si "$PA_BASE/tmf-api/customerManagement/v5/customer/$CUST_B_ID" -H "Authorization: Bearer $PM3_TOKEN" | sed -n '1p'
 ```
 
-**Expected:** `0` assignments; `HTTP/2 403` with a TMF `Error` (`reason`
-`Forbidden`), **no record data** and the correlation id echoed. The same
-refusal applies to the `customer-b` party-account reference (once synced) and
-to a `customer-b` project. `pm-1`'s later group-admin designation will not
-change this on its own: being a group admin grants no coverage.
+**Expected:** `pm-1` has `1` assignment (`customer-a`), `pm-2` has `2`
+(`customer-a` and `customer-b`), `pm-3` has `0`;
+`HTTP/2 403` for `pm-3` on the `customer-b` record with a TMF `Error`
+(`reason` `Forbidden`), **no record data**, the correlation id echoed, and a
+`200` empty collection. Party-account (once the sync projection exists):
+`pm-3`'s customer collection is `200` empty and the direct read of the
+Customer B reference is `403` with no item data. The same refusal applies to
+a `customer-b` project for `pm-3`. Being a group admin grants no coverage on
+its own (the fixed smoke proves that with a temporary group administered by
+`pm-3` covering `customer-b`; see the runbook section 7).
 
 ## Beat 1 — Admin opens the screen and creates "Connectivity PMs" (1:00)
 
@@ -218,59 +257,69 @@ target `<group-id>`, outcome `success`, actor `galaxy-admin`'s `sub`.
 
 > Note: `pm-1` is both the group admin and a member; adding an admin (or
 > themselves) as a member is allowed and audited — accepted residual R-1.
+> With the seeded data, membership of the group covers Customer B for
+> `pm-1` (whose direct coverage is `customer-a`) and for `pm-2` (who already
+> covers `customer-a` and `customer-b` directly); the group-only effect is
+> proved with `pm-3` in Beat 4.
 
-## Beat 2 — Next request: both members cover Customer B, its records, project and live channel (1:15)
+## Beat 2 — Members' reads: Customer B's records, project and live channel (1:15)
 
 **Demo-story beat:** *on their next request both `pm-1` and `pm-2` see Customer
 B's projects, read Customer B's customer records and subscribe to Customer
-B's live project updates without any direct customer assignment.*
+B's live project updates.*
+
+`pm-1` covers `customer-a` directly and `customer-b` through the group
+membership; `pm-2` covers both directly from the PM demo seed plus the group
+membership. Both are members of "Connectivity PMs".
 
 ```bash
-# Covered demo record and collection (identity-access, shared coverage):
-curl -s -o /dev/null -w '%{http_code}\n' "$ID_BASE/demoCustomerRecord/$RECORD_B" -H "Authorization: Bearer $PM2_TOKEN"
-curl -s "$ID_BASE/demoCustomerRecord?limit=200" -H "Authorization: Bearer $PM2_TOKEN" \
-  | jq -r '[.[].customer.id] | unique'
-# An uncovered customer-a record is refused with no data:
-curl -si "$ID_BASE/demoCustomerRecord/$RECORD_A" -H "Authorization: Bearer $PM2_TOKEN" \
-  -H "X-Correlation-Id: $(uuidgen)" | sed -n '1p;/^x-correlation-id:/Ip'
-# The same checks as group admin pm-1 (a member now, so pm-1 covers Customer B):
+# Customer B's demo record for both members (identity-access, shared coverage):
 curl -s -o /dev/null -w '%{http_code}\n' "$ID_BASE/demoCustomerRecord/$RECORD_B" -H "Authorization: Bearer $PM1_TOKEN"
+curl -s -o /dev/null -w '%{http_code}\n' "$ID_BASE/demoCustomerRecord/$RECORD_B" -H "Authorization: Bearer $PM2_TOKEN"
+curl -s "$ID_BASE/demoCustomerRecord?limit=200" -H "Authorization: Bearer $PM1_TOKEN" \
+  | jq -r '[.[].customer.id] | unique'
 
-# Customer B's customer data through party-account (TMF629; covered customer only):
+# Customer B through party-account (TMF629): pm-2 covers both seeded customers
 curl -s "$PA_BASE/tmf-api/customerManagement/v5/customer?limit=50" -H "Authorization: Bearer $PM2_TOKEN" \
-  | jq -r '.[] | "\(.externalId[]?.id)"'
-# A reference of Customer A (uncovered) is refused, and so is filtering for it:
-curl -si "$PA_BASE/tmf-api/customerManagement/v5/customer/$CUST_A_ID" -H "Authorization: Bearer $PM2_TOKEN" | sed -n '1p'
-curl -si "$PA_BASE/tmf-api/customerManagement/v5/customer?externalId=customer-a" -H "Authorization: Bearer $PM2_TOKEN" | sed -n '1p'
+  | jq -r '[.[].externalId[]?.id] | unique'
+curl -s -o /dev/null -w '%{http_code}\n' "$PA_BASE/tmf-api/customerManagement/v5/customer/$CUST_B_ID" -H "Authorization: Bearer $PM2_TOKEN"
 curl -s -o /dev/null -w '%{http_code}\n' "$PA_BASE/tmf-api/customerManagement/v5/customer?externalId=customer-b" -H "Authorization: Bearer $PM2_TOKEN"
+
+# Seeded supervision: pgm-1 oversees pm-1 and pm-2 (optional check of the supervised union)
+curl -s "$PA_BASE/tmf-api/customerManagement/v5/customer?limit=50" -H "Authorization: Bearer $PGM1_TOKEN" \
+  | jq -r '[.[].externalId[]?.id] | unique'
 ```
 
-**Expected:** `200` on the `customer-b` demo record and `["customer-b"]` for
-the collection; the `customer-a` record read is `403 Forbidden` (TMF `Error`,
-no record data, correlation id echoed, audit `request.denied`); `pm-1` also
-gets `200`. Party-account: the customer collection lists only `customer-b`
-references (`200`); the direct read of Customer A's reference is `403`
-(TMF `Error`, no item data); the `externalId=customer-a` filter is `403`; the
-`externalId=customer-b` filter is `200`. **No assignment was made to
-`pm-1`/`pm-2`** — the whole coverage comes from the group membership crossed
-with the group's covered customers, applied on the very next request with no
-cache and no redeploy.
+**Expected:** `pm-1` and `pm-2` both read the `customer-b` demo record `200`;
+`pm-1`'s collection lists the records of both seeded customers it covers,
+`["customer-a","customer-b"]`; party-account: `pm-2`'s customer collection
+lists both seeded references, `["customer-a","customer-b"]` (once synced),
+the direct Customer B reference read is `200` and the `externalId=customer-b`
+filter is `200`; `pgm-1`'s collection also lists `["customer-a","customer-b"]`
+(the supervised union of `pm-1` and `pm-2`). **The group-only proof is
+`pm-3`:** in Beat 0 `pm-3` (no direct assignment) was refused the
+`customer-b` record and saw an empty collection; after `pm-1` adds `pm-3` in
+Beat 4, `pm-3` reads the record `200`, sees only `["customer-b"]` in its
+collection, and is refused `customer-a`. No assignment is made to `pm-3` —
+the coverage comes from the group membership crossed with the group's
+covered customers, applied on the very next request with no cache and no
+redeploy.
 
 - **Customer B's projects (project-management, unchanged code inherits the
   shared coverage):** `pm-1`/`pm-2` list `GET $PM_BASE/customerProject?limit=100`
-  → `200` containing only projects of customers they cover; `GET
-  $PM_BASE/customerProject/$PROJ_B` → `200` (`customerExternalId:
-  "customer-b"`). A Customer A project is not listed and its direct read is
-  `403`. (If dev has no `customer-b` project, skip these two lines; nothing
-  is created by this change.)
+  → `200` showing the projects of the customers they cover, including Customer
+  B; `GET $PM_BASE/customerProject/$PROJ_B` → `200` (`customerExternalId:
+  "customer-b"`). `pm-3` (before Beat 4's membership: no coverage) does not
+  see `PROJ_B` in its list and its direct read is `403`. (If dev has no
+  `customer-b` project, skip these lines; nothing is created by this change.)
 - **Customer B's live project channel (Project Portal + AppSync Events
   authorizer):** sign in at `$PORTAL_URL` as `pm-2` and open
   `/projects/<PROJ_B>`: the project loads and the `/projects/<PROJ_B>`
   subscription is authorized (the authorizer resolves the shared coverage
   and re-decides on connect/subscribe with `ttlOverride: 0`). Signing in as
-  `pm-3` (no group, no coverage) and opening the same address shows the
-  project read refused `403` and the subscription refused. (Skip when dev has
-  no `customer-b` project.)
+  `pm-3` (no direct assignment, no group before Beat 4) and opening the same
+  address shows the project read refused `403` and the subscription refused.
+  (Skip when dev has no `customer-b` project.)
 
 ## Beat 3 — `galaxy-pm` holds the seeded role record and claims a Customer A project (0:45)
 
@@ -301,7 +350,10 @@ be refused `400 InvalidTarget` (ownership must not outrun the customer
 scope); the idempotent seed get-or-creates the role row and the
 `identity_user_role` row, so a re-run adds nothing and `galaxy-admin` does not
 get the role. If no unassigned `customer-a` project is discoverable, skip the
-claim (no project is created) — the smoke script skips it cleanly too.
+claim (no project is created). The fixed smoke script claims a project only
+when the opt-in `--claim-project` flag is passed (off by default); the deploy
+report records that the first smoke run claimed one unassigned `customer-a`
+project before that flag existed.
 
 ## Beat 4 — Group admin `pm-1`: only that group, adds `pm-3`, refused on covered customers/admins (1:00)
 
@@ -338,9 +390,15 @@ curl -si -X POST "$ID_BASE/userGroupMember" \
   -H "Idempotency-Key: $(uuidgen)" -H "X-Correlation-Id: $(uuidgen)" \
   -d '{"group":{"id":"'"$GROUP_ID"'"},"user":{"id":"'"$PM3_SUB"'"}}'
 
-# pm-3 reads the covered customer-b record on the next request:
+# pm-3, whose only coverage now comes from the group, reads on the next request:
 curl -s -o /dev/null -w '%{http_code}\n' "$ID_BASE/demoCustomerRecord/$RECORD_B" \
   -H "Authorization: Bearer $PM3_TOKEN"
+curl -s "$ID_BASE/demoCustomerRecord?limit=200" -H "Authorization: Bearer $PM3_TOKEN" \
+  | jq -r '[.[].customer.id] | unique'
+# An uncovered customer-a record and filter are refused with no data:
+curl -si "$ID_BASE/demoCustomerRecord/$RECORD_A" -H "Authorization: Bearer $PM3_TOKEN" \
+  -H "X-Correlation-Id: $(uuidgen)" | sed -n '1p;/^x-correlation-id:/Ip'
+curl -si "$ID_BASE/demoCustomerRecord?customer=customer-a&limit=50" -H "Authorization: Bearer $PM3_TOKEN" | sed -n '1p'
 
 # pm-1 attempts to widen the group's covered customers (the forbidden change):
 curl -si -X PATCH "$ID_BASE/userGroup/$GROUP_ID" \
@@ -357,15 +415,20 @@ curl -s "$ID_BASE/userGroup/$GROUP_ID" -H "Authorization: Bearer $ADMIN_TOKEN" \
 group list `HTTP/2 200` with `X-Total-Count: 1` and only "Connectivity PMs";
 member add `HTTP/2 201` with
 `Location: /tmf-api/identityAccessManagement/v1/userGroupMember/<membership-id>`
-and a `UserGroupMember` body, and `pm-3` reads the `customer-b` record `200`
-on the next request; the PATCH is `HTTP/2 403` with a TMF `Error` (`reason`
-`Forbidden`, `X-Correlation-Id` echoed, **no group data**), `coveredCustomers`
-stays `["customer-b"]` and `members` is `[pm-1, pm-2, pm-3]`. The same `403`
-applies to a rename (`{"name": ...}`) and to changing `administrators`, and
-to `GET /userGroup/{id}` of a group `pm-1` does not administer (unknown and
-other-group ids look identical: no existence oracle). The refused PATCH wrote
-one `request.denied` audit row (target `UserGroup:<group-id>`, outcome
-`denied`, actor `pm-1`'s `sub`, correlation id from the response).
+and a `UserGroupMember` body. On the next request `pm-3` — with no direct
+assignment, so the coverage is the group's alone — reads the `customer-b`
+record `200`, sees only `["customer-b"]` in its collection, and is refused
+`403 Forbidden` on the `customer-a` record and on the `customer-a` filter
+(TMF `Error`, no data, no count headers); the smoke script asserts the same
+next-request set for `pm-3`. The PATCH is `HTTP/2 403` with a TMF `Error`
+(`reason` `Forbidden`, `X-Correlation-Id` echoed, **no group data**),
+`coveredCustomers` stays `["customer-b"]` and `members` is `[pm-1, pm-2,
+pm-3]`. The same `403` applies to a rename (`{"name": ...}`) and to changing
+`administrators`, and to `GET /userGroup/{id}` of a group `pm-1` does not
+administer (unknown and other-group ids look identical: no existence oracle).
+The refused PATCH wrote one `request.denied` audit row (target
+`UserGroup:<group-id>`, outcome `denied`, actor `pm-1`'s `sub`, correlation
+id from the response).
 
 > `pm-1` adding `pm-3` (or any active user, including themselves) to a group
 > they administer is accepted residual R-1; every change is audited and the
@@ -388,8 +451,10 @@ curl -s "$ID_BASE/auditEntry?action=request.denied&outcome=denied&limit=10" -H "
 **Expected:** `userGroup.create` with actor `galaxy-admin`'s `sub`, target
 `<group-id>`, outcome `success`, the creation correlation id; `userGroup.member.add`
 with actor `pm-1`'s `sub`, target `<group-id>`, outcome `success`, the member-add
-correlation id; `request.denied` with actor `pm-1`'s `sub`, target
-`UserGroup:<group-id>`, outcome `denied`, the refused-PATCH correlation id.
+correlation id; `request.denied` rows with outcome `denied` for the demo's
+refused reads, including actor `pm-1`'s `sub`, target `UserGroup:<group-id>`,
+the refused-PATCH correlation id (and actor `pm-3`'s `sub` for the Beat 0
+refusal; filter by the correlation id echoed on the response to pick one).
 Audit reads stay admin-only: `pm-1` calling `GET $ID_BASE/auditEntry` gets
 `403`. The audit row targets the **group id only** (R-5; the membership id is
 not a separate audit field). An admin PATCH edit would write one row per
@@ -408,37 +473,45 @@ correlation id on the shared DSQL cluster (see the runbook's `dsql_q`):
    curl -si -X DELETE "$ID_BASE/userGroup/$GROUP_ID" \
      -H "Authorization: Bearer $ADMIN_TOKEN" -H "Idempotency-Key: $(uuidgen)" | sed -n '1p'
    curl -si "$ID_BASE/userGroup/$GROUP_ID" -H "Authorization: Bearer $ADMIN_TOKEN" | sed -n '1p'
-   curl -si "$ID_BASE/demoCustomerRecord/$RECORD_B" -H "Authorization: Bearer $PM2_TOKEN" | sed -n '1p'
    curl -si "$ID_BASE/demoCustomerRecord/$RECORD_B" -H "Authorization: Bearer $PM3_TOKEN" | sed -n '1p'
+   curl -s "$ID_BASE/demoCustomerRecord?limit=200" -H "Authorization: Bearer $PM3_TOKEN" | jq 'length'
+   curl -s -o /dev/null -w '%{http_code}\n' "$ID_BASE/demoCustomerRecord/$RECORD_B" -H "Authorization: Bearer $PM2_TOKEN"
    ```
 
-   **Expected:** `HTTP/2 204` with no body; admin `GET` `404 NotFound`; `pm-2`
-   and `pm-3` are `403 Forbidden` on the `customer-b` record on the next
-   request (coverage revoked on the next request, no redeploy). The delete
-   writes `userGroup.delete` (target `<group-id>`, outcome `success`). To
-   restore the seeded state without deleting the group, PATCH
+   **Expected:** `HTTP/2 204` with no body; admin `GET` `404 NotFound`; `pm-3`
+   (the group-only member) is `403 Forbidden` on the `customer-b` record on
+   the next request with an empty collection (coverage revoked on the next
+   request, no redeploy). `pm-2` still gets `200` — its seeded direct
+   assignments to `customer-a` and `customer-b` were never touched. The
+   delete writes `userGroup.delete` (target `<group-id>`, outcome `success`).
+   To restore the seeded state without deleting the group, PATCH
    `{"members": [], "coveredCustomers": []}` as admin (an empty `members` /
    `coveredCustomers` clears the set; `administrators` must keep at least one
    member) and remove `pm-3`.
 2. **Claimed project (Beat 3).** No unclaim endpoint exists; the claim is a
    delivered project-management command. Either leave the project owned by
-   `galaxy-pm` (the same end state as the smoke script's optional claim leg;
-   record the project id), or — if another active `customerProjectManager`
-   covering `customer-a` exists — hand it back with the delivered transfer:
-   `POST $PM_BASE/customerProject/$PROJ_A/transfer` as `galaxy-pm` (or an
-   admin) with `Idempotency-Key` and body `{"targetOwner": "<pm-sub>"}`. No
-   project was created and no order was submitted by this demo.
+   `galaxy-pm` (record the project id), or — if another active
+   `customerProjectManager` covering `customer-a` exists — hand it back with
+   the delivered transfer: `POST $PM_BASE/customerProject/$PROJ_A/transfer`
+   as `galaxy-pm` (or an admin) with `Idempotency-Key` and body
+   `{"targetOwner": "<pm-sub>"}`. No project was created and no order was
+   submitted by this demo. The fixed smoke script claims nothing unless the
+   opt-in `--claim-project` flag is passed.
 3. **Seed state otherwise unchanged.** No user, role, customer or party
-   reference was created; the party-account sync is an idempotent upsert and
-   needs no reset. The smoke script leaves no smoke group behind
-   (`scripts/smoke_user_groups.py` deletes its own group and checks the
-   revocation).
+   reference was created or removed; the seeded PM demo assignments and
+   supervision (`pm-1` → `customer-a`; `pm-2` → `customer-a` and
+   `customer-b`; `pgm-1` supervising `pm-1` and `pm-2`; `pm-3` none) stay
+   exactly as seeded; the party-account sync is an idempotent upsert and
+   needs no reset. The smoke script always deletes the temporary groups it
+   created in a `finally` block, also after a failed leg (it created the
+   pm-3-admin group and "Smoke Connectivity PMs"), and checks the
+   revocation.
 
 ## Gate and error reasons in this demo
 
 | Reason | Status | Where it appears in the beats |
 |---|---|---|
-| `Forbidden` | 403 | Beat 0 (`customer-b` record before membership), Beat 2 (Customer A record, direct read and filter), Beat 4 (group-admin PATCH of covered customers, rename/admins, other group), Beat 5 (`pm-1` on `/auditEntry`), Reset (records after delete) |
+| `Forbidden` | 403 | Beat 0 (`pm-3` `customer-b` record and collection before membership), Beat 2 (`pm-3` project/live read before membership), Beat 4 (`pm-3` customer-a record and filter next request; group-admin PATCH of covered customers, rename/admins, other group), Beat 5 (`pm-1` on `/auditEntry`), Reset (`pm-3` record after delete) |
 | `NotFound` | 404 | Reset (admin GET of the deleted group); admin unknown/malformed group id (not shown) |
 | `Conflict` | 409 | Not shown: duplicate group name (case/whitespace-insensitive), duplicate member with a new key, `PATCH administrators: []`; an idempotent replay with the same key returns the original 201 instead |
 | `InvalidInput` | 400 | Not shown: blank/over-200-character name, unknown user or customer, `null` in a merge patch, blank or >100-character `search`; on the claim: no coverage or no active PM role record (`InvalidTarget`) |
@@ -475,10 +548,17 @@ correlation id on the shared DSQL cluster (see the runbook's `dsql_q`):
   0`). An already-open live connection keeps receiving events until its next
   subscribe decision (R-8).
 - **Policy store validation is `OFF`.** The additive Cedar statements are
-  pinned by stack tests and verified against real Verified Permissions at
-  the deploy-stage live smoke; the documented fallback for `.isEmpty()` is
-  `containsAny(context.administeredGroups)` (semantically identical). A
-  predicate failure denies (fail closed), never allows.
+  pinned by stack tests; the deploy report records the real Verified
+  Permissions checks (`.isEmpty()` accepted; the documented
+  `containsAny(context.administeredGroups)` fallback, semantically
+  identical, not needed). A predicate failure denies (fail closed), never
+  allows. The fixed smoke's live rerun is pending — see the deploy report
+  for the live state.
+- **The seeded PM demo assignments are deliberate demo data, not drift.**
+  `pm-1` → `customer-a`, `pm-2` → `customer-a` and `customer-b`, `pm-3` none,
+  `pgm-1` supervising `pm-1` and `pm-2` (PM demo seed). The demo and the
+  smoke script never edit or delete them; group coverage is asserted
+  through `pm-3`.
 - **Other accepted residuals from the threat model** — the admin role rides
   the Cognito token (~60-minute staleness, R-3); the audit trail is
   append-only by convention (R-4); WAF sampled requests can carry the search
