@@ -252,6 +252,8 @@ describe('OrchestrationStack — plan-item durable function (7.2, ADR-0020)', ()
     expect(env.GALAXY_DSQL_HOST).toBe('cluster-endpoint.example');
     expect(env.GALAXY_DSQL_USER).toBe('admin');
     expect(env.GALAXY_HUB_URL).toBe(HUB_URL);
+    // A step's events are published right after its commit (AGENTS.md §2.4).
+    expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
     expect(env.GALAXY_SERVICE_CATALOG_API_URL).toBe(
       `${SERVICE_CATALOG_API_URL}/tmf-api/serviceCatalogManagement/v5`,
     );
