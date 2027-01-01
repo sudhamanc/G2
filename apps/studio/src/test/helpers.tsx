@@ -14,10 +14,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi } from 'vitest';
 import type { components as OrchestrationComponents } from '@galaxy/api-clients/generated/orchestration';
 import type { components as EventHubComponents } from '@galaxy/api-clients/generated/event-hub';
+import type { components as IdentityComponents } from '@galaxy/api-clients/generated/identity-access';
+import type { components as ModelRegistryComponents } from '@galaxy/api-clients/generated/model-registry';
 import type { LiveEvent } from '@galaxy/ui-kit';
 import { AuthContext, type AuthContextValue } from '@/lib/auth/AuthProvider';
 import {
   ClientsProvider,
+  IDENTITY_ACCESS_TMF_BASE,
+  MODEL_REGISTRY_TMF_BASE,
   ORCHESTRATION_TMF_BASE,
   type EventHubClient,
   type GalaxyStudioClients,
@@ -32,6 +36,12 @@ type OrderStatus = OrchestrationComponents['schemas']['OrderStatus'];
 type FalloutTask = OrchestrationComponents['schemas']['FalloutTask'];
 type DeadLetterMessage = EventHubComponents['schemas']['DeadLetterMessage'];
 type RedriveResult = EventHubComponents['schemas']['RedriveResult'];
+type Role = IdentityComponents['schemas']['Role'];
+type AuditEntry = IdentityComponents['schemas']['AuditEntry'];
+type ModelProfile = ModelRegistryComponents['schemas']['ModelProfile'];
+type AgentModelBinding = ModelRegistryComponents['schemas']['AgentModelBinding'];
+type RegistryAuditEntry = ModelRegistryComponents['schemas']['RegistryAuditEntry'];
+type ModelProfileTestResult = ModelRegistryComponents['schemas']['ModelProfileTestResult'];
 
 export interface FakeCall {
   method: 'GET' | 'POST' | 'PATCH';
@@ -210,15 +220,16 @@ export function fakeEventHubClient(
   return { client: client as unknown as EventHubClient, calls };
 }
 
-/** Both catalog scopes, the orchestration client, the identity-access client
- *  and the event-hub client share the fake options and the call log (tests pin
- *  which scope a call went to via the calls log). */
+/** Both catalog scopes, the orchestration client, the identity-access client,
+ *  the model-registry client and the event-hub client share the fake options
+ *  and the call log (tests pin which scope a call went to via the calls log). */
 export function fakeStudioClients(opts: FakeClientOptions = {}): FakeClients {
   const calls: FakeCall[] = [];
   const product = fakeCatalogClient(opts, calls);
   const service = fakeCatalogClient(opts, calls);
   const orchestration = fakeOrchestrationClient(opts, calls);
   const identity = fakeCatalogClient(opts, calls);
+  const modelRegistry = fakeCatalogClient(opts, calls);
   const eventHub = fakeEventHubClient(opts, calls);
   return {
     clients: {
@@ -226,6 +237,7 @@ export function fakeStudioClients(opts: FakeClientOptions = {}): FakeClients {
       serviceCatalog: service.client as unknown as GalaxyStudioClients['serviceCatalog'],
       orchestration: orchestration.client,
       identityAccess: identity.client as unknown as GalaxyStudioClients['identityAccess'],
+      modelRegistry: modelRegistry.client as unknown as GalaxyStudioClients['modelRegistry'],
       eventHub: eventHub.client,
     },
     calls,
@@ -590,6 +602,267 @@ export function redriveResultFixture(overrides: Partial<RedriveResult> = {}): Re
     eventId: 'evt-1',
     redrivenAt: '2026-12-18T10:05:00Z',
     ...overrides,
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Admin fixtures (design › Test design hooks › Seed data / fixtures)         */
+/* -------------------------------------------------------------------------- */
+
+/** Build a role (`Role`) fixture; the seeded system roles carry the design's
+ *  description and system flag. Name defaults to `billingClerk`. */
+const ROLE_SEEDS: Record<string, Partial<Role>> = {
+  admin: {
+    description: 'Platform administrator — sees all customers and all admin APIs.',
+    isSystem: true,
+  },
+  customerProjectManager: {
+    description: "Customer project manager — sees only assigned customers' data.",
+    isSystem: true,
+  },
+  billingClerk: {
+    description: 'Can read billing-bridge records.',
+    isSystem: false,
+  },
+};
+
+export function roleFixture(overrides: Partial<Role> & { id: string }): Role {
+  const { id, name, ...rest } = overrides;
+  const resolvedName = name ?? 'billingClerk';
+  const seed = ROLE_SEEDS[resolvedName] ?? {};
+  return {
+    id,
+    href: `${IDENTITY_ACCESS_TMF_BASE}/role/${id}`,
+    '@type': 'Role',
+    name: resolvedName,
+    description: '',
+    isSystem: false,
+    createdAt: '2026-12-01T09:00:00Z',
+    updatedAt: '2026-12-01T09:00:00Z',
+    ...seed,
+    ...rest,
+  };
+}
+
+/** Build a model-profile (`ModelProfile`) fixture; the design's seeded profiles
+ *  (`reasoning`, `fast`, `slowpoke`) carry their seed values. */
+const MODEL_PROFILE_SEEDS: Record<string, Partial<ModelProfile>> = {
+  reasoning: {
+    id: '9c1f4a2e-0000-4000-8000-000000000001',
+    provider: 'openai',
+    baseUrl: 'https://api.openai.com/v1',
+    modelId: 'gpt-4o',
+    authType: 'apiKey',
+    secretReference: 'galaxy-model-openai-primary',
+    timeoutSeconds: 60,
+    maxTokens: 4096,
+    fallbackProfileName: 'fast',
+    state: 'active',
+  },
+  fast: {
+    id: '9c1f4a2e-0000-4000-8000-000000000002',
+    provider: 'anthropic',
+    baseUrl: 'https://api.anthropic.com',
+    modelId: 'claude-3-5-haiku-20241022',
+    authType: 'apiKey',
+    secretReference: 'galaxy-model-anthropic-fast',
+    timeoutSeconds: 30,
+    maxTokens: 2048,
+    fallbackProfileName: null,
+    state: 'active',
+  },
+  slowpoke: {
+    id: '9c1f4a2e-0000-4000-8000-000000000003',
+    provider: 'vllm',
+    baseUrl: 'https://vllm.example.test/v1',
+    modelId: 'llama-3',
+    authType: 'apiKey',
+    secretReference: 'galaxy-model-slowpoke',
+    timeoutSeconds: 90,
+    maxTokens: 2048,
+    fallbackProfileName: null,
+    state: 'inactive',
+  },
+};
+
+export function modelProfileFixture(
+  overrides: Partial<ModelProfile> & { id?: string; name?: string } = {},
+): ModelProfile {
+  const { id, name, ...rest } = overrides;
+  const resolvedName = name ?? 'reasoning';
+  const seed = MODEL_PROFILE_SEEDS[resolvedName] ?? {};
+  const resolvedId = id ?? seed.id ?? `profile-${resolvedName}`;
+  const base: ModelProfile = {
+    id: resolvedId,
+    href: `${MODEL_REGISTRY_TMF_BASE}/modelProfile/${resolvedId}`,
+    '@type': 'ModelProfile',
+    name: resolvedName,
+    provider: 'openai',
+    baseUrl: 'https://api.openai.com/v1',
+    modelId: 'gpt-4o',
+    authType: 'apiKey',
+    secretReference: 'galaxy-model-openai-primary',
+    timeoutSeconds: 60,
+    maxTokens: 4096,
+    fallbackProfileName: null,
+    state: 'active',
+    createdAt: '2026-12-08T10:00:00Z',
+    updatedAt: '2026-12-08T10:00:00Z',
+  };
+  const merged: ModelProfile = {
+    ...base,
+    ...seed,
+    id: resolvedId,
+    href: `${MODEL_REGISTRY_TMF_BASE}/modelProfile/${resolvedId}`,
+    name: resolvedName,
+  };
+  return { ...merged, ...rest };
+}
+
+/** Build an agent-to-profile binding (`AgentModelBinding`) fixture; the seeded
+ *  `order-intake` binding points at `reasoning`. */
+const AGENT_BINDING_SEEDS: Record<string, Partial<AgentModelBinding>> = {
+  'order-intake': { profileName: 'reasoning' },
+};
+
+export function agentModelBindingFixture(
+  overrides: Partial<AgentModelBinding> & { id?: string; agent?: string } = {},
+): AgentModelBinding {
+  const { id, agent, ...rest } = overrides;
+  const resolvedAgent = agent ?? 'order-intake';
+  const seed = AGENT_BINDING_SEEDS[resolvedAgent] ?? {};
+  const resolvedId = id ?? seed.id ?? `binding-${resolvedAgent}`;
+  const base: AgentModelBinding = {
+    id: resolvedId,
+    href: `${MODEL_REGISTRY_TMF_BASE}/agentModelBinding/${resolvedId}`,
+    '@type': 'AgentModelBinding',
+    agent: resolvedAgent,
+    profileName: 'reasoning',
+    createdAt: '2026-12-08T10:02:00Z',
+    updatedAt: '2026-12-08T10:02:00Z',
+  };
+  const merged: AgentModelBinding = {
+    ...base,
+    ...seed,
+    id: resolvedId,
+    href: `${MODEL_REGISTRY_TMF_BASE}/agentModelBinding/${resolvedId}`,
+    agent: resolvedAgent,
+  };
+  return { ...merged, ...rest };
+}
+
+/** Build a platform audit entry (`AuditEntry`) fixture; `e-2`/`e-1` carry the
+ *  design's seeded entries (newest first: `e-2` then `e-1`). */
+const AUDIT_ENTRY_SEEDS: Record<string, Partial<AuditEntry>> = {
+  'e-2': {
+    actor: 'admin-demo-sub',
+    actorKind: 'user',
+    action: 'assignment.create',
+    target: '9c4e8a1b-0000-4000-8000-000000000002',
+    outcome: 'success',
+    correlationId: 'corr-b-2',
+    createdAt: '2026-12-04T10:10:00Z',
+  },
+  'e-1': {
+    actor: 'pm-1',
+    actorKind: 'user',
+    action: 'request.denied',
+    target: 'customer-b',
+    outcome: 'denied',
+    correlationId: 'corr-a-1',
+    createdAt: '2026-12-04T10:00:00Z',
+  },
+};
+
+export function auditEntryFixture(overrides: Partial<AuditEntry> & { id: string }): AuditEntry {
+  const { id, ...rest } = overrides;
+  const seed = AUDIT_ENTRY_SEEDS[id] ?? {};
+  return {
+    id,
+    href: `${IDENTITY_ACCESS_TMF_BASE}/auditEntry/${id}`,
+    '@type': 'AuditEntry',
+    actor: 'admin-demo-sub',
+    actorKind: 'user',
+    action: 'role.create',
+    target: 'billingClerk',
+    outcome: 'success',
+    correlationId: 'corr-1',
+    createdAt: '2026-12-04T10:00:00Z',
+    ...seed,
+    ...rest,
+  };
+}
+
+/** Build a model-registry audit entry (`RegistryAuditEntry`) fixture; `r-1`/`r-2`
+ *  carry the design's seeded entries (changed fields old → new, no credential). */
+const REGISTRY_AUDIT_ENTRY_SEEDS: Record<string, Partial<RegistryAuditEntry>> = {
+  'r-1': {
+    actor: 'admin-user-sub',
+    actorKind: 'user',
+    action: 'binding.rebind',
+    targetType: 'agentModelBinding',
+    targetId: '4d8e2b1a-0000-4000-8000-000000000001',
+    targetName: 'order-intake',
+    changedFields: [{ field: 'profileName', oldValue: 'reasoning', newValue: 'fast' }],
+    correlationId: 'corr-rebind-123',
+    createdAt: '2026-12-08T10:20:00Z',
+  },
+  'r-2': {
+    actor: 'admin-user-sub',
+    actorKind: 'user',
+    action: 'profile.update',
+    targetType: 'modelProfile',
+    targetId: '9c1f4a2e-0000-4000-8000-000000000001',
+    targetName: 'reasoning',
+    changedFields: [{ field: 'modelId', oldValue: 'model-a', newValue: 'model-b' }],
+    correlationId: 'corr-2',
+    createdAt: '2026-12-08T10:30:00Z',
+  },
+};
+
+export function registryAuditEntryFixture(
+  overrides: Partial<RegistryAuditEntry> & { id: string },
+): RegistryAuditEntry {
+  const { id, ...rest } = overrides;
+  const seed = REGISTRY_AUDIT_ENTRY_SEEDS[id] ?? {};
+  return {
+    id,
+    href: `${MODEL_REGISTRY_TMF_BASE}/registryAuditEntry/${id}`,
+    '@type': 'RegistryAuditEntry',
+    actor: 'admin-user-sub',
+    actorKind: 'user',
+    action: 'profile.create',
+    targetType: 'modelProfile',
+    targetId: '9c1f4a2e-0000-4000-8000-000000000001',
+    targetName: 'reasoning',
+    changedFields: [],
+    correlationId: 'corr-1',
+    createdAt: '2026-12-08T10:00:00Z',
+    ...seed,
+    ...rest,
+  };
+}
+
+/** Build a connectivity-test result (`ModelProfileTestResult`) fixture; default
+ *  healthy `fast` at the design's test time. */
+export function profileTestResultFixture(
+  overrides: Partial<ModelProfileTestResult> & { profileId?: string } = {},
+): ModelProfileTestResult {
+  const { profileId, ...rest } = overrides;
+  const resolvedProfileId = profileId ?? '9c1f4a2e-0000-4000-8000-000000000002';
+  return {
+    id: `${resolvedProfileId}-test`,
+    href: `${MODEL_REGISTRY_TMF_BASE}/modelProfile/${resolvedProfileId}/testResult`,
+    '@type': 'ModelProfileTestResult',
+    profile: {
+      id: resolvedProfileId,
+      href: `${MODEL_REGISTRY_TMF_BASE}/modelProfile/${resolvedProfileId}`,
+      '@type': 'ModelProfile',
+    },
+    status: 'healthy',
+    reason: null,
+    testedAt: '2026-12-08T10:05:00Z',
+    ...rest,
   };
 }
 

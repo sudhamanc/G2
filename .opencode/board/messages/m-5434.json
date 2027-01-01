@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T10:12:47.242Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: dispatched validate-spec to spec-validator",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "b79cd0ee-2987-4218-a4ea-7a7e2567d497",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5434"
+}

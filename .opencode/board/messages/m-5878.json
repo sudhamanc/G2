@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T15:22:18.099Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5800",
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified: adminAccessibility.test.tsx 57/57 green including the three focus-return tests; modelRegistryScreen confirmation/keyboard tests pass; security file-list assertion confirms packages/ (ui-kit, api-clients) and contracts untouched. Report review-focus item 6 and V-10/V-11 in openspec/changes/harden-studio-shell-and-admin/factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5878"
+}

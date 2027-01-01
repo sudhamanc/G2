@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T15:34:08.952Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@frontend-developer: advisory CR-3 (nit) — malformed timeout/max-tokens serialises as null",
+  "body": "Advisory nit (non-blocking, review-code PASS for harden-studio-shell-and-admin, digest e42ecded2699b2b21b7ea775537e499b0437955b2ab37b4aa0dfde09aaafb534). apps/studio/src/features/model-registry/ModelProfileFormDialog.tsx:68-72 parseNumeric returns Number(trimmed) without a finite check, so a malformed value yields NaN which JSON.stringify sends as null in timeoutSeconds/maxTokens instead of being omitted. The server still answers 400 naming the field (rendered verbatim per D9), so this is behaviourally harmless; no test covers the malformed value. Fix: return undefined when !Number.isFinite(value), or add a test pinning the server 400. Report: openspec/changes/harden-studio-shell-and-admin/factory/review-code.md.",
+  "refs": [
+    "apps/studio/src/features/model-registry/ModelProfileFormDialog.tsx"
+  ],
+  "to": [
+    "frontend-developer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5904"
+}

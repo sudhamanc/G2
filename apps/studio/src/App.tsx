@@ -9,6 +9,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from '@/lib/auth/AuthProvider';
+import { SessionCacheReset } from '@/lib/auth/SessionCacheReset';
 import { ClientsProvider, createGalaxyStudioClients } from '@/lib/api/clients';
 import { LiveEventsProvider } from '@/lib/events/LiveEventsProvider';
 import { readStudioEnv, type StudioEnv } from '@/lib/auth/config';
@@ -43,6 +44,7 @@ function AppInner({ env, children }: { env: StudioEnv; children?: ReactNode }) {
         serviceCatalogApiBaseUrl: env.serviceCatalogApiBaseUrl,
         orchestrationApiBaseUrl: env.orchestrationApiBaseUrl,
         identityAccessApiBaseUrl: env.identityAccessApiBaseUrl,
+        modelRegistryApiBaseUrl: env.modelRegistryApiBaseUrl ?? '',
         eventHubApiBaseUrl: env.eventHubApiBaseUrl,
         getAccessToken,
       }),
@@ -51,12 +53,14 @@ function AppInner({ env, children }: { env: StudioEnv; children?: ReactNode }) {
       env.serviceCatalogApiBaseUrl,
       env.orchestrationApiBaseUrl,
       env.identityAccessApiBaseUrl,
+      env.modelRegistryApiBaseUrl,
       env.eventHubApiBaseUrl,
       getAccessToken,
     ],
   );
   return (
     <ClientsProvider clients={clients}>
+      <SessionCacheReset />
       <LiveEventsProvider
         userId={user?.sub ?? null}
         endpoint={env.appsyncEventsUrl}

@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T10:41:56.225Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD: wire the existing generated model-registry client (empty = same-origin), guarded dev proxy path, hosted forwarding deferred to the last infra task",
+  "body": "Decisions D6-D8 of the HLD (design.md). apps/studio/src/lib/api/clients.tsx adds MODEL_REGISTRY_TMF_BASE='/tmf-api/modelRegistryManagement/v1' and a modelRegistry client from the existing createModelRegistryClient in packages/api-clients; the address comes from VITE_MODEL_REGISTRY_API_BASE_URL (build env, overridden by window.__GALAXY_CONFIG__, empty meaning same-origin), like VITE_IDENTITY_ACCESS_API_BASE_URL. Local dev: vite.config.ts adds a guarded proxy for /tmf-api/modelRegistryManagement beside /tmf-api/event; target from non-VITE GALAXY_MODEL_REGISTRY_PROXY_TARGET, https execute-api.us-east-2 host only, no userinfo/path/query, dev-only and never in the bundle. Hosted Studio: deferred last infrastructure task adds the modelRegistry prefix '/tmf-api/modelRegistryManagement/*' and Studio API pick + VITE_MODEL_REGISTRY_API_BASE_URL:'/' in infra/lib/web-hosting-stack.ts, and modelRegistry: modelRegistry.apiEndpoint in infra/bin/galaxy.ts; write scope requested at plan time (roadmap row 15, VS-6). Until it releases the hosted Studio shows a retryable error (SPA fallback, not data) and the demo/runbook use a locally run Studio through the proxy. Alternatives rejected: CORS on the API (ADR-0048 rejected); a null client when unset (proposal fixes empty = same-origin); hand-written fetch (contract-first); a second distribution/host (new resource, charge). No new AWS resource, no new charge, idle cost unchanged.",
+  "refs": [
+    "openspec/changes/harden-studio-shell-and-admin/design.md",
+    "infra/lib/web-hosting-stack.ts",
+    "infra/bin/galaxy.ts",
+    "apps/studio/vite.proxy.ts",
+    "docs/adr/0048-web-hosting-same-origin-cloudfront.md"
+  ],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": "minor",
+  "owner": "delivery-planner",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5462"
+}

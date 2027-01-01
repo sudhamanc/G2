@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T13:27:00.952Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: build PASS from frontend-developer",
+  "body": "Implemented task 3.1: grouped Operations/Admin navigation from NAV_AREAS filtered by useRoles()/canSeeEntry with nav-operations, nav-admin, nav-area-* labels and nav-link-* entries; RouteLoading pending skeleton (route-loading, role=status, aria-label=Loading screen, three Skeleton bars); lazyRouteComponent routes /admin/roles, /admin/model-registry and /admin/audit with pendingComponent RouteLoading; adminNavigation.test.tsx (18 tests) covers the role matrix for admin/catalogManager/orderOperations/eventOperator/role-free with Admin-area membership, direct admin addresses, lazy registration, non-admin AccessRefused naming admin with zero admin requests, and delivered routes. No open risks; Playwright e2e, keyboard walk-through and axe remain with test-engineer (tasks 3.2/5.x). Build emits three separate admin screen chunks confirming route-level code splitting.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "73a5963f-907c-410e-8bc1-019afadf0c27",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5746"
+}

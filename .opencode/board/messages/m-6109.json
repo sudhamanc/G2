@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T20:07:11.365Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: test PASS from test-engineer",
+  "body": "Test stage re-run on the merged checkout (HEAD 807656bb, parent/origin-main merge-base 896ec001) — PASS. All required suites green: Studio lint/typecheck/test (766/766, 33 files, 13.39s)/build PASS; coverage run 766/766 55.20s, apps/studio 93.26% lines (7930/8503), every changed file >=80%; contract 10, integration 9, security 15 (34 together, 2.51s) PASS; seed 21 PASS; infra web-hosting-stack 22 PASS; gated Playwright 3 skipped cleanly (GALAXY_STUDIO_BASE_URL/GALAXY_E2E_USERNAME/GALAXY_E2E_PASSWORD unset); secret-scan gate 19 PASS; Redocly 0/0; openspec validate --strict valid; synth exit 0; npm audit root/studio 0 vulnerabilities; pip-audit SKIP (no Python lockfile changed); traceability matrix 56/56 scenarios PASS (0 unmapped, 0 failing). Merging main changed contracts/orchestration, docs/adr/0053 and services/orchestration; two test-harness assertions pinned to pre-merge 9ec87ce1 failed and were fixed in the test files only (TH-1 contract digest guard now pins Studio-consumed contracts and asserts no contract/AsyncAPI delta vs branch merge-base; TH-2 security scope/additive-diff base now git merge-base HEAD origin/main) — no production code/docs/contracts/services/plan-item-sites test changed, no assertion weakened. The two test-only fixes changed the digest from assigned b0a723d9 to 9dcf30bd9de3e71e04cbcdff0d8e4c7976431dcee753b236b7121559c26e6c5d, verified stable before/after all suites with evidence digest; evidence check and validation check shell commands are denied by the test-engineer role shell permission policy in this checkout, so the digest was read with the allowed evidence digest and validationRun e0954ba5-bb89-49d9-8de6-93b7a20c2e30:1 is echoed from the assignment. Report at openspec/changes/harden-studio-shell-and-admin/factory/test-report.md updated with new digest, HEAD, merged-checkout notes, TH-1/TH-2 and fresh results. Known notes recorded: Lambda concurrency limit 1,000; tests/security/test_plan_item_sites.py::test_threat_model__v12 known one-off not edited/not run. Advisory OBS-1 unchanged (not blocking, owner frontend-developer). Review requests posted to code-reviewer (m-6108) and security-reviewer (m-6107) for the new digest.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "0eb9322c-abb1-4802-8e07-535758e70814",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6109"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T20:42:47.730Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: deploy PASS from devops-engineer",
+  "body": "Release recorded in factory/deploy-report.md. node scripts/release.mjs apply --target=dev exit 0 twice at 62e5c848 (29 stacks UPDATE_COMPLETE; re-run only in-place churn). Smoke exit 0. Hosted: runtime-config '/', six forwarded paths TMF 401, admin deep links 200. No new resource or hourly charge. Task 7.2 admin sign-in checks pending for the operator. m-5830 advisory kept.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "ac00a1ea-4282-46e1-b7db-494255f2904e",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6145"
+}

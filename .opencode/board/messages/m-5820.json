@@ -1,0 +1,31 @@
+{
+  "ts": "2027-01-01T14:25:49.152Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: infra task 4.2 — deferred model-registry hosting lines ready for review",
+  "body": "Task 4.2 (deferred hosting, D8) implemented additively. Files changed: infra/lib/model-registry-stack.ts (public readonly apiEndpoint assigned from modelApi.api.apiEndpoint), infra/lib/web-hosting-stack.ts (WebHostingApis.modelRegistry, PREFIX modelRegistry '/tmf-api/modelRegistryManagement/*', Studio runtimeConfig VITE_MODEL_REGISTRY_API_BASE_URL '/', Studio apis pick adds modelRegistry; Portal pick/runtimeConfig and CSP unchanged), infra/bin/galaxy.ts (ModelRegistryStack assigned to const modelRegistry; modelRegistry: modelRegistry.apiEndpoint in WebHostingStack apis), infra/test/web-hosting-stack.test.ts (fixture modelRegistry, six sorted Studio forwarded paths, PUBLIC_RUNTIME_CONFIG.Studio adds VITE_MODEL_REGISTRY_API_BASE_URL; Portal stays three paths and unchanged config). Risky spots to check: no new resource/origin/IAM/secret/CSP entry/cache-behavior function association; model-registry behavior inherits CACHING_DISABLED/HTTPS_ONLY/ALL_VIEWER_EXCEPT_HOST_HEADER via the existing loop; Portal forwarding list unchanged; model-registry-stack.test.ts untouched. Verified: web-hosting-stack.test.ts + model-registry-stack.test.ts 42/42 pass; infra typecheck, lint and synth (cdk-nag) clean; red run observed before implementation (2 failed, 20 passed) with missing forwarded path and runtime config value. Check that the hosted Studio same-origin path /tmf-api/modelRegistryManagement/* maps to the model-registry API and that the runtime config carries only '/'.",
+  "refs": [
+    "infra/lib/model-registry-stack.ts",
+    "infra/lib/web-hosting-stack.ts",
+    "infra/bin/galaxy.ts",
+    "infra/test/web-hosting-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5820",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T15:21:17.800Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T15:22:20.137Z"
+}

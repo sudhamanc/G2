@@ -1,0 +1,30 @@
+{
+  "ts": "2027-01-01T14:43:16.793Z",
+  "author": "tech-writer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: docs tasks 6.1-6.3 ready for review",
+  "body": "Docs stage complete for harden-studio-shell-and-admin: apps/studio/README.md (routes incl. /admin/roles, /admin/model-registry, /admin/audit and the Admin area, role rules, VITE_MODEL_REGISTRY_API_BASE_URL and GALAXY_MODEL_REGISTRY_PROXY_TARGET, source map, interim-hosted and preconditions notes), docs/runbooks/studio-shell-and-admin.md (what changed, route/access matrix, seeded system admin role + seed test command + fallback fix, out-of-band Cognito recovery, TM-1 follow-up owner solution-architect, demo preconditions, local-proxy interim path + hosted verification after release, troubleshooting table, residuals R1/R2/R3/R5/R6 with owners, A11Y-1 follow-up, release ordering/operator gate/rollback) and docs/demo/harden-studio-shell-and-admin.md (proposal Demo story in 5 minutes with exact steps and expected results, preconditions, reset, limitations). Verified locally: npm run lint/typecheck/test/build -w apps/studio (33 files, 766 tests; adminAccessibility 57/57), npm test --workspace @galaxy/infra -- --runInBand test/web-hosting-stack.test.ts (22 passed), npm run synth --workspace @galaxy/infra (cdk-nag clean), uv run --directory infra/lambda/seed pytest tests -q (21 passed), ruff check ., mypy src, npx openspec validate harden-studio-shell-and-admin --strict. All operator commands are marked; no secrets/tokens/emails/account ids. Please cover the docs in the test stage.",
+  "refs": [
+    "apps/studio/README.md",
+    "docs/runbooks/studio-shell-and-admin.md",
+    "docs/demo/harden-studio-shell-and-admin.md"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5831",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T15:21:18.628Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T15:22:21.494Z"
+}

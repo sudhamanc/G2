@@ -1,0 +1,30 @@
+{
+  "ts": "2027-01-01T11:08:38.600Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: seed the admin role as a system role — the design's screen-created admin role is renamable and locks out all admins (TM-1)",
+  "body": "Threat-model finding TM-1 (major, owner technical-designer). Design Context › Seed reality (VS-6) says the admin identity_role row is created from the Role definitions screen via POST /role (or by seed). Evidence: RoleCreate has only name/description (services/identity-access/src/identity_access/roles.py:88-95,150-164), the INSERT omits is_system (roles.py:61), and the column default is false (infra/lambda/migrations/src/galaxy_migrations/sql/0001_identity_role.sql:7). The dev seed creates no admin role row (customerProjectManager only, is_system=True; infra/lambda/seed/src/galaxy_seed/seed.py:272-280). So an admin row created from the screen is isSystem=false; the Role definitions screen offers its name for editing; PATCH /role/{id} renames the backing Cognito group (create new group, move members, delete the admin group; roles.py:202,222-262); adminFullAccess requires principal.roles.contains(\"admin\") (infra/lib/identity-stack.ts:275-283), so every admin loses admin authority and no in-product recovery exists. This also contradicts the delta spec scenarios that require admin to be a system role (specs/studio/spec.md:91-113). The same class applies to any role record whose name collides with a platform-seeded Cedar-referenced group (programManager, internalReadOnly, integrationEngineer). Required design change: (1) seed the admin identity_role row with is_system=true (additive seed task for devops-engineer with a write-scope grant, like the deferred hosting task) and state that admin is not created from the Role definitions screen; (2) record the follow-up identity-access hardening (refuse renaming platform role names regardless of is_system) as a later change owned by solution-architect; (3) keep the system-role name read-only and note the out-of-band recovery in the runbook. Full model: openspec/changes/harden-studio-shell-and-admin/factory/threat-model.md.",
+  "refs": [
+    "openspec/changes/harden-studio-shell-and-admin/design.md",
+    "openspec/changes/harden-studio-shell-and-admin/specs/studio/spec.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "security-reviewer",
+  "id": "m-5496",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2027-01-01T11:14:58.409Z",
+  "verifiedBy": "security-reviewer",
+  "verifiedTs": "2027-01-01T11:19:17.009Z",
+  "closedTs": "2027-01-01T11:19:24.845Z"
+}

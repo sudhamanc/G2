@@ -1,0 +1,32 @@
+{
+  "ts": "2027-01-01T12:37:06.712Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 2.2 model registry queries, formatters and dialogs ready for tests",
+  "body": "Task 2.2 complete. Changed: apps/studio/src/features/model-registry/{modelRegistryQueries.ts,modelRegistryFormat.ts,ModelProfileFormDialog.tsx,AgentBindingDialog.tsx} and apps/studio/src/test/modelRegistryDialogs.test.tsx (36 unit tests: 7 format, 11 query hooks, 18 dialogs). Risky spots to check: per-submission PendingCommand Idempotency-Key lifecycle in both dialogs (same key on 503/network Retry re-sending the same body; cleared on 400/409, edit, success; kept on retryable); connectivity hook POST /modelProfile/{id}/test sends no Idempotency-Key and no body and invalidates nothing; PATCH hooks carry application/merge-patch+json; profile edit sends only changed mutable fields (never name/state), clears fallback with fallbackProfileName null, create omits an absent fallback, empty diff closes with no request; fallback select excludes the edited profile; AgentBindingDialog offers only active profiles with placeholder Select an active profile, shows the no-active hint with save disabled, rebind sends PATCH { profileName }, bind sends POST { agent (trimmed), profileName }, closing sends nothing; profile form has no credential/password control and the secretReference text input is labelled Secret reference with galaxy-model- help text. Fresh runs: npm run lint -w apps/studio PASS; npm run test -w apps/studio -- src/test/modelRegistryDialogs.test.tsx PASS (36/36). npm run typecheck/build and the full Studio test run currently fail only in the sibling task 2.4 file apps/studio/src/test/auditTrailScreen.test.tsx (2 TS2740 errors; 27 failing tests in that file), not in task 2.2 files.",
+  "refs": [
+    "apps/studio/src/features/model-registry/modelRegistryQueries.ts",
+    "apps/studio/src/features/model-registry/modelRegistryFormat.ts",
+    "apps/studio/src/features/model-registry/ModelProfileFormDialog.tsx",
+    "apps/studio/src/features/model-registry/AgentBindingDialog.tsx",
+    "apps/studio/src/test/modelRegistryDialogs.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5671",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T15:21:10.707Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T15:22:11.998Z"
+}

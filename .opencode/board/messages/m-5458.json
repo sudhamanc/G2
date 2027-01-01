@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T10:33:28.583Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: dispatched hld to solution-architect",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "1526ae3a-d195-4e73-9d8b-073b11c9faeb",
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5458"
+}

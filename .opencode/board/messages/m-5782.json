@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T14:00:53.642Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: plan PASS from delivery-planner",
+  "body": "Added build task 3.3 (A11Y-1 dialog focus-return fix, frontend-developer) per design.md Detailed design > UI > Dialog focus return (A11Y-1): files apps/studio/src/lib/a11y/useDialogFocusReturn.ts, apps/studio/src/components/ConfirmDialog.tsx, apps/studio/src/features/role-definitions/RoleDefinitionsScreen.tsx, apps/studio/src/features/model-registry/ModelRegistryScreen.tsx, apps/studio/src/features/audit-trail/AuditTrailScreen.tsx; [after: 1.1, 1.2, 1.4, 2.1, 2.2, 2.3, 2.4, 3.1]; description covers the hook (wasOpen ref, open->closed transition, trigger.focus({preventScroll:true}) only when non-null and isConnected, deps [open, trigger], trigger captured from event.currentTarget in the screen's open handler), the local ConfirmDialog on the delivered Modal (same copy/test ids as ConfirmAction: dialogTestId, confirmTestId, ${dialogTestId}-cancel, optional ${dialogTestId}-error, onConfirm awaited then onOpenChange(false)), the three screen wirings (role-definitions-new-role/role-edit-${id}; model-registry-new-profile, model-profile-edit-${id}, model-registry-bind-agent, agent-binding-rebind-${id}, and replacing the two ConfirmAction blocks with plain triggers + ConfirmDialog keeping the key ref/409/403/503 mapping and RefusalBanner/ErrorState; audit-inspect-${id} detail trigger), dialogs unchanged, packages/ui-kit and lockfiles untouched and the ui-kit follow-up recorded for rows 16+; TDD note states red already observed in 3.2's report and requires the green run on the unedited test file; verify includes `npm run test -w apps/studio -- src/test/adminAccessibility.test.tsx` 57/57 (3 previously red focus-return tests green with focus on role-definitions-new-role, model-profile-deactivate-p-fast (no POST), audit-inspect-e-2; other 54 unchanged) and, as the last build writer, full Studio lint/typecheck/test/build twice-clean with the named existing suites green. Task 3.2 now carries [after: 1.2, 2.1, 2.3, 2.4, 3.1, 3.3] and its verify names the 3 focus-return tests green with the test file unedited. Added one Review focus item pinning the A11Y-1 behaviour to 3.3's verify and 3.2's verify. Task 4.2 text unchanged. Note: the 3.3 line is placed before the 3.2 line in group 3 because dispatch.mjs requires [after:] to name tasks declared earlier in the file ('Expected [after: ...] to name earlier build tasks for 3.2'); task ids stay 3.3 (fix) and 3.2 (accessibility test), consistent with design.md. npx openspec validate harden-studio-shell-and-admin --strict passes. Dispatch exits 0 with ready = 3.3 and 4.2 (held by the supervisor) and deferred = 3.2. Board thread m-5764 answered (reply m-5781) and marked fixed by delivery-planner; frontend-developer (raiser) verifies and closes.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "d161701e-4591-470f-aef7-428cbb5f58f7",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5782"
+}

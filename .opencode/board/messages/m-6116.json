@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T20:12:50.041Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: review-code PASS from code-reviewer",
+  "body": "Repeat review on the merged, re-tested checkout at digest 9dcf30bd9de3e71e04cbcdff0d8e4c7976431dcee753b236b7121559c26e6c5d (verified unchanged before and after the review), test receipt 0eb9322c-abb1-4802-8e07-535758e70814:1, HEAD 5ef9632d, product commit 807656bb, merge-base origin/main 896ec001. Product code is unchanged since the first review (digest e42ecded); the only delta is 5ef9632d's two test-harness base-scope fixes (TH-1, TH-2), the test report and board messages. Re-verified in this checkout: Studio 766/766 (33 files), Studio typecheck/lint/build exit 0, contract+integration+security 34/34, seed 21/21, infra web-hosting 22/22, infra typecheck/lint exit 0, ruff + mypy clean on the seed, openspec validate --strict valid, traceability 12 requirements / 56 scenarios / 56 rows / 0 unmapped, Playwright spec compiles with 3 gated tests. TH-1 pins the three Studio-consumed contract digests absolutely, keeps the 36-file count and adds a no-contract/AsyncAPI delta check against the branch merge-base (committed and untracked); TH-2 moves the scope and additive-diff base to git merge-base HEAD origin/main with the same assertions; neither weakens an assertion. The merged main delta (orchestration service/contracts, ADR-0053, orchestration tests) does not overlap apps/studio, packages or the consumed identity-access/model-registry contracts; git diff 896ec001..HEAD for contracts/services/simulators/agents/packages/docs/architecture/docs/adr/CHANGELOG/manifests is empty. No blocker or major finding: CR-1..CR-3 remain advisory (unchanged), new advisory CR-4 (TH-1 _git helper does not assert the git exit code), and observation O-1: merged-main tests/security/test_plan_item_sites.py V-12 evidence test is hard-coded to base 8e2f56b6 and fails on this branch for reasons outside this change (outside this change's required suites; owner is the merged change's test-engineer). Remaining risk: the reported 93.26% coverage could not be independently re-measured here (provider not installed in the checkout; ephemeral npx vitest cannot resolve jsdom), the gated Playwright run and the deploy-stage operator gates remain unexecuted.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "0f10aa77-adbd-4d11-a90b-def14533e8e7",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6116"
+}

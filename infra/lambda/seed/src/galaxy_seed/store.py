@@ -38,6 +38,8 @@ class SeedStore(Protocol):
         self, name: str, description: str | None, is_system: bool
     ) -> str: ...
 
+    def ensure_system_role(self, name: str, description: str) -> str: ...
+
     def get_or_create_user_role(self, user_id: str, role_id: str) -> None: ...
 
     def mirror_user_status(
@@ -155,6 +157,31 @@ class DsqlSeedStore:
         if row is None:
             raise RuntimeError("identity_role row could not be read after insert")
         return str(row[0])
+
+    def ensure_system_role(self, name: str, description: str) -> str:
+        """Ensure the ``identity_role`` row exists as a system role; return its id.
+
+        Inserts the row as a system role when it is absent (get-or-create, so a
+        re-run inserts nothing twice). When the row exists but is not a system
+        role it converges with exactly one parameterized UPDATE scoped to
+        ``name = %s AND is_system = false`` — the correction is limited to the
+        named role (the seed passes ``admin``) and never touches a system row
+        or any other role (TM-1).
+        """
+        row = self._fetchone(
+            "SELECT id, is_system FROM identity_role WHERE name = %s",
+            (name,),
+        )
+        if row is None:
+            return self.get_or_create_role(name, description, is_system=True)
+        role_id, is_system = str(row[0]), bool(row[1])
+        if not is_system:
+            self._execute(
+                "UPDATE identity_role SET is_system = true, description = %s "
+                "WHERE name = %s AND is_system = false",
+                (description, name),
+            )
+        return role_id
 
     def get_or_create_user_role(self, user_id: str, role_id: str) -> None:
         # The identity_user_role.role_id column is uuid: pass a uuid.UUID

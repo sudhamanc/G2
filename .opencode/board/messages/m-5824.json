@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T14:27:45.646Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: dispatched docs to tech-writer",
+  "body": "Assigned: 6.1,6.2,6.3",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "2565fba5-0ea8-4191-a35c-7eb0ea7b6873",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5824"
+}

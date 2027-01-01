@@ -83,6 +83,8 @@ const OUTBOX_TABLE = 'model_registry_outbox';
 const CONNECTIVITY_TEST_TIMEOUT_S = '10';
 
 export class ModelRegistryStack extends cdk.Stack {
+  public readonly apiEndpoint: string;
+
   constructor(scope: Construct, id: string, props: ModelRegistryStackProps) {
     super(scope, id, props);
 
@@ -176,6 +178,7 @@ export class ModelRegistryStack extends cdk.Stack {
       apiName: 'galaxy-dev-model-registry',
       description: 'Galaxy model-registry API (BYO-model profiles, bindings, resolution, audit)',
     });
+    this.apiEndpoint = modelApi.api.apiEndpoint;
 
     // The router Lambda (design › §9 — `model_registry.router.handler`
     // dispatches by path to the per-route tmf_handler handlers; the TMF base

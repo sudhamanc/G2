@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T13:46:01.391Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: build CHANGES_REQUESTED from frontend-developer",
+  "body": "Added apps/studio/src/test/adminAccessibility.test.tsx (57 tests): 54 pass with zero axe violations (wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa) on every admin screen state and open dialog, plus aria-invalid/aria-describedby, aria-live=polite, role=alert and status-not-by-colour checks green. 3 focus-return-to-trigger assertions fail: delivered packages/ui-kit Modal/ConfirmAction never wire Dialog.Trigger so focus falls to <body> (A11Y-1). No production code changed; task 3.2 blocked pending the ui-kit/design decision and a fix task. Lint, typecheck and build PASS; full Studio suite 763 passed, 3 failed.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "35a0622d-51a9-44db-bbee-95d41ee2e30f",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5770"
+}

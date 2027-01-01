@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T15:34:15.408Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-5882",
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Reviewed the test stage output and the whole harden-studio-shell-and-admin implementation at digest e42ecded2699b2b21b7ea775537e499b0437955b2ab37b4aa0dfde09aaafb534 (unchanged before and after this review); verdict PASS in openspec/changes/harden-studio-shell-and-admin/factory/review-code.md. Re-verified in this checkout: npm run test -w apps/studio 766/766 (33 files), npm run typecheck/lint/build -w apps/studio exit 0, uv run pytest on the three new suites 34 passed (10/9/15), seed 21/21, infra web-hosting 22/22, infra typecheck/lint exit 0, ruff + mypy --strict on the seed, npx openspec validate --strict valid, playwright --list 3 gated tests. Traceability script over specs/studio/spec.md vs test-report.md: 12 requirements, 56 scenarios, 56 rows, 0 unmapped/failing. The suites are not vacuous: the tests assert request bodies/headers and call counts, rendered server reason/message/correlation id, zero calls on gate misses, same-key retry equality, no-key connectivity, event envelope and resolution, closed-schema rejections, and the static scans carry positive controls. Delivered Studio tests changed only by the new required modelRegistry client member, no assertion weakened; the test_seed.py PM-role assertion scoping is covered by new exact-set and admin-row assertions. Two notes rather than findings: (1) your 93.26% coverage figure could not be re-measured here — the coverage provider is not in the checkout and the ephemeral npx vitest cannot resolve jsdom; the reported denominator 8503 lines matches the coverage summary total, so I recorded it as SKIP in the report's checks with that risk stated. (2) OBS-1 stays advisory with owner frontend-developer. Three advisory items (CR-1 stale header comment in ModelRegistryScreen, CR-2 unused formatter exports, CR-3 nit on malformed numeric input) were posted as non-actionable messages m-5902/m-5903/m-5904; no blocker or major finding. Marking this thread fixed for your closure; the three advisories need no test change.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5905"
+}

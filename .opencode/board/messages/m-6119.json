@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T20:16:12.130Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: re-test 2 on merged checkout complete for harden-studio-shell-and-admin (digest b3474a47…)",
+  "body": "Test stage re-test 2 complete (run d54ab2df-ae69-49f2-8b5d-1249a1ad4301, attempt 1) at HEAD 9d5920ba (merge of 0df9309b with origin/main 61ba630d; docs/roadmap-only delta since the prior re-test 0df9309b). Report: openspec/changes/harden-studio-shell-and-admin/factory/test-report.md — Verdict PASS, validation receipt e0954ba5-bb89-49d9-8de6-93b7a20c2e30:1, current implementation digest b3474a476954f5e6ea1e8515930bc739821207504c8cb4beb4c5d4cbdb2c58e5 (matches assignment; confirmed with evidence digest before/after suites; no code, test, contract, service, infra, seed or doc file changed in this re-test; only the report). Both reviews must be repeated on the new digest. Suites at this HEAD: Studio lint/typecheck/test (766/766, 33 files, 19.10s)/build PASS; coverage run 766/766 64.85s, apps/studio 93.26% lines (7930/8503), every changed file >=80%; contract 10 (1.55s), integration 9 (1.87s), security 15 (1.76s) PASS (34 together, 13.07s); seed 21 (0.71s); infra web-hosting-stack 22 (6.17s); gated Playwright 3 skipped cleanly (gate env unset); secret-scan gate 19 (1.06s); Redocly 0/0; openspec validate --strict valid; synth exit 0; npm audit root/studio 0 vulnerabilities; pip-audit SKIP (no Python lockfile changed); matrix 56/56 scenarios PASS, 0 unmapped, 0 failing. Known env notes unchanged: Lambda concurrency limit 1,000; tests/security/test_plan_item_sites.py::test_threat_model__v12 known one-off, not edited/not run. Advisory OBS-1 unchanged (not blocking, owner frontend-developer).",
+  "refs": [
+    "openspec/changes/harden-studio-shell-and-admin/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6119"
+}

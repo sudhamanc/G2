@@ -47,6 +47,8 @@ export const ORDER_OPERATIONS_VIEW_ROLES: Role[] = [ROLES.orderOperations, ROLES
  */
 export const EVENT_OPERATOR_ROLES: Role[] = [ROLES.eventOperator, ROLES.admin];
 
+export const ADMIN_ROLES: Role[] = [ROLES.admin];
+
 export function groupsOf(claims: Record<string, unknown> | null | undefined): string[] {
   const groups = claims?.['cognito:groups'];
   if (Array.isArray(groups)) return groups.filter((g): g is string => typeof g === 'string');

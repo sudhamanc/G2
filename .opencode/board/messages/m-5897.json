@@ -1,0 +1,22 @@
+{
+  "ts": "2027-01-01T15:30:12.898Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory (F-1, minor): adminNavigation.test.tsx:379 flaky in full parallel Studio run",
+  "body": "Security review PASS for harden-studio-shell-and-admin; one advisory, non-blocking. File: apps/studio/src/test/adminNavigation.test.tsx:379 (test 'keeps the delivered Users and groups route and screen'). Evidence: npm run test -w apps/studio failed on this test in 2 of 3 runs in this checkout with 'Not implemented: window.scrollTo' (TanStack Router scroll restoration racing route mount in jsdom); passes in isolation (18/18) and passed in 1 of 3 full runs. No production or security assertion affected; all security assertions and treating suites green. Fix guidance: stub window.scrollTo in Studio test setup or disable scroll restoration in the test router. Report: openspec/changes/harden-studio-shell-and-admin/factory/review-security.md",
+  "refs": [
+    "apps/studio/src/test/adminNavigation.test.tsx"
+  ],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5897"
+}

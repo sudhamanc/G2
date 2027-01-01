@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T10:11:10.442Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Requirements: Studio admin area - routes /admin/roles, /admin/model-registry, /admin/audit; admin-only gate; role definitions = role records only",
+  "body": "Routes fixed beside delivered /admin/users-and-groups: /admin/roles, /admin/model-registry, /admin/audit (studio delta, 12 ADDED requirements). Primary nav grouped into Operations and Admin areas; Role definitions/Model registry/Audit trail entries shown only to callers holding the admin role; direct navigation by a non-admin renders access refused naming the role with zero reads; server 403 renders access refused with reason and correlation id; access change effective on next load (fresh sign-in). Users and groups keeps its delivered server-side authority-probe gate (group-admin authority is data, not a token claim) and stays visible to every signed-in caller. Role definitions screen manages role records only (name, description, system flag: list/create/update; system role name not editable); assigning roles to users stays with the delivered Users and groups screen. All three admin screens show loading, empty and error-with-correlation-id-and-retry states. Alternatives rejected: wrapping Users and groups in a token RoleGate (breaks delivered data-authority model); one MODIFIED planned-baseline requirement (precedent is ADDED only, planned baseline remains target for rows 16-19).",
+  "refs": [
+    "openspec/changes/harden-studio-shell-and-admin/proposal.md",
+    "openspec/changes/harden-studio-shell-and-admin/specs/studio/spec.md"
+  ],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "requirements",
+  "severity": "minor",
+  "owner": "solution-architect",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5429"
+}

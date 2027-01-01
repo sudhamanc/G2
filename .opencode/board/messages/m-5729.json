@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T13:15:45.041Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: build PASS from frontend-developer",
+  "body": "Task 2.3 implemented: ModelRegistryScreen (/admin/model-registry) with admin RoleGate, profiles/bindings DataTables and per-list state, profile and binding dialogs wired, keyed ConfirmAction activate/deactivate, connectivity results region, non-JSON 200 guard, per-list 503 retry isolation and 403 screen refusal clearing the admin cache. modelRegistryScreen.test.tsx passes 35/35 (red then green), lint passes, app bundle builds via vite. Full typecheck/test/build are blocked only by sibling 2.5's in-progress apps/studio/src/test/adminCommands.test.ts (recorded SKIP, 646 other tests pass). Remaining risk: none in changed files; full package checks rerun needed after sibling writers stop.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "a112ff4b-58cd-48a2-b6ea-9752a89d7b82",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5729"
+}

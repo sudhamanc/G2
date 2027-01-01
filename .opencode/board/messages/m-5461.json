@@ -1,0 +1,25 @@
+{
+  "ts": "2027-01-01T10:41:56.225Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD: per-screen state pattern from delivered ui-kit, idempotency key per submission reused on retry, server text rendered verbatim, audit lists isolated",
+  "body": "Decisions D4, D5, D9 of the HLD (design.md). Each new screen is a self-contained feature component rendering gate refusal (RoleGate), loading skeleton, empty state, error state with correlation id and a retry that re-reads only the failed interface, or the data table; TanStack Query retry:false, no polling, no live subscription; no ui-kit change. The Audit trail screen keeps two independent list states (platform audit entries and model-registry audit entries) so one failed read keeps the other's entries and retries alone. Every command mints one Idempotency-Key with the delivered idempotencyKey() helper at submit/confirm, holds it with the form/confirmation state and reuses it on retries of the same submission; an edited resubmission gets a new key; the connectivity test sends no key. Server refusals render the server's reason, message and correlation id verbatim (no client-side rule where the spec expects the platform's answer; only blank role name is rejected before a request); tests assert rendered server values rather than the literal fixture strings (VS-5). No new ADR required: no new service, resource, pattern, dependency or deviation from AGENTS.md section 2/5/7.",
+  "refs": [
+    "openspec/changes/harden-studio-shell-and-admin/design.md",
+    "openspec/changes/harden-studio-shell-and-admin/specs/studio/spec.md",
+    "apps/studio/src/components/RoleGate.tsx",
+    "packages/ui-kit/src/index.ts"
+  ],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5461"
+}

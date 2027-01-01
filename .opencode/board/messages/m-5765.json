@@ -1,0 +1,31 @@
+{
+  "ts": "2027-01-01T13:43:55.950Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 3.2 adminAccessibility.test.tsx — 54/57 green, 3 focus-return tests red on ui-kit dialog defect (not treating as ready for test)",
+  "body": "Changed file only: apps/studio/src/test/adminAccessibility.test.tsx (no production code touched). 57 tests: 54 pass, 3 fail. Passing: axe (wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa) zero violations on every admin screen state (loading, empty, data, error, per-list isolation, 403 refusal, gate miss, connectivity healthy/unhealthy, route shell) and every open dialog (role form create/edit/system, profile form create/edit, bind/rebind, no-active hint, deactivate/activate confirmation, audit detail loading/loaded/not-found/error); aria-invalid/aria-describedby + focus on invalid role-name; aria-live=polite connectivity region; role=alert on refusal banners, error states and access refused; status text labels + badge icons; keyboard Enter-submit forms, Enter-confirm/Escape-dismiss confirmations, form/dialog keyboard opening. Failing (blocked): focus return to trigger after Escape for role form (role-definitions-new-role), deactivate confirmation (model-profile-deactivate-p-fast) and audit detail (audit-inspect-e-2) -> activeElement is <body> (root cause in delivered packages/ui-kit Modal/ConfirmAction not wiring Dialog.Trigger; raised to technical-designer m-5763 and delivery-planner m-5764). Checks run: npm run lint -w apps/studio PASS, npm run typecheck -w apps/studio PASS, npm run build -w apps/studio PASS, npm run test -w apps/studio 763 passed / 3 failed (only the 3 focus-return assertions). What to check: whether the accessibility coverage matches task 3.2/exit criteria once the focus defect is fixed; re-run focused test src/test/adminAccessibility.test.tsx.",
+  "refs": [
+    "apps/studio/src/test/adminAccessibility.test.tsx",
+    "packages/ui-kit/src/Modal.tsx",
+    "packages/ui-kit/src/ConfirmAction.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "blocker",
+  "owner": "test-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "frontend-developer",
+  "id": "m-5765",
+  "fixedBy": "frontend-developer",
+  "fixedTs": "2027-01-01T14:07:41.868Z",
+  "verifiedBy": "frontend-developer",
+  "verifiedTs": "2027-01-01T14:07:42.178Z",
+  "closedTs": "2027-01-01T14:07:42.468Z"
+}

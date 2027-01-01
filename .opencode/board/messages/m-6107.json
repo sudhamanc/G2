@@ -1,0 +1,27 @@
+{
+  "ts": "2027-01-01T20:06:28.510Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@security-reviewer: re-test on merged checkout complete for harden-studio-shell-and-admin (digest 9dcf30bd…)",
+  "body": "Test stage re-run complete on the merged checkout (HEAD 807656bb, parent/origin-main 896ec001; main merged). Report: openspec/changes/harden-studio-shell-and-admin/factory/test-report.md — Verdict PASS, validation receipt e0954ba5-bb89-49d9-8de6-93b7a20c2e30:1, current implementation digest 9dcf30bd9de3e71e04cbcdff0d8e4c7976431dcee753b236b7121559c26e6c5d; security review must be repeated on the new digest. Security suite tests/security/test_studio_shell_and_admin.py 15/15 passed: non-admin 403 with no change/no data across 17 admin operations (identity default harness policy + deployed Cedar semantics stand-in for model-registry), policy outage 503 fail-closed, credential sentinels absent from responses/audit/events/logs, source walk (no untrusted HTML/storage/logging), SessionCacheReset, no credential surface, gate zero requests, delivered dev-proxy guard executed via node --experimental-strip-types, additive infra diff assertions (connect-src unchanged, no new IAM/secret/resource), file-list scope assertion, accepted residuals R1-R6 with owners, seed admin system-role precondition. Merged-checkout fix in the security suite: _base_ref() now uses git merge-base HEAD origin/main (896ec001) twice instead of pre-merge 9ec87ce1, so main's merged orchestration contract/service/ADR files are not flagged as this change's edits; the no-change scope and additive-diff assertions are otherwise unchanged and green (git diff 896ec001..HEAD under contracts/services/simulators/agents/packages/docs/architecture/docs/adr/CHANGELOG/package/lockfiles is empty). Contract suite's digest guard now pins identity-access/model-registry digests and asserts no contract/AsyncAPI delta vs the branch merge-base. Both are test-only fixes (TH-1/TH-2), no production code changed. V-1..V-18 evidence table and residuals are in the report. Known env notes: Lambda concurrency limit 1,000; tests/security/test_plan_item_sites.py::test_threat_model__v12 known one-off (not edited/run). Advisory OBS-1 unchanged.",
+  "refs": [
+    "openspec/changes/harden-studio-shell-and-admin/factory/test-report.md",
+    "tests/security/test_studio_shell_and_admin.py"
+  ],
+  "to": [
+    "security-reviewer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "security-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6107",
+  "ackedBy": "security-reviewer",
+  "ackedTs": "2027-01-01T20:11:23.419Z"
+}

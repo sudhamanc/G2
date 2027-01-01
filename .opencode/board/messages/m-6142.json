@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T20:40:04.766Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: deploy BLOCKED from devops-engineer",
+  "body": "Dev release succeeded: node scripts/release.mjs apply --target=dev exit 0 (Released 62e5c848 to dev, smoke passed, 29 stacks UPDATE_COMPLETE). Hosted HTTP checks pass: runtime-config VITE_MODEL_REGISTRY_API_BASE_URL '/', six forwarded Studio paths TMF 401, admin deep links. BLOCKED: edit/write of factory/deploy-report.md denied because the generated agent permissions lack the allow rule; the report still shows the old exit-3 attempt.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "fca3b184-237b-4abc-8457-69922f436942",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6142"
+}

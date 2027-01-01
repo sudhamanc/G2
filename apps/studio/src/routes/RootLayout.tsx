@@ -1,16 +1,17 @@
 /**
  * Root layout — the Studio shell: the authenticated app frame, the primary
- * nav (reference data, Users and groups for every signed-in user — authority
- * is data, not a token claim — plus Orders, Umbrella orders and Fallout for
- * order-operations/admin callers, and Dead letter for eventOperator/admin
- * callers), the live indicator in the header and the stale banner under the
- * header (mirroring the Portal layout; design › UI › Routes and screens, Route
- * and navigation; threat-model S2, E1).
+ * nav grouped into the Operations area (Reference data, Orders, Umbrella
+ * orders, Fallout, Dead letter) and the Admin area (Users and groups, Role
+ * definitions, Model registry, Audit trail) filtered by the session's
+ * canonical roles from the one NAV_AREAS source of truth, the live indicator
+ * in the header and the stale banner under the header (mirroring the Portal
+ * layout; design › Decision D1, UI › Navigation, route map and role matrix;
+ * threat-model S2, E1).
  */
 import { Outlet, Link } from '@tanstack/react-router';
 import { LiveIndicator, StaleBanner, useLiveEvents as useSharedLiveEvents } from '@galaxy/ui-kit';
-import { useAuth } from '@/lib/auth/AuthProvider';
-import { hasAnyRole, EVENT_OPERATOR_ROLES, ORDER_OPERATIONS_VIEW_ROLES } from '@/lib/roles';
+import { useAuth, useRoles } from '@/lib/auth/AuthProvider';
+import { NAV_AREAS, canSeeEntry } from '@/lib/navigation';
 
 const NAV_LINK_CLASS = 'rounded-md px-3 py-1.5 text-sm text-foreground hover:bg-muted';
 const NAV_ACTIVE_CLASS = 'rounded-md bg-muted px-3 py-1.5 text-sm font-semibold';
@@ -32,8 +33,7 @@ function useLiveStatusAvailable(): boolean {
 
 export function RootLayout() {
   const { user, signOut } = useAuth();
-  const canViewOperations = hasAnyRole(user?.groups ?? [], ORDER_OPERATIONS_VIEW_ROLES);
-  const canViewDeadLetter = hasAnyRole(user?.groups ?? [], EVENT_OPERATOR_ROLES);
+  const granted = useRoles();
   const liveAvailable = useLiveStatusAvailable();
 
   return (
@@ -41,55 +41,39 @@ export function RootLayout() {
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
         <div className="flex items-center gap-4">
           <h1 className="text-lg font-semibold text-foreground">Galaxy Studio</h1>
-          <nav aria-label="Primary" className="flex gap-1">
-            <Link
-              to="/operations/reference-data"
-              className={NAV_LINK_CLASS}
-              activeProps={{ className: NAV_ACTIVE_CLASS }}
-            >
-              Reference data
-            </Link>
-            <Link
-              to="/admin/users-and-groups"
-              className={NAV_LINK_CLASS}
-              activeProps={{ className: NAV_ACTIVE_CLASS }}
-            >
-              Users and groups
-            </Link>
-            {canViewOperations ? (
-              <>
-                <Link
-                  to="/operations/orders"
-                  className={NAV_LINK_CLASS}
-                  activeProps={{ className: NAV_ACTIVE_CLASS }}
-                >
-                  Orders
-                </Link>
-                <Link
-                  to="/operations/umbrella-orders"
-                  className={NAV_LINK_CLASS}
-                  activeProps={{ className: NAV_ACTIVE_CLASS }}
-                >
-                  Umbrella orders
-                </Link>
-                <Link
-                  to="/operations/fallout"
-                  className={NAV_LINK_CLASS}
-                  activeProps={{ className: NAV_ACTIVE_CLASS }}
-                >
-                  Fallout
-                </Link>
-              </>
-            ) : null}
-            {canViewDeadLetter ? (
-              <Link
-                to="/operations/dead-letter"
-                className={NAV_LINK_CLASS}
-                activeProps={{ className: NAV_ACTIVE_CLASS }}
+          <nav aria-label="Primary" className="flex flex-wrap items-start gap-6">
+            {NAV_AREAS.map((area) => (
+              <div
+                key={area.id}
+                role="group"
+                aria-labelledby={`nav-area-${area.id}`}
+                data-testid={`nav-${area.id}`}
               >
-                Dead letter
-              </Link>
-            ) : null}
+                <p
+                  id={`nav-area-${area.id}`}
+                  data-testid={`nav-area-${area.id}`}
+                  className="mb-1 text-xs font-medium uppercase text-muted-foreground"
+                >
+                  {area.label}
+                </p>
+                <ul className="flex flex-wrap gap-1">
+                  {area.entries
+                    .filter((entry) => canSeeEntry(granted, entry))
+                    .map((entry) => (
+                      <li key={entry.to}>
+                        <Link
+                          to={entry.to}
+                          data-testid={entry.testId}
+                          className={NAV_LINK_CLASS}
+                          activeProps={{ className: NAV_ACTIVE_CLASS }}
+                        >
+                          {entry.label}
+                        </Link>
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            ))}
           </nav>
         </div>
         <div className="flex items-center gap-3">
