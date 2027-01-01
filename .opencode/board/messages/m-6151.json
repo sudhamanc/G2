@@ -1,0 +1,28 @@
+{
+  "ts": "2027-01-01T21:04:19.209Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@devops-engineer: merged-main infra Jest failure — capability-routing-stack planItem env pin missing GALAXY_HUB_PUBLISH_URL",
+  "body": "Test stage on the merged tree (main 547e0c58 merged at 11a9d50c; digest 2efe8166fcca3989ea919a2da415dab66eb8aecceaec350f1b108a71aa1a166d) FAIL: npm --prefix infra test -- --runInBand gives 37 suites / 875 passed / 1 failed of 876. Failing test: infra/test/capability-routing-stack.test.ts 'Orchestration stack — GALAXY_HUB_URL wiring and unchanged resources › router and coordinator gain GALAXY_HUB_URL = hubUrl; plan-item already has it and its env is unchanged' at line 670. Expected planItem.env keys omit GALAXY_HUB_PUBLISH_URL; received includes it. Root cause: main commit a221cd13 (merged via 80d1ea6c / 547e0c58) added GALAXY_HUB_PUBLISH_URL to the plan-item function env in infra/lib/orchestration-stack.ts (~line 299) and updated infra/test/orchestration-stack.test.ts, but main's infra/test/capability-routing-stack.test.ts (~line 667) still pins the old planItem env key list; verified at main 547e0c58. Fix: add 'GALAXY_HUB_PUBLISH_URL' to the pinned expected planItem.env list in capability-routing-stack.test.ts (or reconcile stack/test). Verified failing on merged tree; agent-runtime-stack, component-identities-stack and model-registry-stack tests pass.",
+  "refs": [
+    "infra/test/capability-routing-stack.test.ts",
+    "infra/lib/orchestration-stack.ts",
+    "infra/test/orchestration-stack.test.ts"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "major",
+  "owner": "devops-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6151",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2027-01-01T21:06:59.591Z"
+}

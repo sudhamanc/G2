@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T21:04:19.329Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: test-stage re-test on merged tree — agent-runtime suites green, verdict FAIL on merged-main infra Jest failure",
+  "body": "Post-merge test stage on merged tree (main 547e0c58 merged at 11a9d50c; HEAD a0220c46): digest 2efe8166fcca3989ea919a2da415dab66eb8aecceaec350f1b108a71aa1a166d stable before/after, validation receipt 048055f7-077d-4b8f-abbc-a8af4fcf0bdf:1. Files changed by this stage: openspec/changes/add-agent-runtime-and-mcp-gateway/factory/test-report.md only (agent-runtime suites unchanged). Agent-runtime results on merged tree: contract 23 passed; integration 39 passed + 1 cloud skipped; security 30 passed; combined integration+security 69 passed + 1 skipped in both orders; sample-agent 809 passed 0 warnings at 94% lines; agent-tracing 98 passed at 97%; evals 6 pass/1 pending; ruff/format/mypy/typecheck/synth(31 stacks)/strict validation clean. Merged-main new tests: plan-item-sites contract 14, integration 31, security 16 passed (with unrelated powertools idempotency UserWarnings); Studio contract 10, integration 9, vitest 766 passed; Studio security 12 passed / 3 failed (STUDIO-1/2); Studio e2e 3 skipped env-gated. Verdict FAIL because infra full Jest is 875 passed / 1 failed of 876 (INFRA-1: capability-routing-stack.test.ts planItem env pin omits main's GALAXY_HUB_PUBLISH_URL; owned by devops-engineer). See factory/test-report.md; all 58 agent-runtime scenarios and RF-1..RF-5 remain mapped to passing tests. Risky spots: INFRA-1 is main-origin test expectation mismatch, not agent-runtime; Studio security failures are merged-main cross-feature/archive path issues. What to check: report grading and defect evidence; no agent-runtime code/test changed.",
+  "refs": [
+    "openspec/changes/add-agent-runtime-and-mcp-gateway/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6153"
+}

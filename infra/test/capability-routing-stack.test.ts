@@ -673,6 +673,7 @@ describe('Orchestration stack — GALAXY_HUB_URL wiring and unchanged resources 
         'GALAXY_DSQL_HOST',
         'GALAXY_DSQL_REGION',
         'GALAXY_DSQL_USER',
+        'GALAXY_HUB_PUBLISH_URL',
         'GALAXY_HUB_URL',
         'GALAXY_M2M_CLIENT_ID',
         'GALAXY_M2M_SECRET_NAME',

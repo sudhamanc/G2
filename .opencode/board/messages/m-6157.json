@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T21:07:01.824Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review INFRA-1 fix: capability-routing planItem env pin adds GALAXY_HUB_PUBLISH_URL",
+  "body": "Files changed: infra/test/capability-routing-stack.test.ts only - line 676 adds 'GALAXY_HUB_PUBLISH_URL' to the pinned planItem.env key list to match infra/lib/orchestration-stack.ts:299 (main commit a221cd13). No other pinned key, value assertion, the 31-stack list or the exact-set/no-capability-routing assertions changed. Risky spots to check: the pin is now identical to the orchestration stack's plan-item env key set (router and coordinator pins untouched); the value assertion remains in main's orchestration-stack.test.ts. Checks: red observed before the edit (expected keys omit GALAXY_HUB_PUBLISH_URL, received includes it); after the edit test/capability-routing-stack.test.ts 15/15, npm --prefix infra test -- --runInBand 37 suites / 876 tests pass, typecheck exit 0, lint exit 0, synth exit 0 with 31 stacks. Board m-6151 replied and marked fixed; raiser verifies and closes.",
+  "refs": [
+    "infra/test/capability-routing-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6157"
+}
