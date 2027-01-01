@@ -68,13 +68,19 @@ A tool call MUST execute as a request to the owning component's API through the 
 
 ### Requirement: Component authorization applies to the acting user
 
-A component API request made through a tool call SHALL be authorized according to the acting user's identity and permissions, not the agent runtime's service identity alone. A user without permission for the requested operation or resource SHALL receive a refusal naming the reason and MUST NOT receive the data or cause the change. A tool call that names no acting user SHALL be refused.
+A component API request made through a tool call SHALL be authorized according to the acting user's identity and permissions, never the agent runtime's service identity: a side-effecting tool MUST NOT execute under the runtime identity. A user without permission for the requested operation or resource SHALL receive a refusal naming the reason and MUST NOT receive the data or cause the change. A tool call that names no acting user SHALL be refused.
 
 #### Scenario: A user sees only their assigned customers' project sites through a tool
 
-- **GIVEN** the project-management allowlist (its delivered 23-tool manifest, including `getProjectSite` and `listProjectSite`) is configured on a gateway target, user `pm-1` is assigned only customer `customer-a`, and project site `site-b` belongs to a project of customer `customer-b`
+- **GIVEN** the gateway's allowlist configuration names the project-management 23-tool manifest (including `getProjectSite` and `listProjectSite`) in the test harness only — no project-management gateway target is registered in this change — user `pm-1` is assigned only customer `customer-a`, and project site `site-b` belongs to a project of customer `customer-b`
 - **WHEN** an agent acting for `pm-1` invokes the `getProjectSite` tool for `site-b`
 - **THEN** the tool call is refused with a permission error, no `site-b` data is returned, and the refusal comes from the component's authorization decision for `pm-1`
+
+#### Scenario: A side-effecting tool never executes under the runtime identity
+
+- **GIVEN** the agent runtime's service identity is valid and holds its read-only model-registry access, and the acting user lacks the `catalogManager` role
+- **WHEN** `sample-agent`, acting for that user who confirmed the action, invokes the side-effecting product-specification update tool
+- **THEN** the call is refused by the permission model because permission is evaluated for the acting user, no product-catalog write request is made, and the refusal record names the acting user as the principal whose permission was lacking
 
 #### Scenario: A tool call without an acting user is refused
 

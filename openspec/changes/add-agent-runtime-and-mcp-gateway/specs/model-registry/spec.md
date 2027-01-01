@@ -35,6 +35,12 @@ Agents MUST reference a model profile by its name; no agent configuration may ha
 - **WHEN** the agent runtime looks up the binding for `sample-agent` and resolves the agent's effective profile
 - **THEN** the lookup returns no binding, the request fails with a configuration error naming `sample-agent` as unbound, no profile is resolved, and no model call is made
 
+#### Scenario: The agent runtime's service identity looks up a binding by agent name
+
+- **GIVEN** `sample-agent` is bound to profile `fast` and the agent runtime's machine-to-machine client is accepted by the model-registry audience
+- **WHEN** the runtime identity looks up bindings filtered by agent `sample-agent`
+- **THEN** exactly one binding is returned naming profile `fast`, and the response contains no credential value
+
 ### Requirement: Fallback profile is used on primary failure
 
 When a profile declares a fallback and the primary model call fails with a provider-side error or timeout, the registry's resolution SHALL direct the agent to the fallback profile for the retry, and the fallback usage SHALL be observable (logged and counted). Fallback chains MUST be acyclic: a profile whose fallback declaration would create a cycle (directly or transitively) MUST be rejected at validation.
@@ -87,8 +93,8 @@ The registry SHALL expose a resolution operation: given a profile name, it retur
 
 #### Scenario: Resolution serves the agent runtime's service identity
 
-- **GIVEN** profile `fast` exists, is active, and references an existing secret
-- **WHEN** a client-credentials service identity acting for the agent runtime resolves profile `fast`
+- **GIVEN** profile `fast` exists, is active, and references an existing secret, and the agent runtime's machine-to-machine client is accepted by the model-registry audience in addition to the web client
+- **WHEN** the agent runtime resolves profile `fast` with its service identity (its own client-credentials token)
 - **THEN** the runtime configuration is returned with the secret reference and no credential value, and the response echoes the request's correlation id
 
 #### Scenario: Unreachable secret store fails resolution without a model call
@@ -96,3 +102,33 @@ The registry SHALL expose a resolution operation: given a profile name, it retur
 - **GIVEN** profile `fast` exists and is active, and the secret store cannot confirm the referenced secret (unavailable or access denied)
 - **WHEN** the agent runtime resolves profile `fast`
 - **THEN** resolution fails with a service-unavailable error whose body carries no profile fields, names no profile and contains no credential value, the profile record is unchanged, no model call is attempted, and the agent runtime reports its own configuration error naming the profile it requested
+
+## ADDED Requirements
+
+### Requirement: The agent runtime's service identity is read-only on the model registry
+
+The agent runtime's machine-to-machine identity — one client in the component identities registry, its secret only in the platform secret store — SHALL read model profiles, profile resolution and agent-to-profile bindings and MUST NOT write them. Any profile or binding create, update, activation change, connectivity test or delete attempted with its token SHALL be refused, leave the registry unchanged, and be recorded as denied. Existing user callers SHALL keep their access.
+
+#### Scenario: Runtime identity resolves a profile and reads its agent's binding
+
+- **GIVEN** the agent runtime's machine-to-machine client is accepted by the model-registry audience, profile `fast` is active, and `sample-agent` is bound to `fast`
+- **WHEN** the runtime identity resolves profile `fast` and looks up bindings filtered by agent `sample-agent`
+- **THEN** both reads succeed — the resolution returns profile `fast`'s runtime configuration with the secret reference, and the lookup returns the binding naming `fast` — and neither response contains a credential value
+
+#### Scenario: Runtime identity is refused every profile and binding mutation
+
+- **GIVEN** a valid token for the agent runtime's machine-to-machine client
+- **WHEN** it attempts to create a model profile, update, activate or deactivate a profile, run a profile connectivity test, create or rebind a binding, or delete a profile or binding
+- **THEN** each attempt is refused with a forbidden error, is recorded as denied with the identity and the request's correlation id, and no profile or binding changes
+
+#### Scenario: User callers keep their existing model-registry access
+
+- **GIVEN** a platform administrator user token and a non-admin user token
+- **WHEN** the administrator updates a profile and the non-admin user attempts the same update
+- **THEN** the administrator's update succeeds as before, and the non-admin user's attempt is refused with a forbidden error and no change
+
+#### Scenario: The runtime identity's client secret is stored only in the secret store
+
+- **GIVEN** the agent runtime's machine-to-machine client is provisioned
+- **WHEN** the infrastructure configuration, the runtime's environment and the repository are inspected
+- **THEN** the client secret value appears nowhere — only the secret's name or ARN — and the value is held in the platform secret store
