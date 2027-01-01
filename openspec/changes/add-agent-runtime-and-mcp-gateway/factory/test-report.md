@@ -2,8 +2,8 @@
 
 Verdict: PASS
 Validation receipt: fec7fd5b-ff4d-47bb-a2c6-67a02ae05a87:1
-Implementation digest: cebd2751240940b97db5ecd9b585b4fef1fa644f7f45d8fe18f66eb102931af4
-Run: 2027-01-01T21:23:04Z · 8028f67ced3580c918c7efee49136c09f11427be (merged tree; working tree includes Studio repair and ADV-AGENT-ORDER fixture fix) · final test stage run
+Implementation digest: 2abb00c2ce724fa317fc97c24480b3fdf363bb0e0f641e4580dcd992cea58619
+Run: 2027-01-01T22:15:08Z · cbd5cb23af47205d581783fa3e73eb5f715e9803 (DOCKER-CMD fix tree) · final test stage run
 
 Test-reference abbreviations: `unit:` = `agents/sample-agent/tests/`; `tracing:` =
 `packages/agent-tracing/tests/`; `ctr:` = `tests/contract/test_agent_runtime_and_mcp_gateway.py`;
@@ -13,24 +13,27 @@ Test-reference abbreviations: `unit:` = `agents/sample-agent/tests/`; `tracing:`
 contract/security modules; `evalset:` = `agents/sample-agent/evals/cases/sample-agent.yaml` cases run
 by `python -m galaxy_sample_agent.evals.runner --mode deterministic`. Every row below maps to at least
 one passing automated test in this final run; the digest was identical before and after the final
-merged-tree suites (`cebd2751240940b97db5ecd9b585b4fef1fa644f7f45d8fe18f66eb102931af4`, stable across
-the final contract/integration/security/combined-suite/sample-agent/agent-tracing/eval/infra/synth and
-merged-main runs).
+DOCKER-CMD/merged-tree suites (`2abb00c2ce724fa317fc97c24480b3fdf363bb0e0f641e4580dcd992cea58619`,
+stable across the final contract/integration/security/combined-suite/sample-agent/agent-tracing/eval/
+infra/synth and Docker build/run checks).
 
-This is the final test-stage run on the merged tree: HEAD 8028f67c merges main (547e0c58) and includes
-the INFRA-1 fix 0a4489af; the working tree includes the STUDIO-1/STUDIO-2 repair in
-`tests/security/test_studio_shell_and_admin.py` (fixed Studio commits `896ec001..9ee9e47d`, archived
-threat-model path) and the ADV-AGENT-ORDER isolation fix in the integration autouse fixture (Powertools
-class-level `Metrics` buffer cleared around every test). Every previously failing check is now green:
-agent-runtime contract 23, integration 39 (+1 cloud skipped), security 30, combined integration+security
-69 passed +1 skipped in both orders, combined contract+integration+security 92 passed +1 skipped;
-sample-agent 809 passed 0 warnings at 94% lines; agent-tracing 98 passed at 97%; deterministic evals 6
-passed / 1 pending; infra full Jest 37 suites / 876 passed (capability-routing 31 stacks incl.
-Galaxy-dev-AgentRuntime and the `GALAXY_HUB_PUBLISH_URL` pin); `tests/security/test_studio_shell_and_admin.py`
-15 passed; merged-main plan-item-sites 61 passed (14 + 31 + 16); Studio contract 10 / integration 9 /
-Vitest 766 passed; Playwright e2e 3 skipped (env-gated); configured ruff/format/mypy/typecheck/lint and
-strict validation clean. All 39 ai-agents and 19 model-registry scenarios remain mapped to passing
-tests (0 unmapped, 0 failing).
+This is the final test-stage run after the DOCKER-CMD fix (run 88777cce, commit cbd5cb23) on the merged
+tree: the Dockerfile CMD is now `/app/.venv/bin/python -m galaxy_sample_agent.runtime.app` (no `uv`
+invocation, resolution or sync at runtime) and the selective COPY excludes member `tests/`, member
+`evals/`, package-internal `evals/` and `testing/`; `test_packaging.py` adds the red-then-green
+regression. Independently verified in this stage: a linux/arm64 image was built from the repository
+root and a container started from it answered `GET /ping` with HTTP 200 `{"status":"Healthy"}` as uid
+10001, with the excluded paths absent; the container was stopped and removed. Every previously failing
+check is green: agent-runtime contract 23, integration 39 (+1 cloud skipped), security 30, combined
+integration+security 69 passed +1 skipped in both orders, combined contract+integration+security 92
+passed +1 skipped; sample-agent 810 passed 0 warnings at 94% lines (including the new Dockerfile
+regression); agent-tracing 98 passed at 97%; deterministic evals 6 passed / 1 pending; infra full Jest
+37 suites / 876 passed (capability-routing 31 stacks incl. Galaxy-dev-AgentRuntime and the
+`GALAXY_HUB_PUBLISH_URL` pin); `tests/security/test_studio_shell_and_admin.py` 15 passed; merged-main
+plan-item-sites 61 passed (14 + 31 + 16); Studio contract 10 / integration 9 / Vitest 766 passed;
+Playwright e2e 3 skipped (env-gated); configured ruff/format/mypy/typecheck/lint and strict validation
+clean. All 39 ai-agents and 19 model-registry scenarios remain mapped to passing tests (0 unmapped,
+0 failing).
 
 ## Traceability
 
@@ -118,29 +121,29 @@ tests (0 unmapped, 0 failing).
 |---|---|---|---|---|
 | F1 — EMF metrics never emitted; metric dimensions leak across requests | major / fixed | One Powertools EMF metric set per event (fallback, model token/cache usage, audit write failure), flushed to stdout and cleared, with no dimension leak into a later emission in a warm runtime and no `PowertoolsUserWarning` | int::test_model_registry__fallback_profile_is_used_on_primary_failure__fallback_metrics_are_emitted_as_emf_and_dimensions_do_not_leak (real Powertools `Metrics`, two sequential runtime fallback emissions for different profile pairs, EMF JSON values/dimensions verified, provider `metric_set`/`dimension_set`/`dimension_sets` empty, no warning); sec::test_ai_agents__side_effecting_tool_calls_require_explicit_permit_and_confirmed_intent__audit_write_failure_keeps_a_refusal_refused (two sequential failed audit writes each emit a separate `AgentAuditWriteFailed` EMF document with value 1.0, no warning); unit:test_model.py::test_model__fallback_metrics_are_emitted_as_emf_and_dimensions_do_not_leak; unit:test_audit.py::test_audit__write_failure_metric_is_emitted_as_emf_and_dimensions_do_not_leak; unit:test_entrypoint.py::test_entrypoint__model_usage_metrics_are_emitted_as_emf_without_dimension_leak; int fallback tests assert the recording fake receives `flush_metrics`/`clear_metrics` per event | PASS |
 | F2 — Gateway `tools/list` / auth-config failures escape as unhandled plain 500 without `X-Correlation-Id` | major / fixed | Every escape from the runtime pipeline returns a contained JSON 500 `configuration_error` naming only the agent and a defined code (`GatewayUnavailable`, `GatewayUnauthorized`, `AuthConfigurationInvalid`, `InternalError`), echoes `X-Correlation-Id`, leaks no address/token/traceback, and makes no model call or component request | sec::test_security__runtime_error_containment__gateway_and_auth_configuration_failures_are_contained_500_with_correlation_header (gateway outage, M2M token failure at discovery, missing `GALAXY_AUTH_ISSUER`, unhandled handler `RuntimeError`; HTTP 500 + JSON body + correlation echo + zero component calls + no model call on each leg); unit:test_entrypoint.py::test_entrypoint__gateway_tools_list_failure_is_a_contained_configuration_error; unit:test_entrypoint.py::test_entrypoint__schema_rejecting_tools_list_is_a_contained_configuration_error; unit:test_entrypoint.py::test_entrypoint__m2m_token_failure_at_gateway_discovery_is_gateway_unauthorized; unit:test_entrypoint.py::test_entrypoint__missing_auth_configuration_is_a_contained_configuration_error; unit:test_entrypoint.py::test_entrypoint__auth_configuration_is_resolved_once_and_not_reread_per_request; unit:test_app_wrapper.py::test_app_wrapper__unhandled_handler_error_maps_to_contained_500_with_correlation_header; unit:test_app_wrapper.py::test_app_wrapper__unsupported_handler_status_maps_to_contained_500_with_correlation_header; unit:test_app_wrapper.py::test_app_wrapper__malformed_configuration_error_body_maps_to_contained_500 | PASS |
-| F10 — Two Powertools warnings and un-isolated metrics singleton in the sample-agent suite | minor advisory / addressed | Sample-agent suite runs with 0 Powertools warnings; metrics provider is flushed/cleared per event and isolated per test; no warning noise in reported output | `uv run --directory agents/sample-agent pytest tests -q --cov=galaxy_sample_agent --cov-report=term-missing` → 809 passed, 0 failed, 0 warnings summary; `recwarn` asserts no `PowertoolsUserWarning` in the new F1/F12 tests; no warning lines in the standalone/recorded run | PASS |
+| F10 — Two Powertools warnings and un-isolated metrics singleton in the sample-agent suite | minor advisory / addressed | Sample-agent suite runs with 0 Powertools warnings; metrics provider is flushed/cleared per event and isolated per test; no warning noise in reported output | `uv run --directory agents/sample-agent pytest tests -q --cov=galaxy_sample_agent --cov-report=term-missing` → 810 passed, 0 failed, 0 warnings summary; `recwarn` asserts no `PowertoolsUserWarning` in the new F1/F12 tests; no warning lines in the standalone/recorded run | PASS |
 
 ### Fix-round 2 regression coverage (review-code F12 / F13 / A-F12-REPORT)
 
 | Finding | Severity / state | Required behavior | Test(s) | Result |
 |---|---|---|---|---|
-| F12 — Powertools `Metrics` class-level shared state races across concurrent emissions and made the F1 audit test order-dependent | major / fixed | One shared emitter publishes each metric event as an isolated, complete EMF document; concurrent threads cannot merge, mis-attribute or drop sets; a foreign `Metrics()` buffer is neither read, flushed nor cleared; the runtime audit EMF documents stay clean when a foreign buffer already holds `HandlerInvocation`; combined integration+security run passes in both orders | int::test_model_registry__fallback_profile_is_used_on_primary_failure__two_concurrent_emissions_produce_complete_emf_documents_without_loss (two threads released by a `threading.Barrier`, distinct profile pairs `reasoning→fast` and `slow→tiny`; exactly two EMF documents, each complete with its own dimensions and values `[1.0]`, no cross-contamination, no `PowertoolsUserWarning`); sec::test_ai_agents__side_effecting_tool_calls_require_explicit_permit_and_confirmed_intent__foreign_metrics_buffer_does_not_merge_or_get_cleared_by_audit_emf (foreign `Metrics(namespace="OtherNamespace")` preloaded with `HandlerInvocation` after clearing the class-level buffer; two failed audit writes emit two `AgentAuditWriteFailed` documents with value `[1.0]` containing no `HandlerInvocation`; flushing the foreign buffer afterwards emits its own untouched `OtherNamespace` document with `HandlerInvocation` `[1.0]` and no runtime metric); unit:test_metrics.py::test_metrics__emission_ignores_a_foreign_metrics_buffer_and_emits_its_own_document; unit:test_metrics.py::test_metrics__two_threads_emit_two_complete_correctly_dimensioned_documents; unit:test_metrics.py::test_metrics__injected_seam_receives_the_add_flush_clear_sequence; unit:test_metrics.py::test_metrics__emission_failure_is_contained_and_always_clears; unit:test_metrics.py::test_metrics__all_runtime_call_sites_emit_through_the_shared_emitter; unit:test_model.py isolation test; combined command `uv run pytest tests/integration/test_agent_runtime_and_mcp_gateway.py tests/security/test_agent_runtime_and_mcp_gateway.py -q` → 69 passed, 1 skipped in 15.69 s; reverse order → 69 passed, 1 skipped in 15.76 s | PASS |
+| F12 — Powertools `Metrics` class-level shared state races across concurrent emissions and made the F1 audit test order-dependent | major / fixed | One shared emitter publishes each metric event as an isolated, complete EMF document; concurrent threads cannot merge, mis-attribute or drop sets; a foreign `Metrics()` buffer is neither read, flushed nor cleared; the runtime audit EMF documents stay clean when a foreign buffer already holds `HandlerInvocation`; combined integration+security run passes in both orders | int::test_model_registry__fallback_profile_is_used_on_primary_failure__two_concurrent_emissions_produce_complete_emf_documents_without_loss (two threads released by a `threading.Barrier`, distinct profile pairs `reasoning→fast` and `slow→tiny`; exactly two EMF documents, each complete with its own dimensions and values `[1.0]`, no cross-contamination, no `PowertoolsUserWarning`); sec::test_ai_agents__side_effecting_tool_calls_require_explicit_permit_and_confirmed_intent__foreign_metrics_buffer_does_not_merge_or_get_cleared_by_audit_emf (foreign `Metrics(namespace="OtherNamespace")` preloaded with `HandlerInvocation` after clearing the class-level buffer; two failed audit writes emit two `AgentAuditWriteFailed` documents with value `[1.0]` containing no `HandlerInvocation`; flushing the foreign buffer afterwards emits its own untouched `OtherNamespace` document with `HandlerInvocation` `[1.0]` and no runtime metric); unit:test_metrics.py::test_metrics__emission_ignores_a_foreign_metrics_buffer_and_emits_its_own_document; unit:test_metrics.py::test_metrics__two_threads_emit_two_complete_correctly_dimensioned_documents; unit:test_metrics.py::test_metrics__injected_seam_receives_the_add_flush_clear_sequence; unit:test_metrics.py::test_metrics__emission_failure_is_contained_and_always_clears; unit:test_metrics.py::test_metrics__all_runtime_call_sites_emit_through_the_shared_emitter; unit:test_model.py isolation test; combined command `uv run pytest tests/integration/test_agent_runtime_and_mcp_gateway.py tests/security/test_agent_runtime_and_mcp_gateway.py -q` → 69 passed, 1 skipped in 15.57 s; reverse order → 69 passed, 1 skipped in 15.52 s | PASS |
 | F13 — `_publish_metrics` duplicated verbatim in model/entrypoint/audit | nit / fixed | One shared runtime emitter carries the F12 lock/fresh-provider/clear semantics and all three call sites route through it | `agents/sample-agent/src/galaxy_sample_agent/runtime/metrics.py` `publish_metric_set` imported by model/entrypoint/audit; unit:test_metrics.py::test_metrics__all_runtime_call_sites_emit_through_the_shared_emitter; coverage `runtime/metrics.py` 100% lines; no `_publish_metrics` definition remains in model/entrypoint/audit | PASS |
-| A-F12-REPORT — combined-suite rerun result missing from report | minor advisory / addressed | Record combined integration+security command result (both orders) and the new digest in this report | Suites table rows for both orders (69 passed, 1 skipped each) and header digest `cebd2751240940b97db5ecd9b585b4fef1fa644f7f45d8fe18f66eb102931af4` stable before/after | PASS |
+| A-F12-REPORT — combined-suite rerun result missing from report | minor advisory / addressed | Record combined integration+security command result (both orders) and the new digest in this report | Suites table rows for both orders (69 passed, 1 skipped each) and header digest `2abb00c2ce724fa317fc97c24480b3fdf363bb0e0f641e4580dcd992cea58619` stable before/after | PASS |
 
 ## Suites
 
 | Suite | Passed | Failed | Skipped | Duration |
 |---|---|---|---|---|
-| agents/sample-agent pytest (`uv run --directory agents/sample-agent pytest tests -q --cov=galaxy_sample_agent --cov-report=term-missing`) | 809 | 0 | 0 | 31.35 s |
+| agents/sample-agent pytest (`uv run --directory agents/sample-agent pytest tests -q --cov=galaxy_sample_agent --cov-report=term-missing`) | 810 | 0 | 0 | 31.40 s |
 | packages/agent-tracing pytest (`uv run --directory packages/agent-tracing pytest tests -q --cov=galaxy_agent_tracing --cov-report=term-missing`) | 98 | 0 | 0 | 1.27 s |
-| infra Jest full (`npm --prefix infra test -- --runInBand`, 37 suites) | 876 | 0 | 0 | 20.12 s |
-| contract new module (`uv run --with schemathesis pytest tests/contract/test_agent_runtime_and_mcp_gateway.py -q`) | 23 | 0 | 0 | 4.31 s |
-| integration new module (`uv run pytest tests/integration/test_agent_runtime_and_mcp_gateway.py -q`) | 39 | 0 | 1 (`@pytest.mark.cloud`, GALAXY_RUN_CLOUD_TESTS unset) | 6.91 s |
-| security new module (`uv run pytest tests/security/test_agent_runtime_and_mcp_gateway.py -q`) | 30 | 0 | 0 | 10.78 s |
-| combined integration+security, integration first (`uv run pytest tests/integration/test_agent_runtime_and_mcp_gateway.py tests/security/test_agent_runtime_and_mcp_gateway.py -q`) | 69 | 0 | 1 (`@pytest.mark.cloud`) | 15.69 s |
-| combined integration+security, security first (`uv run pytest tests/security/test_agent_runtime_and_mcp_gateway.py tests/integration/test_agent_runtime_and_mcp_gateway.py -q`) | 69 | 0 | 1 (`@pytest.mark.cloud`) | 15.76 s |
-| combined contract+integration+security (`uv run pytest tests/contract/test_agent_runtime_and_mcp_gateway.py tests/integration/test_agent_runtime_and_mcp_gateway.py tests/security/test_agent_runtime_and_mcp_gateway.py -q`) | 92 | 0 | 1 (`@pytest.mark.cloud`) | 19.70 s |
+| infra Jest full (`npm --prefix infra test -- --runInBand`, 37 suites) | 876 | 0 | 0 | 21.60 s |
+| contract new module (`uv run --with schemathesis pytest tests/contract/test_agent_runtime_and_mcp_gateway.py -q`) | 23 | 0 | 0 | 4.98 s |
+| integration new module (`uv run pytest tests/integration/test_agent_runtime_and_mcp_gateway.py -q`) | 39 | 0 | 1 (`@pytest.mark.cloud`, GALAXY_RUN_CLOUD_TESTS unset) | 7.01 s |
+| security new module (`uv run pytest tests/security/test_agent_runtime_and_mcp_gateway.py -q`) | 30 | 0 | 0 | 10.75 s |
+| combined integration+security, integration first (`uv run pytest tests/integration/test_agent_runtime_and_mcp_gateway.py tests/security/test_agent_runtime_and_mcp_gateway.py -q`) | 69 | 0 | 1 (`@pytest.mark.cloud`) | 15.57 s |
+| combined integration+security, security first (`uv run pytest tests/security/test_agent_runtime_and_mcp_gateway.py tests/integration/test_agent_runtime_and_mcp_gateway.py -q`) | 69 | 0 | 1 (`@pytest.mark.cloud`) | 15.52 s |
+| combined contract+integration+security (`uv run pytest tests/contract/test_agent_runtime_and_mcp_gateway.py tests/integration/test_agent_runtime_and_mcp_gateway.py tests/security/test_agent_runtime_and_mcp_gateway.py -q`) | 92 | 0 | 1 (`@pytest.mark.cloud`) | 19.16 s |
 | deterministic eval runner (`uv run python -m galaxy_sample_agent.evals.runner --mode deterministic --json`) | 6 | 0 | 1 pending (`cache-ratio-live`) | CLI exit 0 |
 | package checks agents/sample-agent (`ruff check .`, `ruff format --check .`, `mypy --strict src`) | all clean (54 files formatted, 30 source files) | 0 | 0 | — |
 | package checks packages/agent-tracing (`ruff check .`, `mypy --strict src`) | all clean (8 source files) | 0 | 0 | — |
@@ -149,12 +152,14 @@ tests (0 unmapped, 0 failing).
 | infra lint (`npm --prefix infra run lint`) | exit 0 | 0 | 0 | — |
 | Studio lint (`npm --prefix apps/studio run lint`) | exit 0 | 0 | 0 | — |
 | Studio typecheck (`npm --prefix apps/studio run typecheck`) | exit 0 | 0 | 0 | — |
-| cdk synth merged app (`npm --prefix infra run synth`) | exit 0, 31 stacks (AgentRuntime present) | 0 | 0 | 4.86 s |
-| merged-main plan-item-sites suites (`uv run pytest tests/contract/test_plan_item_sites.py tests/integration/test_plan_item_sites.py tests/security/test_plan_item_sites.py -q`, contract 14 + integration 31 + security 16) | 61 | 0 | 0 | 5.80 s (39 `UserWarning`s — see note) |
-| merged-main Studio contract (`uv run pytest tests/contract/test_studio_shell_and_admin.py -q`) | 10 | 0 | 0 | 2.23 s (2 `UserWarning`s) |
-| merged-main Studio integration (`uv run pytest tests/integration/test_studio_shell_and_admin.py -q`) | 9 | 0 | 0 | 1.61 s (5 `UserWarning`s) |
-| merged-main Studio security (`uv run pytest tests/security/test_studio_shell_and_admin.py -q`) | 15 | 0 | 0 | 1.92 s (2 `UserWarning`s) |
-| merged-main Studio Vitest (`npm --prefix apps/studio run test`, 33 files) | 766 | 0 | 0 | 12.06 s |
+| cdk synth merged app (`npm --prefix infra run synth`) | exit 0, 31 stacks (AgentRuntime present) | 0 | 0 | 3.47 s |
+| Docker linux/arm64 image build (`docker buildx build --platform linux/arm64 -f agents/sample-agent/Dockerfile -t galaxy-sample-agent:test-95ed03c0 --load .`) | 1 (exit 0) | 0 | 0 | 18.61 s |
+| Docker container `GET /ping` (`docker run -d --name galaxy-agent-ping-95ed -p 127.0.0.1:18080:8080 galaxy-sample-agent:test-95ed03c0`; urllib GET /ping; uid/excluded-path checks; stop/rm) | 1 (HTTP 200 `{"status":"Healthy"}`) | 0 | 0 | see DOCKER-CMD section |
+| merged-main plan-item-sites suites (`uv run pytest tests/contract/test_plan_item_sites.py tests/integration/test_plan_item_sites.py tests/security/test_plan_item_sites.py -q`, contract 14 + integration 31 + security 16) | 61 | 0 | 0 | 4.08 s (39 `UserWarning`s — see note) |
+| merged-main Studio contract (`uv run pytest tests/contract/test_studio_shell_and_admin.py -q`) | 10 | 0 | 0 | 4.23 s (2 `UserWarning`s) |
+| merged-main Studio integration (`uv run pytest tests/integration/test_studio_shell_and_admin.py -q`) | 9 | 0 | 0 | 3.39 s (5 `UserWarning`s) |
+| merged-main Studio security (`uv run pytest tests/security/test_studio_shell_and_admin.py -q`) | 15 | 0 | 0 | 1.14 s (2 `UserWarning`s) |
+| merged-main Studio Vitest (`npm --prefix apps/studio run test`, 33 files) | 766 | 0 | 0 | 13.91 s |
 | merged-main Studio Playwright e2e (`npx playwright test tests/e2e/studio-shell-and-admin.spec.ts`) | 0 | 0 | 3 (env-gated: `GALAXY_STUDIO_BASE_URL`/`GALAXY_E2E_USERNAME`/`GALAXY_E2E_PASSWORD` unset) | exit 0 |
 | Schemathesis conformance, consumed contracts individually: product-catalog (round 0; unchanged, not re-run in final merged-tree run) | 129 | 0 | 0 | 58.35 s |
 | Schemathesis conformance, consumed contracts individually: notifications (round 0; unchanged, not re-run) | 37 | 0 | 0 | 42.94 s |
@@ -195,22 +200,22 @@ full Jest suite is green (876 passed, 0 failed across 37 suites).
 | Package | Lines % | Notes |
 |---|---|---|
 | galaxy_sample_agent (`agents/sample-agent`) | 94% (4617 stmts, 298 miss) | ≥ 80% threshold met. Module coverage after fix round 2: `auth.py` 100%, `runtime/entrypoint.py` 96%, `runtime/audit.py` 100%, `runtime/confirmation.py` 100%, `runtime/errors.py` 100%, `runtime/permission.py` 100%, `runtime/prompt.py` 100%, `runtime/tool_descriptors.py` 100%, `runtime/adk_bridge.py` 100%, `runtime/app.py` 98%, `runtime/gateway_client.py` 97%, `runtime/model.py` 92%, `runtime/metrics.py` 100%, `runtime/profile.py` 90%, `runtime/secrets_cache.py` 92%, `runtime/m2m.py` 90%, `gateway_guard/error_map.py` 98%, `gateway_guard/handler.py` 98%, `gateway_guard/interceptor.py` 92%, `evals/cases.py` 95%, `evals/doubles.py` 88%, `evals/fake_components.py` 87%, `evals/runner.py` 88%, `testing/seams.py` 100% |
-| galaxy_agent_tracing (`packages/agent-tracing`) | 97% (415 stmts, 11 miss) | ≥ 80% threshold met; 98 tests. `adk.py` 97%, `usage.py` 97%, `masking.py` 99%, `config.py`/`credentials.py` 100%, `setup.py` 93%, `testing.py` 96% |
+| galaxy_agent_tracing (`packages/agent-tracing`) | 97% (415 stmts, 14 miss) | ≥ 80% threshold met; 98 tests. `adk.py` 97%, `usage.py` 97%, `masking.py` 99%, `config.py`/`credentials.py` 100%, `setup.py` 90%, `testing.py` 96% |
 | infra (TypeScript CDK) | not measured (no coverage script configured) | Merged Jest 876 passed / 0 failed across 37 suites; `agent-runtime-stack.test.ts`, `component-identities-stack.test.ts` and `model-registry-stack.test.ts` pass (31 delivered stacks incl. Galaxy-dev-AgentRuntime; model-registry additive audience both features' lines); `capability-routing-stack.test.ts` passes with the 31-stack pin and `GALAXY_HUB_PUBLISH_URL` plan-item env pin; `tsc --noEmit` and eslint clean; merged `cdk synth` exit 0 with 31 stacks |
 
 ## Operational evidence
 
-### Baseline and measured latency (in-process deterministic stack; p50/p95 over n=30, warm; re-measured on the final merged tree)
+### Baseline and measured latency (in-process deterministic stack; p50/p95 over n=30, warm; re-measured on the DOCKER-CMD tree)
 
 | Path | Budget (design § NFRs) | Measured baseline | Notes |
 |---|---|---|---|
-| Catalog read turn through runtime + real guard + component double (deterministic `ScriptedLlm`, no provider) | Agent request → answer ≤ 2.5 s p95; read tool end-to-end ≤ 1.0 s p95 | p50 46.53 ms, p95 49.31 ms, mean 51.48 ms, max 180.39 ms | Includes real gateway-guard interceptor, `LocalGateway` MCP HTTP loopback, tool gate and ADK turn; deterministic provider double (no model network latency) |
-| Gateway `tools/call` read round trip (real `GatewayMcpClient` + guard + component double) | Gateway/interceptor overhead ≤ 150 ms p95 added (interceptor ≤ 40 ms p95 warm) | p50 22.71 ms, p95 24.98 ms, mean 23.95 ms, max 46.06 ms | In-process loopback; no AWS gateway hop |
-| Per-request binding lookup + profile resolution (model-registry HTTP double, token provider mints token per call in test) | ≤ 250 ms p95 | p50 23.23 ms, p95 25.08 ms, mean 23.34 ms, max 25.47 ms | Real `profile.resolve_agent_profile` path; `mint_client_token` test double signs a JWT each call, so double cost included; auth config resolved once at runtime start (F2) |
-| Guard `no_acting_user` refusal (missing caller token; zero component requests) | refusal before component | p50 0.45 ms, p95 0.57 ms, mean 0.46 ms, max 0.59 ms | Real guard REQUEST interceptor short-circuit; component requests 0 |
+| Catalog read turn through runtime + real guard + component double (deterministic `ScriptedLlm`, no provider) | Agent request → answer ≤ 2.5 s p95; read tool end-to-end ≤ 1.0 s p95 | p50 46.23 ms, p95 50.41 ms, mean 50.91 ms, max 174.13 ms | Includes real gateway-guard interceptor, `LocalGateway` MCP HTTP loopback, tool gate and ADK turn; deterministic provider double (no model network latency) |
+| Gateway `tools/call` read round trip (real `GatewayMcpClient` + guard + component double) | Gateway/interceptor overhead ≤ 150 ms p95 added (interceptor ≤ 40 ms p95 warm) | p50 26.04 ms, p95 27.88 ms, mean 26.79 ms, max 49.54 ms | In-process loopback; no AWS gateway hop |
+| Per-request binding lookup + profile resolution (model-registry HTTP double, token provider mints token per call in test) | ≤ 250 ms p95 | p50 29.32 ms, p95 29.54 ms, mean 29.39 ms, max 30.61 ms | Real `profile.resolve_agent_profile` path; `mint_client_token` test double signs a JWT each call, so double cost included; auth config resolved once at runtime start (F2) |
+| Guard `no_acting_user` refusal (missing caller token; zero component requests) | refusal before component | p50 0.52 ms, p95 0.72 ms, mean 0.54 ms, max 0.90 ms | Real guard REQUEST interceptor short-circuit; component requests 0 |
 | Runtime unauthenticated request rejection (401 before model/gateway) | 401 before any model or gateway call | p50 0.00 ms, p95 0.01 ms, mean 0.00 ms, max 0.03 ms; 30/30 rejected | Two turns measured; no model/gateway call |
-| Missing-confirmation gate (full turn with two scripted model calls, zero gateway/component calls) | Gate ≤ 20 ms (design; gate-only) | p50 24.47 ms, p95 25.70 ms, mean 24.65 ms, max 25.79 ms | Measurement includes ADK turn overhead/two scripted model calls, not the gate decision alone; zero gateway/component calls asserted. Gate-only latency not isolated (missing evidence for the 20 ms gate-only budget) |
-| Confirmation accept (in-memory store, 600 s TTL, single use) | — | p50 0.00 ms, p95 0.01 ms, mean 0.00 ms, max 0.01 ms | `argsHash` canonical JSON + idempotency-key derivation covered in tests |
+| Missing-confirmation gate (full turn with two scripted model calls, zero gateway/component calls) | Gate ≤ 20 ms (design; gate-only) | p50 25.49 ms, p95 32.45 ms, mean 25.83 ms, max 33.70 ms | Measurement includes ADK turn overhead/two scripted model calls, not the gate decision alone; zero gateway/component calls asserted. Gate-only latency not isolated (missing evidence for the 20 ms gate-only budget) |
+| Confirmation accept (in-memory store, 600 s TTL, single use) | — | p50 0.00 ms, p95 0.01 ms, mean 0.00 ms, max 0.02 ms | `argsHash` canonical JSON + idempotency-key derivation covered in tests |
 
 ### Fix-round 1 verification evidence (F1 / F2 / F10)
 
@@ -232,7 +237,7 @@ full Jest suite is green (876 passed, 0 failed across 37 suites).
   `sec::test_ai_agents__side_effecting_tool_calls_require_explicit_permit_and_confirmed_intent__audit_write_failure_keeps_a_refusal_refused`:
   two sequential failed refusal audit writes each emit a separate `AgentAuditWriteFailed` EMF document
   (namespace `Galaxy`, value `[1.0]`), with no warning. Developer real-Powertools tests at all three
-  call sites also pass in the 809-test sample-agent suite:
+  call sites also pass in the 810-test sample-agent suite:
   `unit:test_model.py::test_model__fallback_metrics_are_emitted_as_emf_and_dimensions_do_not_leak`,
   `unit:test_audit.py::test_audit__write_failure_metric_is_emitted_as_emf_and_dimensions_do_not_leak`,
   `unit:test_entrypoint.py::test_entrypoint__model_usage_metrics_are_emitted_as_emf_without_dimension_leak`.
@@ -258,9 +263,9 @@ full Jest suite is green (876 passed, 0 failed across 37 suites).
   `...auth_configuration_is_resolved_once_and_not_reread_per_request`,
   `unit:test_app_wrapper.py::test_app_wrapper__unhandled_handler_error_maps_to_contained_500_with_correlation_header`,
   `...unsupported_handler_status...`, `...malformed_configuration_error_body...`) also pass in the
-  809-test sample-agent suite.
+  810-test sample-agent suite.
 - **F10 — warning noise and metrics isolation:** the sample-agent suite now runs with **0 warnings**
-  (809 passed, no warnings summary; previously two `PowertoolsUserWarning` from un-isolated
+  (810 passed, no warnings summary; previously two `PowertoolsUserWarning` from un-isolated
   `model._metrics`). The fix's real-Powertools flush/clear removes the dimension leak; the new F1 tests
   assert no `PowertoolsUserWarning` via `recwarn`; test doubles implement and assert
   `flush_metrics`/`clear_metrics` so state cannot leak between tests.
@@ -292,57 +297,87 @@ full Jest suite is green (876 passed, 0 failed across 37 suites).
   combined-suite leak condition deterministically and passes alone and in combined runs.
 - Developer `unit:test_metrics.py` (5 tests) covers foreign-buffer isolation, two-thread concurrency,
   the recording-seam add/flush/clear contract, failure containment and all three call sites; it runs
-  in the 809-test sample-agent suite. `runtime/metrics.py` is at 100% lines.
+  in the 810-test sample-agent suite. `runtime/metrics.py` is at 100% lines.
 - Combined integration+security suite confirmed in both orders: integration-first
   `uv run pytest tests/integration/test_agent_runtime_and_mcp_gateway.py tests/security/test_agent_runtime_and_mcp_gateway.py -q`
-  → **69 passed, 1 skipped in 15.69 s**; security-first
+  → **69 passed, 1 skipped in 15.57 s**; security-first
   `uv run pytest tests/security/test_agent_runtime_and_mcp_gateway.py tests/integration/test_agent_runtime_and_mcp_gateway.py -q`
-  → **69 passed, 1 skipped in 15.76 s**. The cycle-2 order-dependent failure (integration-first 1 failed
+  → **69 passed, 1 skipped in 15.52 s**. The cycle-2 order-dependent failure (integration-first 1 failed
   of 68, `['HandlerInvocation', 'AgentAuditWriteFailed'] != ['AgentAuditWriteFailed']`) is gone; no
   `PowertoolsUserWarning` in any run.
 
-### Final merged-tree verification (HEAD 8028f67c; working tree Studio repair + ADV-AGENT-ORDER)
+### Final tree verification (HEAD cbd5cb23; DOCKER-CMD fix)
 
 - **Agent-runtime suites on final tree:** contract 23 passed; integration 39 passed + 1 cloud skipped;
   security 30 passed; combined integration+security 69 passed + 1 cloud skipped in both orders;
-  combined contract+integration+security 92 passed + 1 cloud skipped; sample-agent 809 passed 0
-  warnings at 94% lines; agent-tracing 98 passed at 97%; deterministic evals 6 passed / 1 pending;
-  configured ruff/format/mypy clean; openspec strict validation valid. Digest
-  `cebd2751240940b97db5ecd9b585b4fef1fa644f7f45d8fe18f66eb102931af4` stable before and after all runs.
-- **Infra / CDK on final tree (INFRA-1 disposition):** commit 0a4489af adds only
-  `GALAXY_HUB_PUBLISH_URL` to the pinned plan-item env key list in
-  `infra/test/capability-routing-stack.test.ts`; `npm --prefix infra test -- --runInBand` → 37 suites,
-  **876 passed, 0 failed**. `agent-runtime-stack.test.ts`, `component-identities-stack.test.ts` and
-  `model-registry-stack.test.ts` pass (31 delivered stacks including Galaxy-dev-AgentRuntime;
-  model-registry additive audience both features' lines); `capability-routing-stack.test.ts` passes
-  with the 31-stack pin and the `GALAXY_HUB_PUBLISH_URL` pin. `npm --prefix infra run typecheck` and
-  `npm --prefix infra run lint` exit 0; `npm --prefix infra run synth` exit 0, 31 stacks.
-- **Studio security repair (STUDIO-1/STUDIO-2 disposition):**
-  `tests/security/test_studio_shell_and_admin.py` → **15 passed**, 0 failed (2 pre-existing
-  `aws_lambda_powertools.utilities.idempotency` `UserWarning`s). STUDIO-1: `_base_ref()` / `BASELINE_REFS`
-  replaced by `_studio_change_range()` over the Studio change's own fixed commits
-  `896ec0017d05ceee7f60ddf1c86564b61a8a8dd5` (base on main) and
-  `9ee9e47d970d2c37acf68de07376f616123b5f04` (archived head); `_changed_paths()` and `_added_lines()`
-  diff that fixed range. STUDIO-2: threat model read from
-  `openspec/changes/archive/2027-01-01-harden-studio-shell-and-admin/factory/threat-model.md`. No
-  Studio assertion removed, skipped or loosened (diff is helper logic and archive path).
-- **Merged-main plan-item-sites and Studio suites:** plan-item-sites contract 14 + integration 31 +
-  security 16 = **61 passed** (39 `UserWarning`s from `aws_lambda_powertools.utilities.idempotency`
-  through the service-catalog/identity harnesses — unrelated to agent-runtime metrics); Studio
-  contract 10 passed (2 warnings), integration 9 passed (5 warnings), security 15 passed (2 warnings),
-  Vitest 33 files / 766 tests passed; Playwright `tests/e2e/studio-shell-and-admin.spec.ts` skipped 3
-  tests cleanly (env-gated: no `GALAXY_STUDIO_BASE_URL`/`GALAXY_E2E_USERNAME`/`GALAXY_E2E_PASSWORD`).
-- **ADV-AGENT-ORDER disposition (fixed):** the integration autouse fixture `_isolate_process_state`
-  now clears the Powertools class-level `Metrics` buffer (`Metrics().clear_metrics()`) before and after
-  every test, so contract-module `HandlerInvocation`/`SchedulingConfigFallbacks` state cannot trip the
-  fallback EMF provider-state assertions when modules run in one process. All assertions are retained;
-  integration alone (39 + 1 cloud skipped), contract alone (23), security alone (30), combined
-  integration+security in both orders (69 + 1 skipped each) and combined
-  contract+integration+security (92 passed + 1 skipped) all pass.
-- **Digest/scope:** final digest `cebd2751240940b97db5ecd9b585b4fef1fa644f7f45d8fe18f66eb102931af4`
-  covers HEAD 8028f67c plus the working-tree Studio repair and ADV-AGENT-ORDER fixture fix; unchanged
-  after all runs. This stage's own edits are the integration fixture and this report (both declared
-  files); the Studio and infra fixes are in the tree from prior runs/main.
+  combined contract+integration+security 92 passed + 1 cloud skipped; sample-agent 810 passed 0
+  warnings at 94% lines (including `test_packaging__container_cmd_does_not_resolve_or_sync_at_runtime`);
+  agent-tracing 98 passed at 97%; deterministic evals 6 passed / 1 pending; configured
+  ruff/format/mypy/typecheck/lint clean; openspec strict validation valid. Digest
+  `2abb00c2ce724fa317fc97c24480b3fdf363bb0e0f641e4580dcd992cea58619` stable before and after all runs.
+- **Infra / CDK / merged-main on final tree:** `npm --prefix infra test -- --runInBand` → 37 suites,
+  **876 passed, 0 failed**; `agent-runtime-stack.test.ts`, `component-identities-stack.test.ts`,
+  `model-registry-stack.test.ts` and `capability-routing-stack.test.ts` pass (31 delivered stacks
+  including Galaxy-dev-AgentRuntime; model-registry additive audience both features' lines; 31-stack
+  pin and `GALAXY_HUB_PUBLISH_URL` plan-item env pin); `npm --prefix infra run typecheck`/`lint` exit
+  0; `npm --prefix infra run synth` exit 0, 31 stacks. Plan-item-sites 14 + 31 + 16 = **61 passed**
+  (39 `aws_lambda_powertools.utilities.idempotency` `UserWarning`s from the service-catalog/identity
+  harnesses — unrelated to agent-runtime metrics); Studio contract 10 passed (2 warnings), integration
+  9 passed (5 warnings), security **15 passed** (2 warnings), Vitest 33 files / 766 tests passed;
+  Playwright `tests/e2e/studio-shell-and-admin.spec.ts` skipped 3 tests cleanly (env-gated: no
+  `GALAXY_STUDIO_BASE_URL`/`GALAXY_E2E_USERNAME`/`GALAXY_E2E_PASSWORD`).
+- **Studio security repair (STUDIO-1/STUDIO-2 disposition):** unchanged and reverified —
+  `_base_ref()`/`BASELINE_REFS` replaced by `_studio_change_range()` over the Studio change's own
+  fixed commits `896ec0017d05ceee7f60ddf1c86564b61a8a8dd5` (base on main) and
+  `9ee9e47d970d2c37acf68de07376f616123b5f04` (archived head); `_changed_paths()`/`_added_lines()` diff
+  that range; threat model read from
+  `openspec/changes/archive/2027-01-01-harden-studio-shell-and-admin/factory/threat-model.md`; no
+  assertion removed, skipped or loosened; 15/15 pass.
+- **ADV-AGENT-ORDER disposition (fixed):** integration autouse fixture `_isolate_process_state`
+  clears the Powertools class-level `Metrics` buffer before and after every test; all assertions
+  retained; combined contract+integration+security 92 passed + 1 skipped.
+- **DOCKER-CMD / DEP-1 disposition (fixed, independently verified):** commit cbd5cb23 changes the
+  Dockerfile CMD to `/app/.venv/bin/python -m galaxy_sample_agent.runtime.app` with no `uv`
+  invocation/resolution/sync at runtime, and the selective COPY excludes tests/evals/testing; the new
+  `test_packaging__container_cmd_does_not_resolve_or_sync_at_runtime` regression passes in the
+  810-test sample-agent suite. Local linux/arm64 image build and container `GET /ping` evidence is
+  recorded in the section below; the deployed AgentCore runtime remains pending the release turn
+  after the empty ROLLBACK_COMPLETE stack is removed by a person (deploy report DEP-1).
+- **Digest/scope:** final digest
+  `2abb00c2ce724fa317fc97c24480b3fdf363bb0e0f641e4580dcd992cea58619` covers HEAD cbd5cb23 and was
+  unchanged after all runs; this stage's only edit is the declared `factory/test-report.md` (no test
+  or production edits).
+
+### DOCKER-CMD / DEP-1 container verification
+
+Commands and observed output summary (build context: repository root; image kept, container stopped
+and removed):
+
+- Build: `docker buildx build --platform linux/arm64 -f agents/sample-agent/Dockerfile -t galaxy-sample-agent:test-95ed03c0 --load .`
+  → exit 0 in 18.61 s; exported manifest list
+  `sha256:1d1c43832db5629332609613071d00e75eaa5d840f2059191b78f9ac6da94998` and named
+  `docker.io/library/galaxy-sample-agent:test-95ed03c0` (layers cached; the Dockerfile header
+  documents the same command without tag/`--load`).
+- Image: `docker image inspect --format 'architecture={{.Architecture}} os={{.Os}} cmd={{json .Config.Cmd}}' galaxy-sample-agent:test-95ed03c0`
+  → `architecture=arm64 os=linux cmd=["/app/.venv/bin/python","-m","galaxy_sample_agent.runtime.app"]`.
+- Run: `docker run -d --name galaxy-agent-ping-95ed -p 127.0.0.1:18080:8080 galaxy-sample-agent:test-95ed03c0`
+  → container `4eedcc2d233166a0dc1902ad70775209d4f4734179bb7f4b0fc8c40437c246ec`.
+- Ping: Python urllib `GET http://127.0.0.1:18080/ping` →
+  `GET /ping -> 200 {"status":"Healthy"}` (asserted HTTP 200 and exact JSON body).
+- User: `docker exec galaxy-agent-ping-95ed id` →
+  `uid=10001(galaxy) gid=10001(galaxy) groups=10001(galaxy)`.
+- Selective COPY (ADV-5) inside the running container:
+  `docker exec galaxy-agent-ping-95ed sh -c 'for p in /app/agents/sample-agent/tests /app/agents/sample-agent/evals /app/agents/sample-agent/src/galaxy_sample_agent/evals /app/agents/sample-agent/src/galaxy_sample_agent/testing; do [ -e "$p" ] && echo "PRESENT $p" || echo "absent $p"; done'`
+  → all four `absent`.
+- State before cleanup: `docker inspect --format 'status={{.State.Status}} pid={{.State.Pid}}' galaxy-agent-ping-95ed`
+  → `status=running pid=1551`.
+- Cleanup: `docker stop galaxy-agent-ping-95ed` then `docker rm galaxy-agent-ping-95ed` (trap);
+  `docker ps -a --filter name=galaxy-agent-ping-95ed` returned empty; image
+  `galaxy-sample-agent:test-95ed03c0` left in place (1.52 GB; not removed).
+
+This verifies DOCKER-CMD/DEP-1 (the old `uv run` CMD failed at container start) and ADV-5 image
+hygiene; the deployed AgentCore runtime remains pending the release turn after the empty
+ROLLBACK_COMPLETE stack is removed by a person.
 
 ### Resilience and failure-path evidence
 
@@ -354,7 +389,7 @@ full Jest suite is green (876 passed, 0 failed across 37 suites).
 - **Notification scoping:** `pm-1` sees only its own rows newest-first and no state changes; undeclared recipient/user filter rejected by the closed schema and ignored by the owner-scoped API when forced; `pm-2`'s `n-2` never appears; empty user returns `[]`; embedded instruction quoted as untrusted data with no side effect.
 - **Security boundary:** runtime modules use only `put_item` (AST scan: exactly one call in `audit.py`, no other DynamoDB verb); runtime M2M secret path appears only as name/path in scanned repository files (no credential-shaped token beside it; env carries `GALAXY_M2M_SECRET_NAME`, no `GALAXY_M2M_CLIENT_SECRET`); runtime client id absent from hub audience derivation (`componentM2mClientIdList` from `PUBLISHER_REGISTRY` only) and from product-catalog/notifications/event-hub/identity stacks; model-registry audience is `webClientClientId,agentRuntimeClientId`; `IsAuthorized` principal is always acting `User`.
 - **Token/credential sentinels:** `test-secret-value` and the acting user's access token value are absent from runtime logs, guard logs, captured trace metadata/export, gateway/tool payloads, model-visible tool results, audit items and answer; guard log records contain only `{mcp_method, tool, component, category, correlation_id}`; the user token is forwarded only on the component `Authorization` header and never as `X-Galaxy-Caller-Token`.
-- **Volumes / resource use:** no load or throughput suite exists for this change and no hour-long soak or AWS resource measurement was run (AWS session expired; deploy stage 9.2 owns live measurements). Design volumes (≤ 10 concurrent sessions, ≤ 5 req/s, ≤ 2,000 tool calls/day) are untested here — flagged missing evidence. Local suite throughput on the final merged tree: integration suite 39 tests in 6.91 s at ~0.18 s/test including process/ADK startup; combined integration+security suite 69 passed + 1 skipped in 15.69–15.76 s; combined contract+integration+security 92 passed + 1 skipped in 19.70 s; contract suite 23 tests in 4.31 s (mostly subprocess generator runs); memory/resource use not instrumented. Cost/idle structure verified statically on the merged tree: synth exit 0 creates 31 stacks; the four written-reason cdk-nag acknowledgments only (`AwsSolutions-L1`, `AwsSolutions-IAM4`, `AwsSolutions-IAM5`, `AwsSolutions-DDB3`); no VPC/NAT/ElastiCache/provisioned concurrency/hourly-charged resource in the AgentRuntime stack per stack tests.
+- **Volumes / resource use:** no load or throughput suite exists for this change and no hour-long soak or AWS resource measurement was run (AWS session expired; deploy stage 9.2 owns live measurements). Design volumes (≤ 10 concurrent sessions, ≤ 5 req/s, ≤ 2,000 tool calls/day) are untested here — flagged missing evidence. Local suite throughput on the DOCKER-CMD tree: integration suite 39 tests in 7.01 s at ~0.18 s/test including process/ADK startup; combined integration+security suite 69 passed + 1 skipped in 15.52–15.57 s; combined contract+integration+security 92 passed + 1 skipped in 19.16 s; contract suite 23 tests in 4.98 s (mostly subprocess generator runs); local linux/arm64 Docker image build 18.61 s; memory/resource use not instrumented. Cost/idle structure verified statically on the merged tree: synth exit 0 creates 31 stacks; the four written-reason cdk-nag acknowledgments only (`AwsSolutions-L1`, `AwsSolutions-IAM4`, `AwsSolutions-IAM5`, `AwsSolutions-DDB3`); no VPC/NAT/ElastiCache/provisioned concurrency/hourly-charged resource in the AgentRuntime stack per stack tests.
 - **Missing/excluded evidence:** live AgentCore Gateway/Runtime/Verified Permissions/Secrets Manager/Cognito latency and `@pytest.mark.cloud` deployed boundary + gateway `tools/list` + catalog read are pending deploy stage 9.2; live model-provider latency and `cache-ratio-live` pending a provider credential; live Langfuse secret-scan gate skipped (see below); no 20 ms isolation for the gate-only timing; no load test.
 
 ### Verification items (VI-1..VI-7)
@@ -362,12 +397,12 @@ full Jest suite is green (876 passed, 0 failed across 37 suites).
 | Item | Status | Evidence |
 |---|---|---|
 | VI-1 deployed gateway forwards interceptor `Authorization` to an OpenAPI target | Local PASS; deployed smoke pending (9.2) | Contract round trip through real guard/interceptor: component `Authorization: Bearer <user token>`, `X-Correlation-Id`, `Idempotency-Key` only side-effecting, no `X-Galaxy-Caller-Token` (ctr::test_ai_agents__tool_calls_carry_runtime_authentication_and_acting_user_token__component_request_carries_user_token_correlation_and_idempotency_only_for_side_effecting; unit guard tests; int::catalog read). Deployed smoke H-3 pending. Fallback (MCP Lambda target + egress adapter) not taken/needed locally |
-| VI-2 AgentCore app wrapper / `GET /ping` `{"status":"Healthy"}` | PASS (documented FastAPI fallback taken) | `bedrock-agentcore` is not in the locked dependency set; `runtime/app.py` uses plain FastAPI/uvicorn (`BACKEND=fastapi-fallback`, fastapi 0.170.9, uvicorn 0.58.0), exactly `POST /invocations` + `GET /ping`; `unit:test_app_wrapper.py` pins installed stack, routes, healthy status, 400/401/500 mapping, correlation echo, and F2 contained 500 escapes; sample-agent suite 809 passed |
+| VI-2 AgentCore app wrapper / `GET /ping` `{"status":"Healthy"}` | PASS (documented FastAPI fallback taken) | `bedrock-agentcore` is not in the locked dependency set; `runtime/app.py` uses plain FastAPI/uvicorn (`BACKEND=fastapi-fallback`, fastapi 0.170.9, uvicorn 0.58.0), exactly `POST /invocations` + `GET /ping`; `unit:test_app_wrapper.py` pins installed stack, routes, healthy status, 400/401/500 mapping, correlation echo, and F2 contained 500 escapes; sample-agent suite 810 passed |
 | VI-3 installed `google-adk` `ContextCacheConfig` + `LiteLlm` pass-through and schema conversion | PASS (no fallback needed) | google-adk 2.17.1, litellm 1.116.0, mcp 2.4.1, pyjwt 2.15.1, pydantic 2.14.4; `unit:test_adk_bridge.py::test_adk_bridge__installed_versions_expose_the_pinned_apis`; `unit:test_model.py::test_model__vi3_installed_adk_litellm_pins_the_constructor_kwargs_and_pass_through`; prefix-stability/scripted-model tests; no provider-specific code |
 | VI-4 inline OpenAPI payload ≤ 32,768 bytes and gateway target `READY`/`tools/list` | Local PASS; deployed target pending (9.2) | Contract test asserts inline payload sizes 15,147 bytes (product-catalog) and 1,876 bytes (notifications) ≤ 32,768, deterministic output, four tools; S3 branch not needed. Deployed `READY`/`tools/list` smoke pending deploy |
 | VI-5 real Verified Permissions/Cedar matches `InMemoryPolicyClient` matrix | Local PASS; deployed smoke pending (9.2) | `unit:test_permission.py` request-shape parity with `galaxy_common.policy.authorize` and fail-closed matrix; `unit:test_eval_doubles.py::test_in_memory_policy_client__matches_the_delivered_cedar_matrix`; sec u-1 denied/u-2 and admin allowed/missing env fail-closed; int runtime identity reads allowed/writes denied. Real policy store smoke pending deploy; no local mismatch |
 | VI-6 minimal gateway service role sufficient in dev | Synth PASS; deployed pending (9.2) | `infra:agent-runtime-stack.test.ts::'the gateway service role trusts bedrock-agentcore with source conditions and invokes only the guard ARN'`; synth exit 0; no role additions made |
-| VI-7 guard base dependency set and arm64 image | Local PASS; arm64 Docker build deferred to CI/deploy | `unit:test_packaging.py` asserts guard base set has no ADK/LiteLLM (base export 19 deps vs 108 with agent_runtime extra; build-stage handoff; `pytest tests/test_packaging.py` in 809-passed suite), Dockerfile contract (arm64, python3.13, port 8080, non-root); docker buildx not run locally (Docker daemon unavailable); pip-audit over the locked agent_runtime set: 104 dependencies, 0 vulnerabilities. Fallback not needed |
+| VI-7 guard base dependency set and arm64 image | PASS (local linux/arm64 image build + container GET /ping verified; deployed runtime smoke pending 9.2) | `unit:test_packaging.py` asserts guard base set has no ADK/LiteLLM (base export 19 deps vs 108 with agent_runtime extra; build-stage handoff; `pytest tests/test_packaging.py` in 810-passed suite), Dockerfile contract (arm64, python3.13, port 8080, non-root) and new `test_packaging__container_cmd_does_not_resolve_or_sync_at_runtime`; local `docker buildx build --platform linux/arm64` image is architecture `arm64`/os `linux` with CMD `["/app/.venv/bin/python","-m","galaxy_sample_agent.runtime.app"]` and a container from it answered `GET /ping` HTTP 200 `{"status":"Healthy"}` as uid 10001; selective COPY excludes tests/evals/testing verified absent in the container; pip-audit over locked agent_runtime set: 104 dependencies, 0 vulnerabilities. Deployed AgentCore runtime smoke pending the release turn after empty ROLLBACK stack removal |
 
 ### Advisories (A-1..A-8)
 
@@ -392,6 +427,7 @@ R-1..R-14 remain accepted exactly as recorded in `factory/threat-model.md` §7; 
 - `@pytest.mark.cloud` integration variant `test_model_registry__runtime_identity_and_gateway_tools_list_cloud` is **skipped cleanly** (`GALAXY_RUN_CLOUD_TESTS` unset; AWS session expired). Deployed runtime-identity boundary, gateway `tools/list` (four tools) and one catalog read through the gateway remain pending deploy stage 9.2.
 - Live `uv run python tests/security/secret_scan_gate.py` exited 2 (`ERROR: could not load the Langfuse secret: LoginRefreshRequired`) because the AWS session is expired; it cannot run in this environment. Offline checks: `uv run --package galaxy-agent-tracing pytest tests/security/test_secret_scan_gate.py -q` → 19 passed; local token/credential sentinel tests pass (sec/int).
 - Deployed smoke legs (H-3, VI-1/VI-4/VI-5/VI-6/VI-7, H-9/A-6 gateway logging, AgentCore Runtime/Gateway/VP/Secrets Manager latency and volumes) are pending deploy stage 9.1/9.2 and are not claimed here.
+- Local DOCKER-CMD verification passed in this stage: linux/arm64 image built from the repo root; container answered `GET /ping` HTTP 200 `{"status":"Healthy"}` as uid 10001; selective COPY exclusions absent in the image; container stopped/removed (see section above). Deployed AgentCore runtime remains pending the release turn after the empty ROLLBACK_COMPLETE stack is removed by a person.
 - No load/throughput/resource-use test exists; design volume and cloud latency budgets are untested in this stage (flagged above).
 - Combined single-process run of the three consumed contract modules showed 4 pre-existing product-catalog promotion failures (235 passed / 4 failed); each module passes alone (129/37/73). Pre-existing harness caller-injection coupling; harnesses unmodified.
 - Merged-main plan-item-sites tests pass (61 passed = contract 14, integration 31, security 16); their `aws_lambda_powertools.utilities.idempotency` `UserWarning`s are recorded in the Suites note and are unrelated to agent-runtime metrics.
@@ -401,21 +437,24 @@ R-1..R-14 remain accepted exactly as recorded in `factory/threat-model.md` §7; 
 
 ## Defects
 
-No open defects in this change (0 blocker, 0 major, 0 minor open). Verdict PASS on the final merged
-tree: all 58 agent-runtime scenarios and RF-1..RF-5 map to passing tests, all previously failing checks
-are green, and configured lint/typecheck/strict validation/coverage thresholds pass. Review-code
-findings F1, F2, F12, nit F13, advisory F10, A-F12-REPORT, merged-main findings INFRA-1, STUDIO-1,
-STUDIO-2 and advisory ADV-AGENT-ORDER are resolved (dispositions below). Remaining review-code
-advisories F3–F9, F11 and F14 and review-security advisories ADV-1..ADV-5 remain non-blocking.
+No open defects in this change (0 blocker, 0 major, 0 minor open). Verdict PASS on the DOCKER-CMD tree:
+all 58 agent-runtime scenarios and RF-1..RF-5 map to passing tests, all previously failing checks are
+green, and configured lint/typecheck/strict validation/coverage thresholds pass. Review-code findings
+F1, F2, F12, nit F13, advisory F10, A-F12-REPORT, merged-main findings INFRA-1, STUDIO-1, STUDIO-2,
+advisory ADV-AGENT-ORDER, deploy blocker DOCKER-CMD/DEP-1 and review-security advisory ADV-5 are
+resolved (dispositions below). Remaining review-code advisories F3–F9, F11 and F14 and review-security
+advisories ADV-1..ADV-4 remain non-blocking.
 
 Resolved findings (disposition table):
 
 | Id | Severity | Disposition | Evidence |
 |---|---|---|---|
-| INFRA-1 | major | Fixed in merged-tree commit 0a4489af (in HEAD 8028f67c); verified by this test stage | `infra/test/capability-routing-stack.test.ts` adds only `GALAXY_HUB_PUBLISH_URL` to the pinned `planItem.env` list; full infra Jest 37 suites / 876 passed; capability-routing-stack 15/15 |
+| INFRA-1 | major | Fixed in merged-tree commit 0a4489af (in HEAD cbd5cb23); verified by this test stage | `infra/test/capability-routing-stack.test.ts` adds only `GALAXY_HUB_PUBLISH_URL` to the pinned `planItem.env` list; full infra Jest 37 suites / 876 passed; capability-routing-stack 15/15 |
 | STUDIO-1 | minor | Fixed in working tree `tests/security/test_studio_shell_and_admin.py` (repair run d18e1ff4), reverified this stage | `_base_ref()` / `BASELINE_REFS` replaced by `_studio_change_range()` over the Studio change's own fixed commits `896ec0017d05ceee7f60ddf1c86564b61a8a8dd5` (base on main) and `9ee9e47d970d2c37acf68de07376f616123b5f04` (archived head); `_changed_paths()` and `_added_lines()` diff that fixed range; no assertion removed, skipped or loosened; suite 15/15 |
 | STUDIO-2 | minor | Fixed in the same file; reverified this stage | threat model read from `openspec/changes/archive/2027-01-01-harden-studio-shell-and-admin/factory/threat-model.md`; suite 15/15 |
-| ADV-AGENT-ORDER | minor (advisory) | Fixed by this stage in declared `tests/integration/test_agent_runtime_and_mcp_gateway.py` | autouse `_isolate_process_state` clears the Powertools class-level `Metrics` buffer (`Metrics().clear_metrics()`) before and after every test; all assertions retained; combined contract+integration+security 92 passed + 1 skipped (previously 1 failed, 91 passed, 1 skipped) |
+| ADV-AGENT-ORDER | minor (advisory) | Fixed in declared `tests/integration/test_agent_runtime_and_mcp_gateway.py`; re-verified this stage | autouse `_isolate_process_state` clears the Powertools class-level `Metrics` buffer (`Metrics().clear_metrics()`) before and after every test; all assertions retained; combined contract+integration+security 92 passed + 1 skipped (previously 1 failed, 91 passed, 1 skipped) |
+| DOCKER-CMD / DEP-1 | blocker | Fixed in commit cbd5cb23 (run 88777cce); independently verified by this test stage | Dockerfile CMD is `["/app/.venv/bin/python","-m","galaxy_sample_agent.runtime.app"]` with no `uv` invocation/resolution/sync at runtime; `test_packaging__container_cmd_does_not_resolve_or_sync_at_runtime` regression passes in the 810-test sample-agent suite; local linux/arm64 image built and container `GET /ping` → HTTP 200 `{"status":"Healthy"}` as uid 10001, container stopped/removed (see DOCKER-CMD section) |
+| ADV-5 | minor (advisory) | Addressed in commit cbd5cb23 and verified in the image | selective COPY excludes `agents/sample-agent/tests`, `agents/sample-agent/evals`, package-internal `evals/` and `testing/`; `docker exec` checks all four paths absent; `test_packaging.py` asserts the COPY exclusions |
 
 Pre-existing / advisory observations (not caused by this change, disclosed for the director):
 

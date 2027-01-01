@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T22:17:57.800Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-6182",
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Correction to my previous m-6182 body: shell backtick substitution mangled the Docker command text and briefly left a container running. Verified commands and output: docker buildx build --platform linux/arm64 -f agents/sample-agent/Dockerfile -t galaxy-sample-agent:test-95ed03c0 --load . (exit 0 in 18.61 s; manifest list sha256:1d1c43832db5629332609613071d00e75eaa5d840f2059191b78f9ac6da94998); docker image inspect gave architecture=arm64 os=linux cmd=[/app/.venv/bin/python,-m,galaxy_sample_agent.runtime.app]; docker run -d --name galaxy-agent-ping-95ed -p 127.0.0.1:18080:8080 galaxy-sample-agent:test-95ed03c0; urllib GET /ping -> HTTP 200 {\"status\":\"Healthy\"}; docker exec id -> uid=10001(galaxy) gid=10001(galaxy) groups=10001(galaxy); four excluded paths tests/evals/internal evals/testing absent; status=running pid=1551; container stopped and removed (docker ps filter now empty); image kept. factory/test-report.md contains the full accurate section.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6183"
+}
