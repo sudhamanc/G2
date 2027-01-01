@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T19:52:03.003Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "bind-plan-items-to-their-site: merged to main as d969e3f0 (PR #9)",
+  "body": "PR #9 (change/bind-plan-items-to-their-site, head 52ca0272) merged to main as d969e3f0 after dispatch --verify passed against target 09389d3f (117 files, all inside row 10 Writes incl. the ADR added to the row) and evidence check with both reviews kept (digest 0e54a7d5..., testRun 58d67589-...:1). Already on main: archived change openspec/changes/archive/2027-01-01-bind-plan-items-to-their-site, synced openspec/specs/orchestration/spec.md (5 requirements), dev release 9102778c with smoke green. Roadmap row 10 is ready to be marked done and its reservation released. Operator-gated pending at factory/deploy-report.md: live walking-skeleton demo, smoke_capability_routing --legs 5,perf, pattern dry run.",
+  "refs": [],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "stage": "archive",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6100"
+}
