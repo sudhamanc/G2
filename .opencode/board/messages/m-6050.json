@@ -1,0 +1,27 @@
+{
+  "ts": "2027-01-01T18:16:50.489Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@frontend-developer: Studio build CSS omits ui-kit Tailwind utilities — ConfirmAction redrive dialog renders outside the viewport (pre-existing, found in task 11.1)",
+  "body": "Found while writing the task 11.1 hosted-live e2e against the built Studio preview (npm --prefix apps/studio run build then vite preview): the Studio confirm dialog (ui-kit ConfirmAction, used by /operations/dead-letter Redrive) is laid out offscreen. Evidence: the built apps/studio/dist/assets/index-*.css contains .fixed but none of left-1/2, top-1/2, -translate-x-1/2, -translate-y-1/2, z-50, p-5, inset-0 (they exist in the Portal CSS only because apps/project-portal/src/components/TargetOwnerDialog.tsx repeats the same classes); in a 1280x720 Chromium viewport the dialog rect is x=0 y=720 w=448 h=108, so the confirm button is entirely below the fold and pointer clicks fail with 'element is outside of the viewport'. Cause: apps/studio's @tailwindcss/vite scan base is the Vite root apps/studio, so packages/ui-kit/src (outside the root, imported via @galaxy/ui-kit/theme.css) is not scanned for utility classes; theme.css has no @source for packages/ui-kit. This is pre-existing from 5779f54c (studio dead-letter view), not introduced by assign-projects-through-user-groups (design freezes apps/studio and this task allows writes only to tests/e2e/hosted-live-updates.spec.ts and the test report). Task 11.1's hosted-live test drives the same confirm handler via keyboard focus + Enter (works) and records this as advisory defect D-6; recommend adding '@source \"../../packages/ui-kit/src\"' (or equivalent Tailwind source config) to the Studio app CSS. Repro: build studio, open /operations/dead-letter with an eventOperator session, click Redrive, confirm button boundingBox y=793 > viewport height 720.",
+  "refs": [
+    "apps/studio/vite.config.ts",
+    "packages/ui-kit/src/theme.css",
+    "packages/ui-kit/src/ConfirmAction.tsx",
+    "apps/studio/dist/assets"
+  ],
+  "to": [
+    "frontend-developer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6050"
+}

@@ -1,29 +1,31 @@
 # Test report: assign-projects-through-user-groups
 
-Verdict: **PASS** — cycle-2 re-test on the final files (HEAD `f75c5d13`, ADR renumbered to
-0055): D-1 (backend fix verified), D-2 (delivered rule-mode actor assertion updated), D-3
-(portal line coverage measured at 89.3% overall with every changed source file ≥ 80%), D-4
-(four test-side assertions in the new integration suite corrected without weakening) and
-D-5 (the new security suite's module fixture bound the shared idempotency env to the right
-table, fixing an 8-test same-session isolation failure with `test_pm_assignment_policy.py`)
-are all fixed and verified. All runnable suites are green, every one of the 136 scenarios
-across the four spec deltas maps to at least one automated test (0 unmapped), and the
-changed Python packages exceed the 80% line threshold (py-common 95%, identity-access 93%,
-project-management 92%, project-portal 89.3%). Remaining risk is limited to the pending
-task 10.1/11.1 hosted live-channel/Studio e2e and deploy-stage live evidence.
+Verdict: **PASS** — final test run on the post-10.1 tree (HEAD `b9517eb2`, containing task
+10.1 `a18bb009` and the `origin/main` merge): D-1, D-2, D-3, D-4 and D-5 remain fixed and
+verified, task 10.1's `infra/bin/galaxy.ts` wiring is recorded and checked, and task 11.1's
+`tests/e2e/hosted-live-updates.spec.ts` covers every listed hosted live-channel and Studio
+event-hub-forwarding scenario (12 named tests, 12/12 passed against the built previews and
+12/12 skipped cleanly without the base URLs). Every runnable suite is green on the final
+checkout, all 136 scenarios across the four spec deltas map to passing tests (0 unmapped,
+0 failing rows), and every changed package exceeds the 80% line threshold (py-common 95%,
+identity-access 93%, project-management 92%, portal 89.3% via the ephemeral provider). One
+pre-existing out-of-scope Studio styling defect (D-6, advisory minor, owner
+frontend-developer) is recorded with a board red-flag; the live hosted run against the
+released dev environment belongs to deploy stage 13.2.
 
 Validation receipt: `0d1e1b97-2242-48bf-8040-3c7df2758404:1`
-Implementation digest: `5b65bbd1e150ed7ef1ad2fb42af514c123a5144deeebc07e9eb196bebd1a5a32`
-Run: 2027-01-01T17:35:48Z · `f75c5d13` (branch `change/assign-projects-through-user-groups`; final checkout including the D-5 isolation fix)
+Implementation digest: `4e09652911158439292ce8ca65151920f18360b34b4a3c0ce5301447868bc58f`
+Run: 2027-01-01T18:17:00Z · `b9517eb2` (branch `change/assign-projects-through-user-groups`; final checkout with task 10.1 and task 11.1's hosted-live spec)
 
 ## Scope and changes under test
 
-Tasks 8.1–8.3 (harness and delivered-test alignment) and 9.1–9.5 (contract, integration,
-security, e2e suites, traceability and this report), plus the cycle-1 fixes for D-2/D-4 and
-the cycle-2 re-test on the final commit `f75c5d13` (ADR-0055 renumber, D-1 fix, D-2/D-4
-fixes) with the D-5 isolation fix. Changed files (within the declared scope; the re-test
-cycle also updated `tests/integration/test_pm_assignment_target_coverage.py`, reserved in
-row 33 `Writes`):
+Tasks 8.1–8.3 (harness and delivered-test alignment), 9.1–9.5 (contract, integration,
+security, e2e suites, traceability and this report) and 11.1 (the hosted live-channel and
+Studio event-hub e2e and the final run), plus the cycle-1 fixes for D-2/D-4, the cycle-2
+re-test on `f75c5d13` (ADR-0055 renumber, D-1 fix, D-2/D-4 fixes) with the D-5 isolation
+fix, and the post-10.1 final run on `b9517eb2`. Changed files (within the declared scope;
+the re-test cycle also updated `tests/integration/test_pm_assignment_target_coverage.py`,
+reserved in row 33 `Writes`):
 
 - `tests/contract/identity_wsgi.py` — group-deletion guard wiring: healthy default (the
   `GALAXY_PM_API_ENDPOINT_PARAMETER` name, a validated API Gateway base URL and a
@@ -85,6 +87,16 @@ row 33 `Writes`):
   boundary; runs against a built portal preview) and
   `tests/e2e/project-portal-pm-workspace.spec.ts` (two additive picker/owner-by-name tests,
   suite-gated on credentials like the delivered spec).
+- `tests/e2e/hosted-live-updates.spec.ts` (new, 12 tests; task 11.1) — the 7 hosted Portal
+  live-channel scenarios and 5 hosted Studio event-hub-forwarding scenarios driven against the
+  built previews with mocked PKCE/API/WebSocket and the hosting stack's exact response-header
+  CSP injected per document, gated on `GALAXY_PORTAL_BASE_URL` / `GALAXY_STUDIO_BASE_URL`
+  (skips cleanly when absent); the real hosted run is deploy stage 13.2.
+- `infra/bin/galaxy.ts` (task 10.1 in `a18bb009`, coordinator turn — exactly the two additive
+  prop lines `eventHubApiEndpoint: eventHub.apiEndpoint,` and
+  `portalLiveChannelUrl: portalEvents.eventsRealtimeEndpoint,`) and
+  `infra/test/web-hosting-stack.test.ts` (+15 lines: the wiring test that reads
+  `infra/bin/galaxy.ts` and pins both lines).
 
 ## Traceability
 
@@ -116,13 +128,14 @@ project-portal 38, studio 5 = 136 rows; scenario names verbatim). Module aliases
   `PORTAL-PM-E2E` = `tests/e2e/project-portal-pm-workspace.spec.ts`.
 - `INFRA` = the affected `infra/test/{web-hosting-stack,portal-events-stack,identity-stack,
   project-management-stack,identity-access-stack,pm-assignment-config}.test.ts` suites.
-- `PENDING-11.1` = planned `tests/e2e/hosted-live-updates.spec.ts` tests (task 11.1, after
-  task 10.1's `infra/bin/galaxy.ts` turn); these rows also carry existing infra/unit evidence
-  where noted.
+- `E2E` = `tests/e2e/hosted-live-updates.spec.ts` (new; task 11.1); these rows also carry the
+  existing infra/unit evidence where noted.
 
-Rows marked `PENDING (task 11.1)` map to tests not yet written by design (task 11.1); rows
-marked `PASS (partial); PENDING 11.1` have existing passing evidence plus a hosted leg due in
-11.1. The integration legs that were marked `FAIL integration (D-1)` in the previous report
+All 136 rows are PASS after task 11.1: the hosted Portal live-channel and hosted Studio
+event-hub scenarios now map to the named tests in `tests/e2e/hosted-live-updates.spec.ts`,
+which passed against the built previews (12/12) and skip cleanly without the base URLs. The
+CloudFront forwarding/CSP/banner wiring is pinned by the infra tests and runs live at deploy
+stage 13.2. The integration legs that were marked `FAIL integration (D-1)` in the first report
 are now PASS after the backend fix and the D-4 assertion corrections; the rule-mode scenario
 also maps to `INT-TARGET::test_rule_with_valid_covering_target_assigns_owner_removes_queue_and_records_rule_mode`
 (D-2).
@@ -253,77 +266,93 @@ also maps to `INT-TARGET::test_rule_with_valid_covering_target_assigns_owner_rem
 | project-portal | Assignment refusals say what is wrong in the portal | Group assign refused for a non-member names the group | `PORTAL-GQ::an assign refusal renders through RefusalNotice, keeps the dialog open and leaves the row in the queue`; `PORTAL-REFUSAL::renders a group-assign refusal message naming the target and the group verbatim`; `PORTAL-E2E::Group assign refused for a non-member names the group` | PASS |
 | project-portal | Assignment refusals say what is wrong in the portal | A refused transfer shows that the caller may not transfer | `PORTAL-REFUSAL::renders the message, reason and correlation id, never a bare status`; `PORTAL-E2E::A refused transfer shows that the caller may not transfer` | PASS |
 | project-portal | Assignment refusals say what is wrong in the portal | A 403 refusal renders as access refused with reason and correlation id | `PORTAL-REFUSAL::renders a 403 as the access-refused variant with reason and correlation id`; `PORTAL-GQ::a caller with no authority sees the access-refused state after the 403 with reason and correlation id and no entries`; `PORTAL-E2E::A 403 refusal renders as access refused with reason and correlation id` | PASS |
-| project-portal | The hosted Project Portal connects to its live channel | The hosted portal shows the live indicator instead of the not-configured banner | `INFRA::the portal runtime config carries the live channel address only when the prop is passed`; `INFRA::the live channel host is the one new connect-src entry: portal only, only when configured, host-limited`; `PENDING-11.1::hosted portal shows the live indicator instead of the not-configured banner` | PASS (partial); PENDING 11.1 |
-| project-portal | The hosted Project Portal connects to its live channel | A backend change appears without a reload in the hosted portal | `PORTAL-E2E::A backend change appears without a reload through the configured live channel`; `PENDING-11.1::a backend change appears without a reload in the hosted portal` | PASS (partial); PENDING 11.1 |
-| project-portal | The hosted Project Portal connects to its live channel | The claimant's open My follow-ups view shows the claimed project live | `PORTAL-LIVE::applyEventToCache invalidates the mapped queries`; `PENDING-11.1::the claimant's open My follow-ups view shows the claimed project live` | PASS (partial); PENDING 11.1 |
-| project-portal | The hosted Project Portal connects to its live channel | An open project view of a viewer covering the customer shows the new owner live | `PORTAL-E2E::A backend change appears without a reload through the configured live channel`; `PENDING-11.1::an open project view of a viewer covering the customer shows the new owner live` | PASS (partial); PENDING 11.1 |
-| project-portal | The hosted Project Portal connects to its live channel | A third-party viewer's open queue refreshes at the delivered fallback | `PORTAL-LIVE::the fallback poll is never faster than 30 s (O-1)`; `PORTAL-LIVE::no AppSync events API key exists anywhere in the portal source`; `PENDING-11.1::a third-party viewer's open queue refreshes at the delivered fallback` | PASS (partial); PENDING 11.1 |
-| project-portal | The hosted Project Portal connects to its live channel | The published configuration and loaded code carry no publishing key | `SEC-CONFIG::test_security__runtime_config_and_portal_bundle_carry_no_publishing_key`; `PORTAL-LIVE::no AppSync events API key exists anywhere in the portal source`; `INFRA::neither runtime config carries a publishing key, secret or token` | PASS |
-| project-portal | The hosted Project Portal connects to its live channel | A deployment with no channel address keeps the banner and slow refresh | `PORTAL-LIVE::the fallback poll is never faster than 30 s (O-1)`; `INFRA::the portal runtime config carries the live channel address only when the prop is passed`; `PENDING-11.1::a deployment with no channel address keeps the banner and slow refresh` | PASS (partial); PENDING 11.1 |
-| studio | The hosted Studio serves the event hub interface on its own address | A dead-letter request from the hosted Studio is answered by the event hub | `INFRA::the hosted Studio forwards the event hub interface on its own address, uncached and with the caller's token`; `PENDING-11.1::a dead-letter request from the hosted Studio is answered by the event hub` | PASS (partial); PENDING 11.1 |
-| studio | The hosted Studio serves the event hub interface on its own address | The event hub address in the Studio's configuration is its own origin | `INFRA::the Studio runtime config names the event hub base as its own origin` | PASS |
-| studio | The hosted Studio serves the event hub interface on its own address | The Studio address does not open the event hub without a sign-in | `INFRA::the hosted Studio forwards the event hub interface on its own address, uncached and with the caller's token`; `PENDING-11.1::the Studio address does not open the event hub without a sign-in` | PASS (partial); PENDING 11.1 |
-| studio | The hosted Studio serves the event hub interface on its own address | The event hub is not reachable from the Studio by another origin | `INFRA::the hosted Portal does not forward the event hub, and hosting adds no distribution, policy or firewall`; `PENDING-11.1::the event hub is not reachable from the Studio by another origin` | PASS (partial); PENDING 11.1 |
-| studio | The hosted Studio serves the event hub interface on its own address | A redrive command submitted through the Studio address reaches the event hub | `PENDING-11.1::a redrive command submitted through the Studio address reaches the event hub` | PENDING (task 11.1) |
+| project-portal | The hosted Project Portal connects to its live channel | The hosted portal shows the live indicator instead of the not-configured banner | `INFRA::the portal runtime config carries the live channel address only when the prop is passed`; `INFRA::the live channel host is the one new connect-src entry: portal only, only when configured, host-limited`; `E2E::The hosted portal shows the live indicator instead of the not-configured banner` | PASS |
+| project-portal | The hosted Project Portal connects to its live channel | A backend change appears without a reload in the hosted portal | `PORTAL-E2E::A backend change appears without a reload through the configured live channel`; `E2E::A backend change appears without a reload in the hosted portal` | PASS |
+| project-portal | The hosted Project Portal connects to its live channel | The claimant's open My follow-ups view shows the claimed project live | `PORTAL-LIVE::applyEventToCache invalidates the mapped queries`; `E2E::The claimant's open My follow-ups view shows the claimed project live` | PASS |
+| project-portal | The hosted Project Portal connects to its live channel | An open project view of a viewer covering the customer shows the new owner live | `PORTAL-E2E::A backend change appears without a reload through the configured live channel`; `E2E::An open project view of a viewer covering the customer shows the new owner live` | PASS |
+| project-portal | The hosted Project Portal connects to its live channel | A third-party viewer's open queue refreshes at the delivered fallback | `PORTAL-LIVE::the fallback poll is never faster than 30 s (O-1)`; `PORTAL-LIVE::no AppSync events API key exists anywhere in the portal source`; `E2E::A third-party viewer's open queue refreshes at the delivered fallback` | PASS |
+| project-portal | The hosted Project Portal connects to its live channel | The published configuration and loaded code carry no publishing key | `SEC-CONFIG::test_security__runtime_config_and_portal_bundle_carry_no_publishing_key`; `PORTAL-LIVE::no AppSync events API key exists anywhere in the portal source`; `INFRA::neither runtime config carries a publishing key, secret or token`; `E2E::The published configuration and loaded code carry no publishing key` | PASS |
+| project-portal | The hosted Project Portal connects to its live channel | A deployment with no channel address keeps the banner and slow refresh | `PORTAL-LIVE::the fallback poll is never faster than 30 s (O-1)`; `INFRA::the portal runtime config carries the live channel address only when the prop is passed`; `E2E::A deployment with no channel address keeps the banner and slow refresh` | PASS |
+| studio | The hosted Studio serves the event hub interface on its own address | A dead-letter request from the hosted Studio is answered by the event hub | `INFRA::the hosted Studio forwards the event hub interface on its own address, uncached and with the caller's token`; `E2E::A dead-letter request from the hosted Studio is answered by the event hub` | PASS |
+| studio | The hosted Studio serves the event hub interface on its own address | The event hub address in the Studio's configuration is its own origin | `INFRA::the Studio runtime config names the event hub base as its own origin`; `E2E::The event hub address in the Studio's configuration is its own origin` | PASS |
+| studio | The hosted Studio serves the event hub interface on its own address | The Studio address does not open the event hub without a sign-in | `INFRA::the hosted Studio forwards the event hub interface on its own address, uncached and with the caller's token`; `E2E::The Studio address does not open the event hub without a sign-in` | PASS |
+| studio | The hosted Studio serves the event hub interface on its own address | The event hub is not reachable from the Studio by another origin | `INFRA::the hosted Portal does not forward the event hub, and hosting adds no distribution, policy or firewall`; `E2E::The event hub is not reachable from the Studio by another origin` | PASS |
+| studio | The hosted Studio serves the event hub interface on its own address | A redrive command submitted through the Studio address reaches the event hub | `E2E::A redrive command submitted through the Studio address reaches the event hub` | PASS |
 
 ## Suites
 
-All commands run from the checkout root on the final files (HEAD `f75c5d13`) for the cycle-2
-re-test. Counts are the final observed values; every runnable suite is green.
+All commands run from the checkout root on the final post-10.1 files (HEAD `b9517eb2`) for the
+task 11.1 final run. Counts are the final observed values; every runnable suite is green.
 
 | Suite | Passed | Failed | Skipped | Duration |
 |---|---|---|---|---|
-| `uv run pytest packages/py-common/tests -q --cov=packages/py-common/src/galaxy_common` | 738 | 0 | 0 | 36.1s |
-| `uv run pytest services/identity-access/tests -q` | 433 | 0 | 0 | 3.7s |
-| `uv run pytest tests/contract/test_user_groups.py tests/security/test_user_groups.py tests/contract/test_assign_through_groups.py -q` | 70 | 0 | 0 | 6.3s |
-| `uv run --with schemathesis pytest tests/contract/test_identity_access_contract.py -q` | 43 | 0 | 0 | 110.8s |
-| `uv run pytest services/project-management/tests -q` | 1427 | 0 | 0 | 61.7s |
-| `uv run --with schemathesis pytest tests/contract/test_project_management_contract.py -q` | 326 | 0 | 0 | 382.5s |
-| `uv run --with cedarpy pytest tests/security/test_pm_assignment_policy.py -q` | 21 | 0 | 0 | 7.4s |
-| `uv run --with cedarpy pytest tests/security/test_assign_through_groups.py -q` | 13 | 0 | 0 | 4.0s |
-| `uv run --with cedarpy pytest tests/security/test_assign_through_groups.py tests/security/test_pm_assignment_policy.py -q` (same-session isolation, D-5) | 34 | 0 | 0 | 13.3s |
-| `uv run pytest tests/integration/test_assign_through_groups.py -q` | 9 | 0 | 0 | 14.1s |
-| `uv run pytest tests/integration/test_pm_assignment_target_coverage.py -q` | 13 | 0 | 0 | 4.6s |
-| `uv run pytest tests/integration/test_assign_through_groups.py tests/integration/test_pm_assignment_target_coverage.py -q` | 22 | 0 | 0 | 8.5s |
-| `uv run pytest tests/integration/test_pm_assignment_local.py tests/integration/test_pm_assignment_bridge_routing.py tests/security/test_pm_assignment_gates.py tests/security/test_project_management_security.py tests/security/test_project_reporting_security.py -q` (affected PM integration/security suites) | 88 | 0 | 1 | 30.1s |
+| `uv run pytest packages/py-common/tests -q --cov=packages/py-common/src/galaxy_common` | 738 | 0 | 0 | 49.8s |
+| `uv run pytest services/identity-access/tests -q` | 433 | 0 | 0 | 8.0s |
+| `uv run pytest tests/contract/test_user_groups.py tests/security/test_user_groups.py tests/contract/test_assign_through_groups.py -q` | 70 | 0 | 0 | 13.6s |
+| `uv run --with schemathesis pytest tests/contract/test_identity_access_contract.py -q` | 43 | 0 | 0 | 176.4s |
+| `uv run pytest services/project-management/tests -q` | 1427 | 0 | 0 | 89.0s |
+| `uv run --with schemathesis pytest tests/contract/test_project_management_contract.py -q` | 326 | 0 | 0 | 505.6s |
+| `uv run --with cedarpy pytest tests/security/test_pm_assignment_policy.py tests/security/test_assign_through_groups.py -q` | 34 | 0 | 0 | 11.1s |
+| `uv run pytest tests/integration/test_assign_through_groups.py -q` | 9 | 0 | 0 | 9.4s |
+| `uv run pytest tests/integration/test_pm_assignment_target_coverage.py -q` | 13 | 0 | 0 | 4.5s |
+| `uv run pytest tests/integration/test_assign_through_groups.py tests/integration/test_pm_assignment_target_coverage.py -q` | 22 | 0 | 0 | 16.6s |
+| `uv run pytest tests/integration/test_pm_assignment_local.py tests/integration/test_pm_assignment_bridge_routing.py tests/security/test_pm_assignment_gates.py tests/security/test_project_management_security.py tests/security/test_project_reporting_security.py -q` (affected PM integration/security suites) | 88 | 0 | 1 | 48.6s |
 | `uv run --directory infra/lambda/migrations pytest tests -q` (migration parity, m-5972) | 13 | 0 | 0 | 0.1s |
-| `npm --prefix apps/project-portal test` (Vitest) | 290 (21 files) | 0 | 0 | 18.7s |
-| `node ~/.npm/_npx/34237da36fc121f3/node_modules/vitest/vitest.mjs run --config <out-of-repo temp config> --coverage --maxWorkers=1` (ephemeral `@vitest/coverage-v8@3.2.7`; D-3) | 290 (21 files) | 0 | 0 | 94.9s |
-| `npm --prefix packages/api-clients test` (node --test codegen) | 22 | 0 | 0 | 0.2s |
-| `npm --prefix packages/api-clients run codegen` then `git diff --stat -- packages/api-clients/src/generated packages/api-clients/tests` (m-5990) | empty diff (idempotent) | — | — | — |
-| `npm --prefix infra test -- --runInBand` (full stack suite) | 848 (36 suites) | 0 | 0 | 93.0s |
-| `GALAXY_PORTAL_BASE_URL=http://127.0.0.1:4173 npx playwright test tests/e2e/project-assignment.spec.ts tests/e2e/project-portal-pm-workspace.spec.ts` (built portal preview, `--host 127.0.0.1`) | 21 | 0 | 10 | 14.5s |
+| `npm --prefix apps/project-portal test` (Vitest) | 290 (21 files) | 0 | 0 | 31.0s |
+| `node ~/.npm/_npx/34237da36fc121f3/node_modules/vitest/vitest.mjs run --config <out-of-repo temp config> --coverage --maxWorkers=1` (ephemeral `@vitest/coverage-v8@3.2.7`; D-3) | 290 (21 files) | 0 | 0 | 95.4s |
+| `npm --prefix packages/api-clients test` (node --test codegen) | 22 | 0 | 0 | 0.3s |
+| `npm --prefix packages/ui-kit test` (Vitest) | 147 (14 files) | 0 | 0 | 18.0s |
+| `npm --prefix infra test -- --runInBand` (full stack suite; includes the task 10.1 wiring test) | 849 (36 suites) | 0 | 0 | 94.5s |
+| `npm --prefix infra test -- --runInBand test/web-hosting-stack.test.ts test/portal-events-stack.test.ts` (task 10.1 targeted; m-6035) | 51 (2 suites) | 0 | 0 | 14.3s |
+| `npm --prefix infra run typecheck` (m-6035) | clean (exit 0) | — | — | — |
+| `npm --prefix infra run synth` (m-6035; cdk-nag clean, no new suppression) | successful | — | — | — |
+| `GALAXY_PORTAL_BASE_URL=http://127.0.0.1:4173 GALAXY_STUDIO_BASE_URL=http://127.0.0.1:4174 npx playwright test tests/e2e/hosted-live-updates.spec.ts` (built portal + Studio previews, `--host 127.0.0.1`) | 12 | 0 | 0 | 35.5s |
+| `npx playwright test tests/e2e/hosted-live-updates.spec.ts` (no base URLs) | 0 | 0 | 12 | — |
+| `GALAXY_PORTAL_BASE_URL=http://127.0.0.1:4173 npx playwright test tests/e2e/project-assignment.spec.ts tests/e2e/project-portal-pm-workspace.spec.ts` (built portal preview) | 21 | 0 | 10 | 14.2s |
 | `npx playwright test tests/e2e/project-assignment.spec.ts tests/e2e/project-portal-pm-workspace.spec.ts` (no `GALAXY_PORTAL_BASE_URL`) | 0 | 0 | 31 | — |
 | `uv run python tests/security/secret_scan_gate.py` | SKIP | — | — | — |
 | `npx openspec validate assign-projects-through-user-groups --strict` | valid | — | — | — |
 
 Notes:
-- The 10 skipped in the combined Playwright run are the delivered
+- **Task 10.1 verification (m-6035, acked and answered).** Commit `a18bb009` (merged into
+  `b9517eb2`) changes exactly `infra/bin/galaxy.ts` (+2: the two additive `WebHostingStack`
+  prop lines, nothing else in the diff) and `infra/test/web-hosting-stack.test.ts` (+15: the
+  test that reads `infra/bin/galaxy.ts` and pins both lines inside the `new WebHostingStack`
+  call). `npm --prefix infra test -- --runInBand test/web-hosting-stack.test.ts
+  test/portal-events-stack.test.ts` → 51 passed; `npm --prefix infra run typecheck` exit 0;
+  `npm --prefix infra run synth` synthesized cleanly with cdk-nag and no new suppression;
+  full infra Jest → 849 passed (36 suites, +1 test from the new wiring assertion).
+- **Task 11.1 hosted-live e2e (`tests/e2e/hosted-live-updates.spec.ts`, 12 tests).** The 7
+  Portal tests (live indicator/no banner and channel subscription; backend change without
+  reload; claimant's open follow-ups live; covered viewer's open project shows the new owner
+  live; third-party queue row removed only by the ≤ 30 s fallback poll; config and loaded
+  scripts carry no publishing key; no-channel deployment keeps the banner, opens no socket and
+  re-reads at the fallback) and the 5 Studio tests (dead-letter request answered by the event
+  hub on the Studio origin with the token and unchanged status/body; config event-hub base is
+  `/` with no secret; unsigned request refused with the event hub's 401 error; another
+  event-hub origin blocked by the hosted CSP connect-src; redrive POST with `Idempotency-Key`
+  reaching the event hub and a same-key repeat returning the original result) all pass against
+  the built previews. Mocked PKCE sign-in redirects from a tiny page rather than a fulfilled
+  302 so the final app document keeps the injected hosted CSP; the Studio redrive confirmation
+  is activated by keyboard focus + Enter because of pre-existing D-6 (see Defects).
+- The 10 skipped in the delivered Playwright run are the credential-gated
   `tests/e2e/project-portal-pm-workspace.spec.ts` tests (suite-gated on `GALAXY_E2E_USERNAME`
-  / `GALAXY_E2E_PASSWORD`, the deploy-stage operator gate; the two additive tests in that file
-  are gated the same way). All 21 new `tests/e2e/project-assignment.spec.ts` tests pass against
-  a production build (`npm --prefix apps/project-portal run build` + `vite preview --host
+  / `GALAXY_E2E_PASSWORD`, deploy-stage operator gate; the two additive tests in that file are
+  gated the same way). All 21 `tests/e2e/project-assignment.spec.ts` tests pass against a
+  production build (`npm --prefix apps/project-portal run build` + `vite preview --host
   127.0.0.1`), where React's StrictMode double-effect does not break the mocked PKCE code
   exchange; on the Vite dev server the delivered `AuthProvider` double-effect consumes the
   PKCE verifier twice and the mocked sign-in never completes (an existing dev-mode artifact,
   not asserted here). Plain `vite preview` binds `localhost` only on this machine and refuses
-  `127.0.0.1`; the `--host 127.0.0.1` binding was used for the run.
+  `127.0.0.1`; the `--host 127.0.0.1` binding was used for both previews (Portal 4173, Studio
+  4174).
 - `uv run python tests/security/secret_scan_gate.py` exits **2** with
   `could not load the Langfuse secret: LoginRefreshRequired` (needs an active `aws-toolkit`
-  session and Langfuse reachability). Recorded as **SKIP** per the dev rule; the local static
-  no-publishing-key check is in `tests/security/test_assign_through_groups.py` and the infra
-  hosting tests.
-- The cycle-2 re-test found and fixed D-5: running
-  `uv run --with cedarpy pytest tests/security/test_assign_through_groups.py
-  tests/security/test_pm_assignment_policy.py -q` failed 8 router tests in
-  `test_pm_assignment_policy.py` with `ResourceNotFoundException` (`PutItem` on a missing
-  table), while each file passed alone. Cause: `identity_wsgi` (imported at the bottom of the
-  new ATG file) sets `IDEMPOTENCY_TABLE_NAME=galaxy-idempotency-contract` via `setdefault` at
-  collection time, and the new module fixture entered `mock_aws()` without pinning the env;
-  the shared `IdempotencyGateway` cached its persistence layer on first use during ATG tests
-  against that table, then the next module's mock created only the project-management table.
-  Fix: the ATG module fixture now wraps `mock_aws()` with the already-imported
-  `idempotency_table_env()` (one fixture line); combined run 34/34 green.
+  session and Langfuse reachability). Recorded as **SKIP**; the local static no-publishing-key
+  check is in `tests/security/test_assign_through_groups.py`, the infra hosting tests, and the
+  new e2e's scan of the Portal runtime config and loaded scripts.
+- D-5 remains fixed and verified: each security file alone (21 and 13 pass) and the combined
+  command (34 pass) are green.
 - The delivered local PG harness `tests/integration/test_pm_assignment_local.py` stays green
   (8 passed); the group-owner paths covered in this change are exercised by
   `tests/integration/test_assign_through_groups.py` (9/9 green).
@@ -342,23 +371,48 @@ Notes:
 
 Line coverage on changed packages (threshold ≥ 80% lines). Python figures are from
 `pytest --cov=<package>` over the package's unit suite plus the contract/security/integration
-suites that exercise it (measured on the final files in cycle 2).
+suites that exercise it (measured on the final post-10.1 files).
 
 | Package | Lines % | Notes |
 |---|---|---|
-| `packages/py-common` | **95%** (2086 stmts, 104 miss) | `directory.py` 100% (shared helper API, display-name precedence, zero-query empty, escape_like), `policy.py` 91% (opt-in `memberGroups`/`targetUserGroups`, reserved keys, fail-closed); 738 passed. |
+| `packages/py-common` | **95%** (2086 stmts, 104 miss) | 738 passed in 49.8s; `directory.py` 100% (shared helper API, display-name precedence, zero-query empty, escape_like), `policy.py` 91% (opt-in `memberGroups`/`targetUserGroups`, reserved keys, fail-closed). |
 | `services/identity-access` | **93%** (1963 stmts, 139 miss; 92% unit only) | 433 unit + 55 user-group contract/security tests: `groups.py` 97% (409 guard, bounded message, warning log, metric), `project_management_client.py` 92% (SSM allowlist, bounded read, closed parsing), `config.py` 100%, `users.py` 89% (displayName/userGroups), `group_members.py` 96%, `group_authority.py` 97%. |
 | `services/project-management` | **92%** (9051 stmts, 734 miss) | 1427 unit + 22 integration: `assignment.py` 89%, `domain/assignment.py` 93%, `domain/__init__.py` 98%, `events.py` 100% (the D-1 fix fully exercised), `reads.py` 93%, `repository.py` 93%, `workspace.py` 81%, `writes.py` 87%, `router.py` 77% on this subset (82% when the Schemathesis contract suite is included); package total 92% ≥ 80%. |
-| `apps/project-portal` | **89.3%** (lines; 81.54% branches, 90.18% functions) | Measured with the ephemeral `@vitest/coverage-v8@3.2.7` (v8, `--maxWorkers=1`; 290/290 tests). Changed source files (lines %): `components/EligibleTargetDialog.tsx` 99.3, `components/RefusalNotice.tsx` 100, `hooks/queries.ts` 94.2, `lib/api/errors.ts` 93.2, `lib/events/invalidation.ts` 99.09, `router.tsx` 100, `routes/FollowUpsView.tsx` 99.04, `routes/GroupQueueView.tsx` 99.06, `routes/OverdueView.tsx` 100, `routes/OversightView.tsx` 95.86, `routes/ProjectDetailView.tsx` 96.4, `routes/QueueView.tsx` 96.81, `routes/RootLayout.tsx` 98.41 — every changed file ≥ 80%. No manifest or lockfile changed. |
-| `packages/api-clients` | **n/a** (generated type-only output) | 22 codegen assertions pass (`npm --prefix packages/api-clients test`); codegen re-run is idempotent (empty diff); regenerated clients are declarations, no executable lines. |
-| `infra` | **n/a** (TypeScript stack tests) | Full Jest suite 848 tests in 36 suites pass (`npm --prefix infra test -- --runInBand`), including the affected Cedar count 20 and exact statements, the identity-access exact-ARN SSM grant and env var, Studio `/tmf-api/event/*` forwarding, portal runtime config/CSP/ADV-4, no publishing key, and the migration bundle parity. No Jest coverage threshold configured for stacks. |
+| `apps/project-portal` | **89.3%** (lines; 81.55% branches, 90.18% functions) | Measured with the ephemeral `@vitest/coverage-v8@3.2.7` (v8, `--maxWorkers=1`; 290/290 tests, 95.4s). Changed source files (lines %): `components/EligibleTargetDialog.tsx` 99.3, `components/RefusalNotice.tsx` 100, `hooks/queries.ts` 94.2, `lib/api/errors.ts` 93.2, `lib/events/invalidation.ts` 99.09, `router.tsx` 100, `routes/FollowUpsView.tsx` 99.04, `routes/GroupQueueView.tsx` 99.06, `routes/OverdueView.tsx` 100, `routes/OversightView.tsx` 95.86, `routes/ProjectDetailView.tsx` 96.4, `routes/QueueView.tsx` 96.81, `routes/RootLayout.tsx` 98.41 — every changed file ≥ 80%. No manifest or lockfile changed. |
+| `packages/api-clients` | **n/a** (generated type-only output) | 22 codegen assertions pass (`npm --prefix packages/api-clients test`); regenerated clients are declarations, no executable lines. |
+| `packages/ui-kit` | **n/a** (unchanged package) | 147 Vitest tests pass (14 files, 18.0s); no coverage threshold configured for the shared library run. |
+| `infra` | **n/a** (TypeScript stack tests) | Full Jest suite 849 tests in 36 suites pass (`npm --prefix infra test -- --runInBand`), including the task 10.1 galaxy.ts wiring assertion, Cedar count 20 and exact statements, the identity-access exact-ARN SSM grant and env var, Studio `/tmf-api/event/*` forwarding with caching disabled and `Authorization` forwarded, Portal runtime config/CSP/ADV-4 with and without the live prop, no publishing key, and the migration bundle parity. No Jest coverage threshold configured for stacks. |
 
 ## Operational evidence
 
 No load generator or live dev environment measurement ran in this test stage (dev release is
 deploy-stage task 13.1/13.2; live latency/throughput is recorded there). The deterministic
 checks below stand in for the correctness side of the budgets; all local suites complete in
-seconds (project-management unit suite 47.8s, Schemathesis 305.8s).
+minutes (project-management unit suite 89.0s, Schemathesis PM contract 505.6s, hosted-live
+Playwright 35.5s).
+
+**Hosted live channel and Studio forwarding (task 11.1, mocked preview).**
+`tests/e2e/hosted-live-updates.spec.ts` drives the built Portal and Studio previews with the
+hosting stack's exact response-header CSP injected per document. Portal: the runtime config
+carries the `wss://<host>/event/realtime` public identifier (no key/token query, no key in
+config or loaded scripts), the live indicator reaches `connected` with no stale banner, the
+session and open project channels are subscribed, a milestone state-change event updates the
+open status view without a reload, a claim/assignment event updates the claimant's follow-ups
+and a covered viewer's open project view without a reload, a third-party unassigned-queue row
+is not delivered live and is removed only by the ≤ 30 s fallback poll (a fresh
+`GET /unassignedQueue` after the poll), and a deployment with no channel address shows the
+`not-configured` banner, opens zero WebSocket connections and re-reads sites/milestones at the
+fallback; a cross-origin fetch is blocked by the CSP `connect-src` (only the Portal origin,
+sign-in, documents host and — when configured — the exact live host are permitted). Studio:
+`VITE_EVENT_HUB_API_BASE_URL` is `/`; the dead-letter list/detail/redrive requests are issued
+to the Studio's own origin only (plus the mocked sign-in), carry `Authorization: Bearer
+<token>`, the list/inspect/redrive responses render unchanged, an unsigned request receives
+the event hub's 401 TMF `Error` with zero app requests while signed out, another event-hub
+origin is blocked by the Studio CSP `connect-src` (violation `connect-src
+https://event-hub-other.example/...`), and the redrive POST carries an `Idempotency-Key` and
+no body with a same-key repeat returning the original `RedriveResult` (one replay, no second
+copy). The live CloudFront forwarding/caching behavior is pinned by `infra/test/web-hosting-stack.test.ts`
+and runs live in deploy stage 13.2.
 
 **Bounded work, timeouts, retries and recovery.**
 - Guard read: connect 1 s / total 10 s, 256 KiB response cap, no redirects, no retries; every
@@ -448,6 +502,38 @@ audit row, key reusable); 503 → nothing deleted, key reusable; 409 emits exact
 (`PORTAL-E2E::A backend change appears without a reload through the configured live channel`)
 — no deployed-environment evidence was collected here.
 
+## Final run — task 10.1 and task 11.1 (HEAD `b9517eb2`)
+
+- **Task 10.1 recorded and verified (m-6035).** Commit `a18bb009` (merged with `origin/main`
+  into `b9517eb2`) adds exactly the two additive `WebHostingStack` lines in
+  `infra/bin/galaxy.ts` (`eventHubApiEndpoint: eventHub.apiEndpoint,`,
+  `portalLiveChannelUrl: portalEvents.eventsRealtimeEndpoint,`) and the 15-line wiring test in
+  `infra/test/web-hosting-stack.test.ts`. `git show --stat` confirms the two-file diff
+  (galaxy.ts +2, test +15); targeted hosting/events suites 51/51 pass; typecheck exit 0;
+  synth clean (cdk-nag, no new suppression); full infra Jest 849/849 (36 suites). Board
+  thread m-6035 is acked and answered.
+- **Task 11.1 local part complete.** `tests/e2e/hosted-live-updates.spec.ts` has 12 named
+  tests mapping the 7 Portal live-channel scenarios and the 5 Studio event-hub-forwarding
+  scenarios; 12/12 passed against the built previews (`vite preview --host 127.0.0.1`: Portal
+  4173, Studio 4174) in 35.5s, and 12/12 skipped cleanly without `GALAXY_PORTAL_BASE_URL` /
+  `GALAXY_STUDIO_BASE_URL`. The delivered `project-assignment.spec.ts` (21) and the
+  credential-gated `project-portal-pm-workspace.spec.ts` (10 skipped) pass against the
+  preview. The full suites were re-run on the post-10.1 tree: py-common 738 (95%),
+  identity-access 433 (93%), project-management 1427, Schemathesis PM contract 326 and
+  identity contract 43, ATG/user-group contract 70, Cedarpy security 34, integration 9 + 13
+  + combined 22, affected PM suites 88/1 skipped, migration parity 13, infra 849 (36 suites),
+  api-clients 22, ui-kit 147, portal Vitest 290, ephemeral portal coverage 290 at 89.3% lines
+  (every changed portal file ≥ 80%, manifests untouched), repository `secret_scan_gate.py`
+  SKIP (exit 2, AWS login required). `npx openspec validate ... --strict` valid; traceability
+  matrix 136 rows, all PASS, 0 unmapped, 0 bad test refs.
+- **D-6 (minor, advisory, pre-existing — owner frontend-developer, board red-flag m-6050).**
+  The built Studio CSS omits ui-kit Tailwind utilities so the ui-kit `ConfirmAction` dialog
+  used by the Studio dead-letter Redrive renders outside the viewport (pointer clicks fail;
+  keyboard focus + Enter works). Not introduced by this change (`apps/studio` is frozen by
+  the design and the task allows writes only to the hosted-live spec and this report); the
+  hosted-live redrive test activates the confirm via keyboard and the defect is recorded in
+  the Defects table and Pending items for the owner.
+
 ## Cycle-2 re-test on the final files (HEAD `f75c5d13`)
 
 The final commit `f75c5d13` carries the ADR-0055 renumber, the D-1 backend fix, the D-2/D-4
@@ -508,8 +594,9 @@ checkout:
 
 ## Defects
 
-All defects from the previous report and the re-test cycle are **fixed and verified**; none is
-open. Kept for the record:
+D-1 through D-5 are **fixed and verified**. D-6 is a pre-existing, out-of-scope Studio styling
+defect recorded as advisory minor (open, owner frontend-developer, board red-flag m-6050). All
+rows kept for the record:
 
 | Id | Severity | Scenario | Repro command | Expected | Observed | Suspected file | Root-cause hypothesis | Owner | Status |
 |---|---|---|---|---|---|---|---|---|---|
@@ -518,8 +605,11 @@ open. Kept for the record:
 | D-3 | minor | Coverage of changed package `apps/project-portal` (process gap) | `npm --prefix apps/project-portal test -- --coverage` (or the ephemeral run in Suites) | Line coverage ≥ 80% recorded under Coverage | `@vitest/coverage-v8` absent from the lockfile so the in-repo command reports `MISSING DEPENDENCY` | `apps/project-portal/package.json` / `vitest.config.ts` (no coverage provider) | Measured with the ephemeral npm-exec-cache provider and a temp out-of-repo config; 89.3% overall lines, every changed file ≥ 80%; manifests untouched | test-engineer | resolved by measurement |
 | D-4 | minor | A group assignment moves the project to the group's queue; A project manager claims a project waiting in their group's queue; Group admin assigns a queued project to a member; A rule targeting a user group assigns the project to the group's queue (test-side assertions) | `uv run pytest tests/integration/test_assign_through_groups.py -q` | 9 passed; outbox count exact and group ids compared correctly | 4 assertion failures after the D-1 fix: outbox count 2 vs 1 (line 599) and `UUID(...)` vs `str` at lines 633, 712, 828 | `tests/integration/test_assign_through_groups.py` | The seeded project is inserted directly (no create outbox event) so count is 1; psycopg returns `uuid.UUID` for uuid columns, so the history group ids are compared through `str(...)`; assertions kept exact | test-engineer | fixed & verified (9/9 passed) |
 | D-5 | minor | Real-Cedar router decisions in `tests/security/test_pm_assignment_policy.py` when run in the same pytest session after `tests/security/test_assign_through_groups.py` | `uv run --with cedarpy pytest tests/security/test_assign_through_groups.py tests/security/test_pm_assignment_policy.py -q` | 34 passed | 8 failed with 500 `InternalServerError` caused by `ResourceNotFoundException` on DynamoDB `PutItem` (missing table) | `tests/security/test_assign_through_groups.py` module fixture `_moto_idempotency_tables` | `identity_wsgi` sets `IDEMPOTENCY_TABLE_NAME=galaxy-idempotency-contract` at import; the shared `IdempotencyGateway` caches its persistence layer on first use, so the ATG module bound it to that table while the next module's mock created only the project-management table. Fixed by wrapping the module fixture in `idempotency_table_env()` (already imported) so the shared table is created and used consistently. | test-engineer | fixed & verified (21 + 13 alone, 34 combined) |
+| D-6 | minor (advisory, pre-existing) | A redrive command submitted through the Studio address reaches the event hub (Studio dead-letter confirm dialog layout) | `npm --prefix apps/studio run build`; open `/operations/dead-letter` as `eventOperator` and click Redrive: the confirm button's bounding box is y=793 in a 1280x720 viewport (outside the viewport); the hosted-live e2e activates it with focus + Enter | A centred, pointer-usable confirmation dialog | Built Studio CSS lacks ui-kit Tailwind utilities (`left-1/2`, `top-1/2`, `-translate-x/y-1/2`, `z-50`, `p-5`, `inset-0`); the dialog is `position: fixed` at the bottom edge outside the viewport; keyboard focus + Enter works | `apps/studio/vite.config.ts` (Tailwind scan root `apps/studio`) / `packages/ui-kit/src/theme.css` (no `@source` for ui-kit) | Tailwind v4 auto-scans only the Vite root, so `packages/ui-kit` utilities are not generated in the Studio bundle (the Portal has them because its own `TargetOwnerDialog` repeats the same classes). Pre-existing from `5779f54c`; `apps/studio` is out of this change's writes. | frontend-developer (board red-flag m-6050) | open (advisory, pre-existing, out of scope) |
 
-No open defects. The delivered 204 delete assertions in
+No open defects in this change's scope. D-6 is a pre-existing out-of-scope Studio styling
+defect recorded as advisory minor (board red-flag m-6050, owner frontend-developer). The
+delivered 204 delete assertions in
 `tests/contract/test_user_groups.py::test_admin_deletes_user_group` and
 `tests/security/test_user_groups.py::test_successful_group_changes_write_expected_audit_actions_and_targets`
 remain unchanged (their bodies show no diff besides the additive `displayName`/`userGroups`
@@ -581,22 +671,47 @@ line 472 as instructed.
   words, no group name or id), asserted in `ATG-SEC::test_router__claim_group_owned_member_allows_and_non_member_covering_pm_denies`
   and `ATG-CONTRACT::test_claim_group_owned_project_member_200_non_member_403_without_group_name`.
 
+- **Hosted live channel and Studio forwarding (task 11.1).** `tests/e2e/hosted-live-updates.spec.ts`
+  (12 tests) runs the Portal live-channel scenarios and Studio event-hub forwarding against
+  the built previews with mocked PKCE/API/WebSocket and the hosting stack's exact
+  response-header CSP injected per document (Portal `connect-src` names the live host only
+  when configured; Studio `connect-src` names only its origin and sign-in — a cross-origin
+  event-hub fetch is blocked with a `connect-src` securitypolicyviolation). The browser
+  requests only the Studio's own origin for `/tmf-api/event/v4/*` with the `Authorization:
+  Bearer` token, the unsigned request is refused with the event hub's own 401 TMF `Error`,
+  the redrive carries an `Idempotency-Key` with no body and a same-key repeat returns the
+  original result. CloudFront behaviors (`/tmf-api/event/*` uncached,
+  `ALL_VIEWER_EXCEPT_HOST_HEADER`, HTTPS only; Portal banner/`connect-src` with and without
+  the live prop; `galaxy.ts` wiring) stay pinned by `infra/test/web-hosting-stack.test.ts`
+  (including the task 10.1 wiring assertion) and run live at deploy stage 13.2; the Portal
+  config and loaded-script scan carries no publishing key.
+
 ## Pending items
 
-- **Task 10.1 (devops-engineer, coordinator turn)** — the two additive `WebHostingStack` props
-  in `infra/bin/galaxy.ts` (`eventHubApiEndpoint`, `portalLiveChannelUrl`) are not applied;
-  the infra tests pass their props directly.
-- **Task 11.1 (test-engineer, after 10.1)** — `tests/e2e/hosted-live-updates.spec.ts` (hosted
-  Portal live indicator/no banner, live claim/new owner for a covered viewer, third-party
-  queue convergence within the ≤ 30 s fallback, no publishing key in config/code, no-address
-  banner; hosted Studio `/tmf-api/event/*` forwarded on its own address, unsigned 401, another
-  origin not usable, redrive with `Idempotency-Key` reaching the event hub) and the final full
-  re-run and final report. The `PENDING-11.1` traceability rows name the planned tests; the
-  existing infra tests (`INFRA::*`) already pin the forwarding behaviour, the runtime config
-  and the CSP/ADV-4 shape.
+- **Task 10.1 — complete (recorded).** Commit `a18bb009` (merged into `b9517eb2`) adds exactly
+  the two additive `WebHostingStack` prop lines in `infra/bin/galaxy.ts`
+  (`eventHubApiEndpoint: eventHub.apiEndpoint,` and
+  `portalLiveChannelUrl: portalEvents.eventsRealtimeEndpoint,`) and the 15-line wiring test in
+  `infra/test/web-hosting-stack.test.ts`; typecheck and synth are clean (cdk-nag, no new
+  suppression), the two targeted suites pass (51 tests), full infra Jest passes (849 tests, 36
+  suites), and board thread m-6035 is acked and answered.
+- **Task 11.1 — local part complete; live hosted leg pending deploy stage 13.2.**
+  `tests/e2e/hosted-live-updates.spec.ts` has all 12 named tests (7 Portal live-channel, 5
+  Studio event-hub forwarding); 12/12 passed against the built previews and 12/12 skip cleanly
+  without the base URLs. The real hosted run against the released dev deployment (real Cognito
+  users, real CloudFront forwarding/CSP/AppSync) belongs to deploy stage 13.2, after this
+  change's release.
 - **Deploy stage 13.1–13.2** — live dev release, real Verified Permissions `.isEmpty()` /
   `containsAny` result, DSQL two-column `CHECK` / `DROP INDEX` outcome, live deletion-guard
-  probe and the live smoke legs; none ran in this test stage (no live calls).
+  probe, the live hosted-live-updates run and the live smoke legs; none ran in this test stage
+  (no live calls).
+- **Pre-existing Studio styling defect D-6 (advisory minor, owner frontend-developer, board
+  red-flag m-6050)** — the built Studio CSS omits ui-kit Tailwind utilities (`left-1/2`,
+  `top-1/2`, `-translate-x/y-1/2`, `z-50`, `p-5`, `inset-0`), so the ui-kit `ConfirmAction`
+  dialog used by the Studio dead-letter Redrive renders outside the 1280x720 viewport; pointer
+  clicks fail while keyboard focus + Enter works (the hosted-live e2e activates the confirm
+  that way). Pre-existing from `5779f54c`; `apps/studio` is out of this change's writes.
+  Recommended fix: a Tailwind `@source` for `packages/ui-kit/src` in the Studio app CSS.
 - **Coverage provider tooling (residual note, not a blocker)** — `@vitest/coverage-v8` is
   still absent from the repo lockfile; D-3 was measured with the ephemeral npm-exec-cache
   provider and a temp out-of-repo config. A follow-up tooling task should add the provider to

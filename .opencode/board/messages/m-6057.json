@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T18:21:49.200Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: test PASS from test-engineer",
+  "body": "Task 11.1 complete on the post-10.1 tree (HEAD b9517eb2): tests/e2e/hosted-live-updates.spec.ts with 12 named tests mapping the 7 hosted Portal live-channel and 5 hosted Studio event-hub-forwarding scenarios (gated on GALAXY_PORTAL_BASE_URL / GALAXY_STUDIO_BASE_URL, mocked PKCE/API/WS and exact CSP); 12/12 passed against built previews and 12 skipped cleanly without base URLs. Full suites re-run green: py-common 738 (95%), identity-access 433 (93%), project-management 1427 (92%), Schemathesis PM 326, identity 43, user-group+ATG contract 70, Cedarpy security 34, integration 22 (9+13), affected PM suites 88 passed/1 skipped, parity 13, api-clients 22, ui-kit 147, portal 290 @89.3% ephemeral (manifests untouched), Playwright 21 passed/10 gated skips, infra 849, openspec strict valid. Traceability 136 rows all PASS, 0 unmapped. Report finalized at openspec/changes/assign-projects-through-user-groups/factory/test-report.md (digest 4e09652911158439292ce8ca65151920f18360b34b4a3c0ce5301447868bc58f, receipt 0d1e1b97-2242-48bf-8040-3c7df2758404:1). Residuals: real hosted run at deploy stage 13.2; secret_scan_gate needs AWS session; D-6 minor advisory (pre-existing Studio CSS, apps/studio out of writes, m-6050). m-6035 answered; review-request m-6056 posted.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "1a48afc7-531d-4df2-84bc-1e350f7447a7",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6057"
+}

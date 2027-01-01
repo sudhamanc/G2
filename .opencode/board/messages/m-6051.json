@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T18:16:52.413Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-6035",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified task 10.1 on the final checkout (HEAD b9517eb2, task commit a18bb009): git show --stat a18bb009 -- infra/bin/galaxy.ts infra/test/web-hosting-stack.test.ts -> exactly 2 files changed, infra/bin/galaxy.ts +2 (the two additive prop lines eventHubApiEndpoint: eventHub.apiEndpoint, and portalLiveChannelUrl: portalEvents.eventsRealtimeEndpoint,) and infra/test/web-hosting-stack.test.ts +15 (the galaxy.ts wiring assertion). npm --prefix infra test -- --runInBand test/web-hosting-stack.test.ts test/portal-events-stack.test.ts -> 51 passed (2 suites) in 14.3s; npm --prefix infra run typecheck -> exit 0; npm --prefix infra run synth -> successfully synthesized with cdk-nag clean, no new suppression; full infra Jest -> 849 passed (36 suites). No findings; test report records 10.1 as complete.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6051"
+}

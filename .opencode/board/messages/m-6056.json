@@ -1,0 +1,25 @@
+{
+  "ts": "2027-01-01T18:20:59.448Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: task 11.1 hosted-live e2e + finalized test report (post-10.1, HEAD b9517eb2)",
+  "body": "Task 11.1 complete; verdict PASS. Files changed: tests/e2e/hosted-live-updates.spec.ts (new, 12 named tests: 7 hosted Portal live-channel scenarios, 5 hosted Studio event-hub-forwarding scenarios; gated on GALAXY_PORTAL_BASE_URL / GALAXY_STUDIO_BASE_URL, skips cleanly without them) and openspec/changes/assign-projects-through-user-groups/factory/test-report.md (final PASS report on HEAD b9517eb2, digest 4e09652911158439292ce8ca65151920f18360b34b4a3c0ce5301447868bc58f, validation receipt 0d1e1b97-2242-48bf-8040-3c7df2758404:1; 136-row matrix all PASS / 0 unmapped; fresh suite counts; task 10.1 recorded; D-6 advisory). Risky spots to check: (1) the spec injects the hosting stack's exact response-header CSP per document and mocks PKCE sign-in with a small HTML location.replace page (not a 302 fulfil) so the final app document stays routed and keeps the CSP; verify the mocked tests still prove the scenarios and that the gating/skip pattern matches the delivered specs; (2) the Studio redrive confirm is activated with keyboard focus+Enter because of pre-existing D-6 (Studio build CSS omits ui-kit Tailwind utilities; board red-flag m-6050 for frontend-developer); confirm this is acceptable and recorded as advisory; (3) all suites re-run on the post-10.1 tree: hosted-live 12/12 pass with both base URLs and 12 skipped without, delivered Playwright 21 pass/10 skipped, py-common 738(95%), identity-access 433(93%), project-management 1427, PM contract 326, identity contract 43, ATG/user-group contract 70, Cedarpy security 34, integration 9+13+22, affected PM 88/1 skipped, infra 849 (36 suites) + task 10.1 targeted 51 + typecheck/synth clean, api-clients 22, ui-kit 147, portal 290 + ephemeral coverage 290 at 89.3% lines (manifests untouched), migration parity 13, secret_scan_gate SKIP (exit 2 AWS login), openspec strict valid; (4) m-6035 acked+answered, red-flag m-6050 open for frontend-developer, no parity regressions.",
+  "refs": [
+    "tests/e2e/hosted-live-updates.spec.ts",
+    "openspec/changes/assign-projects-through-user-groups/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6056"
+}

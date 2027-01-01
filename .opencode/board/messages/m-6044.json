@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T17:50:10.732Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from devops-engineer",
+  "body": "Task 10.1 complete under the coordinator's granted turn for infra/bin/galaxy.ts (grant recorded: exactly the two additive prop lines, nothing else, siblings' modelRegistry/AgentRuntimeStack lines not added). infra/bin/galaxy.ts diff is +2 lines inside the existing new WebHostingStack call: eventHubApiEndpoint: eventHub.apiEndpoint and portalLiveChannelUrl: portalEvents.eventsRealtimeEndpoint. infra/test/web-hosting-stack.test.ts gained one assertion test that reads bin/galaxy.ts and pins both lines in that call, each prop appearing once in the file. infra/lib/web-hosting-stack.ts already carried both props and their behaviour from task 6.5 and needed no edit (unchanged). Red observed before the galaxy.ts edit (1 failed, 29 passed), green after; typecheck, synth (cdk-nag clean, no new suppression) and eslint all exit 0. Remaining risk: later features adding their own WebHostingStack props must append inside the same call; the diff on galaxy.ts must stay two lines at merge.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "d2b6b911-4056-4f4b-a7e7-b07454d9389e",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6044"
+}
