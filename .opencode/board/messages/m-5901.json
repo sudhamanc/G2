@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T15:32:49.978Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build BLOCKED from devops-engineer",
+  "body": "Task 6.4 implemented in the three declared files: model-registry stack gains required agentRuntimeClientId and additive GALAXY_AUTH_AUDIENCE; test asserts additive audience, unchanged user/publisher expectations and no secret in the API env (red then green, 23/23); galaxy.ts carries only the additive AgentRuntimeStack import, modelRegistry/notifications handles, agentRuntimeClientId prop, stackApiEndpoint helper and one Galaxy-dev-AgentRuntime instantiation. Typecheck, lint, the three-suite jest run (94/94) and synth (nag-clean, 31 stacks, AgentRuntime endpoints resolved through the ModelRegistry/Notifications ApiEndpoint output export tokens) all pass. Blocker outside declared files: infra/test/capability-routing-stack.test.ts hard-codes 30 delivered stacks and now fails (expected 30, received 31) because galaxy.ts adds Galaxy-dev-AgentRuntime; not edited per scope rule, board m-5899 raised.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "e0121ed2-a1e0-41e8-b2c6-7a6b1111ab89",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5901"
+}

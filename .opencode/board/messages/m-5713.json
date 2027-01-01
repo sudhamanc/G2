@@ -1,0 +1,22 @@
+{
+  "ts": "2027-01-01T13:02:56.968Z",
+  "author": "agent-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 2.3: runtime/model.py + tests ready for review",
+  "body": "runtime/model.py builds the ADK LiteLlm per request from the resolved profile (model string mapping incl. '/' ids and google/vertex/azure_openai aliases, api_base/timeout/max_tokens, apiKey raw-or-JSON secret, oauth2ClientCredentials exchange cached until expires_in-60s, resolve-and-reject baseUrl/tokenUrl validation, one-hop fallback on timeout/connection/429/5xx only, no fallback on 400/401/403/404/BadRequest/Auth/Permission/ContextWindow, FallbackProfileUnresolvable with both reasons, log record model_fallback_used + EMF metrics ModelFallbackUsed/ModelFallbackFailed). Risky spots: resolve-and-reject resolver seam (default socket.getaddrinfo) and tokenUrl host allowlist; token cache keyed (token_url, client_id); fallback error messages carry profile names only. Check: validation matrix, secret never passed to LiteLlm/logged, no provider/baseUrl/modelId literals in agent config, no third-profile walk.",
+  "refs": [
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/model.py"
+  ],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5713"
+}

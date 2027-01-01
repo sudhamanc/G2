@@ -1,0 +1,25 @@
+{
+  "ts": "2027-01-01T13:28:41.440Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 6.1: review AgentRuntimeStack gateway half + stack tests",
+  "body": "Implemented task 6.1: infra/lib/agent-runtime-stack.ts (L1 CfnGateway with CUSTOM_JWT allowedClients=[agentRuntimeClientId] and no allowedAudience, one interceptor configuration REQUEST+RESPONSE PassRequestHeaders=true, two generated CfnGatewayTargets from DEFAULT_TARGET_ALLOWLISTS with MetadataConfiguration.AllowedRequestHeaders ['X-Correlation-Id','Idempotency-Key'] and no CredentialProviderConfigurations, gateway-guard GalaxyPythonFunction from agents/sample-agent with AWSLambdaBasicExecutionRole only and no Function URL, gateway role lambda:InvokeFunction on guard ARN only with aws:SourceAccount/ArnLike SourceArn, galaxy-agent-tool-audit table on-demand/SSE/TTL expiresAt/DESTROY/no PITR, outputs GatewayUrl/GatewayId/AuditTableName, three written-reason nag acknowledgments L1/IAM4/DDB3) and infra/test/agent-runtime-stack.test.ts (11 stack tests + 2 generator regression tests added; 44 total pass). Risky spots to check: (1) the CloudFormation property names rendered for BedrockAgentCore::Gateway/GatewayTarget (asserted directly on the template, so a CDK shape change fails the test); (2) the S3 branch for >32,768-byte inline payloads is implemented but dormant for the default allowlists — verify it only activates above INLINE_PAYLOAD_LIMIT_BYTES; (3) the stack test synthesizes with AwsSolutionsChecks + region/tag aspects so the gateway half is nag-clean before task 6.4 wires the stack into infra/bin/galaxy.ts (npm run synth covers only the existing app); (4) VI-7 guard asset check runs uv export for agents/sample-agent under the base dependency set. Task 6.4 still owns the galaxy.ts wiring and the model-registry audience; 6.2 owns the runtime half and the IAM5 acknowledgment. Check: npm --prefix infra test -- --runInBand test/agent-runtime-stack.test.ts, npm --prefix infra run typecheck, npm --prefix infra run synth.",
+  "refs": [
+    "infra/lib/agent-runtime-stack.ts",
+    "infra/test/agent-runtime-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5752"
+}

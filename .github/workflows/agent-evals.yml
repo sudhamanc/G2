@@ -1,0 +1,153 @@
+# Galaxy 2.0 agent evaluation workflow (add-agent-runtime-and-mcp-gateway, task 6.3).
+#
+# Design › Evaluation harness format › CI workflow; threat-model B13/E-7/I-3,
+# advisories A-3 (actions pinned to commit SHAs) and A-4 (dependency audit),
+# H-10. The deterministic evaluation suite runs with no provider credential and
+# no AWS credential: this workflow defines none and never references a GitHub
+# secret.
+name: Agent evaluations (deterministic)
+
+on:
+  pull_request:
+    paths:
+      - agents/**
+      - packages/agent-tracing/**
+      - contracts/openapi/product-catalog.yaml
+      - contracts/openapi/notifications.yaml
+      - infra/lib/agent-runtime-stack.ts
+      - infra/lib/agent-runtime/**
+      - tests/**
+  push:
+    branches:
+      - main
+    paths:
+      - agents/**
+      - packages/agent-tracing/**
+      - contracts/openapi/product-catalog.yaml
+      - contracts/openapi/notifications.yaml
+      - infra/lib/agent-runtime-stack.ts
+      - infra/lib/agent-runtime/**
+      - tests/**
+
+permissions:
+  contents: read
+
+jobs:
+  agent-evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GALAXY_EVAL_MODE: deterministic
+      GALAXY_TRACING_ENABLED: "false"
+      GALAXY_ENVIRONMENT: dev
+      GALAXY_VP_POLICY_STORE_ID: store-eval
+      GALAXY_AUDIT_TABLE_NAME: galaxy-agent-tool-audit
+    steps:
+      # Advisory A-3: pinned to the commit each tag resolved to at build time.
+      - name: Check out
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          enable-cache: true
+
+      - name: Sync the locked workspace (dev group includes the sample agent)
+        run: uv sync --frozen
+
+      # Advisory A-4 / H-10: audit the locked agent dependency set (guard base
+      # set plus the agent_runtime extra) and gate only high and critical
+      # findings. pip-audit's JSON report carries no severity rating, so each
+      # finding is rated from its OSV record (database_specific.severity,
+      # following advisory aliases); a lookup failure fails the job closed.
+      - name: Audit agent dependencies (high and critical only)
+        run: |
+          set -euo pipefail
+          requirements="${RUNNER_TEMP}/agent-requirements.txt"
+          report="${RUNNER_TEMP}/pip-audit.json"
+          uv export --frozen --no-emit-project --no-emit-workspace --no-dev \
+            --extra agent_runtime --project agents/sample-agent \
+            --format requirements-txt --no-hashes --output-file "${requirements}" > /dev/null
+          status=0
+          uvx pip-audit==2.10.1 --requirement "${requirements}" --no-deps --disable-pip \
+            --format json --output "${report}" --progress-spinner off || status=$?
+          if [ "${status}" -gt 1 ] || [ ! -s "${report}" ]; then
+            echo "pip-audit did not produce a JSON report (status ${status})" >&2
+            exit 1
+          fi
+          uv run python - "${report}" <<'PY'
+          import json
+          import sys
+          import urllib.error
+          import urllib.request
+
+          OSV_VULN_URL = "https://api.osv.dev/v1/vulns/"
+
+
+          def fetch_vuln(vuln_id: str) -> dict[str, object] | None:
+              try:
+                  with urllib.request.urlopen(OSV_VULN_URL + vuln_id, timeout=20) as response:
+                      return json.load(response)
+              except urllib.error.HTTPError as exc:
+                  if exc.code == 404:
+                      return None
+                  raise SystemExit(f"OSV severity lookup failed for {vuln_id}: HTTP {exc.code}")
+              except Exception as exc:
+                  raise SystemExit(f"OSV severity lookup failed for {vuln_id}: {type(exc).__name__}")
+
+
+          def rating_for(vuln: dict[str, object]) -> str:
+              vuln_id = str(vuln["id"])
+              aliases = [str(alias) for alias in vuln.get("aliases", [])]
+              queue = [vuln_id, *aliases]
+              seen: set[str] = set()
+              while queue:
+                  current = queue.pop(0)
+                  if current in seen:
+                      continue
+                  seen.add(current)
+                  record = fetch_vuln(current)
+                  if record is None:
+                      continue
+                  details = record.get("database_specific")
+                  rating = details.get("severity") if isinstance(details, dict) else None
+                  if isinstance(rating, str) and rating:
+                      return rating.upper()
+                  for alias in record.get("aliases", []):
+                      if isinstance(alias, str) and alias not in seen:
+                          queue.append(alias)
+              return "UNRATED"
+
+
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              audit = json.load(handle)
+
+          findings: list[tuple[str, str, str, str]] = []
+          for dependency in audit.get("dependencies", []):
+              if not isinstance(dependency, dict):
+                  continue
+              for vuln in dependency.get("vulns", []):
+                  findings.append(
+                      (
+                          rating_for(vuln),
+                          str(dependency["name"]),
+                          str(dependency["version"]),
+                          str(vuln["id"]),
+                      )
+                  )
+
+          for rating, name, version, finding_id in sorted(findings):
+              print(f"{rating} {name}=={version} {finding_id}")
+
+          gating = [finding for finding in findings if finding[0] in {"HIGH", "CRITICAL"}]
+          if gating:
+              print(f"FAIL {len(gating)} high/critical dependency finding(s)", file=sys.stderr)
+              sys.exit(1)
+          print("PASS no high/critical dependency findings")
+          PY
+
+      - name: Run sample-agent tests with coverage
+        run: uv run pytest agents/sample-agent/tests -q --cov=galaxy_sample_agent --cov-report=term-missing
+
+      - name: Run deterministic evaluation suite
+        run: uv run python -m galaxy_sample_agent.evals.runner --mode deterministic --json

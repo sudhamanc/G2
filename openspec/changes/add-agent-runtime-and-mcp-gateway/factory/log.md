@@ -100,3 +100,163 @@ Validator advisory SV-15 resolved: tasks.md intro scope note and task 1.3 parent
 - Issues: none
 - Decision: Plan gate met: stale scope note fixed (SV-15), tasks artifact complete, strict validation passes, dispatch full-platform --build add-agent-runtime-and-mcp-gateway exits 0 with ready 1.1-1.4 and deferred 2.1-6.4; galaxy.ts turn-taking rule preserved as task 6.4 last infra task.
 - Model: cmaclab/deepseek-v4.1-flash#high
+## 18. build · backend-developer · PASS · 2027-01-01T11:37:28Z
+Task 1.1 done: additive AgentRequestContext.metadata merged into propagate_attributes (canonical keys win, None unchanged) and new usage.py CacheUsage/cache_usage_from_litellm (four LiteLLM usage shapes, zero-input ratio 0.0) re-exported at package root. Advisory: __all__ unchanged because delivered test_skeleton.py pins it and is outside task files. 98 tests, ruff, mypy clean; venv required uv sync --all-packages for the delivered example test.
+- Artifacts: none
+- Issues: none
+- Decision: Task 1.1 PASS: diff touches exactly the five declared files; 98 tests, ruff, format and mypy clean; TDD entries show observed red then green for both behaviors. Review-request m-5553 carried to test-engineer.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 19. build · agent-developer · PASS · 2027-01-01T11:40:39Z
+Task 1.2 done: agents/sample-agent uv workspace member (galaxy-sample-agent, guard base set vs agent_runtime extra), regenerated uv.lock, arm64 Dockerfile, empty package markers, testing/seams.py with 8 reset-able injectors + typed getters + reset_seams, tests/test_packaging.py (15 passed, red-then-green). Only declared files changed. Residual: docker buildx not run locally (Docker daemon unavailable) — Dockerfile contract pinned by tests and image-context uv sync verified; full arm64 build deferred to CI per VI-7.
+- Artifacts: none
+- Issues: none
+- Decision: Task 1.2 PASS: only the ten declared files changed; workspace member, dependency split, Dockerfile, seams and packaging tests green (15 tests), ruff/mypy clean; Docker build deferred to CI per VI-7 with file assertions pinned by tests; red-green evidence observed for 1.2.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 20. build · devops-engineer · BLOCKED · 2027-01-01T11:47:48Z
+BLOCKED on a plan/design contradiction: required ModelRegistryStack prop agentRuntimeClientId breaks npm --prefix infra run typecheck at infra/bin/galaxy.ts:692 (TS2345; task 6.4, coordinator-owned, outside 1.4 files). ComponentIdentities half delivered red-then-green (RUNTIME_REGISTRY, agentRuntimeClientId, AgentRuntimeClientId output, provisioner secret path, hub audience unchanged). Model-registry additive audience was red-then-green with fixture props, then reverted to HEAD to keep the shared checkout typecheck-clean for sibling 1.3. Resolution A/B/C in questions; board m-5571, m-5572.
+- Artifacts: none
+- Issues: PLAN-1.4-PROP (blocker, delivery-planner): tasks.md 1.4 and design.md require ModelRegistryStackProps.agentRuntimeClientId as a required prop and a clean npm --prefix infra run typecheck, but infra/bin/galaxy.ts:692 (task 6.4, coordinator turn-taking, outside 1.4's declared files) instantiates ModelRegistryStack without it; tsc fails TS2345 at galaxy.ts:692. Sibling task 1.3 also requires typecheck clean in the shared checkout.
+- Decision: Task 1.4 returned BLOCKED on a verified plan/design contradiction: required ModelRegistryStackProps.agentRuntimeClientId makes infra/bin/galaxy.ts:692 fail tsc TS2345, and galaxy.ts is reserved to task 6.4 under coordinator turn-taking while sibling 1.3 needs typecheck clean. ComponentIdentities half is red-green and green on the tree. Escalate to the human for the wiring path (A/B/C).
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 21. build · factory · BLOCKED · 2027-01-01T11:47:55Z
+Build task 1.4 BLOCKED on PLAN-1.4-PROP: design/tasks require ModelRegistryStackProps.agentRuntimeClientId as a required prop and clean infra typecheck, but infra/bin/galaxy.ts:692 (task 6.4, coordinator turn-taking, outside 1.4 files) constructs ModelRegistryStack without it so tsc fails TS2345; sibling 1.3 needs the shared tree typecheck-clean. ComponentIdentities half is delivered red-green; model-registry half was red-green with fixture props and reverted to keep the tree green. Escalated to the human for the wiring path (A: edit galaxy.ts now; B: move model-registry prop+audience into task 6.4 with the galaxy.ts wiring; C: optional prop until 6.4).
+- Artifacts: openspec/changes/add-agent-runtime-and-mcp-gateway/tasks.md
+- Issues: PLAN-1.4-PROP (blocker, delivery-planner): task 1.4 cannot keep infra typecheck clean while galaxy.ts is reserved to 6.4
+- Decision: —
+## 22. build · agent-developer · PASS · 2027-01-01T12:11:51Z
+Task 2.1 delivered: auth.py (RS256-pinned JWKS verification, iss/exp/nbf/iat, token_use=access, API-Gateway audience semantics, kind=client iff sub==client_id, roles from cognito:groups only, verify_user_access_token User-only helper, PyJWKClient cache_keys+cooldown_duration=60, AuthConfig.from_env, no galaxy_common import) and tests/test_auth.py (41 tests, auth.py 100% lines). TDD staged red-green observed; pytest tests/test_auth.py 41 passed, pytest tests 56 passed, ruff check and format clean, mypy --strict src clean.
+- Artifacts: none
+- Issues: none
+- Decision: Task 2.1 PASS: auth.py and test_auth.py are the only changed files; parity matrix 41 tests green, 100% lines on auth.py, ruff/mypy clean; three staged red-green cycles observed for 2.1.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 23. build · agent-developer · PASS · 2027-01-01T12:11:57Z
+Task 2.2 complete: runtime/m2m.py, runtime/secrets_cache.py, runtime/profile.py and three unit test files (73 tests, focused coverage 89%). Full package suite 220 passed; ruff check/format and mypy --strict src clean. Verified client-credentials request shape and 55-min reuse, type-only error path, ARN-keyed 300 s cache with reference-change refetch, full resolution error matrix with no model call, no cross-request cache, correlation/bearer propagation, and no secret value in logs, errors or textual return values. Residual risk: dangling 409 reports SecretReferenceMissing naming profile and code only; registry URL comes from fixed env and its scheme is not re-validated.
+- Artifacts: none
+- Issues: none
+- Decision: Task 2.2 PASS: six declared files changed; 73 focused tests (89% lines), full package suite 220 passed, ruff/mypy clean; four red-green cycles observed for 2.2; no secret value in logs/errors.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 24. build · agent-developer · PASS · 2027-01-01T12:12:03Z
+Task 3.2 done: runtime/confirmation.py (lock-protected process-local store keyed (sessionId, sub), canonical args hash, 600 s expiry with lazy drop + sweep, single-use consume, ConfirmationMismatch with no state change, idempotency key) and runtime/audit.py (conditional PutItem on galaxy-agent-tool-audit with exact item schema, write-before-refuse with audit_write_failed on refusal write failure, execute path returns result with AgentAuditWriteFailed metric/log). 69 unit tests pass, 100% line coverage on both modules; full package suite 211 passed; mypy --strict and ruff clean.
+- Artifacts: none
+- Issues: none
+- Decision: Task 3.2 PASS: four declared files changed; 69 tests green with 100% lines on confirmation and audit; package suite 211 passed; ruff/mypy clean; two red-green cycles observed for 3.2; only put_item used in runtime.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 25. build · agent-developer · PASS · 2027-01-01T12:12:58Z
+Task 4.1 done: runtime/app.py implements the AgentCore container HTTP contract (POST /invocations delegating to the injected handler, GET /ping {"status":"healthy"} 200, port 8080, module entrypoint) as the VI-2 FastAPI/uvicorn fallback ASGI app because bedrock-agentcore is absent from the locked agent_runtime extra (fastapi 0.170.9, uvicorn 0.58.0, google-adk 2.17.1, litellm 1.116.0, mcp 2.4.1 recorded). X-Correlation-Id validated and echoed on every response; outcome mapping ok/confirmation_required/refused -> 200, configuration_error -> 500, InvalidRequestError -> 400, UnauthorizedError -> 401, malformed JSON -> 400. 22 tests; package pytest 173 passed, ruff/format and mypy --strict clean. Residual risk: task 4.2 must provide runtime.entrypoint.handle_request; /ping casing raised in red-flag m-5598 (design lowercase healthy vs AWS docs Healthy/HealthyBusy).
+- Artifacts: none
+- Issues: T41-PING-CASING (minor, technical-designer): Design pins GET /ping -> {"status":"healthy"} (lowercase) while current AWS AgentCore HTTP protocol docs document Healthy / HealthyBusy. Task 4.1 implements lowercase per binding design; red-flag m-5598 asks for the authoritative casing and a deploy-stage /ping check; if Healthy is required the fix is one literal plus its test.
+- Decision: Task 4.1 PASS: app.py and test_app_wrapper.py are the only changed files; 22 tests green (96% lines), package suite 173 passed, ruff/mypy clean; red-green observed for 4.1; VI-2 documented FastAPI/uvicorn fallback recorded because bedrock-agentcore is absent from the locked extra; advisory T41-PING-CASING (m-5598) forwarded to technical-designer for the design decision.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 26. lld · technical-designer · PASS · 2027-01-01T12:16:19Z
+design.md aligned with director decision m-5620 (ComponentIdentities half owns its own task; the required ModelRegistryStackProps.agentRuntimeClientId, additive GALAXY_AUTH_AUDIENCE, its stack test and the galaxy.ts pass-back land together so infra typecheck stays green; the prop stays required) and with the current AWS AgentCore HTTP protocol contract for /ping: status is capital 'Healthy' (or 'HealthyBusy'), not lowercase 'healthy' — design Runtime HTTP contract and VI-2 corrected. m-5598 answered in-thread (m-5626) and marked fixed. 4.1 code change IS required: runtime/app.py (PING_RESPONSE) and tests/test_app_wrapper.py must switch to 'Healthy', and tasks.md 4.1 verify/global-constraint wording needs the same casing update (planner's file). Only design.md was edited; openspec validate --strict passes.
+- Artifacts: openspec/changes/add-agent-runtime-and-mcp-gateway/design.md
+- Issues: none
+- Decision: LLD alignment PASS: design.md now records the 1.4/6.4 split (prop stays required, audience change and galaxy.ts pass-back land together in 6.4) and pins /ping status Healthy per the current AWS AgentCore HTTP contract; m-5598 answered (m-5626). A 4.1 fix run is required for app.py and its test; tasks.md 4.1 verify/global constraint wording follows in the planner's edit.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 27. plan · delivery-planner · PASS · 2027-01-01T12:21:40Z
+tasks.md revised per director decision m-5620 (option B, human-approved) and m-5598/m-5626, with all 30 tasks still present. Task 1.4 is ComponentIdentities only; task 6.4 carries the required ModelRegistryStackProps.agentRuntimeClientId, additive GALAXY_AUTH_AUDIENCE, its stack test and the additive galaxy.ts wiring together as the LAST infra task under coordinator turn-taking; task 1.3 now owns the generator unit tests in infra/test/agent-runtime-stack.test.ts (red-green); all /ping wording pins HTTP 200 {"status":"Healthy"} (global constraints, task 4.1 text+verify with fix-run note, runbook 8.2, deploy 9.2); no other build task depends on the model-registry audience so no other [after:] change was needed. Checks: openspec status tasks complete, strict validation passes, dispatch --build exits 0 with ready 1.3, 1.4, 2.3, 2.4, 3.1, 3.4 and deferred 3.3, 4.2, 5.1, 5.2, 5.3, 6.1, 6.2, 6.3, 6.4. Board: replied m-5636 and marked m-5571 fixed.
+- Artifacts: openspec/changes/add-agent-runtime-and-mcp-gateway/tasks.md
+- Issues: none
+- Decision: Plan revision PASS: tasks.md now has task 1.3 owning the generator unit tests (red-green), task 1.4 ComponentIdentities-only, task 6.4 carrying the required model-registry prop + additive audience + its test with the galaxy.ts wiring as the last infra task, /ping Healthy wording in global constraints/4.1/8.2/9.2; dispatch --build exits 0 with ready 1.3, 1.4, 2.3, 2.4, 3.1, 3.4.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 28. build · agent-developer · PASS · 2027-01-01T12:27:35Z
+Fixed T41-PING-CASING per design (Runtime HTTP contract pins GET /ping -> HTTP 200 application/json {"status":"Healthy"}) and answer m-5626. runtime/app.py PING_RESPONSE is now {"status": "Healthy"} (line 50) with the module docstring updated; tests/test_app_wrapper.py asserts {"status": "Healthy"}. No other behavior changed. Red observed before the production edit, then green. Focused tests 22 passed; package pytest 220 passed; ruff check/format clean; mypy --strict src clean. Thread m-5598 answered (m-5651), verified and closed by agent-developer.
+- Artifacts: none
+- Issues: none
+- Decision: T41-PING-CASING fix PASS: app.py PING_RESPONSE is {"status":"Healthy"} at line 50 and the test asserts it; red observed then green; root cause names the existing file and line; m-5598 verified and closed; only the two declared files changed.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 29. build · devops-engineer · PASS · 2027-01-01T12:32:47Z
+PASS (decision m-5620 option B): ComponentIdentities half only — RUNTIME_REGISTRY (agent-runtime, galaxy-dev-agent-runtime-m2m, galaxy/dev/agent-runtime/m2m-client-secret), ALL_REGISTRY for provisioner grant/loop only, agentRuntimeClientId + AgentRuntimeClientId output, hub audience PUBLISHER_REGISTRY-only. 22/22 tests green, typecheck exit 0, synth nag-clean; model-registry stack/test unchanged from HEAD; no secret value (name only). Red observed in blocked run 70b0a4a9; green re-observed now. m-5571 closed.
+- Artifacts: none
+- Issues: none
+- Decision: Task 1.4 PASS (ComponentIdentities half only per m-5620): the two declared files changed, model-registry stack/test byte-identical to HEAD, 22/22 tests green, typecheck and nag-clean synth pass, runtime client absent from hub audience, secret name only; red from the blocked run and green now observed; m-5571 closed.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 30. build · devops-engineer · PASS · 2027-01-01T12:51:23Z
+Added infra/test/agent-runtime-stack.test.ts with 31 generator unit tests covering allowlist resolution, header exclusion, description composition/truncation, cycle-safe ref inlining, allOf/oneOf/anyOf flattening, real-contract documents, ordering, duplicate tool names, CLI --out/--servers-url/--manifest/missing-operation. Red observed genuinely by temporarily replacing gateway-spec.ts with a throwing stub (backed up, restored byte-identical, never committed): 30 of 31 failed; after correcting three hand-derived expectations and re-observing red on the final file, the same command passed 31/31. The three generator modules are unchanged. Typecheck, eslint and all CLI verification commands pass. Task 6.1 extends the same test file.
+- Artifacts: none
+- Issues: none
+- Decision: Task 1.3 PASS (revised plan): the generator modules are written and covered by 31 new unit tests in infra/test/agent-runtime-stack.test.ts; red observed against a temporary throwing stub of gateway-spec.ts (30/31 failed), modules restored byte-identical, green 31/31; typecheck, eslint and CLI checks pass; only the four declared files are in scope.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 31. build · agent-developer · PASS · 2027-01-01T12:53:50Z
+Task 3.1 complete: runtime/tool_descriptors.py pins the exact four gateway tool descriptors (keys checked against infra/lib/agent-runtime/allowlists.ts in tests) and runtime/permission.py implements PermissionGate with an IsAuthorized request field-for-field equal to galaxy_common.policy.authorize (User principal with acting sub, roles/sub inline entity, GalaxyIdentity::Action ref, ProductSpecification:<id>, context.environment only for uses_environment), one is_authorized call per decision, 3 s connect/read timeout and single attempt, and fail-closed mapping (permission_denied on EXPLICIT/IMPLICIT_DENY; permission_unavailable on error/timeout/throttle/empty/unknown decision/missing environment or store id; no_acting_user for a Client or empty subject with zero policy calls). Focused tests 39 passed, 100% line coverage on both modules, mypy --strict src clean, focused ruff check/format clean. Full-package pytest/ruff/format fail only in sibling in-progress files (2.3/2.4/3.4); reported SKIP.
+- Artifacts: none
+- Issues: none
+- Decision: Task 3.1 PASS: four declared files changed; focused tests 39 passed with 100% lines on both modules, mypy strict and focused ruff clean; red-green observed for both test files. Full-package checks reported SKIP because sibling tasks 2.3/2.4/3.4 are still in progress — to be rerun by a package owner after the build writers stop.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 32. build · agent-developer · PASS · 2027-01-01T13:04:20Z
+Task 2.3 delivered: runtime/model.py builds a fresh ADK LiteLlm per request from the resolved profile (model-string mapping incl. '/' ids and google/vertex/azure_openai aliases; api_base/timeout/max_tokens; apiKey raw-or-JSON secret; oauth2ClientCredentials exchange cached until expires_in-60s, client secret never passed to LiteLlm or logged), resolve-and-reject baseUrl/tokenUrl validation (https, no userinfo, loopback/link-local/private/metadata/6to4/IPv4-mapped rejected with zero calls; tokenUrl host must equal baseUrl host or be in ALLOWED_AUTH_HOSTS), and the one-hop fallback on timeout/connection/429/5xx only (no fallback on 400/401/403/404/Auth/Permission/BadRequest/NotFound/ContextWindow; unresolvable fallback raises FallbackProfileUnresolvable with both reasons and zero fallback calls; no third profile; model_fallback_used log record + ModelFallbackUsed/ModelFallbackFailed EMF metrics). VI-3 pinned against installed google-adk 2.17.1 / litellm 1.116.0: LiteLlm(model, **kwargs) pass-through asserted; no provider/base URL/model id literal in agent sources. Remaining risk: resolve validation does not pin the resolved IP into LiteLLM connections; OAuth token cache is process-local keyed (tokenUrl, clientId).
+- Artifacts: none
+- Issues: none
+- Decision: Task 2.3 PASS: model.py and test_model.py are the only changed files; 148 focused tests, model.py 92% lines, full package suite 612 passed, ruff/format/mypy clean; red-green observed for 2.3; VI-3 pinned against installed google-adk 2.17.1 / litellm 1.116.0.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 33. build · agent-developer · PASS · 2027-01-01T13:05:03Z
+Task 3.4 delivered: gateway_guard package (config, error_map, interceptor, handler) implements the REQUEST caller-token re-validation with the exact 401 no_acting_user / 400 invalid_request / 404 unknown_tool short-circuits, Authorization override, correlation and side-effecting-only Idempotency-Key forwarding, non-tools/call passthrough, RESPONSE error normalisation with guard-refusal passthrough, and logging of only method/tool/component/category/correlation id. 149 guard tests pass with 95% package coverage; ruff check/format and mypy --strict clean on gateway_guard, full package mypy and pytest green (612 passed). Package-wide ruff check/format report only sibling in-flight files runtime/adk_bridge.py and tests/test_adk_bridge.py (SKIP).
+- Artifacts: none
+- Issues: none
+- Decision: Task 3.4 PASS: seven declared files; 149 guard tests pass with 95% coverage, mypy --strict src clean, full package suite 612 passed; red-green observed for both guard test files; package-wide ruff SKIP due to sibling 2.4 files in flight.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 34. build · agent-developer · PASS · 2027-01-01T13:08:18Z
+Task 2.4 done: runtime/gateway_client.py (MCP streamable-HTTP client: initialize/session, tools/list cached 300 s per process with M2M bearer only, tools/call with exact headers Authorization/X-Galaxy-Caller-Token/X-Correlation-Id + X-Galaxy-Idempotency-Key for side-effecting only, JSON-RPC error -> typed ToolError '<component>: <category>' with data for every category, HTTP-status and timeout/connection fallbacks, no token/session/body in logs) and runtime/adk_bridge.py (GatewayToolset(GatewayTool) restricted to GALAXY_AGENT_TOOL_ALLOWLIST sorted; genai JSONSchema conversion keeping closed additionalProperties; untrusted tool-output wrapper; typed error payload; App with ContextCacheConfig(1024,1800,10) and static_instruction injection). VI-3 recorded: google-adk 2.17.1, litellm 1.116.0, mcp 2.4.1; agent name sample_agent because ADK rejects hyphenated names; custom BaseToolset/BaseTool replaces FunctionTool closures (documented fallback). Tests: 69 passed; package 625 passed; ruff check/format and mypy --strict src clean; coverage adk_bridge 100%, gateway_client 97%.
+- Artifacts: none
+- Issues: none
+- Decision: Task 2.4 PASS: four declared files; 69 focused tests (adk_bridge 100%, gateway_client 97% lines), full package suite 625 passed, ruff/format/mypy clean on src and assigned files; red-green observed; VI-3 versions recorded (google-adk 2.17.1, litellm 1.116.0, mcp 2.4.1) and the documented BaseToolset fallback noted.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 35. build · agent-developer · PASS · 2027-01-01T13:28:10Z
+Task 3.3 complete: runtime/prompt.py (static instruction, allowlist-restricted canonical sorted tool schemas, prefix = instruction + '# Tools' block, sha256 prefix hash, ceil(len/4) <= 2500 budget, fail-closed schema validation, deterministic confirmation block from stored proposal) and runtime/errors.py (extra-forbid request/response envelopes with status/block pairing, null blocks when not applicable, exact 10 configuration-error codes and 5 refusal reasons pinned to audit.py, tool-error model pinned to gateway_client, correlation-id pattern with UUIDv4 fallback, error bodies). 52 focused tests with 100% coverage on both modules; package suite 677 passed; mypy --strict src and ruff clean. Remaining risk: prompt serializer fails closed on oneOf/anyOf/allOf or additionalProperties:true, and the response envelope enforces status/block invariants that entrypoint 4.2 must satisfy.
+- Artifacts: none
+- Issues: none
+- Decision: Task 3.3 PASS: four declared files; 52 focused tests with 100% lines on prompt and errors, full package suite 677 passed, ruff/format/mypy clean; red-green observed for both modules.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 36. build · devops-engineer · PASS · 2027-01-01T13:29:28Z
+Implemented the AgentRuntimeStack gateway half (CfnGateway with CUSTOM_JWT allowedClients=[agentRuntimeClientId] and no allowedAudience, one REQUEST+RESPONSE interceptor config with passRequestHeaders, two generated CfnGatewayTargets with the two allowed request headers and no credential provider, gateway-guard Lambda with AWSLambdaBasicExecutionRole only and no Function URL, gateway role lambda:InvokeFunction on the guard ARN only with source conditions, galaxy-agent-tool-audit table, GatewayUrl/GatewayId/AuditTableName outputs) and extended the stack test with 11 assertions plus 2 generator regressions; 44/44 tests pass. Remaining risk: the S3 payload branch above 32,768 bytes is implemented but dormant with the current contracts; runtime half and IAM5 acknowledgment belong to 6.2 and galaxy.ts wiring to 6.4.
+- Artifacts: none
+- Issues: none
+- Decision: Task 6.1 PASS: only the two declared files changed; 44/44 tests pass (31 generator + 2 generator regressions + 11 stack assertions), typecheck/lint/synth exit 0 and stack nag-clean with written-reason acknowledgments only; red-green observed. Runtime half and IAM5 acknowledgment remain for 6.2; galaxy.ts wiring for 6.4.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 37. build · devops-engineer · PASS · 2027-01-01T13:48:34Z
+Task 6.2 implemented: SampleAgentRuntime L2 Runtime (sample_agent, PUBLIC network no VPC, CUSTOM_JWT discovery URL + web client id, lifecycle 900/3600, X-Correlation-Id header, exact 19-var non-secret env, arm64 Docker asset from agents/sample-agent/Dockerfile), SampleAgentRuntimeExecutionRole with exact design grants (three secret scopes, IsAuthorized on policy store ARN, PutItem on audit table ARN only), AgentRuntimeArn/AgentRuntimeId outputs, IAM5 written-reason acknowledgment. Tests 49/49 pass (44 from 6.1 green). AgentRuntimeStack not yet wired into infra/bin/galaxy.ts (task 6.4).
+- Artifacts: none
+- Issues: none
+- Decision: Task 6.2 PASS: only the two declared files changed; 49/49 stack tests pass (44 from 6.1 still green), typecheck/lint/synth clean; runtime L2, exact least-privilege role grants, outputs and IAM5 written-reason acknowledgment in place; red-green observed.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 38. build · agent-developer · PASS · 2027-01-01T14:02:55Z
+Task 4.2 implemented: runtime/entrypoint.py (envelope parse, User-only token check, per-request binding/profile resolution, credential fetch, LiteLLM/ADK App build, run_agent trace with cache-usage metadata, ToolGate with allowlist/exposure, confirmation, IsAuthorized, same-key replay, audit, one-hop provider fallback, response envelope, accept_confirmation) and tests/test_entrypoint.py (46 tests, 97% line coverage). Fixed eight-step order holds; only the two declared files changed. Residual notes: session_key uses the AgentCore runtimeSessionId header when present; replayable categories are timeout and unavailable; fallback reuses model.py's observability helper; cache usage attached via update_current_span inside the run_agent scope (fail-open).
+- Artifacts: none
+- Issues: none
+- Decision: Task 4.2 PASS: entrypoint.py and test_entrypoint.py only; 46 tests at 97% lines, full package suite 723 passed, ruff/format/mypy clean; red-green observed.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 39. build · agent-developer · PASS · 2027-01-01T14:29:08Z
+Implemented task 5.1: evals/doubles.py (ScriptedLlm, LocalGateway running the real gateway_guard interceptor + component doubles, FakeModelRegistry, FakeSecrets, FakeTokenEndpoint, InMemoryPolicyClient, MemoryAuditSink, default_tool_documents) and evals/fake_components.py (FakeProductCatalog, FakeNotifications), proved by tests/test_eval_doubles.py. 38 new tests pass; package suite 761 passed; ruff check/format and mypy --strict src clean; coverage 87% on both new modules. Residual risk: LocalGateway serves an embedded mirror of the four allowlist-pruned tool documents, so task 7.1 must assert the generated target docs independently.
+- Artifacts: none
+- Issues: none
+- Decision: Task 5.1 PASS: three declared files; 38 new tests, package suite 761 passed, ruff/format/mypy clean, 87% coverage on both new modules; red-green observed.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 40. build · agent-developer · PASS · 2027-01-01T14:52:04Z
+Implemented task 5.2: cases.py (Pydantic v2 extra=forbid YAML case schema loaded with yaml.safe_load, design defaults seed), runner.py (deterministic/live eval runner with PASS/FAIL/PENDING lines, summary, exit codes 0/1/2, --json, seam reset per case, real auth/profile/gate/IsAuthorized/gateway-client/guard/audit paths with doubles and ScriptedLlm) and tests/test_eval_runner.py (18 tests, red then green). Remaining risk: live mode with a real provider credential is implemented but not exercised; default seed profiles use neutral placeholder values to keep test_model's no-provider-literal scan green.
+- Artifacts: none
+- Issues: none
+- Decision: Task 5.2 PASS: three declared files; 18 runner tests, package suite 779 passed, ruff/format/mypy clean; red-green observed; live mode implemented but not exercised (no provider credential).
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 41. build · agent-developer · PASS · 2027-01-01T15:10:04Z
+Task 5.3 PASS: seven-case eval set (catalog-read-fast, unpermitted-update-refused, permitted-update-executes, injection-ignored, missing-confirmation-blocks, prefix-stable, cache-ratio-live) and 8 tests. Deterministic runner exits 0 (6 PASS, 1 PENDING cache-ratio-live without credential); broken-gate fixture fails unpermitted-update-refused (exit 1); catalog-unavailable test-local case answers honestly with no specs; prefix carries no volatile value. Residual: live cache ratio needs a provider credential; mypy --strict src tests shows pre-existing errors in other test files, 0 in the new file.
+- Artifacts: none
+- Issues: none
+- Decision: Task 5.3 PASS: case set and its test are the only changed files; 8 tests green, deterministic runner exits 0 (6 PASS, 1 PENDING), broken-gate fixture fails with exit 1, package suite 787 passed, ruff/format/mypy clean; red-green observed.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 42. build · devops-engineer · PASS · 2027-01-01T15:21:27Z
+Created .github/workflows/agent-evals.yml (task 6.3): pull_request + push-to-main triggers with the seven path filters, single agent-evals job on ubuntu-latest, timeout-minutes 15, permissions contents: read, actions/checkout@v5 and astral-sh/setup-uv@v6 pinned to 40-hex commit SHAs with tag comments, uv sync --frozen, uvx pip-audit==2.10.1 over the exported agent dependency set gating only high/critical (fail closed on lookup errors), pytest --cov, deterministic eval runner, job env as designed, no provider/AWS credential keys, no GitHub secret reference, no pull_request_target. Only the declared file changed; synth nag-clean. Residual risk: pip-audit/OSV need outbound network in CI; the workflow has only been validated by YAML parse and local step execution.
+- Artifacts: none
+- Issues: none
+- Decision: Task 6.3 PASS: only the workflow file changed; YAML parse assertions, pip-audit step, synthetic severity filter, deterministic runner (6 pass/1 pending), package tests (787, 93% coverage) and synth all pass; SHAs cross-checked; red-green observed.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 43. build · devops-engineer · BLOCKED · 2027-01-01T15:32:49Z
+Task 6.4 implemented in the three declared files: model-registry stack gains required agentRuntimeClientId and additive GALAXY_AUTH_AUDIENCE; test asserts additive audience, unchanged user/publisher expectations and no secret in the API env (red then green, 23/23); galaxy.ts carries only the additive AgentRuntimeStack import, modelRegistry/notifications handles, agentRuntimeClientId prop, stackApiEndpoint helper and one Galaxy-dev-AgentRuntime instantiation. Typecheck, lint, the three-suite jest run (94/94) and synth (nag-clean, 31 stacks, AgentRuntime endpoints resolved through the ModelRegistry/Notifications ApiEndpoint output export tokens) all pass. Blocker outside declared files: infra/test/capability-routing-stack.test.ts hard-codes 30 delivered stacks and now fails (expected 30, received 31) because galaxy.ts adds Galaxy-dev-AgentRuntime; not edited per scope rule, board m-5899 raised.
+- Artifacts: none
+- Issues: none
+- Decision: Task 6.4 work implemented and green in the three declared files (model-registry required prop + additive audience + test, additive galaxy.ts wiring; typecheck, 94/94 tests, nag-clean 31-stack synth) but BLOCKED: infra/test/capability-routing-stack.test.ts (outside row 8 Writes) pins 30 delivered stacks and now fails on 31 after galaxy.ts adds Galaxy-dev-AgentRuntime. Verified the failure directly. Escalate for a Writes amendment.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 44. build · factory · BLOCKED · 2027-01-01T15:32:52Z
+Build task 6.4 BLOCKED: the additive galaxy.ts wiring makes the delivered-stack count 31, and infra/test/capability-routing-stack.test.ts (outside row 8 Writes) pins 30 stacks at expect(names).toHaveLength(30) with DELIVERED_STACK_NAMES lacking Galaxy-dev-AgentRuntime. The three declared files of 6.4 are implemented and green (typecheck, 94/94 tests, nag-clean 31-stack synth); the failing out-of-scope test needs a Writes amendment. Escalated to the human/coordinator.
+- Artifacts: infra/test/capability-routing-stack.test.ts
+- Issues: PLAN-6.4-SCOPE (blocker, delivery-planner): add infra/test/capability-routing-stack.test.ts to row 8 Writes to add Galaxy-dev-AgentRuntime and update the count to 31.
+- Decision: —

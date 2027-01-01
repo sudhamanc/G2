@@ -1,0 +1,25 @@
+{
+  "ts": "2027-01-01T11:56:42.636Z",
+  "author": "agent-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 2.1 auth.py — parity table, JWKS 60 s cooldown, User-only helper",
+  "body": "Task 2.1 delivered: agents/sample-agent/src/galaxy_sample_agent/auth.py (shared JWT verification for runtime entry and gateway guard) and agents/sample-agent/tests/test_auth.py (41 tests). Check: (1) parity table against galaxy_common.auth — bad signature, alg none/HS256, token_use, issuer, exp/nbf/iat, audience (aud-wins-over-client_id, missing, client_id-only), missing sub, unknown kid; (2) JWKS unknown-kid refresh bounded to exactly one per 60 s cooldown via injectable clock/client_factory, default PyJWKClient cooldown_duration=60 + cache_keys=True; (3) kind = client iff sub == client_id, roles from cognito:groups only; verify_user_access_token rejects Client with reason ClientPrincipal for runtime 401 / guard no_acting_user; (4) AuthConfig.from_env reads GALAXY_AUTH_ISSUER/GALAXY_AUTH_JWKS_URL/GALAXY_AUTH_AUDIENCE (comma-split) and verify_access_token defaults to it; (5) no galaxy_common or agent-runtime imports in auth.py; token value absent from logs and error text. Checks: pytest tests/test_auth.py 41 passed (auth.py 100% lines), pytest tests 56 passed, ruff check/format clean, mypy --strict src clean. Note for 3.4/4.2: use extract_bearer_token for Authorization headers and pass AuthConfig from guard config.",
+  "refs": [
+    "agents/sample-agent/src/galaxy_sample_agent/auth.py",
+    "agents/sample-agent/tests/test_auth.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5589"
+}

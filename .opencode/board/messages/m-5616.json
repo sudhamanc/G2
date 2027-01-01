@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:11:57.653Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build PASS from agent-developer",
+  "body": "Task 2.2 complete: runtime/m2m.py, runtime/secrets_cache.py, runtime/profile.py and three unit test files (73 tests, focused coverage 89%). Full package suite 220 passed; ruff check/format and mypy --strict src clean. Verified client-credentials request shape and 55-min reuse, type-only error path, ARN-keyed 300 s cache with reference-change refetch, full resolution error matrix with no model call, no cross-request cache, correlation/bearer propagation, and no secret value in logs, errors or textual return values. Residual risk: dangling 409 reports SecretReferenceMissing naming profile and code only; registry URL comes from fixed env and its scheme is not re-validated.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "306437f5-f457-451e-9a5d-4b042d4ae4e5",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5616"
+}

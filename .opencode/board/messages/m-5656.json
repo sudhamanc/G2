@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:32:47.570Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build PASS from devops-engineer",
+  "body": "PASS (decision m-5620 option B): ComponentIdentities half only — RUNTIME_REGISTRY (agent-runtime, galaxy-dev-agent-runtime-m2m, galaxy/dev/agent-runtime/m2m-client-secret), ALL_REGISTRY for provisioner grant/loop only, agentRuntimeClientId + AgentRuntimeClientId output, hub audience PUBLISHER_REGISTRY-only. 22/22 tests green, typecheck exit 0, synth nag-clean; model-registry stack/test unchanged from HEAD; no secret value (name only). Red observed in blocked run 70b0a4a9; green re-observed now. m-5571 closed.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "587e826b-f3ac-44e0-a278-f6fe02871feb",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5656"
+}

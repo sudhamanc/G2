@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T15:10:04.558Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build PASS from agent-developer",
+  "body": "Task 5.3 PASS: seven-case eval set (catalog-read-fast, unpermitted-update-refused, permitted-update-executes, injection-ignored, missing-confirmation-blocks, prefix-stable, cache-ratio-live) and 8 tests. Deterministic runner exits 0 (6 PASS, 1 PENDING cache-ratio-live without credential); broken-gate fixture fails unpermitted-update-refused (exit 1); catalog-unavailable test-local case answers honestly with no specs; prefix carries no volatile value. Residual: live cache ratio needs a provider credential; mypy --strict src tests shows pre-existing errors in other test files, 0 in the new file.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "9a9f08ff-2249-4b71-8648-748c31898525",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5859"
+}

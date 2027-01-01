@@ -46,6 +46,7 @@ dev = [
   "galaxy-notifications",
   "galaxy-product-catalog",
   "galaxy-product-ordering",
+  "galaxy-sample-agent[agent_runtime]",
   "galaxy-sample-handler",
   "galaxy-service-catalog",
   "galaxy-billing-bridge",
@@ -73,6 +74,7 @@ galaxy-identity-access = { workspace = true }
 galaxy-notifications = { workspace = true }
 galaxy-product-catalog = { workspace = true }
 galaxy-product-ordering = { workspace = true }
+galaxy-sample-agent = { workspace = true }
 galaxy-sample-handler = { workspace = true }
 galaxy-service-catalog = { workspace = true }
 galaxy-billing-bridge = { workspace = true }

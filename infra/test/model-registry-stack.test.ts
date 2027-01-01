@@ -53,6 +53,10 @@ function synthModelRegistry(): Template {
       'arn:aws:verifiedpermissions:us-east-2:123456789012:policy-store/policy-store-id-1234',
     userPoolId: 'user-pool-id-1234',
     webClientClientId: 'web-client-id-1234',
+    // Task 6.4 (design › Security and IAM › Model-registry call path): the
+    // agent-runtime M2M client id joins GALAXY_AUTH_AUDIENCE additively (a
+    // deploy-time token in production; a literal here for the template test).
+    agentRuntimeClientId: 'agent-runtime-client-id-1234',
     hubPublishUrl: HUB_PUBLISH_URL,
     // ADR-0004: the dedicated M2M client id is CONSUMED from
     // ComponentIdentities (a deploy-time token in production; a literal here
@@ -147,7 +151,9 @@ describe('ModelRegistryStack — API function env (6.2, design §11)', () => {
     expect(env.GALAXY_AUTH_JWKS_URL).toBe(
       'https://cognito-idp.us-east-2.amazonaws.com/user-pool-id-1234/.well-known/jwks.json',
     );
-    expect(env.GALAXY_AUTH_AUDIENCE).toBe('web-client-id-1234');
+    expect(env.GALAXY_AUTH_AUDIENCE).toBe(
+      'web-client-id-1234,agent-runtime-client-id-1234',
+    );
     expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
     expect(env.GALAXY_M2M_CLIENT_ID).toBe('model-registry-m2m-id-1234');
     expect(env.GALAXY_AUTH_TOKEN_ENDPOINT).toBe(AUTH_TOKEN_ENDPOINT);
@@ -177,6 +183,38 @@ describe('ModelRegistryStack — API function env (6.2, design §11)', () => {
     expect(env.GALAXY_VP_POLICY_STORE_ID).toBeUndefined();
     expect(env.GALAXY_HUB_PUBLISH_URL).toBeUndefined();
     expect(env.GALAXY_M2M_CLIENT_ID).toBeUndefined();
+  });
+});
+
+describe('ModelRegistryStack — additive runtime audience (6.4, design › Security and IAM)', () => {
+  test('GALAXY_AUTH_AUDIENCE is the web client id plus the agent-runtime M2M client id (additive)', () => {
+    const env = envOfHandler('model_registry.router.handler');
+    expect(env.GALAXY_AUTH_AUDIENCE).toBe('web-client-id-1234,agent-runtime-client-id-1234');
+  });
+
+  test('the existing user and publisher expectations are unchanged', () => {
+    const env = envOfHandler('model_registry.router.handler');
+    const audience = String(env.GALAXY_AUTH_AUDIENCE).split(',');
+    // The human user (PKCE web client) entry stays first; the publisher
+    // identity (GALAXY_M2M_CLIENT_ID) is the hub-publish client, never an API
+    // audience entry.
+    expect(audience[0]).toBe('web-client-id-1234');
+    expect(audience).not.toContain('model-registry-m2m-id-1234');
+    expect(env.GALAXY_M2M_CLIENT_ID).toBe('model-registry-m2m-id-1234');
+  });
+
+  test('the API function env carries no secret value (only the secret-reference prefix)', () => {
+    const env = envOfHandler('model_registry.router.handler');
+    const keys = Object.keys(env);
+    // The only secret-adjacent key is the ARN prefix (a reference, not a value).
+    expect(keys.filter((key) => /SECRET/i.test(key))).toEqual(['GALAXY_MODEL_SECRET_PREFIX']);
+    const serialized = JSON.stringify(env);
+    expect(serialized).not.toContain('m2m-client-secret');
+    expect(serialized).not.toContain('secret-value');
+    expect(serialized).not.toMatch(/AKIA|sk-|Bearer /);
+    expect(env.GALAXY_MODEL_SECRET_PREFIX).toBe(
+      'arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy-model-',
+    );
   });
 });
 

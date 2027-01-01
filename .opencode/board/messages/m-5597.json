@@ -1,0 +1,25 @@
+{
+  "ts": "2027-01-01T12:01:38.370Z",
+  "author": "agent-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 4.1: AgentCore container HTTP wrapper runtime/app.py (POST /invocations, GET /ping)",
+  "body": "Task 4.1 review request — AgentCore container HTTP wrapper (runtime/app.py).\n\nFiles changed: agents/sample-agent/src/galaxy_sample_agent/runtime/app.py, agents/sample-agent/tests/test_app_wrapper.py.\n\nWhat it does (design › Runtime HTTP contract, › Error model; VI-2):\n- Backend: plain FastAPI/uvicorn ASGI app (VI-2 fallback taken — bedrock-agentcore is not installed in the locked agent_runtime extra; fastapi 0.170.9, uvicorn 0.58.0 recorded in app.py and pinned by test_app_wrapper__vi2_backend_pinned_to_installed_stack; google-adk 2.17.1, litellm 1.116.0, mcp 2.4.1).\n- Exactly two routes (docs/openapi disabled): POST /invocations and GET /ping. Module entrypoint `python -m galaxy_sample_agent.runtime.app` -> run() -> uvicorn.run(app, host=0.0.0.0, port=8080).\n- GET /ping -> 200 {\"status\":\"healthy\"}.\n- POST /invocations: parses JSON (malformed JSON or non-object -> 400 InvalidRequest, handler not called), resolves X-Correlation-Id ^[A-Za-z0-9._:-]{1,128}$ else fresh UUIDv4, builds InvocationRequest(payload, headers lowercased, correlation_id, session_id from X-Amzn-Bedrock-AgentCore-Runtime-Session-Id) and calls the injected handler in the threadpool (starlette run_in_threadpool, so /ping keeps answering).\n- Response mapping by handler outcome: returned body status ok|confirmation_required|refused -> 200 with envelope and correlationId set from the request; returned status configuration_error (build with configuration_error_body(code, agent, profile?, secret_reference?)) -> 500 with only status + error{code,message} (extra error fields dropped); raised InvalidRequestError(message?, code=InvalidRequest) -> 400 {error:{code[,message]}} (code=ConfirmationMismatch -> code-only body); raised UnauthorizedError -> 401 exactly {\"error\":{\"code\":\"Unauthorized\"}}; unknown status raises ValueError (unhandled internal).\n- X-Correlation-Id header echoed on every response (ping, 200, 400, 401, 500).\n- Handler contract for task 4.2: runtime.entrypoint.handle_request(request: InvocationRequest) -> Mapping[str, Any] (raise InvalidRequestError/UnauthorizedError, return configuration_error_body(...) for configuration errors, return the turn envelope for 200 statuses). run() resolves entrypoint.handle_request lazily via importlib because entrypoint.py lands in task 4.2.\n\nRisky spots to check:\n1. 401 body has no message/detail; 400 malformed body echoes no request value; 500 body carries only code + message naming agent/profile (+ secret reference only).\n2. Correlation: absent/malformed/129-char headers become a fresh UUIDv4; 128-char valid value accepted; echoed header and body correlationId equal the handler's request.correlation_id.\n3. Route table is exactly the two container routes; docs/redoc/openapi disabled.\n4. Handler runs off the event loop; /ping stays independent.\n5. Default wiring uses vars(module)[\"handle_request\"] on galaxy_sample_agent.runtime.entrypoint.\n\nChecks run: uv run --directory agents/sample-agent pytest tests/test_app_wrapper.py -q (22 passed); ruff check + ruff format --check on the two files clean; mypy --strict src clean (10 files). Full package pytest/ruff currently fails only in sibling in-progress files (tests/test_auth.py, tests/test_audit.py, tests/test_confirmation.py).\n\nWhat to check in test stage: VI-2 recording (installed versions and fallback taken), /ping casing note in red-flag thread, and the 4.2 entrypoint wiring against this handler contract.\n",
+  "refs": [
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/app.py",
+    "agents/sample-agent/tests/test_app_wrapper.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5597"
+}

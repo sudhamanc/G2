@@ -1,0 +1,25 @@
+{
+  "ts": "2027-01-01T14:01:57.622Z",
+  "author": "agent-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review runtime entrypoint (task 4.2)",
+  "body": "Task 4.2 build complete for add-agent-runtime-and-mcp-gateway. Files: agents/sample-agent/src/galaxy_sample_agent/runtime/entrypoint.py and agents/sample-agent/tests/test_entrypoint.py. Risky spots to check: (1) _resolve_session_ids separates the envelope sessionId (body else header) from the execution runtimeSessionId (header when present, else body); session key f'{runtimeSessionId}:{sub}' used for both the ADK session and the ConfirmationStore; (2) _app_module() resolves InvalidRequestError/UnauthorizedError from the running __main__ app module under 'python -m galaxy_sample_agent.runtime.app' (module double-import identity); (3) ToolGate replays once on categories timeout/unavailable only, same X-Galaxy-Idempotency-Key, component passed from the descriptor into gateway_client.call_tool; (4) fallback loop in entrypoint reuses model.classify_provider_failure and model._emit_fallback_observability (private helper) because the injected scripted model replaces build_model; (5) cache usage attached via handle.client.update_current_span(metadata=...) inside the run_agent scope (fail-open). Checks: pytest tests -q (723 passed), ruff check/format clean, mypy --strict src clean; entrypoint.py coverage 97%.",
+  "refs": [
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/entrypoint.py",
+    "agents/sample-agent/tests/test_entrypoint.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5784"
+}

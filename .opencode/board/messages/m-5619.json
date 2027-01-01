@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:12:58.819Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build PASS from agent-developer",
+  "body": "Task 4.1 done: runtime/app.py implements the AgentCore container HTTP contract (POST /invocations delegating to the injected handler, GET /ping {\"status\":\"healthy\"} 200, port 8080, module entrypoint) as the VI-2 FastAPI/uvicorn fallback ASGI app because bedrock-agentcore is absent from the locked agent_runtime extra (fastapi 0.170.9, uvicorn 0.58.0, google-adk 2.17.1, litellm 1.116.0, mcp 2.4.1 recorded). X-Correlation-Id validated and echoed on every response; outcome mapping ok/confirmation_required/refused -> 200, configuration_error -> 500, InvalidRequestError -> 400, UnauthorizedError -> 401, malformed JSON -> 400. 22 tests; package pytest 173 passed, ruff/format and mypy --strict clean. Residual risk: task 4.2 must provide runtime.entrypoint.handle_request; /ping casing raised in red-flag m-5598 (design lowercase healthy vs AWS docs Healthy/HealthyBusy).",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "d8a3ed73-ba07-4913-a288-66aa0aeb7ac8",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5619"
+}

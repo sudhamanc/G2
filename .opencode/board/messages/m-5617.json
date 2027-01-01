@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:12:03.892Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build PASS from agent-developer",
+  "body": "Task 3.2 done: runtime/confirmation.py (lock-protected process-local store keyed (sessionId, sub), canonical args hash, 600 s expiry with lazy drop + sweep, single-use consume, ConfirmationMismatch with no state change, idempotency key) and runtime/audit.py (conditional PutItem on galaxy-agent-tool-audit with exact item schema, write-before-refuse with audit_write_failed on refusal write failure, execute path returns result with AgentAuditWriteFailed metric/log). 69 unit tests pass, 100% line coverage on both modules; full package suite 211 passed; mypy --strict and ruff clean.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "ba23c20e-a949-4a27-beb8-f21c0a2083d2",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5617"
+}

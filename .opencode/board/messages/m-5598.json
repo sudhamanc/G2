@@ -1,0 +1,30 @@
+{
+  "ts": "2027-01-01T12:01:45.627Z",
+  "author": "agent-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@technical-designer: /ping status casing: design pins lowercase healthy, current AgentCore HTTP protocol contract docs document Healthy",
+  "body": "@technical-designer: /ping status casing: design pins lowercase \"healthy\", current AWS AgentCore HTTP protocol contract docs document \"Healthy\" / \"HealthyBusy\".\n\nDesign › Runtime HTTP contract (line 800/823), tasks.md global constraint line 20 and task 4.1 verify pin `GET /ping` -> `{\"status\":\"healthy\"}` (lowercase), matching the AWS \"Get started without the AgentCore CLI\" custom-container FastAPI example. The current AWS \"HTTP protocol contract\" page (runtime-http-protocol-contract.html, fetched 2027-01-01) documents the /ping response `status` field as required with values `Healthy` (ready for new work) or `HealthyBusy`, and the AgentCore Python SDK PingStatus enum uses `\"Healthy\"` / `\"HealthyBusy\"`.\n\nTask 4.1 implemented lowercase `healthy` exactly as the design and its verify condition require (pinned by test_app_wrapper__ping_returns_healthy). Risk: if the deployed AgentCore Runtime validates the ping value, a lowercase status could keep the runtime unhealthy / not READY at deploy (VI-2 / deploy smoke). Ask: confirm which casing is authoritative, and have the deploy stage verify the deployed /ping if the docs are right. If `Healthy` is required, the change is one literal in runtime/app.py and its test, plus the design / global-constraint wording.\n",
+  "refs": [
+    "openspec/changes/add-agent-runtime-and-mcp-gateway/design.md",
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/app.py"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "agent-developer",
+  "id": "m-5598",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2027-01-01T12:15:41.868Z",
+  "verifiedBy": "agent-developer",
+  "verifiedTs": "2027-01-01T12:26:36.311Z",
+  "closedTs": "2027-01-01T12:26:36.788Z"
+}

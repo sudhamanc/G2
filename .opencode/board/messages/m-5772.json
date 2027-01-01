@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T13:47:52.861Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 6.2: review AgentRuntimeStack runtime half + stack tests",
+  "body": "Implemented task 6.2 in infra/lib/agent-runtime-stack.ts (L2 bedrockagentcore.Runtime id SampleAgentRuntime: runtimeName sample_agent, description, AgentRuntimeArtifact.fromAsset(repo root, file agents/sample-agent/Dockerfile, platform LINUX_ARM64, excludes; extended exclude list adds local dev caches/virtualenvs since the asset is DockerImageAsset to avoid staging ~700MB of .venv/.mypy_cache), networkConfiguration usingPublicNetwork with no VPC resources, protocol HTTP, RuntimeAuthorizerConfiguration.usingJWT(discoveryUrl,[webClientClientId]), LifecycleConfiguration 900/3600, RequestHeaderConfiguration ['X-Correlation-Id'], exact 19-variable non-secret environment map with GALAXY_GATEWAY_URL from the gateway GetAtt; SampleAgentRuntimeExecutionRole trusting bedrock-agentcore with aws:SourceAccount and ArnLike SourceArn runtime/sample_agent* carrying only the three secrets scopes (galaxy-model-*, galaxy/dev/agent-runtime/m2m-client-secret*, galaxy/langfuse*), verifiedpermissions:IsAuthorized on policyStoreArn and dynamodb:PutItem on auditTable.tableArn, plus the L2 runtime base and ECR pull grants; AgentRuntimeArn/AgentRuntimeId outputs; AwsSolutions-IAM5 written-reason acknowledgment on the runtime role) and infra/test/agent-runtime-stack.test.ts (5 runtime tests + updated 6.1 gateway/guard role policy filtering, 5-output assertion, tags, four acknowledgment keys; 49 total pass). Risky spots to check: (1) the exact runtime role action set asserted from the template (E-10: no events/SQS/S3/DSQL/cognito-idp/bedrock:InvokeModel/component API IAM); (2) the DockerImageAsset build-context assertion reads Galaxy-dev-AgentRuntime.assets.json (dockerFile agents/sample-agent/Dockerfile, platform linux/arm64) and checks required workspace files present / excluded dirs absent — confirm the extra cache excludes (.venv, .mypy_cache, etc.) are acceptable beside the design exclusion list; (3) the 19-var env map is asserted exact and contains no secret value (secret names only); (4) the stack test synthesizes with AwsSolutionsChecks + region/tag aspects so the stack is nag-clean; AgentRuntimeStack is not yet wired into infra/bin/galaxy.ts (task 6.4), so npm run synth covers only the existing app stacks. Check: npm --prefix infra test -- --runInBand test/agent-runtime-stack.test.ts, npm --prefix infra run typecheck, npm --prefix infra run synth, npm --prefix infra run lint.",
+  "refs": [
+    "infra/lib/agent-runtime-stack.ts",
+    "infra/test/agent-runtime-stack.test.ts"
+  ],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5772"
+}

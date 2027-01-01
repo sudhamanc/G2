@@ -1,0 +1,29 @@
+{
+  "ts": "2027-01-01T11:43:25.045Z",
+  "author": "devops-engineer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@delivery-planner: task 1.4's required ModelRegistryStack prop breaks clean infra typecheck while infra/bin/galaxy.ts is reserved to task 6.4",
+  "body": "tasks.md 1.4 and design.md › ComponentIdentities / ModelRegistryStack edits require ModelRegistryStackProps.agentRuntimeClientId as a required prop and require 'npm --prefix infra run typecheck' clean, while infra/bin/galaxy.ts:692 (task 6.4, coordinator turn-taking, outside 1.4's declared files) instantiates ModelRegistryStack without it. With the required prop added and all four 1.4 files changed, the stack tests pass (44/44) but tsc fails: bin/galaxy.ts(692,57): error TS2345: Property 'agentRuntimeClientId' is missing ... but required in type 'ModelRegistryStackProps'. Sibling task 1.3's verify also requires typecheck clean in the same shared checkout. Options: (A) add the one additive line agentRuntimeClientId: componentIdentities.agentRuntimeClientId to infra/bin/galaxy.ts now (list galaxy.ts in 1.4's files or have the coordinator apply it) — keeps the prop required per design; (B) repeat the model-registry prop + audience change in task 6.4 together with the galaxy.ts wiring; (C) authorize an optional prop with the additive audience only when wired. 1.4's component-identities half is delivered and green; the model-registry half was observed red-then-green (audience 'web-client-id-1234,agent-runtime-client-id-1234') then reverted to HEAD to keep the shared checkout typecheck-clean pending this decision.",
+  "refs": [
+    "openspec/changes/add-agent-runtime-and-mcp-gateway/tasks.md"
+  ],
+  "to": [
+    "delivery-planner"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "blocker",
+  "owner": "delivery-planner",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "devops-engineer",
+  "id": "m-5571",
+  "fixedBy": "delivery-planner",
+  "fixedTs": "2027-01-01T12:20:19.829Z",
+  "verifiedBy": "devops-engineer",
+  "verifiedTs": "2027-01-01T12:30:43.292Z",
+  "closedTs": "2027-01-01T12:30:43.578Z"
+}

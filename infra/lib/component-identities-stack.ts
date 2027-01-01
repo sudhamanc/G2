@@ -44,6 +44,12 @@ import type { Construct } from 'constructs';
  * …) is one additive entry in {@link PUBLISHER_REGISTRY} + its own stack
  * consuming the client id — no cycle, no split of its stack, no touching
  * Identity.
+ *
+ * **Non-publishing identities:** {@link SIMULATOR_REGISTRY} holds simulator
+ * clients and {@link RUNTIME_REGISTRY} holds the agent runtime's read-only
+ * service identity (add-agent-runtime-and-mcp-gateway task 1.4). Neither
+ * registry's client ids join the hub audience — only `PUBLISHER_REGISTRY`
+ * entries are folded into `componentM2mClientIdList`.
  */
 export interface ComponentIdentitiesStackProps extends cdk.StackProps {
   /** The Cognito user pool id (Identity) — the provisioner's UserPoolId. */
@@ -243,8 +249,39 @@ const SIMULATOR_REGISTRY: readonly PublisherEntry[] = [
   },
 ];
 
-/** Every registry entry (publishers + simulators) the provisioner covers. */
-const ALL_REGISTRY: readonly PublisherEntry[] = [...PUBLISHER_REGISTRY, ...SIMULATOR_REGISTRY];
+/**
+ * The runtime-identity registry (add-agent-runtime-and-mcp-gateway task 1.4;
+ * design › Runtime M2M identity placement, owner-approved amendment D5).
+ * Deliberately **separate** from {@link PUBLISHER_REGISTRY} and {@link
+ * SIMULATOR_REGISTRY}: the agent runtime's one read-only service identity
+ * publishes nothing, so its client id must NOT join the hub's
+ * `GALAXY_AUTH_AUDIENCE` (`componentM2mClientIdList` derives from
+ * `PUBLISHER_REGISTRY` ONLY). The entry uses the same shape as the other
+ * registries (`component`, `clientName`, `secretName`); the delivered
+ * `m2m-provisioner` creates the client (get-or-create by client name) and
+ * writes the returned client secret straight to Secrets Manager — only the
+ * client id is returned to CloudFormation. The secret path is the only
+ * reference to it anywhere in the repository (never a value).
+ */
+const RUNTIME_REGISTRY: readonly PublisherEntry[] = [
+  {
+    component: 'agent-runtime',
+    clientName: 'galaxy-dev-agent-runtime-m2m',
+    secretName: 'galaxy/dev/agent-runtime/m2m-client-secret',
+  },
+];
+
+/**
+ * Every registry entry (publishers + simulators + runtime identities) the
+ * provisioner covers: its secret-path grant and the provisioning loop iterate
+ * ALL_REGISTRY. ONLY `PUBLISHER_REGISTRY` entries join the hub audience
+ * (see {@link ComponentIdentitiesStack.componentM2mClientIdList}).
+ */
+const ALL_REGISTRY: readonly PublisherEntry[] = [
+  ...PUBLISHER_REGISTRY,
+  ...SIMULATOR_REGISTRY,
+  ...RUNTIME_REGISTRY,
+];
 
 export class ComponentIdentitiesStack extends cdk.Stack {
   /**
@@ -350,6 +387,16 @@ export class ComponentIdentitiesStack extends cdk.Stack {
    * change).
    */
   public readonly notificationsClientId: string;
+  /**
+   * The agent-runtime runtime M2M client id (add-agent-runtime-and-mcp-gateway
+   * task 1.4; design › Runtime M2M identity placement — the non-publishing
+   * RUNTIME_REGISTRY entry). Consumed by Galaxy-dev-ModelRegistry's additive
+   * GALAXY_AUTH_AUDIENCE and by Galaxy-dev-AgentRuntime (GALAXY_M2M_CLIENT_ID /
+   * the gateway allowedClients). NOT part of the hub audience: the runtime
+   * identity publishes nothing and `componentM2mClientIdList` derives from
+   * PUBLISHER_REGISTRY only.
+   */
+  public readonly agentRuntimeClientId: string;
 
   constructor(scope: Construct, id: string, props: ComponentIdentitiesStackProps) {
     super(scope, id, props);
@@ -388,9 +435,10 @@ export class ComponentIdentitiesStack extends cdk.Stack {
             'secretsmanager:PutSecretValue',
             'secretsmanager:DescribeSecret',
           ],
-          // Scoped to every registry's secret paths (publishers AND
-          // simulators — the wildcard is confined to each entry's path;
-          // Secrets Manager ARNs carry a random suffix).
+          // Scoped to every registry's secret paths (ALL_REGISTRY: publishers,
+          // simulators AND the non-publishing agent-runtime runtime identity —
+          // the wildcard is confined to each entry's path; Secrets Manager
+          // ARNs carry a random suffix).
           resources: ALL_REGISTRY.map(
             (entry) =>
               `arn:aws:secretsmanager:${region}:${account}:secret:${entry.secretName}*`,
@@ -436,9 +484,14 @@ export class ComponentIdentitiesStack extends cdk.Stack {
     this.orchestrationClientId = this.clientIds['orchestration'];
     this.integrationHubClientId = this.clientIds['integration-hub'];
     this.notificationsClientId = this.clientIds['notifications'];
+    // The runtime M2M client (task 1.4; RUNTIME_REGISTRY) — a read-only service
+    // identity with no publish privilege.
+    this.agentRuntimeClientId = this.clientIds['agent-runtime'];
     // The hub audience list is derived from PUBLISHER_REGISTRY ONLY: the
     // simulator's client id is deliberately excluded (it publishes nothing,
-    // HLD D10 — adding it would grant an unneeded publish privilege).
+    // HLD D10 — adding it would grant an unneeded publish privilege) and so is
+    // the agent runtime's runtime M2M client id (RUNTIME_REGISTRY, task 1.4 —
+    // it publishes nothing; adding it would grant an unneeded publish right).
     this.componentM2mClientIdList = Fn.join(
       ',',
       PUBLISHER_REGISTRY.map((entry) => this.clientIds[entry.component]),
@@ -472,6 +525,16 @@ export class ComponentIdentitiesStack extends cdk.Stack {
       value: simulatorClientIdsJson,
       description: 'component → simulator M2M client id map (ADR-0008 decision 4 registry)',
     });
+    // The agent-runtime runtime M2M client id (add-agent-runtime-and-mcp-gateway
+    // task 1.4; design › Runtime M2M identity placement). Consumed by
+    // Galaxy-dev-ModelRegistry's additive GALAXY_AUTH_AUDIENCE and by
+    // Galaxy-dev-AgentRuntime; NOT folded into the hub audience
+    // (componentM2mClientIdList derives from PUBLISHER_REGISTRY only).
+    new CfnOutput(this, 'AgentRuntimeClientId', {
+      value: this.agentRuntimeClientId,
+      description:
+        'agent-runtime runtime M2M client id (non-publishing RUNTIME_REGISTRY identity)',
+    });
 
     // ---------------------------------------------------------- acknowledgments
     // Documented cdk-nag suppressions (written reasons), matching the identity
@@ -496,7 +559,8 @@ export class ComponentIdentitiesStack extends cdk.Stack {
     const iam5Reason =
       'Secrets Manager appends a random suffix to secret ARNs, so the secret-path grants ' +
       'use a trailing wildcard; the wildcard is confined to the ADR-0004 registry secret ' +
-      'paths (galaxy/dev/<component>/m2m-client-secret).';
+      'paths (galaxy/dev/<component>/m2m-client-secret), including the non-publishing ' +
+      'agent-runtime runtime identity entry (galaxy/dev/agent-runtime/m2m-client-secret).';
 
     Validations.of(provisionerFunction).acknowledge({ id: 'AwsSolutions-L1', reason: l1Reason });
     if (provisionerFunction.role) {

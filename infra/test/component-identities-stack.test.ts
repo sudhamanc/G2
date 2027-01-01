@@ -17,12 +17,17 @@ import { ComponentIdentitiesStack } from '../lib/component-identities-stack';
  *    `Custom::GalaxyComponentM2MClient` with the dedicated client name +
  *    secret path + user pool id (get-or-create by client name — it ADOPTS the
  *    already-deployed client);
- *  - the outputs: `PublisherClientIds` (the component→client-id map) and
- *    `ComponentM2mClientIdList` (comma-joined, consumed by EventHub's audience);
+ *  - the outputs: `PublisherClientIds` (the component→client-id map),
+ *    `ComponentM2mClientIdList` (comma-joined, consumed by EventHub's audience),
+ *    `SimulatorClientIds` and `AgentRuntimeClientId`;
  *  - the provisioner IAM: cognito-idp client-management + secretsmanager scoped
  *    to the registry's secret paths; NO Verified Permissions / DSQL / DynamoDB;
- *  - the public properties (productCatalogClientId, componentM2mClientIdList)
- *    are deploy-time tokens.
+ *  - the public properties (productCatalogClientId, componentM2mClientIdList,
+ *    agentRuntimeClientId) are deploy-time tokens;
+ *  - add-agent-runtime-and-mcp-gateway task 1.4: the agent-runtime runtime M2M
+ *    client is provisioned in the non-publishing `RUNTIME_REGISTRY`; its client
+ *    id is absent from `ComponentM2mClientIdList` (H-7 / E-3 — it never joins
+ *    the hub audience) and its secret path is covered by the provisioner grant.
  */
 
 let cachedTemplate: Template | undefined;
@@ -220,14 +225,27 @@ describe('ComponentIdentitiesStack — registry (ADR-0004)', () => {
     expect(synthComponentIdentities().stack.integrationHubClientId).not.toBe('');
   });
 
-  test('the stack has exactly thirteen registry entries (product-catalog, service-catalog, product-ordering, service-ordering, party-account, inventory-sync, project-management, model-registry, billing-bridge, orchestration, integration-hub, notifications, cpq-simulator)', () => {
+  test('the agent-runtime runtime M2M client is provisioned in the non-publishing RUNTIME_REGISTRY (task 1.4)', () => {
+    // add-agent-runtime-and-mcp-gateway task 1.4 (design › Runtime M2M identity
+    // placement, D5): one read-only runtime identity, provisioned by the
+    // delivered m2m-provisioner (get-or-create by client name; the secret is
+    // written straight to Secrets Manager, never returned to CloudFormation).
+    synthComponentIdentities().template.hasResourceProperties('Custom::GalaxyComponentM2MClient', {
+      ClientName: 'galaxy-dev-agent-runtime-m2m',
+      SecretName: 'galaxy/dev/agent-runtime/m2m-client-secret',
+      UserPoolId: 'user-pool-id-1234',
+    });
+    expect(synthComponentIdentities().stack.agentRuntimeClientId).not.toBe('');
+  });
+
+  test('the stack has exactly fourteen registry entries (product-catalog, service-catalog, product-ordering, service-ordering, party-account, inventory-sync, project-management, model-registry, billing-bridge, orchestration, integration-hub, notifications, cpq-simulator, agent-runtime)', () => {
     const resources = synthComponentIdentities().template.findResources(
       'Custom::GalaxyComponentM2MClient',
     );
-    expect(Object.keys(resources)).toHaveLength(13);
+    expect(Object.keys(resources)).toHaveLength(14);
   });
 
-  test('all thirteen client ids join the PublisherClientIds and SimulatorClientIds maps', () => {
+  test('all thirteen publisher and simulator client ids join the PublisherClientIds and SimulatorClientIds maps (the runtime client joins neither)', () => {
     const outputs = JSON.stringify(synthComponentIdentities().template.toJSON().Outputs);
     expect(outputs).toContain('service-catalog');
     expect(outputs).toContain('product-ordering');
@@ -255,9 +273,17 @@ describe('ComponentIdentitiesStack — registry (ADR-0004)', () => {
     expect(outputs).toContain('M2MClientnotifications');
     expect(outputs).toContain('M2MClientcpqsimulator');
     expect(outputs).toContain('SimulatorClientIds');
+    // The runtime M2M client is in neither the publisher nor the simulator
+    // map (task 1.4: RUNTIME_REGISTRY is non-publishing and non-simulator).
+    const maps = synthComponentIdentities().template.toJSON().Outputs as Record<
+      string,
+      { Value?: unknown }
+    >;
+    expect(JSON.stringify(maps['PublisherClientIds']?.Value ?? {})).not.toContain('agent-runtime');
+    expect(JSON.stringify(maps['SimulatorClientIds']?.Value ?? {})).not.toContain('agent-runtime');
   });
 
-  test('the hub audience list does NOT contain the simulator client id (HLD D10)', () => {
+  test('the hub audience list does NOT contain the simulator client id (HLD D10) and NOT the runtime client id (task 1.4, H-7/E-3)', () => {
     // The simulator publishes nothing, so its client id must NOT be folded
     // into the hub's GALAXY_AUTH_AUDIENCE. The ComponentM2mClientIdList
     // output is an Fn::Join over the PUBLISHER_REGISTRY client ids only;
@@ -287,26 +313,36 @@ describe('ComponentIdentitiesStack — registry (ADR-0004)', () => {
     // ... and NOT the simulator resource.
     expect(audienceJson).not.toContain('M2MClientcpqsimulator');
     expect(audienceJson).not.toContain('cpq-simulator');
+    // add-agent-runtime-and-mcp-gateway task 1.4 (H-7/E-3): the runtime M2M
+    // client is in the non-publishing RUNTIME_REGISTRY and is deliberately NOT
+    // folded into the hub audience (componentM2mClientIdList derives from
+    // PUBLISHER_REGISTRY only).
+    expect(audienceJson).not.toContain('M2MClientagentruntime');
+    expect(audienceJson).not.toContain('agent-runtime');
     // The public property is derived from PUBLISHER_REGISTRY only: it must
-    // not be the simulator id. (Both are deploy-time tokens; the structural
-    // assertion above is the real guarantee.)
+    // not be the simulator or the runtime identity id. (All deploy-time tokens;
+    // the structural assertion above is the real guarantee.)
     const { stack } = synthComponentIdentities();
     expect(stack.componentM2mClientIdList).not.toBe(stack.cpqSimulatorClientId);
+    expect(stack.componentM2mClientIdList).not.toBe(stack.agentRuntimeClientId);
   });
 });
 
 describe('ComponentIdentitiesStack — outputs', () => {
-  test('PublisherClientIds, ComponentM2mClientIdList and SimulatorClientIds are the outputs', () => {
+  test('PublisherClientIds, ComponentM2mClientIdList, SimulatorClientIds and AgentRuntimeClientId are the outputs', () => {
     const template = synthComponentIdentities().template.toJSON();
     const outputs = (template.Outputs ?? {}) as Record<string, { Value?: unknown }>;
     const keys = Object.keys(outputs);
-    expect(keys).toHaveLength(3);
+    expect(keys).toHaveLength(4);
     const json = JSON.stringify(outputs);
     // The map names the product-catalog component; the list is the comma-joined ids.
     expect(json).toContain('product-catalog');
     expect(json).toContain('PublisherClientIds');
     expect(json).toContain('ComponentM2mClientIdList');
     expect(json).toContain('SimulatorClientIds');
+    // add-agent-runtime-and-mcp-gateway task 1.4: the runtime M2M client id
+    // output consumed by Galaxy-dev-ModelRegistry and Galaxy-dev-AgentRuntime.
+    expect(json).toContain('AgentRuntimeClientId');
   });
 
   test('the public properties are deploy-time tokens (resolved by CloudFormation)', () => {
@@ -315,6 +351,7 @@ describe('ComponentIdentitiesStack — outputs', () => {
     // NOT be a plain literal (it only exists at deploy time).
     expect(stack.productCatalogClientId).not.toBe('');
     expect(stack.productOrderingClientId).not.toBe('');
+    expect(stack.agentRuntimeClientId).not.toBe('');
     expect(stack.componentM2mClientIdList).not.toBe('');
     // In the synthesized template the client id renders as an Fn::GetAtt
     // reference to the custom resource (ClientId), resolved by CloudFormation.
@@ -376,6 +413,10 @@ describe('ComponentIdentitiesStack — IAM (least privilege)', () => {
     // path joins the provisioner's scoped grant (same provisioner, whole
     // registry).
     expect(secrets).toContain('secret:galaxy/dev/integration-hub/m2m-client-secret');
+    // add-agent-runtime-and-mcp-gateway task 1.4 (E-11): the runtime M2M
+    // client's secret path joins the provisioner's scoped grant (ALL_REGISTRY
+    // = publishers + simulators + RUNTIME_REGISTRY). Name only, never a value.
+    expect(secrets).toContain('secret:galaxy/dev/agent-runtime/m2m-client-secret');
     expect(secrets).toContain('secretsmanager:PutSecretValue');
     expect(secrets).toContain('secretsmanager:DescribeSecret');
   });

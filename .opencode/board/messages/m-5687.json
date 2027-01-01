@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:51:23.808Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: build PASS from devops-engineer",
+  "body": "Added infra/test/agent-runtime-stack.test.ts with 31 generator unit tests covering allowlist resolution, header exclusion, description composition/truncation, cycle-safe ref inlining, allOf/oneOf/anyOf flattening, real-contract documents, ordering, duplicate tool names, CLI --out/--servers-url/--manifest/missing-operation. Red observed genuinely by temporarily replacing gateway-spec.ts with a throwing stub (backed up, restored byte-identical, never committed): 30 of 31 failed; after correcting three hand-derived expectations and re-observing red on the final file, the same command passed 31/31. The three generator modules are unchanged. Typecheck, eslint and all CLI verification commands pass. Task 6.1 extends the same test file.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "f4a188af-5af9-4443-887c-af2346e6e452",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5687"
+}
