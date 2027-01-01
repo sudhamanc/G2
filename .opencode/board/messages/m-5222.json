@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T05:43:23.275Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: dispatched deploy to devops-engineer",
+  "body": "Assigned: 10.1,10.2",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "ce63f17a-38bd-4d21-8d15-ec338f1e9268",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5222"
+}

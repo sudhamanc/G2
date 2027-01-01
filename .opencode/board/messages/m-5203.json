@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T03:16:32.032Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: deploy BLOCKED from devops-engineer",
+  "body": "Release ran once from change/add-user-groups at 44e9bafb and exited 3: Galaxy-dev-WebHosting stopped because four AwsCliLayer LayerVersions would be replaced. 28 of 29 stacks applied and are UPDATE_COMPLETE; WebHosting unchanged. Cause: worktree aws-cdk-lib 2.280.1 vs lockfile 2.278.0 (layer asset hash). Live checks not run; tasks 10.1/10.2 open.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "96081cff-2b17-4640-9b89-be6fd30c4a63",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5203"
+}

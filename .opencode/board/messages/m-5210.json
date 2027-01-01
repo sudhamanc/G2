@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T05:27:56.645Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: docs PASS from tech-writer",
+  "body": "Updated docs/runbooks/user-groups.md and docs/demo/add-user-groups.md only. Runbook: seeded user/assignment facts now match scripts/seed_pm_assignment_and_checklists.py (pm-1 -> customer-a; pm-2 -> customer-a and customer-b; pm-3 no direct assignment; pgm-1 programManager supervises pm-1 and pm-2; dev keeps them, never edit/delete them) and fixed smoke script; section 7 rewritten to fixed script exactly (pm-3 precondition with stop-on-false; pm-3-admin temporary group proving group-admin designation grants no coverage then deleted; pm-1 admin adds pm-3; admin adds pm-2 201 with no coverage assertions on pm-2; pm-3 next-request coverage and refusals; deletion revokes pm-3; --claim-project opt-in off by default; temp groups always deleted in finally; self-check 56 PASS). Status text points to deploy-report.md (release applied; first smoke 20 PASS/6 FAIL on seeded data; fixed smoke rerun pending) and never claims deploy/live smoke passed; real-VP/DSQL facts attributed to deploy report; stale pending-test text replaced. Demo: intro/setup real seeded assignments; Beat 0 uses pm-3; Beat 2 honest about pm-1/pm-2 and seeded coverage; Beat 4 asserts pm-3 next-request coverage; Beat 3 notes opt-in claim; Reset checks pm-3 revocation; gate table/limitations updated.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "0ce8beb5-b940-4ce8-a9be-8da7e388e309",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5210"
+}

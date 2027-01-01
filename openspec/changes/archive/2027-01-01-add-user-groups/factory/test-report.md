@@ -1,12 +1,12 @@
 # Test report: add-user-groups
 Verdict: PASS
 Validation receipt: d00e6352-f365-4f4c-bf8f-0f256a887ca9:1
-Implementation digest: 2401dbe12d7925a9136a71dd2383b5c233395b37b9239484e32d3b810aa2376a
-Run: 2026-12-31T06:25:17Z · bf9dee55
+Implementation digest: 52b0a6df723ce30fc4f036ce6eb325912eb7028dfe085630475c2d11bb0c622a
+Run: 2027-01-01T05:38:20Z · 44e9bafb
 
-Re-test after review fix F-1 (party-account fail-closed coverage resolution; owner fix run `1b825514-236c-49b2-afa7-266ea5e82e9e` recorded PASS): `services/party-account/src/party_account/reads.py` now resolves the collection row filter once and fails closed on any transient coverage-read failure (503 `PolicyServiceUnavailable`, zero rows/paging headers, zero VP calls, one `request.unavailable` audit row) rather than falling back to an unfiltered query. The new regression test `services/party-account/tests/test_reads.py::test_transient_collection_coverage_failure_fails_closed_503_with_audit` is mapped below; the advisory findings F-2..F-6 from the reviews are recorded for follow-up and are non-blocking per the reviews. All suites below were re-run fresh in this checkout after the F-1 fix.
+Re-test after the smoke-script and docs updates (SMOKE-FIX-1 `scripts/smoke_user_groups.py`, recorded PASS in run `7f68b537`; SMOKE-DOCS `docs/runbooks/user-groups.md` + `docs/demo/add-user-groups.md`, recorded PASS in run `0ce8beb5`): the script now uses `pm-3` for every coverage assertion (dev keeps seeded direct assignments `pm-1` → `customer-a`, `pm-2` → `customer-a`/`customer-b`), proves a temporary `pm-3`-administered group grants no coverage and removes it, always deletes temporary groups in a `finally` block, and makes the project-claim leg opt-in via `--claim-project` (off by default). `uv run python scripts/smoke_user_groups.py --self-check` exits 0 with **56 PASS / 0 FAIL** (see SMOKE-FIX-1 mapping below). `factory/deploy-report.md` now records the single live dev release and smoke rerun; the live smoke is a deploy-stage operator gate, not a test-stage run. The F-1 fix in `services/party-account` is unchanged since the prior receipt and is re-tested green below; the advisory findings F-2..F-6 from the reviews remain recorded for follow-up and are non-blocking per the reviews. All suites below were re-run fresh in this checkout after the smoke/docs updates.
 
-Tasks 8.1–8.7 complete. Every `#### Scenario:` in `specs/identity-access/spec.md`, `specs/party-account/spec.md` and `specs/studio/spec.md` maps to at least one named passing test — **80/80 scenarios mapped, 0 unmapped, 0 failing**. All relevant local suites are green; coverage is ≥ 80% lines on every changed package (seed measured with the integration seed leg: 92%). `npx openspec validate add-user-groups --strict` passes. The two delivered harness failures covered by task 8.7 are fixed (appsync harness fake aligned to the shared coverage queries and group cases added; PM contract fail-injection narrowed to the `identity_user` status read) with every existing assertion kept. No product defects remain. Live dev/cloud suites were not run in this test stage (deploy has not run), and `tests/security/secret_scan_gate.py` could not run because no AWS/Langfuse credential is available (`LoginRefreshRequired`, exit 2) — recorded under Operational evidence.
+Tasks 8.1–8.7 complete. Every `#### Scenario:` in `specs/identity-access/spec.md`, `specs/party-account/spec.md` and `specs/studio/spec.md` maps to at least one named passing test — **80/80 scenarios mapped, 0 unmapped, 0 failing**. All relevant local suites are green; coverage is ≥ 80% lines on every changed package (seed measured with the integration seed leg: 92%). `npx openspec validate add-user-groups --strict` passes. The two delivered harness failures covered by task 8.7 are fixed (appsync harness fake aligned to the shared coverage queries and group cases added; PM contract fail-injection narrowed to the `identity_user` status read) with every existing assertion kept. No product defects remain. Live dev/cloud suites were not run in this test stage; `tests/security/secret_scan_gate.py` was not rerun per the human decision recorded in `factory/deploy-report.md` (FAILED WITH ACCEPTED FINDINGS; no real secret, nothing from this change) — recorded under Operational evidence.
 
 ## Traceability
 
@@ -73,6 +73,19 @@ Legend: `IA-UNIT` = `services/identity-access/tests/`; `PC-UNIT` = `packages/py-
 |---|---|---|---|
 | F-1 review fix (party-account fail-closed coverage resolution) | Transient one-shot coverage-read failure on a non-admin caller fails closed for the customer, party-role and account collections — 503 `PolicyServiceUnavailable`, zero rows, no paging headers, no policy call, one `request.unavailable` audit row; never `row_filter=None` | PA-UNIT::test_reads.py::test_transient_collection_coverage_failure_fails_closed_503_with_audit | PASS |
 
+### SMOKE-FIX-1 mapping — smoke script and docs (task 7.1 / 8.6; outside the 80 spec scenarios)
+
+| Item | Evidence | Result |
+|---|---|---|
+| Smoke self-check (all live legs + negative controls) | `uv run python scripts/smoke_user_groups.py --self-check` — exit 0, **56 PASS / 0 FAIL**; static guard rejects deploy/destroy calls, shell commands and order submission; own source clean | PASS |
+| Dev-shape coverage and `pm-3` coverage legs (SMOKE-FIX-1) | Self-check fake mirrors dev direct assignments (`pm-1`/`pm-2` covered, `pm-3` none); passing run proves `pm-3` precondition, group-member read of covered `customer-b` record/collection, `customer-a` record and filter 403 TMF Error with correlation id, delete revokes next request | PASS |
+| Admin designation grants no coverage | Temporary "Smoke PM-3 admin group" administered by `pm-3` covering `customer-b` with no members: `groupAdmin: true`, list shows only that group, `customer-b` record 403 and collection empty; group deleted and `pm-3` returns to `{false,false}`; negative control rejects a fake where administering grants the customers | PASS |
+| Opt-in project claim | `--claim-project` off by default (self-check asserts no project claimed); negative/positive controls cover claim on/off and `galaxy-pm` owning the unassigned `customer-a` project when opted in | PASS |
+| Cleanup after failures | Both temporary groups are deleted in `finally` even when delete legs fail; self-check asserts groups absent after failed run; a second consecutive smoke run on a fresh fake passes | PASS |
+| Other smoke controls | 503 policy outage fail-closed mapping (`PolicyServiceUnavailable`, TMF Error, correlation echoed), authority booleans-only, group-admin list exactly one administered group, idempotent replay with current correlation id, group-admin membership permit cross-group/unauthorised 403, admin unknown id 404, refusal body/correlation/permissive PATCH/no-revoke controls | PASS |
+| Docs updated (SMOKE-DOCS) | `docs/runbooks/user-groups.md` documents the `pm-3` smoke fix, pending status wording, evidence commands and dev rules; `docs/demo/add-user-groups.md` documents the smoke beat, opt-in claim and reset notes; both recorded PASS in run `0ce8beb5` | PASS |
+| Live smoke | Not run in this test stage (dev-stage operator gate; the single live smoke rerun is recorded in `factory/deploy-report.md`) | SKIP (deploy stage) |
+
 ### party-account — specs/party-account/spec.md (8 scenarios)
 
 | Capability | Requirement | Scenario | Test(s) | Result |
@@ -123,39 +136,40 @@ Legend: `IA-UNIT` = `services/identity-access/tests/`; `PC-UNIT` = `packages/py-
 | Non-member removal / non-administered target: 404 for admin, identical 403 for non-admin with no existence oracle; malformed id 404 admin; group admin POST unknown/non-administered group 403 before load | IA-UNIT::test_group_members.py::test_admin_removing_non_member_is_404_with_no_audit, test_non_admin_removing_unknown_or_other_group_member_is_403_identically, test_group_admin_add_to_non_administered_group_is_403_before_load, test_group_admin_add_to_unknown_group_is_403_no_oracle; UG-CONTRACT::test_group_member_delete_errors, test_group_member_create_errors; UG-SEC::test_no_existence_oracle_for_group_admin_admin_gets_404 | PASS |
 | Group-admin search: blank/whitespace/>100 → 400; email NULL never matches; `status=disabled` 200 empty; LIKE wildcards escaped; response carries only User fields | IA-UNIT::test_users.py::test_search_directory__invalid_search_and_status_are_400_before_policy_call, test_search_directory__group_admin_with_disabled_status_is_200_empty_and_no_query, test_search_directory__email_null_never_matches, test_search_directory__like_wildcards_are_escaped, test_search_directory__matches_email_only_never_user_id; UG-CONTRACT::test_user_search_validates_term_and_combines_with_status; UG-SEC::test_group_admin_search_returns_user_fields_only_and_no_leak, test_refusal_and_search_logs_carry_no_search_term_email_or_payload | PASS |
 | F-1 review fix re-test: party-account collection handlers fail closed on a transient coverage-read failure | PA-UNIT::test_reads.py::test_transient_collection_coverage_failure_fails_closed_503_with_audit | PASS |
+| SMOKE-FIX-1 smoke-script mapping: `pm-3` coverage legs, admin designation no coverage, `finally` cleanup, opt-in `--claim-project`, negative controls | `scripts/smoke_user_groups.py --self-check` (56 PASS / 0 FAIL, exit 0) | PASS |
 
 ## Suites
 
 | Suite | Passed | Failed | Skipped | Duration |
 |---|---|---|---|---|
-| `packages/py-common` (`uv run pytest packages/py-common/tests -q --cov=galaxy_common`) | 714 | 0 | 0 | 9.17 s |
-| `services/identity-access` (`uv run pytest services/identity-access/tests -q --cov=identity_access`) | 294 | 0 | 0 | 2.50 s |
-| `services/party-account` (`uv run pytest services/party-account/tests -q --cov=party_account`) | 188 | 0 | 0 | 3.07 s |
-| `infra/lambda/portal-events-authorizer` (`uv run --with pytest-cov --directory infra/lambda/portal-events-authorizer pytest tests -q --cov=galaxy_portal_events_authorizer`) | 39 | 0 | 0 | 1.53 s |
-| `infra/lambda/seed` unit (`uv run --with pytest-cov --directory infra/lambda/seed pytest tests -q --cov=galaxy_seed`) | 15 | 0 | 0 | 0.06 s |
-| `infra/lambda/seed` unit + `test_user_groups.py` seed leg (`PYTHONPATH=infra/lambda/seed/src uv run --with pytest-cov pytest infra/lambda/seed/tests tests/integration/test_user_groups.py -q --cov=galaxy_seed`) | 23 | 0 | 0 | 2.13 s |
-| `infra/lambda/migrations` (`uv run --with pytest-cov --directory infra/lambda/migrations pytest tests -q --cov=galaxy_migrations`) | 13 | 0 | 0 | 0.05 s |
-| Contract 8.2 (`uv run --with schemathesis pytest tests/contract/test_identity_access_contract.py tests/contract/test_user_groups.py tests/contract/test_party_account_contract.py -q`) | 124 | 0 | 0 | 54.63 s |
-| Contract 8.1 combined four (`identity_access_contract`, `party_account_contract`, `project_management_contract`, `service_catalog_contract`; `--with schemathesis`) | 632 | 0 | 0 | 199.75 s |
-| Contract 8.7 PM (`uv run --with schemathesis pytest tests/contract/test_project_management_contract.py -q`) | 316 | 0 | 0 | 108.55 s |
-| Contract service-catalog (`test_service_catalog_contract.py`) | 212 | 0 | 0 | 63.40 s |
-| Security user-groups + party (`uv run pytest tests/security/test_user_groups.py tests/security/test_party_account_security.py -q`) | 45 | 0 | 1 (cloud-gated) | 1.57 s |
-| Security party real Cedar (`uv run --with cedarpy pytest tests/security/test_party_account_security.py -q`) | 29 | 0 | 0 | 0.94 s |
-| Security AppSync (`uv run pytest tests/security/test_pm_assignment_appsync_auth.py -q`) | 11 | 0 | 0 | 0.67 s |
-| Security scope-order + PM policy (`uv run --with cedarpy pytest tests/security/test_pm_assignment_policy.py tests/security/test_scope_order_reads_to_assigned_customers.py -q`) | 165 | 0 | 0 | 3.47 s |
-| Security secret-scan tests (`tests/security/test_secret_scan_gate.py tests/security/test_secret_inspection.py`) | 15 | 0 | 2 (cloud-gated) | 0.68 s |
-| Integration 8.4 (`uv run pytest tests/integration/test_user_groups.py tests/integration/test_pm_assignment_local.py tests/integration/test_pm_assignment_target_coverage.py -q`) | 29 | 0 | 0 | 4.60 s |
-| Infra Jest (`npm --prefix infra test -- --runInBand`) — 36 suites | 823 | 0 | 0 | 18.34 s |
-| `packages/ui-kit` (`npm --prefix packages/ui-kit test` / `-- --coverage`) | 147 | 0 | 0 | 1.64 s |
-| `packages/api-clients` (`npm --prefix packages/api-clients test`) | 15 | 0 | 0 | 0.044 s |
-| `apps/studio` (`npm --prefix apps/studio test -- --coverage`) | 338 | 0 | 0 | 4.13 s |
-| Playwright e2e mocked (`GALAXY_STUDIO_BASE_URL=http://127.0.0.1:8765 npx playwright test tests/e2e/users-and-groups.spec.ts`) | 23 | 0 | 0 | 4.10 s |
+| `packages/py-common` (`uv run pytest packages/py-common/tests -q --cov=galaxy_common`) | 714 | 0 | 0 | 21.87 s |
+| `services/identity-access` (`uv run pytest services/identity-access/tests -q --cov=identity_access`) | 294 | 0 | 0 | 3.59 s |
+| `services/party-account` (`uv run pytest services/party-account/tests -q --cov=party_account`) | 188 | 0 | 0 | 7.63 s |
+| `infra/lambda/portal-events-authorizer` (`uv run --with pytest-cov --directory infra/lambda/portal-events-authorizer pytest tests -q --cov=galaxy_portal_events_authorizer`) | 39 | 0 | 0 | 4.22 s |
+| `infra/lambda/seed` unit (`uv run --with pytest-cov --directory infra/lambda/seed pytest tests -q --cov=galaxy_seed`) | 15 | 0 | 0 | 0.14 s |
+| `infra/lambda/seed` unit + `test_user_groups.py` seed leg (`PYTHONPATH=infra/lambda/seed/src uv run --with pytest-cov pytest infra/lambda/seed/tests tests/integration/test_user_groups.py -q --cov=galaxy_seed`) | 23 | 0 | 0 | 4.94 s |
+| `infra/lambda/migrations` (`uv run --with pytest-cov --directory infra/lambda/migrations pytest tests -q --cov=galaxy_migrations`) | 13 | 0 | 0 | 0.12 s |
+| Contract 8.2 (`uv run --with schemathesis pytest tests/contract/test_identity_access_contract.py tests/contract/test_user_groups.py tests/contract/test_party_account_contract.py -q`) | 124 | 0 | 0 | 86.74 s |
+| Contract 8.1 combined four (`identity_access_contract`, `party_account_contract`, `project_management_contract`, `service_catalog_contract`; `--with schemathesis`) | 632 | 0 | 0 | 309.03 s |
+| Contract 8.7 PM (`uv run --with schemathesis pytest tests/contract/test_project_management_contract.py -q`) | 316 | 0 | 0 | 162.86 s |
+| Contract service-catalog (`test_service_catalog_contract.py`) | 212 | 0 | 0 | 100.81 s |
+| Security user-groups + party (`uv run pytest tests/security/test_user_groups.py tests/security/test_party_account_security.py -q`) | 45 | 0 | 1 (cloud-gated) | 4.19 s |
+| Security party real Cedar (`uv run --with cedarpy pytest tests/security/test_party_account_security.py -q`) | 29 | 0 | 0 | 2.94 s |
+| Security AppSync (`uv run pytest tests/security/test_pm_assignment_appsync_auth.py -q`) | 11 | 0 | 0 | 1.83 s |
+| Security scope-order + PM policy (`uv run --with cedarpy pytest tests/security/test_pm_assignment_policy.py tests/security/test_scope_order_reads_to_assigned_customers.py -q`) | 165 | 0 | 0 | 8.69 s |
+| Security secret-scan tests (`tests/security/test_secret_scan_gate.py tests/security/test_secret_inspection.py`) | 15 | 0 | 2 (cloud-gated) | 1.50 s |
+| Integration 8.4 (`uv run pytest tests/integration/test_user_groups.py tests/integration/test_pm_assignment_local.py tests/integration/test_pm_assignment_target_coverage.py -q`) | 29 | 0 | 0 | 11.56 s |
+| Infra Jest (`npm --prefix infra test -- --runInBand`) — 36 suites | 823 | 0 | 0 | 29.70 s |
+| `packages/ui-kit` (`npm --prefix packages/ui-kit test` / `-- --coverage`) | 147 | 0 | 0 | 3.55 s |
+| `packages/api-clients` (`npm --prefix packages/api-clients test`) | 15 | 0 | 0 | 0.103 s |
+| `apps/studio` (`npm --prefix apps/studio test -- --coverage`) | 338 | 0 | 0 | 8.77 s |
+| Playwright e2e mocked (`GALAXY_STUDIO_BASE_URL=http://127.0.0.1:8765 npx playwright test tests/e2e/users-and-groups.spec.ts`) | 23 | 0 | 0 | 8.80 s |
 | Playwright e2e clean skip (`npx playwright test tests/e2e/users-and-groups.spec.ts`, no `GALAXY_STUDIO_BASE_URL`) | 0 | 0 | 23 | exit 0 |
-| Smoke self-check (`uv run python scripts/smoke_user_groups.py --self-check`) | all legs/negative controls PASS | 0 | — | exit 0 |
+| Smoke self-check (`uv run python scripts/smoke_user_groups.py --self-check`) | 56 PASS / 0 FAIL | 0 | — | exit 0 |
 | OpenSpec strict (`npx openspec validate add-user-groups --strict`) | valid | 0 | — | exit 0 |
-| Ruff on new test files (`tests/contract/test_user_groups.py`, `tests/security/test_user_groups.py`, `tests/integration/test_user_groups.py`) | clean | 0 | — | exit 0 |
+| Ruff on new test files and smoke script (`tests/contract/test_user_groups.py`, `tests/security/test_user_groups.py`, `tests/integration/test_user_groups.py`, `scripts/smoke_user_groups.py`; `ruff format --check` smoke) | clean | 0 | — | exit 0 |
 
-Environment-limited exclusions (not product or test failures): a directory-wide `uv run pytest tests/security` cannot collect `test_inventory_sync_security.py` (`inventory_sync` not installed in the root venv); a directory-wide `uv run pytest tests/integration` cannot collect `test_manual_task_local.py` (`aws_durable_execution_sdk_python_testing` absent); `uv run python tests/security/secret_scan_gate.py` exits 2 with `LoginRefreshRequired` (no AWS/Langfuse session). The relevant named suites above were run individually and are green. Live `*_dev` suites and cloud-marked legs were not run: dev deploy has not run in this stage and the dev rules prohibit live calls during the test stage.
+Environment-limited exclusions (not product or test failures): a directory-wide `uv run pytest tests/security` cannot collect `test_inventory_sync_security.py` (`inventory_sync` not installed in the root venv); a directory-wide `uv run pytest tests/integration` cannot collect `test_manual_task_local.py` (`aws_durable_execution_sdk_python_testing` absent). `tests/security/secret_scan_gate.py` was not rerun in this retest per the human decision recorded in `factory/deploy-report.md` — the full offline scan result is **FAILED WITH ACCEPTED FINDINGS** (no real secret; nothing comes from this change), and the live scan is not rerun for this change. The relevant named suites above were run individually and are green. Live `*_dev` suites and cloud-marked legs were not run: dev lambda calls are prohibited in the test stage and handled by the deploy-stage operator gate.
 
 ## Coverage
 
@@ -194,7 +208,8 @@ Also verified `npx openspec validate add-user-groups --strict`: `Change 'add-use
 - Like/escape and name bounds on local Postgres: `UG-INT::test_migrations_0015_0021_apply_and_group_constraints_and_like_escape` (CHECK length rejects `''` and 201 chars; `LIKE … ESCAPE '\'` literal `%`/`_` matching); documented fallbacks (Python ≤50-row mirror filter; `CHECK(name <> '')` + handler 200-bound) recorded in that test's module docstring for dev-cluster re-confirmation (task 10.2).
 - Cedar statements/counts: `npm --prefix infra test` (823 passed, 36 suites) asserts 23 identity policies (`action ==` 17, role-keyed 15), schema actions 59, exact five statements, `principal is User`, no Client grant; party-account stack test asserts 9 policies and the two exact `programManager` `readPartyData` statements with 7 delivered statements byte-identical; real Cedar (`cedarpy`) asserts PGM collection allow, record allow (including unsorted `assignedCustomers`)/deny, PM allow/deny, admin allow, named-Client allow/other Client deny, non-PM/non-admin deny, and the drift guard with `principal.roles.contains("programManager")` (`PA-SEC` 29 passed).
 - Seed role record and idempotency over real schema: `UG-INT::test_seed_galaxy_pm_role_record_permits_claim_and_seed_is_idempotent` (one role row, one `galaxy-pm` user-role row after two runs, galaxy-admin none, active PM + customer-a coverage), `PM-LOCAL::test_seeded_galaxy_pm_role_record_permits_claim_local` (claim 200, owner galaxy-pm, one claim history row), `SEED-UNIT` 15 passed.
-- Missing/live evidence: no live AWS/dev load or smoke numbers in this stage (deploy has not run); Playwright live dev run not performed (the spec runs fully against mocked routes/local SPA build: 23/23 passed, and skips cleanly with 23 skipped when `GALAXY_STUDIO_BASE_URL` is unset). `secret_scan_gate.py` unavailable (`LoginRefreshRequired`, exit 2); repository secret-scan tests pass 15 with 2 cloud-gated skips.
+- SMOKE-FIX-1 verification (local, no live calls): `uv run python scripts/smoke_user_groups.py --self-check` exits 0 with **56 PASS / 0 FAIL**; the fake mirrors dev's seeded direct assignments (`pm-1` and `pm-2` covered, `pm-3` none); every coverage assertion uses `pm-3`, a temporary `pm-3`-admin group proves admin designation grants no coverage and is removed, cleanup runs in `finally` after failed legs, `--claim-project` is opt-in and off by default, and the static guard rejects deploy/destroy/shell/order submission. The live smoke rerun is recorded in `factory/deploy-report.md` as a deploy-stage operator gate (not rerun here); `docs/runbooks/user-groups.md` and `docs/demo/add-user-groups.md` were updated (SMOKE-DOCS run `0ce8beb5`, recorded PASS).
+- Missing/live evidence: no live AWS/dev load or live smoke numbers in this stage (deploy-stage operator gate); Playwright live dev run not performed (the spec runs fully against mocked routes/local SPA build: 23/23 passed, and skips cleanly with 23 skipped when `GALAXY_STUDIO_BASE_URL` is unset). The full offline secret scan result is recorded as FAILED WITH ACCEPTED FINDINGS in `factory/deploy-report.md` (human decision; live scan not rerun for this change); repository secret-scan tests pass 15 with 2 cloud-gated skips.
 
 ## Defects
 
