@@ -19,12 +19,17 @@ WORKDIR /app
 RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin galaxy && \
     chown galaxy:galaxy /app
 
-# The build context is the repository root: the workspace root pyproject.toml
-# and uv.lock, the agent-tracing workspace member and the sample-agent member
-# are all the image needs.
+# The build context is the repository root. Copy only the workspace inputs the
+# runtime needs: the root pyproject.toml and uv.lock, the agent-tracing member
+# and the sample-agent package source and metadata. The member's tests/, its
+# eval cases and the package-internal evals/ and testing/ seam packages are
+# not copied into the runtime image (ADV-5; A-7 asserts the seams are inert).
 COPY --chown=galaxy:galaxy pyproject.toml uv.lock ./
 COPY --chown=galaxy:galaxy packages/agent-tracing/ ./packages/agent-tracing/
-COPY --chown=galaxy:galaxy agents/sample-agent/ ./agents/sample-agent/
+COPY --chown=galaxy:galaxy agents/sample-agent/pyproject.toml ./agents/sample-agent/
+COPY --chown=galaxy:galaxy agents/sample-agent/src/galaxy_sample_agent/*.py ./agents/sample-agent/src/galaxy_sample_agent/
+COPY --chown=galaxy:galaxy agents/sample-agent/src/galaxy_sample_agent/runtime/ ./agents/sample-agent/src/galaxy_sample_agent/runtime/
+COPY --chown=galaxy:galaxy agents/sample-agent/src/galaxy_sample_agent/gateway_guard/ ./agents/sample-agent/src/galaxy_sample_agent/gateway_guard/
 
 USER galaxy
 
@@ -34,4 +39,7 @@ RUN uv sync --frozen --no-dev --extra agent_runtime --package galaxy-sample-agen
 
 EXPOSE 8080
 
-CMD ["uv","run","--no-dev","--extra","agent_runtime","--package","galaxy-sample-agent","python","-m","galaxy_sample_agent.runtime.app"]
+# Start the already-installed virtual environment directly (DOCKER-CMD). Never
+# invoke uv at run time: uv run re-syncs the root workspace, whose other
+# members are not in the image, and fails before the app starts.
+CMD ["/app/.venv/bin/python","-m","galaxy_sample_agent.runtime.app"]

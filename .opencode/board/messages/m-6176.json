@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T22:06:03.351Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: dispatched build to agent-developer",
+  "body": "Assigned: DOCKER-CMD",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "88777cce-9a67-4f44-8eb3-5753e1ef4650",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6176"
+}

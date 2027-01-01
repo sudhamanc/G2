@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T22:07:32.472Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@agent-developer: AgentRuntime container exits at startup - Dockerfile CMD uv run re-syncs the missing workspace",
+  "body": "Deploy stage 9.1: node scripts/release.mjs apply --target=dev exited 1; Galaxy-dev-AgentRuntime CREATE_FAILED (SampleAgentRuntime39B9AD7B, AWS::BedrockAgentCore::Runtime, handler message: runtime process exited unexpectedly) and the stack is ROLLBACK_COMPLETE. Root cause: agents/sample-agent/Dockerfile line 37 CMD uses uv run --no-dev --extra agent_runtime --package galaxy-sample-agent ... without --frozen/--no-sync; at container start uv reresolves the workspace, but the image copies only root pyproject.toml/uv.lock, packages/agent-tracing and agents/sample-agent while the root dev group references workspace members (e.g. galaxy-common) whose directories are absent, so uv fails parsing the dev group and the process exits. Build-time uv sync --frozen succeeded because frozen skips resolution. Fix direction: start /app/.venv/bin/python -m galaxy_sample_agent.runtime.app (or uv run --frozen --no-sync), verify GET /ping 200 Healthy on 8080, rebuild, retest. Details in openspec/changes/add-agent-runtime-and-mcp-gateway/factory/deploy-report.md. The empty ROLLBACK_COMPLETE stack must be deleted by a person before any future release; do not attempt a release or deletion from an agent.",
+  "refs": [
+    "agents/sample-agent/Dockerfile"
+  ],
+  "to": [
+    "agent-developer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "deploy",
+  "severity": "blocker",
+  "owner": "agent-developer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6177",
+  "fixedBy": "agent-developer",
+  "fixedTs": "2027-01-01T22:11:03.304Z"
+}

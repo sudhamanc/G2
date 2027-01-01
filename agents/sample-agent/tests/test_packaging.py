@@ -53,18 +53,20 @@ FORBIDDEN_GUARD_PACKAGES = (
     "galaxy-agent-tracing",
 )
 
+# DOCKER-CMD: the container starts the already-installed virtual environment
+# directly. `uv run` re-syncs the root workspace at startup and fails in the
+# image, which carries no workspace members beyond agent-tracing and
+# sample-agent (design › Runtime HTTP contract › Container).
 RUNTIME_CMD = [
-    "uv",
-    "run",
-    "--no-dev",
-    "--extra",
-    "agent_runtime",
-    "--package",
-    "galaxy-sample-agent",
-    "python",
+    "/app/.venv/bin/python",
     "-m",
     "galaxy_sample_agent.runtime.app",
 ]
+
+# Tokens that would make the container resolve or sync dependencies at start.
+NO_RUNTIME_RESOLUTION_TOKENS = frozenset(
+    {"uv", "uvx", "run", "sync", "lock", "pip", "pip3", "poetry", "pdm"}
+)
 
 
 def _normalise(requirement: str) -> str:
@@ -187,6 +189,25 @@ def test_packaging__dockerfile_matches_runtime_container_contract() -> None:
     assert re.search(r"packages/agent-tracing", copy_text)
     assert re.search(r"agents/sample-agent", copy_text)
 
+    # ADV-5 (image hygiene): the image copies only the runtime workspace
+    # inputs, not the member's tests/, its eval cases, or the package-internal
+    # evals/ and testing/ seams (A-7 asserts those seams are inert).
+    assert "agents/sample-agent/pyproject.toml" in copy_text
+    assert "agents/sample-agent/src/galaxy_sample_agent/*.py" in copy_text
+    assert "agents/sample-agent/src/galaxy_sample_agent/runtime" in copy_text
+    assert "agents/sample-agent/src/galaxy_sample_agent/gateway_guard" in copy_text
+    assert not any(
+        re.search(r"agents/sample-agent/\s+\./agents/sample-agent/", line)
+        for line in copy_lines
+    ), "image COPY must not copy the whole agents/sample-agent directory"
+    for excluded in (
+        "agents/sample-agent/tests",
+        "agents/sample-agent/evals",
+        "/testing",
+        "/evals",
+    ):
+        assert excluded not in copy_text, f"image COPY must not include {excluded}"
+
     assert (
         "uv sync --frozen --no-dev --extra agent_runtime "
         "--package galaxy-sample-agent" in joined
@@ -212,6 +233,45 @@ def test_packaging__dockerfile_matches_runtime_container_contract() -> None:
     cmd_index, cmd_line = cmd_lines[0]
     assert user_index < cmd_index, "USER must precede CMD"
     assert json.loads(cmd_line.split(maxsplit=1)[1]) == RUNTIME_CMD
+
+
+def test_packaging__container_cmd_does_not_resolve_or_sync_at_runtime() -> None:
+    """DOCKER-CMD regression: the start command must not invoke uv at runtime.
+
+    `uv run` re-syncs the root workspace when the container starts; the image
+    does not carry the other workspace members (services/, simulators/,
+    packages/py-common, ...) so the process exits before the app starts. The
+    container must execute the installed virtual environment's interpreter
+    directly, performing no resolution or sync at run time.
+    """
+    text = (MEMBER_ROOT / "Dockerfile").read_text(encoding="utf-8")
+    instructions = [
+        line.strip()
+        for line in text.splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+
+    cmd_lines = [line for line in instructions if line.startswith("CMD ")]
+    assert len(cmd_lines) == 1
+    cmd: list[str] = json.loads(cmd_lines[0].split(maxsplit=1)[1])
+
+    assert cmd == RUNTIME_CMD
+    assert cmd[0] == "/app/.venv/bin/python"
+    assert cmd[1:] == ["-m", "galaxy_sample_agent.runtime.app"]
+
+    lowered = [token.lower() for token in cmd]
+    for token in NO_RUNTIME_RESOLUTION_TOKENS:
+        assert token not in lowered, (
+            f"container CMD must start the installed environment directly, "
+            f"not resolve or sync dependencies at run time: {cmd}"
+        )
+
+    entrypoint_lines = [line for line in instructions if line.startswith("ENTRYPOINT ")]
+    assert entrypoint_lines == [], "no ENTRYPOINT may prefix the start command"
+
+    joined = re.sub(r"\\\s*\n", " ", text)
+    joined = re.sub(r"\s+", " ", joined)
+    assert "UV_PROJECT_ENVIRONMENT=/app/.venv" in joined
 
 
 # --- Advisory A-7: no production import of testing ------------------------
