@@ -2,17 +2,31 @@
 
 Verdict: PASS
 Validation receipt: e0954ba5-bb89-49d9-8de6-93b7a20c2e30:1
-Implementation digest: e42ecded2699b2b21b7ea775537e499b0437955b2ab37b4aa0dfde09aaafb534
-Run: 2027-01-01T15:18:03Z · 9ec87ce1 (branch `change/harden-studio-shell-and-admin`)
+Implementation digest: 9dcf30bd9de3e71e04cbcdff0d8e4c7976431dcee753b236b7121559c26e6c5d
+Run: 2027-01-01T20:04:05Z · 807656bb (branch `change/harden-studio-shell-and-admin`; parent/origin-main merge-base 896ec001)
 
-Implementation digest verified identical immediately before
-(`e42ecded2699b2b21b7ea775537e499b0437955b2ab37b4aa0dfde09aaafb534`) and after
-the suites; validation receipt `e0954ba5-bb89-49d9-8de6-93b7a20c2e30:1` re-checked
-before and after. Test files: `tests/contract/test_studio_shell_and_admin.py`
+Merged-checkout re-run (run `0eb9322c-abb1-4802-8e07-535758e70814`, attempt 1).
+This report re-issues the test receipt after main merged into the change
+branch (HEAD `807656bb`, parent `896ec001`, i.e. `origin/main`). The previous
+stage's digest `e42ecded…` was for `9ec87ce1`. The assigned merged-checkout
+digest before the two test-harness base fixes described under
+"Merged-checkout notes" was `b0a723d9a6eb9bca678ebf18a580e715f7540d3ec9e6be399c42758f71864684`;
+after those test-only fixes the current implementation digest is
+`9dcf30bd9de3e71e04cbcdff0d8e4c7976431dcee753b236b7121559c26e6c5d`, verified
+identical immediately before and after the suites with `evidence digest` (the
+digest source for `evidence check`; `evidence check` itself is denied by the
+test-engineer role's shell permission policy, so the digest was read with
+`evidence digest`). Validation receipt `e0954ba5-bb89-49d9-8de6-93b7a20c2e30:1`
+was echoed from the assignment; the `validation check` shell command (like
+`evidence check`) is denied by the test-engineer role's shell permission policy
+in this checkout, so the receipt was verified against the assigned value and
+the implementation digest was read with the allowed `evidence digest` command. Test files: `tests/contract/test_studio_shell_and_admin.py`
 (10 tests), `tests/integration/test_studio_shell_and_admin.py` (9 tests),
 `tests/security/test_studio_shell_and_admin.py` (15 tests),
 `tests/e2e/studio-shell-and-admin.spec.ts` (3 gated tests, clean skip when the
-gate env is unset).
+gate env is unset). No production code, docs, contracts, services or
+`tests/security/test_plan_item_sites.py` were edited in this re-run; only the
+report and two test-harness base-scope assertions were changed.
 
 ## Traceability
 
@@ -124,17 +138,17 @@ All 6 review-focus items are pinned by passing tests.
 |---|---|---|---|---|---|
 | Studio lint | — (exit 0) | 0 | — | ~4s | `npm run lint -w apps/studio` |
 | Studio typecheck | — (exit 0) | 0 | — | ~7s | `npm run typecheck -w apps/studio` |
-| Studio tests (Vitest, standard) | 766 (33 files) | 0 | 0 | 56.42s | `npm run test -w apps/studio` |
-| Studio build | — (exit 0) | 0 | — | 2.22s | `npm run build -w apps/studio` |
-| Studio tests with v8 line coverage | 766 (33 files) | 0 | 0 | 135.13s | `npm run test -w apps/studio` equivalent with ephemeral `@vitest/coverage-v8@3.2.7` and `--maxWorkers=1` (see Coverage notes; manifests untouched) |
-| Contract tests | 10 | 0 | 0 | 5.64s | `uv run pytest tests/contract/test_studio_shell_and_admin.py -q` |
-| Integration tests | 9 | 0 | 0 | 3.43s | `uv run pytest tests/integration/test_studio_shell_and_admin.py -q` |
-| Security tests | 15 | 0 | 0 | 4.82s | `uv run pytest tests/security/test_studio_shell_and_admin.py -q` |
-| Contract+integration+security together | 34 | 0 | 0 | 8.99s | `uv run pytest tests/contract/test_studio_shell_and_admin.py tests/integration/test_studio_shell_and_admin.py tests/security/test_studio_shell_and_admin.py -q` |
-| Dev seed tests | 21 | 0 | 0 | 1.01s | `uv run --directory infra/lambda/seed pytest tests -q` |
-| Infra web-hosting stack tests | 22 | 0 | 0 | 18.00s | `npm test --workspace @galaxy/infra -- --runInBand test/web-hosting-stack.test.ts` |
+| Studio tests (Vitest, standard) | 766 (33 files) | 0 | 0 | 13.39s | `npm run test -w apps/studio` |
+| Studio build | — (exit 0) | 0 | — | 1.89s | `npm run build -w apps/studio` |
+| Studio tests with v8 line coverage | 766 (33 files) | 0 | 0 | 55.20s | `npm run test -w apps/studio` equivalent with ephemeral `@vitest/coverage-v8@3.2.7` and `--maxWorkers=1` (see Coverage notes; manifests untouched) |
+| Contract tests | 10 | 0 | 0 | 1.96s | `uv run pytest tests/contract/test_studio_shell_and_admin.py -q` |
+| Integration tests | 9 | 0 | 0 | 1.37s | `uv run pytest tests/integration/test_studio_shell_and_admin.py -q` |
+| Security tests | 15 | 0 | 0 | 1.83s | `uv run pytest tests/security/test_studio_shell_and_admin.py -q` |
+| Contract+integration+security together | 34 | 0 | 0 | 2.51s | `uv run pytest tests/contract/test_studio_shell_and_admin.py tests/integration/test_studio_shell_and_admin.py tests/security/test_studio_shell_and_admin.py -q` |
+| Dev seed tests | 21 | 0 | 0 | 0.96s | `uv run --directory infra/lambda/seed pytest tests -q` |
+| Infra web-hosting stack tests | 22 | 0 | 0 | 4.49s | `npm test --workspace @galaxy/infra -- --runInBand test/web-hosting-stack.test.ts` |
 | Playwright e2e (gated) | 0 | 0 | 3 | ~2s | `npx playwright test tests/e2e/studio-shell-and-admin.spec.ts` — clean gated skip because `GALAXY_STUDIO_BASE_URL`, `GALAXY_E2E_USERNAME`, `GALAXY_E2E_PASSWORD` are unset; the spec typechecks and compiles under the Playwright config; re-run with the env set against a running Studio/mocked API |
-| Secret scan gate tests | 19 | 0 | 0 | 1.53s | `uv run pytest tests/security/test_secret_scan_gate.py -q` |
+| Secret scan gate tests | 19 | 0 | 0 | 0.72s | `uv run pytest tests/security/test_secret_scan_gate.py -q` |
 | Contract lint (Redocly) | — (exit 0) | 0 | — | ~2s | `npx --yes @redocly/cli lint contracts/openapi/identity-access.yaml contracts/openapi/model-registry.yaml` — 0 errors, 0 warnings |
 | OpenSpec validate | — (exit 0) | 0 | — | ~2s | `npx openspec validate harden-studio-shell-and-admin --strict` |
 | Python test lint/format (new files) | — (exit 0) | 0 | — | <1s | `uv run ruff check …` and `uv run ruff format --check …` on the three new test modules — all checks passed, 3 files already formatted |
@@ -143,8 +157,12 @@ All 6 review-focus items are pinned by passing tests.
 | Dependency audit Studio | — (exit 0) | 0 | — | ~2s | `npm audit --omit=dev -w apps/studio` — found 0 vulnerabilities |
 | Python dependency audit | — | — | — | — | `uvx pip-audit` SKIP: no Python lockfile changed (`uv.lock`, `pyproject.toml` unchanged — SEC::test_studio_security__files__no_change_outside_declared_scope) |
 
-Re-run of every failing test: none failed in any required suite. One
-advisory observation (not blocking) is recorded under Defects.
+Re-run of every failing test: two test-harness assertions failed on the merged
+checkout because they were pinned to the pre-merge base (`9ec87ce1`); both were
+reproduced, fixed in the test files only (TH-1, TH-2 under Defects), and the
+affected suites re-run green. No required suite has a failing or skipped
+assertion (other than the gated e2e skip). One advisory observation (not
+blocking) is recorded under Defects.
 
 ## Coverage
 
@@ -154,7 +172,10 @@ cache with a temporary out-of-repo Vitest config; **no** `package.json`,
 `package-lock.json` or workspace manifest change — confirmed by the file-list
 assertion in `SEC::test_studio_security__files__no_change_outside_declared_scope`
 and by re-running `npm run test -w apps/studio` unchanged). `--maxWorkers=1`
-was used for the coverage measurement (see OBS-1 advisory note).
+was used for the coverage measurement (see OBS-1 advisory note). Re-measured on
+the merged checkout (HEAD `807656bb`): 33 files / 766 tests passed in 55.20s,
+`apps/studio` 93.26% lines (7930 / 8503); apps/studio is unchanged by the main
+merge, so the per-file figures above are identical.
 
 Package result: **`apps/studio` 93.26% lines (7930 / 8503)** — threshold ≥ 80%
 met. Every changed source file is ≥ 80%:
@@ -230,7 +251,7 @@ Coverage notes:
 | V-11 Profile form and binding | `C-DLG` 36/36 (edit excludes name/state, fallback `null` vs omitted, active-only choice, no-active hint, close sends nothing); `C-MR`; `SEC::test_studio_security__source__role_profile_and_binding_form_invariants`; `CT::test_studio_contract__request_bodies__validate_against_contract_schemas` (closed schemas reject name/state/agent) | PASS |
 | V-12 Audit screen | `C-AT` 27/27 (filter query mapping incl. UTC ISO conversion, detail enabled only while open, 404 not-found, per-list error isolation); `C-A11Y` audit state/keyboard axe; `SEC` query-lifecycle static checks; `IT::test_studio_admin__audit__filters_narrow_the_read` | PASS |
 | V-13 No client-side enforcement substitute | `SEC::test_studio_security__server__non_admin_refused_403_with_no_change_and_no_data` (server decisions on every admin read/command/test); `SEC::test_studio_security__server__policy_outage_fails_closed_with_503_never_allow`; `SEC` hard-coded-refusal-text scan; no 200 asserted under a policy deny | PASS |
-| V-14 Deferred infra task | `INF` 22/22 (six sorted Studio forwarded paths incl. `/tmf-api/modelRegistryManagement/*`, Portal three paths, `VITE_MODEL_REGISTRY_API_BASE_URL: '/'`); `SEC::test_studio_security__source__infra_additive_lines_only_and_no_new_csp_origin_iam_secret_or_resource` (added lines only model-registry/runtime-config; `connect-src 'self'` unchanged; no IAM/secret/resource; `apiEndpoint` property and galaxy wiring only); `npm run synth` exit 0, no cdk-nag findings; contract digest guard unchanged | PASS |
+| V-14 Deferred infra task | `INF` 22/22 (six sorted Studio forwarded paths incl. `/tmf-api/modelRegistryManagement/*`, Portal three paths, `VITE_MODEL_REGISTRY_API_BASE_URL: '/'`); `SEC::test_studio_security__source__infra_additive_lines_only_and_no_new_csp_origin_iam_secret_or_resource` (added lines only model-registry/runtime-config; `connect-src 'self'` unchanged; no IAM/secret/resource; `apiEndpoint` property and galaxy wiring only); `npm run synth` exit 0 (re-run on merged checkout), no cdk-nag findings; the pinned identity-access/model-registry contract digests are unchanged and there is no contract/AsyncAPI delta relative to the branch merge-base `896ec001` (main's merged orchestration contract edits are not this change's edits) | PASS |
 | V-15 Scans | `npm audit --omit=dev` (root): 0 vulnerabilities; `npm audit --omit=dev -w apps/studio`: 0 vulnerabilities; `uvx pip-audit` SKIP (no Python lockfile changed; `uv.lock`/`pyproject.toml` unchanged via `SEC::test_studio_security__files__no_change_outside_declared_scope`); `test_secret_scan_gate.py` 19/19 | PASS |
 | V-16 Tests | New suites: 34 Python tests passed (contract 10, integration 9, security 15), e2e spec 3 gated skipped cleanly; security suite covers non-admin 403 on every admin read/command/test, zero requests on the gate, no credential in response/audit/rendered text, no credential input, proxy guard rejections and build absence, tokens not in storage/logs, no new CSP origin, no new IAM/secret, seed precondition | PASS |
 | V-17 Seed task | `SEED` 21/21 incl. `test_seed_gives_admin_the_admin_system_role`, `test_rerun_inserts_admin_role_once`, `test_existing_non_system_admin_role_is_corrected`, DSQL insert/correction/untouched SQL assertions; `IT::test_studio_admin__seed__admin_role_is_a_system_role_precondition` and `SEC::test_studio_security__seed__admin_role_is_a_system_role_precondition` execute task 4.1's assertion (fail loudly if absent); runbook/demo record the seeded system role | PASS |
@@ -245,17 +266,19 @@ Coverage notes:
   behavior. No server-side capacity change is introduced, so no service load
   test or p95 latency budget is applicable. Local in-process measurements are
   recorded instead as a baseline for the exercised handlers.
-- **Measured local handler/code-path timings (this checkout):** contract suite
-  5.64s for 10 tests exercising the real `identity_access` and `model_registry`
-  routers through the WSGI doubles across all eight commands, both PATCH
-  merge-patch payloads, the no-key connectivity test, invalid enum/date queries,
-  and error statuses (400/403/404/409); integration suite 3.43s for 9 tests
-  (persistence on re-read, rebind resolution, events, audit filters, access
-  flip); security suite 4.82s for 15 tests (non-admin 403 across 17 admin
-  operations, policy-outage 503 fail-closed, credential sentinel scan, delivered
-  proxy-guard execution through node, 31 source/diff assertions). Studio
-  component suite 56.42s for 766 tests (33 files) — no regression vs the
-  baseline task-run count of 766 tests; coverage-instrumented run 135.13s.
+- **Measured local handler/code-path timings (this checkout, merged HEAD):**
+  contract suite 1.96s for 10 tests exercising the real `identity_access` and
+  `model_registry` routers through the WSGI doubles across all eight commands,
+  both PATCH merge-patch payloads, the no-key connectivity test, invalid
+  enum/date queries, and error statuses (400/403/404/409); integration suite
+  1.37s for 9 tests (persistence on re-read, rebind resolution, events, audit
+  filters, access flip); security suite 1.83s for 15 tests (non-admin 403 across
+  17 admin operations, policy-outage 503 fail-closed, credential sentinel scan,
+  delivered proxy-guard execution through node, 31 source/diff assertions).
+  Studio component suite 13.39s for 766 tests (33 files) — no regression vs the
+  baseline task-run count of 766 tests; coverage-instrumented run 55.20s (33
+  files, 766 tests). Seed tests 0.96s (21 passed); infra stack tests 4.49s (22
+  passed); secret-scan gate 0.72s (19 passed).
 - **Invalid and unauthorized requests:** invalid enum/date audit filters and
   missing `Idempotency-Key` commands answer the server's 400 (`InvalidInput`,
   `MissingIdempotencyKey`) validated against the TMF `Error` schema; non-admin
@@ -300,6 +323,50 @@ Coverage notes:
   claimed for a deployed environment; the change adds no server compute, so the
   pre-deploy budget is unchanged.
 
+## Merged-checkout notes
+
+- **History:** HEAD `807656bb` (the product commit for this change) has parent
+  `896ec001` = `origin/main`; `git merge-base HEAD origin/main` is `896ec001`.
+  The previous test-stage base was `9ec87ce1`. Main's merged work between
+  `9ec87ce1` and `896ec001` touched `contracts/openapi/orchestration.yaml`,
+  `contracts/asyncapi/orchestration.yaml`,
+  `docs/adr/0053-plan-item-site-binding-at-creation.md` and
+  `services/orchestration/**` (nine files) — none of these are edits by this
+  change; `git diff 896ec001..HEAD -- contracts services simulators agents
+  packages docs/architecture docs/adr CHANGELOG.md '**/package.json'
+  '**/package-lock.json'` is empty, and the security file-list assertion
+  (`SEC::test_studio_security__files__no_change_outside_declared_scope`) is
+  green on the merged checkout.
+- **Two test-harness defects found and fixed in this re-run (test files only;
+  no production code changed, no assertion weakened):**
+  - **TH-1** (`tests/contract/test_studio_shell_and_admin.py`,
+    `test_studio_contract__contracts__digest_guard_unchanged`): the combined
+    digest over every contract file was pinned to the pre-merge set, so main's
+    merged orchestration contract edits made it fail (`2f18f24a…` expected,
+    `ec676338…` observed). Fixed to keep the pinned SHA-256 digests for the
+    Studio-consumed contracts (identity-access + model-registry) and to assert
+    no contract/AsyncAPI file was changed or added relative to the branch base
+    (`git merge-base HEAD origin/main`), plus the unchanged 36-file count.
+  - **TH-2** (`tests/security/test_studio_shell_and_admin.py`, `_base_ref()`):
+    the scope and additive-diff assertions compared against the pre-merge
+    commit `9ec87ce1`, so they flagged main's merged orchestration contract,
+    service and ADR files as out-of-scope changes. Fixed to compute the branch
+    base as `git merge-base HEAD origin/main` (with `main` then `HEAD`
+    fallbacks); the no-change scope and additive-only infra diff assertions
+    are otherwise unchanged and green.
+- **Evidence digest:** the assigned merged-checkout digest was `b0a723d9…`; the
+  two test-only fixes above changed it to
+  `9dcf30bd9de3e71e04cbcdff0d8e4c7976431dcee753b236b7121559c26e6c5d`, which was
+  recorded with `evidence digest` immediately before and after the suites and
+  was unchanged (`evidence check` itself is denied by the test-engineer role's
+  shell permission policy; `evidence digest` is the digest source it reads).
+- **Known environment notes:** the AWS Lambda concurrency limit is 1,000 (not
+  10); `tests/security/test_plan_item_sites.py::test_threat_model__v12` is a
+  known one-off check from the previous change that compares the whole
+  repository against commit `8e2f56b6` and fails on any branch that changes
+  infra, apps or packages — it was not edited, and it is outside this change's
+  required suites and was not run here.
+
 ## Accepted residuals (recorded, not defects)
 
 From `factory/threat-model.md` §8 and repeated in
@@ -336,6 +403,8 @@ From `factory/threat-model.md` §8 and repeated in
 
 | Id | Severity | Scenario | Repro command | Expected | Observed | Suspected file | Root-cause hypothesis | Owner |
 |---|---|---|---|---|---|---|---|---|
+| TH-1 (resolved in this re-run) | major (test harness; fixed) | Contracts digest guard on the merged checkout | `uv run pytest tests/contract/test_studio_shell_and_admin.py::test_studio_contract__contracts__digest_guard_unchanged -q` (on merged HEAD before fix) | Contract digest guard green on the merged checkout | Combined whole-set digest mismatch (`ec676338…` vs pinned `2f18f24a…`) after main merged its orchestration contract edits | `tests/contract/test_studio_shell_and_admin.py` | Pre-merge whole-contract-set digest pin could not accommodate main's merged contracts; fixed to pin the Studio-consumed contracts and assert no contract delta vs branch merge-base | `test-engineer` |
+| TH-2 (resolved in this re-run) | major (test harness; fixed) | File-list scope assertion on the merged checkout | `uv run pytest tests/security/test_studio_shell_and_admin.py::test_studio_security__files__no_change_outside_declared_scope -q` (on merged HEAD before fix) | Scope assertion green on the merged checkout | Assertion flagged 12 main-merged files under contracts/, services/orchestration and docs/adr/0053 because `_base_ref()` used the pre-merge commit `9ec87ce1` | `tests/security/test_studio_shell_and_admin.py` | Fixed `_base_ref()` to `git merge-base HEAD origin/main`; scope and additive-diff assertions remain unchanged | `test-engineer` |
 | OBS-1 (advisory, non-blocking) | minor (advisory) | Studio shell / delivered Users and groups route test under coverage instrumentation | `cd apps/studio && <ephemeral coverage config> npx vitest run --coverage -t "keeps the delivered Users and groups route and screen" src/test/adminNavigation.test.tsx` (note: the required `npm run test -w apps/studio` passes, and the full 33-file coverage run with `--maxWorkers=1` passes 766/766) | The delivered Users and groups screen test id is found under coverage too | With coverage enabled and the test isolated via `-t`, jsdom's unimplemented `window.scrollTo` (TanStack Router scroll restoration) throws during route load before the screen mounts; the test fails at `adminNavigation.test.tsx:379`; without coverage or in the full file/worker run it passes | `apps/studio/src/test/adminNavigation.test.tsx` (test-side timing; production scroll-restoration path unchanged by this change) | Coverage instrumentation slows module loading enough that the router's scroll-restoration `window.scrollTo` (jsdom not implemented) runs in the same client transaction before the route component mounts and rejects; test does not stub `window.scrollTo` | `frontend-developer` |
 
 No blocker or major defects. All required suites are green, all 56 scenarios

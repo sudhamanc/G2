@@ -26,7 +26,9 @@ parameter is resolved from ``contracts/openapi/*.yaml``; no inline copies):
   ``ModelProfileTestResult``, ``AgentModelBinding``, ``RegistryAuditEntry``,
   ``ModelProfileResolution`` and their collections) validates against its
   contract schema;
-* every contract and AsyncAPI file is byte-unchanged (SHA-256 digest guard) and
+* the Studio-consumed contracts are byte-unchanged (pinned SHA-256 digests)
+  and this change adds no contract or AsyncAPI delta relative to the branch
+  base (main's own merged contract changes are not this change's edits) and
   the generated TypeScript clients are in sync with the contracts
   (``openapi-typescript`` re-run to a temp file compares byte-identical).
 
@@ -74,16 +76,17 @@ IDEMPOTENCY_TABLE = os.environ.get(
     "IDEMPOTENCY_TABLE_NAME", "galaxy-idempotency-contract"
 )
 
-#: SHA-256 of every contracts/openapi/** and contracts/asyncapi/** file, in
-#: sorted relative-path order (byte/digest guard: the received contracts are
-#: unchanged by this change).
+#: SHA-256 of the Studio-consumed contracts (the received identity-access and
+#: model-registry contracts are byte-unchanged; main's own merged contract
+#: changes, for example orchestration.yaml, are not this change's edits and
+#: are guarded separately by the no-contract-delta assertion against the
+#: branch base).
 CONTRACT_DIGESTS = {
     "openapi/identity-access.yaml": "d7dd017a3a1544eef99a9699e89a544325d10913658c2cf0ccb2759a881ecdb5",
     "openapi/model-registry.yaml": "2bde49cd73ca11793cb31c97b72dda326515be3687f90d5513d93e59754b9ccf",
     "asyncapi/model-registry.yaml": "7a0abe10da8ff32707cfe85092a7a88ccd81d1deb5c04261ec8b045c6102076c",
 }
-#: SHA-256 over the joined "<relpath>:<sha256>" lines of the 36 contract files.
-CONTRACT_SET_DIGEST = "2f18f24a7ceba1850b76a2c659782b70166e4a617805acf31d8bb7eaa84e9a9d"
+#: The contract and AsyncAPI file count (no file added or removed).
 CONTRACT_FILE_COUNT = 36
 
 # ---------------------------------------------------------------------------
@@ -941,9 +944,36 @@ def test_studio_contract__responses__shapes_match_contract_schemas() -> None:
 # ---------------------------------------------------------------------------
 
 
+def _git(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "-C", str(ROOT), *args], check=False, capture_output=True, text=True
+    )
+
+
+def _branch_base() -> str:
+    """The commit this change branched from: merge-base of HEAD with main.
+
+    Comparing against the branch base (rather than a fixed commit) keeps the
+    no-contract-delta assertion scoped to this change when main's own changes
+    (for example the orchestration contract edit) are merged in.
+    """
+    for ref in ("origin/main", "main"):
+        if (
+            _git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").returncode
+            != 0
+        ):
+            continue
+        merge = _git("merge-base", "HEAD", ref)
+        if merge.returncode == 0 and merge.stdout.strip():
+            return merge.stdout.strip()
+    return "HEAD"
+
+
 def test_studio_contract__contracts__digest_guard_unchanged() -> None:
-    """Every OpenAPI and AsyncAPI contract file is byte-unchanged (the change
-    consumes the delivered contracts unchanged)."""
+    """The Studio-consumed contracts are byte-identical to the received ones,
+    and this change adds no contract or AsyncAPI delta relative to the branch
+    base (every other contracts/openapi/* and contracts/asyncapi/* file is
+    unchanged by this change)."""
     contract_root = ROOT / "contracts"
     files = sorted(
         [p for p in (contract_root / "openapi").rglob("*.yaml")]
@@ -952,18 +982,32 @@ def test_studio_contract__contracts__digest_guard_unchanged() -> None:
     assert len(files) == CONTRACT_FILE_COUNT, (
         f"expected {CONTRACT_FILE_COUNT} contract files, found {len(files)}"
     )
-    entries = [
-        (str(p.relative_to(contract_root)), hashlib.sha256(p.read_bytes()).hexdigest())
+    digests = {
+        str(p.relative_to(contract_root)): hashlib.sha256(p.read_bytes()).hexdigest()
         for p in files
-    ]
-    digests = dict(entries)
+    }
     for rel, expected in CONTRACT_DIGESTS.items():
         assert rel in digests, f"contract missing: {rel}"
         assert digests[rel] == expected, f"contract changed: {rel}"
-    combined = hashlib.sha256(
-        "\n".join(f"{rel}:{digest}" for rel, digest in entries).encode()
-    ).hexdigest()
-    assert combined == CONTRACT_SET_DIGEST, "the contract set digest changed"
+    # No contract or AsyncAPI file was changed or added by this change: the
+    # working tree equals the branch base for contracts/**.
+    base = _branch_base()
+    changed = [
+        line.strip()
+        for line in _git(
+            "diff", "--name-only", base, "--", "contracts"
+        ).stdout.splitlines()
+        if line.strip()
+    ]
+    assert changed == [], f"contracts changed by this change: {changed}"
+    untracked = [
+        line.strip()
+        for line in _git(
+            "ls-files", "--others", "--exclude-standard", "contracts"
+        ).stdout.splitlines()
+        if line.strip()
+    ]
+    assert untracked == [], f"new contracts added by this change: {untracked}"
 
 
 def _openapi_typescript_bin() -> Path:

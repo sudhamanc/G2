@@ -83,7 +83,7 @@ MR_BASE = "/tmf-api/modelRegistryManagement/v1"
 IDEMPOTENCY_TABLE = os.environ.get(
     "IDEMPOTENCY_TABLE_NAME", "galaxy-idempotency-contract"
 )
-BASE_COMMIT = "9ec87ce1"
+BASELINE_REFS = ("origin/main", "main")
 
 STUDIO = ROOT / "apps" / "studio"
 SRC = STUDIO / "src"
@@ -407,21 +407,38 @@ def _git(*args: str) -> str:
 
 
 def _base_ref() -> str:
-    probe = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(ROOT),
-            "rev-parse",
-            "--verify",
-            "--quiet",
-            f"{BASE_COMMIT}^{{commit}}",
-        ],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    return BASE_COMMIT if probe.returncode == 0 else "HEAD"
+    """The branch base: merge-base of HEAD with the main branch.
+
+    Comparing against the branch base (not a fixed commit) keeps the scope and
+    additive-diff assertions scoped to this change when main's own changes
+    (for example the orchestration contract and service edits) are merged in.
+    """
+    for ref in BASELINE_REFS:
+        probe = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(ROOT),
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                f"{ref}^{{commit}}",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if probe.returncode != 0:
+            continue
+        merge = subprocess.run(
+            ["git", "-C", str(ROOT), "merge-base", "HEAD", ref],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if merge.returncode == 0 and merge.stdout.strip():
+            return merge.stdout.strip()
+    return "HEAD"
 
 
 def _changed_paths() -> set[str]:
