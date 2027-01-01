@@ -1,0 +1,22 @@
+{
+  "ts": "2027-01-01T21:28:47.455Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory S1 (nit): Studio repair drops untracked files from the scope diff",
+  "body": "Advisory nit, non-actionable. The Studio security-test repair replaces merge-base(HEAD, main) with the fixed range 896ec001..9ee9e47d and drops the ls-files --others untracked-file probe. Appropriate post-merge since harden-studio-shell-and-admin is archived at a fixed head and assertions are unchanged/strict; recorded for completeness only. See factory/review-code.md S1.",
+  "refs": [
+    "tests/security/test_studio_shell_and_admin.py"
+  ],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6170"
+}

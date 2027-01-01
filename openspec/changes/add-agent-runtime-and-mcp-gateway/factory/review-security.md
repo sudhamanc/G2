@@ -1,189 +1,296 @@
-# Security review — add-agent-runtime-and-mcp-gateway (cycle 3)
+# Security review — add-agent-runtime-and-mcp-gateway (post-merge cycle)
 
-Mode: `code` (implementation security review, third and final cycle after
-rework round 2).
+Mode: `code` (implementation security review on the merged tree, after merge
+commit `8028f67c`).
 Stage owner: security-reviewer.
 Date: 2027-01-01.
-Run: `d9357bc9-6b99-4213-b9f7-e1cdeabd5537`, attempt 1.
+Run: `01e7f43e-88ec-4b25-9e12-f7bb8f89481c`, attempt 1.
 Checkout: `change/add-agent-runtime-and-mcp-gateway`, workspace
 `add-agent-runtime-and-mcp-gateway`.
 
-- Evidence digest before review: `3e575956a8af077f7d8d0922a78cee9f3f7a883f37e6818a766e5bc9cbb798a9`
-- Evidence digest after review: `3e575956a8af077f7d8d0922a78cee9f3f7a883f37e6818a766e5bc9cbb798a9`
+- Evidence digest before review: `cebd2751240940b97db5ecd9b585b4fef1fa644f7f45d8fe18f66eb102931af4`
+- Evidence digest after review: `cebd2751240940b97db5ecd9b585b4fef1fa644f7f45d8fe18f66eb102931af4`
   (matches the assigned digest — implementation unchanged during review).
-- Test receipt: `dc4c8d56-8c0c-4d64-9f41-23ae6aa004ba:1`.
-- Previous cycles: cycle 1 PASS `be17e778…` (advisories ADV-1..ADV-5),
-  cycle 2 PASS `d130cc71…` (F1/F2 fix verified).
+- Test receipt: `4f19fcf7-53b9-48b0-83ed-daab1909c883:1` (final merged-tree
+  test report: validation receipt `fec7fd5b-ff4d-47bb-a2c6-67a02ae05a87:1`).
+- Previous cycles: cycle 1 PASS `be17e778…`, cycle 2 PASS `d130cc71…`,
+  cycle 3 PASS `3e575956…` (post-merge re-review follows).
 
 ## 1. Verdict
 
 **PASS**.
 
-No blocker and no major finding. Rework round 2 (review-code F12 major and F13
-nit) is fixed and verified: all three runtime metric call sites now route
-through one shared emitter that uses a fresh isolated Powertools
-`EphemeralMetrics` per event under one process-wide lock with `clear_metrics()`
-in `finally`. This adds no sensitive dimension or log field, does not change
-grading (dimensions remain `Agent`, `ModelProfile`, `PrimaryProfile`,
-`FallbackProfile`; metric names and values unchanged), leaves the contained
-error behaviour from cycle 2 intact, and leaves every threat-model control
-unchanged. The security suite is now 30 tests, the combined integration +
-security run passes in both orders (69 passed, 1 skipped each), and the
-sample-agent suite is 809 passed with 0 warnings. Five minor advisories from
-cycle 1 remain open and non-blocking (section 6).
+No blocker and no major finding. On the merged tree (`8028f67c`, digest
+`cebd2751`), every security invariant verified through cycle 3 is intact: the
+merged-in `main` lines in `infra/bin/galaxy.ts` and
+`infra/lib/model-registry-stack.ts` are additive (a Studio `apiEndpoint` prop
+and its WebHosting wiring) and do not touch our gateway, audiences, identities,
+roles or runtime; the protected agent-runtime files (gateway stack, guard,
+runtime modules, `packages/agent-tracing`, CI workflow, component identities)
+are byte-identical to cycle 3; the Studio security-test repair kept all 15
+tests and all 236 assertions unchanged (no skip, xfail, allow-list or deleted
+assertion) and only fixed the diff range and archived threat-model path; the
+INFRA-1 pin fix keeps the plan-item env assertion an exact-set match; and the
+integration fixture isolation changes no assertion. Fresh runs on the merged
+tree are all green.
 
 ## 2. Scope of this cycle
 
-Rework commit reviewed: `9039a8b2` ("fix(agents): isolate runtime EMF metric
-emission with one shared locked emitter") against the cycle-2 baseline
-`e1c687ff`.
+Commits since the cycle-3 reviewed baseline `9039a8b2`:
 
-Changed implementation and test files:
+- `8028f67c` — Merge branch `main` into `change/add-agent-runtime-and-mcp-gateway`
+  (brings Studio `harden-studio-shell-and-admin`, plan-item-sites, the
+  orchestration `GALAXY_HUB_PUBLISH_URL` change, seed updates, docs/tests).
+- `0a4489af` — capability-routing pin update for `GALAXY_HUB_PUBLISH_URL`.
+- `7d5acf5a` — merged-tree reconciliation, Studio security-test repair
+  (`STUDIO-1`/`STUDIO-2`), integration fixture isolation (`ADV-AGENT-ORDER`),
+  final test report.
+- `e2470229` (INFRA-1 fix) and `d18e1ff4` (Studio repair) are the changes
+  recorded in `factory/log.md` entries 66–69 and land in the merged working
+  tree (`0a4489af` / `7d5acf5a` content).
 
-- new `agents/sample-agent/src/galaxy_sample_agent/runtime/metrics.py`
-  (`publish_metric_set`, `EphemeralMetrics` per event, process-wide lock)
-- `agents/sample-agent/src/galaxy_sample_agent/runtime/{model.py,entrypoint.py,audit.py}`
-  (three duplicated `_publish_metrics` helpers removed; call sites route
-  through the shared emitter; `_metrics` module seam default is now `None`)
-- new `agents/sample-agent/tests/test_metrics.py`; updated
-  `agents/sample-agent/tests/test_model.py`
-- `tests/integration/test_agent_runtime_and_mcp_gateway.py` (two-thread
-  concurrent emission test), `tests/security/test_agent_runtime_and_mcp_gateway.py`
-  (foreign `Metrics` buffer isolation test)
-- `factory/{log,review-code,review-security,test-report}.md` (records only)
+Files changed since cycle 3 in this change's own surface:
 
-Unchanged since cycle 2: all infra stacks, gateway guard, `auth.py`,
-`permission.py`, `confirmation.py`, `gateway_client.py`, `m2m.py`, `profile.py`,
-`secrets_cache.py`, `prompt.py`, `adk_bridge.py`, `errors.py`, `tool_descriptors.py`,
-`packages/agent-tracing`, evals, CI workflow, contracts, dependency manifests
-(`git diff e1c687ff 9039a8b2 -- pyproject.toml uv.lock agents/sample-agent/pyproject.toml infra/package.json`
-is empty). `git show --stat 9039a8b2 -- agents tests openspec` confirms no infra,
-guard, contract, workflow or lockfile edit.
+- `infra/bin/galaxy.ts` (+1 line: `modelRegistry: modelRegistry.apiEndpoint`
+  passed to `WebHostingStack`), `infra/lib/model-registry-stack.ts` (+3 lines:
+  `public readonly apiEndpoint`, assigned from `modelApi.api.apiEndpoint`),
+  `infra/lib/web-hosting-stack.ts` (+6 lines, Studio's `modelRegistry` API path
+  and runtime config), `infra/lib/orchestration-stack.ts` (+3 lines, main's
+  `GALAXY_HUB_PUBLISH_URL`), `infra/lambda/seed/**` and new merged tests/docs
+  from `main` (not part of this change's Writes)
+- `infra/test/capability-routing-stack.test.ts` (+1: `GALAXY_HUB_PUBLISH_URL`
+  in the pinned plan-item env key list)
+- `tests/security/test_studio_shell_and_admin.py` (repair: fixed Studio commit
+  range, archived threat-model path — now in row 8 Writes)
+- `tests/integration/test_agent_runtime_and_mcp_gateway.py` (autouse fixture
+  resets the Powertools class-level metrics buffer around every test)
+- `factory/*.md` (records only)
 
-## 3. Evidence run in this checkout (fresh, cycle 3)
+## 3. Evidence run in this checkout (fresh, merged tree)
 
 All commands ran from the checkout root; output read in full; nothing edited by
-this review.
+this review except this report.
 
 | Check | Command | Result |
 |---|---|---|
-| Security suite | `uv run pytest tests/security/test_agent_runtime_and_mcp_gateway.py -q` | **30 passed** (44.88 s) — includes the new foreign-buffer isolation test and the F2 containment test |
-| Combined integration + security (integration first) | `uv run pytest tests/integration/test_agent_runtime_and_mcp_gateway.py tests/security/test_agent_runtime_and_mcp_gateway.py -q` | **69 passed, 1 skipped** (51.17 s) |
-| Combined integration + security (security first) | `uv run pytest tests/security/test_agent_runtime_and_mcp_gateway.py tests/integration/test_agent_runtime_and_mcp_gateway.py -q` | **69 passed, 1 skipped** (47.20 s) |
-| Agent unit suite + coverage | `uv run pytest agents/sample-agent/tests -q --cov=galaxy_sample_agent --cov-report=term` | **809 passed, 0 warnings**, **94%** total; `runtime/metrics.py` **100%**, `audit.py` 100%, `confirmation.py` 100%, `errors.py` 100%, `permission.py` 100%, `prompt.py` 100%, `auth.py` 100%, `app.py` 98%, `entrypoint.py` 96%, `model.py` 92%, `gateway_guard` 92–98% |
-| Contract suite | `uv run pytest tests/contract/test_agent_runtime_and_mcp_gateway.py -q` | **23 passed** |
-| Infra stack tests (change stacks) | `npm --prefix infra test -- --runInBand test/agent-runtime-stack.test.ts test/component-identities-stack.test.ts test/model-registry-stack.test.ts` | **3 suites, 94 passed** (unchanged code) |
+| Security suite (agent-runtime) | `uv run pytest tests/security/test_agent_runtime_and_mcp_gateway.py -q` | **30 passed** (28.05 s) |
+| Contract suite (agent-runtime) | `uv run pytest tests/contract/test_agent_runtime_and_mcp_gateway.py -q` | **23 passed** |
+| Integration suite (agent-runtime, non-cloud) | `uv run pytest tests/integration/test_agent_runtime_and_mcp_gateway.py -q -m "not cloud"` | **39 passed, 1 deselected** |
+| Combined integration + security (integration first) | `uv run pytest tests/integration/test_agent_runtime_and_mcp_gateway.py tests/security/test_agent_runtime_and_mcp_gateway.py -q` | **69 passed, 1 skipped** |
+| Combined integration + security (security first) | `uv run pytest tests/security/test_agent_runtime_and_mcp_gateway.py tests/integration/test_agent_runtime_and_mcp_gateway.py -q` | **69 passed, 1 skipped** |
+| Combined contract + integration + security | `uv run pytest tests/contract/test_agent_runtime_and_mcp_gateway.py tests/integration/test_agent_runtime_and_mcp_gateway.py tests/security/test_agent_runtime_and_mcp_gateway.py -q` | **92 passed, 1 skipped** |
+| Studio security suite (merged, repaired) | `uv run pytest tests/security/test_studio_shell_and_admin.py -q` | **15 passed** (2 Powertools idempotency `register_lambda_context` warnings from the Studio harness — pre-existing, not a security issue) |
+| Agent unit suite + coverage | `uv run pytest agents/sample-agent/tests -q --cov=galaxy_sample_agent --cov-report=term` | **809 passed, 0 warnings**, **94%** total (`runtime/metrics.py` 100%, `audit.py` 100%, `confirmation.py` 100%, `errors.py` 100%, `permission.py` 100%, `prompt.py` 100%, `auth.py` 100%, `app.py` 98%, `entrypoint.py` 96%, `model.py` 92%) |
+| Agent-tracing suite | `uv run --directory packages/agent-tracing pytest tests -q` | **98 passed** |
 | Deterministic eval suite | `uv run python -m galaxy_sample_agent.evals.runner --mode deterministic --json` | exit **0**: 6 passed, 0 failed, 1 pending (`cache-ratio-live`) |
+| Infra full Jest (merged tree) | `npm --prefix infra test -- --runInBand` | **37 suites, 876 passed** |
+| Infra typecheck | `npm --prefix infra run typecheck` | exit 0 |
 | pip-audit (locked agent set) | `uvx pip-audit==2.10.1 --requirement <exported agent_runtime requirements> --no-deps --disable-pip --format json` | **104 deps, 0 vulnerabilities**, exit 0 |
 | npm audit (production set) | `npm audit --omit=dev --json` | **0 vulnerabilities** |
-| Secret-shape scan | grep over `runtime/metrics.py`, `tests/test_metrics.py`, the security and integration suites for private keys / `sk-*` / `AKIA*` / `aws_secret_access_key =` | **no hits** |
-| Guard runtime isolation | grep `gateway_guard/**` for imports of `galaxy_sample_agent.runtime` | **no matches** (the emitter adds nothing to the guard bundle) |
-| Powertools isolation semantics | inspected installed Powertools 3.41.0: two `EphemeralMetrics(namespace, service)` instances have distinct per-instance `metric_set`; two `Metrics()` instances share class-level dicts; `EphemeralMetrics` is not a subclass of `Metrics` | confirms the fix targets the class-level state and the seam check is sound |
-| Evidence digest (before / after) | `node .factory/node_modules/software-factory/bin/software-factory.mjs evidence digest add-agent-runtime-and-mcp-gateway` | `3e575956…` before and after — **match** |
+| Protected paths unchanged since cycle 3 | `git diff 9039a8b2..HEAD --stat -- .github infra/lib/agent-runtime-stack.ts infra/lib/component-identities-stack.ts agents/sample-agent/src packages` | **empty** |
+| Secret-shape scan of merged delta | grep for private keys / `sk-…` / `AKIA…` / `aws_secret_access_key =` over files changed since cycle 3 | no real credentials — the two `AKIA…` hits are synthetic test placeholders (`services/orchestration/tests/test_events.py:1739`, `tests/security/test_plan_item_sites.py:493`), plus this report's own scan-description line |
+| Studio test repair fidelity | count `def test_` and `assert ` before (`8028f67c`) and after (`7d5acf5a`) repair | **15 tests / 236 assertions both before and after**; `git show 7d5acf5a` removed/added no `assert` line; no `skip`/`xfail`/allow-list markers in the file |
+| Studio fixed commit range real and non-empty | `git diff --stat 896ec001..9ee9e47d` | **241 files, 30330 insertions** — the archived Studio change; `_changed_paths()` is non-empty and the scope test is not vacuous |
+| Evidence digest (before / after) | `node .factory/node_modules/software-factory/bin/software-factory.mjs evidence digest add-agent-runtime-and-mcp-gateway` | `cebd2751…` before and after — **match** |
 
-## 4. Verification of rework round 2 (F12 / F13) — security properties
+## 4. Merged-tree verification
 
-| Property | Verification |
-|---|---|
-| One shared emitter, no class-level Powertools buffer (F12/F13) | `runtime/metrics.py:74-106` `publish_metric_set` is the single emitter; `runtime/audit.py:314-316`, `runtime/entrypoint.py:1213-1217`, `runtime/model.py:612-617` route through it (no `_publish_metrics` remains in the three modules). `runtime/metrics.py:57-71` `_emission_target` returns a fresh `EphemeralMetrics(namespace="Galaxy", service="sample-agent")` when the seam is `None` or a shared `Metrics` wrapper; production default seam is `None` (`_metrics: Any = None` in all three modules), so no module-level `Metrics` buffer is used. |
-| Concurrent emissions cannot merge, mis-attribute or drop a set | The add-dimensions → add-metric → flush → clear sequence runs inside one process-wide `threading.Lock` (`runtime/metrics.py:53,88-98`), with `clear_metrics()` in `finally`. Integration test `two_concurrent_emissions_produce_complete_emf_documents_without_loss` (two threads at a barrier; `reasoning→fast` and `slow→tiny`) asserts exactly two complete EMF documents, each with only its own dimensions/values and no cross-contamination; unit `test_metrics.py::test_metrics__two_threads_emit_two_complete_correctly_dimensioned_documents` passes. |
-| Foreign `Metrics()` buffer is neither merged into nor cleared by runtime emission | `EphemeralMetrics` has its own per-instance dicts (verified against installed Powertools) and the runtime never calls a foreign `Metrics` instance. Security test `foreign_metrics_buffer_does_not_merge_or_get_cleared_by_audit_emf` (foreign `Metrics(namespace="OtherNamespace")` preloaded with `HandlerInvocation`) asserts two clean `AgentAuditWriteFailed` documents and a later flush of the foreign buffer emitting its own untouched `OtherNamespace` document; unit `test_metrics__emission_ignores_a_foreign_metrics_buffer_and_emits_its_own_document` passes. |
-| Order-independent combined suite | Combined integration + security run in both orders: **69 passed, 1 skipped** each on this digest (section 3). The cycle-2 order-dependent failure is gone. |
-| No sensitive dimension | Dimensions passed at the only three call sites are `Agent` + `ModelProfile` (`entrypoint.py:1213-1217`), `Agent` + `PrimaryProfile` + `FallbackProfile` (`model.py:612-617`), and none for the audit metric (`audit.py:314-316`). `runtime/metrics.py` adds only the namespace/service constants. No caller token, secret, email, subject id or other caller identifier appears in any dimension. `test_metrics.py` and the integration concurrency test assert the emitted documents carry only those keys. |
-| No sensitive log field; emission failure contained | `runtime/metrics.py:99-106` logs only `metric_namespace` and `error_type` on failure, outside the emission lock (so logging cannot deadlock with the lock). Metric emission is best-effort: an exception is caught and never fails the request or the audit path (`test_metrics__emission_failure_is_contained_and_always_clears`). Existing log extras in the changed modules remain `correlation_id`, `agent`, profile names, token counts, tool/component/outcome, `error_type` — unchanged from cycle 2. |
-| Grading unchanged | Namespace `Galaxy`, service `sample-agent`, metric names `ModelInputTokens`, `ModelCacheReadTokens`, `ModelFallbackUsed`, `ModelFallbackFailed`, `AgentAuditWriteFailed`, units `Count`, values unchanged; `flush_metrics` still emits one EMF document per event (verified by the EMF-parsing tests). |
-| Contained-error behaviour still holds (F2) | `runtime/entrypoint.py:754-783` (`handle` catch-all, `unhandled_runtime_error` in the same fixed-shape `InternalError` body), `runtime/app.py:203-222` (`_internal_error_response`), `:289-296` (route catch-all), `:264` (`_gateway_configuration_error`), `:704-711` (`_load_auth_config`/`_authentication_config`) are unchanged since cycle 2. Security test `test_security__runtime_error_containment__gateway_and_auth_configuration_failures_are_contained_500_with_correlation_header` passed in the 30-test run (and in both combined runs): JSON 500 `configuration_error`, `X-Correlation-Id` echoed, no URL/traceback/token/exception text, no model call or component request on each leg. |
-| No new dependency or bundle surface | Dependency manifests unchanged (`git diff e1c687ff 9039a8b2` empty for `pyproject.toml`/`uv.lock`/`infra/package.json`); `EphemeralMetrics` is exported by the already-installed `aws_lambda_powertools`; `gateway_guard/**` imports no runtime module, so the guard bundle (VI-7 base set) is unchanged. |
+### 4.1 Our security-critical surface is unchanged
 
-## 5. Threat-model controls still holding (re-verified on digest 3e575956)
+`git diff 9039a8b2..HEAD` is empty for `agents/sample-agent/src/**`,
+`packages/**`, `.github/**`, `infra/lib/agent-runtime-stack.ts`,
+`infra/lib/agent-runtime/**`, `infra/lib/component-identities-stack.ts`,
+`infra/lib/identity-stack.ts`, `infra/lib/product-catalog-stack.ts`,
+`infra/lib/notifications-stack.ts`, `infra/lib/event-hub-stack.ts`,
+`tests/security/test_agent_runtime_and_mcp_gateway.py` and the consumed
+contracts. The merge added no d.ts/lockfile change in this surface.
 
-The cycle-1/cycle-2 control matrix was re-checked; none of the controls changed
-by rework round 2 (only metric plumbing in three runtime modules).
+Re-verified invariants in the merged infra:
 
-- **Caller-token forwarding / no service-account bypass** — guard override and
-  target header allowlist unchanged; security
-  `component_double_receives_user_token_never_m2m_token` and contract
-  `component_request_carries_user_token_correlation_and_idempotency_only_for_side_effecting`
-  passed in the 30/23-test runs; integration `credential_value_appears_nowhere_in_a_run`
-  passed.
-- **Fail-closed permission gate / confirmed intent** — `permission.py`,
-  `confirmation.py` unchanged; security RF-1/RF-5, confirmation, fail-closed
-  matrix tests passed.
-- **Refusal/outcome audit, PutItem-only** — `audit.py` only routes the metric
-  through the shared emitter; conditional `PutItem`, field validation and
-  write-before-refuse unchanged; AST PutItem-only test and audit-items test
-  passed.
-- **Read-only runtime M2M identity, additive model-registry audience, no hub
-  audience** — infra unchanged; component-identities/model-registry stack tests
-  (94) and the runtime-identity placement security test passed.
-- **Gateway `CUSTOM_JWT` allowedClients / guard `no_acting_user` short-circuit /
-  guard logging** — unchanged; security guard refusal tests and the
-  acting-user-token sentinel passed (the sentinel still scans runtime logs,
-  guard logs, trace, tool payloads, audit items and answer).
-- **No secrets in logs, traces, env, error bodies** — acting-user-token and
-  provider-credential sentinels passed; the new metric emitter and its failure
-  log carry no secret; no secret-shaped string in the rework diff.
-- **CI workflow and dependency audits** — workflow unchanged; pip-audit
-  104 deps / 0 vulns; `npm audit --omit=dev` 0 vulns.
+- **Gateway `CUSTOM_JWT`** — `infra/lib/agent-runtime-stack.ts:328`
+  `allowedClients: [props.agentRuntimeClientId]` only, no `allowedAudience`;
+  targets carry no credential provider; interceptor `passRequestHeaders: true`
+  at line 335.
+- **Guard** — `agents/sample-agent/src/galaxy_sample_agent/gateway_guard/**`
+  unchanged (caller-token re-validation, `Authorization` override, header
+  consumption, no header/token logging).
+- **Fail-closed gate / confirmation store / audit** — `permission.py`,
+  `confirmation.py`, `audit.py` unchanged; audit role grant still
+  `dynamodb:PutItem` only on the table ARN (`agent-runtime-stack.ts:442`), with
+  the three secret scopes (`:426-429`) and `verifiedpermissions:IsAuthorized`
+  on the policy-store ARN (`:435`).
+- **Runtime M2M identity** — `component-identities-stack.ts` unchanged; hub
+  audience still derived from `PUBLISHER_REGISTRY` only (`:495-498`).
+- **Model-registry additive audience** — `infra/lib/model-registry-stack.ts:210`
+  is still `${props.webClientClientId},${props.agentRuntimeClientId}`; the
+  merged change to that file added only the `apiEndpoint` property
+  (`:93`, `:188`) and no audience/policy edit.
+- **Component audiences** — product-catalog (`product-catalog-stack.ts:436`),
+  notifications (`notifications-stack.ts:584,698`) and event-hub
+  (`event-hub-stack.ts:331`) still exclude the runtime client id.
+- **Runtime environment** — `GALAXY_M2M_SECRET_NAME` only (`:487`), no secret
+  value; gateway URL, model-registry URL, audit table env unchanged.
+- **CI workflow** — `.github/workflows/agent-evals.yml` unchanged (read-only
+  permissions, SHA-pinned actions, no provider/AWS credentials, pip-audit
+  step); security workflow test passed in the 30-test run.
+- **Metric dimensions and log extras** — unchanged since cycle 3: dimensions
+  only `Agent`, `ModelProfile`, `PrimaryProfile`, `FallbackProfile`
+  (`runtime/entrypoint.py:1213-1217`, `runtime/model.py:612-617`), the audit
+  metric has none (`runtime/audit.py:314-316`), and the emitter failure log
+  carries `metric_namespace` + `error_type` only (`runtime/metrics.py:99-106`).
+- **No secrets in env/logs/traces/error bodies** — acting-user-token and
+  provider-credential sentinel tests passed in the 30/39-test runs; the merged
+  Studio/web-hosting lines add no secret; `bin/galaxy.ts` passes only
+  `modelRegistry.apiEndpoint` (an API URL, not a credential).
+
+### 4.2 The merged Studio lines did not loosen our guarantee
+
+- `infra/bin/galaxy.ts` gained exactly one line since cycle 3:
+  `modelRegistry: modelRegistry.apiEndpoint` in the `WebHostingStack` props
+  (`infra/bin/galaxy.ts:1010`). The `ModelRegistryStack` instantiation with
+  our `agentRuntimeClientId` prop (`:704`) and the `AgentRuntimeStack`
+  instantiation (`:1070-1080`, with `agentRuntimeClientId` at `:1077` and the
+  notifications/model-registry endpoint outputs at `:1079-1080`) are unchanged.
+- `infra/lib/model-registry-stack.ts` gained `public readonly apiEndpoint` and
+  its assignment only; `GALAXY_AUTH_AUDIENCE` and all policy/IAM grants are
+  unchanged.
+- `infra/lib/web-hosting-stack.ts` gained the same-origin Studio API path
+  `/tmf-api/modelRegistryManagement/*` under the existing
+  `connect-src 'self' ${props.connect.join(' ')}` CSP and
+  `VITE_MODEL_REGISTRY_API_BASE_URL: '/'` — no new CSP origin, no new IAM
+  role, secret or resource. The Studio security test asserts this explicitly
+  (`tests/security/test_studio_shell_and_admin.py:1276-1315`).
+- The orchestration `GALAXY_HUB_PUBLISH_URL` env addition from `main`
+  (`infra/lib/orchestration-stack.ts:297-299`) is main's own change; the
+  capability-routing pin update (`infra/test/capability-routing-stack.test.ts:676`)
+  adds `GALAXY_HUB_PUBLISH_URL` to an **exact-set** `toEqual` assertion (both
+  the shared plan-item key list and the orchestrator list) — strictness is
+  preserved, and the full 876-test infra suite passes.
+
+### 4.3 Studio security-test repair kept every assertion strict
+
+Repair commit `7d5acf5a` on `tests/security/test_studio_shell_and_admin.py`
+(now in row 8 Writes per the owner amendment):
+
+- `BASELINE_REFS`/`_base_ref()` (merge-base with `main`) replaced by the Studio
+  change's own fixed commit range `896ec001..9ee9e47d`
+  (`:91-92`, `:415-436`); `_changed_paths`/`_added_lines` diff that range.
+  Verified the range is real (241 files) and `_changed_paths()` is non-empty,
+  so `test_studio_security__files__no_change_outside_declared_scope`
+  (`:1338-1365`) still asserts zero changed files under the banned prefixes and
+  lockfile names.
+- `_added_lines` still feeds every additive-only assertion
+  (`:1295-1330`): web-hosting additions must contain `modelRegistry` or
+  `VITE_MODEL_REGISTRY_API_BASE_URL` and no IAM/secret/role/bucket/WAF/cert
+  line; model-registry-stack additions must be `apiEndpoint` only; galaxy.ts
+  additions must be `modelRegistry` only; seed additions must not create
+  groups/users/secrets/user-role rows.
+- Archived threat-model path fixed to
+  `openspec/changes/archive/2027-01-01-harden-studio-shell-and-admin/factory/threat-model.md`
+  (`:1375-1380`); the residual-record assertion itself is unchanged.
+- Counted tests and assertions before and after the repair: **15 tests and 236
+  assertions in both**; `git show 7d5acf5a` removed and added no `assert`
+  line; the file contains no `skip`, `xfail`, `pytest.mark` or allow-list entry
+  (`grep` over the file). All 15 pass on the merged tree.
+- The one behaviour delta is that untracked working-tree files are no longer
+  folded into `_changed_paths` (the Studio change is merged/archived, so its
+  changed path set is its commit range); this does not relax any product
+  security assertion and avoids false positives from the shared checkout.
+
+### 4.4 Integration fixture isolation (`ADV-AGENT-ORDER`)
+
+`tests/integration/test_agent_runtime_and_mcp_gateway.py:550-560` clears the
+Powertools class-level `Metrics()` buffer before and after each test
+(`Metrics().clear_metrics()`), because another suite running first in the same
+process can leave foreign metric state in the shared buffer. The production
+emitter is unaffected (it never reads that buffer) and no assertion was
+changed or removed. Combined contract + integration + security now runs
+**92 passed, 1 skipped**; integration + security passes in both orders.
+
+## 5. Threat-model controls re-verified on the merged tree
+
+- **Caller-token forwarding / no service-account bypass**, **fail-closed
+  permission gate / confirmed intent**, **PutItem-only audit**,
+  **confirmation store**, **guard `no_acting_user` short-circuit**,
+  **read-only runtime M2M identity / additive audience / no hub audience**,
+  **gateway `allowedClients` restriction**, **no secrets in logs/traces/env/
+  error bodies**, **credential-free pinned CI**: all unchanged (section 4.1)
+  and covered by the 30 security, 39 integration, 23 contract, 809 unit and
+  876 infra tests that passed fresh on this digest.
+- **Contained-error behaviour (F2)** and **shared EMF emitter (F12/F13)**:
+  unchanged since cycle 3; their regression tests are inside the 30-test
+  security run and the 39-test integration run that passed.
+- **Merged Studio security surface** — Studio's own security invariants
+  (no `dangerouslySetInnerHTML`/`eval`/`new Function`/`innerHTML`; no token in
+  `localStorage`; no credential field/embedded credential; screen gate issues
+  zero requests; dev proxy guard; query error mapping; role/profile/binding
+  form invariants; additive infra only; declared scope; accepted residuals
+  recorded; admin system-role precondition) verified by its 15 tests on the
+  merged tree; nothing loosened by the repair (section 4.3).
 
 ## 6. Findings
 
 ### 6.1 Blocker / major
 
-None. Review-code F12 (shared Powertools `Metrics` state / order-dependent
-test) and F13 (duplicated emitter) are fixed (section 4); F1 and F2 remain
-fixed from cycle 2; advisory F10 remains addressed.
+None. INFRA-1 (merged-tree infra pin failure, major to the test stage) is
+fixed and verified by the 876-test infra run; STUDIO-1/STUDIO-2 (main-origin
+Studio security test failures on the merged tree) are fixed without loosening
+any assertion (15/15 pass, 236 assertions unchanged).
 
 ### 6.2 Minor / nit (advisory, non-blocking)
 
-Carried from cycle 1 (still open; code unchanged; board messages from cycle 1
-remain the record: m-5985..m-5989):
+Carried from earlier cycles (still open; code unchanged; cycle-1 board messages
+m-5985..m-5989 remain the record):
 
 | ID | Severity | Owner | File:line | Finding | Suggested fix |
 |---|---|---|---|---|---|
-| ADV-1 | minor (advisory) | agent-developer | `agents/sample-agent/src/galaxy_sample_agent/runtime/model.py:188-251` | `validate_provider_url` resolves and rejects blocked ranges before the call but does not pin the validated IP; LiteLLM/urllib re-resolve at connect time (DNS-rebinding TOCTOU). Actor is platform admin (profile `baseUrl`); runtime is PUBLIC-network without VPC or metadata endpoint. | Pin the validated resolved address for the connection (or connect by validated IP preserving SNI/Host). |
-| ADV-2 | minor (advisory) | agent-developer | `agents/sample-agent/src/galaxy_sample_agent/runtime/model.py:350-373` | `_default_token_transport` uses `urllib.request.urlopen` with default redirect handling for the OAuth client-credentials exchange (client secret in the form body); the LiteLLM provider client follows redirects for `baseUrl`. Low likelihood (admin-written endpoints; credential already sent to the configured endpoint on the first leg). | Disable redirects on both transports (`follow_redirects=False` / non-redirecting opener) or reject 3xx. |
-| ADV-3 | minor (advisory) | agent-developer | `agents/sample-agent/src/galaxy_sample_agent/runtime/errors.py:226` | `RequestEnvelope.sessionId` still has `min_length=1` with no `max_length` (same as review-code F11); it becomes a confirmation-store key, ADK session id, trace `session_id` and the echoed response field. | Cap `sessionId` (e.g. 128–256 characters) and reject oversize with 400. |
+| ADV-1 | minor (advisory) | agent-developer | `agents/sample-agent/src/galaxy_sample_agent/runtime/model.py:188-251` | `validate_provider_url` resolves and rejects blocked ranges before the call but does not pin the validated IP (DNS-rebinding TOCTOU). Actor is platform admin (profile `baseUrl`); runtime is PUBLIC-network without VPC or metadata endpoint. | Pin the validated resolved address for the connection (or connect by validated IP preserving SNI/Host). |
+| ADV-2 | minor (advisory) | agent-developer | `agents/sample-agent/src/galaxy_sample_agent/runtime/model.py:350-373` | `_default_token_transport` uses `urllib.request.urlopen` with default redirect handling for the OAuth client-credentials exchange (client secret in the form body); the LiteLLM provider client follows redirects for `baseUrl`. Low likelihood (admin-written endpoints). | Disable redirects on both transports or reject 3xx. |
+| ADV-3 | minor (advisory) | agent-developer | `agents/sample-agent/src/galaxy_sample_agent/runtime/errors.py:226` | `RequestEnvelope.sessionId` has `min_length=1` with no `max_length` (same as code-review F11); it becomes a confirmation-store key, ADK session id, trace `session_id` and echoed response field. | Cap `sessionId` (128–256 characters) and reject oversize with 400. |
 | ADV-4 | minor (advisory) | devops-engineer | `infra/lib/agent-runtime-stack.ts:411-419` | Runtime execution role trust uses `aws:SourceArn` `runtime/sample_agent*`; a future runtime in this account whose name starts with `sample_agent` would be trusted by the role's secret/VP/PutItem grants. Matches the stated design pattern. | Narrow to the exact runtime ARN once the runtime name is settled. |
 | ADV-5 | minor (advisory) | agent-developer | `agents/sample-agent/Dockerfile:27` | The image copies the whole `agents/sample-agent/` package, including `tests/`, `evals/` and `testing/` seams. A-7 resolved by asserting the seams are inert (no production import; import-isolation tests pass) and no route reaches them; image hygiene only. | Exclude `tests/`, `evals/` and `testing/` from the image in a later change. |
 
-No new advisory was raised by rework round 2. Review-code advisories F3–F9,
-F11 and the new test-hygiene nit F14 (round-1 seam tests assert provider state
-on a provider the isolated emitter never touches; the stdout EMF assertions
-still exercise the production path) remain recorded in `factory/review-code.md`
-with their owners; none is a security blocker.
+No new advisory was raised by the merge. Code-review advisories F3–F9, F11 and
+F14 remain recorded in `factory/review-code.md` with their owners; none is a
+security blocker. Observation (not a finding): the Studio security suite emits
+two Powertools idempotency `register_lambda_context` warnings from the Studio
+test harness; they originate in the merged Studio tests, are unrelated to this
+change's runtime and carry no security impact.
 
 No challenge or red-flag thread was raised this cycle (no blocker or major
 finding).
 
 ## 7. Checks that could not run in this checkout
 
-Unchanged from the prior cycles (assignment residuals):
+Unchanged assignment residuals (AWS session expired):
 
 - **Deployed-boundary integration test** (`@pytest.mark.cloud`,
   `test_model_registry__runtime_identity_and_gateway_tools_list_cloud`) —
-  skipped (1 skipped in the combined runs), AWS session expired. Covers H-3 and
-  VI-1 at the deployed boundary.
+  skipped (1 skipped in each combined run). Covers H-3 and VI-1 at the deployed
+  boundary.
 - **Live Langfuse secret-scan gate** — skipped (expired AWS session); offline
   gate unit tests and local sentinel tests pass.
 - **`cache-ratio-live` eval case** — PENDING without a provider credential
   (deterministic runner: 6 passed, 0 failed, 1 pending, exit 0).
 - **VI-1 deployed gateway `Authorization` override, VI-5 deployed
   `IsAuthorized` parity, H-9 gateway logging configuration** — local
-  equivalents pass; deploy smoke and logging inspection scheduled for the
+  equivalents pass; deploy smoke and logging inspection are scheduled for the
   deploy stage.
 
 ## 8. Conclusion
 
-The third and final security-review cycle passes on digest `3e575956…` with
-testRun `dc4c8d56-8c0c-4d64-9f41-23ae6aa004ba:1`. Rework round 2 resolves the
-metrics concurrency/isolation defect without introducing sensitive dimensions
-or log fields, keeps grading unchanged, leaves the contained-error and
-auth-configuration behaviour intact, and adds no dependency, bundle or secret
-surface. The full set of threat-model controls verified in cycles 1–2 still
-holds, the combined integration + security suites pass in both orders, the
-sample-agent suite is green with zero warnings at 94% (new module 100%), and
-dependency audits remain clean. The five carried minor advisories and the
-deferred deploy-stage checks carry no blocking risk.
+On the merged tree at digest `cebd2751…` with testRun
+`4f19fcf7-53b9-48b0-83ed-daab1909c883:1`, the change's security invariants are
+intact: the merged Studio lines are additive and do not touch the gateway,
+guard, runtime, identities, roles, audiences or secrets; the fixed Studio
+security tests remain as strict as before the repair (15 tests, 236
+assertions, no skip/xfail/allow-list); the INFRA-1 pin change keeps the
+plan-item env assertion an exact-set match; the integration fixture isolation
+changes no assertion; and every suite — agent-runtime security 30, contract 23,
+integration 39 (+1 cloud skip), combined 92 (+1 skip), sample-agent 809 with 0
+warnings at 94%, agent-tracing 98, evals 6 pass/1 pending, infra 876, Studio
+security 15 — passes fresh, with both dependency audits clean and the evidence
+digest unchanged before and after review. The five carried minor advisories and
+the deferred deploy-stage checks carry no blocking risk.
 
 **Verdict: PASS.**
