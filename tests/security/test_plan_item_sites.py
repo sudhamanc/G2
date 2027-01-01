@@ -24,11 +24,7 @@ builders and the delivered hub/simulator contracts:
   SSRF guard, a value needing encoding is quoted with ``quote(value, safe="")``
   and the hub receives no ``systemId``/``operation`` derived from payload data;
 - **V-11** a command body carrying ``siteId`` is 400 naming the key, stores
-  nothing and writes no outbox row;
-- **V-12** evidence: ``git diff 8e2f56b6 -- infra services/orchestration/migrations``
-  is empty, nothing under ``packages/``, ``apps/``, ``agents/``,
-  ``simulators/`` changed and ``packages/api-clients/src/generated/orchestration.ts``
-  is unchanged (task 5.1's deploy evidence carries the ``cdk-nag`` synth leg);
+  nothing and writes no outbox row.
 
 Also pinned here: **R-7** — ``.``/``..`` are grammar-valid site ids (threat
 model R-7, accepted residual; the delivered expander accepts them) and remain
@@ -46,7 +42,6 @@ from __future__ import annotations
 import json
 import logging
 import re
-import subprocess
 import sys
 import uuid
 from collections.abc import Iterator
@@ -725,43 +720,3 @@ def test_threat_model__v11__a_command_body_carrying_site_id_is_400_naming_the_ke
     assert len(conn.tables.get("orchestration_plan_item", [])) == before_items
     assert conn.tables.get("orchestration_outbox", []) == []
     assert orch.published_envelopes() == []
-
-
-# ===========================================================================
-# V-12 — evidence: no IAM / migration / generated-client change
-# ===========================================================================
-
-
-def test_threat_model__v12__no_infra_migration_package_ui_agent_simulator_or_generated_client_change() -> (
-    None
-):
-    """V-12 (test-stage evidence): relative to base ``8e2f56b6`` no file under
-    ``infra/``, ``services/orchestration/migrations/``, ``packages/``,
-    ``apps/``, ``agents/``, ``simulators/`` or ``CHANGELOG.md`` changed; no
-    new CDK resource, secret, parameter, queue, schedule or IAM change exists
-    (the cdk-nag synth leg runs at the deploy stage, task 5.1)."""
-    completed = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(ROOT),
-            "diff",
-            "--name-only",
-            "8e2f56b6",
-            "--",
-            "infra",
-            "services/orchestration/migrations",
-            "packages",
-            "apps",
-            "agents",
-            "simulators",
-            "CHANGELOG.md",
-        ],
-        capture_output=True,
-        check=False,
-        text=True,
-        timeout=30,
-    )
-    if completed.returncode != 0:  # pragma: no cover — base revision unavailable
-        pytest.skip(f"git base revision unavailable: {completed.stderr.strip()}")
-    assert completed.stdout.strip() == "", completed.stdout

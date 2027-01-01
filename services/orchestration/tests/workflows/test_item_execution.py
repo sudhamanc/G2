@@ -11,12 +11,13 @@ from __future__ import annotations
 import contextlib
 import json
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from aws_durable_execution_sdk_python.serdes import deserialize
 from aws_durable_execution_sdk_python_testing import DurableFunctionTestRunner
 
+from galaxy_common.events import HubPublishError
 from orchestration import deps, item_execution
 from orchestration.hub_client import HubError, HubInvokeResult, HubPollResult
 
@@ -257,6 +258,85 @@ def test_sync_happy_path_completes_item(
         state_events[0]["payload"]["data"]["event"]["planItem"]["state"] == "completed"
     )
     assert state_events[0]["payload"]["orderid"] == PRODUCT_ORDER_ID
+
+
+def test_completed_item_is_published_right_after_commit(
+    durable_env: FakeHub, dsql: Any, publisher: Any
+) -> None:
+    """Regression (live demo 2027-01-01): a finished item's events reached the
+    coordinator only through the event-hub sweeper, so each step of a plan
+    waited one to two minutes. They are published right after the commit, once,
+    and marked so the sweeper does not send them again."""
+    deps.get_catalog_client().patterns[PATTERN_ID] = _pattern(
+        [_single_step(completion_mode="sync", jeopardy_after=None)]
+    )
+    durable_env.queue_invoke(
+        HubInvokeResult(status="completed", external_ref="ext-1", data=None, error=None)
+    )
+    assert _run(_payload()).status.name == "SUCCEEDED"
+
+    rows = dsql.tables["orchestration_outbox"]
+    assert "galaxy.orchestration.PlanItemStateChangeEvent" in [
+        envelope["type"] for envelope in publisher.published
+    ]
+    assert [envelope["id"] for envelope in publisher.published] == [
+        str(row["id"]) for row in rows
+    ]
+    assert all(row["published_at"] is not None for row in rows)
+
+
+def test_publish_failure_never_fails_the_item(
+    durable_env: FakeHub, dsql: Any, publisher: Any
+) -> None:
+    """A hub outage leaves the rows for the sweeper; the item still completes."""
+    publisher.raises = HubPublishError(503, "hub unavailable")
+    deps.get_catalog_client().patterns[PATTERN_ID] = _pattern(
+        [_single_step(completion_mode="sync", jeopardy_after=None)]
+    )
+    durable_env.queue_invoke(
+        HubInvokeResult(status="completed", external_ref="ext-1", data=None, error=None)
+    )
+    assert _run(_payload()).status.name == "SUCCEEDED"
+    item = next(
+        row for row in dsql.tables["orchestration_plan_item"] if row["id"] == ITEM_ID
+    )
+    assert item["state"] == "completed"
+    rows = dsql.tables["orchestration_outbox"]
+    assert rows
+    assert all(row["published_at"] is None for row in rows)
+
+
+def test_retried_transaction_publishes_only_the_committed_rows(
+    durable_env: FakeHub, dsql: Any, publisher: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A serialization conflict re-runs the work; the rolled-back attempt's
+    event must not be published."""
+    written: list[str] = []
+
+    class Row:
+        def __init__(self) -> None:
+            self.id = f"row-{len(written) + 1}"
+            written.append(self.id)
+
+    def run_twice(work: Any, *, provider: Any) -> Any:
+        work(None)
+        return work(None)
+
+    published: list[str] = []
+    monkeypatch.setattr(item_execution.db, "transaction", run_twice)
+    monkeypatch.setattr(item_execution.events, "write_outbox", lambda *a, **k: Row())
+    monkeypatch.setattr(
+        item_execution.events,
+        "publish_rows",
+        lambda rows, *, provider: published.extend(row.id for row in rows),
+    )
+    item_execution._commit_and_publish(
+        lambda conn: item_execution._write_outbox(
+            conn, cast(Any, None), correlation_id="c-1"
+        )
+    )
+    assert written == ["row-1", "row-2"]
+    assert published == ["row-2"]
 
 
 def test_load_context_stamps_execution_and_no_secrets(
@@ -1769,11 +1849,16 @@ def test_manual_happy_path_creates_task_waits_and_finalizes_completed(
         assert item_audits[0]["context"]["adapterKind"] == "manual"
         assert item_audits[0]["context"]["manualTaskId"] == task_id
 
-        # No external call, no resolution, and no publish inside a durable step.
+        # No external call and no resolution.
         assert durable_env.invokes == []
         assert durable_env.polls == []
         assert durable_env.resolutions == []
-        assert publisher.published == []
+        # The waiting transition is published right after its commit, once
+        # (event-hub spec; AGENTS.md §2.4).
+        assert [
+            envelope["data"]["event"]["planItem"]["state"]
+            for envelope in publisher.published
+        ] == ["waiting"]
 
         _simulate_completion(
             dsql, task_id, completion_data={"serialNumber": "SN-SENTINEL"}
