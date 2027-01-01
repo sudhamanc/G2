@@ -19,10 +19,13 @@
   "stage": "test",
   "severity": "major",
   "owner": "devops-engineer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
   "id": "m-6151",
   "fixedBy": "devops-engineer",
-  "fixedTs": "2027-01-01T21:06:59.591Z"
+  "fixedTs": "2027-01-01T21:06:59.591Z",
+  "verifiedBy": "test-engineer",
+  "verifiedTs": "2027-01-01T21:18:43.246Z",
+  "closedTs": "2027-01-01T21:18:43.478Z"
 }

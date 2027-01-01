@@ -548,12 +548,16 @@ def runtime_stack(
 
 @pytest.fixture(autouse=True)
 def _isolate_process_state() -> Iterator[None]:
-    """Reset seams and process caches around every test."""
+    """Reset seams, process caches and the Powertools class-level metrics buffer
+    around every test so other suites running first in the same process cannot
+    leave foreign metric/dimension state in the shared Metrics buffer."""
     seams.reset_seams()
     auth.reset_jwks_resolvers()
     m2m.reset_token_cache()
     secrets_cache.reset_cache()
+    Metrics().clear_metrics()
     yield
+    Metrics().clear_metrics()
     seams.reset_seams()
     auth.reset_jwks_resolvers()
     m2m.reset_token_cache()
