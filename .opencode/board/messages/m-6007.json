@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T17:07:45.447Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-5713",
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Review-code (attempt 1): model.py verified — LiteLLM model string mapping incl. '/' ids and google/vertex/azure aliases, api_base/timeout/max_tokens wiring, raw-or-JSON apiKey, oauth2ClientCredentials exchange cached until expires_in-60 s with client secret never passed to LiteLlm/logged, resolve-and-reject baseUrl/tokenUrl validation (https, no userinfo, private/loopback/link-local/metadata/6to4/IPv4-mapped rejected with zero calls, tokenUrl host same or allowlisted), one-hop fallback only on timeout/connection/429/5xx, no fallback on 400/401/403/404/auth/permission/context-window, unresolvable fallback with both reasons and zero fallback calls, model_fallback_used record plus metrics calls. Findings touching this file: F1 major (the EMF metrics are never flushed so nothing is emitted; clear_default_dimensions does not reset dimension_set), F8 advisory (run_with_fallback is dead production code duplicating entrypoint._run_fallback), F9 advisory (eval doubles still hold provider/model/base URL literals). See review-code.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6007"
+}

@@ -72,6 +72,7 @@ from google.genai import types
 from pydantic import ValidationError
 
 from galaxy_sample_agent.auth import (
+    AuthConfig,
     AuthenticationError,
     Caller,
     extract_bearer_token,
@@ -124,6 +125,12 @@ DEFAULT_AGENT_NAME: Final[str] = "sample-agent"
 #: Refusal reasons from the platform's exact vocabulary (design › Error model).
 REFUSAL_CONFIRMATION_MISSING: Final[str] = "confirmation_missing"
 REFUSAL_COMPONENT_ERROR: Final[str] = "component_error"
+
+#: Contained configuration-error codes for runtime infrastructure failures.
+AUTH_CONFIGURATION_INVALID_CODE: Final[str] = "AuthConfigurationInvalid"
+GATEWAY_UNAUTHORIZED_CODE: Final[str] = "GatewayUnauthorized"
+GATEWAY_UNAVAILABLE_CODE: Final[str] = "GatewayUnavailable"
+INTERNAL_ERROR_CODE: Final[str] = "InternalError"
 
 #: One same-key replay only on transport timeout / connection failure
 #: (threat-model note: never on 409/400/deny, never on a read tool).
@@ -249,6 +256,26 @@ def _configuration_error_body(code: str, message: str) -> dict[str, Any]:
     }
 
 
+def _gateway_configuration_error(exc: ToolError, *, agent_name: str) -> dict[str, Any]:
+    """Map one gateway discovery failure to a contained configuration error.
+
+    A gateway credential refusal is ``GatewayUnauthorized``; every other
+    discovery failure (outage, timeout, malformed response) is
+    ``GatewayUnavailable``. The message names only the agent — never a URL,
+    status, token or gateway message.
+    """
+    if exc.category == "unauthenticated":
+        return _configuration_error_body(
+            GATEWAY_UNAUTHORIZED_CODE,
+            f"agent {agent_name}: the runtime is not authorized to call the "
+            "tool gateway",
+        )
+    return _configuration_error_body(
+        GATEWAY_UNAVAILABLE_CODE,
+        f"agent {agent_name}: the tool gateway could not list its tools",
+    )
+
+
 def _refusal_block(tool: str, reason: str) -> errors.RefusalBlock:
     return errors.RefusalBlock(tool=tool, reason=cast("errors.RefusalReason", reason))
 
@@ -297,6 +324,40 @@ def _update_trace_usage(handle: TracingHandle, usage: CacheUsage) -> None:
         )
     except Exception:  # noqa: BLE001 — tracing fails open, never the request
         return
+
+
+def _publish_metrics(
+    *,
+    dimensions: Mapping[str, str],
+    metrics: Sequence[tuple[str, str, float]],
+) -> None:
+    """Publish one EMF metric set and clear the provider state after it.
+
+    Powertools writes EMF only on a flush (the runtime is a container, not a
+    decorated Lambda handler). ``flush_metrics`` emits the set and clears the
+    provider's metric and dimension state, so nothing leaks into the next
+    emission in a warm container; metric emission is best-effort and never
+    fails the request. The metrics object is a seam: the production Powertools
+    provider implements the flush/clear contract, while an injected recording
+    double that only records calls is tolerated.
+    """
+    flush_metrics = getattr(_metrics, "flush_metrics", None)
+    clear_metrics = getattr(_metrics, "clear_metrics", None)
+    try:
+        for name, dimension_value in dimensions.items():
+            _metrics.add_dimension(name, dimension_value)
+        for metric_name, unit, metric_value in metrics:
+            _metrics.add_metric(metric_name, unit, metric_value)
+        if callable(flush_metrics):
+            flush_metrics()
+    except Exception as exc:  # noqa: BLE001 — metrics never fail the request
+        _logger.warning(
+            "metric_emission_failed",
+            extra={"metric_namespace": "Galaxy", "error_type": type(exc).__name__},
+        )
+    finally:
+        if callable(clear_metrics):
+            clear_metrics()
 
 
 class _UsageRecordingLlm(BaseLlm):
@@ -618,6 +679,9 @@ class Runtime:
             if allowlist is not None
             else adk_bridge.allowlist_from_env()
         )
+        # The static auth configuration is resolved once (startup) and never
+        # re-read per request; an incomplete configuration is a contained 500.
+        self._auth_config: AuthConfig | None = self._load_auth_config()
         self._clock: Clock = (
             self._deps.clock if self._deps.clock is not None else time.time
         )
@@ -665,6 +729,20 @@ class Runtime:
         """The process-local confirmation store of this runtime."""
         return self._confirmation_store
 
+    @staticmethod
+    def _load_auth_config() -> AuthConfig | None:
+        """Resolve the static auth configuration; ``None`` when incomplete."""
+        try:
+            return AuthConfig.from_env()
+        except ValueError:
+            return None
+
+    def _authentication_config(self) -> AuthConfig | None:
+        """The auth configuration resolved once per runtime, never per request."""
+        if self._auth_config is None:
+            self._auth_config = self._load_auth_config()
+        return self._auth_config
+
     def tool_gate(
         self,
         *,
@@ -703,15 +781,54 @@ class Runtime:
     # -- the request pipeline ----------------------------------------------
 
     def handle(self, invocation: InvocationRequest) -> dict[str, Any]:
-        """Run one ``POST /invocations`` request through the fixed pipeline."""
+        """Run one ``POST /invocations`` request through the fixed pipeline.
+
+        Known configuration and gateway failures return a contained
+        ``configuration_error`` body; the 400/401 handler exceptions
+        (``InvalidRequestError`` / ``UnauthorizedError``) propagate to
+        ``runtime.app`` for the HTTP status mapping; any other escape is
+        contained as ``InternalError`` naming only the agent (F2).
+        """
+        try:
+            return self._handle(invocation)
+        except Exception as exc:  # contain every unexpected escape
+            app_module = _app_module()
+            if isinstance(
+                exc, (app_module.InvalidRequestError, app_module.UnauthorizedError)
+            ):
+                raise
+            correlation_id = errors.resolve_correlation_id(invocation.correlation_id)
+            _logger.error(
+                "unhandled_runtime_error",
+                extra={
+                    "correlation_id": correlation_id,
+                    "agent": self._agent_name,
+                    "error_type": type(exc).__name__,
+                },
+            )
+            return _configuration_error_body(
+                INTERNAL_ERROR_CODE,
+                f"agent {self._agent_name}: the request could not be processed",
+            )
+
+    def _handle(self, invocation: InvocationRequest) -> dict[str, Any]:
+        """The fixed pipeline behind :meth:`handle`."""
         # 1. envelope, session ids and correlation id
         envelope = _parse_envelope(invocation.payload)
         session_id, runtime_session_id = _resolve_session_ids(envelope, invocation)
         correlation_id = errors.resolve_correlation_id(invocation.correlation_id)
 
-        # 2. verified User principal before any model or gateway call
+        # 2. verified User principal before any model or gateway call; the
+        # auth configuration was resolved at startup and is not re-read here.
+        config = self._authentication_config()
+        if config is None:
+            return _configuration_error_body(
+                AUTH_CONFIGURATION_INVALID_CODE,
+                f"agent {self._agent_name}: the runtime authentication "
+                "configuration is invalid",
+            )
         headers = {key.lower(): value for key, value in invocation.headers.items()}
-        caller, caller_token = self._verify_caller(headers)
+        caller, caller_token = self._verify_caller(headers, config)
         session_key = f"{runtime_session_id}:{caller.subject}"
 
         # Confirmation turns run only after the token is verified.
@@ -750,17 +867,28 @@ class Runtime:
         except (profile.ConfigurationError, secrets_cache.SecretFetchError) as exc:
             return _configuration_error_body(exc.code, exc.message)
 
-        tools = self._gateway.list_tools(correlation_id=correlation_id)
-        exposed = frozenset(
-            tool.name for tool in adk_bridge.allowlisted_tools(tools, self._allowlist)
-        )
-        # ``ToolDefinition`` is a frozen dataclass while the delivered
-        # ``ToolSchemaSource`` protocol declares mutable attributes; the
-        # attributes read identically, so cast at the boundary.
-        prefix = prompt.build_static_prefix(
-            cast("Sequence[prompt.ToolSchemaSource]", tools),
-            allowlist=self._allowlist,
-        )
+        try:
+            tools = self._gateway.list_tools(correlation_id=correlation_id)
+        except ToolError as exc:
+            return _gateway_configuration_error(exc, agent_name=self._agent_name)
+        try:
+            exposed = frozenset(
+                tool.name
+                for tool in adk_bridge.allowlisted_tools(tools, self._allowlist)
+            )
+            # ``ToolDefinition`` is a frozen dataclass while the delivered
+            # ``ToolSchemaSource`` protocol declares mutable attributes; the
+            # attributes read identically, so cast at the boundary.
+            prefix = prompt.build_static_prefix(
+                cast("Sequence[prompt.ToolSchemaSource]", tools),
+                allowlist=self._allowlist,
+            )
+        except (TypeError, ValueError):
+            return _configuration_error_body(
+                GATEWAY_UNAVAILABLE_CODE,
+                f"agent {self._agent_name}: the tool gateway returned an "
+                "invalid tool list",
+            )
 
         gate = self.tool_gate(
             caller=caller,
@@ -819,12 +947,14 @@ class Runtime:
 
     # -- pipeline helpers --------------------------------------------------
 
-    def _verify_caller(self, headers: Mapping[str, str]) -> tuple[Caller, str]:
+    def _verify_caller(
+        self, headers: Mapping[str, str], config: AuthConfig
+    ) -> tuple[Caller, str]:
         token = extract_bearer_token(headers.get("authorization"))
         if token is None:
             _raise_unauthorized()
         try:
-            caller = verify_user_access_token(token)
+            caller = verify_user_access_token(token, config)
         except AuthenticationError:
             _raise_unauthorized()
         return caller, token
@@ -1109,13 +1239,13 @@ class Runtime:
                 "cache_ratio": round(usage.cache_ratio, 4),
             },
         )
-        _metrics.add_dimension("Agent", self._agent_name)
-        _metrics.add_dimension("ModelProfile", profile_name)
-        _metrics.add_metric("ModelInputTokens", "Count", usage.input_tokens)
-        _metrics.add_metric(
-            "ModelCacheReadTokens", "Count", usage.cache_read_input_tokens
+        _publish_metrics(
+            dimensions={"Agent": self._agent_name, "ModelProfile": profile_name},
+            metrics=[
+                ("ModelInputTokens", "Count", usage.input_tokens),
+                ("ModelCacheReadTokens", "Count", usage.cache_read_input_tokens),
+            ],
         )
-        _metrics.clear_default_dimensions()
 
 
 # -- process-level composition and the module entry points ------------------

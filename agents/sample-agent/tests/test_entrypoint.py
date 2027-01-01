@@ -45,6 +45,8 @@ from typing import Any
 
 import jwt
 import pytest
+from aws_lambda_powertools import Metrics
+from aws_lambda_powertools.metrics.base import PowertoolsUserWarning
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
@@ -379,12 +381,14 @@ class GatewayStub:
         outcomes: dict[str, list[Any]] | None = None,
         tools: list[dict[str, Any]] | None = None,
         session_id: str = "mcp-session-0001",
+        tools_list_response: Any = None,
     ) -> None:
         self.tools = tools if tools is not None else _tools_payload()
         self.outcomes: dict[str, list[Any]] = {
             key: list(value) for key, value in (outcomes or {}).items()
         }
         self.session_id = session_id
+        self.tools_list_response = tools_list_response
         self.requests: list[dict[str, Any]] = []
         self.calls: list[dict[str, Any]] = []
 
@@ -439,6 +443,10 @@ class GatewayStub:
         if method == "notifications/initialized":
             return gateway_client.GatewayHttpResponse(status=202, body="", headers={})
         if method == "tools/list":
+            if self.tools_list_response is not None:
+                if isinstance(self.tools_list_response, BaseException):
+                    raise self.tools_list_response
+                return self.tools_list_response
             return gateway_client.GatewayHttpResponse(
                 status=200,
                 body=json.dumps(
@@ -568,6 +576,8 @@ class RecordingMetrics:
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
         self.dimensions: dict[str, Any] = {}
+        self.flushes = 0
+        self.clears = 0
 
     def add_dimension(self, name: str, value: Any) -> None:
         self.dimensions[name] = value
@@ -582,8 +592,40 @@ class RecordingMetrics:
             }
         )
 
-    def clear_default_dimensions(self) -> None:
+    def flush_metrics(self) -> None:
+        self.flushes += 1
+
+    def clear_metrics(self) -> None:
         self.dimensions.clear()
+        self.clears += 1
+
+
+def _emf_documents(text: str) -> list[dict[str, Any]]:
+    """Parse the EMF metric documents from captured stdout."""
+    documents: list[dict[str, Any]] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        try:
+            payload = json.loads(stripped)
+        except ValueError:
+            continue
+        if isinstance(payload, dict) and "_aws" in payload:
+            documents.append(payload)
+    return documents
+
+
+@pytest.fixture(autouse=True)
+def _isolate_metrics(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give every test its own metrics recorder (no shared singleton state)."""
+    from galaxy_sample_agent.runtime import audit as audit_module
+    from galaxy_sample_agent.runtime import model as model_module
+
+    entrypoint = _entrypoint()
+    monkeypatch.setattr(entrypoint, "_metrics", RecordingMetrics())
+    monkeypatch.setattr(model_module, "_metrics", RecordingMetrics())
+    monkeypatch.setattr(audit_module, "_metrics", RecordingMetrics())
 
 
 class ScriptedLlm(BaseLlm):
@@ -694,6 +736,7 @@ def _build_harness(
     session_service: InMemorySessionService | None = None,
     usage: Any = None,
     audit_writer: Any = None,
+    token_provider: Any = None,
 ) -> Harness:
     entrypoint = _entrypoint()
     registry_stub = (
@@ -725,7 +768,9 @@ def _build_harness(
         return SECRET_VALUE
 
     seams.set_secrets(reader)
-    seams.set_token_provider(lambda: M2M_TOKEN)
+    seams.set_token_provider(
+        token_provider if token_provider is not None else (lambda: M2M_TOKEN)
+    )
     seams.set_http(registry_stub)
     seams.set_gateway_transport(gateway_stub)
     seams.set_policy_client(policy_client)
@@ -942,6 +987,85 @@ def test_entrypoint__cache_usage_is_normalised_into_trace_metadata(
     metric_names = [call["name"] for call in metrics.calls]
     assert "ModelInputTokens" in metric_names
     assert "ModelCacheReadTokens" in metric_names
+    assert metrics.flushes == 1
+    assert metrics.clears == 1
+
+
+def test_entrypoint__model_usage_metrics_are_emitted_as_emf_without_dimension_leak(
+    auth_env: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    recwarn: pytest.WarningsRecorder,
+) -> None:
+    entrypoint = _entrypoint()
+    provider = Metrics(namespace="Galaxy", service="sample-agent")
+    monkeypatch.setattr(entrypoint, "_metrics", provider)
+    usage = types.GenerateContentResponseUsageMetadata(
+        prompt_token_count=2000,
+        candidates_token_count=100,
+        total_token_count=2100,
+        cached_content_token_count=1200,
+    )
+    registry = ModelRegistryStub(
+        bindings={AGENT_NAME: "fast"},
+        profiles={
+            "fast": _profile_resolved("fast"),
+            "reasoning": _profile_resolved("reasoning"),
+        },
+    )
+    harness = _build_harness(
+        auth_env,
+        monkeypatch,
+        scripts=[
+            [
+                _function_call_content("listProductSpecification", {}),
+                "first answer",
+            ],
+            [
+                _function_call_content("listProductSpecification", {}),
+                "second answer",
+            ],
+        ],
+        registry=registry,
+        usage=usage,
+    )
+    token = _user_token(auth_env, sub="u-1", groups=())
+
+    first = harness.runtime.handle(
+        _invocation(token, message="first", session_id="sess-1")
+    )
+    assert first["profile"] == "fast"
+
+    documents = _emf_documents(capsys.readouterr().out)
+    assert len(documents) == 1
+    first_document = documents[0]
+    definition = first_document["_aws"]["CloudWatchMetrics"][0]
+    assert definition["Namespace"] == "Galaxy"
+    assert sorted(metric["Name"] for metric in definition["Metrics"]) == [
+        "ModelCacheReadTokens",
+        "ModelInputTokens",
+    ]
+    assert first_document["Agent"] == "sample-agent"
+    assert first_document["ModelProfile"] == "fast"
+    assert first_document["ModelInputTokens"] == [2000.0]
+    assert first_document["ModelCacheReadTokens"] == [1200.0]
+    assert provider.provider.metric_set == {}
+    assert provider.provider.dimension_set == {}
+    assert provider.provider.dimension_sets == []
+
+    registry.bindings[AGENT_NAME] = "reasoning"
+    second = harness.runtime.handle(
+        _invocation(token, message="second", session_id="sess-1")
+    )
+    assert second["profile"] == "reasoning"
+
+    later = _emf_documents(capsys.readouterr().out)
+    assert len(later) == 1
+    assert later[0]["ModelProfile"] == "reasoning"
+    assert later[0]["ModelProfile"] != "fast"
+    assert not any(
+        isinstance(warning.message, PowertoolsUserWarning) for warning in recwarn.list
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -2116,3 +2240,207 @@ def test_entrypoint__tracing_is_set_up_once_per_process(
         assert second._tracing_handle is handle
     finally:
         entrypoint.reset_default_runtime()
+
+
+# ---------------------------------------------------------------------------
+# F2: gateway discovery and auth-configuration failures are contained
+# ---------------------------------------------------------------------------
+
+
+def _post_through_app(
+    harness: Harness,
+    token: str | None,
+    *,
+    correlation: str = CORRELATION,
+    session_id: str = "sess-1",
+    message: str = "which product specifications are active?",
+) -> Any:
+    client = TestClient(runtime_app_module.create_app(harness.runtime.handle))
+    headers: dict[str, str] = {"X-Correlation-Id": correlation}
+    if token is not None:
+        headers["Authorization"] = f"Bearer {token}"
+    return client.post(
+        "/invocations",
+        json={"message": message, "sessionId": session_id},
+        headers=headers,
+    )
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected_code"),
+    [
+        (
+            gateway_client.GatewayHttpResponse(status=503, body=""),
+            "GatewayUnavailable",
+        ),
+        (
+            gateway_client.GatewayHttpResponse(status=401, body=""),
+            "GatewayUnauthorized",
+        ),
+        (
+            gateway_client.GatewayHttpResponse(
+                status=200,
+                body="not-json",
+                headers={"content-type": "application/json"},
+            ),
+            "GatewayUnavailable",
+        ),
+        (gateway_client.GatewayTimeoutError("timeout"), "GatewayUnavailable"),
+    ],
+    ids=[
+        "gateway_503",
+        "gateway_401",
+        "malformed_tools_list",
+        "gateway_transport_timeout",
+    ],
+)
+def test_entrypoint__gateway_tools_list_failure_is_a_contained_configuration_error(
+    auth_env: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: Any,
+    expected_code: str,
+) -> None:
+    harness = _build_harness(
+        auth_env,
+        monkeypatch,
+        scripts=[["should not run"]],
+        gateway=GatewayStub(tools_list_response=failure),
+    )
+    token = _user_token(auth_env, sub="u-1", groups=())
+    response = _post_through_app(harness, token, correlation="corr-gateway-discovery")
+
+    assert response.status_code == 500
+    assert response.headers["X-Correlation-Id"] == "corr-gateway-discovery"
+    body = response.json()
+    assert body["status"] == "configuration_error"
+    assert body["error"]["code"] == expected_code
+    assert "sample-agent" in body["error"]["message"]
+    assert SECRET_VALUE not in response.text
+    assert "gateway.example" not in response.text
+    assert "not-json" not in response.text
+    assert harness.gateway.calls == []
+    assert not any(model.requests for model in harness.factory.models)
+    assert harness.audit.items == []
+
+
+def test_entrypoint__schema_rejecting_tools_list_is_a_contained_configuration_error(
+    auth_env: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tools = [
+        {
+            "name": "listProductSpecification",
+            "description": "List product specifications.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": {"oneOf": [{"type": "string"}, {"type": "integer"}]}
+                },
+            },
+        }
+    ]
+    harness = _build_harness(
+        auth_env,
+        monkeypatch,
+        scripts=[["should not run"]],
+        gateway=GatewayStub(tools=tools),
+    )
+    token = _user_token(auth_env, sub="u-1", groups=())
+    response = _post_through_app(harness, token, correlation="corr-schema-reject")
+
+    assert response.status_code == 500
+    assert response.headers["X-Correlation-Id"] == "corr-schema-reject"
+    body = response.json()
+    assert body["status"] == "configuration_error"
+    assert body["error"]["code"] == "GatewayUnavailable"
+    assert "sample-agent" in body["error"]["message"]
+    assert "oneOf" not in response.text
+    assert harness.gateway.calls == []
+    assert not any(model.requests for model in harness.factory.models)
+    assert harness.audit.items == []
+
+
+def test_entrypoint__m2m_token_failure_at_gateway_discovery_is_gateway_unauthorized(
+    auth_env: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    issued: list[int] = []
+
+    def token_provider() -> str:
+        issued.append(1)
+        if len(issued) == 1:
+            return M2M_TOKEN
+        raise RuntimeError("client credentials grant failed")
+
+    harness = _build_harness(
+        auth_env,
+        monkeypatch,
+        scripts=[["should not run"]],
+        token_provider=token_provider,
+    )
+    token = _user_token(auth_env, sub="u-1", groups=())
+    response = _post_through_app(harness, token, correlation="corr-m2m-failure")
+
+    assert response.status_code == 500
+    assert response.headers["X-Correlation-Id"] == "corr-m2m-failure"
+    body = response.json()
+    assert body["status"] == "configuration_error"
+    assert body["error"]["code"] == "GatewayUnauthorized"
+    assert "sample-agent" in body["error"]["message"]
+    assert len(issued) == 2
+    assert harness.registry.requests
+    assert harness.gateway.requests == []
+    assert harness.gateway.calls == []
+    assert not any(model.requests for model in harness.factory.models)
+
+
+@pytest.mark.parametrize(
+    "missing_variable",
+    ["GALAXY_AUTH_ISSUER", "GALAXY_AUTH_JWKS_URL", "GALAXY_AUTH_AUDIENCE"],
+)
+def test_entrypoint__missing_auth_configuration_is_a_contained_configuration_error(
+    auth_env: Any, monkeypatch: pytest.MonkeyPatch, missing_variable: str
+) -> None:
+    monkeypatch.delenv(missing_variable, raising=False)
+    harness = _build_harness(auth_env, monkeypatch, scripts=[["should not run"]])
+    token = _user_token(auth_env, sub="u-1", groups=())
+    response = _post_through_app(harness, token, correlation="corr-auth-config")
+
+    assert response.status_code == 500
+    assert response.headers["X-Correlation-Id"] == "corr-auth-config"
+    body = response.json()
+    assert body["status"] == "configuration_error"
+    assert body["error"]["code"] == "AuthConfigurationInvalid"
+    assert "sample-agent" in body["error"]["message"]
+    assert missing_variable not in response.text
+    assert harness.registry.requests == []
+    assert harness.gateway.requests == []
+    assert harness.factory.calls == []
+    assert harness.secrets_calls == []
+    assert harness.policy.calls == []
+    assert harness.audit.items == []
+
+
+def test_entrypoint__auth_configuration_is_resolved_once_and_not_reread_per_request(
+    auth_env: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness = _build_harness(
+        auth_env,
+        monkeypatch,
+        scripts=[
+            [
+                _function_call_content("listProductSpecification", {}),
+                "The catalog answer.",
+            ]
+        ],
+    )
+    for variable in (
+        "GALAXY_AUTH_ISSUER",
+        "GALAXY_AUTH_JWKS_URL",
+        "GALAXY_AUTH_AUDIENCE",
+    ):
+        monkeypatch.delenv(variable, raising=False)
+    token = _user_token(auth_env, sub="u-1", groups=())
+    response = _post_through_app(harness, token, correlation="corr-auth-cached")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+    assert response.headers["X-Correlation-Id"] == "corr-auth-cached"

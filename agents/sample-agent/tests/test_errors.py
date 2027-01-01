@@ -33,6 +33,10 @@ EXPECTED_CONFIGURATION_ERROR_CODES = frozenset(
         "FallbackProfileUnresolvable",
         "ModelProviderConfigError",
         "ModelProviderUnavailable",
+        "AuthConfigurationInvalid",
+        "GatewayUnauthorized",
+        "GatewayUnavailable",
+        "InternalError",
     }
 )
 
@@ -327,7 +331,7 @@ def test_errors__confirmation_block__rejects_unknown_keys_and_missing_fields() -
 def test_errors__configuration_error_codes_are_exact() -> None:
     errors = _errors()
     assert errors.CONFIGURATION_ERROR_CODES == EXPECTED_CONFIGURATION_ERROR_CODES
-    assert len(errors.CONFIGURATION_ERROR_CODES) == 10
+    assert len(errors.CONFIGURATION_ERROR_CODES) == 14
 
 
 def test_errors__configuration_error_body__validates_each_design_code() -> None:

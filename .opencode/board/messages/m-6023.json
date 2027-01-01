@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T17:30:09.624Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: lld PASS from technical-designer",
+  "body": "design.md error model reconciled with the F2 fix: the closed configuration-error vocabulary matches errors.CONFIGURATION_ERROR_CODES (14 codes) with AuthConfigurationInvalid, GatewayUnauthorized, GatewayUnavailable, and InternalError added with trigger and 500 status; Runtime HTTP contract, Runtime entry pipeline steps and the cross-mapping paragraph updated; rest of design unchanged. Only design.md edited; openspec validate --strict passes.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "19f40e00-9663-4671-8272-df0e07fb6da9",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6023"
+}

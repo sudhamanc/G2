@@ -10,6 +10,7 @@ the executed-outcome write-failure behaviour.
 from __future__ import annotations
 
 import ast
+import json
 import logging
 import re
 from collections.abc import Iterator, Mapping
@@ -18,6 +19,8 @@ from typing import Any
 
 import boto3
 import pytest
+from aws_lambda_powertools import Metrics
+from aws_lambda_powertools.metrics.base import PowertoolsUserWarning
 from botocore.exceptions import ClientError
 from moto import mock_aws
 
@@ -102,9 +105,17 @@ class _RecordingMetrics:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, str, float]] = []
+        self.flushes = 0
+        self.clears = 0
 
     def add_metric(self, name: str, unit: str, value: float) -> None:
         self.calls.append((name, unit, value))
+
+    def flush_metrics(self) -> None:
+        self.flushes += 1
+
+    def clear_metrics(self) -> None:
+        self.clears += 1
 
     def count(self, name: str) -> float:
         return sum(value for metric, _unit, value in self.calls if metric == name)
@@ -703,3 +714,55 @@ def test_audit__module__imports_no_testing_package() -> None:
 
     for name in imported:
         assert not name.startswith("galaxy_sample_agent.testing"), name
+
+
+def _emf_documents(text: str) -> list[dict[str, Any]]:
+    """Parse the EMF metric documents from captured stdout."""
+    documents: list[dict[str, Any]] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        try:
+            payload = json.loads(stripped)
+        except ValueError:
+            continue
+        if isinstance(payload, dict) and "_aws" in payload:
+            documents.append(payload)
+    return documents
+
+
+def test_audit__write_failure_metric_is_emitted_as_emf_and_dimensions_do_not_leak(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    recwarn: pytest.WarningsRecorder,
+) -> None:
+    provider = Metrics(namespace="Galaxy", service="sample-agent")
+    monkeypatch.setattr(audit, "_metrics", provider)
+    sink = _RaisingSink()
+
+    first = record_executed(sink, _executed_record(), now=NOW, ulid=ULID)
+    assert first.audit_written is False
+
+    documents = _emf_documents(capsys.readouterr().out)
+    assert len(documents) == 1
+    document = documents[0]
+    metrics_definition = document["_aws"]["CloudWatchMetrics"][0]
+    assert metrics_definition["Namespace"] == "Galaxy"
+    assert [metric["Name"] for metric in metrics_definition["Metrics"]] == [
+        "AgentAuditWriteFailed"
+    ]
+    assert document["AgentAuditWriteFailed"] == [1.0]
+    assert provider.provider.metric_set == {}
+    assert provider.provider.dimension_set == {}
+    assert provider.provider.dimension_sets == []
+
+    second = record_executed(sink, _executed_record(), now=NOW, ulid=ULID)
+    assert second.audit_written is False
+
+    again = _emf_documents(capsys.readouterr().out)
+    assert len(again) == 1
+    assert again[0]["AgentAuditWriteFailed"] == [1.0]
+    assert not any(
+        isinstance(warning.message, PowertoolsUserWarning) for warning in recwarn.list
+    )

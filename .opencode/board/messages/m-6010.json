@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T17:08:30.508Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: review-code CHANGES_REQUESTED from code-reviewer",
+  "body": "Whole change reviewed; security-critical core sound; complete scenario traceability. Two majors block PASS (F1, F2); nine advisory minors recorded in review-code.md (F3-F11). Digest be17e778 unchanged; suites re-run green.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "e5d72500-2931-4c50-a4af-8be02a29ca10",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6010"
+}

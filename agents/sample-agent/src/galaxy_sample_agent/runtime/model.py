@@ -587,6 +587,43 @@ def classify_provider_failure(exc: BaseException) -> str | None:
     return None
 
 
+def _publish_metrics(
+    *,
+    dimensions: Mapping[str, str],
+    metrics: Sequence[tuple[str, str, float]],
+) -> None:
+    """Publish one EMF metric set and clear the provider state after it.
+
+    Powertools writes EMF only when a metric set is flushed (the runtime is a
+    container, not a decorated Lambda handler). ``flush_metrics`` emits the
+    set and clears the provider's metric and dimension state, so nothing leaks
+    into the next emission in a warm container; metric emission is best-effort
+    and never fails the call. The metrics object is a seam: the production
+    Powertools provider implements the flush/clear contract, while an injected
+    recording double that only records calls is tolerated.
+    """
+    flush_metrics = getattr(_metrics, "flush_metrics", None)
+    clear_metrics = getattr(_metrics, "clear_metrics", None)
+    try:
+        for name, dimension_value in dimensions.items():
+            _metrics.add_dimension(name, dimension_value)
+        for metric_name, unit, metric_value in metrics:
+            _metrics.add_metric(metric_name, unit, metric_value)
+        if callable(flush_metrics):
+            flush_metrics()
+    except Exception as exc:  # noqa: BLE001 — metrics never fail the call
+        _logger.warning(
+            "metric_emission_failed",
+            extra={
+                "metric_namespace": "Galaxy",
+                "error_type": type(exc).__name__,
+            },
+        )
+    finally:
+        if callable(clear_metrics):
+            clear_metrics()
+
+
 def _emit_fallback_observability(
     *,
     agent: str,
@@ -603,13 +640,17 @@ def _emit_fallback_observability(
     failed fallback call). No token, credential, URL or provider message is
     included.
     """
-    _metrics.add_dimension("Agent", agent)
-    _metrics.add_dimension("PrimaryProfile", primary_profile)
-    _metrics.add_dimension("FallbackProfile", fallback_profile)
-    _metrics.add_metric(FALLBACK_USED_METRIC, "Count", 1)
+    metric_set: list[tuple[str, str, float]] = [(FALLBACK_USED_METRIC, "Count", 1)]
     if result != "ok":
-        _metrics.add_metric(FALLBACK_FAILED_METRIC, "Count", 1)
-    _metrics.clear_default_dimensions()
+        metric_set.append((FALLBACK_FAILED_METRIC, "Count", 1))
+    _publish_metrics(
+        dimensions={
+            "Agent": agent,
+            "PrimaryProfile": primary_profile,
+            "FallbackProfile": fallback_profile,
+        },
+        metrics=metric_set,
+    )
     _logger.info(
         FALLBACK_LOG_EVENT,
         extra={

@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib
 import importlib.metadata
 import importlib.util
+import logging
 import uuid
 from types import ModuleType
 from typing import Any, cast
@@ -465,3 +466,105 @@ def test_app_wrapper__run_wires_entrypoint_handle_request_by_default(
         == "runtime-session-196a9f26b28a4ad9b1c2d3e4f5a6b7c8"
     )
     assert response.headers[CORRELATION_HEADER] == "corr-entrypoint"
+
+
+# --- F2: every handler escape is contained with a correlation header -------
+
+
+class _LogCapture(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__()
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+
+
+def test_app_wrapper__unhandled_handler_error_maps_to_contained_500_with_correlation_header() -> (
+    None
+):
+    runtime_app = _runtime_app()
+    capture = _LogCapture()
+    runtime_app._logger.addHandler(capture)
+    try:
+
+        def handler(request: Any) -> dict[str, Any]:
+            raise RuntimeError("internal detail that must not leave the app")
+
+        client = TestClient(
+            runtime_app.create_app(handler), raise_server_exceptions=False
+        )
+        response = client.post(
+            "/invocations",
+            json={"message": "hi", "sessionId": "sess-1"},
+            headers={CORRELATION_HEADER: "corr-500-escape"},
+        )
+    finally:
+        runtime_app._logger.removeHandler(capture)
+
+    assert response.status_code == 500
+    assert response.headers[CORRELATION_HEADER] == "corr-500-escape"
+    assert response.json() == {
+        "status": "configuration_error",
+        "error": {
+            "code": "InternalError",
+            "message": "agent sample-agent: the request could not be processed",
+        },
+    }
+    assert "internal detail" not in response.text
+    assert "RuntimeError" not in response.text
+    assert len(capture.records) == 1
+    assert getattr(capture.records[0], "correlation_id", None) == "corr-500-escape"
+    assert getattr(capture.records[0], "error_type", None) == "RuntimeError"
+
+
+def test_app_wrapper__unsupported_handler_status_maps_to_contained_500_with_correlation_header() -> (
+    None
+):
+    runtime_app = _runtime_app()
+    client = TestClient(
+        runtime_app.create_app(lambda request: {"status": "made-up"}),
+        raise_server_exceptions=False,
+    )
+    response = client.post(
+        "/invocations",
+        json={"message": "hi", "sessionId": "sess-1"},
+        headers={CORRELATION_HEADER: "corr-500-status"},
+    )
+    assert response.status_code == 500
+    assert response.headers[CORRELATION_HEADER] == "corr-500-status"
+    assert response.json() == {
+        "status": "configuration_error",
+        "error": {
+            "code": "InternalError",
+            "message": "agent sample-agent: the request could not be processed",
+        },
+    }
+    assert "made-up" not in response.text
+
+
+def test_app_wrapper__malformed_configuration_error_body_maps_to_contained_500() -> (
+    None
+):
+    runtime_app = _runtime_app()
+    client = TestClient(
+        runtime_app.create_app(
+            lambda request: {"status": "configuration_error", "error": "not-an-object"}
+        ),
+        raise_server_exceptions=False,
+    )
+    response = client.post(
+        "/invocations",
+        json={"message": "hi", "sessionId": "sess-1"},
+        headers={CORRELATION_HEADER: "corr-500-malformed"},
+    )
+    assert response.status_code == 500
+    assert response.headers[CORRELATION_HEADER] == "corr-500-malformed"
+    assert response.json() == {
+        "status": "configuration_error",
+        "error": {
+            "code": "InternalError",
+            "message": "agent sample-agent: the request could not be processed",
+        },
+    }
+    assert "not-an-object" not in response.text

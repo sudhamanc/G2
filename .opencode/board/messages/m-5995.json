@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T17:07:30.224Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory F3: live eval resolves via seeded FakeModelRegistry, not the deployed binding",
+  "body": "Advisory, non-actionable for PASS. runner.py:537-560,601-650,686-707 always resolves through FakeModelRegistry seeded from the case file, including live=True; the seed secret ARN is a placeholder (account 123456789012), so GALAXY_LIVE_EVAL=1 with the shipped case set stays PENDING (reproduced) even when the deployed sample-agent->fast binding has a credential. Spec says the cases SHALL run against the agent's bound profile when a credential is configured. Either resolve through the real registry in live mode or record a design/spec narrowing + operator override procedure. See review-code.md F3.",
+  "refs": [
+    "agents/sample-agent/src/galaxy_sample_agent/evals/runner.py",
+    "agents/sample-agent/src/galaxy_sample_agent/evals/cases.py"
+  ],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "agent-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5995"
+}

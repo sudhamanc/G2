@@ -30,6 +30,8 @@ from typing import Any
 import httpx
 import openai
 import pytest
+from aws_lambda_powertools import Metrics
+from aws_lambda_powertools.metrics.base import PowertoolsUserWarning
 from litellm.exceptions import (
     APIConnectionError,
     APIError,
@@ -125,6 +127,7 @@ class RecordingMetrics:
         self.dimensions: dict[str, str] = {}
         self.calls: list[tuple[str, str, float, dict[str, str]]] = []
         self.clears = 0
+        self.flushes = 0
 
     def add_dimension(self, name: str, value: str) -> None:
         self.dimensions[name] = value
@@ -132,7 +135,10 @@ class RecordingMetrics:
     def add_metric(self, name: str, unit: str, value: float) -> None:
         self.calls.append((name, unit, value, dict(self.dimensions)))
 
-    def clear_default_dimensions(self) -> None:
+    def flush_metrics(self) -> None:
+        self.flushes += 1
+
+    def clear_metrics(self) -> None:
         self.dimensions.clear()
         self.clears += 1
 
@@ -1833,3 +1839,87 @@ def test_model__runtime_modules_never_import_the_testing_package() -> None:
         ):
             offenders.append(str(path.name))
     assert offenders == []
+
+
+def _emf_documents(text: str) -> list[dict[str, Any]]:
+    """Parse the EMF metric documents from captured stdout."""
+    documents: list[dict[str, Any]] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        try:
+            payload = json.loads(stripped)
+        except ValueError:
+            continue
+        if isinstance(payload, dict) and "_aws" in payload:
+            documents.append(payload)
+    return documents
+
+
+def test_model__fallback_metrics_are_emitted_as_emf_and_dimensions_do_not_leak(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    recwarn: pytest.WarningsRecorder,
+) -> None:
+    provider = Metrics(namespace="Galaxy", service="sample-agent")
+    monkeypatch.setattr(model_module, "_metrics", provider)
+
+    model_module._emit_fallback_observability(
+        agent="sample-agent",
+        correlation_id="corr-1",
+        primary_profile="reasoning",
+        fallback_profile="fast",
+        primary_error_category="timeout",
+        result="ok",
+    )
+
+    first_documents = _emf_documents(capsys.readouterr().out)
+    assert len(first_documents) == 1
+    first = first_documents[0]
+    first_metrics = first["_aws"]["CloudWatchMetrics"][0]
+    assert first_metrics["Namespace"] == "Galaxy"
+    assert [metric["Name"] for metric in first_metrics["Metrics"]] == [
+        "ModelFallbackUsed"
+    ]
+    assert first["Agent"] == "sample-agent"
+    assert first["PrimaryProfile"] == "reasoning"
+    assert first["FallbackProfile"] == "fast"
+    assert first["ModelFallbackUsed"] == [1.0]
+    assert "ModelFallbackFailed" not in first
+    # The emitted metric set is flushed and cleared: no state survives.
+    assert provider.provider.metric_set == {}
+    assert provider.provider.dimension_set == {}
+    assert provider.provider.dimension_sets == []
+
+    model_module._emit_fallback_observability(
+        agent="other-agent",
+        correlation_id="corr-2",
+        primary_profile="slow",
+        fallback_profile="tiny",
+        primary_error_category="provider_error",
+        result="failed",
+    )
+
+    second_documents = _emf_documents(capsys.readouterr().out)
+    assert len(second_documents) == 1
+    second = second_documents[0]
+    second_metrics = second["_aws"]["CloudWatchMetrics"][0]
+    assert sorted(metric["Name"] for metric in second_metrics["Metrics"]) == [
+        "ModelFallbackFailed",
+        "ModelFallbackUsed",
+    ]
+    assert second["Agent"] == "other-agent"
+    assert second["PrimaryProfile"] == "slow"
+    assert second["FallbackProfile"] == "tiny"
+    assert second["ModelFallbackUsed"] == [1.0]
+    assert second["ModelFallbackFailed"] == [1.0]
+    # No dimension from the previous emission leaks into the second metric set.
+    assert second["Agent"] != "sample-agent"
+    assert second["FallbackProfile"] != "fast"
+    assert provider.provider.metric_set == {}
+    assert provider.provider.dimension_set == {}
+    assert provider.provider.dimension_sets == []
+    assert not any(
+        isinstance(warning.message, PowertoolsUserWarning) for warning in recwarn.list
+    )

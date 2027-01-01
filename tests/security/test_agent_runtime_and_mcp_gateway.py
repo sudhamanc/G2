@@ -81,6 +81,7 @@ from typing import Any
 import jwt
 import pytest
 import yaml
+from aws_lambda_powertools.metrics.base import PowertoolsUserWarning
 from fastapi.testclient import TestClient
 from galaxy_agent_tracing.setup import TracingHandle
 from google.adk.sessions import InMemorySessionService
@@ -198,6 +199,22 @@ def _tool_result_dump(model: Any) -> str:
         if part.function_response is not None
     ]
     return json.dumps(payloads, default=str)
+
+
+def _emf_documents(text: str) -> list[dict[str, Any]]:
+    """Parse the EMF metric documents from captured stdout."""
+    documents: list[dict[str, Any]] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        try:
+            payload = json.loads(stripped)
+        except ValueError:
+            continue
+        if isinstance(payload, dict) and "_aws" in payload:
+            documents.append(payload)
+    return documents
 
 
 @dataclass
@@ -386,6 +403,7 @@ def runtime_stack(
     notifications_seed: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
     guard_audience: Sequence[str] | None = None,
     timeout_delay_s: float = 0.05,
+    fail_gateway_token: bool = False,
 ) -> Iterator[RuntimeStack]:
     seams.reset_seams()
     auth.reset_jwks_resolvers()
@@ -433,8 +451,15 @@ def runtime_stack(
         return _deterministic_ulid(clock_state[0], next(sequence))
 
     minted_m2m: list[str] = []
+    token_calls = 0
 
     def token_provider() -> str:
+        nonlocal token_calls
+        token_calls += 1
+        if fail_gateway_token and token_calls > 1:
+            # The first call serves the model-registry binding/resolution; the
+            # gateway discovery call then obtains no runtime bearer token.
+            return ""
         token = token_endpoint.mint_client_token()
         minted_m2m.append(token)
         return token
@@ -1513,10 +1538,18 @@ def test_ai_agents__audit_record_schema__runtime_modules_use_only_put_item_and_n
 
 
 def test_ai_agents__side_effecting_tool_calls_require_explicit_permit_and_confirmed_intent__audit_write_failure_keeps_a_refusal_refused(
+    capsys: pytest.CaptureFixture[str],
+    recwarn: pytest.WarningsRecorder,
 ) -> None:
     """Spec: a refusal is recorded; threat-model R-1: when the refusal audit
     write fails, the call stays refused with the contained
-    ``audit_write_failed`` error and never becomes an allow."""
+    ``audit_write_failed`` error and never becomes an allow.
+
+    Regression for review-code F1 (audit call site): each failed write emits
+    one real-Powertools EMF metric set ``AgentAuditWriteFailed`` (namespace
+    ``Galaxy``) that is flushed and cleared, so the two sequential failures in
+    the two turns each emit a fresh document with value 1.0 and no
+    ``PowertoolsUserWarning`` is raised."""
     with runtime_stack(audit_writer=RaisingAuditSink()) as stack:
         user_token = stack.token("u-1", ())
         _proposal, pending = _propose(
@@ -1543,6 +1576,136 @@ def test_ai_agents__side_effecting_tool_calls_require_explicit_permit_and_confir
         assert stack.audit.attempts, "the refusal write was attempted before the refusal left the gate"
         # Every attempted row was a refusal, never an executed outcome.
         assert {row["outcome"] for row in stack.audit.attempts} <= {"refused"}
+
+    emf_documents = _emf_documents(capsys.readouterr().out)
+    assert len(emf_documents) == 2, "one EMF set per failed audit write"
+    for document in emf_documents:
+        metrics_definition = document["_aws"]["CloudWatchMetrics"][0]
+        assert metrics_definition["Namespace"] == "Galaxy"
+        assert [metric["Name"] for metric in metrics_definition["Metrics"]] == [
+            "AgentAuditWriteFailed"
+        ]
+        assert document["AgentAuditWriteFailed"] == [1.0]
+    assert not any(
+        isinstance(warning.message, PowertoolsUserWarning) for warning in recwarn.list
+    )
+
+
+def test_security__runtime_error_containment__gateway_and_auth_configuration_failures_are_contained_500_with_correlation_header(
+) -> None:
+    """Review-code F2 regression: gateway discovery, runtime M2M credential,
+    missing auth configuration and unexpected handler errors never escape as
+    the framework's plain-text 500 or drop ``X-Correlation-Id``; each is a
+    contained JSON 500 ``configuration_error`` naming only the agent and the
+    defined code, with zero model calls or component requests."""
+    # Gateway tools/list outage -> GatewayUnavailable.
+    with runtime_stack() as stack:
+        user_token = stack.token("u-1", ())
+        stack.gateway.close()  # the gateway is unreachable at discovery
+        response = stack.http_app().post(
+            "/invocations",
+            json={"message": "hi", "sessionId": "sess-f2-outage"},
+            headers={
+                "Authorization": f"Bearer {user_token}",
+                "X-Correlation-Id": "corr-f2-outage",
+            },
+        )
+        assert response.status_code == 500
+        assert response.headers["X-Correlation-Id"] == "corr-f2-outage"
+        body = response.json()
+        assert body["status"] == "configuration_error"
+        assert body["error"]["code"] == "GatewayUnavailable"
+        assert "sample-agent" in body["error"]["message"]
+        rendered = response.text.lower()
+        for forbidden in ("http://", "https://", "traceback", "bearer", "connection refused", "urlopen"):
+            assert forbidden not in rendered
+        assert all(not model.requests for model in stack.factory.models), (
+            "no model call is made after gateway discovery fails"
+        )
+        assert stack.catalog.requests == []
+        assert stack.notifications.requests == []
+
+    # Runtime M2M token failure at gateway discovery -> GatewayUnauthorized.
+    with runtime_stack(fail_gateway_token=True) as stack:
+        user_token = stack.token("u-1", ())
+        response = stack.http_app().post(
+            "/invocations",
+            json={"message": "hi", "sessionId": "sess-f2-gateway-token"},
+            headers={
+                "Authorization": f"Bearer {user_token}",
+                "X-Correlation-Id": "corr-f2-gateway-token",
+            },
+        )
+        assert response.status_code == 500
+        assert response.headers["X-Correlation-Id"] == "corr-f2-gateway-token"
+        body = response.json()
+        assert body["status"] == "configuration_error"
+        assert body["error"]["code"] == "GatewayUnauthorized"
+        assert "sample-agent" in body["error"]["message"]
+        assert "token" not in json.dumps(body).lower()
+        assert "://" not in response.text
+        assert all(not model.requests for model in stack.factory.models), (
+            "no model call is made after gateway discovery fails"
+        )
+        assert stack.catalog.requests == []
+        assert stack.notifications.requests == []
+        assert stack.gateway.requests == []
+
+    # Incomplete GALAXY_AUTH_* configuration -> AuthConfigurationInvalid.
+    with runtime_stack() as stack:
+        user_token = stack.token("u-1", ())
+        saved = os.environ.pop("GALAXY_AUTH_ISSUER", None)
+        try:
+            response = stack.http_app().post(
+                "/invocations",
+                json={"message": "hi", "sessionId": "sess-f2-auth-config"},
+                headers={
+                    "Authorization": f"Bearer {user_token}",
+                    "X-Correlation-Id": "corr-f2-auth-config",
+                },
+            )
+        finally:
+            if saved is not None:
+                os.environ["GALAXY_AUTH_ISSUER"] = saved
+        assert response.status_code == 500
+        assert response.headers["X-Correlation-Id"] == "corr-f2-auth-config"
+        body = response.json()
+        assert body["status"] == "configuration_error"
+        assert body["error"]["code"] == "AuthConfigurationInvalid"
+        assert "sample-agent" in body["error"]["message"]
+        assert "GALAXY_AUTH_ISSUER" not in response.text
+        assert "://" not in response.text
+        assert stack.factory.model_builds == 0
+        assert stack.factory.models == []
+        assert stack.gateway.requests == []
+        assert stack.catalog.requests == []
+
+    # Any other handler escape -> contained InternalError with the header.
+    with runtime_stack() as stack:
+
+        def raising_handler(request: Any) -> dict[str, Any]:
+            raise RuntimeError("internal detail must not leave the app")
+
+        client = TestClient(
+            runtime_app.create_app(raising_handler), raise_server_exceptions=False
+        )
+        response = client.post(
+            "/invocations",
+            json={"message": "hi", "sessionId": "sess-f2-escape"},
+            headers={"X-Correlation-Id": "corr-f2-escape"},
+        )
+        assert response.status_code == 500
+        assert response.headers["X-Correlation-Id"] == "corr-f2-escape"
+        body = response.json()
+        assert body == {
+            "status": "configuration_error",
+            "error": {
+                "code": "InternalError",
+                "message": "agent sample-agent: the request could not be processed",
+            },
+        }
+        assert "internal detail" not in response.text
+        assert "RuntimeError" not in response.text
 
 
 def test_ai_agents__audit_record_schema__audit_items_contain_no_token_credential_or_raw_argument_payload(

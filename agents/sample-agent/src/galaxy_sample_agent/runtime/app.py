@@ -22,13 +22,17 @@ returned body with ``status == "configuration_error"`` (build it with
 ``configuration_error_body``) is served as HTTP 500. Raising
 ``InvalidRequestError`` yields HTTP 400 and raising ``UnauthorizedError``
 yields HTTP 401 with no detail beyond the error code. Every response echoes
-``X-Correlation-Id``.
+``X-Correlation-Id``. Any other exception escaping the handler is contained:
+the app logs the correlation id and returns a JSON 500 ``configuration_error``
+body with the ``InternalError`` code, never the framework's plain-text 500 and
+never without the correlation header.
 """
 
 from __future__ import annotations
 
 import importlib
 import importlib.metadata
+import os
 import re
 import uuid
 from collections.abc import Callable, Mapping
@@ -36,9 +40,12 @@ from dataclasses import dataclass
 from typing import Any, Final, cast
 
 import uvicorn
+from aws_lambda_powertools import Logger
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
+
+_logger = Logger(service="sample-agent")
 
 SERVICE_HOST: Final[str] = "0.0.0.0"
 SERVICE_PORT: Final[int] = 8080
@@ -57,6 +64,11 @@ TURN_STATUSES: Final[frozenset[str]] = frozenset(
     {"ok", "confirmation_required", "refused"}
 )
 CONFIGURATION_ERROR_STATUS: Final[str] = "configuration_error"
+
+#: Contained 500 code for an unexpected handler escape (F2).
+INTERNAL_ERROR_CODE: Final[str] = "InternalError"
+#: Agent name used when ``GALAXY_AGENT_NAME`` is unset.
+DEFAULT_AGENT_NAME: Final[str] = "sample-agent"
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,6 +195,73 @@ def _configuration_error_response(
     )
 
 
+def _agent_name() -> str:
+    configured = os.environ.get("GALAXY_AGENT_NAME", "").strip()
+    return configured if configured else DEFAULT_AGENT_NAME
+
+
+def _internal_error_response(correlation_id: str) -> JSONResponse:
+    """The contained HTTP 500 body for an unexpected handler escape.
+
+    Carries only the fixed ``InternalError`` code and a message naming the
+    agent; no exception text, stack trace or address leaves the app, and
+    ``X-Correlation-Id`` is always echoed.
+    """
+    content: dict[str, Any] = {
+        "status": CONFIGURATION_ERROR_STATUS,
+        "error": {
+            "code": INTERNAL_ERROR_CODE,
+            "message": f"agent {_agent_name()}: the request could not be processed",
+        },
+    }
+    return JSONResponse(
+        status_code=500,
+        content=content,
+        headers=_response_headers(correlation_id),
+    )
+
+
+async def _invoke_handler(
+    handler: Handler,
+    request: Request,
+    headers: Mapping[str, str],
+    correlation_id: str,
+) -> Response:
+    """Parse the request and map one handler outcome to an HTTP response."""
+    try:
+        payload = await _parse_json_object(request)
+    except InvalidRequestError as error:
+        return _invalid_request_response(error, correlation_id)
+
+    invocation = InvocationRequest(
+        payload=payload,
+        headers=headers,
+        correlation_id=correlation_id,
+        session_id=headers.get(SESSION_HEADER),
+    )
+    try:
+        body = await run_in_threadpool(handler, invocation)
+    except InvalidRequestError as error:
+        return _invalid_request_response(error, correlation_id)
+    except UnauthorizedError:
+        return JSONResponse(
+            status_code=401,
+            content={"error": {"code": "Unauthorized"}},
+            headers=_response_headers(correlation_id),
+        )
+
+    status = body.get("status")
+    if status in TURN_STATUSES:
+        return JSONResponse(
+            status_code=200,
+            content={**body, "correlationId": correlation_id},
+            headers=_response_headers(correlation_id),
+        )
+    if status == CONFIGURATION_ERROR_STATUS:
+        return _configuration_error_response(body, correlation_id)
+    raise ValueError(f"unsupported handler status: {status!r}")
+
+
 def create_app(handler: Handler) -> FastAPI:
     """Build the AgentCore Runtime HTTP app around the injected handler."""
     application = FastAPI(
@@ -206,37 +285,16 @@ def create_app(handler: Handler) -> FastAPI:
         headers = _request_headers(request)
         correlation_id = _resolve_correlation_id(headers)
         try:
-            payload = await _parse_json_object(request)
-        except InvalidRequestError as error:
-            return _invalid_request_response(error, correlation_id)
-
-        invocation = InvocationRequest(
-            payload=payload,
-            headers=headers,
-            correlation_id=correlation_id,
-            session_id=headers.get(SESSION_HEADER),
-        )
-        try:
-            body = await run_in_threadpool(handler, invocation)
-        except InvalidRequestError as error:
-            return _invalid_request_response(error, correlation_id)
-        except UnauthorizedError:
-            return JSONResponse(
-                status_code=401,
-                content={"error": {"code": "Unauthorized"}},
-                headers=_response_headers(correlation_id),
+            return await _invoke_handler(handler, request, headers, correlation_id)
+        except Exception as error:  # noqa: BLE001 — contained 500 on every escape
+            _logger.error(
+                "unhandled_runtime_error",
+                extra={
+                    "correlation_id": correlation_id,
+                    "error_type": type(error).__name__,
+                },
             )
-
-        status = body.get("status")
-        if status in TURN_STATUSES:
-            return JSONResponse(
-                status_code=200,
-                content={**body, "correlationId": correlation_id},
-                headers=_response_headers(correlation_id),
-            )
-        if status == CONFIGURATION_ERROR_STATUS:
-            return _configuration_error_response(body, correlation_id)
-        raise ValueError(f"unsupported handler status: {status!r}")
+            return _internal_error_response(correlation_id)
 
     return application
 

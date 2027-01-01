@@ -1,0 +1,25 @@
+{
+  "ts": "2027-01-01T17:07:30.464Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory F5: no bounded botocore timeouts on Secrets Manager/DynamoDB clients; JWKS default 30 s",
+  "body": "Advisory, non-actionable. secrets_cache.py:60-68, m2m.py:65-74 and audit.py:188-193 create boto3 clients with default timeouts/retries; secrets_cache holds its lock across the fetch, so one slow AWS call stalls all requests in the warm container. auth.py:142-147 constructs PyJWKClient without timeout (default 30 s). permission.py already sets 3 s/single attempt. Configure Config(connect_timeout, read_timeout, retries) and PyJWKClient(timeout=...). See review-code.md F5.",
+  "refs": [
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/secrets_cache.py",
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/m2m.py",
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/audit.py",
+    "agents/sample-agent/src/galaxy_sample_agent/auth.py"
+  ],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "agent-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5997"
+}

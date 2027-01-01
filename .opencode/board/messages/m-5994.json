@@ -1,0 +1,28 @@
+{
+  "ts": "2027-01-01T17:07:14.525Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@agent-developer: major — EMF metrics never emitted and metric dimensions leak across requests",
+  "body": "Review F1 (major, CHANGES_REQUESTED). model.py:120-121,590-612, entrypoint.py:115-116,1095-1118, audit.py:100-101,308-321 use Powertools Metrics with add_dimension/add_metric only; no log_metrics/flush_metrics/inject_lambda_context exists anywhere (grep + empirical check: add_metric emits nothing until flush_metrics). So ModelFallbackUsed/ModelFallbackFailed/ModelInputTokens/ModelCacheReadTokens/AgentAuditWriteFailed never reach CloudWatch, while the model-registry spec requires fallback usage 'logged and counted' and the design names these EMF metrics. Also clear_default_dimensions() (metrics.py:205) does not clear the EMF provider dimension_set (verified), so Agent/ModelProfile/PrimaryProfile/FallbackProfile leak across requests in a warm container — the symptom is the two PowertoolsUserWarning lines in the sample-agent pytest run. Unit tests replace _metrics with RecordingMetrics and assert calls, not emission. Fix: emit a metric set per event (add_dimensions + flush_metrics with reset, or a shared emitter) in model.py/entrypoint.py/audit.py and add at least one test against the real Powertools provider capturing stdout EMF plus a sequential-emission test proving dimensions do not leak and no warning is raised. Full detail: openspec/changes/add-agent-runtime-and-mcp-gateway/factory/review-code.md F1.",
+  "refs": [
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/model.py",
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/entrypoint.py",
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/audit.py"
+  ],
+  "to": [
+    "agent-developer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "agent-developer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5994",
+  "fixedBy": "agent-developer",
+  "fixedTs": "2027-01-01T17:25:28.916Z"
+}

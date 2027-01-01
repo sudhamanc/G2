@@ -63,6 +63,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from aws_lambda_powertools import Metrics
+from aws_lambda_powertools.metrics.base import PowertoolsUserWarning
 from botocore.exceptions import ClientError
 from galaxy_agent_tracing.setup import TracingHandle
 from google.adk.sessions import InMemorySessionService
@@ -161,6 +163,22 @@ def _tool_result_dump(model: doubles.ScriptedLlm) -> str:
     return json.dumps(payloads, default=str)
 
 
+def _emf_documents(text: str) -> list[dict[str, Any]]:
+    """Parse the EMF metric documents from captured stdout."""
+    documents: list[dict[str, Any]] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        try:
+            payload = json.loads(stripped)
+        except ValueError:
+            continue
+        if isinstance(payload, dict) and "_aws" in payload:
+            documents.append(payload)
+    return documents
+
+
 @dataclass
 class ScriptedFactory:
     """Per-request model factory returning a ``ScriptedLlm`` for the turn."""
@@ -210,20 +228,38 @@ class FakeLangfuseClient:
 
 
 class RecordingMetrics:
-    """Records the EMF metrics the runtime/model code emits."""
+    """Records one EMF metric set per event and the flush/clear of each set.
+
+    Mirrors the production Powertools contract used by the runtime's metric
+    helper (add_dimension -> add_metric -> flush_metrics -> clear_metrics) so
+    the emitted dimensions are captured at each ``add_metric`` call.
+    """
 
     def __init__(self) -> None:
         self.dimensions: list[tuple[str, Any]] = []
+        self._dimensions: dict[str, Any] = {}
         self.metrics: list[tuple[str, str, Any]] = []
+        self.emissions: list[tuple[str, str, Any, dict[str, Any]]] = []
+        self.flushes = 0
+        self.clears = 0
 
     def add_dimension(self, name: str, value: Any) -> None:
         self.dimensions.append((name, value))
+        self._dimensions[name] = value
 
     def add_metric(self, name: str, unit: str, value: Any) -> None:
         self.metrics.append((name, unit, value))
+        self.emissions.append((name, unit, value, dict(self._dimensions)))
+
+    def flush_metrics(self) -> None:
+        self.flushes += 1
+
+    def clear_metrics(self) -> None:
+        self._dimensions.clear()
+        self.clears += 1
 
     def clear_default_dimensions(self) -> None:
-        return None
+        self._dimensions.clear()
 
 
 class RaisingAuditSink:
@@ -1151,8 +1187,16 @@ def test_model_registry__fallback_profile_is_used_on_primary_failure__primary_ti
         metric_names = [name for name, _, _ in recording.metrics]
         assert "ModelFallbackUsed" in metric_names
         assert "ModelFallbackFailed" not in metric_names
-        assert dict(recording.dimensions)["PrimaryProfile"] == "reasoning"
-        assert dict(recording.dimensions)["FallbackProfile"] == "fast"
+        assert recording.flushes == 1, "the metric set is flushed to EMF once"
+        assert recording.clears == 1, "the provider state is cleared after the set"
+        used_emission = next(
+            emission
+            for emission in recording.emissions
+            if emission[0] == "ModelFallbackUsed"
+        )
+        assert used_emission[3]["PrimaryProfile"] == "reasoning"
+        assert used_emission[3]["FallbackProfile"] == "fast"
+        assert used_emission[3]["Agent"] == AGENT_NAME
 
         # The trace records the profile actually used for the turn.
         assert stack.propagate[-1]["metadata"]["model_profile"] == "fast"
@@ -1193,6 +1237,107 @@ def test_model_registry__fallback_profile_is_used_on_primary_failure__unresolvab
         assert len(stack.factory.models) == 1
         assert "ModelFallbackUsed" in [name for name, _, _ in recording.metrics]
         assert "ModelFallbackFailed" in [name for name, _, _ in recording.metrics]
+        assert recording.flushes == 1
+        assert recording.clears == 1
+        emissions = {
+            emission[0]: emission[3] for emission in recording.emissions
+        }
+        assert emissions["ModelFallbackFailed"]["PrimaryProfile"] == "reasoning"
+        assert emissions["ModelFallbackFailed"]["FallbackProfile"] == "fast"
+
+
+def test_model_registry__fallback_profile_is_used_on_primary_failure__fallback_metrics_are_emitted_as_emf_and_dimensions_do_not_leak(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    recwarn: pytest.WarningsRecorder,
+) -> None:
+    """Spec: Primary timeout falls back — fallback usage is counted.
+
+    Regression for review-code F1 through the real runtime fallback path: a
+    real Powertools ``Metrics`` provider emits one EMF document per fallback
+    event (namespace ``Galaxy``, dimensions Agent/PrimaryProfile/FallbackProfile,
+    metric value 1.0) and is flushed and cleared after each set, so a second
+    sequential emission for a different profile pair carries no dimension from
+    the first and no ``PowertoolsUserWarning`` is raised."""
+    provider = Metrics(namespace="Galaxy", service="sample-agent")
+    monkeypatch.setattr(model_module, "_metrics", provider)
+    profiles = {
+        **doubles.default_profiles(),
+        "slow": doubles.FakeProfile(name="slow", fallback_profile_name="tiny"),
+        "tiny": doubles.FakeProfile(name="tiny"),
+    }
+
+    def script_for(resolved: profile_module.ResolvedProfile) -> Sequence[Any]:
+        if resolved.profileName in {"reasoning", "slow"}:
+            return [TimeoutError("primary provider timed out")]
+        if resolved.profileName == "tiny":
+            return [TimeoutError("fallback provider timed out")]
+        return [_final_text("fallback answer")]
+
+    with runtime_stack(
+        bindings={AGENT_NAME: "reasoning"},
+        profiles=profiles,
+        script_for=script_for,
+        tracing_enabled=False,
+    ) as stack:
+        first_body = stack.invoke(
+            stack.token("u-1", ()),
+            session_id="sess-int-emf-1",
+            correlation="corr-emf-1",
+        )
+        assert first_body["status"] == "ok", first_body
+        assert first_body["profile"] == "fast"
+        first_documents = _emf_documents(capsys.readouterr().out)
+        assert len(first_documents) == 1, "one emitted EMF set for the fallback"
+        first = first_documents[0]
+        first_metrics = first["_aws"]["CloudWatchMetrics"][0]
+        assert first_metrics["Namespace"] == "Galaxy"
+        assert [metric["Name"] for metric in first_metrics["Metrics"]] == [
+            "ModelFallbackUsed"
+        ]
+        assert first["Agent"] == "sample-agent"
+        assert first["PrimaryProfile"] == "reasoning"
+        assert first["FallbackProfile"] == "fast"
+        assert first["ModelFallbackUsed"] == [1.0]
+        assert "ModelFallbackFailed" not in first
+        assert provider.provider.metric_set == {}
+        assert provider.provider.dimension_set == {}
+        assert provider.provider.dimension_sets == []
+
+        # A second fallback emission on the same warm runtime, for a different
+        # profile pair (whose fallback call also fails).
+        stack.registry.bind(AGENT_NAME, "slow")
+        second_body = stack.invoke(
+            stack.token("u-1", ()),
+            session_id="sess-int-emf-2",
+            correlation="corr-emf-2",
+        )
+        assert second_body["status"] == "configuration_error"
+        assert second_body["error"]["code"] == "ModelProviderUnavailable"
+        second_documents = _emf_documents(capsys.readouterr().out)
+        assert len(second_documents) == 1
+        second = second_documents[0]
+        second_metrics = second["_aws"]["CloudWatchMetrics"][0]
+        assert second_metrics["Namespace"] == "Galaxy"
+        assert sorted(metric["Name"] for metric in second_metrics["Metrics"]) == [
+            "ModelFallbackFailed",
+            "ModelFallbackUsed",
+        ]
+        assert second["Agent"] == "sample-agent"
+        assert second["PrimaryProfile"] == "slow"
+        assert second["FallbackProfile"] == "tiny"
+        assert second["ModelFallbackUsed"] == [1.0]
+        assert second["ModelFallbackFailed"] == [1.0]
+        # No dimension leaks from the first emission into the second.
+        assert "reasoning" not in json.dumps(second)
+        assert "fast" not in json.dumps(second)
+        assert provider.provider.metric_set == {}
+        assert provider.provider.dimension_set == {}
+        assert provider.provider.dimension_sets == []
+        assert not any(
+            isinstance(warning.message, PowertoolsUserWarning)
+            for warning in recwarn.list
+        )
 
 
 def test_model_registry__fallback_profile_is_used_on_primary_failure__no_fallback_on_a_rejected_request_401_yields_model_provider_config_error(
@@ -1226,6 +1371,7 @@ def test_model_registry__fallback_profile_is_used_on_primary_failure__no_fallbac
         assert [name for name, _ in stack.factory.calls] == ["reasoning"]
         assert len(stack.factory.models) == 1
         assert "ModelFallbackUsed" not in [name for name, _, _ in recording.metrics]
+        assert recording.emissions == []
 
 
 def test_model_registry__fallback_profile_is_used_on_primary_failure__missing_fallback_stops_the_chain() -> None:

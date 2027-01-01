@@ -113,6 +113,10 @@ ConfigurationErrorCode = Literal[
     "FallbackProfileUnresolvable",
     "ModelProviderConfigError",
     "ModelProviderUnavailable",
+    "AuthConfigurationInvalid",
+    "GatewayUnauthorized",
+    "GatewayUnavailable",
+    "InternalError",
 ]
 CONFIGURATION_ERROR_CODES: Final[frozenset[str]] = frozenset(
     {
@@ -126,6 +130,10 @@ CONFIGURATION_ERROR_CODES: Final[frozenset[str]] = frozenset(
         "FallbackProfileUnresolvable",
         "ModelProviderConfigError",
         "ModelProviderUnavailable",
+        "AuthConfigurationInvalid",
+        "GatewayUnauthorized",
+        "GatewayUnavailable",
+        "InternalError",
     }
 )
 

@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T17:07:43.816Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-5601",
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Review-code (attempt 1): confirmation store and audit writer verified — lock-protected (session, sub) store, canonical args hash, 600 s expiry via injected clock, single-use consume, ConfirmationMismatch leaves state unchanged; conditional PutItem with attribute_not_exists(correlationId AND recordedAtToolId), ReturnConsumedCapacity NONE, TypeSerializer marshalling, presence rules (no actingUser for no_acting_user, hash only, no token/raw args/result), write-before-refuse with contained audit_write_failed and never an allow, executed-outcome failure still returns the result, PutItem only. No finding on the audit/confirmation logic itself; F1 (metrics not flushed) applies to audit.py:100-101,308-321 and F5 (unbounded botocore timeouts on the DynamoDB client) is an advisory. See review-code.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6005"
+}
