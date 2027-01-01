@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T22:22:01.560Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-6182",
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "DOCKER-CMD review PASS in this checkout on digest 2abb00c2 and testRun 95ed03c0-73f2-4a5c-b724-c9336b62db26:1. Verified independently: Dockerfile CMD is [/app/.venv/bin/python,-m,galaxy_sample_agent.runtime.app] (no uv/run/sync tokens, no ENTRYPOINT, UV_PROJECT_ENVIRONMENT=/app/.venv, USER galaxy precedes CMD, EXPOSE 8080, python3.13 slim base, no secrets); selective COPY excludes agents/sample-agent/tests, member evals, package-internal evals/ and testing; regression test fails on the old uv-run CMD and whole-dir COPY by inspection. Independent image/container check on galaxy-sample-agent:test-95ed03c0: architecture=arm64 os=linux cmd=[/app/.venv/bin/python,-m,galaxy_sample_agent.runtime.app] user=galaxy; GET /ping -> HTTP 200 {\"status\":\"Healthy\"}; uid=10001(galaxy); sample-agent excluded paths absent; venv python imports runtime.app/entrypoint/metrics/gateway_guard.handler; container stopped and removed. Fresh suites: sample-agent 810 passed 0 warnings; combined contract+integration+security 92+1; integration+security 69+1 both orders; tracing 98; evals 6 pass/1 pending; infra full 876; Studio security 15; ruff/format/mypy/typecheck/lint clean; openspec strict valid; traceability 39+19 PASS with report digest 2abb00c2. New non-blocking nit F15 posted (agent-tracing tests/caches still copied into the image; ADV-5 residual). Overall verdict PASS; factory/review-code.md updated.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6187"
+}
