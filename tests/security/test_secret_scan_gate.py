@@ -19,6 +19,10 @@ Run: ``uv run --package galaxy-agent-tracing pytest tests/security/test_secret_s
 from __future__ import annotations
 
 import json
+import urllib.error
+import urllib.request
+from email.message import Message
+from typing import Self
 
 import pytest
 import secret_scan_gate as gate
@@ -255,3 +259,78 @@ def test_cli__unaccepted_hit__exit_1(
     assert ("known-secret", "langfuse-secret-key") in {
         (h["check"], h["label"]) for h in payload["hits"]
     }
+
+
+# ---------------------------------------------------------------------------
+# Text that masking already redacted, and the platform's request limit
+# ---------------------------------------------------------------------------
+
+
+def test_gate__redacted_value__not_reported_again() -> None:
+    result = gate.scan_observations(
+        [_obs({"output": 'api_token = [REDACTED] "password": "[REDACTED]"'})], SECRETS
+    )
+    assert result.hits == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "token=[REDACTED] client_secret=hunter2hunter2",
+        "token=[REDACTED]hunter2",
+        "token=hunter2hunter2 password=[REDACTED]",
+    ],
+)
+def test_gate__unredacted_value_beside_a_redacted_one__fails(text: str) -> None:
+    result = gate.scan_observations([_obs({"output": text})], SECRETS)
+    assert [h.label for h in result.hits] == ["mask-pattern:keyword-secret-value"]
+
+
+class _Response:
+    def __init__(self, body: dict) -> None:
+        self._body = json.dumps(body).encode()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        return None
+
+    def read(self) -> bytes:
+        return self._body
+
+
+def _limited(refusals: int, monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Refuse the first requests with 429; returns the recorded waits."""
+    waits: list[float] = []
+    calls = iter(range(100))
+
+    def urlopen(req: urllib.request.Request, timeout: int) -> _Response:
+        if next(calls) < refusals:
+            headers = Message()
+            headers["Retry-After"] = "7"
+            raise urllib.error.HTTPError(req.full_url, 429, "limit", headers, None)
+        return _Response({"data": [{"id": "obs-1"}], "meta": {}})
+
+    monkeypatch.setattr(gate.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(gate.time, "sleep", waits.append)
+    return waits
+
+
+_LIVE_SECRET = {"publicKey": PK, "secretKey": SK, "baseUrl": "https://example.invalid"}
+
+
+def test_fetch__request_limit__waits_as_told_and_continues(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waits = _limited(2, monkeypatch)
+    assert gate.fetch_observations(_LIVE_SECRET, []) == [{"id": "obs-1"}]
+    assert waits == [7, 7]
+
+
+def test_fetch__request_limit_persists__still_cannot_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _limited(99, monkeypatch)
+    with pytest.raises(urllib.error.HTTPError):
+        gate.fetch_observations(_LIVE_SECRET, [])

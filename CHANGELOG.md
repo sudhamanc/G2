@@ -3,6 +3,18 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## Factory traces reach Langfuse again (2026-12-31)
+
+### Fixed
+
+- **factory tracing:** traces were lost without an error whenever another
+  tracing connection was registered first in the same OpenCode server. The
+  plugin now uses its own, sends after every subagent, and reports "off" on the
+  dashboard when Langfuse refuses the traces.
+- **secret scan:** text that masking already redacted is no longer reported
+  again, a real value beside it still fails, and the scan waits when Langfuse
+  limits its requests.
+
 ## Faster builds, releases and reads (2026-12-31)
 
 ### Changed

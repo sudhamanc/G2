@@ -31,9 +31,9 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 it("a worktree uses the main checkout's packages unless it has its own", () => {
   mkdirSync(join(main, PLUGIN, "node_modules", "pkg"), { recursive: true });
   expect(mainCheckout(worktree)).toBe(main);
-  expect(depsModule(worktree)).toBe(pathToFileURL(join(main, PLUGIN, "deps.ts")).href);
+  expect(depsModule(worktree)).toBe(pathToFileURL(join(main, PLUGIN, "packages.ts")).href);
   mkdirSync(join(worktree, PLUGIN, "node_modules"));
-  expect(depsModule(worktree)).toBe(pathToFileURL(join(worktree, PLUGIN, "deps.ts")).href);
+  expect(depsModule(worktree)).toBe(pathToFileURL(join(worktree, PLUGIN, "packages.ts")).href);
 });
 
 it("without packages anywhere it says which command installs them", () => {

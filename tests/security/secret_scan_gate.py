@@ -72,7 +72,9 @@ import argparse
 import base64
 import json
 import os
+import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -247,13 +249,17 @@ def known_secret_values(secret: dict[str, str]) -> list[tuple[str, str]]:
 # ---------------------------------------------------------------------------
 
 
+#: Langfuse limits requests per minute: fetch large pages, and wait when told to.
+_RATE_LIMIT_RETRIES = 4
+
+
 def _basic_auth_header(public_key: str, secret_key: str) -> str:
     token = base64.b64encode(f"{public_key}:{secret_key}".encode()).decode()
     return f"Basic {token}"
 
 
 def fetch_observations(
-    secret: dict[str, str], trace_ids: list[str], page_limit: int = 100
+    secret: dict[str, str], trace_ids: list[str], page_limit: int = 1000
 ) -> list[dict[str, Any]]:
     """Fetch observations from the Langfuse project.
 
@@ -266,9 +272,18 @@ def fetch_observations(
 
     def _get(url: str) -> dict[str, Any]:
         req = urllib.request.Request(url, headers={"Authorization": auth})
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            payload: dict[str, Any] = json.loads(resp.read().decode())
-            return payload
+        for attempt in range(_RATE_LIMIT_RETRIES + 1):
+            try:
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    payload: dict[str, Any] = json.loads(resp.read().decode())
+                    return payload
+            except urllib.error.HTTPError as exc:
+                if exc.code != 429 or attempt == _RATE_LIMIT_RETRIES:
+                    raise
+                retry_after = str(exc.headers.get("Retry-After") or "")
+                wait = int(retry_after) if retry_after.isdigit() else 30
+                time.sleep(min(wait, 120))
+        raise AssertionError("unreachable")
 
     if trace_ids:
         for tid in trace_ids:
@@ -388,6 +403,20 @@ def _match_allowlist(
     return None
 
 
+def _already_redacted(rule_name: str, match: re.Match[str]) -> bool:
+    """Whether a keyword match is only the ``[REDACTED]`` that masking wrote.
+
+    ``token=[REDACTED]`` matches the keyword pattern again, because the marker
+    itself looks like a value. Any text next to the marker still counts.
+    """
+    if rule_name != "keyword-secret-value":
+        return False
+    value = match.group(0)[len(match.group(1)) :]
+    return "[REDACTED]" in value and not re.search(
+        r"\w", value.replace("[REDACTED]", "")
+    )
+
+
 def scan_observations(
     observations: list[dict[str, Any]], secrets: list[tuple[str, str]]
 ) -> ScanResult:
@@ -434,7 +463,16 @@ def scan_observations(
                     else text
                 )
                 for rule in MASK_PATTERNS:
-                    m = rule.pattern.search(protected)
+                    # The first match that masking has not already redacted: a
+                    # redacted one must neither fail the gate nor hide another.
+                    m = next(
+                        (
+                            found
+                            for found in rule.pattern.finditer(protected)
+                            if not _already_redacted(rule.name, found)
+                        ),
+                        None,
+                    )
                     if m:
                         label = f"mask-pattern:{rule.name}"
                         entry = _match_allowlist(

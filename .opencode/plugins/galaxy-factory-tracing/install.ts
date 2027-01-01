@@ -28,7 +28,7 @@ export function mainCheckout(checkout: string): string | null {
 }
 
 /**
- * The `deps.ts` to load: this checkout's own when its packages are installed,
+ * The `packages.ts` to load: this checkout's own when its packages are installed,
  * else the main checkout's. Linking the packages here instead does not work:
  * OpenCode has already remembered that they are missing. Throws with the fix.
  */
@@ -36,7 +36,7 @@ export function depsModule(checkout: string = CHECKOUT): string {
   const main = mainCheckout(checkout);
   for (const dir of [checkout, main]) {
     if (dir && existsSync(join(dir, PLUGIN_PATH, "node_modules"))) {
-      return pathToFileURL(join(dir, PLUGIN_PATH, "deps.ts")).href;
+      return pathToFileURL(join(dir, PLUGIN_PATH, "packages.ts")).href;
     }
   }
   throw new Error(`packages are not installed; run \`npm ci --prefix ${join(main ?? checkout, PLUGIN_PATH)}\``);

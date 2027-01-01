@@ -37,8 +37,12 @@ import { logError, logInfo, logWarn } from "./log.ts";
 
 const PLUGIN_ID = "galaxy-factory-tracing";
 
-/** The span processor every checkout in this process shares. */
-const EXPORTER = Symbol.for("galaxy-factory-tracing.exporter");
+/**
+ * The span processor every checkout in this process shares. Renamed when the
+ * exporter moved to its own tracer provider: a server that loaded an older
+ * plugin still holds the old one, which receives nothing.
+ */
+const EXPORTER = Symbol.for("galaxy-factory-tracing.own-provider-exporter");
 interface Exporter {
   forceFlush(): Promise<void>;
 }
@@ -86,6 +90,14 @@ const SUBSCRIBED_EVENT_TYPES = [
   "session.usage.updated",
 ] as const;
 
+/** Events after which a subagent's trace is complete. */
+const ENDED: ReadonlySet<string> = new Set([
+  "session.idle",
+  "session.execution.succeeded",
+  "session.execution.failed",
+  "session.execution.interrupted",
+]);
+
 /** The documented pattern for a predetermined trace id (Langfuse docs). */
 const PLACEHOLDER_PARENT_SPAN_ID = "0123456789abcdef";
 
@@ -112,7 +124,7 @@ export default Plugin.define({
     let deps: PluginDeps;
     try {
       const [packages, { mask }, { createRunTracer }] = await Promise.all([
-        import(depsModule()) as Promise<typeof import("./deps.ts")>,
+        import(depsModule()) as Promise<typeof import("./packages.ts")>,
         import("./masking.ts"),
         import("./runs.ts"),
       ]);
@@ -123,7 +135,8 @@ export default Plugin.define({
         LangfuseSpanProcessor: packages.LangfuseSpanProcessor,
         startObservation: packages.startObservation as unknown as StartObservationFn,
         createTraceId: packages.createTraceId,
-        NodeSDK: packages.NodeSDK,
+        setLangfuseTracerProvider: packages.setLangfuseTracerProvider as unknown as PluginDeps["setLangfuseTracerProvider"],
+        BasicTracerProvider: packages.BasicTracerProvider as unknown as PluginDeps["BasicTracerProvider"],
       };
     } catch (error) {
       logWarn(`tracing dependencies unavailable; plugin disabled for this session (${describe(error)})`);
@@ -142,9 +155,11 @@ export default Plugin.define({
 
     // ---- Langfuse SDK setup ---------------------------------------------------
     const environment = process.env.GALAXY_FACTORY_TRACING_ENV ?? "dev";
-    // OpenTelemetry keeps one tracer provider per process, and one OpenCode
-    // server loads this plugin for every checkout. So all of them share the
-    // first exporter, and none shuts it down: that would silence the others.
+    // One OpenCode server loads this plugin for every checkout, so all of them
+    // share the first exporter, and none shuts it down: that would silence the
+    // others. Langfuse gets its own tracer provider: OpenTelemetry keeps only
+    // the first global one of a process, so a global one is ignored, without an
+    // error, whenever anything registered before us.
     const shared = globalThis as { [EXPORTER]?: Exporter };
     try {
       if (!shared[EXPORTER]) {
@@ -158,7 +173,7 @@ export default Plugin.define({
           // NOT wrapped in a try/catch here — TM-LF-01.
           mask: ({ data }: { data: unknown }) => deps.mask(data),
         });
-        new deps.NodeSDK({ spanProcessors: [spanProcessor] }).start();
+        deps.setLangfuseTracerProvider(new deps.BasicTracerProvider({ spanProcessors: [spanProcessor] }));
         shared[EXPORTER] = spanProcessor;
       }
     } catch (error) {
@@ -167,7 +182,18 @@ export default Plugin.define({
       return () => {};
     }
 
-    recordState(true, "");
+    recordState(true, "nothing sent yet");
+    // Send after every subagent and record the outcome, so that the dashboard
+    // warns when traces do not arrive. Never awaited by the factory.
+    const sendAndRecord = async (): Promise<void> => {
+      try {
+        await shared[EXPORTER]?.forceFlush();
+        recordState(true, "");
+      } catch (error) {
+        logWarn(`traces were not accepted (${describe(error)})`);
+        recordState(false, `Langfuse did not accept the last traces (${describe(error)})`);
+      }
+    };
 
     // ---- Run/stage state machine ---------------------------------------------
     const factory = new LangfuseObservationFactory(deps.startObservation);
@@ -259,6 +285,7 @@ export default Plugin.define({
         })) {
           try {
             await handleEvent(event, runTracer, ctx);
+            if (ENDED.has(event.type)) void sendAndRecord();
           } catch (error) {
             logError("event handler error (swallowed; factory unaffected)", error);
           }
@@ -316,7 +343,8 @@ interface PluginDeps {
   LangfuseSpanProcessor: new (params: Record<string, unknown>) => Exporter;
   startObservation: StartObservationFn;
   createTraceId: (seed?: string) => Promise<string>;
-  NodeSDK: new (params: Record<string, unknown>) => { start(): void };
+  setLangfuseTracerProvider: (provider: object) => void;
+  BasicTracerProvider: new (params: Record<string, unknown>) => object;
 }
 
 function describe(error: unknown): string {

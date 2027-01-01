@@ -182,13 +182,16 @@ function mockDeps(options: { credentials?: unknown; startThrows?: boolean } = {}
   vi.doMock("@langfuse/tracing", () => ({
     startObservation: mocks.startObservation,
     createTraceId: async (seed?: string) => `trace-${seed}`,
+    setLangfuseTracerProvider: () => {},
   }));
   vi.doMock("@opentelemetry/sdk-node", () => ({
-    NodeSDK: class {
-      start() {
-        mocks.sdk.starts += 1;
-        if (mocks.sdk.startThrows) throw new Error("SDK init failed");
-      }
+    tracing: {
+      BasicTracerProvider: class {
+        constructor() {
+          mocks.sdk.starts += 1;
+          if (mocks.sdk.startThrows) throw new Error("SDK init failed");
+        }
+      },
     },
   }));
   return mocks;
@@ -196,7 +199,7 @@ function mockDeps(options: { credentials?: unknown; startThrows?: boolean } = {}
 
 async function loadPlugin() {
   vi.resetModules();
-  delete (globalThis as Record<symbol, unknown>)[Symbol.for("galaxy-factory-tracing.exporter")];
+  delete (globalThis as Record<symbol, unknown>)[Symbol.for("galaxy-factory-tracing.own-provider-exporter")];
   const mod = await import("../index");
   return mod.default;
 }
@@ -283,6 +286,17 @@ it("checkouts in one server share an exporter, and closing one keeps it running"
   await (first as () => Promise<void>)();
   await (second as () => Promise<void>)();
   expect(mocks.sdk.flushes).toBe(2);
+});
+
+it("sends after a subagent ends, without waiting for cleanup", async () => {
+  const mocks = mockDeps();
+  const { ctx, state } = makeCtx();
+  const plugin = await loadPlugin();
+  const cleanup = await plugin.setup(ctx as never);
+  state.pushEvent({ type: "session.execution.succeeded", data: { sessionID: "s" } });
+  await tick();
+  expect(mocks.sdk.flushes).toBe(1);
+  await (cleanup as () => Promise<void>)();
 });
 
 describe("fail-open (design › Fail-open; spec: Platform unreachable during a factory run)", () => {
@@ -454,7 +468,7 @@ describe("wiring (task 3.5; spec: A factory run with two subagents produces one 
     // Cleanup disposes every registration and shuts the SDK down.
     await (cleanup as () => Promise<void>)();
     expect(state.disposeCount).toBe(4);
-    expect(mocks.sdk.flushes).toBe(1);
+    expect(mocks.sdk.flushes).toBe(2); // once when the subagent ended, once at cleanup
   });
 
   it("TM-LF-01: the mask callback is wired into LangfuseSpanProcessor and masks secrets", async () => {
