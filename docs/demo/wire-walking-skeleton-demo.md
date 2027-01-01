@@ -390,7 +390,11 @@ site-c `cosmos-activate` item with `failureReason` `polling reported failure`
 and `attempts` 1; retry posts
 `POST /falloutTask/{id}/actions {"action": "retry", "comment": "Target recovered; retrying."}`
 with an `Idempotency-Key` after cosmos is set back to `happy-path`,
-`callbackDelayMs` 500 and `callbackUrl` at the hub receiver.
+`callbackDelayMs` 500 and `callbackUrl` at the hub receiver. The plan's 12
+items carry `site-a`, `site-b` or `site-c` (four steps per site), and the work
+requests Cosmos and OSO receive carry their `siteRef`; the plan check reads
+the plan read's embedded `job[]` and asserts only the attributes the plan
+carries (state, 12 items and their sites, pattern id and version, job states).
 
 ```text
 PASS  cosmos simulator configured (partial-failure, callbacks suppressed)
@@ -401,10 +405,10 @@ PASS  oso simulator config readable
 PASS  oso simulator config applied  — mismatches=none scenario=late-callback seed=demo-seed-1 callbackDelayMs=25000 callbackUrl=...
 PASS  orchestration plan built  — planId=<plan> state=active orderId=<main-order>
 PASS  orchestration plan active  — planId=<plan> state=active jobs=12
-PASS  plan processFlowSpecification is the CFS  — specification=Walking Skeleton CFS <run> expected=...
 PASS  plan item count 12  — jobs=12 expected=12
 PASS  plan decomposition per site  — sites=site-a,site-b,site-c pairs=12 expected=12
 PASS  plan jobs carry patternId and patternVersion 1  — patternId=<pattern> patternVersion=1 mismatches=0
+PASS  plan job states in the item-state vocabulary  — jobs=12 states=completed,pending,waiting invalid=0
 PASS  site-c cosmos-activate job present  — site=site-c step=cosmos-activate jobId=<site-c-item>
 PASS  jeopardy raised  — activateJobs=6 observed waiting with jeopardy true within 20s of first waiting
 PASS  exactly one open fallout task  — ...

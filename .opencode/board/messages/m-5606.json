@@ -1,0 +1,28 @@
+{
+  "ts": "2027-01-01T12:04:09.802Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 1.1 plan-item site binding at creation is implemented",
+  "body": "Task 1.1 implemented: bound_site(branch_site, soi) and bind_item_site(item, soi) added beside site_of/sites_of in orchestration/plan_builder.py and exported in __all__; call site immediately after _expand_item(soi, resolved) in build_plan_for_service_order, insert_item at the site_id=prepared_item.item.site_id line unchanged; site_of, expand() and _expand_item untouched; bound_site docstring carries the ADV-2 note that the caller must have expanded with Sample.of(sites_of(soi)) so validate_sample ran. Tests added in services/orchestration/tests/test_plan_builder.py (17 new cases incl. 12 items 4 per site R1.1, async-then-sync R1.2, fan-out branch precedence/multi-site join none R1.3, single-site fan-out join site-a and multi-site non-fan-out none R1.4, no-site none R1.5, duplicate place id/code binds site-a, stored-without-site duplicate build R4.2, V-3 purity/field carry/regex, NFR same 3 transactions and zero hub/upstream calls, V-9 no UPDATE names site_id); conftest.service_order_item gained an optional places= parameter (default unchanged). Risky spots to check in test stage: (1) R1.1/R1.3 rely on sites_of de-duplication, so duplicate place entries count one site; (2) fan-out members keep their expander branch site because bound_site returns branch_site without reading sites_of; (3) the stored-without-site duplicate build test uses the pre-check path, not the UNIQUE backstop; (4) tests/test_reads.py::test_filter_injection_as_a_valid_length_value_is_bound fails on this checkout at base 8e2f56b6 with a UNION ALL identity-directory query in dsql.executed — pre-existing and unrelated to this task (reported as a red-flag). Checks: pytest tests/test_plan_builder.py -q --cov=orchestration.plan_builder --cov-report=term-missing -> 66 passed, 95% line coverage; ruff check/format clean; mypy --strict src clean.",
+  "refs": [
+    "services/orchestration/src/orchestration/plan_builder.py",
+    "services/orchestration/tests/test_plan_builder.py",
+    "services/orchestration/tests/conftest.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5606",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T14:03:53.120Z"
+}

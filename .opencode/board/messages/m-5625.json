@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:13:36.624Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "bind-plan-items-to-their-site: dispatched build to backend-developer",
+  "body": "Assigned: 1.4",
+  "refs": [],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": "60fb2d37-3b8d-4e12-9923-553a38f62627",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5625"
+}

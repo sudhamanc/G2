@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T14:03:56.107Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5653",
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified at test stage (task 4.1/4.2/4.3): task 1.4 workflow tests green (65 in the workflow module, full orchestration suite 958 passed). Integration R3.7/R3.8 tests in tests/integration/test_plan_item_sites.py run the durable local runner against the real cosmos simulator via the delivered JSONata mapping: site-a item sends serviceOrderItemId/siteId site-a/serviceCharacteristic, mapped siteRef site-a, 201 accepted and completes; no-site item sends siteId null, mapped siteRef null, simulator 400 names siteRef, one non-retryable target-4xx target-4xx fallout transaction (item fallout, one open fallout task with assert_no_secrets-clean reason, one PlanItemFalloutEvent without siteId, stateChange audit, wait-for-operator), operator retry repeats once at attempt 2 with key <id>-a2-r1, compensate before PONR cancels, no UPDATE names site_id. Advisory note: the simulator answers 400 'siteRef is invalid' for an explicit null siteRef (absent key gives 'siteRef is required'); spec R3.8 requires 400/fallout only, recorded in the report, no defect.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5790"
+}

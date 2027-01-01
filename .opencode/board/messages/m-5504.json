@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T11:12:20.837Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD: description-only contract edit, no infrastructure, no-site refusal is delivered fallout, processFlowSpecification stays absent",
+  "body": "Second key choice recorded in openspec/changes/bind-plan-items-to-their-site/design.md. (1) Contracts: description-only widen of Job.siteId (openapi orchestration.yaml:1932), ManualTask.siteId (:2213) and the three event bodies (asyncapi :1449, :1643, :1701); no schema, operation, channel, event name or mapping change; generated client comment parity (packages/api-clients/src/generated/orchestration.ts) remains the director's write-scope decision (proposal A7). (2) No infrastructure: no CDK, IAM, DDL, index, secret, queue or schedule; idle cost 0; deploy releases the simulator settings fix already on main (6c858055) and the demo registration fix. (3) Failure recovery: build and amendment never refuse a no-site item and never invent a site; when the work reaches Cosmos/OSO the hub returns the vendor 400 as target-4xx non-retryable (integration_hub/domain.py:44,57-63), the existing non-retryable path writes item fallout, one open fallout task and PlanItemFalloutEvent in one transaction and waits for the operator; retry/compensate/cancel from Studio. (4) Duplicates stay as delivered: UNIQUE(service_order_id) backstop and pre-check, revision CAS on last_applied_revision_ref, step idempotency key planItemId-a-attempt; no back-fill on a duplicate trigger. (5) processFlowSpecification stays absent; the demo script (scripts/demo-walking-skeleton.py:2934-2936), its tests and docs are corrected. Alternatives rejected: adding siteId to fallout/jeopardy/milestone/plan events (A5), fabricating processFlowSpecification (A4), a hub mapping change (mapping already renders payload.siteId to siteRef), refusing the plan build.",
+  "refs": [
+    "openspec/changes/bind-plan-items-to-their-site/design.md",
+    "contracts/openapi/orchestration.yaml",
+    "contracts/asyncapi/orchestration.yaml",
+    "scripts/demo-walking-skeleton.py",
+    "services/orchestration/src/orchestration/events.py"
+  ],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5504"
+}

@@ -1,0 +1,22 @@
+{
+  "ts": "2027-01-01T11:51:22.046Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Plan: row-10 write scope for contracts and read-only suites, group order build → docs → test → deploy",
+  "body": "openspec/changes/bind-plan-items-to-their-site/tasks.md written (5 groups, 14 tasks; openspec validate --strict passes; dispatch ready 1.1 and 2.1). Choices: (1) The description-only contract edits already in the tree are not edited by any task; the contract checks (Redocly lint both files, asyncapi suite, description-stripped diff 5 description edits only) run in task 4.1's verify. (2) tests/contract/test_manual_task_contract.py, tests/contract/test_orchestration_asyncapi.py and tests/security/test_orchestration_security.py are outside row 10 Writes: they are run read-only as checks and the new manual-task site, AsyncAPI payload-discipline, hostile siteId filter and mass-assignment assertions are written in tests/contract/test_plan_item_sites.py and tests/security/test_plan_item_sites.py (design §12 names test_manual_task_contract.py as extended, but the row reserves only the three plan-item-sites files). (3) packages/api-clients/src/generated/orchestration.ts is not edited (A7; recorded follow-up in the docs page and handoff) and CHANGELOG.md / docs/architecture/** stay with row 24 (A8; release notes supplied in the handoff). (4) Groups: 1 orchestration site binding (backend-developer, 1.1–1.4) and 2 demo script (devops-engineer, 2.1) in parallel on disjoint folders; then 3 docs (tech-writer), 4 test hardening and traceability (test-engineer 4.1–4.5, test-report.md), 5 deploy (devops-engineer 5.1, pre-approved node scripts/release.mjs apply --target=dev + smoke-test, deploy-report.md). No infra/synth task because infra/ has no diff. (5) Threat-model V-1..V-12 and ADV-1..ADV-3 fold into tasks 1.1, 1.2, 1.3, 1.4, 2.1, 3.1, 4.1, 4.2, 4.3, 4.4, 5.1. Alternatives rejected: a technical-designer contract task (already applied and verified, m-5532); adding siteId to fallout/jeopardy/milestone/plan events (A5); a back-fill or index task (A9/D2); adding test files outside row 10 Writes.",
+  "refs": [
+    "openspec/changes/bind-plan-items-to-their-site/tasks.md"
+  ],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "stage": "plan",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5577"
+}

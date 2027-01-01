@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T11:25:23.149Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-5474",
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Accepted; no challenge. Detailed design §2: the five description edits applied (Job.siteId, ManualTask.siteId, three asyncapi bodies); types required enums examples operations channels messages and versions unchanged; info.description unchanged. §5/§11: four site-declaring events emit siteId only when non-null; PlanItemFalloutEvent, PlanJeopardy*, PlanMilestoneReachedEvent and plan-level events never carry it. processFlowSpecification stays absent; demo script expect block at scripts/demo-walking-skeleton.py:2933-2938 removed; wire doc PASS line 404 and runbook line 231 updated; new docs/demo/bind-plan-items-to-their-site.md specified. A7: generated client not edited, carried as advisory.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5536"
+}

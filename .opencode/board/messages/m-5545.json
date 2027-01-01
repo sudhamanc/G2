@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T11:26:09.881Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "bind-plan-items-to-their-site: lld PASS from technical-designer",
+  "body": "Appended Detailed design to openspec/changes/bind-plan-items-to-their-site/design.md (14 subsections) answering HLD questions Q1-Q12: pure helpers bound_site/bind_item_site in plan_builder.py applied after expansion at plan_builder.py:588 and commands.py:1072; immutable-site rule on in-place amend (insert_item is the sole writer, no repository UPDATE names site_id); no DDL/index/migration; durable steps unchanged with the site read in load-context (item_execution.py:518); handler/read/event/manual-task/outbound payload paths unchanged; no MCP/agent/UI/config/IAM change with the delivered actions named per function; TMF error model 400/403/404 and vendor 400 -> hub target-4xx -> _handle_fallout (failureCode null as delivered) with retry/compensate operator sequence; test seeds, fakes and controls. Applied description-only contract edits to contracts/openapi/orchestration.yaml (Job.siteId, ManualTask.siteId) and contracts/asyncapi/orchestration.yaml (three event bodies), with before/after tables and confirmation that schema, required, operations (18), channels (14), messages (10) and versions are unchanged. Remaining risk: advisory only - generated client packages/api-clients/src/generated/orchestration.ts keeps stale description comments (proposal A7, outside row 10 writes); no behaviour depends on it.",
+  "refs": [],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": "c4de951b-b4b3-404e-ba99-103b86efb987",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5545"
+}

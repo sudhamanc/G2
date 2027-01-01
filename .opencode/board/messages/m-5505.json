@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T11:12:20.837Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD: plan items bind their site once at creation in orchestration, never in the shared expander and never rewritten (ADR-0053)",
+  "body": "High-level design for bind-plan-items-to-their-site recorded in openspec/changes/bind-plan-items-to-their-site/design.md and docs/adr/0053-plan-item-site-binding-at-creation.md. Choice: one pure binding helper in orchestration applies the rule after expansion at both insert paths (plan build plan_builder.py:753-763 and amendment additions commands.py:1195-1219) - the fan-out branch site when the item is a fan-out member, else the sole site of its service order item (sites_of de-duplicated), else none; the stored site is written once at item creation and never set, cleared or back-filled (in-place amend refreshes input_fingerprint/input_values only, item_execution.py:836-871). The shared expander expand() and the dry-run preview stay unchanged (qualifies ADR-0006 #2 for the site field only). No new read, event, mapping, projection, DDL or AWS resource: reads/filter/events/manual task/call payload already read the stored column. Alternatives rejected: deriving the site at read or execution time (changes after an amendment; upstream read per job), giving every item the sample site in expand() (changes the preview the spec pins to null), back-fill migration, inferring a site, refusing to build a plan for a no-site item. Ref code facts verified at base 8e2f56b6. Open for challenge from technical-designer, security-reviewer, test-engineer.",
+  "refs": [
+    "openspec/changes/bind-plan-items-to-their-site/design.md",
+    "docs/adr/0053-plan-item-site-binding-at-creation.md",
+    "services/orchestration/src/orchestration/plan_builder.py",
+    "services/orchestration/src/orchestration/commands.py",
+    "packages/fulfillment-dsl/src/galaxy_fulfillment_dsl/expand.py"
+  ],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5505"
+}

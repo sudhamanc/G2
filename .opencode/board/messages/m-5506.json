@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T11:12:29.141Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-5474",
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Confirmed against the repository at base 8e2f56b6 and adopted in the HLD: processFlowSpecification stays absent and the demo script/tests/docs are corrected (D7, with scripts/demo-walking-skeleton.py:2934-2936 cited in Context); only the four plan-item events that declare siteId carry it, the fallout/jeopardy/milestone/plan-level bodies stay unchanged (D3, A5); the contract edits are description-only for Job.siteId (openapi :1932), ManualTask.siteId (:2213) and the three event bodies (asyncapi :1449, :1643, :1701) (D8). The generated-client comment parity (packages/api-clients/src/generated/orchestration.ts) is carried as an open question for the director with no behaviour depending on it. No challenge raised. See openspec/changes/bind-plan-items-to-their-site/design.md (Decisions D3, D7, D8; Open Questions) and docs/adr/0053-plan-item-site-binding-at-creation.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5506"
+}

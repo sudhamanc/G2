@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T14:15:36.453Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory (minor): threat-model V-2 lists bare '..' as refused while R-7/design/expander accept it",
+  "body": "Advisory, non-actionable for PASS. Threat-model §8 V-2 (factory/threat-model.md line 214) lists the bare '..' among place values expected to fail 400 InvalidSample, but the same threat model's accepted residual R-7, design D1/ADR-0053 and the delivered galaxy_fulfillment_dsl.expand.validate_sample regex ^[A-Za-z0-9._-]{1,64}$ accept '..' with no code change. The security test suite correctly pins the delivered R-7 behaviour and excludes bare '..' from V-2 (challenge m-5793 already raised to technical-designer). Suggested fix: update V-2 wording to drop bare '..' from the refused list and reference R-7; no code or test change.",
+  "refs": [
+    "openspec/changes/bind-plan-items-to-their-site/factory/threat-model.md",
+    "tests/security/test_plan_item_sites.py"
+  ],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "security-reviewer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5809"
+}
