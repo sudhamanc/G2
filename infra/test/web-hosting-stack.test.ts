@@ -542,4 +542,19 @@ describe('hosting, live channel and hosted Studio forwarding', () => {
       expect(() => buildTemplate(value)).toThrow(/portalLiveChannelUrl/);
     }
   });
+
+  // Task 10.1: `infra/bin/galaxy.ts` passes the two props to the hosted stack
+  // (D11, coordinator turn). Pinned here so the wiring is verified inside the
+  // change's declared Writes.
+  test('galaxy.ts wires the hosting stack to the event hub endpoint and the portal live channel', () => {
+    const bin = fs.readFileSync(path.join(__dirname, '..', 'bin', 'galaxy.ts'), 'utf8');
+    const call = bin.match(/new WebHostingStack\(app, 'Galaxy-dev-WebHosting', \{[\s\S]*?\n\}\);/);
+    expect(call).not.toBeNull();
+    const lines = call![0].split('\n');
+    expect(lines).toContain('  eventHubApiEndpoint: eventHub.apiEndpoint,');
+    expect(lines).toContain('  portalLiveChannelUrl: portalEvents.eventsRealtimeEndpoint,');
+    // Each prop is passed exactly once in the file: two additive lines, nothing else.
+    expect(bin.match(/eventHubApiEndpoint:/g)).toHaveLength(1);
+    expect(bin.match(/portalLiveChannelUrl:/g)).toHaveLength(1);
+  });
 });

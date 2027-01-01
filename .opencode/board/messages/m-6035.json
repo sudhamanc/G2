@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T17:43:46.187Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "10.1: WebHostingStack wired in galaxy.ts (two additive lines) + pinning assertion",
+  "body": "Changed infra/bin/galaxy.ts (exactly two additive lines inside the existing new WebHostingStack call: eventHubApiEndpoint: eventHub.apiEndpoint and portalLiveChannelUrl: portalEvents.eventsRealtimeEndpoint; git diff confirms nothing else) and infra/test/web-hosting-stack.test.ts (new test 'galaxy.ts wires the hosting stack to the event hub endpoint and the portal live channel', which reads bin/galaxy.ts, pins both lines inside the call, and asserts each prop appears once in the file). infra/lib/web-hosting-stack.ts required no further edit and is unchanged. Coordinator turn grant recorded. Verified: red before the edit (1 failed / 29 passed), green after; npm --prefix infra test -- --runInBand test/web-hosting-stack.test.ts test/portal-events-stack.test.ts -> 51 passed; npm --prefix infra run typecheck exit 0; npm --prefix infra run synth exit 0, cdk-nag clean, no suppression added; eslint clean. Risky spots: the galaxy.ts diff must remain exactly these two lines; any later feature adding its own WebHostingStack props must append inside the same call. Check: run the two suites, typecheck and synth; confirm the diff stat is 2 files (galaxy.ts +2, test +15).",
+  "refs": [
+    "infra/bin/galaxy.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6035"
+}
