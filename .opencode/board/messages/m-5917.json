@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T15:41:17.797Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: dispatched requirements to product-analyst",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "53fb61c5-d68f-4d59-95a5-c66ee9bec557",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5917"
+}

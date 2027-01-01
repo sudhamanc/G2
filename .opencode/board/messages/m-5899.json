@@ -17,8 +17,13 @@
   "stage": "build",
   "severity": "major",
   "owner": "delivery-planner",
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-5899"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "devops-engineer",
+  "id": "m-5899",
+  "fixedBy": "delivery-planner",
+  "fixedTs": "2027-01-01T15:43:50.375Z",
+  "verifiedBy": "devops-engineer",
+  "verifiedTs": "2027-01-01T15:49:37.139Z",
+  "closedTs": "2027-01-01T15:49:37.685Z"
 }

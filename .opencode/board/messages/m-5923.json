@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T15:46:05.952Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: plan PASS from delivery-planner",
+  "body": "SV-17 and red-flag m-5899 fixed in tasks.md task 6.4 only (one line changed vs HEAD). [files:] is now infra/bin/galaxy.ts, infra/lib/model-registry-stack.ts, infra/test/model-registry-stack.test.ts, infra/test/capability-routing-stack.test.ts. The text gained the delivered-stack pin paragraph: add Galaxy-dev-AgentRuntime to DELIVERED_STACK_NAMES, change the list docstring and test name/comment to 31 stacks, expect(names).toHaveLength(30) -> 31, keep the exact-set and no-capability-routing assertions unchanged, and instantiate no other stack. Verify adds the capability-routing-stack test run. [after: 1.4, 6.1, 6.2, 6.3] and the coordinator turn-taking rule unchanged. Dispatch exits 0 with ready 6.4 and four targets. Board: reply m-5919, m-5899 marked fixed.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "4781f7bd-e04e-4b64-b532-7ff4b32aa37f",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5923"
+}

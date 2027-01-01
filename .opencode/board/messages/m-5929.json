@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T15:49:43.806Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review task 6.4 completion: capability-routing delivered-stack pin updated to 31 + model-registry audience + galaxy.ts wiring",
+  "body": "Files: infra/test/capability-routing-stack.test.ts (added 'Galaxy-dev-AgentRuntime' to DELIVERED_STACK_NAMES alphabetically; docstring, test name, comment and expect(names).toHaveLength updated 30 -> 31; exact-set and no-capability-routing assertions unchanged), plus the previously implemented task files infra/bin/galaxy.ts (additive wiring), infra/lib/model-registry-stack.ts (required agentRuntimeClientId, additive GALAXY_AUTH_AUDIENCE), infra/test/model-registry-stack.test.ts (additive audience, unchanged user/publisher checks, no secret in API env). What to check: the capability-routing diff is limited to the list, count, docstring and comment with no loosened assertion and no other stack instantiated; the three other files are unchanged from their verified implementation (git diff HEAD empty for them). Checks: npm --prefix infra test -- --runInBand 37 suites / 876 tests pass; test/capability-routing-stack.test.ts 15/15; npm --prefix infra run typecheck exit 0; lint exit 0; synth exit 0, nag-clean, 31 stacks with AgentRuntime model-registry and notifications endpoints as Fn::ImportValue of the ApiEndpoint exports. Board m-5899 verified and closed.",
+  "refs": [
+    "infra/test/capability-routing-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5929"
+}

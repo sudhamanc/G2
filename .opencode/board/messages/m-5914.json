@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T15:41:11.704Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: validate-spec PASS from spec-validator",
+  "body": "Revalidated the unchanged proposal and both spec deltas (specDigest a1e7f677, byte-identical to accepted runs 67280aba and 62c6ae79) against the amended independent source docs/roadmap/full-platform.md (sourceDigest d6438f). Row 8 Writes now adds infra/test/capability-routing-stack.test.ts; the amendment touches only the Writes boundary cell and leaves the demo value, dependencies and Assumptions intact, so the evidence is not circular. Delivered branch confirms the need: infra/bin/galaxy.ts creates Galaxy-dev-AgentRuntime (31 stacks) while the delivered test pinning 30 stacks lives only in infra/test/capability-routing-stack.test.ts. All five challenge axes are supported and the strongest counterexample (the Writes entry allows weakening another capability's delivered invariant) is refuted. Remaining risk: VI-1 interceptor Authorization override is a recorded build-stage verification item with a documented fallback; three stale enumerations of the amended Writes files remain in tasks.md, design.md and proposal.md (advisory SV-17..SV-19).",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "5a68875d-cfb7-48b6-8eb8-3e3e2dc6e250",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5914"
+}

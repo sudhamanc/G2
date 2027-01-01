@@ -290,3 +290,9 @@ SV-17 and red-flag m-5899 fixed in tasks.md task 6.4 only (one line changed vs H
 - Issues: none
 - Decision: SV-17 and m-5899 fixed in tasks.md task 6.4 (single line): four files incl. infra/test/capability-routing-stack.test.ts, delivered-stack pin paragraph (add Galaxy-dev-AgentRuntime, count and docstring to 31, assertions unchanged) and the corresponding verify; dispatch --build exits 0 with 6.4 ready and its four targets.
 - Model: cmaclab/deepseek-v4.1-flash#high
+## 50. build · devops-engineer · PASS · 2027-01-01T15:50:02Z
+Task 6.4 complete. infra/test/capability-routing-stack.test.ts gains Galaxy-dev-AgentRuntime in DELIVERED_STACK_NAMES (alphabetical, 30 existing names kept) with docstring, test name, comment and expect(names).toHaveLength updated from 30 to 31; exact-set and no-capability-routing assertions unchanged and no other stack instantiated. The other three task files are unchanged from the verified implementation (additive galaxy.ts wiring, model-registry required agentRuntimeClientId prop and additive GALAXY_AUTH_AUDIENCE, model-registry test). Full infra suite 37 suites / 876 tests passes; typecheck, lint and synth (nag-clean, 31 stacks) pass. Board m-5899 replied, verified and closed. Remaining risk: none in declared files; review request m-5929 awaits the test-engineer stage.
+- Artifacts: none
+- Issues: none
+- Decision: Task 6.4 PASS: the capability-routing test now pins 31 delivered stacks with Galaxy-dev-AgentRuntime added and the exact-set/no-capability-routing assertions unchanged; full infra suite 37 suites/876 tests pass, typecheck/lint/nag-clean 31-stack synth pass; galaxy.ts wiring and model-registry prop/audience/test were already verified; m-5899 closed.
+- Model: cmaclab/deepseek-v4.1-flash#high

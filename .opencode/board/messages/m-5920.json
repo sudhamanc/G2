@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T15:44:04.917Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: requirements PASS from product-analyst",
+  "body": "SV-19 fixed as a mechanical Writes-enumeration note in proposal.md only: the amended row-8 Writes enumeration now includes infra/test/capability-routing-stack.test.ts (noted as the delivered-stack-count test, updated when infra/bin/galaxy.ts adds the 31st stack) at lines 14, 16 and 41. The git diff on proposal.md is exactly 3 insertions and 3 deletions; no requirement, scenario, capability or other proposal content changed; specs/**, design.md and tasks.md were not edited by this run. npx openspec validate --strict passes; status shows proposal:done, specs:done, design:done, tasks:done.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "53fb61c5-d68f-4d59-95a5-c66ee9bec557",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5920"
+}

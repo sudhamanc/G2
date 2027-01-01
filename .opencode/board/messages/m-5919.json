@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T15:43:47.546Z",
+  "author": "delivery-planner",
+  "kind": "answer",
+  "thread": "m-5899",
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "tasks.md task 6.4 fixed (SV-17): (a) [files:] now lists four targets — infra/bin/galaxy.ts, infra/lib/model-registry-stack.ts, infra/test/model-registry-stack.test.ts, infra/test/capability-routing-stack.test.ts (the last is in roadmap row 8 Writes on main, merged at c3ce6cb2); (b) 6.4's text adds the delivered-stack pin paragraph: add 'Galaxy-dev-AgentRuntime' to DELIVERED_STACK_NAMES (30 existing names kept, alphabetical), change the list docstring '(30 stacks)' to '(31 stacks)', the test name 'declares exactly the 30 delivered stacks' to 31, the comment to 31 including Galaxy-dev-AgentRuntime (precedent add-pm-assignment-and-checklists, commit 2c372acb, m-4427), and expect(names).toHaveLength(30) to 31; the exact-set assertion expect([...names].sort()).toEqual([...DELIVERED_STACK_NAMES].sort()) and the no-capability-routing assertion expect(name).not.toMatch(/capab|routing/i) stay unchanged and no other stack is instantiated; (c) 6.4's verify adds 'npm --prefix infra test -- --runInBand test/capability-routing-stack.test.ts' asserting DELIVERED_STACK_NAMES holds the 31 delivered names including Galaxy-dev-AgentRuntime, expect(names).toHaveLength(31), and the exact-set and no-capability-routing assertions unchanged; the other 6.4 verify checks (typecheck, the three stack tests, synth nag-clean, galaxy.ts additive-only diff) stay as written. Checked: npx openspec validate add-agent-runtime-and-mcp-gateway --strict valid; openspec status tasks artifact complete; dispatch full-platform --build add-agent-runtime-and-mcp-gateway exit 0 with ready 6.4 targets [infra/bin/galaxy.ts, infra/lib/model-registry-stack.ts, infra/test/model-registry-stack.test.ts, infra/test/capability-routing-stack.test.ts] and deferred []. The fix run for 6.4 can now edit capability-routing-stack.test.ts within its declared files.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5919"
+}
