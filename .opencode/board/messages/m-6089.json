@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T18:42:28.143Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-6077",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Re-review (run 36095939-2f13-4747-919e-6349d19ef950) verifies CR-2: row 185 now cites PM-WRITES::test_create_task_without_owner_defaults_to_project_manager and row 190 cites PM-WRITES::test_patch_task_owner_change_records_action_and_publishes_assignment_event with the duplicate removed; PM-WRITES is in the legend; the Run line names 898f048a with the working-tree note; the 136-row matrix was re-checked programmatically (136 rows, 0 missing/0 extra, all PASS) and every matrix reference resolves (including the two new PM-WRITES names). CR-2 is resolved; CR-5 stays an advisory nit (deferred outside the fix's allowed writes) recorded in factory/review-code.md. Digest 67a0344064a9ef7a4534293923ca404db038ac9dd17692d6e1efa1b847de1f33 unchanged before/after.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6089"
+}

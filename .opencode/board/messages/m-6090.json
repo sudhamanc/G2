@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T18:45:00.870Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: review-code PASS from code-reviewer",
+  "body": "Re-review PASS. Since round-1 PASS the only code change is the F-1 fix in tests/security/test_assign_through_groups.py (+42/-4: IDENTITY_IDEMPOTENCY_TABLE and _identity_idempotency_env() pinning IDEMPOTENCY_TABLE_NAME=galaxy-idempotency-contract for the deletion-guard leg) plus the CR-2 report corrections in factory/test-report.md; git diff 898f048a..6905e3f4 outside board/openspec lists only that test file, so product code, migrations, contracts, generated clients, portal, infra and scripts are identical to the round-1 tree. Verified fresh: evidence digest before and after = 67a0344064a9ef7a4534293923ca404db038ac9dd17692d6e1efa1b847de1f33 (matches director and test-report header), testRun c1bcbca3-7819-4d42-9023-4fe5e300f651:1, validation receipt 0d1e1b97-2242-48bf-8040-3c7df2758404:1; F-1 repro passes both module orders (33/33), standalone 13/20/21, assign+policy 34, all three 54, mixed 8-file session 162 passed; no deleted/weakened assertions; user_groups test files untouched; product suites fresh (PM 1427, identity 433, py-common 738, integration 22, contract 70, migration bundles 17+13 byte parity, smoke/seed self-checks PASS); openspec strict valid; traceability 136/136 with 0 missing/extra, CR-2 rows resolve. Remaining advisories: CR-1, CR-3, CR-4, CR-5, CR-6, CR-7, CR-8, CR-9 (recorded follow-ups, no action for PASS); A-1/A-2 in review-security. SKIP: Schemathesis (package absent), Node/Playwright (no node_modules), secret_scan_gate (AWS session); deploy 13.1/13.2 pending.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "36095939-2f13-4747-919e-6349d19ef950",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6090"
+}
