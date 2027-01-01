@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T19:14:22.820Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "bind-plan-items-to-their-site: test PASS from test-engineer",
+  "body": "Stage 9 re-test repeated on the merged tree HEAD bd315427 (second origin/main merge, three docs/roadmap-only commits f3e3ffb6, 756ff658, 11353c24; diff 41d5ec79..bd315427 touches only docs/roadmap, the change factory log/report and board messages). Implementation and tests are unchanged; no test file was modified. All suites re-run green: orchestration 958 passed (plan_builder 95%, commands 92%, orchestration 92%), combined change target 202 passed / 2 ephemeral schemathesis skips, --with schemathesis contract 130 passed, demo suites 140 passed, security combined 75 passed / 1 optional cedarpy skip, ruff/format/mypy clean, openspec validate --strict valid, Redocly OpenAPI valid 0 warnings, AsyncAPI valid 6 pre-existing warnings. Traceability remains the 26 scenarios and V-1..V-12. Digest unchanged before and after the report edit and after final checks: 384e02b68708184bf633f81b46196f965ac8ff06a4747fabe2b92af36c2a7991. Remaining risk: operator-gated live evidence (release, smoke, demo run, perf) stays pending at task 5.1; no open defects.",
+  "refs": [],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": "cd78eccf-c915-400f-a4ec-f816d80360f7",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6093"
+}

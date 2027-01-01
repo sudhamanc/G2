@@ -2,19 +2,22 @@
 
 Verdict: PASS
 Validation receipt: 35c5034b-18cc-4958-bca4-9a148cb5fafd:1
-Implementation digest: aa70be35a89315fe208114279354b85fb15abf6dcc4806da5b8261ff45a27074
-Run: 2027-01-01T14:32:06Z · 41d5ec79 (merged tree: origin/main merged into change/bind-plan-items-to-their-site; merge base 8e2f56b6, merge changed only docs/roadmap)
+Implementation digest: 384e02b68708184bf633f81b46196f965ac8ff06a4747fabe2b92af36c2a7991
+Run: 2027-01-01T19:13:40Z · bd315427 (merged tree: origin/main merged into change/bind-plan-items-to-their-site; merge base 8e2f56b6, merge changed only docs/roadmap plus factory records)
 
-Re-run on the merged tree: all suites were re-executed against HEAD 41d5ec79
-(merge of origin/main, 3 docs-only commits; `git diff ef6cdb1b..41d5ec79` touches
-only `docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md` and
-`docs/roadmap/full-platform.md`). Feature implementation and tests are unchanged
-from the accepted run; every count below is from the merged-tree run.
+Re-run on the merged tree after origin/main moved again (f3e3ffb6, 756ff658,
+11353c24 — docs/roadmap only; `git diff 41d5ec79..bd315427` touches only
+`docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md`,
+`docs/roadmap/full-platform.md`, the change factory log/report and board
+messages). All suites were re-executed against HEAD bd315427. Feature
+implementation and tests are unchanged from the accepted run; every count below
+is from this merged-tree run.
 
 Implementation digest was computed with
 `node .factory/node_modules/software-factory/bin/software-factory.mjs evidence digest bind-plan-items-to-their-site`
-before the suites, after the report edit and again after the final suite runs; all
-returned `aa70be35a89315fe208114279354b85fb15abf6dcc4806da5b8261ff45a27074` (unchanged).
+before the suites, after the report edit and again after the final suite runs; the
+pre-edit and post-edit values were
+`384e02b68708184bf633f81b46196f965ac8ff06a4747fabe2b92af36c2a7991` (unchanged).
 
 ## Traceability
 
@@ -73,13 +76,13 @@ reported as skipped, never failed.
 
 | Suite | Passed | Failed | Skipped | Duration |
 |---|---|---|---|---|
-| `uv run --directory services/orchestration pytest tests -q --cov=orchestration.plan_builder --cov=orchestration.commands --cov-report=term-missing` (merged tree) | 958 | 0 | 0 | 53.02 s |
-| `uv run --directory services/orchestration pytest tests -q --cov=orchestration --cov-report=term-missing` (merged tree; coverage table below) | 958 | 0 | 0 | 53.61 s |
+| `uv run --directory services/orchestration pytest tests -q --cov=orchestration.plan_builder --cov=orchestration.commands --cov-report=term-missing` (merged tree) | 958 | 0 | 0 | 47.88 s |
+| `uv run --directory services/orchestration pytest tests -q --cov=orchestration --cov-report=term-missing` (merged tree; coverage table below) | 958 | 0 | 0 | 48.15 s |
 | `uv run --directory services/orchestration ruff check .` / `ruff format --check .` / `mypy --strict src` (merged tree) | clean | 0 | — | — |
-| `uv run pytest tests/contract/test_plan_item_sites.py tests/contract/test_orchestration_contract.py tests/contract/test_orchestration_asyncapi.py tests/integration/test_plan_item_sites.py tests/security/test_plan_item_sites.py tests/contract/test_walking_skeleton_demo.py tests/integration/test_walking_skeleton_demo.py tests/security/test_walking_skeleton_demo.py -q` (merged tree) | 202 | 0 | 2 (`test_orchestration_contract.py`, `test_orchestration_asyncapi.py` — `schemathesis` ephemeral; all their tests pass with `--with schemathesis` below) | 34.72 s |
-| `uv run --with schemathesis pytest tests/contract/test_plan_item_sites.py tests/contract/test_orchestration_contract.py tests/contract/test_orchestration_asyncapi.py tests/contract/test_manual_task_contract.py -q` (merged tree) | 130 | 0 | 0 | 72.35 s |
-| `uv run pytest tests/contract/test_walking_skeleton_demo.py tests/integration/test_walking_skeleton_demo.py tests/security/test_walking_skeleton_demo.py -q` (merged tree) | 140 | 0 | 0 | 4.17 s |
-| `uv run pytest tests/security/test_plan_item_sites.py tests/security/test_orchestration_security.py tests/security/test_secret_scan_gate.py -q` (merged tree) | 75 | 0 | 1 (optional `cedarpy` real-Cedar test in `test_orchestration_security.py`) | 4.62 s |
+| `uv run pytest tests/contract/test_plan_item_sites.py tests/contract/test_orchestration_contract.py tests/contract/test_orchestration_asyncapi.py tests/integration/test_plan_item_sites.py tests/security/test_plan_item_sites.py tests/contract/test_walking_skeleton_demo.py tests/integration/test_walking_skeleton_demo.py tests/security/test_walking_skeleton_demo.py -q` (merged tree) | 202 | 0 | 2 (`test_orchestration_contract.py`, `test_orchestration_asyncapi.py` — `schemathesis` ephemeral; all their tests pass with `--with schemathesis` below) | 5.46 s |
+| `uv run --with schemathesis pytest tests/contract/test_plan_item_sites.py tests/contract/test_orchestration_contract.py tests/contract/test_orchestration_asyncapi.py tests/contract/test_manual_task_contract.py -q` (merged tree) | 130 | 0 | 0 | 20.12 s |
+| `uv run pytest tests/contract/test_walking_skeleton_demo.py tests/integration/test_walking_skeleton_demo.py tests/security/test_walking_skeleton_demo.py -q` (merged tree) | 140 | 0 | 0 | 1.67 s |
+| `uv run pytest tests/security/test_plan_item_sites.py tests/security/test_orchestration_security.py tests/security/test_secret_scan_gate.py -q` (merged tree) | 75 | 0 | 1 (optional `cedarpy` real-Cedar test in `test_orchestration_security.py`) | 3.06 s |
 | `npx --yes @redocly/cli lint contracts/openapi/orchestration.yaml` | valid (0 warnings) | 0 | — | — |
 | `npx --yes @redocly/cli lint contracts/asyncapi/orchestration.yaml` | valid (6 pre-existing warnings, 0 errors) | 0 | — | — |
 | `npx openspec validate bind-plan-items-to-their-site --strict` | valid | 0 | — | — |
