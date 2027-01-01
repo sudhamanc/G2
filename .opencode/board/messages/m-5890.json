@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T15:26:01.086Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from frontend-developer",
+  "body": "Task 5.3 delivered: /group-queue route, 'Group queues' nav, GroupQueueView (segmented ownerGroupName selector, summary-only columns, row links, claim ConfirmAction, assign/transfer EligibleTargetDialog backed by useAssignmentTargets, RefusalNotice refusals, 403 -> AccessRefused, loading/empty/error-with-retry, internalReadOnly hides controls) plus 21 tests; lint, typecheck, focused/full tests and build pass. Residual risk: Portal token carries roles only, so Assign renders for customerProjectManager holders (group admins) and platform admins with API Cedar as enforcement (advisory raised); Playwright e2e for the flow is task 9.4 and not run here.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "e8b6f84e-915f-4dab-87be-2cdc3319f11f",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5890"
+}

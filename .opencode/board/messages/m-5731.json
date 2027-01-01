@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T13:18:30.946Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 3.2 — display names on group/member reads (identity-access)",
+  "body": "Task 3.2 complete: groups.py and group_members.py resolve member displayName via one batched galaxy_common.directory.display_names read in the same connection; POST /userGroupMember resolves the label inside its write transaction so a directory failure rolls back 503 ServiceUnavailable. Tests added in test_groups.py and test_group_members.py (recorded name/email/identifier precedence, one batched query per page, zero queries for empty members, directory failure 503 and command rollback). Risky spots: nested transaction for display_names inside the write transaction of create/patch group and createUserGroupMember; fallback to identifier when the directory row is missing; create/patch group response labels now resolved in the write transaction. Check: GET/list group and POST member shapes match contracts/openapi/identity-access.yaml 1.4.0; no role or direct-customer disclosure; full suite 305 passed; ruff, format, mypy --strict pass.",
+  "refs": [
+    "services/identity-access/src/identity_access/groups.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5731",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T16:30:05.456Z"
+}

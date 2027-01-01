@@ -19,9 +19,13 @@ const api = (name: string) => `https://${name}.execute-api.${REGION}.amazonaws.c
 const placeholder = path.join(__dirname, '..', 'assets', 'app-not-built');
 const SIGN_IN = `https://${USER_POOL_DOMAIN}.auth.${REGION}.amazoncognito.com`;
 const DOCUMENTS_HOST = `https://${DOCUMENTS_BUCKET}.s3.${REGION}.amazonaws.com`;
+const EVENT_HUB_API = api('event-hub');
+const EVENT_HUB_HOST = 'event-hub.execute-api.us-east-2.amazonaws.com';
+const PORTAL_LIVE_CHANNEL_URL = 'wss://abc123.appsync-realtime-api.us-east-2.amazonaws.com/event/realtime';
+const PORTAL_LIVE_CHANNEL_HOST = 'abc123.appsync-realtime-api.us-east-2.amazonaws.com';
 const APPS = ['Studio', 'Portal'] as const;
 
-const template = (() => {
+const buildTemplate = (portalLiveChannelUrl?: string): Template => {
   const app = new cdk.App({ outdir: fs.mkdtempSync(path.join(os.tmpdir(), 'galaxy-web-hosting-test-')) });
   const stack = new WebHostingStack(app, 'Galaxy-dev-WebHosting', {
     env: { account: ACCOUNT, region: REGION },
@@ -33,13 +37,19 @@ const template = (() => {
       productCatalog: api('products'),
       serviceCatalog: api('services'),
     },
+    eventHubApiEndpoint: EVENT_HUB_API,
+    ...(portalLiveChannelUrl !== undefined ? { portalLiveChannelUrl } : {}),
     webClientClientId: WEB_CLIENT_ID,
     documentsBucketName: DOCUMENTS_BUCKET,
     studioDist: placeholder,
     portalDist: placeholder,
   });
   return Template.fromStack(stack);
-})();
+};
+
+const template = buildTemplate();
+/** The same hosting, with the Portal's live channel address configured. */
+const liveTemplate = buildTemplate(PORTAL_LIVE_CHANNEL_URL);
 
 type CacheBehavior = {
   PathPattern?: string;
@@ -71,8 +81,8 @@ type Distribution = {
     DistributionConfig: DistributionConfig;
   };
 };
-const distribution = (comment: string) =>
-  (Object.values(template.findResources('AWS::CloudFront::Distribution')) as Distribution[])
+const distribution = (comment: string, tpl: Template = template) =>
+  (Object.values(tpl.findResources('AWS::CloudFront::Distribution')) as Distribution[])
     .find((d) => d.Properties.DistributionConfig.Comment.includes(comment))!.Properties.DistributionConfig;
 
 type SecurityHeaders = {
@@ -88,16 +98,16 @@ type ResponseHeadersPolicy = {
   };
 };
 /** The response-headers policy each distribution attaches to its default behavior. */
-const securityHeaders = (app: string): SecurityHeaders => {
-  const ref = distribution(app).DefaultCacheBehavior.ResponseHeadersPolicyId as { Ref: string };
-  const policies = template.findResources('AWS::CloudFront::ResponseHeadersPolicy') as Record<string, ResponseHeadersPolicy>;
+const securityHeaders = (app: string, tpl: Template = template): SecurityHeaders => {
+  const ref = distribution(app, tpl).DefaultCacheBehavior.ResponseHeadersPolicyId as { Ref: string };
+  const policies = tpl.findResources('AWS::CloudFront::ResponseHeadersPolicy') as Record<string, ResponseHeadersPolicy>;
   const policy = policies[ref.Ref];
   expect(policy).toBeDefined();
   return policy.Properties.ResponseHeadersPolicyConfig.SecurityHeadersConfig;
 };
 /** The CSP directives of an app as `directive -> space-separated sources`. */
-const cspDirectives = (app: string): Record<string, string> => {
-  const csp = securityHeaders(app).ContentSecurityPolicy.ContentSecurityPolicy;
+const cspDirectives = (app: string, tpl: Template = template): Record<string, string> => {
+  const csp = securityHeaders(app, tpl).ContentSecurityPolicy.ContentSecurityPolicy;
   return Object.fromEntries(
     csp.split('; ').map((directive) => {
       const [name, ...sources] = directive.trim().split(/\s+/);
@@ -115,15 +125,15 @@ type BucketDeployment = {
     Include?: string[];
   };
 };
-const deployment = (app: string, kind: 'Assets' | 'Pages'): BucketDeployment['Properties'] => {
-  const all = template.findResources('Custom::CDKBucketDeployment') as Record<string, BucketDeployment>;
+const deployment = (app: string, kind: 'Assets' | 'Pages', tpl: Template = template): BucketDeployment['Properties'] => {
+  const all = tpl.findResources('Custom::CDKBucketDeployment') as Record<string, BucketDeployment>;
   const entry = Object.entries(all).find(([id]) => id.startsWith(`${app}${kind}`));
   expect(entry).toBeDefined();
   return entry![1].Properties;
 };
 /** The `/runtime-config.js` object the stack writes into an app's bucket. */
-const runtimeConfig = (app: string): Record<string, string> => {
-  const markers = deployment(app, 'Pages').SourceMarkers ?? [];
+const runtimeConfig = (app: string, tpl: Template = template): Record<string, string> => {
+  const markers = deployment(app, 'Pages', tpl).SourceMarkers ?? [];
   const raw = markers.flatMap((marker) => Object.values(marker)).find((value) => value.startsWith('{'));
   expect(raw).toBeDefined();
   return JSON.parse(raw!) as Record<string, string>;
@@ -162,6 +172,7 @@ const projectManagement = (): Template => {
 test('each app forwards only the API paths it calls', () => {
   const paths = (app: string) => distribution(app).CacheBehaviors.map((b) => b.PathPattern!).sort();
   expect(paths('Studio')).toEqual([
+    '/tmf-api/event/*',
     '/tmf-api/identityAccessManagement/*',
     '/tmf-api/processFlowManagement/*',
     '/tmf-api/productCatalogManagement/*',
@@ -349,12 +360,13 @@ test('upload is refused from another site: the documents bucket accepts browser 
 }, 300_000);
 
 const PUBLIC_RUNTIME_CONFIG: Record<(typeof APPS)[number], Record<string, string>> = {
-  // Studio calls identity-access same-origin through the Studio distribution.
+  // Studio calls identity-access and the event hub same-origin through the Studio distribution.
   Studio: {
     VITE_COGNITO_DOMAIN: SIGN_IN,
     VITE_COGNITO_CLIENT_ID: WEB_CLIENT_ID,
     VITE_PRODUCT_ORDERING_API_BASE_URL: '/',
     VITE_IDENTITY_ACCESS_API_BASE_URL: '/',
+    VITE_EVENT_HUB_API_BASE_URL: '/',
   },
   Portal: {
     VITE_COGNITO_DOMAIN: SIGN_IN,
@@ -428,4 +440,106 @@ test('the app files are private: only a signed CloudFront request from their own
     expect(sourceArn).toContain(':cloudfront::');
     expect(sourceArn).toContain(':distribution/');
   }
+});
+
+// ---------------------------------------------------------------------------
+// Hosting, live channel and hosted Studio forwarding
+// (openspec/changes/assign-projects-through-user-groups, task 6.5, D11)
+// ---------------------------------------------------------------------------
+
+describe('hosting, live channel and hosted Studio forwarding', () => {
+  test('the hosted Studio forwards the event hub interface on its own address, uncached and with the caller\'s token', () => {
+    const config = distribution('Studio');
+    const eventHub = config.CacheBehaviors.find((b) => b.PathPattern === '/tmf-api/event/*');
+    expect(eventHub).toBeDefined();
+    expect(eventHub!.CachePolicyId).toBe(CachePolicy.CACHING_DISABLED.cachePolicyId);
+    expect(eventHub!.OriginRequestPolicyId).toBe(OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER.originRequestPolicyId);
+    expect(eventHub!.ViewerProtocolPolicy).toBe('https-only');
+    expect(eventHub!.AllowedMethods).toEqual(
+      expect.arrayContaining(['GET', 'HEAD', 'OPTIONS', 'PUT', 'PATCH', 'POST', 'DELETE']),
+    );
+    // A plain pass-through behavior: no app rewrite, no response policy, no CORS configuration.
+    expect(eventHub!.FunctionAssociations ?? []).toHaveLength(0);
+    expect(eventHub!.ResponseHeadersPolicyId).toBeUndefined();
+    const origin = config.Origins.find((o) => o.Id === eventHub!.TargetOriginId)!;
+    expect(origin.DomainName).toBe(EVENT_HUB_HOST);
+    expect(origin.CustomOriginConfig).toEqual({ OriginProtocolPolicy: 'https-only', OriginSSLProtocols: ['TLSv1.2'] });
+    // The event hub's own authentication decisions and Error responses pass through unchanged.
+    expect(config.CustomErrorResponses).toBeUndefined();
+  });
+
+  test('the hosted Portal does not forward the event hub, and hosting adds no distribution, policy or firewall', () => {
+    const portal = distribution('Portal');
+    expect(portal.CacheBehaviors.map((b) => b.PathPattern)).not.toContain('/tmf-api/event/*');
+    // The delivered set: one distribution and one response-headers policy per app, one web ACL.
+    template.resourceCountIs('AWS::CloudFront::Distribution', 2);
+    template.resourceCountIs('AWS::CloudFront::ResponseHeadersPolicy', 2);
+    template.resourceCountIs('Custom::GalaxyWebFirewall', 1);
+  });
+
+  test('the Studio runtime config names the event hub base as its own origin', () => {
+    expect(runtimeConfig('Studio')).toHaveProperty('VITE_EVENT_HUB_API_BASE_URL', '/');
+    expect(runtimeConfig('Studio')).not.toHaveProperty('VITE_APPSYNC_EVENTS_URL');
+  });
+
+  test('the portal runtime config carries the live channel address only when the prop is passed', () => {
+    expect(runtimeConfig('Portal')).not.toHaveProperty('VITE_APPSYNC_EVENTS_URL');
+    expect(runtimeConfig('Portal', liveTemplate)).toEqual({
+      ...PUBLIC_RUNTIME_CONFIG.Portal,
+      VITE_APPSYNC_EVENTS_URL: PORTAL_LIVE_CHANNEL_URL,
+    });
+    // The live channel is the Portal's alone; Studio is unchanged by the prop.
+    expect(runtimeConfig('Studio', liveTemplate)).toEqual(PUBLIC_RUNTIME_CONFIG.Studio);
+    expect(runtimeConfig('Studio', liveTemplate)).not.toHaveProperty('VITE_APPSYNC_EVENTS_URL');
+  });
+
+  test('neither runtime config carries a publishing key, secret or token', () => {
+    for (const tpl of [template, liveTemplate]) {
+      for (const app of APPS) {
+        const serialized = JSON.stringify(runtimeConfig(app, tpl));
+        expect(serialized).not.toMatch(/secret|password|api[_-]?key|apikey|token|authorization/i);
+        // AppSync publish keys start with `da2-`; the publish key stays in Secrets Manager.
+        expect(serialized).not.toMatch(/da2-[a-z0-9]{8,}/i);
+      }
+    }
+  });
+
+  test('the live channel host is the one new connect-src entry: portal only, only when configured, host-limited', () => {
+    const liveSource = `wss://${PORTAL_LIVE_CHANNEL_HOST}`;
+    const portalLive = cspDirectives('Portal', liveTemplate);
+    expect(portalLive['default-src']).toBe("'none'");
+    expect(portalLive['script-src']).toBe("'self'");
+    const liveSources = portalLive['connect-src'].split(' ');
+    expect([...liveSources].sort()).toEqual(["'self'", SIGN_IN, DOCUMENTS_HOST, liveSource].sort());
+    // Exactly one socket host, and no https origin for the same host (host-limited, RR-7).
+    expect(liveSources.filter((s) => s.startsWith('wss://'))).toEqual([liveSource]);
+    expect(liveSources.filter((s) => s.includes(PORTAL_LIVE_CHANNEL_HOST))).toEqual([liveSource]);
+    expect(liveSources).not.toContain('*');
+
+    // Without the prop the delivered connect-src stands and no socket host is allowed.
+    const portalDefault = cspDirectives('Portal')['connect-src'].split(' ');
+    expect([...portalDefault].sort()).toEqual(["'self'", SIGN_IN, DOCUMENTS_HOST].sort());
+    expect(portalDefault.filter((s) => s.startsWith('wss://') || s.startsWith('ws://'))).toEqual([]);
+
+    // Studio never connects to the Portal's live channel; it reaches the event hub on its own origin.
+    const studioLive = cspDirectives('Studio', liveTemplate)['connect-src'].split(' ');
+    expect([...studioLive].sort()).toEqual(["'self'", SIGN_IN].sort());
+    expect(studioLive.filter((s) => s.startsWith('wss://'))).toEqual([]);
+    expect(studioLive).not.toContain(EVENT_HUB_HOST);
+  });
+
+  test('a portal live channel address without the wss://<host>/event/realtime shape fails synthesis (ADV-4)', () => {
+    const malformed = [
+      '',
+      'https://abc123.appsync-realtime-api.us-east-2.amazonaws.com/event/realtime',
+      'ws://abc123.appsync-realtime-api.us-east-2.amazonaws.com/event/realtime',
+      'wss://abc123.appsync-realtime-api.us-east-2.amazonaws.com',
+      'wss://abc123.appsync-realtime-api.us-east-2.amazonaws.com/events/realtime',
+      'wss://abc123.appsync-realtime-api.us-east-2.amazonaws.com/event/realtime?key=abc',
+      'wss://abc123.appsync-realtime-api.us-east-2.amazonaws.com/event/realtime/extra',
+    ];
+    for (const value of malformed) {
+      expect(() => buildTemplate(value)).toThrow(/portalLiveChannelUrl/);
+    }
+  });
 });

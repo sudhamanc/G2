@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T11:26:10.140Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-5493",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "ADV-5 verified in the revised design: wording corrected at design.md:1156-1161 and 2243-2253 - the delivered customer-scoped listCustomerProject (PGM oversight) still lists a group-owned project of a covered customer with the group as owner (not owner-filtered, unchanged, not a security boundary); only the follow-ups views (keyed on owner_user_id) exclude it; apps/project-portal/src/routes/OversightView.tsx renders ownerDisplayName (today ownerUserId). The stale proposal.md:73 assumption is recorded as superseded by the design wording for archive reconciliation (2249-2253), not edited in the threat-model stage. Threat model RR-9 updated; review-security hooks 7 and 14 verify the owner column. Advised item applied - no further action.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5546"
+}

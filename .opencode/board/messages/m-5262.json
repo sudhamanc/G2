@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T06:32:44.667Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: requirements PASS from product-analyst",
+  "body": "Resolved VAL-1..VAL-4 and folded in the 2027-01-01 scope addition in one proposal revision. VAL-1: confirmed against the bridge handler, QueueView O-1 note, invalidation map and subscription authorizer, then narrowed the live-channel scenario to delivered routing (claimant's own follow-ups channel and an open project view of a viewer covering the customer update within seconds; a third-party viewer's open queue refreshes at the delivered <=30 s fallback) and scoped the group-queue requirement to the assigning user's own view. VAL-2: new ADDED identity-access requirement that a group owning a project cannot be deleted (409 naming the owned projects; delete after reassignment; a group owning no project deletes as delivered), recorded with a recovery path in the proposal. VAL-3: MODIFIED the delivered task-default requirement so a task on a group-owned project has no owner, task ownership is always a person, and group admins do not gain task reassignment (platform admin only). VAL-4: owner labels now come from the response's own display-name field with the recorded-name/email/identifier fallback, and the prohibition applies to the field choice, not the value (pm-noemail covered by scenarios on both sides). Scope addition: new studio delta with one ADDED requirement for the hosted Studio forwarding /tmf-api/event/* to the event hub and the Studio runtime naming the event hub base address as its own origin; the proposal quotes the updated roadmap row 33 verbatim (main commit e0d22fb7) and records that infra/bin/galaxy.ts is reserved and not in this change's writes. npx openspec validate --strict passes (exit 0) and status still reports proposal and specs done. The specDigest must be recomputed over the changed proposal.md and four spec deltas (studio is a new spec file). Remaining risk: the design stage must decide how the event hub endpoint and live channel address reach the hosting stack without touching the reserved infra/bin/galaxy.ts.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "958be7e3-ef7f-4c8e-bcc3-55202784c6b4",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5262"
+}

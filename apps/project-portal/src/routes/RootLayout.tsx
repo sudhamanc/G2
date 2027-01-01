@@ -11,6 +11,7 @@ import { ROLES } from '@/lib/roles';
 
 const NAV = [
   { to: '/queue', label: 'Unassigned queue', roles: [ROLES.customerProjectManager, ROLES.programManager, ROLES.admin] },
+  { to: '/group-queue', label: 'Group queues', roles: null },
   { to: '/follow-ups', label: 'My follow-ups', roles: null },
   { to: '/oversight', label: 'Oversight', roles: [ROLES.programManager, ROLES.admin] },
   { to: '/overdue', label: 'Overdue tasks', roles: [ROLES.customerProjectManager, ROLES.programManager, ROLES.admin, ROLES.internalReadOnly] },

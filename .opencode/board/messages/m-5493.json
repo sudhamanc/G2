@@ -1,0 +1,25 @@
+{
+  "ts": "2027-01-01T11:07:09.751Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "ADV-5 (minor, advisory) — group-owned projects appear in the PGM oversight list; correct the wording and the owner column",
+  "body": "Threat-model advisory ADV-5 (minor, non-blocking; owner technical-designer). design.md:1111-1112 and proposal.md:73 say a group-owned project is absent from oversight and from every follow-ups view; the delivered listCustomerProject row filter is customer-scoped (services/project-management/src/project_management/reads.py:_collection_row_filter uses the customer union, not supervised owner ids), so a group-owned project of a covered customer appears in the PGM oversight list with the group as owner. Not a security boundary (the PGM may read it by customer scope) — correct the wording (the project appears with the group as owner) or filter the oversight read by owner, and have OversightView.tsx render ownerDisplayName instead of ownerUserId (design.md:2091-2098). Verify at review-code.",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/design.md",
+    "services/project-management/src/project_management/reads.py"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5493"
+}

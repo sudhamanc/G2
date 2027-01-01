@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T13:23:26.945Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from backend-developer",
+  "body": "Task 1.5: extended project-management fakes only (fakedb.py, conftest.py). FakeDSQL answers the new SQL vocabulary (DISPLAY_NAME_SQL projection, ANY(%s) incl. empty list, nested AND/OR ownership updates, owner_group_id/target_group_id columns, batched display_names/group_names/group_names_for_users, group_exists_in, UNION ALL authority scope, eligible-target count/page with EXISTS and ILIKE %s ESCAPE '\\'); FakePolicyClient evaluates/records GroupQueue claim+assignment, GroupTarget (admin only), readAssignmentTarget/AssignmentTarget, GroupQueue read permits, has-guards on omitted targetOwner/targetUserId, and Client denial; FakeDirectory records group_queries and raises on demand; self-checks run once per session detached. pytest 1215 passed; ruff check/format and mypy --strict src clean. Remaining risk: eligible-target regexes pin the design SQL constant shapes for tasks 4.x; mypy on the two test files keeps the 3 pre-existing baseline errors; board m-5733 raised on design.md:2047-2051 targetGroup extra_context vs reserved key.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "4593a057-ce5b-4210-8181-167f2e29c68a",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5739"
+}

@@ -3,17 +3,21 @@
 Sets the environment the handlers read at import (``GALAXY_AUTH_*``) and the
 TM-05 testing-import marker, and provides the fakes every handler test needs:
 a verified-caller injector (the JWT wiring itself is proven in py-common), a
-fake policy client evaluating the project-management Cedar policy set, the
-in-memory DSQL (``fakedb.FakeDSQL``) seeded with the PM→customer assignment,
-a fake hub publisher, a fake product-order client, a fake party-account
-resolution client, a fake event-dedupe table and the moto-backed idempotency
-table. No AWS anywhere.
+fake policy client evaluating the project-management Cedar policy set (the
+delivered permits plus the assign-projects-through-user-groups ``GroupQueue``/
+``GroupTarget``/``AssignmentTarget`` permits and the opt-in group context
+keys), the in-memory DSQL (``fakedb.FakeDSQL``) seeded with the PM→customer
+assignment, the ``FakeDirectory`` directory stub, a fake hub publisher, a fake
+product-order client, a fake party-account resolution client, a fake
+event-dedupe table and the moto-backed idempotency table. No AWS anywhere.
+The task 1.5 fake self-checks run once per session on detached connections.
 """
 
 from __future__ import annotations
 
 import os
 import uuid
+from collections.abc import Sequence
 from typing import Any
 
 import pytest
@@ -54,9 +58,19 @@ class FakePolicyClient:
     """Records decisions; returns a scripted decision or raises.
 
     With the default ``decision="ALLOW"`` the fake evaluates the **policy
-    semantics** of the delivered Cedar policy set (design §5) at unit level —
-    the real-Cedar verification is the test stage (the m-0015 lesson). A
-    scripted ``decision`` (or ``raises``) overrides the evaluation.
+    semantics** of the Cedar policy set at unit level — the delivered permits
+    plus (assign-projects-through-user-groups task 1.5) the ``GroupQueue``
+    claim/assignment and read permits (the claim permit guarded by
+    ``!(context has targetUserGroups)``, m-5834), ``GroupTarget`` (admin
+    blanket only),
+    ``readAssignmentTarget`` on ``AssignmentTarget`` and the ``has``-guards on
+    omitted ``targetOwner``/``targetUserId`` context. The recorded ``calls``
+    carry the full Cedar context (including the opt-in ``memberGroups``,
+    ``targetUserGroups``, ``targetGroup`` and ``administeredGroups`` keys);
+    :meth:`context_keys` returns the sorted key names of a call. A scripted
+    ``decision`` (or ``raises``) overrides the evaluation (deny or fail on
+    demand). The real-Cedar verification is the test stage (the m-0015
+    lesson).
     """
 
     def __init__(
@@ -94,6 +108,88 @@ class FakePolicyClient:
             decision=self._evaluate(principal, action, resource, context, entities)
         )
 
+    def context_keys(self, index: int = -1) -> list[str]:
+        """The sorted Cedar context keys recorded for a call (default: the last
+        call) — the assertion hook for the opt-in group-context keys and the
+        omitted ``targetOwner``/``targetUserId`` keys."""
+        return sorted(self.calls[index]["context"].keys())
+
+    @staticmethod
+    def _context_has(context: dict[str, Any], key: str) -> bool:
+        """Cedar ``context has <key>``: the key is present (an empty set is
+        still present)."""
+        return key in context
+
+    @staticmethod
+    def _context_string(context: dict[str, Any], key: str) -> str | None:
+        """One Cedar string context value (``None`` when absent or not a
+        string)."""
+        value = context.get(key)
+        if isinstance(value, dict):
+            raw = value.get("string")
+            return str(raw) if raw is not None else None
+        return None
+
+    def _evaluate_group_queue_assignment(self, context: dict[str, Any]) -> str:
+        """The two ``GroupQueue`` assignment permits (design › D4,
+        ``ProjectManagementGroupQueueClaim`` and
+        ``ProjectManagementGroupQueueAssign``): the claim permit
+        (``memberGroups.contains(targetGroup)`` AND
+        ``!(context has targetUserGroups)`` — m-5834: a group-owned
+        assign/transfer always passes ``targetUserGroups`` present-even-empty,
+        so the guard keeps a plain member's assign/transfer off the claim
+        permit) and the group-admin assignment permit
+        (``administeredGroups.contains(targetGroup)`` and
+        ``targetUserGroups.contains(targetGroup)``)."""
+        if not self._context_has(context, "targetGroup"):
+            return "IMPLICIT_DENY"
+        target_group = self._context_string(context, "targetGroup")
+        if target_group is None:
+            return "IMPLICIT_DENY"
+        if (
+            self._context_has(context, "memberGroups")
+            and not self._context_has(context, "targetUserGroups")
+            and target_group in self._context_set(context, "memberGroups")
+        ):
+            return "ALLOW"
+        if (
+            self._context_has(context, "administeredGroups")
+            and self._context_has(context, "targetUserGroups")
+            and target_group in self._context_set(context, "administeredGroups")
+            and target_group in self._context_set(context, "targetUserGroups")
+        ):
+            return "ALLOW"
+        return "IMPLICIT_DENY"
+
+    def _evaluate_group_queue_read(self, context: dict[str, Any]) -> str:
+        """The two ``GroupQueue`` read permits (``ProjectManagementGroupQueueReadGroup``
+        and ``ProjectManagementGroupQueueReadCollection``): the named-group form
+        (member or admin of the named group) and the collection form (no
+        ``targetGroup`` key and a non-empty ``administeredGroups`` or
+        ``memberGroups`` set; an empty set is present but matches neither)."""
+        if self._context_has(context, "targetGroup"):
+            target_group = self._context_string(context, "targetGroup")
+            if target_group is None:
+                return "IMPLICIT_DENY"
+            if self._context_has(
+                context, "administeredGroups"
+            ) and target_group in self._context_set(context, "administeredGroups"):
+                return "ALLOW"
+            if self._context_has(
+                context, "memberGroups"
+            ) and target_group in self._context_set(context, "memberGroups"):
+                return "ALLOW"
+            return "IMPLICIT_DENY"
+        if self._context_has(context, "administeredGroups") and self._context_set(
+            context, "administeredGroups"
+        ):
+            return "ALLOW"
+        if self._context_has(context, "memberGroups") and self._context_set(
+            context, "memberGroups"
+        ):
+            return "ALLOW"
+        return "IMPLICIT_DENY"
+
     @staticmethod
     def _roles(entities: list[dict[str, Any]] | None) -> set[str]:
         if not entities:
@@ -121,12 +217,26 @@ class FakePolicyClient:
         resource_type = resource.get("entityType")
 
         if action_id == "readProjectData":
+            # assign-projects-through-user-groups: the group queue read is
+            # user-only (a Client gets no group context and is denied); it is
+            # permitted on ``GroupQueue`` by a member of the named group, an
+            # administrator of it, or any caller with a membership/administration
+            # for the collection form (never by the role alone).
+            if resource_type == "GroupQueue":
+                if kind == "Client":
+                    return "IMPLICIT_DENY"
+                if "admin" in roles:
+                    return "ALLOW"
+                return self._evaluate_group_queue_read(context)
             # The named-Client permit: Client principals pass — the exact
             # client-id pin is verified with real Cedar in the test stage.
             if kind == "Client":
                 return "ALLOW"
             if "admin" in roles:
                 return "ALLOW"
+            if resource_type == "AssignmentTarget":
+                # readAssignmentTarget is the action for this resource.
+                return "IMPLICIT_DENY"
             # add-pm-assignment-and-checklists: the unassigned queue is the
             # shared claim pool — PM / PGM / admin may read it (the
             # ``UnassignedQueue`` resource type, ADR-0024 decision 5).
@@ -171,6 +281,13 @@ class FakePolicyClient:
                 return "IMPLICIT_DENY"
             if "admin" in roles:
                 return "ALLOW"
+            # assign-projects-through-user-groups: ``GroupQueue`` carries the
+            # group-admin assignment permit and the claim permit; ``GroupTarget``
+            # has no permit beyond the admin blanket (denied by absence).
+            if resource_type == "GroupQueue":
+                return self._evaluate_group_queue_assignment(context)
+            if resource_type == "GroupTarget":
+                return "IMPLICIT_DENY"
             assigned = self._context_set(context, "assignedCustomers")
             supervised = self._context_set(context, "supervisedPMs")
             target_customer = (context.get("targetCustomer") or {}).get("string")
@@ -185,9 +302,12 @@ class FakePolicyClient:
                 )
             if resource_type == "ProjectAssignmentRule":
                 # TM-3: a PGM only for supervised-coverage customers toward
-                # supervised-PM targets; PMs do not maintain rules.
+                # supervised-PM targets; PMs do not maintain rules. The
+                # delivered permit gains ``context has targetUserId`` so a group
+                # target (no targetUserId) is an implicit deny, not an error.
                 if (
-                    "programManager" in roles
+                    self._context_has(context, "targetUserId")
+                    and "programManager" in roles
                     and target_customer in assigned
                     and target_user in supervised
                 ):
@@ -198,7 +318,11 @@ class FakePolicyClient:
                 return "ALLOW" if "programManager" in roles else "IMPLICIT_DENY"
             if resource_type == "ProjectRecord":
                 # The owning PM (targetOwner == self, customer covered) or the
-                # supervising PGM (targetOwner among its supervised PMs).
+                # supervising PGM (targetOwner among its supervised PMs). The
+                # delivered permit gains ``context has targetOwner`` so an
+                # omitted owner (a group-owned row) is a deny by absence.
+                if not self._context_has(context, "targetOwner"):
+                    return "IMPLICIT_DENY"
                 if (
                     "customerProjectManager" in roles
                     and target_owner == principal.get("entityId")
@@ -208,6 +332,27 @@ class FakePolicyClient:
                 if "programManager" in roles and target_owner in supervised:
                     return "ALLOW"
                 return "IMPLICIT_DENY"
+            return "IMPLICIT_DENY"
+
+        if action_id == "readAssignmentTarget":
+            # The group admin of the owning group may list the eligible members
+            # of that group (ProjectManagementReadAssignmentTarget); the admin
+            # blanket covers it; a plain member is denied by absence.
+            if kind == "Client":
+                return "IMPLICIT_DENY"
+            if "admin" in roles:
+                return "ALLOW"
+            if resource_type != "AssignmentTarget":
+                return "IMPLICIT_DENY"
+            if not self._context_has(context, "targetGroup"):
+                return "IMPLICIT_DENY"
+            if not self._context_has(context, "administeredGroups"):
+                return "IMPLICIT_DENY"
+            target_group = self._context_string(context, "targetGroup")
+            if target_group is not None and target_group in self._context_set(
+                context, "administeredGroups"
+            ):
+                return "ALLOW"
             return "IMPLICIT_DENY"
 
         return "IMPLICIT_DENY"
@@ -220,6 +365,229 @@ class FakePolicyClient:
             for entry in (context.get(key) or {}).get("set", [])
             if isinstance(entry, dict)
         }
+
+
+class FakeDirectory:
+    """The identity-directory stub (task 1.5; design › Test design hooks ›
+    Directory/policy fakes).
+
+    Stands in for the additive ``galaxy_common.directory`` helpers the new
+    call sites use: scripted results (``memberships``, ``administered_groups``,
+    ``target_user_groups``, ``groups``, ``display_labels``,
+    ``user_group_names``, ``covers``, ``active_users``,
+    ``active_project_managers``, ``scopes``), a record of every call, the
+    :attr:`group_queries` list (name of every group-scope helper invoked — the
+    zero-extra-query assertion for a caller that does not opt in) and
+    :attr:`fail_with`, raised by any helper (the fail-closed 503 cases). Wire
+    it into the module under test with
+    ``directory.patch(monkeypatch, "project_management.domain.assignment")``.
+    """
+
+    #: The methods :meth:`patch` installs when the target module imports the
+    #: name (the shared directory helper surface).
+    _PATCHABLE = (
+        "administered_group_ids",
+        "covers_customer",
+        "customer_scope",
+        "display_names",
+        "group_authority_scope",
+        "group_exists",
+        "group_exists_in",
+        "group_names",
+        "group_names_for_users",
+        "is_active_project_manager",
+        "is_active_user",
+        "member_group_ids",
+        "resolve_scope",
+        "target_user_group_ids",
+    )
+    #: The helpers counted as group-scope queries.
+    _GROUP_HELPERS = frozenset(
+        {
+            "administered_group_ids",
+            "group_authority_scope",
+            "group_exists",
+            "group_exists_in",
+            "group_names",
+            "group_names_for_users",
+            "member_group_ids",
+            "target_user_group_ids",
+        }
+    )
+
+    def __init__(self) -> None:
+        self.fail_with: Exception | None = None
+        # Scripted results.
+        self.covers: set[tuple[str, str]] = set()
+        self.active_users: set[str] = set()
+        self.active_project_managers: set[str] = set()
+        self.memberships: dict[str, list[str]] = {}
+        self.administered_groups: dict[str, list[str]] = {}
+        self.target_user_groups: dict[str, list[str]] = {}
+        self.groups: dict[str, str] = {}
+        self.display_labels: dict[str, str] = {}
+        self.user_group_names: dict[str, list[tuple[str, str]]] = {}
+        self.scopes: dict[str, tuple[list[str], list[str]]] = {}
+        # Recorded calls (helper name, positional args) and the group-scope
+        # subset.
+        self.calls: list[tuple[str, tuple[Any, ...]]] = []
+        self.group_queries: list[str] = []
+
+    def _record(self, name: str, *args: Any, group_scope: bool | None = None) -> None:
+        self.calls.append((name, args))
+        is_group_scope = (
+            name in self._GROUP_HELPERS if group_scope is None else group_scope
+        )
+        if is_group_scope:
+            self.group_queries.append(name)
+
+    def _maybe_fail(self) -> None:
+        if self.fail_with is not None:
+            raise self.fail_with
+
+    @property
+    def any_group_query_ran(self) -> bool:
+        """True when any group-scope helper has been called since the last
+        :meth:`reset_calls`."""
+        return bool(self.group_queries)
+
+    def reset_calls(self) -> None:
+        """Clear the recorded calls and the group-scope record."""
+        self.calls.clear()
+        self.group_queries.clear()
+
+    def patch(self, monkeypatch: pytest.MonkeyPatch, *modules: Any) -> None:
+        """Replace the directory helpers on each module (a module object or its
+        dotted path) with this stub's methods; only names the module already
+        imports are replaced."""
+        from importlib import import_module
+
+        for module in modules:
+            resolved = import_module(module) if isinstance(module, str) else module
+            for name in self._PATCHABLE:
+                if hasattr(resolved, name):
+                    monkeypatch.setattr(resolved, name, getattr(self, name))
+
+    # -- group membership and authority ------------------------------------
+    def member_group_ids(self, user_id: str, provider: Any = None) -> list[str]:
+        self._record("member_group_ids", user_id)
+        self._maybe_fail()
+        return list(self.memberships.get(user_id, []))
+
+    def target_user_group_ids(self, user_id: str, provider: Any = None) -> list[str]:
+        self._record("target_user_group_ids", user_id)
+        self._maybe_fail()
+        if user_id in self.target_user_groups:
+            return list(self.target_user_groups[user_id])
+        return list(self.memberships.get(user_id, []))
+
+    def group_authority_scope(
+        self, user_id: str, provider: Any = None
+    ) -> tuple[list[str], list[str]]:
+        self._record("group_authority_scope", user_id)
+        self._maybe_fail()
+        return (
+            list(self.memberships.get(user_id, [])),
+            list(self.administered_groups.get(user_id, [])),
+        )
+
+    def administered_group_ids(self, user_id: str, provider: Any = None) -> list[str]:
+        self._record("administered_group_ids", user_id)
+        self._maybe_fail()
+        return list(self.administered_groups.get(user_id, []))
+
+    def group_exists(self, group_id: str, provider: Any = None) -> bool:
+        self._record("group_exists", group_id)
+        self._maybe_fail()
+        return group_id in self.groups
+
+    def group_exists_in(self, conn: Any, group_id: str) -> bool:
+        self._record("group_exists_in", group_id)
+        self._maybe_fail()
+        return group_id in self.groups
+
+    def group_names(
+        self, group_ids: Sequence[str], provider: Any = None
+    ) -> dict[str, str]:
+        self._record("group_names", tuple(group_ids))
+        self._maybe_fail()
+        return {gid: self.groups[gid] for gid in group_ids if gid in self.groups}
+
+    def display_names(
+        self, user_ids: Sequence[str], provider: Any = None
+    ) -> dict[str, str]:
+        self._record("display_names", tuple(user_ids), group_scope=False)
+        self._maybe_fail()
+        return {
+            uid: self.display_labels[uid]
+            for uid in user_ids
+            if uid in self.display_labels
+        }
+
+    def group_names_for_users(
+        self, user_ids: Sequence[str], provider: Any = None
+    ) -> dict[str, list[tuple[str, str]]]:
+        self._record("group_names_for_users", tuple(user_ids))
+        self._maybe_fail()
+        return {
+            uid: list(self.user_group_names[uid])
+            for uid in user_ids
+            if uid in self.user_group_names
+        }
+
+    # -- delivered directory helpers the handlers also call ----------------
+    def covers_customer(
+        self, user_id: str, customer_external_id: str, provider: Any = None
+    ) -> bool:
+        self._record("covers_customer", user_id, customer_external_id)
+        self._maybe_fail()
+        return (user_id, customer_external_id) in self.covers
+
+    def is_active_user(self, user_id: str, provider: Any = None) -> bool:
+        self._record("is_active_user", user_id)
+        self._maybe_fail()
+        return user_id in self.active_users
+
+    def is_active_project_manager(self, user_id: str, provider: Any = None) -> bool:
+        self._record("is_active_project_manager", user_id)
+        self._maybe_fail()
+        return user_id in self.active_project_managers
+
+    def customer_scope(
+        self, user_id: str, roles: Sequence[str], provider: Any = None
+    ) -> tuple[list[str], list[str]]:
+        self._record("customer_scope", user_id)
+        self._maybe_fail()
+        assigned, supervised = self.scopes.get(user_id, ([], []))
+        return list(assigned), list(supervised)
+
+    def resolve_scope(
+        self,
+        user_id: str,
+        roles: Sequence[str],
+        *,
+        include_administered_groups: bool = False,
+        provider: Any = None,
+    ) -> Any:
+        from galaxy_common.directory import DirectoryScope
+
+        self._record(
+            "resolve_scope",
+            user_id,
+            group_scope=include_administered_groups,
+        )
+        self._maybe_fail()
+        assigned, supervised = self.scopes.get(user_id, ([], []))
+        administered = (
+            list(self.administered_groups.get(user_id, []))
+            if include_administered_groups
+            else []
+        )
+        return DirectoryScope(
+            assigned_customers=list(assigned),
+            supervised_pm_ids=list(supervised),
+            administered_groups=administered,
+        )
 
 
 class FakePublisher:
@@ -462,6 +830,16 @@ def vp() -> FakePolicyClient:
     return client
 
 
+@pytest.fixture
+def directory() -> FakeDirectory:
+    """The identity-directory stub (assign-projects-through-user-groups task
+    1.5): scripted results, ``fail_with`` for the fail-closed 503 cases and
+    ``group_queries`` to assert no group-scope query ran for a caller that does
+    not opt in. Wire it with
+    ``directory.patch(monkeypatch, "project_management.domain.assignment")``."""
+    return FakeDirectory()
+
+
 def _assert_fake_resolves_group_coverage() -> None:
     """Fixture-driven self-check of the fake's effective-coverage resolution
     (add-user-groups task 2.4): a group member resolves the group's covered
@@ -512,6 +890,895 @@ def _assert_fake_resolves_group_coverage() -> None:
     assert not covers_customer("self-check-pm", "self-check-group", provider=provider)
 
 
+def _assert_fake_answers_new_assignment_sql() -> None:
+    """Self-check of ``FakeDSQL``'s new SQL vocabulary (task 1.5; design ›
+    Data model › Repository and domain SQL): the ``_DISPLAY_NAME_SQL``
+    projection (``btrim``/``NULLIF``/``COALESCE``), ``= ANY(%s)`` list binds
+    including an empty list, the ``owner_group_id`` columns, the batched
+    directory reads, the eligible-target count/page queries with ``EXISTS``
+    subqueries and ``ILIKE %s ESCAPE '\\'``, the group-name and group-exists
+    reads and the conditional ownership updates. Runs on a detached connection
+    so the fixture connection's tables and executed log stay clean."""
+    from datetime import UTC, datetime
+
+    from galaxy_common.db import transaction
+    from galaxy_common.directory import (
+        display_names,
+        escape_like,
+        group_authority_scope,
+        group_exists,
+        group_exists_in,
+        group_names,
+        group_names_for_users,
+        member_group_ids,
+        target_user_group_ids,
+    )
+
+    check = FakeDSQL()
+    provider: Any = FakeDSQLProvider(check)
+    now = datetime(2026, 12, 14, 9, 0, 0, tzinfo=UTC)
+
+    # -- directory seed rows (default rows: display_name/email absent = null) --
+    check.seed(
+        "identity_user",
+        [
+            {
+                "user_id": "u-name",
+                "display_name": " Ann ",
+                "email": "ann@example.internal",
+                "status": "active",
+            },
+            {
+                "user_id": "u-mail",
+                "display_name": "   ",
+                "email": "bob@example.internal",
+                "status": "active",
+            },
+            {
+                "user_id": "u-id",
+                "display_name": None,
+                "email": None,
+                "status": "active",
+            },
+            {"user_id": "u-default", "status": "active"},
+        ],
+    )
+    check.seed_user_group("g-1", "Connectivity PMs")
+    check.seed_user_group("g-2", "Field Services")
+    check.seed_user_group_member("g-1", "u-name")
+    check.seed_user_group_member("g-2", "u-name")
+    check.seed_user_group_member("g-1", "u-mail")
+    check.seed_user_group_admin("g-2", "u-admin")
+
+    # -- display_names: the shared DISPLAY_NAME_SQL projection, precedence
+    #    trimmed recorded name → email → identifier; missing row omitted; the
+    #    default seed row (no display_name/email keys) reads as null columns --
+    names = display_names(
+        ["u-name", "u-mail", "u-id", "u-default", "u-missing"], provider=provider
+    )
+    assert names == {
+        "u-name": "Ann",
+        "u-mail": "bob@example.internal",
+        "u-id": "u-id",
+        "u-default": "u-default",
+    }, f"display-name projection mismatch: {names!r}"
+
+    # -- group names, group names for users, member/target groups, authority,
+    #    group existence --
+    assert group_names(["g-1", "g-missing"], provider=provider) == {
+        "g-1": "Connectivity PMs"
+    }
+    assert group_names_for_users(["u-name", "u-missing"], provider=provider) == {
+        "u-name": [("g-1", "Connectivity PMs"), ("g-2", "Field Services")]
+    }
+    assert member_group_ids("u-name", provider=provider) == ["g-1", "g-2"]
+    assert target_user_group_ids("u-mail", provider=provider) == ["g-1"]
+    members, admins = group_authority_scope("u-admin", provider=provider)
+    assert members == [] and admins == ["g-2"]
+    assert group_exists("g-1", provider=provider)
+    assert not group_exists("g-missing", provider=provider)
+    assert (
+        transaction(lambda conn: group_exists_in(conn, "g-1"), provider=provider)
+        is True
+    )
+    assert (
+        transaction(lambda conn: group_exists_in(conn, "g-missing"), provider=provider)
+        is False
+    )
+
+    # -- empty input: zero queries for the batched reads --
+    before = len(check.executed)
+    assert display_names([], provider=provider) == {}
+    assert group_names([], provider=provider) == {}
+    assert group_names_for_users([], provider=provider) == {}
+    assert len(check.executed) == before, "empty-input directory reads must not query"
+
+    # -- the empty ANY(%s) list: a generic read matches nothing, and the claim
+    #    update with an empty membership list matches only the unassigned row --
+    check.seed(
+        "project_customer_project",
+        [
+            {
+                "id": "proj-unassigned",
+                "owner_user_id": None,
+                "state": "active",
+                "created_at": now,
+            },
+            {
+                "id": "proj-group",
+                "owner_user_id": None,
+                "owner_group_id": "g-1",
+                "state": "active",
+                "created_at": now,
+            },
+            # Default seed row: no owner_group_id key → null column on read.
+            {
+                "id": "proj-default",
+                "owner_user_id": "pm-1",
+                "state": "active",
+                "created_at": now,
+            },
+        ],
+    )
+    rows = check.execute(
+        "SELECT id, owner_group_id FROM project_customer_project WHERE id = %s",
+        ("proj-default",),
+    ).fetchall()
+    assert rows == [("proj-default", None)], f"null owner_group_id projection: {rows!r}"
+    assert (
+        check.execute(
+            "SELECT id FROM project_customer_project WHERE id = ANY(%s)", ([],)
+        ).fetchall()
+        == []
+    )
+    assert (
+        check.execute(
+            "SELECT id FROM project_customer_project WHERE owner_group_id = ANY(%s)",
+            ([],),
+        ).fetchall()
+        == []
+    )
+
+    claim_sql = (
+        "UPDATE project_customer_project SET owner_user_id = %s, "
+        "owner_group_id = NULL, updated_at = now() "
+        "WHERE id = %s AND owner_user_id IS NULL "
+        "AND (owner_group_id IS NULL OR owner_group_id = ANY(%s))"
+    )
+    result = check.execute(claim_sql, ("caller-1", "proj-group", []))
+    assert result.rowcount == 0, "an empty member list must not claim a group-owned row"
+    result = check.execute(claim_sql, ("caller-1", "proj-unassigned", []))
+    assert result.rowcount == 1
+    claimed = next(
+        row
+        for row in check.tables["project_customer_project"]
+        if row["id"] == "proj-unassigned"
+    )
+    assert claimed["owner_user_id"] == "caller-1"
+    assert claimed["owner_group_id"] is None
+    result = check.execute(claim_sql, ("caller-2", "proj-group", ["g-1"]))
+    assert result.rowcount == 1
+    claimed_group = next(
+        row
+        for row in check.tables["project_customer_project"]
+        if row["id"] == "proj-group"
+    )
+    assert claimed_group["owner_user_id"] == "caller-2"
+    assert claimed_group["owner_group_id"] is None
+    assert check.execute(claim_sql, ("caller-3", "proj-default", ["g-1"])).rowcount == 0
+
+    # -- the conditional assign/transfer updates (nested OR/AND predicates) --
+    check.seed(
+        "project_customer_project",
+        [
+            {
+                "id": "proj-g2",
+                "owner_user_id": None,
+                "owner_group_id": "g-1",
+                "state": "active",
+            },
+            {
+                "id": "proj-p2",
+                "owner_user_id": "pm-1",
+                "owner_group_id": None,
+                "state": "active",
+            },
+        ],
+    )
+    assign_person_sql = (
+        "UPDATE project_customer_project SET owner_user_id = %s, "
+        "owner_group_id = NULL, updated_at = now() "
+        "WHERE id = %s AND state = 'active' "
+        "AND ((owner_user_id IS NULL AND owner_group_id IS NULL) "
+        "OR owner_user_id = %s OR owner_group_id = %s)"
+    )
+    assign_group_sql = (
+        "UPDATE project_customer_project SET owner_group_id = %s, "
+        "owner_user_id = NULL, updated_at = now() "
+        "WHERE id = %s AND state = 'active' "
+        "AND ((owner_user_id IS NULL AND owner_group_id IS NULL) "
+        "OR owner_user_id = %s OR owner_group_id = %s)"
+    )
+    assert (
+        check.execute(assign_person_sql, ("pm-2", "proj-g2", None, "g-1")).rowcount == 1
+    )
+    assigned_person = next(
+        row
+        for row in check.tables["project_customer_project"]
+        if row["id"] == "proj-g2"
+    )
+    assert assigned_person["owner_user_id"] == "pm-2"
+    assert assigned_person["owner_group_id"] is None
+    # A stale previous owner matches no row (SQL NULL = NULL is never true).
+    assert (
+        check.execute(assign_person_sql, ("pm-2", "proj-p2", "pm-stale", None)).rowcount
+        == 0
+    )
+    assert (
+        check.execute(assign_person_sql, ("pm-2", "proj-p2", "pm-1", None)).rowcount
+        == 1
+    )
+    assert (
+        check.execute(assign_group_sql, ("g-2", "proj-p2", "pm-2", None)).rowcount == 1
+    )
+    assigned_group = next(
+        row
+        for row in check.tables["project_customer_project"]
+        if row["id"] == "proj-p2"
+    )
+    assert assigned_group["owner_group_id"] == "g-2"
+    assert assigned_group["owner_user_id"] is None
+    assert (
+        check.execute(assign_group_sql, ("g-2", "proj-p2", "pm-stale", None)).rowcount
+        == 0
+    )
+
+    # -- the group queue reads (count + page + empty ANY(%s) list) --
+    check.seed(
+        "project_customer_project",
+        [
+            {
+                "id": "proj-q1",
+                "owner_group_id": "g-1",
+                "created_at": datetime(2026, 12, 1, tzinfo=UTC),
+            },
+            {
+                "id": "proj-q2",
+                "owner_group_id": "g-1",
+                "created_at": datetime(2026, 12, 2, tzinfo=UTC),
+            },
+            {
+                "id": "proj-q3",
+                "owner_group_id": "g-2",
+                "created_at": datetime(2026, 12, 3, tzinfo=UTC),
+            },
+        ],
+    )
+    count_rows = check.execute(
+        "SELECT COUNT(*) FROM project_customer_project WHERE owner_group_id = ANY(%s)",
+        (["g-1"],),
+    ).fetchall()
+    assert count_rows == [(2,)]
+    page_rows = check.execute(
+        "SELECT id, owner_group_id FROM project_customer_project "
+        "WHERE owner_group_id = ANY(%s) ORDER BY created_at ASC, id ASC "
+        "LIMIT %s OFFSET %s",
+        (["g-1"], 10, 0),
+    ).fetchall()
+    assert [row[0] for row in page_rows] == ["proj-q1", "proj-q2"]
+    assert check.execute(
+        "SELECT COUNT(*) FROM project_customer_project WHERE owner_group_id = ANY(%s)",
+        ([],),
+    ).fetchall() == [(0,)]
+
+    # -- history and rule inserts carry the new owner_group_id/target_group_id
+    #    columns --
+    check.execute(
+        "INSERT INTO project_assignment_history "
+        "(customer_project_id, previous_owner_user_id, previous_owner_group_id, "
+        "owner_user_id, owner_group_id, mode, actor_user_id, acted_at) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+        ("proj-g2", None, "g-1", "pm-2", None, "assign", "admin-1", now),
+    )
+    history = check.tables["project_assignment_history"][0]
+    assert history["previous_owner_group_id"] == "g-1"
+    assert history["previous_owner_user_id"] is None
+    assert history["owner_group_id"] is None
+
+    check.execute(
+        "INSERT INTO project_assignment_rule "
+        "(id, priority, customer_external_id, target_user_id, target_group_id, "
+        "active) VALUES (%s, %s, %s, %s, %s, %s)",
+        ("rule-1", 10, "c-1", None, "g-1", True),
+    )
+    rule_rows = check.execute(
+        "SELECT id, priority, customer_external_id, target_user_id, "
+        "target_group_id, active FROM project_assignment_rule "
+        "WHERE active = %s ORDER BY priority ASC",
+        (True,),
+    ).fetchall()
+    assert rule_rows[0][3] is None and rule_rows[0][4] == "g-1"
+    check.execute(
+        "UPDATE project_assignment_rule SET priority = %s, "
+        "customer_external_id = %s, target_user_id = %s, target_group_id = %s, "
+        "active = %s, updated_at = now() WHERE id = %s",
+        (20, "c-2", None, "g-2", True, "rule-1"),
+    )
+    assert check.tables["project_assignment_rule"][0]["target_group_id"] == "g-2"
+
+    # -- eligible-target SQL (person: project and task; group) with the
+    #    EXISTS subqueries and the ILIKE %s ESCAPE '\' predicate --
+    elig = FakeDSQL()
+    elig_provider: Any = FakeDSQLProvider(elig)
+    eligible_people = [
+        ("pm-active", "Ann Cover", "ann@example.internal", "active", True),
+        ("pm-percent", "100% Coverage", "p@example.internal", "active", True),
+        ("pm-other", "100X Coverage", "x@example.internal", "active", True),
+        ("pm-underscore", "a_b pm", "u@example.internal", "active", True),
+        ("pm-other2", "aXb pm", "u2@example.internal", "active", True),
+        ("pm-backslash", "Back\\Slash PM", "b@example.internal", "active", True),
+        ("pm-inactive", "Idle PM", "i@example.internal", "disabled", True),
+        ("user-no-role", "No Role", "n@example.internal", "active", False),
+        ("pm-group-only", "Group Only", "go@example.internal", "active", True),
+    ]
+    elig.seed(
+        "identity_user",
+        [
+            {
+                "user_id": user_id,
+                "display_name": label,
+                "email": email,
+                "status": status,
+            }
+            for (user_id, label, email, status, _is_pm) in eligible_people
+        ],
+    )
+    elig.seed("identity_role", [{"id": "role-pm", "name": "customerProjectManager"}])
+    elig.seed(
+        "identity_user_role",
+        [
+            {"user_id": user_id, "role_id": "role-pm"}
+            for (user_id, _label, _email, _status, is_pm) in eligible_people
+            if is_pm
+        ],
+    )
+    elig.seed(
+        "identity_customer_assignment",
+        [
+            {"user_id": user_id, "customer_key": "c-1"}
+            for (user_id, _label, _email, _status, _is_pm) in eligible_people
+            if user_id != "pm-group-only"
+        ],
+    )
+    elig.seed_user_group("g-elig", "Eligible Group")
+    elig.seed_user_group_member("g-elig", "pm-group-only")
+    elig.seed_user_group_customer("g-elig", "c-1")
+
+    display_name_sql = (
+        "COALESCE(NULLIF(btrim(u.display_name), ''), NULLIF(u.email, ''), u.user_id)"
+    )
+    eligible_where = (
+        "u.status = 'active' "
+        "AND EXISTS (SELECT 1 FROM identity_user_role ur "
+        "JOIN identity_role r ON r.id = ur.role_id "
+        "WHERE ur.user_id = u.user_id AND r.name = 'customerProjectManager') "
+        "AND (EXISTS (SELECT 1 FROM identity_customer_assignment ca "
+        "WHERE ca.user_id = u.user_id AND ca.customer_key = %s) "
+        "OR EXISTS (SELECT 1 FROM identity_user_group_member m "
+        "JOIN identity_user_group_customer c ON c.group_id = m.group_id "
+        "WHERE m.user_id = u.user_id AND c.customer_key = %s))"
+    )
+    search_predicate = (
+        " AND (" + display_name_sql + " ILIKE %s ESCAPE '\\' "
+        "OR EXISTS (SELECT 1 FROM identity_user_group_member sm "
+        "JOIN identity_user_group g ON g.id = sm.group_id "
+        "WHERE sm.user_id = u.user_id AND g.name ILIKE %s ESCAPE '\\'))"
+    )
+    person_where_base = (
+        "SELECT u.user_id, "
+        + display_name_sql
+        + " AS display_name FROM identity_user u WHERE "
+        + eligible_where
+    )
+    page_tail = " ORDER BY display_name ASC, u.user_id ASC LIMIT %s OFFSET %s"
+    person_count_sql = "SELECT count(*) FROM identity_user u WHERE " + eligible_where
+    assert elig.execute(person_count_sql, ("c-1", "c-1")).fetchall() == [(7,)]
+    all_page = elig.execute(
+        person_where_base + page_tail, ("c-1", "c-1", 10, 0)
+    ).fetchall()
+    assert [row[0] for row in all_page] == [
+        "pm-percent",
+        "pm-other",
+        "pm-active",
+        "pm-backslash",
+        "pm-group-only",
+        "pm-other2",
+        "pm-underscore",
+    ], f"eligible person page order: {all_page!r}"
+
+    def search_page(term: str) -> list[tuple[Any, ...]]:
+        pattern = f"%{escape_like(term)}%"
+        return elig.execute(
+            person_where_base + search_predicate + page_tail,
+            ("c-1", "c-1", pattern, pattern, 10, 0),
+        ).fetchall()
+
+    assert search_page("100%") == [("pm-percent", "100% Coverage")]
+    assert search_page("a_b") == [("pm-underscore", "a_b pm")]
+    assert search_page("Back\\Slash") == [("pm-backslash", "Back\\Slash PM")]
+    assert search_page("ann cover") == [("pm-active", "Ann Cover")]
+    assert search_page("eligible group") == [("pm-group-only", "Group Only")]
+    assert search_page("no-match-term") == []
+    assert elig.execute(
+        person_count_sql + search_predicate,
+        ("c-1", "c-1", f"%{escape_like('100%')}%", f"%{escape_like('100%')}%"),
+    ).fetchall() == [(1,)]
+
+    group_predicate = (
+        " AND EXISTS (SELECT 1 FROM identity_user_group_member gm "
+        "WHERE gm.user_id = u.user_id AND gm.group_id = %s)"
+    )
+    assert elig.execute(
+        person_count_sql + group_predicate, ("c-1", "c-1", "g-elig")
+    ).fetchall() == [(1,)]
+    assert elig.execute(
+        person_where_base + group_predicate + page_tail,
+        ("c-1", "c-1", "g-elig", 10, 0),
+    ).fetchall() == [("pm-group-only", "Group Only")]
+
+    task_where = "u.status = 'active' AND u.user_id <> COALESCE(%s, '')"
+    task_where_base = (
+        "SELECT u.user_id, "
+        + display_name_sql
+        + " AS display_name FROM identity_user u WHERE "
+        + task_where
+    )
+    task_count_sql = "SELECT count(*) FROM identity_user u WHERE " + task_where
+    assert elig.execute(task_count_sql, ("pm-active",)).fetchall() == [(7,)]
+    assert elig.execute(task_count_sql, (None,)).fetchall() == [(8,)]
+    assert elig.execute(
+        task_where_base + search_predicate + page_tail,
+        ("pm-active", f"%{escape_like('pm')}%", f"%{escape_like('pm')}%", 10, 0),
+    ).fetchall() == [
+        ("pm-backslash", "Back\\Slash PM"),
+        ("pm-other2", "aXb pm"),
+        ("pm-underscore", "a_b pm"),
+    ]
+
+    group_count_sql = "SELECT count(*) FROM identity_user_group g"
+    group_where_base = "SELECT g.id, g.name FROM identity_user_group g"
+    group_tail = " ORDER BY g.name_normalized ASC, g.id ASC LIMIT %s OFFSET %s"
+    assert elig.execute(group_count_sql).fetchall() == [(1,)]
+    assert elig.execute(group_where_base + group_tail, (10, 0)).fetchall() == [
+        ("g-elig", "Eligible Group")
+    ]
+    group_search = " WHERE g.name ILIKE %s ESCAPE '\\'"
+    group_pattern = f"%{escape_like('Eligible')}%"
+    assert elig.execute(
+        group_count_sql + group_search, (group_pattern,)
+    ).fetchall() == [(1,)]
+    assert elig.execute(
+        group_where_base + group_search + group_tail, (group_pattern, 10, 0)
+    ).fetchall() == [("g-elig", "Eligible Group")]
+    assert elig.execute(
+        group_count_sql + group_search, (f"%{escape_like('Nope')}%",)
+    ).fetchall() == [(0,)]
+    assert elig_provider.connect() is elig
+    assert transaction(
+        lambda conn: group_exists_in(conn, "g-elig"), provider=elig_provider
+    )
+
+
+def _assert_fake_policy_group_context() -> None:
+    """Self-check of ``FakePolicyClient``'s new permits and recorded context
+    keys (task 1.5; design › D4, Cedar reference schema and policies):
+    ``GroupQueue`` claim/assignment, ``GroupTarget`` (no permit beyond the
+    admin blanket), ``AssignmentTarget`` via ``readAssignmentTarget``, the
+    ``readProjectData`` group-queue permits, the ``has``-guards on omitted
+    ``targetOwner``/``targetUserId`` context, and scripted deny/fail. Runs
+    detached and passes the provider and client explicitly, so no seam or
+    caller contextvar leaks."""
+    from galaxy_common.auth import Caller, use_caller
+    from galaxy_common.policy import authorize
+    from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
+    check = FakeDSQL()
+    provider: Any = FakeDSQLProvider(check)
+    check.seed(
+        "identity_customer_assignment",
+        [
+            {"user_id": "pm-member", "customer_key": "c-1"},
+            {"user_id": "pm-outsider", "customer_key": "c-1"},
+        ],
+    )
+    check.seed_user_group("g-1", "Connectivity PMs")
+    check.seed_user_group("g-2", "Field Services")
+    check.seed_user_group_member("g-1", "pm-member")
+    check.seed_user_group_admin("g-2", "pm-member")
+    check.seed(
+        "identity_program_assignment",
+        [
+            {
+                "program_manager_user_id": "pgm-1",
+                "project_manager_user_id": "pm-member",
+            }
+        ],
+    )
+
+    client = FakePolicyClient()
+    member = Caller(kind="user", subject="pm-member", roles=("customerProjectManager",))
+    outsider = Caller(
+        kind="user", subject="pm-outsider", roles=("customerProjectManager",)
+    )
+    admin = Caller(kind="user", subject="user-admin", roles=("admin",))
+    pgm = Caller(kind="user", subject="pgm-1", roles=("programManager",))
+    client_user = Caller(kind="client", subject="client-pm", roles=())
+
+    # -- claim permit: memberGroups contains targetGroup (GroupQueue); the
+    #    claim passes no targetUserGroups and no targetOwner --
+    with use_caller(member):
+        authorize(
+            action="manageProjectAssignment",
+            resource="GroupQueue",
+            resource_id="proj-group",
+            target_customer="c-1",
+            provider=provider,
+            vp_client=client,
+            target_group="g-1",
+            member_groups=["g-1"],
+        )
+    claim_ctx = client.calls[-1]["context"]
+    assert claim_ctx["memberGroups"] == {"set": [{"string": "g-1"}]}
+    assert claim_ctx["targetGroup"] == {"string": "g-1"}
+    assert "targetUserGroups" not in claim_ctx
+    assert "targetOwner" not in claim_ctx
+    assert client.context_keys() == [
+        "assignedCustomers",
+        "memberGroups",
+        "targetCustomer",
+        "targetGroup",
+    ], f"recorded claim context keys: {client.context_keys()!r}"
+
+    # A non-member covering PM: memberGroups present but empty (sets are
+    # present even when empty) → 403 by absence of the permit.
+    with use_caller(outsider), pytest.raises(TmfApiError) as exc_info:
+        authorize(
+            action="manageProjectAssignment",
+            resource="GroupQueue",
+            resource_id="proj-group",
+            target_customer="c-1",
+            provider=provider,
+            vp_client=client,
+            target_group="g-1",
+            member_groups=[],
+        )
+    assert exc_info.value.kind is TmfErrorKind.AUTHORIZATION
+    assert client.calls[-1]["context"]["memberGroups"] == {"set": []}
+
+    # -- assignment permit: administeredGroups.contains(targetGroup) AND
+    #    targetUserGroups.contains(targetGroup) --
+    with use_caller(member):
+        authorize(
+            action="manageProjectAssignment",
+            resource="GroupQueue",
+            resource_id="proj-group2",
+            target_customer="c-1",
+            provider=provider,
+            vp_client=client,
+            target_group="g-2",
+            member_groups=["g-1"],
+            group_authority_scope=["g-2"],
+            target_user_groups=["g-2"],
+        )
+    assign_ctx = client.calls[-1]["context"]
+    assert assign_ctx["administeredGroups"] == {"set": [{"string": "g-2"}]}
+    assert assign_ctx["targetUserGroups"] == {"set": [{"string": "g-2"}]}
+    assert assign_ctx["memberGroups"] == {"set": [{"string": "g-1"}]}
+    assert client.context_keys() == [
+        "administeredGroups",
+        "assignedCustomers",
+        "memberGroups",
+        "targetCustomer",
+        "targetGroup",
+        "targetUserGroups",
+    ], f"recorded assignment context keys: {client.context_keys()!r}"
+
+    # A target outside the owning group → 403 by absence.
+    with use_caller(member), pytest.raises(TmfApiError) as exc_info:
+        authorize(
+            action="manageProjectAssignment",
+            resource="GroupQueue",
+            resource_id="proj-group2",
+            target_customer="c-1",
+            provider=provider,
+            vp_client=client,
+            target_group="g-2",
+            member_groups=["g-1"],
+            group_authority_scope=["g-2"],
+            target_user_groups=["g-9"],
+        )
+    assert exc_info.value.kind is TmfErrorKind.AUTHORIZATION
+
+    # m-5834: a plain member's assign/transfer on a group-owned row passes
+    # memberGroups containing targetGroup AND targetUserGroups present-even-empty
+    # (and administeredGroups present-empty) — the claim permit's
+    # ``!(context has targetUserGroups)`` guard keeps it off the claim leg and
+    # the assignment leg fails administeredGroups → deny, not ALLOW.
+    with use_caller(member), pytest.raises(TmfApiError) as exc_info:
+        authorize(
+            action="manageProjectAssignment",
+            resource="GroupQueue",
+            resource_id="proj-group",
+            target_customer="c-1",
+            provider=provider,
+            vp_client=client,
+            target_group="g-1",
+            member_groups=["g-1"],
+            group_authority_scope=[],
+            target_user_groups=[],
+        )
+    assert exc_info.value.kind is TmfErrorKind.AUTHORIZATION
+    assert "targetUserGroups" in client.calls[-1]["context"]
+
+    # -- GroupTarget: no permit beyond adminFullAccess --
+    with use_caller(member), pytest.raises(TmfApiError) as exc_info:
+        authorize(
+            action="manageProjectAssignment",
+            resource="GroupTarget",
+            resource_id="g-1",
+            provider=provider,
+            vp_client=client,
+        )
+    assert exc_info.value.kind is TmfErrorKind.AUTHORIZATION
+    with use_caller(admin):
+        authorize(
+            action="manageProjectAssignment",
+            resource="GroupTarget",
+            resource_id="g-1",
+            provider=provider,
+            vp_client=client,
+        )
+    assert "memberGroups" not in client.calls[-1]["context"]
+    assert "targetUserGroups" not in client.calls[-1]["context"]
+
+    # -- readProjectData on GroupQueue: the named-group and collection forms --
+    with use_caller(member):
+        authorize(
+            action="readProjectData",
+            resource="GroupQueue",
+            resource_id="g-1",
+            provider=provider,
+            vp_client=client,
+            target_group="g-1",
+            group_authority_scope=["g-2"],
+            member_groups=["g-1"],
+        )
+        authorize(
+            action="readProjectData",
+            resource="GroupQueue",
+            resource_id="collection",
+            provider=provider,
+            vp_client=client,
+            group_authority_scope=["g-2"],
+            member_groups=["g-1"],
+        )
+    with use_caller(outsider), pytest.raises(TmfApiError) as exc_info:
+        authorize(
+            action="readProjectData",
+            resource="GroupQueue",
+            resource_id="collection",
+            provider=provider,
+            vp_client=client,
+            group_authority_scope=[],
+            member_groups=[],
+        )
+    assert exc_info.value.kind is TmfErrorKind.AUTHORIZATION
+    with use_caller(outsider), pytest.raises(TmfApiError) as exc_info:
+        authorize(
+            action="readProjectData",
+            resource="GroupQueue",
+            resource_id="g-2",
+            provider=provider,
+            vp_client=client,
+            target_group="g-2",
+            group_authority_scope=[],
+            member_groups=[],
+        )
+    assert exc_info.value.kind is TmfErrorKind.AUTHORIZATION
+
+    # -- readAssignmentTarget on AssignmentTarget: the group admin of the
+    #    owning group may list eligible members; a plain member may not --
+    with use_caller(member):
+        authorize(
+            action="readAssignmentTarget",
+            resource="AssignmentTarget",
+            resource_id="proj-group2",
+            provider=provider,
+            vp_client=client,
+            target_group="g-2",
+            group_authority_scope=["g-2"],
+            member_groups=["g-1"],
+        )
+    assert client.context_keys() == [
+        "administeredGroups",
+        "assignedCustomers",
+        "memberGroups",
+        "targetGroup",
+    ], f"recorded eligible-target context keys: {client.context_keys()!r}"
+    with use_caller(member), pytest.raises(TmfApiError) as exc_info:
+        authorize(
+            action="readAssignmentTarget",
+            resource="AssignmentTarget",
+            resource_id="proj-group",
+            provider=provider,
+            vp_client=client,
+            target_group="g-1",
+            group_authority_scope=["g-2"],
+            member_groups=["g-1"],
+        )
+    assert exc_info.value.kind is TmfErrorKind.AUTHORIZATION
+
+    # -- a Client principal gets no group context and is denied --
+    with use_caller(client_user), pytest.raises(TmfApiError) as exc_info:
+        authorize(
+            action="manageProjectAssignment",
+            resource="GroupQueue",
+            resource_id="proj-group",
+            provider=provider,
+            vp_client=client,
+            target_group="g-1",
+            member_groups=["g-1"],
+        )
+    assert exc_info.value.kind is TmfErrorKind.AUTHORIZATION
+    assert "memberGroups" not in client.calls[-1]["context"]
+    assert "targetGroup" not in client.calls[-1]["context"]
+    with use_caller(client_user), pytest.raises(TmfApiError) as exc_info:
+        authorize(
+            action="readProjectData",
+            resource="GroupQueue",
+            resource_id="collection",
+            provider=provider,
+            vp_client=client,
+            target_group="g-1",
+            member_groups=["g-1"],
+        )
+    assert exc_info.value.kind is TmfErrorKind.AUTHORIZATION
+    assert "memberGroups" not in client.calls[-1]["context"]
+
+    # -- has-guard: an omitted targetOwner on ProjectRecord is a deny by
+    #    absence (not an evaluation error); with the owner context it allows --
+    with use_caller(member), pytest.raises(TmfApiError) as exc_info:
+        authorize(
+            action="manageProjectAssignment",
+            resource="ProjectRecord",
+            resource_id="proj-person",
+            target_customer="c-1",
+            provider=provider,
+            vp_client=client,
+        )
+    assert exc_info.value.kind is TmfErrorKind.AUTHORIZATION
+    assert "targetOwner" not in client.calls[-1]["context"]
+    with use_caller(member):
+        authorize(
+            action="manageProjectAssignment",
+            resource="ProjectRecord",
+            resource_id="proj-person",
+            target_customer="c-1",
+            extra_context={"targetOwner": "pm-member"},
+            provider=provider,
+            vp_client=client,
+        )
+    assert client.calls[-1]["context"]["targetOwner"] == {"string": "pm-member"}
+
+    # -- has-guard: an omitted targetUserId on ProjectAssignmentRule denies a
+    #    PGM (group-target rule); with a supervised target it allows --
+    with use_caller(pgm), pytest.raises(TmfApiError) as exc_info:
+        authorize(
+            action="manageProjectAssignment",
+            resource="ProjectAssignmentRule",
+            resource_id="rule-group",
+            target_customer="c-1",
+            provider=provider,
+            vp_client=client,
+            target_group="g-1",
+        )
+    assert exc_info.value.kind is TmfErrorKind.AUTHORIZATION
+    assert "targetUserId" not in client.calls[-1]["context"]
+    with use_caller(pgm):
+        authorize(
+            action="manageProjectAssignment",
+            resource="ProjectAssignmentRule",
+            resource_id="rule-person",
+            target_customer="c-1",
+            extra_context={"targetUserId": "pm-member"},
+            provider=provider,
+            vp_client=client,
+        )
+
+    # -- defaults: the context is the delivered one and one directory read --
+    before = len(check.executed)
+    with use_caller(member):
+        authorize(
+            action="readProjectData",
+            resource="ProjectCollection",
+            provider=provider,
+            vp_client=client,
+        )
+    default_sql = [sql for (sql, _params) in check.executed[before:]]
+    assert len(default_sql) == 1, (
+        f"default authorize issued extra directory reads: {default_sql!r}"
+    )
+    assert "memberGroups" not in client.calls[-1]["context"]
+    assert "targetUserGroups" not in client.calls[-1]["context"]
+
+    # -- scripted deny and scripted failure --
+    deny_client = FakePolicyClient(decision="EXPLICIT_DENY")
+    with use_caller(member), pytest.raises(TmfApiError) as exc_info:
+        authorize(
+            action="readProjectData",
+            resource="ProjectCollection",
+            provider=provider,
+            vp_client=deny_client,
+        )
+    assert exc_info.value.kind is TmfErrorKind.AUTHORIZATION
+    fail_client = FakePolicyClient(raises=RuntimeError("vp down"))
+    with use_caller(member), pytest.raises(TmfApiError) as exc_info:
+        authorize(
+            action="readProjectData",
+            resource="ProjectCollection",
+            provider=provider,
+            vp_client=fail_client,
+        )
+    assert exc_info.value.reason == "PolicyServiceUnavailable"
+
+
+def _assert_fake_directory_stub() -> None:
+    """Self-check of the ``FakeDirectory`` stub (task 1.5; design › Test design
+    hooks › Directory/policy fakes): scripted results, the ``group_queries``
+    record for the zero-extra-query assertion, and ``fail_with`` for the
+    fail-closed 503 cases."""
+    directory = FakeDirectory()
+    directory.memberships["pm-1"] = ["g-1"]
+    directory.administered_groups["pm-1"] = ["g-2"]
+    directory.groups["g-1"] = "Connectivity PMs"
+    directory.groups["g-2"] = "Field Services"
+    directory.display_labels["pm-1"] = "pm-1@example.internal"
+    directory.user_group_names["pm-1"] = [("g-1", "Connectivity PMs")]
+    directory.active_project_managers = {"pm-1"}
+    directory.covers = {("pm-1", "c-1")}
+
+    assert directory.member_group_ids("pm-1") == ["g-1"]
+    assert directory.target_user_group_ids("pm-1") == ["g-1"]
+    assert directory.group_authority_scope("pm-1") == (["g-1"], ["g-2"])
+    assert directory.group_exists("g-1") is True
+    assert directory.group_exists_in(None, "g-missing") is False
+    assert directory.group_names(["g-1", "g-missing"]) == {"g-1": "Connectivity PMs"}
+    assert directory.display_names(["pm-1"]) == {"pm-1": "pm-1@example.internal"}
+    assert directory.group_names_for_users(["pm-1"]) == {
+        "pm-1": [("g-1", "Connectivity PMs")]
+    }
+    assert directory.is_active_project_manager("pm-1") is True
+    assert directory.covers_customer("pm-1", "c-1") is True
+    assert directory.group_queries == [
+        "member_group_ids",
+        "target_user_group_ids",
+        "group_authority_scope",
+        "group_exists",
+        "group_exists_in",
+        "group_names",
+        "group_names_for_users",
+    ], f"recorded group queries: {directory.group_queries!r}"
+    assert directory.any_group_query_ran is True
+    directory.reset_calls()
+    assert directory.group_queries == []
+    assert directory.any_group_query_ran is False
+    assert directory.display_names(["pm-1"]) == {"pm-1": "pm-1@example.internal"}
+    assert directory.group_queries == [], "display_names is not a group-scope read"
+    directory.fail_with = RuntimeError("directory down")
+    with pytest.raises(RuntimeError, match="directory down"):
+        directory.group_exists("g-1")
+
+
 @pytest.fixture
 def dsql() -> FakeDSQL:
     conn = FakeDSQL()
@@ -527,6 +1794,17 @@ def dsql() -> FakeDSQL:
     deps.set_provider(FakeDSQLProvider(conn))
     _assert_fake_resolves_group_coverage()
     return conn
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _new_fake_self_checks() -> None:
+    """The task 1.5 fake self-checks (the new SQL vocabulary, the policy
+    fake's group permits and context keys, the directory stub). They run once
+    per session on detached connections, so the per-test ``dsql`` fixture stays
+    cheap."""
+    _assert_fake_answers_new_assignment_sql()
+    _assert_fake_policy_group_context()
+    _assert_fake_directory_stub()
 
 
 @pytest.fixture

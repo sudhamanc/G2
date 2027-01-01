@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T06:08:59.097Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Project ownership model: one owner at a time (none, group, person)",
+  "body": "A project is owned by no one, a user group or a person; assigning to a group clears a person owner and vice versa; a project owned by a group waits in that group's queue and leaves the shared unassigned queue. A group's queue is readable by its members, its group admins and platform admins (others 403, unauthenticated 401) and carries only the project summary and owning group name (no project access). Alternatives rejected: group as an attribute alongside a person owner (ambiguous ownership, two queues at once); restricting group targets to groups covering the project's customer (contradicts the owner's clause 'the overall admin assigns any project to any user group' - members are still held to the delivered coverage rule on claim/assign and the refusal names the missing coverage).",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/proposal.md",
+    "openspec/changes/assign-projects-through-user-groups/specs/project-management/spec.md"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5231"
+}

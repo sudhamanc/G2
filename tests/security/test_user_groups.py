@@ -45,15 +45,27 @@ from identity_wsgi import (
     GROUP_ADMIN_CALLER,
     M2M_CLIENT_CALLER,
     PLAIN_USER_CALLER,
+    PM_GUARD_MALFORMED_VALUES,
+    PM_GUARD_POLICY_CONFIGURATION_MESSAGE,
+    PM_GUARD_UNREACHABLE_MESSAGE,
+    PM_GUARD_VALID_BASE,
     call,
     caller_injection,
     dsql,
+    pm_guard_parameter_calls,
+    pm_guard_requests,
     policy_calls,
     reset_harness,
+    restore_pm_endpoint_parameter_env,
     seed_group,
     set_caller,
+    set_pm_endpoint_parameter,
+    set_pm_guard_empty,
+    set_pm_guard_projects,
+    set_pm_guard_status,
     set_policy,
     table_rows,
+    unset_pm_endpoint_parameter_env,
 )
 
 BASE = "/tmf-api/identityAccessManagement/v1"
@@ -452,6 +464,11 @@ def test_group_admin_search_returns_user_fields_only_and_no_leak() -> None:
             "@type",
             "email",
             "status",
+            # assign-projects-through-user-groups: User 1.4.0 additive
+            # display fields (recorded name/email/identifier and the user's
+            # groups) — still no roles or direct customer assignments.
+            "displayName",
+            "userGroups",
             "createdAt",
             "updatedAt",
         }
@@ -1007,3 +1024,234 @@ def test_failed_command_key_is_reusable_after_503() -> None:
     assert retried.status == 201, retried.body
     assert len(table_rows("identity_user_group")) == 1
     assert len([row for row in _group_audits() if row["action"] == "userGroup.create"]) == 1
+
+
+# ---------------------------------------------------------------------------
+# Group-deletion guard security controls (assign-projects-through-user-groups,
+# task 8.1; threat-model S-4, T-11, T-14, I-8, RP-3, D-4, E-10, RR-1, RR-3,
+# ADV-1, ADV-3).
+#
+# New, separate test functions: the delivered admin group delete and the
+# delivered userGroup.delete audit-set assertion stay unchanged (the harness
+# guard double answers 200 with X-Total-Count: 0 by default).
+# ---------------------------------------------------------------------------
+
+_GUARD_TOKEN = "Bearer contract-token"
+
+
+class _RecordingMetrics:
+    """Records Powertools ``add_metric`` calls made by the groups module."""
+
+    def __init__(self) -> None:
+        self.records: list[tuple[str, str, float]] = []
+
+    def add_metric(self, name: str, unit: str, value: float) -> None:
+        self.records.append((name, unit, value))
+
+    def add_dimension(self, *_args: object, **_kwargs: object) -> None:
+        return None
+
+    def count(self, name: str) -> float:
+        return sum(value for metric, _unit, value in self.records if metric == name)
+
+
+def _install_metrics(monkeypatch: pytest.MonkeyPatch) -> _RecordingMetrics:
+    from identity_access import groups as groups_module
+
+    recorder = _RecordingMetrics()
+    monkeypatch.setattr(groups_module, "_metrics", recorder)
+    return recorder
+
+
+def test_delete_guard_non_admin_and_unknown_group_refused_before_any_guard_request() -> (
+    None
+):
+    """S-4 / RP-3: a non-admin caller is refused 403 by the Cedar gate before
+    any load and before the guard read (no SSM read, no project-management
+    request, no token forwarded); the refusal body is identical for a known and
+    an unknown group (no existence oracle). An admin naming an unknown group
+    gets 404 before the guard read (no request, no parameter read)."""
+    group_id = _seed_group(
+        "Connectivity PMs",
+        admins=["group-admin-contract-sub"],
+        members=["pm-two-contract-sub"],
+        covered_customers=["customer-b"],
+    )
+    set_caller(GROUP_ADMIN_CALLER)
+
+    known = call(
+        "DELETE",
+        f"{GROUPS}/{group_id}",
+        headers={"Idempotency-Key": "key-guard-nonadmin-known", "X-Correlation-Id": "corr-k"},
+    )
+    unknown = call(
+        "DELETE",
+        f"{GROUPS}/{UNKNOWN_UUID}",
+        headers={"Idempotency-Key": "key-guard-nonadmin-unknown", "X-Correlation-Id": "corr-u"},
+    )
+    _assert_tmf_error(known, 403)
+    _assert_tmf_error(unknown, 403)
+    assert known.body == unknown.body
+    # No data leaked, no guard request, no parameter read, no token forwarded.
+    assert "Connectivity PMs" not in str(known.body)
+    assert pm_guard_requests() == []
+    assert pm_guard_parameter_calls() == []
+    assert len(table_rows("identity_user_group")) == 1
+    assert len(table_rows("identity_user_group_admin")) == 1
+    assert len(table_rows("identity_user_group_member")) == 1
+    assert all(
+        row["action"] == "request.denied" for row in _group_audits()
+    )
+    assert len(_group_audits()) == 2
+
+    # Admin naming an unknown group: 404 before the guard (no request).
+    reset_harness()
+    set_caller(ADMIN_CALLER)
+    unknown_admin = call(
+        "DELETE",
+        f"{GROUPS}/{UNKNOWN_UUID}",
+        headers={"Idempotency-Key": "key-guard-admin-unknown"},
+    )
+    _assert_tmf_error(unknown_admin, 404)
+    assert pm_guard_requests() == []
+    assert pm_guard_parameter_calls() == []
+
+
+def test_delete_guard_409_and_503_delete_nothing_write_no_audit_and_emit_metric(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """D-4 / E-10 / S-4: a 409 GroupOwnsProjects and a 503 unreachable both
+    leave the group, its admins, members and coverage intact and write no
+    `userGroup.delete` audit row (and no request.denied row: the guard is not
+    a policy denial); the 409 emits exactly one `group_deletion_blocked`
+    metric, the 503 none; a refused command publishes no event (identity-access
+    emits no events)."""
+    metrics = _install_metrics(monkeypatch)
+    group_id = _seed_group(
+        "Connectivity PMs",
+        admins=["group-admin-contract-sub"],
+        members=["pm-two-contract-sub"],
+        covered_customers=["customer-b"],
+    )
+    set_pm_guard_projects([("proj-1", "Acme Phase 3")], total=1)
+    refused = call(
+        "DELETE",
+        f"{GROUPS}/{group_id}",
+        headers={"Idempotency-Key": "key-guard-sec-409", "X-Correlation-Id": "corr-sec-409"},
+    )
+    _assert_tmf_error(refused, 409)
+    assert refused.body["reason"] == "GroupOwnsProjects"
+    assert metrics.count("group_deletion_blocked") == 1
+    assert _group_audits() == []
+    assert len(table_rows("identity_user_group")) == 1
+    assert len(table_rows("identity_user_group_admin")) == 1
+    assert len(table_rows("identity_user_group_member")) == 1
+    assert len(table_rows("identity_user_group_customer")) == 1
+
+    # 503 unreachable: nothing deleted, no audit row, no metric.
+    metrics.records.clear()
+    set_pm_guard_status(500)
+    failed = call(
+        "DELETE",
+        f"{GROUPS}/{group_id}",
+        headers={"Idempotency-Key": "key-guard-sec-503", "X-Correlation-Id": "corr-sec-503"},
+    )
+    _assert_tmf_error(failed, 503)
+    assert failed.body["message"] == PM_GUARD_UNREACHABLE_MESSAGE
+    assert metrics.count("group_deletion_blocked") == 0
+    assert _group_audits() == []
+    assert len(table_rows("identity_user_group")) == 1
+    assert len(table_rows("identity_user_group_admin")) == 1
+    assert len(table_rows("identity_user_group_member")) == 1
+    assert len(table_rows("identity_user_group_customer")) == 1
+    assert "contract-token" not in str(failed.body)
+
+    # A refused key is reusable after recovery: the healthy guard runs the
+    # delete and writes exactly one userGroup.delete audit row.
+    set_pm_guard_empty()
+    recovered = call(
+        "DELETE",
+        f"{GROUPS}/{group_id}",
+        headers={"Idempotency-Key": "key-guard-sec-503"},
+    )
+    assert recovered.status == 204
+    assert table_rows("identity_user_group") == []
+    assert [
+        row["action"] for row in _group_audits() if row["action"] == "userGroup.delete"
+    ] == ["userGroup.delete"]
+
+
+def test_delete_guard_malformed_ssm_value_never_logged_and_sends_no_token(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """ADV-3: each malformed/missing SSM value fails closed 503
+    `The policy configuration is unavailable` with no project-management
+    request and no token sent; the malformed value and the token never appear
+    in the logs or the response; nothing is deleted and no audit row or
+    blocked metric is written."""
+    metrics = _install_metrics(monkeypatch)
+    group_id = _seed_group(
+        "Connectivity PMs",
+        admins=["group-admin-contract-sub"],
+        members=["pm-two-contract-sub"],
+    )
+    for index, value in enumerate(PM_GUARD_MALFORMED_VALUES):
+        set_pm_endpoint_parameter(value)
+        caplog.clear()
+        with caplog.at_level(logging.DEBUG, logger="identity_access"):
+            refused = call(
+                "DELETE",
+                f"{GROUPS}/{group_id}",
+                headers={
+                    "Idempotency-Key": f"key-guard-sec-ssm-{index}",
+                    "X-Correlation-Id": f"corr-sec-ssm-{index}",
+                },
+            )
+        _assert_tmf_error(refused, 503)
+        assert refused.body["reason"] == "ServiceUnavailable"
+        assert refused.body["message"] == PM_GUARD_POLICY_CONFIGURATION_MESSAGE
+        assert pm_guard_requests() == []
+        assert all(
+            "Authorization" not in request["headers"]
+            for request in pm_guard_requests()
+        )
+        if value:
+            assert value not in caplog.text
+            assert value not in str(refused.body)
+        assert "contract-token" not in caplog.text
+        assert "contract-token" not in str(refused.body)
+        assert _group_audits() == []
+        assert metrics.count("group_deletion_blocked") == 0
+        assert len(table_rows("identity_user_group")) == 1
+        assert len(table_rows("identity_user_group_admin")) == 1
+        assert len(table_rows("identity_user_group_member")) == 1
+
+    # Missing env var: also no request, no token, nothing deleted.
+    unset_pm_endpoint_parameter_env()
+    caplog.clear()
+    with caplog.at_level(logging.DEBUG, logger="identity_access"):
+        no_env = call(
+            "DELETE",
+            f"{GROUPS}/{group_id}",
+            headers={"Idempotency-Key": "key-guard-sec-noenv"},
+        )
+    _assert_tmf_error(no_env, 503)
+    assert no_env.body["message"] == PM_GUARD_POLICY_CONFIGURATION_MESSAGE
+    assert pm_guard_requests() == []
+    assert "contract-token" not in caplog.text
+    assert len(table_rows("identity_user_group")) == 1
+
+    # The healthy value is accepted, not cached from the rejected ones: the
+    # delete now succeeds with the guard read forwarding the caller's token.
+    restore_pm_endpoint_parameter_env()
+    set_pm_endpoint_parameter(PM_GUARD_VALID_BASE)
+    deleted = call(
+        "DELETE",
+        f"{GROUPS}/{group_id}",
+        headers={"Idempotency-Key": "key-guard-sec-ssm-0"},
+    )
+    assert deleted.status == 204
+    requests = pm_guard_requests()
+    assert len(requests) == 1
+    assert requests[0]["headers"]["Authorization"] == _GUARD_TOKEN

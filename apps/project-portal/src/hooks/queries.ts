@@ -5,6 +5,7 @@
  * `Idempotency-Key` (AGENTS.md §8.2). Mutations invalidate exactly the keys
  * the design's cache-invalidation map names.
  */
+import { useCallback, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import type { components } from '@galaxy/api-clients/generated/project-management';
 import { useApi, idempotencyKey } from '@/lib/api/clients';
@@ -13,6 +14,8 @@ import { FALLBACK_POLL_MS } from '@/lib/events/invalidation';
 
 type CustomerProject = components['schemas']['CustomerProject'];
 type UnassignedQueueEntry = components['schemas']['UnassignedQueueEntry'];
+type GroupQueueEntry = components['schemas']['GroupQueueEntry'];
+type AssignmentTargetEntry = components['schemas']['AssignmentTargetEntry'];
 type ProjectTask = components['schemas']['ProjectTask'];
 type ProjectChecklist = components['schemas']['ProjectChecklist'];
 type ProjectChecklistItem = components['schemas']['ProjectChecklistItem'];
@@ -21,6 +24,48 @@ type ProjectSite = components['schemas']['ProjectSite'];
 type Milestone = components['schemas']['Milestone'];
 
 const BASE = '/tmf-api/projectManagement/v5';
+
+/** Debounce for the eligible-target server search: the picker reports every
+ *  keystroke and only the settled text is queried. */
+export const ASSIGNMENT_TARGET_SEARCH_DEBOUNCE_MS = 250;
+/** `limit` of the eligible-target server search (design › UI › Project Portal). */
+const ASSIGNMENT_TARGET_LIMIT = 50;
+/** TMF contract bound on `search` (1–100 characters); longer input is capped. */
+const ASSIGNMENT_TARGET_SEARCH_MAX = 100;
+const GROUP_QUEUE_LIMIT = 100;
+
+export type AssignmentTargetKind = 'person' | 'group';
+
+export interface AssignmentTargetScope {
+  /** Scope: exactly one of `customerProjectId` or `projectTaskId`. */
+  customerProjectId?: string;
+  projectTaskId?: string;
+  /** Target kind; defaults to `person` (the contract default). */
+  kind?: AssignmentTargetKind;
+  /** Raw search text typed by the user (debounced inside the hook). */
+  search?: string;
+}
+
+/** Variables of the project assign and transfer commands: exactly one target. */
+export type ProjectAssignmentVariables = { projectId: string } & (
+  | { targetOwner: string }
+  | { targetGroupId: string }
+);
+
+function trimmedId(value: string | undefined): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function useDebouncedValue<T>(value: T, delayMs: number): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), delayMs);
+    return () => clearTimeout(timer);
+  }, [value, delayMs]);
+  return debounced;
+}
 
 /** Re-throw the `ApiError` unchanged so views render the server's TMF status,
  *  reason and correlation id (never mapped into a generic Error). */
@@ -100,6 +145,78 @@ export function useUnassignedQueue() {
     },
     // O-1: fallback poll — never faster than 30 s; NOT event-only liveness.
     refetchInterval: FALLBACK_POLL_MS,
+  });
+}
+
+/**
+ * Group queue — projects owned by a user group (`GET groupQueue`), FIFO.
+ * The optional `groupId` narrows the read to one group; the filtered read is a
+ * distinct projection and lives under `['groupQueue', groupId]` inside the
+ * `['groupQueue']` family (prefix-invalidated by every ownership command and
+ * assignment event). Fallback poll: `FALLBACK_POLL_MS`, never faster than 30 s
+ * (O-1 — a third-party viewer's row rides the fallback, not an event).
+ */
+export function useGroupQueue(groupId?: string): UseQueryResult<GroupQueueEntry[], Error> {
+  const { pm } = useApi();
+  const filteredGroupId = trimmedId(groupId);
+  return useQuery({
+    queryKey: filteredGroupId ? ['groupQueue', filteredGroupId] : ['groupQueue'],
+    queryFn: async (): Promise<GroupQueueEntry[]> => {
+      const query: { limit: number; groupId?: string } = { limit: GROUP_QUEUE_LIMIT };
+      if (filteredGroupId) query.groupId = filteredGroupId;
+      const res = await pm.GET(`${BASE}/groupQueue`, { params: { query } });
+      if (res.error) {
+        throwIfError(res.error);
+        throw new Error('listGroupQueue failed');
+      }
+      return res.data ?? [];
+    },
+    refetchInterval: FALLBACK_POLL_MS,
+  });
+}
+
+/**
+ * Eligible assignment targets (`GET assignmentTarget`) — server-mode search
+ * over the returned eligible entries only (never filtered in the browser).
+ * Exactly one of `customerProjectId` or `projectTaskId` is required: any other
+ * scope (none, both, or `kind=group` for a task — a TMF 400) disables the read
+ * so no invalid request is sent. The typed `search` text is debounced; the
+ * trimmed, contract-capped text is sent only when non-empty (a present empty
+ * search is a TMF 400). The picker carries no fallback poll: it is a live
+ * search read while a dialog is open.
+ */
+export function useAssignmentTargets(scope: AssignmentTargetScope): UseQueryResult<AssignmentTargetEntry[], Error> {
+  const { pm } = useApi();
+  const kind: AssignmentTargetKind = scope.kind === 'group' ? 'group' : 'person';
+  const customerProjectId = trimmedId(scope.customerProjectId);
+  const projectTaskId = trimmedId(scope.projectTaskId);
+  const debouncedRaw = useDebouncedValue(scope.search ?? '', ASSIGNMENT_TARGET_SEARCH_DEBOUNCE_MS);
+  const search = debouncedRaw.trim().slice(0, ASSIGNMENT_TARGET_SEARCH_MAX);
+  const hasExactlyOneScope = Boolean(customerProjectId) !== Boolean(projectTaskId);
+  const enabled = hasExactlyOneScope && !(kind === 'group' && projectTaskId !== undefined);
+  const scopeId = customerProjectId ?? projectTaskId ?? '';
+
+  return useQuery({
+    queryKey: ['assignmentTargets', scopeId, kind, search],
+    queryFn: async (): Promise<AssignmentTargetEntry[]> => {
+      const query: {
+        customerProjectId?: string;
+        projectTaskId?: string;
+        kind: AssignmentTargetKind;
+        search?: string;
+        limit: number;
+      } = { kind, limit: ASSIGNMENT_TARGET_LIMIT };
+      if (customerProjectId) query.customerProjectId = customerProjectId;
+      if (projectTaskId) query.projectTaskId = projectTaskId;
+      if (search.length > 0) query.search = search;
+      const res = await pm.GET(`${BASE}/assignmentTarget`, { params: { query } });
+      if (res.error) {
+        throwIfError(res.error);
+        throw new Error('listAssignmentTarget failed');
+      }
+      return res.data ?? [];
+    },
+    enabled,
   });
 }
 
@@ -281,15 +398,40 @@ async function fetchItems(
 
 // ------------------------------------------------------------- mutations
 
-/** Invalidate the follow-ups + queue + oversight keys an ownership change touches. */
+/**
+ * Invalidate the ownership-related keys an ownership command touches
+ * (design › UI › Project Portal): the group queue, shared queue, follow-ups,
+ * oversight, overdue and the command's project. The project key is scoped to
+ * the affected project so other open projects are not refetched.
+ */
 function useInvalidateOwnership() {
   const queryClient = useQueryClient();
-  return () => {
-    queryClient.invalidateQueries({ queryKey: ['queue'] });
-    queryClient.invalidateQueries({ queryKey: ['oversight'] });
-    queryClient.invalidateQueries({ queryKey: ['followUps'] });
-    queryClient.invalidateQueries({ queryKey: ['project'] });
-  };
+  return useCallback(
+    (projectId?: string) => {
+      queryClient.invalidateQueries({ queryKey: ['groupQueue'] });
+      queryClient.invalidateQueries({ queryKey: ['queue'] });
+      queryClient.invalidateQueries({ queryKey: ['followUps'] });
+      queryClient.invalidateQueries({ queryKey: ['oversight'] });
+      queryClient.invalidateQueries({ queryKey: ['overdue'] });
+      if (projectId) queryClient.invalidateQueries({ queryKey: ['project', projectId] });
+      else queryClient.invalidateQueries({ queryKey: ['project'] });
+    },
+    [queryClient],
+  );
+}
+
+/** The closed `ProjectAssignmentCommand` body: exactly one of `targetOwner` or `targetGroupId`. */
+function assignmentTargetPayload(variables: {
+  targetOwner?: string;
+  targetGroupId?: string;
+}): { targetOwner: string } | { targetGroupId: string } {
+  const owner =
+    typeof variables.targetOwner === 'string' && variables.targetOwner.length > 0 ? variables.targetOwner : null;
+  const group =
+    typeof variables.targetGroupId === 'string' && variables.targetGroupId.length > 0 ? variables.targetGroupId : null;
+  if (owner !== null && group === null) return { targetOwner: owner };
+  if (group !== null && owner === null) return { targetGroupId: group };
+  throw new Error('Exactly one of targetOwner or targetGroupId is required');
 }
 
 export function useClaimProject() {
@@ -301,7 +443,10 @@ export function useClaimProject() {
       const { data, error } = await pm.POST(`${BASE}/customerProject/{id}/claim`, {
         params: { path: { id: projectId }, header: { 'Idempotency-Key': idempotencyKey() } },
       });
-      if (error) throw new Error('claim failed');
+      if (error) {
+        throwIfError(error);
+        throw new Error('claim failed');
+      }
       return data as CustomerProject;
     },
     onSuccess: (project) => {
@@ -310,7 +455,7 @@ export function useClaimProject() {
       queryClient.setQueryData<CustomerProject[]>(['queue'], (prev) =>
         (prev ?? []).filter((p) => p.id !== project.id),
       );
-      invalidateOwnership();
+      invalidateOwnership(project.id);
     },
   });
 }
@@ -319,15 +464,20 @@ export function useAssignProject() {
   const { pm } = useApi();
   const invalidateOwnership = useInvalidateOwnership();
   return useMutation({
-    mutationFn: async ({ projectId, targetOwner }: { projectId: string; targetOwner: string }) => {
+    mutationFn: async (variables: ProjectAssignmentVariables) => {
       const { data, error } = await pm.POST(`${BASE}/customerProject/{id}/assign`, {
-        params: { path: { id: projectId }, header: { 'Idempotency-Key': idempotencyKey() } },
-        body: { targetOwner },
+        params: { path: { id: variables.projectId }, header: { 'Idempotency-Key': idempotencyKey() } },
+        body: assignmentTargetPayload(variables),
       });
-      if (error) throw new Error('assign failed');
+      if (error) {
+        throwIfError(error);
+        throw new Error('assign failed');
+      }
       return data as CustomerProject;
     },
-    onSuccess: invalidateOwnership,
+    onSuccess: (_data, variables) => {
+      invalidateOwnership(variables.projectId);
+    },
   });
 }
 
@@ -335,15 +485,20 @@ export function useTransferProject() {
   const { pm } = useApi();
   const invalidateOwnership = useInvalidateOwnership();
   return useMutation({
-    mutationFn: async ({ projectId, targetOwner }: { projectId: string; targetOwner: string }) => {
+    mutationFn: async (variables: ProjectAssignmentVariables) => {
       const { data, error } = await pm.POST(`${BASE}/customerProject/{id}/transfer`, {
-        params: { path: { id: projectId }, header: { 'Idempotency-Key': idempotencyKey() } },
-        body: { targetOwner },
+        params: { path: { id: variables.projectId }, header: { 'Idempotency-Key': idempotencyKey() } },
+        body: assignmentTargetPayload(variables),
       });
-      if (error) throw new Error('transfer failed');
+      if (error) {
+        throwIfError(error);
+        throw new Error('transfer failed');
+      }
       return data as CustomerProject;
     },
-    onSuccess: invalidateOwnership,
+    onSuccess: (_data, variables) => {
+      invalidateOwnership(variables.projectId);
+    },
   });
 }
 
@@ -454,7 +609,10 @@ function useTaskMutation(
   return useMutation({
     mutationFn: async ({ taskId, extra }: { taskId: string; projectId: string; extra?: string }) => {
       const { data, error } = await run(taskId, extra ?? '');
-      if (error) throw new Error('task action failed');
+      if (error) {
+        throwIfError(error);
+        throw new Error('task action failed');
+      }
       return data as ProjectTask;
     },
     onSuccess: (_data, variables) => {
@@ -469,6 +627,8 @@ function useTaskMutation(
 export type {
   CustomerProject,
   UnassignedQueueEntry,
+  GroupQueueEntry,
+  AssignmentTargetEntry,
   ProjectTask,
   ProjectChecklist,
   ProjectChecklistItem,

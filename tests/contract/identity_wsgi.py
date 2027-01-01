@@ -32,6 +32,7 @@ import base64
 import contextlib
 import http
 import io
+import json
 import os
 import sys
 import uuid
@@ -67,6 +68,15 @@ os.environ.setdefault("POWERTOOLS_SERVICE_NAME", "galaxy-identity-contract")
 # Lambdas must set POWERTOOLS_METRICS_NAMESPACE too (CDK gap, flagged to
 # devops) — see factory/test-report.md.
 os.environ.setdefault("POWERTOOLS_METRICS_NAMESPACE", "galaxy-identity-contract")
+# The group-deletion guard's SSM parameter name (assign-projects-through-user-
+# groups, task 3.3 / design › Configuration). The harness configures the
+# healthy default: the parameter name and a working project-management double
+# answering 200 with ``X-Total-Count: 0``, so the delivered 204 delete
+# assertions stay exact (task 8.1).
+os.environ.setdefault(
+    "GALAXY_PM_API_ENDPOINT_PARAMETER",
+    "/galaxy/dev/project-management/api-endpoint",
+)
 # The fail-closed toggle must never be set in a healthy configuration (TM-20).
 os.environ.pop("GALAXY_POLICY_FORCE_FAIL", None)
 
@@ -74,6 +84,7 @@ from galaxy_common import auth as auth_module
 from galaxy_common.auth import Caller
 from galaxy_common.policy import IsAuthorizedResult
 from identity_access import deps, router
+from identity_access import project_management_client as pmc
 from identity_access_fakedb import FakeDSQL, FakeDSQLProvider
 
 WSGIEnvironment = dict[str, Any]
@@ -99,6 +110,149 @@ USER_ROLE_ID = uuid.UUID("7b3f9d2a-0000-4000-8000-000000000001")
 ASSIGNMENT_ID = uuid.UUID("9c4e8a1b-0000-4000-8000-000000000001")
 AUDIT_ID = uuid.UUID("d5a1b2c3-0000-4000-8000-000000000001")
 SEED_TS = datetime(2026, 12, 4, 10, 0, 0, tzinfo=UTC)
+
+#: The group-deletion guard fixtures (assign-projects-through-user-groups,
+#: task 8.1 / design › D9, Deletion-guard flow, ADV-3). The healthy default is
+#: the parameter name plus a validated API Gateway base URL and a working
+#: project-management double answering 200 with ``X-Total-Count: 0``.
+PM_GUARD_PARAMETER_ENV = "GALAXY_PM_API_ENDPOINT_PARAMETER"
+PM_GUARD_PARAMETER_NAME = "/galaxy/dev/project-management/api-endpoint"
+PM_GUARD_API_ID = "a1b2c3d4e5"
+PM_GUARD_VALID_BASE = (
+    f"https://{PM_GUARD_API_ID}.execute-api.us-east-2.amazonaws.com"
+)
+PM_GUARD_COLLECTION_PATH = "/tmf-api/projectManagement/v5/customerProject"
+PM_GUARD_UNREACHABLE_MESSAGE = (
+    "The project-management service is unreachable; the user group was not deleted"
+)
+PM_GUARD_POLICY_CONFIGURATION_MESSAGE = "The policy configuration is unavailable"
+
+#: The malformed SSM value shapes the guard must refuse before sending any
+#: token (ADV-3): ``http://``, another host, a port, userinfo, a path, a query,
+#: a fragment and a non-URL string.
+PM_GUARD_MALFORMED_VALUES = (
+    "http://a1b2c3d4e5.execute-api.us-east-2.amazonaws.com",
+    "https://evil.example",
+    "https://a1b2c3d4e5.execute-api.us-east-2.amazonaws.com:8443",
+    "https://admin:pw@a1b2c3d4e5.execute-api.us-east-2.amazonaws.com",
+    "https://a1b2c3d4e5.execute-api.us-east-2.amazonaws.com/other",
+    "https://a1b2c3d4e5.execute-api.us-east-2.amazonaws.com?x=1",
+    "https://a1b2c3d4e5.execute-api.us-east-2.amazonaws.com#frag",
+    "not-a-url",
+    "",
+)
+
+
+class _PmGuardDouble:
+    """The deletion guard's SSM resolver and project-management HTTP double.
+
+    One object serves both injectable seams of ``identity_access.
+    project_management_client``: the ``GetParameter`` reader (``get_parameter``)
+    and the ``HttpTransport`` (``get``). It records every parameter read and
+    every outbound request (including the forwarded ``Authorization`` header)
+    so tests can assert that a malformed SSM value or a refused caller made
+    **no** request and sent **no** token.
+
+    Default: the validated base URL and a 200 empty collection with
+    ``X-Total-Count: 0`` (the healthy configuration the delivered 204 delete
+    tests rely on).
+    """
+
+    def __init__(self) -> None:
+        self.parameter_value: Any = PM_GUARD_VALID_BASE
+        self.parameter_error: BaseException | None = None
+        self.parameter_calls: list[str] = []
+        self.requests: list[dict[str, Any]] = []
+        self.status = 200
+        self.headers: dict[str, str] = {"X-Total-Count": "0"}
+        self.body: bytes = b"[]"
+        self.raises: BaseException | None = None
+
+    # -- the SSM GetParameter seam ------------------------------------------
+    def get_parameter(self, name: str) -> str:
+        self.parameter_calls.append(name)
+        if self.parameter_error is not None:
+            raise self.parameter_error
+        if self.parameter_value is None:
+            raise ValueError("parameter not found")
+        if not isinstance(self.parameter_value, str):
+            raise TypeError("parameter value missing")
+        return self.parameter_value
+
+    # -- the HTTP transport seam --------------------------------------------
+    def get(self, *, url: str, headers: dict[str, str]) -> Any:
+        self.requests.append({"url": url, "headers": dict(headers)})
+        if self.raises is not None:
+            raise self.raises
+        return pmc.HttpResponse(
+            status=self.status, headers=dict(self.headers), body=self.body
+        )
+
+    # -- scripting helpers ---------------------------------------------------
+    def script_empty(self) -> None:
+        self.status = 200
+        self.headers = {"X-Total-Count": "0"}
+        self.body = b"[]"
+        self.raises = None
+
+    def script_projects(
+        self,
+        projects: Iterable[Any],
+        *,
+        total: int | None = None,
+    ) -> None:
+        """A 200 non-empty collection; ``total`` (``X-Total-Count``) defaults
+        to the number of listed projects or may be larger (the bounded
+        ``N = total - listed`` case)."""
+        items: list[dict[str, Any]] = []
+        for project in projects:
+            if isinstance(project, dict):
+                items.append(project)
+            else:
+                project_id, name = project
+                items.append({"id": project_id, "name": name})
+        count = len(items) if total is None else total
+        self.status = 200
+        self.headers = {"X-Total-Count": str(count)}
+        self.body = json.dumps(items).encode("utf-8")
+        self.raises = None
+
+    def script_status(self, status: int) -> None:
+        self.status = status
+        self.headers = {}
+        self.body = b""
+        self.raises = None
+
+    def script_body(
+        self,
+        body: bytes | str,
+        *,
+        status: int = 200,
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        self.status = status
+        self.headers = dict(headers or {})
+        self.body = body.encode("utf-8") if isinstance(body, str) else body
+        self.raises = None
+
+    def script_raises(self, exc: BaseException) -> None:
+        self.raises = exc
+
+    def script_timeout(self) -> None:
+        self.raises = TimeoutError("project-management read timed out")
+
+    def script_redirect(self, location: str = "https://evil.example/next") -> None:
+        self.status = 302
+        self.headers = {"Location": location}
+        self.body = b""
+        self.raises = None
+
+    def script_malformed_body(self) -> None:
+        self.status = 200
+        self.headers = {"X-Total-Count": "1"}
+        self.body = b"{not-json"
+        self.raises = None
+
 
 
 #: The five additive Cedar actions of add-user-groups (task 5.1 / design ›
@@ -483,6 +637,7 @@ def _seed(conn: FakeDSQL) -> None:
 _policy: _ScriptedPolicyClient | None = None
 _conn: Any = None
 _caller: Caller = ADMIN_CALLER
+_pm_guard: _PmGuardDouble | None = None
 
 #: add-user-groups fixtures (task 8.1 / 8.2 / 8.3): a group admin with no
 #: admin role, a plain active user to add as a member, a user with no email
@@ -499,8 +654,9 @@ M2M_CLIENT_CALLER = Caller(
 
 
 def _install_fakes() -> None:
-    """Wire the in-memory DSQL, policy client and Cognito into the seams."""
-    global _policy, _conn, _caller
+    """Wire the in-memory DSQL, policy client, Cognito and the deletion-guard
+    double into the seams."""
+    global _policy, _conn, _caller, _pm_guard
     conn = ContractDSQL()
     _seed(conn)
     deps.set_provider(FakeDSQLProvider(conn))
@@ -515,6 +671,19 @@ def _install_fakes() -> None:
     cognito.register_user("noemail-contract-sub", "noemail-contract")
     cognito.register_user("disabled-contract-sub", "disabled-contract")
     deps.set_cognito(cognito)
+    # The group-deletion guard's healthy default: the parameter name, a
+    # validated base URL and a project-management double answering 200 with
+    # ``X-Total-Count: 0``. Installed through the task 3.3 seams (the SSM
+    # resolver + the HTTP transport); no AWS call is made at import.
+    os.environ[PM_GUARD_PARAMETER_ENV] = PM_GUARD_PARAMETER_NAME
+    _pm_guard = _PmGuardDouble()
+    pmc.reset_endpoint_cache()
+    pmc.set_client(
+        pmc.ProjectManagementClient(
+            parameter_resolver=_pm_guard.get_parameter,
+            transport=_pm_guard,
+        )
+    )
     _conn = conn
     _caller = ADMIN_CALLER
 
@@ -563,6 +732,109 @@ def set_caller(caller: Caller) -> None:
     M2M legs)."""
     global _caller
     _caller = caller
+
+
+# --------------------------------------------------------------------------
+# The group-deletion guard scripting helpers (task 8.1)
+# --------------------------------------------------------------------------
+
+
+def pm_guard() -> _PmGuardDouble:
+    """The active deletion-guard double (SSM resolver + HTTP transport)."""
+    assert _pm_guard is not None
+    return _pm_guard
+
+
+def pm_guard_requests() -> list[dict[str, Any]]:
+    """Every outbound request the guard made (URL and headers, incl. the
+    forwarded ``Authorization``) — empty when no token was sent."""
+    return pm_guard().requests
+
+
+def pm_guard_parameter_calls() -> list[str]:
+    """Every SSM parameter name the guard read."""
+    return pm_guard().parameter_calls
+
+
+def set_pm_endpoint_parameter(value: Any) -> None:
+    """Script the SSM ``GetParameter`` value and drop the cached base URL."""
+    guard = pm_guard()
+    guard.parameter_value = value
+    guard.parameter_error = None
+    pmc.reset_endpoint_cache()
+
+
+def set_pm_endpoint_parameter_error(exc: BaseException) -> None:
+    """Script an SSM read failure (503 ``The policy configuration is
+    unavailable``) and drop the cached base URL."""
+    guard = pm_guard()
+    guard.parameter_error = exc
+    pmc.reset_endpoint_cache()
+
+
+def unset_pm_endpoint_parameter_env() -> None:
+    """Simulate a missing ``GALAXY_PM_API_ENDPOINT_PARAMETER`` env var."""
+    os.environ.pop(PM_GUARD_PARAMETER_ENV, None)
+    pmc.reset_endpoint_cache()
+
+
+def restore_pm_endpoint_parameter_env() -> None:
+    """Restore the healthy ``GALAXY_PM_API_ENDPOINT_PARAMETER`` env var."""
+    os.environ[PM_GUARD_PARAMETER_ENV] = PM_GUARD_PARAMETER_NAME
+    pmc.reset_endpoint_cache()
+
+
+def set_pm_guard_empty() -> None:
+    """The healthy guard: 200 with ``X-Total-Count: 0`` and an empty list."""
+    pm_guard().script_empty()
+
+
+def set_pm_guard_projects(
+    projects: Iterable[Any], *, total: int | None = None
+) -> None:
+    """Script a non-empty 200 collection (pairs or dicts of id/name; a larger
+    ``total`` exercises the bounded ``and N more`` message)."""
+    pm_guard().script_projects(projects, total=total)
+
+
+def set_pm_guard_status(status: int) -> None:
+    """Script a non-200 status (401/403/404/500) → 503, no token retry."""
+    pm_guard().script_status(status)
+
+
+def set_pm_guard_body(
+    body: bytes | str,
+    *,
+    status: int = 200,
+    headers: dict[str, str] | None = None,
+) -> None:
+    """Script a literal response body/headers (malformed body, missing
+    ``X-Total-Count``)."""
+    pm_guard().script_body(body, status=status, headers=headers)
+
+
+def set_pm_guard_raises(exc: BaseException | None) -> None:
+    """Script a transport exception (connection error / timeout)."""
+    if exc is None:
+        pm_guard().raises = None
+    else:
+        pm_guard().script_raises(exc)
+
+
+def set_pm_guard_timeout() -> None:
+    """Script a read timeout → 503 unreachable."""
+    pm_guard().script_timeout()
+
+
+def set_pm_guard_redirect(location: str = "https://evil.example/next") -> None:
+    """Script a 302 redirect (must never be followed; no request to the
+    location)."""
+    pm_guard().script_redirect(location)
+
+
+def set_pm_guard_malformed_body() -> None:
+    """Script a malformed JSON body with a non-zero total → 503."""
+    pm_guard().script_malformed_body()
 
 
 def seed_group(

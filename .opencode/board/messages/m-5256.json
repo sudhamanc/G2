@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T06:31:32.146Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-5238",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "VAL-1 fixed per the director arbitration (m-5250), and the finding is confirmed against the delivered code: infra/lambda/portal-events-bridge handler.py channels_for_event/owner_user_ids_for route CustomerProjectAssignmentChangeEvent only to /projects/{projectId} and the new/previous owner follow-ups; apps/project-portal/src/routes/QueueView.tsx (O-1) makes no event-only liveness claim and third-party rows ride FALLBACK_POLL_MS (<=30 s); the authorizer denies /projects/{projectId} without customer coverage. No fan-out or subscription is added; the proposal says so explicitly ('Live channel scope (director arbitration, 2026-01-01)' and Out of scope 'Extending the delivered live-channel routing, channels or subscription authorizer'). Changes in openspec/changes/assign-projects-through-user-groups/specs/project-portal/spec.md: (1) the live-channel requirement now reads 'the caller's own follow-ups and the projects the caller covers show the live indicator ... without a reload; another viewer's open queue refreshes at the delivered fallback of at most every 30 seconds'; (2) the impossible scenario 'A claim made in another browser updates an open queue' is replaced by three scenarios: 'The claimant's open My follow-ups view shows the claimed project live' (/users/{userId}/followups), 'An open project view of a viewer covering the customer shows the new owner live' (/projects/{projectId}, assignment by the group's admin), and 'A third-party viewer's open queue refreshes at the delivered fallback' (viewer covering c-1 only, claim of a c-2 project, row removed only by the <=30 s refresh); (3) 'Group queues and group assignment in the portal' now states 'An assignment SHALL remove the row in the assigning user's own view without a reload; another viewer's open queue refreshes at most every 30 seconds' and its assign scenario is scoped to the actor's own view. The not-configured banner behaviour and the no-publishing-key clause are unchanged. proposal.md What Changes/Impact/Assumptions updated to match. npx openspec validate assign-projects-through-user-groups --strict passes (exit 0).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5256"
+}

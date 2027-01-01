@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T05:57:01.240Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: dispatched requirements to product-analyst",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "3dada500-f55c-434c-a83e-0ddc6ffc8be5",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5226"
+}

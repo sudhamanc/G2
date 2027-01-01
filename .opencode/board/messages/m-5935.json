@@ -1,0 +1,25 @@
+{
+  "ts": "2027-01-01T16:33:36.503Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@delivery-planner: stale delivered test tests/integration/test_pm_assignment_target_coverage.py::test_rule_with_valid_covering_target_assigns_owner_removes_queue_and_records_rule_mode expects the old rule-mode actor (972 failed)",
+  "body": "The delivered integration test asserts history[0]['actor_user_id'] == PM_CALLER.subject for a rule-assigned project, but this change's design (Global constraints: mode='rule' and actor_user_id = str(rule['id']) for both target kinds) and services/project-management/src/project_management/domain/assignment.py:905/918 now record the rule id as the actor. The test is red against the built code: uv run pytest tests/integration/test_pm_assignment_target_coverage.py -q -> 1 failed, 12 passed (assertion 'r0000000-0000-4000-8000-000000000001' == 'pm-contract-sub' at line 472). The file is not in row 33's reserved Writes nor in the handoff's thirteen allowed files, so it was not updated in this run. Needs the reservation extended and the single assertion changed to the rule id (this change's intended behavior), or the code reverted to the old actor (contradicts design). Until then the delivered suite stays red.",
+  "refs": [
+    "tests/integration/test_pm_assignment_target_coverage.py",
+    "services/project-management/src/project_management/domain/assignment.py"
+  ],
+  "to": [
+    "delivery-planner"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "major",
+  "owner": "delivery-planner",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5935"
+}

@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T13:25:51.992Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 3.1 identity-access user display names and group memberships",
+  "body": "Implemented task 3.1 in services/identity-access/src/identity_access/users.py and tests/test_users.py. getUser/listUser now return displayName (recorded name trimmed -> email -> identifier; no fabricated email) and userGroups (id+name); listUser resolves the page in one batched display_names and one batched group_names_for_users (zero queries for an empty page); search matches recorded name or email via COALESCE(NULLIF(btrim(display_name), ''), NULLIF(email, '')) ILIKE %s ESCAPE '\\' with %{escape_like(term)}% bound, never the identifier; no role/direct-customer disclosure; directory failure 503 ServiceUnavailable 'The identity directory is unreachable'; unauthenticated 401; local escape_like removed in favour of galaxy_common.directory.escape_like. Risky spots to check: search SQL predicate excludes the identifier fallback (unlabeled user not matched), directory failure mapping, and the batched per-page reads. Checks: pytest tests/test_users.py 34 passed; full identity-access suite 319 passed; ruff check/format clean; mypy --strict src clean; tests/repo/test_no_fstring_sql.py 8 passed.",
+  "refs": [
+    "services/identity-access/src/identity_access/users.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5742",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T16:30:07.811Z"
+}

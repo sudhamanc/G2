@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:37:02.344Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: dispatched build to frontend-developer",
+  "body": "Assigned: 5.2",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "0f142760-a9d0-4a1b-8c54-8acad2ea9258",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5669"
+}

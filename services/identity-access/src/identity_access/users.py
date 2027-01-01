@@ -12,11 +12,23 @@ idempotent; every operation is decided by the policy service (``manageIdentity``
 ``listUser`` with ``search`` present is decided by ``searchDirectoryUsers``
 through the shared ``_authorize_group`` helper (design › Handlers step 9):
 platform admins see every matching user, a group admin sees matching **active**
-users only; matching is a case-insensitive substring of ``email`` only (never
-the user id, roles or assignments), ``email IS NULL`` never matches, LIKE
-wildcards are escaped, and the term combines with ``status`` by AND (a
-non-admin's effective status is ``active``). Without ``search`` the delivered
-admin-only list is unchanged.
+users only; matching is a case-insensitive substring of the recorded name or
+the email address — never the user identifier and never a user with neither
+name nor email — LIKE wildcards are escaped through the one shared
+``galaxy_common.directory.escape_like``, and the term combines with ``status``
+by AND (a non-admin's effective status is ``active``). Without ``search`` the
+delivered admin-only list is unchanged.
+
+``User`` resources carry the additive ``displayName`` (recorded name,
+otherwise email address, otherwise identifier — resolved at read time from
+``galaxy_common.directory``) and ``userGroups`` (the groups the user belongs
+to, id and name) for ``getUser``, ``listUser`` and the search
+(assign-projects-through-user-groups task 3.1; design › D7, Handlers;
+contract › identity-access.yaml 1.4.0). The page's names and groups resolve in
+one batched ``directory.display_names`` and one batched
+``directory.group_names_for_users`` read (zero queries for an empty page); a
+directory failure fails closed 503 ``ServiceUnavailable``. Role assignments
+and direct customer assignments are never returned.
 
 The API ``id`` is the Cognito ``sub`` (``identity_user.user_id``); the table's
 uuid ``id`` is internal.
@@ -38,6 +50,12 @@ from galaxy_common import (
     tmf_handler,
 )
 from galaxy_common.db import _rows_of
+from galaxy_common.directory import (
+    display_name,
+    display_names,
+    escape_like,
+    group_names_for_users,
+)
 from galaxy_common.policy import authorize
 
 from identity_access import deps
@@ -66,8 +84,12 @@ _SEARCH_RESOURCE = "UserDirectory"
 _SEARCH_MIN_LENGTH = 1
 _SEARCH_MAX_LENGTH = 100
 
+#: Row layout: 0 id, 1 user_id, 2 email, 3 status, 4 created_at, 5 updated_at,
+#: 6 display_name (the nullable recorded name; ``displayName`` resolves from
+#: it with the email and identifier fallbacks at read time — design › D7).
 _SELECT_USER = (
-    "SELECT id, user_id, email, status, created_at, updated_at FROM identity_user"
+    "SELECT id, user_id, email, status, created_at, updated_at, display_name "
+    "FROM identity_user"
 )
 _SELECT_ALL_USERS = _SELECT_USER
 _SELECT_USER_BY_SUB = _SELECT_USER + " WHERE user_id = %s"
@@ -85,11 +107,22 @@ _INSERT_USER = (
 #: PostgreSQL's core string semantics on Aurora DSQL. Every search statement
 #: is a statically constant module literal — no SQL is composed at runtime
 #: (AGENTS.md §8.4, ADR-0033, `tests/repo/test_no_fstring_sql.py`).
-_SEARCH_WHERE = " WHERE lower(email) LIKE %s ESCAPE '\\'"
+#:
+#: The search matches the recorded name or the email address only: the
+#: display-name expression without its identifier fallback (a labeled user is
+#: never matched by its identifier, and a user with neither a recorded name
+#: nor an email is not matched; the pattern is bound as ``%{escape_like}%``).
+_SEARCH_WHERE = (
+    " WHERE COALESCE(NULLIF(btrim(display_name), ''), NULLIF(email, '')) "
+    "ILIKE %s ESCAPE '\\'"
+)
 _SEARCH_STATUS_PARAM = " AND status = %s"
 _SEARCH_ACTIVE = " AND status = 'active'"
 _SEARCH_ORDER_PAGE = " ORDER BY user_id LIMIT %s OFFSET %s"
 _COUNT_USER_SELECT = "SELECT COUNT(*) FROM identity_user"
+
+#: Fail-closed directory wording (design › Error model, 503 ServiceUnavailable).
+_DIRECTORY_UNAVAILABLE_MESSAGE = "The identity directory is unreachable"
 
 #: Admin, no status filter.
 _COUNT_SEARCH_ADMIN = _COUNT_USER_SELECT + _SEARCH_WHERE
@@ -114,8 +147,22 @@ def _iso(value: Any) -> str | None:
     return str(value)
 
 
-def _row_to_user(row: tuple[Any, ...]) -> dict[str, Any]:
-    # The API id is the Cognito sub (user_id), not the internal uuid PK.
+def _row_to_user(
+    row: tuple[Any, ...],
+    display: str,
+    groups: list[tuple[str, str]] | None = None,
+) -> dict[str, Any]:
+    """Build the ``User`` resource for one ``identity_user`` row.
+
+    ``display`` is the resolved display name (``directory.display_name`` or
+    the batched ``directory.display_names`` lookup); ``groups`` is the page's
+    ``(id, name)`` pairs from ``directory.group_names_for_users`` (``None``
+    omits the additive ``userGroups`` key). The API id is the Cognito sub
+    (user_id), not the internal uuid PK.
+    """
+    user_groups = (
+        None if groups is None else [{"id": gid, "name": name} for gid, name in groups]
+    )
     return resource(
         "User",
         str(row[1]),
@@ -123,7 +170,45 @@ def _row_to_user(row: tuple[Any, ...]) -> dict[str, Any]:
         status=row[3],
         createdAt=_iso(row[4]),
         updatedAt=_iso(row[5]),
+        displayName=display,
+        userGroups=user_groups,
     )
+
+
+def _directory_unavailable(exc: Exception) -> TmfApiError:
+    """Map a directory read failure to the fail-closed 503 (design › Error model)."""
+    return TmfApiError(
+        TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+        reason="ServiceUnavailable",
+        message=_DIRECTORY_UNAVAILABLE_MESSAGE,
+    )
+
+
+def _user_items(rows: list[tuple[Any, ...]]) -> list[dict[str, Any]]:
+    """Resolve ``displayName`` and ``userGroups`` for one page of user rows.
+
+    One batched ``directory.display_names`` read and one batched
+    ``directory.group_names_for_users`` read for the page; both helpers
+    short-circuit an empty page with no query. A missing directory row falls
+    back to the identifier; a directory failure fails closed 503.
+    """
+    user_ids = [str(row[1]) for row in rows]
+    provider = deps.get_provider()
+    try:
+        names = display_names(user_ids, provider=provider)
+        groups = group_names_for_users(user_ids, provider=provider)
+    except TmfApiError:
+        raise
+    except Exception as exc:
+        raise _directory_unavailable(exc) from exc
+    return [
+        _row_to_user(
+            row,
+            names.get(str(row[1]), str(row[1])),
+            groups.get(str(row[1]), []),
+        )
+        for row in rows
+    ]
 
 
 def _authorize() -> None:
@@ -133,17 +218,6 @@ def _authorize() -> None:
         vp_client=deps.get_vp_client(),
         provider=deps.get_provider(),
     )
-
-
-def escape_like(value: str) -> str:
-    """Escape the LIKE metacharacters ``\\``, ``%`` and ``_`` for a
-    ``lower(email) LIKE %s ESCAPE '\\'`` predicate.
-
-    The user-supplied search term is never interpolated into SQL — it becomes
-    the bound parameter, with every wildcard made literal so the term matches
-    only the substring the user typed (no pattern injection).
-    """
-    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _email_from_cognito_response(response: dict[str, Any]) -> str | None:
@@ -181,7 +255,9 @@ def _search_users(request: TmfRequest, search_raw: str) -> TmfResponse:
         # filter is a valid combination that matches nothing (no query).
         return TmfResponse(200, apply_fields([], request), headers=page_headers(0, 0))
 
-    pattern = "%" + escape_like(search.casefold()) + "%"
+    # The pattern is the escaped trimmed term bound as a parameter to the
+    # constant ``ILIKE %s ESCAPE '\'`` predicate (case-insensitive in SQL).
+    pattern = "%" + escape_like(search) + "%"
     if is_admin and status_filter:
         count_sql = _COUNT_SEARCH_ADMIN_STATUS
         page_sql = _SELECT_SEARCH_ADMIN_STATUS
@@ -203,8 +279,13 @@ def _search_users(request: TmfRequest, search_raw: str) -> TmfResponse:
         rows = _rows_of(conn.execute(page_sql, page_params))
         return total, rows
 
-    total, rows = db.transaction(work, provider=deps.get_provider())
-    items = [_row_to_user(row) for row in rows]
+    try:
+        total, rows = db.transaction(work, provider=deps.get_provider())
+    except TmfApiError:
+        raise
+    except Exception as exc:
+        raise _directory_unavailable(exc) from exc
+    items = _user_items(rows)
     return TmfResponse(
         200, apply_fields(items, request), headers=page_headers(total, len(items))
     )
@@ -224,14 +305,19 @@ def list_user(request: TmfRequest) -> TmfResponse:
     def work(conn: Any) -> list[tuple[Any, ...]]:
         return _rows_of(conn.execute(_SELECT_ALL_USERS))
 
-    rows = db.transaction(work, provider=deps.get_provider())
-    items = [_row_to_user(row) for row in rows]
+    try:
+        rows = db.transaction(work, provider=deps.get_provider())
+    except TmfApiError:
+        raise
+    except Exception as exc:
+        raise _directory_unavailable(exc) from exc
     if status_filter:
-        items = [item for item in items if item["status"] == status_filter]
-    total = len(items)
-    page = items[offset : offset + limit]
+        rows = [row for row in rows if str(row[3]) == status_filter]
+    total = len(rows)
+    page_rows = rows[offset : offset + limit]
+    items = _user_items(page_rows)
     return TmfResponse(
-        200, apply_fields(page, request), headers=page_headers(total, len(page))
+        200, apply_fields(items, request), headers=page_headers(total, len(items))
     )
 
 
@@ -244,10 +330,25 @@ def get_user(request: TmfRequest) -> TmfResponse:
     def work(conn: Any) -> list[tuple[Any, ...]]:
         return _rows_of(conn.execute(_SELECT_USER_BY_SUB, (sub,)))
 
-    rows = db.transaction(work, provider=deps.get_provider())
-    if not rows:
-        raise TmfApiError(TmfErrorKind.NOT_FOUND)
-    return TmfResponse(200, apply_fields_one(_row_to_user(rows[0]), request))
+    try:
+        rows = db.transaction(work, provider=deps.get_provider())
+        if not rows:
+            raise TmfApiError(TmfErrorKind.NOT_FOUND)
+        row = rows[0]
+        sub_id = str(row[1])
+        groups = group_names_for_users([sub_id], provider=deps.get_provider()).get(
+            sub_id, []
+        )
+    except TmfApiError:
+        raise
+    except Exception as exc:
+        raise _directory_unavailable(exc) from exc
+    return TmfResponse(
+        200,
+        apply_fields_one(
+            _row_to_user(row, display_name(row[6], row[2], row[1]), groups), request
+        ),
+    )
 
 
 def deactivate_user(request: TmfRequest) -> TmfResponse:
@@ -295,7 +396,13 @@ def deactivate_user(request: TmfRequest) -> TmfResponse:
         return _rows_of(conn.execute(_SELECT_USER_BY_SUB, (sub,)))
 
     updated = db.transaction(reload, provider=deps.get_provider())
-    return TmfResponse(200, apply_fields_one(_row_to_user(updated[0]), request))
+    row = updated[0]
+    return TmfResponse(
+        200,
+        apply_fields_one(
+            _row_to_user(row, display_name(row[6], row[2], row[1])), request
+        ),
+    )
 
 
 def user_business(request: TmfRequest) -> TmfResponse:

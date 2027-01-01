@@ -1739,3 +1739,309 @@ def test_internal_read_only_collection_sees_all_customers(
         f"customerExternalId={UNASSIGNED_CUSTOMER}",
     )
     assert response["statusCode"] == 200
+
+
+# --------------------------------------------------------------------------
+# assign-projects-through-user-groups (task 4.5): owner display names, the
+# ownerGroupId filter and the directory-failure 503 on the reads.
+# --------------------------------------------------------------------------
+
+_OWNER_AT = datetime(2027, 1, 1, 8, 0, 0, tzinfo=UTC)
+_GROUP_ID = "5f5b1f42-0000-4000-8000-000000000101"
+_OTHER_GROUP_ID = "5f5b1f42-0000-4000-8000-000000000202"
+
+
+def _project_row(
+    project_id: str,
+    *,
+    customer: str = ASSIGNED_CUSTOMER,
+    owner_user_id: str | None = None,
+    owner_group_id: str | None = None,
+    name: str = "Owned project",
+) -> dict[str, Any]:
+    return {
+        "id": project_id,
+        "customer_external_id": customer,
+        "name": name,
+        "description": None,
+        "state": "active",
+        "source": "manual",
+        "created_at": _OWNER_AT,
+        "updated_at": _OWNER_AT,
+        "owner_user_id": owner_user_id,
+        "owner_group_id": owner_group_id,
+        "execution_readiness": "pending",
+    }
+
+
+def _task_row(
+    task_id: str,
+    *,
+    project_id: str,
+    owner: str | None,
+    status: str = "open",
+) -> dict[str, Any]:
+    return {
+        "id": task_id,
+        "customer_project_id": project_id,
+        "site_id": None,
+        "title": "Owned task",
+        "description": None,
+        "owner": owner,
+        "status": status,
+        "due_date": None,
+        "transitions": [],
+        "created_by": "pm-1",
+        "created_at": _OWNER_AT,
+        "updated_at": _OWNER_AT,
+    }
+
+
+def test_project_reads_report_owner_display_name_by_email_name_and_identifier(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any
+) -> None:
+    """Spec: Owners are reported by display name — a project read reports the
+    person's directory display name (email when no name is recorded, the
+    recorded name trimmed, the identifier when neither is recorded) alongside
+    the owner identifier in its own field."""
+    dsql.seed_identity_user("pm-1", email="pm-1@example.internal")
+    dsql.seed_identity_user(
+        "pm-2", email="pm-2@example.internal", display_name="  Ann  "
+    )
+    dsql.seed_identity_user("pm-noemail")
+    p1, p2, p3 = (str(uuid.uuid4()) for _ in range(3))
+    dsql.seed(
+        "project_customer_project",
+        [
+            _project_row(p1, owner_user_id="pm-1", name="Email project"),
+            _project_row(p2, owner_user_id="pm-2", name="Named project"),
+            _project_row(p3, owner_user_id="pm-noemail", name="No-email project"),
+        ],
+    )
+    as_caller(ADMIN)
+    dsql.executed.clear()
+    response = _get(reads.list_customer_project_handler, f"{BASE_PATH}/customerProject")
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    by_id = {project["id"]: project for project in body}
+    assert by_id[p1]["ownerUserId"] == "pm-1"
+    assert by_id[p1]["ownerDisplayName"] == "pm-1@example.internal"
+    assert by_id[p2]["ownerDisplayName"] == "Ann"
+    assert by_id[p3]["ownerDisplayName"] == "pm-noemail"
+    for project in body:
+        assert project.get("ownerGroupName") is None
+    # One batched display-name read for the whole page.
+    assert len(dsql.sql_for("FROM identity_user u WHERE u.user_id = ANY(%s)")) == 1
+
+    response = _get(
+        reads.get_customer_project_handler,
+        f"{BASE_PATH}/customerProject/{p1}",
+    )
+    assert response["statusCode"] == 200
+    item = json.loads(response["body"])
+    assert item["ownerUserId"] == "pm-1"
+    assert item["ownerDisplayName"] == "pm-1@example.internal"
+
+
+def test_group_owned_project_reports_group_name_and_missing_group_falls_back(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any
+) -> None:
+    """Spec: A group-owned project reports the group's name; a missing group
+    row falls back to the identifier (RR-1)."""
+    dsql.seed_user_group(_GROUP_ID, "Connectivity PMs")
+    p_group, p_orphan = str(uuid.uuid4()), str(uuid.uuid4())
+    dsql.seed(
+        "project_customer_project",
+        [
+            _project_row(p_group, owner_group_id=_GROUP_ID, name="Group project"),
+            _project_row(
+                p_orphan, owner_group_id=_OTHER_GROUP_ID, name="Orphan project"
+            ),
+        ],
+    )
+    as_caller(ADMIN)
+    response = _get(
+        reads.get_customer_project_handler, f"{BASE_PATH}/customerProject/{p_group}"
+    )
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert body["ownerUserId"] is None
+    assert body["ownerGroupId"] == _GROUP_ID
+    assert body["ownerGroupName"] == "Connectivity PMs"
+    assert body["ownerDisplayName"] == "Connectivity PMs"
+
+    response = _get(
+        reads.get_customer_project_handler, f"{BASE_PATH}/customerProject/{p_orphan}"
+    )
+    assert response["statusCode"] == 200
+    orphan = json.loads(response["body"])
+    assert orphan["ownerUserId"] is None
+    assert orphan["ownerGroupId"] == _OTHER_GROUP_ID
+    assert orphan["ownerGroupName"] == _OTHER_GROUP_ID
+    assert orphan["ownerDisplayName"] == _OTHER_GROUP_ID
+
+    # The collection batches the group names: one query for the whole page.
+    dsql.executed.clear()
+    response = _get(reads.list_customer_project_handler, f"{BASE_PATH}/customerProject")
+    assert response["statusCode"] == 200
+    listed = {project["id"]: project for project in json.loads(response["body"])}
+    assert listed[p_group]["ownerDisplayName"] == "Connectivity PMs"
+    assert listed[p_orphan]["ownerDisplayName"] == _OTHER_GROUP_ID
+    assert len(dsql.sql_for("FROM identity_user_group WHERE id = ANY(%s)")) == 1
+
+
+def test_owner_group_id_filter_narrows_collection_and_counts(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any
+) -> None:
+    """The ownerGroupId filter narrows the collection (and its count) within
+    the caller's readable set — the delivered PM row filter is unchanged."""
+    dsql.seed_user_group(_GROUP_ID, "Connectivity PMs")
+    dsql.seed_user_group(_OTHER_GROUP_ID, "Field Services")
+    p_g1, p_g2, p_g1_other = (str(uuid.uuid4()) for _ in range(3))
+    dsql.seed(
+        "project_customer_project",
+        [
+            _project_row(p_g1, customer=ASSIGNED_CUSTOMER, owner_group_id=_GROUP_ID),
+            _project_row(
+                p_g2, customer=ASSIGNED_CUSTOMER, owner_group_id=_OTHER_GROUP_ID
+            ),
+            _project_row(
+                p_g1_other,
+                customer=UNASSIGNED_CUSTOMER,
+                owner_group_id=_GROUP_ID,
+            ),
+        ],
+    )
+    as_caller(ADMIN)
+    response = _get(
+        reads.list_customer_project_handler,
+        f"{BASE_PATH}/customerProject",
+        f"ownerGroupId={_GROUP_ID}",
+    )
+    assert response["statusCode"] == 200
+    headers = {key.lower(): value for key, value in response["headers"].items()}
+    body = json.loads(response["body"])
+    assert {project["id"] for project in body} == {p_g1, p_g1_other}
+    assert headers["x-total-count"] == "2"
+    assert headers["x-result-count"] == "2"
+
+    # The PM's readable set is still the delivered customer row-filter.
+    as_caller(PM)
+    response = _get(
+        reads.list_customer_project_handler,
+        f"{BASE_PATH}/customerProject",
+        f"ownerGroupId={_GROUP_ID}",
+    )
+    assert response["statusCode"] == 200
+    headers = {key.lower(): value for key, value in response["headers"].items()}
+    body = json.loads(response["body"])
+    assert [project["id"] for project in body] == [p_g1]
+    assert headers["x-total-count"] == "1"
+    assert headers["x-result-count"] == "1"
+
+    as_caller(ADMIN)
+    for query in ("ownerGroupId=not-a-uuid", "ownerGroupId="):
+        response = _get(
+            reads.list_customer_project_handler,
+            f"{BASE_PATH}/customerProject",
+            query,
+        )
+        assert response["statusCode"] == 400
+        assert json.loads(response["body"])["reason"] == "InvalidInput"
+
+
+def test_task_reads_carry_owner_display_name_and_ownerless_task_has_none(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any
+) -> None:
+    """Spec: A task read reports its owner's display name; an owner-less task
+    keeps a null owner and no label."""
+    dsql.seed_identity_user("pm-1", email="pm-1@example.internal")
+    project_id, t1, t2 = (str(uuid.uuid4()) for _ in range(3))
+    dsql.seed(
+        "project_customer_project",
+        [_project_row(project_id, owner_user_id="pm-1")],
+    )
+    dsql.seed(
+        "project_task",
+        [
+            _task_row(t1, project_id=project_id, owner="pm-1"),
+            _task_row(t2, project_id=project_id, owner=None),
+        ],
+    )
+    as_caller(ADMIN)
+    dsql.executed.clear()
+    response = _get(reads.list_project_task_handler, f"{BASE_PATH}/projectTask")
+    assert response["statusCode"] == 200
+    listed = {task["id"]: task for task in json.loads(response["body"])}
+    assert listed[t1]["owner"] == "pm-1"
+    assert listed[t1]["ownerDisplayName"] == "pm-1@example.internal"
+    assert listed[t2]["owner"] is None
+    assert listed[t2].get("ownerDisplayName") is None
+    assert len(dsql.sql_for("FROM identity_user u WHERE u.user_id = ANY(%s)")) == 1
+
+    response = _get(reads.get_project_task_handler, f"{BASE_PATH}/projectTask/{t1}")
+    assert response["statusCode"] == 200
+    item = json.loads(response["body"])
+    assert item["owner"] == "pm-1"
+    assert item["ownerDisplayName"] == "pm-1@example.internal"
+
+    dsql.executed.clear()
+    response = _get(reads.get_project_task_handler, f"{BASE_PATH}/projectTask/{t2}")
+    assert response["statusCode"] == 200
+    assert json.loads(response["body"]).get("ownerDisplayName") is None
+    assert dsql.sql_for("FROM identity_user u WHERE u.user_id = ANY(%s)") == []
+
+
+def test_empty_page_and_unowned_page_perform_no_name_queries(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any
+) -> None:
+    """An empty page and a page with no owner of either kind issue zero
+    directory label queries."""
+    project_id = str(uuid.uuid4())
+    dsql.seed(
+        "project_customer_project",
+        [_project_row(project_id, owner_user_id=None)],
+    )
+    as_caller(ADMIN)
+    dsql.executed.clear()
+    response = _get(reads.list_customer_project_handler, f"{BASE_PATH}/customerProject")
+    assert response["statusCode"] == 200
+    assert json.loads(response["body"])[0]["id"] == project_id
+    assert dsql.sql_for("FROM identity_user u WHERE u.user_id = ANY(%s)") == []
+    assert dsql.sql_for("FROM identity_user_group WHERE id = ANY(%s)") == []
+
+    dsql.executed.clear()
+    missing_group = str(uuid.uuid4())
+    response = _get(
+        reads.list_customer_project_handler,
+        f"{BASE_PATH}/customerProject",
+        f"ownerGroupId={missing_group}",
+    )
+    assert response["statusCode"] == 200
+    assert json.loads(response["body"]) == []
+    assert dsql.sql_for("FROM identity_user u WHERE u.user_id = ANY(%s)") == []
+    assert dsql.sql_for("FROM identity_user_group WHERE id = ANY(%s)") == []
+
+
+def test_directory_failure_on_owner_label_read_is_503(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any
+) -> None:
+    """A directory failure while resolving an owner label is a fail-closed
+    503 ServiceUnavailable."""
+    dsql.seed_identity_user("pm-1", email="pm-1@example.internal")
+    project_id = str(uuid.uuid4())
+    dsql.seed(
+        "project_customer_project",
+        [_project_row(project_id, owner_user_id="pm-1")],
+    )
+    as_caller(ADMIN)
+    dsql._fail_on = "FROM identity_user u"
+    response = _get(
+        reads.get_customer_project_handler,
+        f"{BASE_PATH}/customerProject/{project_id}",
+    )
+    assert response["statusCode"] == 503
+    body = json.loads(response["body"])
+    assert body["code"] == "503"
+    assert body["reason"] == "ServiceUnavailable"
+    assert body["message"] == "The identity directory is unreachable"

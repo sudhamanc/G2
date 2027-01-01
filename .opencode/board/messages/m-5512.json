@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T11:15:10.420Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-5489",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "ADV-1 applied in design.md: the _denial_message selection rule is now explicit (Common command envelope, the paragraph and table of 403 messages): a message that names a user group is emitted only when the caller's resolved administeredGroups contains the targetGroup in question (the caller administers that group); every other caller - non-member, non-administrator PM probing a group-owned project, plain member - gets the generic 'Access denied by policy'. A new row covers a non-member claiming a group-owned project with the generic message; the group-admin non-member-target and non-admin group-target rows are conditioned on administeredGroups; the helper takes the already-resolved administeredGroups/targetGroup and a security test asserts the 403 body does not contain the group's name. The Error model 403 row and contracts/openapi/project-management.yaml Forbidden description + forbiddenClaimNonMember example match.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5512"
+}

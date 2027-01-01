@@ -64,8 +64,11 @@ from identity_wsgi import (
     app,
     call,
     caller_injection,
+    dsql,
     reset_harness,
+    seed_group,
     set_caller,
+    set_pm_guard_projects,
     set_policy,
     table_rows,
 )
@@ -250,6 +253,16 @@ def test_identity_access_api_conforms_to_contract(case) -> None:
     carries no references and is not excluded.
     """
     excluded_checks = [unsupported_method, ignored_auth]
+    if case.method == "GET" and case.operation.path == "/user":
+        # The directory search rejects a present but whitespace-only `search`
+        # with the documented TMF 400 (contract › `search`: "A present empty or
+        # whitespace-only value … is rejected with a TMF 400") while the
+        # schema's `minLength: 1` still admits a whitespace-only string. The
+        # positive-data-acceptance heuristic (ST202) therefore flags a
+        # documented refusal as a schema-valid request rejected; the documented
+        # 400 is pinned by `test_user_search_validation_and_status_interaction`
+        # and the 200 search legs by the delivery examples and explicit tests.
+        excluded_checks.append(positive_data_acceptance)
     if case.method == "POST" and case.operation.path in {
         "/userRole",
         "/customerAssignment",
@@ -564,3 +577,181 @@ def test_user_search_validation_and_status_interaction() -> None:
         delivered = call("GET", users)
         assert delivered.status == 200
         assert delivered.headers["x-total-count"] == "7"
+
+
+# ===========================================================================
+# assign-projects-through-user-groups (task 9.1): identity-access 1.4.0 —
+# User.displayName / userGroups on reads and search, member displayName on
+# group/member reads, and the documented DELETE /userGroup/{id} 409
+# GroupOwnsProjects.
+# ===========================================================================
+
+_USERS = "/user"
+_GROUPS = "/userGroup"
+_MEMBERS = "/userGroupMember"
+
+
+def _tmf_error_keys() -> set[str]:
+    return {"code", "reason", "message", "status", "@baseType", "@schemaLocation"}
+
+
+def _seed_named_user(user_id: str, display_name: str, email: str = "named@example.com") -> None:
+    import uuid
+    from datetime import UTC, datetime
+
+    now = datetime(2026, 12, 20, 8, 0, 0, tzinfo=UTC)
+    dsql().seed(
+        "identity_user",
+        [
+            {
+                "id": uuid.UUID(f"11111111-0000-4000-8000-{abs(hash(user_id)) % 10**12:012d}"),
+                "user_id": user_id,
+                "email": email,
+                "display_name": display_name,
+                "status": "active",
+                "created_at": now,
+                "updated_at": now,
+            }
+        ],
+    )
+
+
+def test_user_reads_and_search_carry_display_name_and_user_groups() -> None:
+    """Spec 'The user directory provides a display name and group
+    memberships': a user read reports the resolved `displayName` (recorded
+    name over email over identifier), `userGroups` lists the groups the user
+    belongs to, a user with neither name nor email shows the identifier, and
+    the search matches the recorded name or email — never the identifier when
+    a label exists — while disclosing no roles or direct customer assignments."""
+    # pm-contract-sub: email present, no recorded name → displayName = email.
+    read = call("GET", f"{_USERS}/pm-contract-sub")
+    assert read.status == 200, read.body
+    assert read.body["displayName"] == "pm@example.com"
+    assert read.body["userGroups"] == []
+    assert "roles" not in read.body and "customers" not in read.body
+
+    # noemail-contract-sub: neither name nor email → the identifier, no email
+    # fabricated.
+    noemail = call("GET", f"{_USERS}/noemail-contract-sub")
+    assert noemail.status == 200, noemail.body
+    assert noemail.body["displayName"] == "noemail-contract-sub"
+    assert noemail.body.get("email") is None
+
+    # A recorded name wins over the email.
+    _seed_named_user("named-contract-sub", "  Ann  ")
+    named = call("GET", f"{_USERS}/named-contract-sub")
+    assert named.status == 200, named.body
+    assert named.body["displayName"] == "Ann"
+    assert named.body["email"] == "named@example.com"
+
+    # userGroups lists the groups the user belongs to (id and name).
+    group_id = seed_group(
+        "Connectivity PMs",
+        admins=["group-admin-contract-sub"],
+        members=["pm-contract-sub", "named-contract-sub"],
+    )
+    with_groups = call("GET", f"{_USERS}/pm-contract-sub")
+    assert with_groups.status == 200, with_groups.body
+    assert with_groups.body["userGroups"] == [
+        {"id": str(group_id), "name": "Connectivity PMs"}
+    ]
+    named_groups = call("GET", f"{_USERS}/named-contract-sub")
+    assert named_groups.body["userGroups"] == [
+        {"id": str(group_id), "name": "Connectivity PMs"}
+    ]
+
+    # Search matches the recorded name and the email; a labeled user is never
+    # matched by its identifier; results carry displayName and userGroups.
+    by_name = call("GET", f"{_USERS}?search=Ann")
+    assert by_name.status == 200, by_name.body
+    assert [item["id"] for item in by_name.body] == ["named-contract-sub"]
+    assert by_name.body[0]["displayName"] == "Ann"
+    assert by_name.body[0]["userGroups"] == [
+        {"id": str(group_id), "name": "Connectivity PMs"}
+    ]
+    by_email = call("GET", f"{_USERS}?search=pm@example")
+    assert by_email.status == 200, by_email.body
+    assert [item["id"] for item in by_email.body] == ["pm-contract-sub"]
+    by_identifier = call("GET", f"{_USERS}?search=named-contract-sub")
+    assert by_identifier.status == 200
+    assert by_identifier.body == []
+    assert "roles" not in str(by_name.body) and "customer-a" not in str(by_name.body)
+
+
+def test_group_and_member_reads_carry_member_display_names() -> None:
+    """Spec 'A user group read shows its members by display name' and 'The
+    group admin member search still discloses no roles or assignments':
+    group create/read and member add/list responses carry the member's
+    `displayName` (recorded name, email or identifier) — never roles or
+    customer assignments."""
+    _seed_named_user("named-contract-sub", "Ann", email="ann@example.com")
+    created = call(
+        "POST",
+        _GROUPS,
+        headers={"Idempotency-Key": "key-display-group"},
+        json_body={
+            "name": "Connectivity PMs",
+            "administrators": [{"id": "group-admin-contract-sub"}],
+            "members": [
+                {"id": "pm-contract-sub"},
+                {"id": "named-contract-sub"},
+                {"id": "noemail-contract-sub"},
+            ],
+        },
+    )
+    assert created.status == 201, created.body
+    group_id = created.body["id"]
+    members = {member["user"]["id"]: member for member in created.body["members"]}
+    assert members["pm-contract-sub"]["displayName"] == "pm@example.com"
+    assert members["named-contract-sub"]["displayName"] == "Ann"
+    assert members["noemail-contract-sub"]["displayName"] == "noemail-contract-sub"
+
+    read = call("GET", f"{_GROUPS}/{group_id}")
+    assert read.status == 200, read.body
+    read_members = {member["user"]["id"]: member for member in read.body["members"]}
+    assert read_members["named-contract-sub"]["displayName"] == "Ann"
+    assert read_members["pm-contract-sub"]["displayName"] == "pm@example.com"
+    assert "roles" not in str(read.body) and "customer-a" not in str(read.body)
+
+    # Adding a member returns the member resource with the display name.
+    added = call(
+        "POST",
+        _MEMBERS,
+        headers={"Idempotency-Key": "key-display-member"},
+        json_body={
+            "group": {"id": group_id},
+            "user": {"id": "pm-two-contract-sub"},
+        },
+    )
+    assert added.status == 201, added.body
+    assert added.body["displayName"] == "pm-two@example.com"
+    assert added.body["user"]["id"] == "pm-two-contract-sub"
+    assert "roles" not in str(added.body) and "customers" not in str(added.body)
+
+
+def test_delete_user_group_owning_projects_409_shape_matches_contract() -> None:
+    """Contract 1.4.0 DELETE /userGroup/{id} 409: a group that still owns a
+    project answers a TMF Error (reason GroupOwnsProjects, status 409) whose
+    message names the owned project and the group, with X-Correlation-Id; the
+    group and its children stay intact."""
+    group_id = seed_group("Connectivity PMs", admins=["group-admin-contract-sub"])
+    set_pm_guard_projects(
+        [{"id": "b1c2d3e4-0000-4000-8000-000000000003", "name": "Acme Phase 3"}],
+        total=1,
+    )
+    refused = call(
+        "DELETE",
+        f"{_GROUPS}/{group_id}",
+        headers={"Idempotency-Key": "key-contract-delete-409"},
+    )
+    _assert_tmf_error(refused, 409)
+    assert set(refused.body) <= _tmf_error_keys()
+    assert refused.body["reason"] == "GroupOwnsProjects"
+    assert refused.body["status"] == "409"
+    assert refused.body["message"] == (
+        "User group 'Connectivity PMs' owns projects: "
+        "b1c2d3e4-0000-4000-8000-000000000003 (Acme Phase 3)"
+    )
+    assert refused.headers.get("x-correlation-id")
+    assert len(table_rows("identity_user_group")) == 1
+    assert len(table_rows("identity_user_group_admin")) == 1

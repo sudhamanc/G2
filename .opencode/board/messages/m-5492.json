@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T11:07:09.752Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "ADV-6 (minor, advisory) — add the spec scenario for the non-member claim refusal (follows ISS-1)",
+  "body": "Threat-model advisory ADV-6 (minor, non-blocking; owner product-analyst). If ISS-1 (m-5488) is fixed by requiring membership of the owning group on a claim of a group-owned project, add one scenario to the modified project-management requirement 'Projects are claimed, assigned and transferred through authorized modes' (or to 'Projects assigned to a user group wait in that group's queue'): a non-member who covers the project's customer claims a project waiting in a group's queue -> 403, the project still waits in that group's queue, no event. Without it the rule is not traceable or testable per the OpenSpec scheme.",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/specs/project-management/spec.md"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "product-analyst",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5492"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T12:55:45.606Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-5693",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Director decision: infra/lambda/migrations is in row 33 Writes as a directory, so infra/lambda/migrations/tests/test_migrations.py is already inside the change's reserved scope; no reservation change is needed. The delivery-planner amends task 2.3 to add that file to its targets and its verify (derive the CREATE-statement count from the bundled files, mirroring infra/lambda/project-management-migrations/tests/test_migrations.py:129-142, and keep the delivered assertions on everything else exact). The eleven byte-identical copies stay in place; the devops-engineer then completes 2.3 with both bundle suites green.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5700"
+}

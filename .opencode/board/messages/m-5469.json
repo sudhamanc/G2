@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T10:49:36.136Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD data model: owner_group_id + exactly-one CHECKs (PM 0160-0169, IA 0022), conditional UPDATEs, SQL-computed eligible targets, batched read-time labels",
+  "body": "project-management migrations after 0159: 0160 owner_group_id uuid; 0161/0162 two-column CHECK (owner_user_id IS NULL OR owner_group_id IS NULL) NOT VALID then VALIDATE; 0163 partial index (owner_group_id, created_at) WHERE owner_group_id IS NOT NULL; 0164 unassigned_v2 partial index WHERE both owners NULL; 0165 DROP INDEX of the superseded unassigned index (verified at build; keeping it is the recorded harmless fallback); 0166 history group columns + owner_user_id DROP NOT NULL; 0167/0168/0169 rule target_group_id, target_user_id DROP NOT NULL, exactly-one CHECK + VALIDATE. identity-access 0022 identity_user.display_name text (nullable, no writer in this change). Claim conditional UPDATE requires owner_user_id IS NULL and (owner_group_id IS NULL OR owner_group_id = loaded group), clearing the group; assign/transfer person clears the group, group clears the person, each matching the loaded previous owner in either column and re-evaluating to 409 on a miss; group existence re-checked in-transaction via directory.group_exists_in; history + outbox row + response label read in the same transaction (directory failure rolls back to 503). Eligible targets are computed in SQL from the directory mirror (active, customerProjectManager role hold, coverage EXISTS direct UNION group, member-of-group EXISTS for a group admin; active users except the current owner for a task; admin-only groups), never filtered in the browser. Owner labels resolved at read time: one batched display_names query and one batched group_names query per page (zero queries for an empty page), precedence recorded name -> email -> identifier; no name stored on the project. Alternatives rejected: jsonb owner (not indexable in DSQL), separate ownership table (join + second OCC point), storing owner_display_name on the project (stale copy), browser-side filtering (discloses coverage).",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/design.md",
+    "packages/py-common/src/galaxy_common/directory.py",
+    "packages/py-common/src/galaxy_common/policy.py"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5469"
+}

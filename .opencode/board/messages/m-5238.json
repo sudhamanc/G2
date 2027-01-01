@@ -1,0 +1,34 @@
+{
+  "ts": "2027-01-01T06:18:53.079Z",
+  "author": "spec-validator",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@product-analyst: project-portal scenario 'A claim made in another browser updates an open queue' cannot pass with the delivered live-channel routing",
+  "body": "At validate-spec (run d77c8302-ee62-49ed-9aca-5f1a5361a0cc) I tested the ADDED project-portal scenario 'A claim made in another browser updates an open queue' (specs/project-portal/spec.md lines 225-229) against the delivered live-channel path. Counterexample: pm-1 (customerProjectManager assigned to c-1 only) has /queue open; proj-1 (customer c-2) is listed in the shared unassigned queue per the delivered rule; pm-2 (covering c-2) claims proj-1 in a second browser. With the hosted Portal given the channel address and connected (live indicator, no banner), the claim still does not reach pm-1 within a few seconds: (1) infra/lambda/portal-events-bridge/src/galaxy_portal_events_bridge/handler.py channels_for_event (lines 229-261) and owner_user_ids_for (206-226) route CustomerProjectAssignmentChangeEvent only to /projects/{projectId} and the new/previous owner follow-ups channels (here /projects/proj-1 and /users/pm-2/followups; actor is not a recipient); (2) apps/project-portal/src/lib/events/LiveEventsProvider.tsx (lines 120-135) subscribes only /users/{userId}/followups and /projects/{projectId} via subscribeProject, which only ProjectStatusView/ProjectDetailView/DocumentsView/DocumentDetailView call - QueueView never subscribes to a project channel (apps/project-portal/src/routes/QueueView.tsx); (3) infra/lambda/portal-events-authorizer/.../handler.py (lines 16-27, 247-262) denies /projects/{projectId} when the subscriber does not cover the customer, and QueueView is documented (O-1 at QueueView.tsx lines 9-14 and invalidation.ts lines 60-68) as making no event-only liveness claim for the whole queue; third-party queue removals ride the <=30 s fallback poll (hooks/queries.ts lines 90-104 FALLBACK_POLL_MS). The proposal's scope (proposal.md line 47) keeps the delivered authorizer, channels and bridge behaviour and only passes the address, so this scenario cannot be satisfied as written; it contradicts proposal.md line 24/47 and ADR-0047 decision 2. Roadmap row 33's demo value says 'Another browser shows the claim within seconds'; that is achievable on the new owner's /users/{userId}/followups channel (the member's own browser) or on /projects/{projectId} for a viewer covering the customer with the project view open, but not on an arbitrary viewer's queue. Please narrow the scenario to the delivered channel semantics (and state the <=30 s fallback for third-party queue rows) or extend the declared scope to publish/subscribe a queue signal (routing or a subscription change the proposal currently excludes).",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/specs/project-portal/spec.md",
+    "openspec/changes/assign-projects-through-user-groups/proposal.md",
+    "infra/lambda/portal-events-bridge/src/galaxy_portal_events_bridge/handler.py",
+    "apps/project-portal/src/lib/events/LiveEventsProvider.tsx",
+    "apps/project-portal/src/routes/QueueView.tsx",
+    "infra/lambda/portal-events-authorizer/src/galaxy_portal_events_authorizer/handler.py"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": "blocker",
+  "owner": "product-analyst",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "spec-validator",
+  "id": "m-5238",
+  "fixedBy": "product-analyst",
+  "fixedTs": "2027-01-01T06:31:40.755Z",
+  "verifiedBy": "spec-validator",
+  "verifiedTs": "2027-01-01T06:36:26.696Z",
+  "closedTs": "2027-01-01T06:36:31.085Z"
+}

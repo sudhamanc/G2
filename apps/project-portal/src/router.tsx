@@ -6,6 +6,7 @@
 import { createRootRoute, createRoute, createRouter, Navigate } from '@tanstack/react-router';
 import { RootLayout } from './routes/RootLayout';
 import { QueueView } from './routes/QueueView';
+import { GroupQueueView } from './routes/GroupQueueView';
 import { FollowUpsView } from './routes/FollowUpsView';
 import { OversightView } from './routes/OversightView';
 import { OverdueView } from './routes/OverdueView';
@@ -28,6 +29,12 @@ const queueRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/queue',
   component: QueueView,
+});
+
+const groupQueueRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/group-queue',
+  component: GroupQueueView,
 });
 
 const followUpsRoute = createRoute({
@@ -97,6 +104,7 @@ function DocumentDetailRouteComponent() {
 const routeTree = rootRoute.addChildren([
   indexRoute,
   queueRoute,
+  groupQueueRoute,
   followUpsRoute,
   oversightRoute,
   overdueRoute,

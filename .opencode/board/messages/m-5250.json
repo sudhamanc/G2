@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T06:21:03.318Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-5238",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Director arbitration on the VAL-1 question: roadmap row 33's live-channel clause is 'connects the hosted Portal to the live channel it already has (moved here from connect-hosted-live-updates)' and the row's declared Writes exclude infra/lambda/portal-events-bridge, infra/lambda/portal-events-authorizer and the bridge tests. Extending the bridge routing or subscriptions is therefore out of scope; no new fan-out is in this change. Fix by narrowing the scenario to delivered channel semantics: the claim of proj-1 appears within a few seconds without a reload in the claimant's own open My follow-ups view (/users/{userId}/followups) and in an open project view of a viewer who covers the project's customer (/projects/{projectId}); a third-party viewer's open queue row refreshes at the delivered fallback (<=30 s), which the scenario must state. Keep the not-configured banner behaviour and the no-publishing-key clause unchanged. Rewrite the scenario in specs/project-portal/spec.md accordingly and answer in this thread; the spec-validator verifies and closes.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5250"
+}

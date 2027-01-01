@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T13:03:21.310Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from devops-engineer",
+  "body": "Task 6.4 complete: eventsRealtimeEndpoint documented as a public identifier (JSDoc + inline comment only — no behavior, routing, channel, authorizer, publish-key or resource change). Added contract tests asserting the documented wss://<host>/event/realtime public-identifier shape, that the EventsApiRealtimeEndpoint output is Fn::Join of wss:// + the Events API Dns.Realtime GetAtt + /event/realtime with no key/secret/token/query/fragment/userinfo, and that the stack resource histogram and outputs are unchanged; all 19 delivered assertions untouched and green (21 passed). Remaining risk: the contract test pins the JSDoc wording and Fn::Join decomposition, so a future endpoint change must update both. Pre-existing unrelated failure observed: infra/test/pm-assignment-config.test.ts expects 15 PM policies but sibling task 6.2's stack now has 20; task 8.4 updates that pinned value.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "dbb09a61-2730-4c78-acda-762ad162ea97",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5714"
+}

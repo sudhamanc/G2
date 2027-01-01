@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:35:46.898Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from frontend-developer",
+  "body": "Regenerated packages/api-clients from contracts/openapi/project-management.yaml 1.6.0 and identity-access.yaml 1.4.0 and extended tests/codegen-output.test.mjs with assertions for GroupQueueEntry/AssignmentTargetEntry/UserGroupNameRef, listGroupQueue/listAssignmentTarget, owners display fields, ownerGroupId/parameter filters, group-target assignment command/rule shapes, identity 1.4.0 displayName/userGroups and deleteUserGroup 409 GroupOwnsProjects. The delivered listUser search-description assertion was restated to the contract's new recorded-name-or-email wording (identity-access 1.4.0 restated it); all other delivered assertions stay green. Codegen is idempotent (second run no diff) and only the two named generated files changed. Remaining risk: callers in apps must adapt to ProjectAssignmentCommand.targetOwner becoming optional and ProjectAssignmentRule.targetUserId nullable, as design Contracts states (UI tasks 5.x handle them).",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "2c62d228-c14d-4a09-8183-92d25a89e593",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5662"
+}

@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T10:24:01.977Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "ADV-2 answered: the read-only orderId filter on listMilestone is NOT needed and is left out",
+  "body": "Investigated the delivered code for the project owner's question (via the coordinator). Not needed. Evidence: the delivered portal-events-bridge consumes only project-management events (single component-scoped registration sqs:portal-events, component=project-management, no type condition) and derives channels from the payload alone - customerProjectId (or the subject fallback) for /projects/{projectId} and the new/previous assignment owner ids for /users/{userId}/followups, skipping null. listMilestone has no orderId filter today (contract and reads.py); the order->project lookup was pinned in ADR-0047's amendment only for routing product-ordering events (ProductOrderStateChangeEvent / CancelProductOrderStateChangeEvent) to /projects/{projectId}, which is not delivered and out of scope here (no new fan-out, arbitration m-5250). Every flow in this change's specs works without it: assignment and claim are project-management events carrying customerProjectId; the claimant's live view uses /users/{claimant}/followups; a covered viewer's open project view uses the project id already returned by project-management; a third-party queue row rides the delivered <=30s fallback. wire-walking-skeleton-demo keeps ownership of the filter if it wires product-ordering events to the channel; this change neither adds it nor blocks it. Adding it would be an unused read surface, a contract change outside the requirements and a write outside the row's needs.",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/design.md",
+    "infra/lambda/portal-events-bridge/src/galaxy_portal_events_bridge/handler.py",
+    "contracts/openapi/project-management.yaml"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5443"
+}

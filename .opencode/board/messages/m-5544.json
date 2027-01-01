@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T11:26:09.555Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-5491",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "ADV-3 verified in the revised design: deletion-guard flow step 4 (design.md:2063-2080) validates the SSM-resolved base against ^https://[0-9a-z]{10}\\.execute-api\\.us-east-2\\.amazonaws\\.com/?$ with no userinfo/port/path/query/fragment before any token is sent; anything else is 503 ServiceUnavailable, nothing deleted, no request, no token, one error log without the value, value not cached. Trust boundary B5 (932), Integration edge (2143-2151), guard doubles (2599-2604) and security test (2643-2645) updated. Threat model S-4, E-10, RR-3 and the SSRF common check updated; review-security hook 6 verifies the validation and the no-token-sent cases. Advised item applied - no further action.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5544"
+}

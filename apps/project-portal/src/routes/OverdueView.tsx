@@ -1,9 +1,10 @@
 /**
- * /overdue — overdue tasks (task 10.3).
+ * /overdue — overdue tasks (task 10.3; task 5.4 owners by name).
  *
  * Table of task, project, owner, due date and days past due, scoped per the
  * caller's role by the API (own projects / supervised / all / read-only
- * read). Rows link to the project.
+ * read). Rows link to the project. The owner cell renders `ownerDisplayName`
+ * from the response — never the `owner` identifier.
  */
 import { Link } from '@tanstack/react-router';
 import { DataTable, EmptyState, StatusBadge, type ColumnDef } from '@galaxy/ui-kit';
@@ -24,7 +25,23 @@ function OverdueContent() {
         </Link>
       ),
     },
-    { header: 'Owner', render: (t) => t.owner ?? <em className="text-muted-foreground">unassigned</em> },
+    {
+      header: 'Owner',
+      render: (t) => {
+        if (t.ownerDisplayName) {
+          return <span data-testid={`overdue-owner-${t.id}`}>{t.ownerDisplayName}</span>;
+        }
+        if (t.owner) {
+          // The identifier is never shown in place of a missing display name.
+          return <span data-testid={`overdue-owner-${t.id}`}>—</span>;
+        }
+        return (
+          <span data-testid={`overdue-owner-${t.id}`}>
+            <em className="text-muted-foreground">unassigned</em>
+          </span>
+        );
+      },
+    },
     { header: 'Due date', render: (t) => new Date(t.dueDate).toLocaleDateString() },
     {
       header: 'Days past due',

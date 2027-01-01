@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T15:29:41.061Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: dispatched docs to tech-writer",
+  "body": "Assigned: 12.1,12.2,12.3,12.4",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "959548cf-2a37-486a-8e96-32a3bc0b20dd",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5895"
+}

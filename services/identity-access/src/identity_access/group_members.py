@@ -32,6 +32,7 @@ next request through ``galaxy_common.directory`` (no cache).
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import datetime
 from typing import Any
@@ -46,6 +47,7 @@ from galaxy_common import (
     tmf_handler,
 )
 from galaxy_common.db import _rows_of
+from galaxy_common.directory import display_names
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from identity_access import deps
@@ -69,6 +71,8 @@ __all__ = [
 
 _MANAGE_GROUP_MEMBERSHIP = "manageGroupMembership"
 _MEMBER_RESOURCE = "UserGroupMember"
+
+_logger = logging.getLogger(__name__)
 
 #: Fixed SQL constants (parameterized only — AGENTS.md §8.4).
 _UPDATE_GROUP_TOUCHED = (
@@ -121,7 +125,26 @@ def _iso(value: Any) -> str | None:
     return str(value)
 
 
-def _row_to_member(row: tuple[Any, ...]) -> dict[str, Any]:
+def _resolve_display_name(user_id: str) -> dict[str, str]:
+    """Resolve the added member's display name in one directory read (design ›
+    D7, Handlers). A directory failure fails closed 503 ``ServiceUnavailable``
+    so the write transaction rolls the membership back."""
+    try:
+        return display_names([user_id], provider=deps.get_provider())
+    except Exception as exc:
+        _logger.warning(
+            "identity directory read failed; failing closed",
+            exc_info=exc,
+            extra={"operation": "userGroupMember.displayName"},
+        )
+        raise TmfApiError(
+            TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+            reason="ServiceUnavailable",
+            message="The identity directory is unreachable",
+        ) from exc
+
+
+def _row_to_member(row: tuple[Any, ...], display_name: str) -> dict[str, Any]:
     member_id = str(row[0])
     group_id = str(row[1])
     user_id = str(row[2])
@@ -138,6 +161,7 @@ def _row_to_member(row: tuple[Any, ...]) -> dict[str, Any]:
             "href": f"{API_BASE_PATH}/user/{user_id}",
             "@type": "User",
         },
+        displayName=display_name,
         addedAt=_iso(row[3]),
     )
 
@@ -199,7 +223,7 @@ def create_user_group_member(request: TmfRequest) -> TmfResponse:
     group_id, user_id = _parse_member_create(request)
     new_id = uuid.uuid4()
 
-    def work(conn: Any) -> None:
+    def work(conn: Any) -> dict[str, str]:
         # Per-group serialization point: touch the group row first in the
         # same OCC-retried transaction as the child write and the audit row.
         conn.execute(_UPDATE_GROUP_TOUCHED, (group_id,))
@@ -210,9 +234,13 @@ def create_user_group_member(request: TmfRequest) -> TmfResponse:
         if _rows_of(conn.execute(_SELECT_MEMBERSHIP_DUPLICATE, (group_id, user_id))):
             raise TmfApiError(TmfErrorKind.STATE_CONFLICT, reason="Conflict")
         conn.execute(_INSERT_MEMBERSHIP, (new_id, group_id, user_id))
+        # Response label resolved in the write transaction: a directory
+        # failure rolls the membership back to 503.
+        names = _resolve_display_name(user_id)
         write_audit_entry(conn, action="userGroup.member.add", target=str(group_id))
+        return names
 
-    db.transaction(work, provider=deps.get_provider())
+    names = db.transaction(work, provider=deps.get_provider())
 
     def reload(conn: Any) -> list[tuple[Any, ...]]:
         return _rows_of(conn.execute(_SELECT_MEMBERSHIP_BY_ID, (new_id,)))
@@ -220,7 +248,8 @@ def create_user_group_member(request: TmfRequest) -> TmfResponse:
     rows = db.transaction(reload, provider=deps.get_provider())
     if not rows:
         raise TmfApiError(TmfErrorKind.NOT_FOUND)
-    body = _row_to_member(rows[0])
+    label = names.get(user_id) or user_id
+    body = _row_to_member(rows[0], label)
     return TmfResponse(201, body, headers={"Location": body["href"]})
 
 

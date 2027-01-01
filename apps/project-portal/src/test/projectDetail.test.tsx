@@ -1,6 +1,7 @@
 /**
  * Task 10.4 — project detail checklist panels + gate actions.
  * Task 10.9 — revised-spec closure refusals.
+ * Task 5.4 — owners by name and the people-only task-transfer picker.
  *
  * Verifies: handoff/closure panels with item state and completing actor +
  * timestamp; the complete action with confirmation (`checklist-item-{itemId}`,
@@ -15,6 +16,15 @@
  * `customerAcceptance` item carries the evidence field
  * (`checklist-acceptance-evidence`) and completing it with evidence `ev-1`
  * sends the reference and shows complete with actor + timestamp.
+ *
+ * Task 5.4: the project owner and every task owner render `ownerDisplayName`
+ * (identifier only when the directory records neither name nor email; the
+ * group's name for a group-owned project; never the identifier substituted
+ * for a recorded name); task transfer uses the people-only
+ * `EligibleTargetDialog` (the task's current owner is excluded server-side; no
+ * typed identifier input; a transferred task shows the new owner by name); a
+ * task-transfer refusal renders through `RefusalNotice` with message, reason
+ * and correlation id; an `internalReadOnly` caller sees no mutating control.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -27,6 +37,9 @@ import { ApiError, parseTmfError } from '@/lib/api/errors';
 import type { components } from '@galaxy/api-clients/generated/project-management';
 
 type ProjectChecklistItem = components['schemas']['ProjectChecklistItem'];
+type ProjectTask = components['schemas']['ProjectTask'];
+type AssignmentTargetEntry = components['schemas']['AssignmentTargetEntry'];
+type CustomerProject = components['schemas']['CustomerProject'];
 
 const PM = { sub: 'pm-1', groups: [ROLES.customerProjectManager] };
 
@@ -38,6 +51,19 @@ interface DetailState {
   acceptanceCaptured: boolean;
   /** Server-side the project is already closed (stale active page) — PATCH 409 ProjectClosed. */
   staleClosed: boolean;
+  /** Project owner fields as the API returns them. */
+  ownerUserId: string | null;
+  ownerDisplayName: string | null;
+  ownerGroupId: string | null;
+  ownerGroupName: string | null;
+  /** Project tasks returned by GET projectTask. */
+  tasks: ProjectTask[];
+  /** Eligible people returned by GET assignmentTarget for a task scope. */
+  assignmentTargets: AssignmentTargetEntry[];
+  /** When set, POST projectTask/{id}/transfer is refused with this TMF error body. */
+  taskTransferRefusal: Record<string, unknown> | null;
+  /** Display names the fake directory resolves for a transferred task's new owner. */
+  displayNames: Record<string, string>;
 }
 
 function itemFixture(overrides: Partial<ProjectChecklistItem> & { id: string }): ProjectChecklistItem {
@@ -52,11 +78,51 @@ function itemFixture(overrides: Partial<ProjectChecklistItem> & { id: string }):
   };
 }
 
+function taskFixture(overrides: Partial<ProjectTask> & { id: string }): ProjectTask {
+  return {
+    href: `/tmf-api/projectManagement/v5/projectTask/${overrides.id}`,
+    '@type': 'ProjectTask',
+    customerProjectId: 'proj-1',
+    title: `Task ${overrides.id}`,
+    status: 'open',
+    ...overrides,
+  };
+}
+
+function projectFromState(state: DetailState, overrides: Partial<CustomerProject> = {}): CustomerProject {
+  return projectFixture({
+    id: 'proj-1',
+    name: 'Acme rollout',
+    ownerUserId: state.ownerUserId,
+    ownerDisplayName: state.ownerDisplayName,
+    ownerGroupId: state.ownerGroupId,
+    ownerGroupName: state.ownerGroupName,
+    executionReadiness: state.ready ? 'ready' : 'pending',
+    ...overrides,
+  });
+}
+
+function filterTargets(
+  entries: AssignmentTargetEntry[],
+  query?: Record<string, unknown>,
+): AssignmentTargetEntry[] {
+  const search = typeof query?.search === 'string' ? query.search.trim().toLowerCase() : '';
+  if (!search) return entries;
+  return entries.filter(
+    (entry) =>
+      entry.displayName.toLowerCase().includes(search) ||
+      (entry.userGroups ?? []).some((group) => group.name.toLowerCase().includes(search)),
+  );
+}
+
 function detailClient(state: DetailState) {
   return fakePmClient({
     GET: async (path, query) => {
+      if (path.includes('assignmentTarget')) {
+        return { data: filterTargets(state.assignmentTargets, query) };
+      }
       if (path.includes('/customerProject/')) {
-        return { data: projectFixture({ id: 'proj-1', name: 'Acme rollout', ownerUserId: 'pm-1', executionReadiness: state.ready ? 'ready' : 'pending' }) };
+        return { data: projectFromState(state) };
       }
       if (/\/projectChecklist(\?|$)/.test(path)) {
         return {
@@ -74,7 +140,7 @@ function detailClient(state: DetailState) {
         return { data: checklistId === 'cl-closure' ? state.closureItems : state.items };
       }
       if (path.includes('projectTask')) {
-        return { data: [] };
+        return { data: state.tasks };
       }
       return { data: [] };
     },
@@ -92,7 +158,7 @@ function detailClient(state: DetailState) {
           );
         }
         state.ready = true;
-        return { data: projectFixture({ id: 'proj-1', name: 'Acme rollout', ownerUserId: 'pm-1', executionReadiness: 'ready' }) };
+        return { data: projectFromState(state, { executionReadiness: 'ready' }) };
       }
       if (path.includes('/complete')) {
         const itemId = String(pathParams?.id ?? '');
@@ -104,6 +170,23 @@ function detailClient(state: DetailState) {
           if (target.itemKey === 'customerAcceptance') state.acceptanceCaptured = true;
         }
         return { data: target ?? itemFixture({ id: itemId }) };
+      }
+      if (path.includes('/projectTask/') && path.includes('/transfer')) {
+        if (state.taskTransferRefusal) return { error: state.taskTransferRefusal };
+        const taskId = String(pathParams?.id ?? '');
+        const targetOwner =
+          typeof (body as { targetOwner?: string } | undefined)?.targetOwner === 'string'
+            ? (body as { targetOwner: string }).targetOwner
+            : '';
+        const index = state.tasks.findIndex((t) => t.id === taskId);
+        const ownerDisplayName = state.displayNames[targetOwner] ?? targetOwner;
+        const updated: ProjectTask = {
+          ...(index >= 0 ? state.tasks[index] : taskFixture({ id: taskId })),
+          owner: targetOwner,
+          ownerDisplayName,
+        };
+        if (index >= 0) state.tasks[index] = updated;
+        return { data: updated };
       }
       void body;
       return { data: {} };
@@ -150,7 +233,7 @@ function detailClient(state: DetailState) {
             }, null),
           );
         }
-        return { data: projectFixture({ id: 'proj-1', name: 'Acme rollout', ownerUserId: 'pm-1', state: 'closed' }) };
+        return { data: projectFromState(state, { state: 'closed' }) };
       }
       return { data: {} };
     },
@@ -168,6 +251,17 @@ function freshState(): DetailState {
     hasClosureChecklist: true,
     acceptanceCaptured: false,
     staleClosed: false,
+    ownerUserId: 'pm-1',
+    ownerDisplayName: 'pm-1@example.internal',
+    ownerGroupId: null,
+    ownerGroupName: null,
+    tasks: [],
+    assignmentTargets: [],
+    taskTransferRefusal: null,
+    displayNames: {
+      'pm-1': 'pm-1@example.internal',
+      'pm-2': 'pm-2@example.internal',
+    },
   };
 }
 
@@ -345,14 +439,192 @@ describe('project detail — checklists + gates (task 10.4)', () => {
   });
 
   it('read-only users see the panels without controls', async () => {
+    const state = freshState();
+    state.tasks = [
+      taskFixture({ id: 't-1', title: 'Confirm Site A access window', owner: 'pm-1', ownerDisplayName: 'pm-1@example.internal' }),
+    ];
     await renderRoute('/projects/proj-1', {
       user: { sub: 'ro-1', groups: [ROLES.internalReadOnly] },
-      pm: detailClient(freshState()),
+      pm: detailClient(state),
     });
     expect(await screen.findByTestId('handoff-checklist-panel')).toBeInTheDocument();
     expect(await screen.findByTestId('checklist-item-ci-m')).toBeInTheDocument();
     expect(screen.queryByTestId('checklist-complete-ci-m')).not.toBeInTheDocument();
     expect(screen.queryByTestId('ready-for-execution')).not.toBeInTheDocument();
     expect(screen.queryByTestId('close-project')).not.toBeInTheDocument();
+    // Every task mutating control is hidden for the read-only caller.
+    expect(screen.queryByTestId('task-recall-t-1')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('task-bypass-t-1')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('task-transfer-t-1')).not.toBeInTheDocument();
+    // The owner is still shown by name in read-only mode.
+    expect(screen.getByTestId('task-owner-t-1')).toHaveTextContent('pm-1@example.internal');
+  });
+});
+
+describe('project detail — owners by name (task 5.4)', () => {
+  it('shows the project owner by display name from the response', async () => {
+    const state = freshState();
+    state.ownerUserId = 'pm-2';
+    state.ownerDisplayName = 'pm-2@example.internal';
+    await renderRoute('/projects/proj-1', { user: PM, pm: detailClient(state) });
+    expect(await screen.findByTestId('project-owner')).toHaveTextContent('pm-2@example.internal');
+  });
+
+  it('shows a recorded display name and never substitutes the owner identifier', async () => {
+    const state = freshState();
+    state.ownerUserId = 'pm-2';
+    state.ownerDisplayName = 'Priya Nair';
+    await renderRoute('/projects/proj-1', { user: PM, pm: detailClient(state) });
+    const owner = await screen.findByTestId('project-owner');
+    expect(owner).toHaveTextContent('Priya Nair');
+    expect(owner).not.toHaveTextContent('pm-2');
+  });
+
+  it('shows an identifier-only owner by identifier and fabricates no email or name', async () => {
+    const state = freshState();
+    state.ownerUserId = 'pm-noemail';
+    state.ownerDisplayName = 'pm-noemail';
+    await renderRoute('/projects/proj-1', { user: PM, pm: detailClient(state) });
+    const owner = await screen.findByTestId('project-owner');
+    expect(owner).toHaveTextContent('pm-noemail');
+    expect(owner).not.toHaveTextContent('@');
+  });
+
+  it('a group-owned project shows the owning group by name', async () => {
+    const state = freshState();
+    state.ownerUserId = null;
+    state.ownerGroupId = 'g-1';
+    state.ownerGroupName = 'Connectivity PMs';
+    state.ownerDisplayName = 'Connectivity PMs';
+    await renderRoute('/projects/proj-1', { user: PM, pm: detailClient(state) });
+    const owner = await screen.findByTestId('project-owner');
+    expect(owner).toHaveTextContent('Connectivity PMs');
+  });
+
+  it('renders task owners by display name and never substitutes the identifier', async () => {
+    const state = freshState();
+    state.tasks = [
+      taskFixture({ id: 't-1', title: 'Confirm Site A access window', owner: 'pm-1', ownerDisplayName: 'pm-1@example.internal' }),
+      taskFixture({ id: 't-2', title: 'Schedule site handover', owner: 'pm-noemail', ownerDisplayName: 'pm-noemail' }),
+      taskFixture({ id: 't-3', title: 'Unassigned task', owner: null, ownerDisplayName: null }),
+      taskFixture({ id: 't-4', title: 'Recorded name task', owner: 'pm-2', ownerDisplayName: 'Priya Nair' }),
+      taskFixture({ id: 't-5', title: 'Unlabeled task', owner: 'pm-9' }),
+    ];
+    await renderRoute('/projects/proj-1', { user: PM, pm: detailClient(state) });
+    expect(await screen.findByTestId('task-owner-t-1')).toHaveTextContent('pm-1@example.internal');
+    expect(screen.getByTestId('task-owner-t-2')).toHaveTextContent('pm-noemail');
+    expect(screen.getByTestId('task-owner-t-3')).toHaveTextContent('unassigned');
+    expect(screen.getByTestId('task-owner-t-4')).toHaveTextContent('Priya Nair');
+    expect(screen.getByTestId('task-owner-t-4')).not.toHaveTextContent('pm-2');
+    // A missing label is never filled from the owner identifier.
+    expect(screen.getByTestId('task-owner-t-5')).not.toHaveTextContent('pm-9');
+    expect(screen.getByTestId('task-owner-t-5')).toHaveTextContent('—');
+  });
+});
+
+describe('project detail — task transfer picker (task 5.4)', () => {
+  function transferState(): DetailState {
+    const state = freshState();
+    state.tasks = [
+      taskFixture({ id: 't-1', title: 'Confirm Site A access window', owner: 'pm-1', ownerDisplayName: 'pm-1@example.internal' }),
+    ];
+    state.assignmentTargets = [
+      {
+        id: 'pm-2',
+        kind: 'person',
+        displayName: 'pm-2@example.internal',
+        userGroups: [{ id: 'g-1', name: 'Connectivity PMs' }],
+      },
+    ];
+    return state;
+  }
+
+  it('offers a people-only searchable list with names and group names and no typed identifier input, then sends targetOwner', async () => {
+    const user = userEvent.setup();
+    const pm = detailClient(transferState());
+    await renderRoute('/projects/proj-1', { user: PM, pm });
+    await user.click(await screen.findByTestId('task-transfer-t-1'));
+    const dialog = screen.getByTestId('task-transfer-dialog');
+
+    // The option shows the display name and the names of the person's user groups.
+    const option = await screen.findByTestId('task-transfer-picker-option-pm-2');
+    expect(option).toHaveTextContent('pm-2@example.internal');
+    expect(option).toHaveTextContent('Connectivity PMs');
+    // The task's current owner (excluded server-side) and an ineligible user are never offered.
+    expect(screen.queryByTestId('task-transfer-picker-option-pm-1')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('task-transfer-picker-option-pm-4')).not.toBeInTheDocument();
+    // People-only: no user-group tab.
+    expect(screen.queryByTestId('task-transfer-tab-group')).not.toBeInTheDocument();
+    // No field accepts a typed user identifier.
+    const inputs = dialog.querySelectorAll('input');
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0]).toHaveAttribute('type', 'search');
+    expect(inputs[0]).toHaveAttribute('role', 'combobox');
+    expect(dialog.querySelector('[data-testid$="-target"]')).toBeNull();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+
+    // Typing filters through the server-mode eligible-target read for the task.
+    await user.type(screen.getByTestId('task-transfer-picker-search'), 'pm-2');
+    await vi.waitFor(
+      () => {
+        const call = pm.calls.find(
+          (c) =>
+            c.method === 'GET' &&
+            c.path.includes('assignmentTarget') &&
+            c.query?.projectTaskId === 't-1' &&
+            c.query?.search === 'pm-2',
+        );
+        expect(call).toBeDefined();
+        expect(call?.query).toEqual({
+          projectTaskId: 't-1',
+          kind: 'person',
+          limit: 50,
+          search: 'pm-2',
+        });
+      },
+      { timeout: 2000 },
+    );
+
+    await user.click(await screen.findByTestId('task-transfer-picker-option-pm-2'));
+    await user.click(screen.getByTestId('task-transfer-confirm'));
+    await vi.waitFor(() => {
+      const call = pm.calls.find(
+        (c) => c.method === 'POST' && c.path.includes('/projectTask/') && c.path.includes('/transfer'),
+      );
+      expect(call).toBeDefined();
+      expect(call?.body).toEqual({ targetOwner: 'pm-2' });
+    });
+    await vi.waitFor(() => {
+      expect(screen.queryByTestId('task-transfer-dialog')).not.toBeInTheDocument();
+    });
+    // The transferred task shows the new owner by display name after the refetch.
+    await vi.waitFor(() => {
+      expect(screen.getByTestId('task-owner-t-1')).toHaveTextContent('pm-2@example.internal');
+    });
+  });
+
+  it('renders a task-transfer refusal through RefusalNotice with message, reason and correlation id and keeps the old owner', async () => {
+    const user = userEvent.setup();
+    const state = transferState();
+    state.taskTransferRefusal = {
+      status: 400,
+      code: '400',
+      reason: 'InvalidTarget',
+      message: "User 'pm-2' is not active",
+      correlationId: 'corr-3',
+    };
+    const pm = detailClient(state);
+    await renderRoute('/projects/proj-1', { user: PM, pm });
+    await user.click(await screen.findByTestId('task-transfer-t-1'));
+    await user.click(await screen.findByTestId('task-transfer-picker-option-pm-2'));
+    await user.click(screen.getByTestId('task-transfer-confirm'));
+    const notice = await screen.findByTestId('refusal-notice');
+    expect(notice).toHaveAttribute('data-variant', 'refusal');
+    expect(screen.getByTestId('refusal-message')).toHaveTextContent("User 'pm-2' is not active");
+    expect(screen.getByTestId('refusal-reason')).toHaveTextContent('InvalidTarget');
+    expect(screen.getByTestId('refusal-correlation-id')).toHaveTextContent('corr-3');
+    // The dialog stays open and the owner is unchanged.
+    expect(screen.getByTestId('task-transfer-dialog')).toBeInTheDocument();
+    expect(screen.getByTestId('task-owner-t-1')).toHaveTextContent('pm-1@example.internal');
   });
 });

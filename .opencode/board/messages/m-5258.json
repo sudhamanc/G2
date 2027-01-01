@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T06:31:44.892Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Hosted Studio event hub forwarding lives in the studio capability delta",
+  "body": "Scope addition 2027-01-01 (roadmap row 33 updated on main at e0d22fb7): the hosted Studio's address forwards /tmf-api/event/* to the event hub and the Studio runtime is given the event hub base address as its own origin. Placed as one ADDED requirement in openspec/changes/assign-projects-through-user-groups/specs/studio/spec.md ('The hosted Studio serves the event hub interface on its own address'), because the delivered openspec/specs/studio/spec.md owns the hosted Studio app's public-address and served-interface behavior ('Galaxy Studio is served at a public address', which already says the address also serves the interfaces the app calls). project-portal would be wrong: the delivered project-portal spec owns the Portal app, not Studio. Roadmap row 33's capability column lists project-management, project-portal and identity-access; the proposal names studio in Modified Capabilities and explains the placement there. Out of scope: the dead-letter screen and any apps/studio change (built in wire-walking-skeleton-demo). infra/bin/galaxy.ts is reserved by add-agent-runtime-and-mcp-gateway and is not in this change's writes: the requirement states only observable behavior and the proposal records as an assumption that if the event hub endpoint can only be passed there, the architect records that edit as its own last infra task pending a coordinator reservation. No cross-origin access is added (ADR-0048).",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/specs/studio/spec.md",
+    "openspec/changes/assign-projects-through-user-groups/proposal.md"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5258"
+}

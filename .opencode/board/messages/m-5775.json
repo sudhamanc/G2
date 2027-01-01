@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T13:52:28.044Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from backend-developer",
+  "body": "Task 4.1 complete: repository.py gains the ownership data layer (owner_group_id in _PROJECT_COLUMNS/_SELECT_PROJECT, both-null unassigned predicate, claim/assign/transfer conditional UPDATEs, history insert with the group owner columns, rule SQL with target_group_id, group queue constants and list_group_queue FIFO created_at ASC/id ASC, optional ownerGroupId filter on list_projects, and the eligible-target statements with the shared display-name expression and ILIKE %s ESCAPE '\\\\' search); events.py project_to_resource/task_to_resource carry the owner label fields and the CustomerProjectAssignmentChangeEvent body carries previousOwnerGroupId/ownerGroupId beside the nullable person owner fields (ids and mode only, contract 1.4.0); domain/__init__.py extends the owner/rule allow-lists (targetUserId dropped from REQUIRED per contract 1.6.0) and adds GROUP_QUEUE_ENTRY_/ASSIGNMENT_TARGET_ allow-lists and the GroupQueueEntry/AssignmentTargetEntry builders. Delivered goldens updated only for the new owner_group_id column. Remaining risk: tasks 4.2/4.3/4.5 consume these constants/builders; the eligible search predicate repeats the display-name text in a pure literal (pinned equal to galaxy_common.directory.DISPLAY_NAME_SQL by test_repository).",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "2e0d9647-d471-4dc8-be9c-cbd997d4e3f4",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5775"
+}

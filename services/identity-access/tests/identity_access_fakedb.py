@@ -4,11 +4,21 @@ Understands the fixed SQL vocabulary the handlers and
 ``galaxy_common.directory`` issue — INSERT / SELECT / UPDATE / DELETE / COUNT
 over the ``identity_*`` tables, with WHERE comparisons (``=``/``<>``/``>=``/
 ``<=``/``>``/``<`` against ``%s``, a literal or ``= ANY(%s)``), ``IS [NOT]
-NULL``, ``lower(col) LIKE %s ESCAPE '…'``, aliased columns, ``JOIN … ON``,
-``UNION ALL`` (DSQL's only union form), multi-column ``ORDER BY`` and
-``LIMIT``/``OFFSET`` — so handler tests run with real read-your-write semantics
-and no AWS. Rows are stored as dicts and projected to positional tuples in the
-SELECT's column order (the handlers map rows positionally, as psycopg does).
+NULL``, ``[lower(expr)] [NOT] LIKE/ILIKE %s ESCAPE '…'`` over a column or an
+expression, aliased columns, ``JOIN … ON``, ``UNION ALL`` (DSQL's only union
+form), multi-column ``ORDER BY`` and ``LIMIT``/``OFFSET`` — so handler tests
+run with real read-your-write semantics and no AWS. Rows are stored as dicts
+and projected to positional tuples in the SELECT's column order (the handlers
+map rows positionally, as psycopg does).
+
+SELECT expressions may be literals (the ``'member'``/``'admin'`` kind
+discriminator of the group-authority ``UNION ALL`` read), columns (bare or
+``alias.col``) or the supported functions ``btrim``/``NULLIF``/``COALESCE``/
+``lower`` — enough for the shared display-name expression
+``COALESCE(NULLIF(btrim(u.display_name), ''), NULLIF(u.email, ''), u.user_id)``
+that ``galaxy_common.directory.display_names`` projects
+(assign-projects-through-user-groups task 1.4). ``seed_user`` seeds an
+``identity_user`` row including the nullable recorded ``display_name``.
 
 The fake also carries the four ``identity_user_group*`` tables added by
 ``add-user-groups`` through its seeding helpers, rolls a transaction back when
@@ -87,11 +97,17 @@ _BRANCH_RE = re.compile(
 _ORDER_TERM_RE = re.compile(
     r"(?P<col>\w+(?:\.\w+)?)(?:\s+(?P<dir>ASC|DESC))?", re.IGNORECASE
 )
-#: ``lower(col) LIKE %s ESCAPE '<char>'`` — the ``user`` search predicate.
-_LOWER_LIKE_RE = re.compile(
-    r"lower\(\s*(?P<col>\w+(?:\.\w+)?)\s*\)\s+LIKE\s+%s\s+ESCAPE\s+'(?P<esc>.)'",
-    re.IGNORECASE,
+#: ``<expr> [NOT] LIKE|ILIKE %s [ESCAPE '<char>']`` — the ``user`` search
+#: predicate and the group-name / display-name-expression search predicate.
+_LIKE_PRED_RE = re.compile(
+    r"^(?P<expr>.+?)\s+(?P<neg>NOT\s+)?(?P<op>I?LIKE)\s+%s"
+    r"(?:\s+ESCAPE\s+'(?P<esc>.)')?$",
+    re.IGNORECASE | re.DOTALL,
 )
+#: A supported SQL function call (``btrim``/``NULLIF``/``COALESCE``/``lower``).
+_FUNC_CALL_RE = re.compile(r"^(?P<name>[A-Za-z_]\w*)\s*\((?P<args>.*)\)$", re.DOTALL)
+#: Trailing ``AS <alias>`` on a SELECT expression.
+_AS_ALIAS_RE = re.compile(r"\s+AS\s+(?P<alias>\w+)\s*$", re.IGNORECASE)
 #: One WHERE condition: ``col op %s`` / ``col op 'literal'`` / ``col op ANY(%s)``
 #: (op in ``= >= <= > < <>``) or ``col IS [NOT] NULL``. ``col`` may carry an
 #: alias prefix (``m.user_id``, ``c.customer_key``) from a JOIN query.
@@ -202,24 +218,39 @@ def _like_match(value: str, pattern: str, escape: str = "\\") -> bool:
     return re.fullmatch("".join(parts), value, flags=re.DOTALL) is not None
 
 
+def _like_row_match(
+    row: dict[str, Any], expr: str, pattern: str, escape: str, ignore_case: bool
+) -> bool:
+    """Evaluate one ``LIKE``/``ILIKE`` predicate against a row; NULL never
+    matches, and ``ILIKE`` folds both the value and the pattern."""
+    value = _eval_expr(row, expr)
+    if not isinstance(value, str):
+        return False
+    if ignore_case:
+        value = value.lower()
+        pattern = pattern.lower()
+    return _like_match(value, pattern, escape)
+
+
 def _apply_where(
     rows: list[dict[str, Any]], where: str, params: tuple[Any, ...]
 ) -> tuple[list[dict[str, Any]], int]:
     """Apply an AND-joined WHERE clause; returns the rows and the param cursor."""
     idx = 0
     for condition in re.split(r"\s+AND\s+", where, flags=re.IGNORECASE):
-        condition = condition.strip()
-        like = _LOWER_LIKE_RE.search(condition)
+        condition = _strip_outer_parens(condition)
+        like = _LIKE_PRED_RE.fullmatch(condition)
         if like:
             pattern = str(params[idx])
             idx += 1
-            col = like.group("col")
-            escape = like.group("esc")
+            escape = like.group("esc") or "\\"
+            ignore_case = like.group("op").upper() == "ILIKE"
+            negated = like.group("neg") is not None
+            expr = like.group("expr").strip()
             rows = [
                 row
                 for row in rows
-                if isinstance(row.get(col), str)
-                and _like_match(row[col].lower(), pattern, escape)
+                if _like_row_match(row, expr, pattern, escape, ignore_case) != negated
             ]
             continue
         match = _WHERE_COND_RE.search(condition)
@@ -248,8 +279,98 @@ def _apply_where(
     return rows, idx
 
 
+def _split_top_level(raw: str) -> list[str]:
+    """Split a comma-separated SQL list at paren depth 0 (quote aware), so a
+    function expression such as ``COALESCE(a, b, c)`` stays one item."""
+    parts: list[str] = []
+    depth = 0
+    in_quote = False
+    start = 0
+    for index, char in enumerate(raw):
+        if in_quote:
+            if char == "'":
+                in_quote = False
+        elif char == "'":
+            in_quote = True
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+        elif char == "," and depth == 0:
+            parts.append(raw[start:index].strip())
+            start = index + 1
+    tail = raw[start:].strip()
+    if tail:
+        parts.append(tail)
+    return [part for part in parts if part]
+
+
 def _split_cols(raw: str) -> list[str]:
-    return [part.strip() for part in raw.split(",") if part.strip()]
+    return _split_top_level(raw)
+
+
+def _strip_outer_parens(expr: str) -> str:
+    """Remove balanced parentheses that wrap the whole expression."""
+    expr = expr.strip()
+    while expr.startswith("(") and expr.endswith(")"):
+        depth = 0
+        in_quote = False
+        wraps = True
+        for index, char in enumerate(expr):
+            if in_quote:
+                if char == "'":
+                    in_quote = False
+            elif char == "'":
+                in_quote = True
+            elif char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+                if depth == 0 and index != len(expr) - 1:
+                    wraps = False
+                    break
+        if not wraps:
+            break
+        expr = expr[1:-1].strip()
+    return expr
+
+
+def _eval_expr(row: dict[str, Any], expr: str) -> Any:
+    """Evaluate one SELECT/WHERE expression the fake supports: a literal, a
+    column (bare or ``alias.col``) or ``btrim``/``NULLIF``/``COALESCE``/
+    ``lower`` over those — enough for the shared display-name expression."""
+    expr = expr.strip()
+    alias = _AS_ALIAS_RE.search(expr)
+    if alias:
+        expr = expr[: alias.start()].strip()
+    expr = _strip_outer_parens(expr)
+    if expr == "1":
+        return 1
+    if expr.isdigit():
+        return int(expr)
+    if expr.startswith("'") and expr.endswith("'") and len(expr) >= 2:
+        return expr[1:-1].replace("''", "'")
+    call = _FUNC_CALL_RE.match(expr)
+    if call:
+        name = call.group("name").lower()
+        args = [_eval_expr(row, part) for part in _split_top_level(call.group("args"))]
+        if name == "btrim":
+            return None if not args or args[0] is None else str(args[0]).strip()
+        if name == "nullif":
+            if len(args) != 2 or args[0] is None:
+                return None
+            if args[1] is not None and str(args[0]) == str(args[1]):
+                return None
+            return args[0]
+        if name == "coalesce":
+            for value in args:
+                if value is not None:
+                    return value
+            return None
+        if name == "lower":
+            return None if not args or args[0] is None else str(args[0]).lower()
+        raise AssertionError(f"FakeDSQL: unsupported SQL function {name!r}")
+    return row.get(expr)
 
 
 def _parse_literal(expr: str) -> Any:
@@ -280,12 +401,8 @@ def _row_key(row: dict[str, Any]) -> tuple[tuple[str, str], ...]:
 
 
 def _project_value(row: dict[str, Any], expr: str) -> Any:
-    """Project one SELECT expression: a column (aliased or bare) or a literal."""
-    if expr == "1":
-        return 1
-    if expr.isdigit():
-        return int(expr)
-    return row.get(expr)
+    """Project one SELECT expression (see :func:`_eval_expr`)."""
+    return _eval_expr(row, expr)
 
 
 def _sort_rows(rows: list[dict[str, Any]], order: str) -> None:
@@ -317,6 +434,7 @@ class FakeDSQL:
 
     def __init__(self) -> None:
         self.tables: dict[str, list[dict[str, Any]]] = {
+            "identity_user": [],
             "identity_user_group": [],
             "identity_user_group_admin": [],
             "identity_user_group_member": [],
@@ -543,6 +661,34 @@ class FakeDSQL:
 
     def seed(self, table: str, rows: list[dict[str, Any]]) -> None:
         self.tables.setdefault(table, []).extend(rows)
+
+    def seed_user(
+        self,
+        user_id: str,
+        *,
+        email: str | None = None,
+        display_name: str | None = None,
+        status: str = "active",
+    ) -> uuid.UUID:
+        """Seed one ``identity_user`` row — the nullable recorded
+        ``display_name`` included — and return its internal row id."""
+        row_id = uuid.uuid4()
+        now = datetime.now(UTC)
+        self.seed(
+            "identity_user",
+            [
+                {
+                    "id": row_id,
+                    "user_id": user_id,
+                    "email": email,
+                    "display_name": display_name,
+                    "status": status,
+                    "created_at": now,
+                    "updated_at": now,
+                }
+            ],
+        )
+        return row_id
 
     def seed_user_group(
         self,
@@ -1056,3 +1202,533 @@ def test_fakedb_injects_unique_violation() -> None:
             (uuid.uuid4(), "Connectivity PMs", "connectivity pms"),
         )
     assert getattr(exc_info.value, "sqlstate", None) == "23505"
+
+
+# ---------------------------------------------------------------------------
+# Self-tests for the directory reads and policy fake extended by
+# assign-projects-through-user-groups task 1.4 (design › Test doubles,
+# Test design hooks › Directory/policy fakes).
+# ---------------------------------------------------------------------------
+
+
+def _policy_request(
+    *,
+    principal: dict[str, Any],
+    action: str,
+    resource: dict[str, Any],
+    context: dict[str, Any],
+    roles: tuple[str, ...] = (),
+) -> dict[str, Any]:
+    """Build the keyword arguments :meth:`FakePolicyClient.is_authorized` takes
+    (mirroring the request shape ``galaxy_common.policy.authorize`` sends)."""
+    entities: list[dict[str, Any]] | None = None
+    if principal.get("entityType") == "User":
+        entities = [
+            {
+                "identifier": principal,
+                "attributes": {
+                    "roles": {"set": [{"string": role} for role in roles]},
+                    "sub": {"string": principal.get("entityId", "")},
+                },
+            }
+        ]
+    return {
+        "policy_store_id": "store-test",
+        "principal": principal,
+        "action": {"actionType": "GalaxyIdentity::Action", "actionId": action},
+        "resource": resource,
+        "context": context,
+        "entities": entities,
+    }
+
+
+def _cedar_set(items: Sequence[str]) -> dict[str, Any]:
+    return {"set": [{"string": item} for item in items]}
+
+
+def test_fakedb_display_names_projection_and_precedence() -> None:
+    """``directory.display_names`` projects the shared ``DISPLAY_NAME_SQL``
+    expression over ``identity_user u`` (trimmed recorded name → email →
+    identifier) and an empty ``ANY(%s)`` list matches no rows."""
+    from galaxy_common import directory
+
+    conn = FakeDSQL()
+    conn.seed_user("pm-name", email="ignored@example.internal", display_name="  Ann  ")
+    conn.seed_user("pm-email", email="ben@example.internal")
+    conn.seed_user("pm-blank", email="", display_name="   ")
+    conn.seed_user("pm-noemail", email=None)
+    provider: Any = FakeDSQLProvider(conn)
+
+    names = directory.display_names(
+        ["pm-name", "pm-email", "pm-blank", "pm-noemail", "ghost"], provider=provider
+    )
+    assert names == {
+        "pm-name": "Ann",
+        "pm-email": "ben@example.internal",
+        "pm-blank": "pm-blank",
+        "pm-noemail": "pm-noemail",
+    }
+    executed = conn.sql_for("AS display_name")
+    assert len(executed) == 1
+    sql, params = executed[0]
+    assert (
+        "COALESCE(NULLIF(btrim(u.display_name), ''), NULLIF(u.email, ''), u.user_id)"
+        in sql
+    )
+    assert params == (["pm-name", "pm-email", "pm-blank", "pm-noemail", "ghost"],)
+
+    # The seed helper records the nullable display_name column.
+    assert conn.tables["identity_user"][0]["display_name"] == "  Ann  "
+
+    # An empty input short-circuits with zero queries.
+    conn.executed.clear()
+    assert directory.display_names([], provider=provider) == {}
+    assert conn.executed == []
+
+    # An empty ANY(%s) list matches no rows.
+    assert (
+        conn.execute(
+            "SELECT u.user_id, " + directory.DISPLAY_NAME_SQL + " AS display_name "
+            "FROM identity_user u WHERE u.user_id = ANY(%s)",
+            ([],),
+        ).fetchall()
+        == []
+    )
+
+
+def test_fakedb_group_reads_membership_exists_names_and_for_users() -> None:
+    """The new directory reads answer: member group ids, group existence (own
+    transaction and on the caller's connection), group names, the
+    ``group_names_for_users`` join with per-user ordering, and zero queries on
+    empty input."""
+    from galaxy_common import directory
+
+    conn = FakeDSQL()
+    g1 = conn.seed_user_group("Connectivity PMs", admins=["pm-1"], members=["pm-2"])
+    g2 = conn.seed_user_group(
+        "Field Services", admins=["admin-2"], members=["pm-2", "pm-3"]
+    )
+    provider: Any = FakeDSQLProvider(conn)
+
+    assert directory.member_group_ids("pm-2", provider=provider) == [str(g1), str(g2)]
+    assert directory.target_user_group_ids("pm-3", provider=provider) == [str(g2)]
+    assert directory.member_group_ids("nobody", provider=provider) == []
+
+    assert directory.group_exists(str(g1), provider=provider) is True
+    assert directory.group_exists(str(uuid.uuid4()), provider=provider) is False
+    assert directory.group_exists_in(conn, str(g2)) is True  # type: ignore[arg-type]
+    assert directory.group_exists_in(conn, str(uuid.uuid4())) is False  # type: ignore[arg-type]
+
+    assert directory.group_names(
+        [str(g2), str(g1), str(uuid.uuid4())], provider=provider
+    ) == {
+        str(g1): "Connectivity PMs",
+        str(g2): "Field Services",
+    }
+    assert directory.group_names_for_users(
+        ["pm-2", "pm-3", "nobody"], provider=provider
+    ) == {
+        "pm-2": [(str(g1), "Connectivity PMs"), (str(g2), "Field Services")],
+        "pm-3": [(str(g2), "Field Services")],
+    }
+
+    # Empty input short-circuits with zero queries.
+    conn.executed.clear()
+    assert directory.group_names([], provider=provider) == {}
+    assert directory.group_names_for_users([], provider=provider) == {}
+    assert conn.executed == []
+
+    # An empty ANY(%s) list matches no rows.
+    assert (
+        conn.execute(
+            "SELECT id, name FROM identity_user_group WHERE id = ANY(%s)", ([],)
+        ).fetchall()
+        == []
+    )
+
+
+def test_fakedb_group_authority_scope_is_one_union_all_read() -> None:
+    """``group_authority_scope`` projects the literal ``'member'``/``'admin'``
+    kind discriminator from one ``UNION ALL`` query into ``(members, admins)``
+    in query order (admin-only groups never become memberships)."""
+    from galaxy_common import directory
+
+    conn = FakeDSQL()
+    g1 = conn.seed_user_group(
+        "Connectivity PMs", admins=["pm-1"], members=["pm-1", "pm-2"]
+    )
+    g2 = conn.seed_user_group("Field Services", admins=["pm-2"], members=["pm-2"])
+    provider: Any = FakeDSQLProvider(conn)
+
+    assert directory.group_authority_scope("pm-1", provider=provider) == (
+        [str(g1)],
+        [str(g1)],
+    )
+    assert directory.group_authority_scope("pm-2", provider=provider) == (
+        [str(g1), str(g2)],
+        [str(g2)],
+    )
+    assert directory.group_authority_scope("nobody", provider=provider) == ([], [])
+
+    executed = conn.sql_for("identity_user_group_admin")
+    assert len(executed) == 3
+    for sql, _ in executed:
+        assert "'member'" in sql and "'admin'" in sql and "UNION ALL" in sql
+
+
+def test_fakedb_group_name_and_display_name_ilike_search() -> None:
+    """The ``ILIKE %s ESCAPE '\\'`` predicate matches a group's name
+    case-insensitively with escaped wildcards and matches the display-name
+    expression (a labeled user is never matched by its identifier)."""
+    from galaxy_common import directory
+
+    conn = FakeDSQL()
+    conn.seed_user_group("Connectivity PMs")
+    conn.seed_user_group("Field Services")
+    conn.seed_user_group("100% Up-time_Ops")
+    conn.seed_user("pm-labeled", email="ann@example.internal")
+    conn.seed_user("pm-noemail", email=None)
+
+    group_sql = (
+        "SELECT id, name FROM identity_user_group g "
+        "WHERE g.name ILIKE %s ESCAPE '\\' "
+        "ORDER BY g.name_normalized ASC, g.id ASC"
+    )
+
+    def group_names(pattern: str) -> list[str]:
+        rows = conn.execute(group_sql, (pattern,)).fetchall()
+        return [str(row[1]) for row in rows]
+
+    assert group_names("%connectivity%") == ["Connectivity PMs"]
+    assert group_names("%FIELD%") == ["Field Services"]
+    assert group_names("%" + directory.escape_like("100%") + "%") == [
+        "100% Up-time_Ops"
+    ]
+    assert group_names("%" + directory.escape_like("time_") + "%") == [
+        "100% Up-time_Ops"
+    ]
+    assert group_names("%" + directory.escape_like("up_time") + "%") == []
+
+    user_sql = (
+        "SELECT u.user_id FROM identity_user u WHERE ("
+        + directory.DISPLAY_NAME_SQL
+        + ") ILIKE %s ESCAPE '\\' ORDER BY u.user_id"
+    )
+
+    def user_ids(pattern: str) -> list[str]:
+        rows = conn.execute(user_sql, (pattern,)).fetchall()
+        return [str(row[0]) for row in rows]
+
+    assert user_ids("%ann@%") == ["pm-labeled"]
+    assert user_ids("%ANN@%") == ["pm-labeled"]
+    # The identifier of a labeled user is not part of its display label.
+    assert user_ids("%pm-labeled%") == []
+    # A user with neither name nor email is labelled by its identifier.
+    assert user_ids("%pm-noemail%") == ["pm-noemail"]
+
+
+def test_policy_fake_records_group_context_keys_including_empty_member_groups() -> None:
+    """The identity-access policy fake records the opt-in group context keys
+    (``memberGroups``/``targetUserGroups``/``targetGroup``/``administeredGroups``)
+    including an empty ``memberGroups`` set."""
+    from conftest import FakePolicyClient
+
+    client = FakePolicyClient(evaluate=True)
+    user = {"entityType": "User", "entityId": "pm-2"}
+
+    empty_member = client.is_authorized(
+        **_policy_request(
+            principal=user,
+            action="manageProjectAssignment",
+            resource={"entityType": "GroupQueue", "entityId": "g-1"},
+            context={
+                "memberGroups": _cedar_set([]),
+                "targetGroup": {"string": "g-1"},
+            },
+        )
+    )
+    assert empty_member.decision == "IMPLICIT_DENY"
+    recorded = client.calls[-1]["context"]
+    assert recorded["memberGroups"] == {"set": []}
+    assert recorded["targetGroup"] == {"string": "g-1"}
+    assert "targetUserGroups" not in recorded
+    assert "administeredGroups" not in recorded
+
+    client.is_authorized(
+        **_policy_request(
+            principal=user,
+            action="manageProjectAssignment",
+            resource={"entityType": "GroupQueue", "entityId": "g-1"},
+            context={
+                "administeredGroups": _cedar_set(["g-1"]),
+                "memberGroups": _cedar_set(["g-1"]),
+                "targetUserGroups": _cedar_set(["g-1"]),
+                "targetGroup": {"string": "g-1"},
+            },
+        )
+    )
+    assert set(client.calls[-1]["context"]) == {
+        "administeredGroups",
+        "memberGroups",
+        "targetUserGroups",
+        "targetGroup",
+    }
+
+
+def test_policy_fake_evaluates_group_queue_claim_and_assign_permits() -> None:
+    """The fake evaluates the two ``GroupQueue`` assignment permits from the
+    recorded context: the claim permit (``memberGroups``) and the group-admin
+    assign permit (``administeredGroups`` + ``targetUserGroups``)."""
+    from conftest import FakePolicyClient
+
+    client = FakePolicyClient(evaluate=True)
+    user = {"entityType": "User", "entityId": "pm-2"}
+    group_queue = {"entityType": "GroupQueue", "entityId": "g-1"}
+
+    def decide(
+        context: dict[str, Any],
+        *,
+        principal: dict[str, Any] = user,
+        roles: tuple[str, ...] = (),
+    ) -> str:
+        return client.is_authorized(
+            **_policy_request(
+                principal=principal,
+                action="manageProjectAssignment",
+                resource=group_queue,
+                context=context,
+                roles=roles,
+            )
+        ).decision
+
+    # Claim permit: memberGroups contains targetGroup (no targetUserGroups).
+    assert (
+        decide({"memberGroups": _cedar_set(["g-1"]), "targetGroup": {"string": "g-1"}})
+        == "ALLOW"
+    )
+    assert (
+        decide({"memberGroups": _cedar_set([]), "targetGroup": {"string": "g-1"}})
+        == "IMPLICIT_DENY"
+    )
+    assert (
+        decide({"memberGroups": _cedar_set(["g-2"]), "targetGroup": {"string": "g-1"}})
+        == "IMPLICIT_DENY"
+    )
+    assert decide({"memberGroups": _cedar_set(["g-1"])}) == "IMPLICIT_DENY"
+    # A group admin who is not a member is denied by absence of the claim permit.
+    assert (
+        decide(
+            {
+                "administeredGroups": _cedar_set(["g-1"]),
+                "targetGroup": {"string": "g-1"},
+            }
+        )
+        == "IMPLICIT_DENY"
+    )
+
+    # Assign permit: a group admin assigning to a member of the same group.
+    assert (
+        decide(
+            {
+                "administeredGroups": _cedar_set(["g-1"]),
+                "targetUserGroups": _cedar_set(["g-1"]),
+                "targetGroup": {"string": "g-1"},
+            }
+        )
+        == "ALLOW"
+    )
+    assert (
+        decide(
+            {
+                "administeredGroups": _cedar_set(["g-1"]),
+                "targetUserGroups": _cedar_set(["g-2"]),
+                "targetGroup": {"string": "g-1"},
+            }
+        )
+        == "IMPLICIT_DENY"
+    )
+    assert (
+        decide(
+            {
+                "administeredGroups": _cedar_set(["g-2"]),
+                "targetUserGroups": _cedar_set(["g-1"]),
+                "targetGroup": {"string": "g-1"},
+            }
+        )
+        == "IMPLICIT_DENY"
+    )
+
+    # The admin blanket allows any action; a Client principal holds no permit.
+    assert decide({}, roles=("admin",)) == "ALLOW"
+    assert (
+        decide(
+            {"memberGroups": _cedar_set(["g-1"]), "targetGroup": {"string": "g-1"}},
+            principal={"entityType": "Client", "entityId": "client-m2m"},
+        )
+        == "IMPLICIT_DENY"
+    )
+
+
+def test_policy_fake_evaluates_group_target_assignment_target_and_group_queue_reads() -> (
+    None
+):
+    """The fake evaluates ``GroupTarget`` (admin only), ``AssignmentTarget``
+    (admin of the named group) and the two ``GroupQueue`` read permits, while
+    scripted deny and raise still work on demand."""
+    from conftest import FakePolicyClient
+
+    client = FakePolicyClient(evaluate=True)
+    user = {"entityType": "User", "entityId": "group-admin-sub"}
+
+    def decide(
+        action: str,
+        resource: dict[str, Any],
+        context: dict[str, Any],
+        *,
+        principal: dict[str, Any] = user,
+        roles: tuple[str, ...] = (),
+    ) -> str:
+        return client.is_authorized(
+            **_policy_request(
+                principal=principal,
+                action=action,
+                resource=resource,
+                context=context,
+                roles=roles,
+            )
+        ).decision
+
+    # GroupTarget has no permit except adminFullAccess.
+    group_target = {"entityType": "GroupTarget", "entityId": "collection"}
+    assert decide("manageProjectAssignment", group_target, {}) == "IMPLICIT_DENY"
+    assert (
+        decide(
+            "manageProjectAssignment",
+            group_target,
+            {
+                "administeredGroups": _cedar_set(["g-1"]),
+                "targetGroup": {"string": "g-1"},
+            },
+        )
+        == "IMPLICIT_DENY"
+    )
+    assert (
+        decide("manageProjectAssignment", group_target, {}, roles=("admin",)) == "ALLOW"
+    )
+
+    # AssignmentTarget: a group admin of the named group (a member is denied).
+    assignment_target = {"entityType": "AssignmentTarget", "entityId": "collection"}
+    assert (
+        decide(
+            "readAssignmentTarget",
+            assignment_target,
+            {
+                "administeredGroups": _cedar_set(["g-1"]),
+                "targetGroup": {"string": "g-1"},
+            },
+        )
+        == "ALLOW"
+    )
+    assert (
+        decide(
+            "readAssignmentTarget",
+            assignment_target,
+            {
+                "administeredGroups": _cedar_set(["g-2"]),
+                "targetGroup": {"string": "g-1"},
+            },
+        )
+        == "IMPLICIT_DENY"
+    )
+    assert (
+        decide(
+            "readAssignmentTarget",
+            assignment_target,
+            {"memberGroups": _cedar_set(["g-1"]), "targetGroup": {"string": "g-1"}},
+        )
+        == "IMPLICIT_DENY"
+    )
+    assert decide("readAssignmentTarget", assignment_target, {}) == "IMPLICIT_DENY"
+
+    # GroupQueue reads: named group (member or admin) and the collection form.
+    group_queue = {"entityType": "GroupQueue", "entityId": "collection"}
+    assert (
+        decide(
+            "readProjectData",
+            group_queue,
+            {"memberGroups": _cedar_set(["g-1"]), "targetGroup": {"string": "g-1"}},
+        )
+        == "ALLOW"
+    )
+    assert (
+        decide(
+            "readProjectData",
+            group_queue,
+            {
+                "administeredGroups": _cedar_set(["g-1"]),
+                "targetGroup": {"string": "g-1"},
+            },
+        )
+        == "ALLOW"
+    )
+    assert (
+        decide(
+            "readProjectData",
+            group_queue,
+            {"memberGroups": _cedar_set(["g-2"]), "targetGroup": {"string": "g-1"}},
+        )
+        == "IMPLICIT_DENY"
+    )
+    assert (
+        decide(
+            "readProjectData",
+            group_queue,
+            {"memberGroups": _cedar_set(["g-1"])},
+        )
+        == "ALLOW"
+    )
+    assert (
+        decide(
+            "readProjectData",
+            group_queue,
+            {"administeredGroups": _cedar_set(["g-1"])},
+        )
+        == "ALLOW"
+    )
+    assert (
+        decide(
+            "readProjectData",
+            group_queue,
+            {"memberGroups": _cedar_set([]), "administeredGroups": _cedar_set([])},
+        )
+        == "IMPLICIT_DENY"
+    )
+    assert decide("readProjectData", group_queue, {}) == "IMPLICIT_DENY"
+
+    # Scripted deny and raise still work on demand.
+    scripted = FakePolicyClient(decision="EXPLICIT_DENY")
+    assert (
+        scripted.is_authorized(
+            **_policy_request(
+                principal=user,
+                action="readProjectData",
+                resource=group_queue,
+                context={},
+            )
+        ).decision
+        == "EXPLICIT_DENY"
+    )
+    raising = FakePolicyClient(raises=TimeoutError("vp timeout"))
+    try:
+        raising.is_authorized(
+            **_policy_request(
+                principal=user,
+                action="readProjectData",
+                resource=group_queue,
+                context={},
+            )
+        )
+    except TimeoutError:
+        pass
+    else:
+        raise AssertionError("raising policy fake must raise")

@@ -952,3 +952,292 @@ def test_milestone_state_change_event_rejects_a_secret_payload(dsql: Any) -> Non
     with use_correlation(CORR), pytest.raises(SecretLeakError):
         events.write_milestone_state_change_event(dsql, row=row, order_id=ORDER_ID)
     assert dsql.tables.get("project_outbox", []) == []
+
+
+# --------------------------------------------------------------------------
+# assign-projects-through-user-groups (task 4.1): the owner display fields on
+# the resource builders and the group-owner pair on the assignment event
+# (contracts/asyncapi/project-management.yaml 1.4.0; ADR-0053)
+# --------------------------------------------------------------------------
+
+
+def test_project_to_resource_carries_group_owner_fields() -> None:
+    """A group-owned project: ``ownerUserId`` is null (always present), the
+    group is the owner, and the label equals the group's name."""
+    row = _project_row(owner_user_id=None, owner_group_id="g-1")
+    resource = events.project_to_resource(
+        row,
+        BASE_PATH,
+        owner_display_name="Connectivity PMs",
+        owner_group_name="Connectivity PMs",
+    )
+    assert resource["ownerUserId"] is None
+    assert resource["ownerGroupId"] == "g-1"
+    assert resource["ownerGroupName"] == "Connectivity PMs"
+    assert resource["ownerDisplayName"] == "Connectivity PMs"
+
+
+def test_project_to_resource_group_label_defaults_to_the_group_name() -> None:
+    row = _project_row(owner_user_id=None, owner_group_id="g-1")
+    resource = events.project_to_resource(
+        row, BASE_PATH, owner_group_name="Connectivity PMs"
+    )
+    assert resource["ownerDisplayName"] == "Connectivity PMs"
+
+
+def test_project_to_resource_person_owner_carries_display_name_only() -> None:
+    row = _project_row(owner_user_id="sub-pm-2", owner_group_id=None)
+    resource = events.project_to_resource(
+        row, BASE_PATH, owner_display_name="pm-2@example.internal"
+    )
+    assert resource["ownerUserId"] == "sub-pm-2"
+    assert resource["ownerDisplayName"] == "pm-2@example.internal"
+    assert "ownerGroupId" not in resource
+    assert "ownerGroupName" not in resource
+
+
+def test_project_to_resource_unassigned_keeps_owner_user_id_null_and_omits_labels() -> (
+    None
+):
+    row = _project_row(owner_user_id=None, owner_group_id=None)
+    resource = events.project_to_resource(row, BASE_PATH)
+    assert resource["ownerUserId"] is None
+    assert "ownerGroupId" not in resource
+    assert "ownerGroupName" not in resource
+    assert "ownerDisplayName" not in resource
+
+
+def test_task_to_resource_carries_owner_display_name_when_given() -> None:
+    row = {
+        "id": str(uuid.uuid4()),
+        "customer_project_id": str(uuid.uuid4()),
+        "site_id": None,
+        "title": "Task",
+        "description": None,
+        "owner": "sub-pm-2",
+        "status": "open",
+        "due_date": None,
+        "transitions": [],
+        "created_at": None,
+        "updated_at": None,
+    }
+    resource = events.task_to_resource(
+        row, BASE_PATH, owner_display_name="pm-2@example.internal"
+    )
+    assert resource["ownerDisplayName"] == "pm-2@example.internal"
+    assert resource["owner"] == "sub-pm-2"
+    # Without a label the delivered shape is unchanged (no null key emitted).
+    bare = events.task_to_resource(row, BASE_PATH)
+    assert "ownerDisplayName" not in bare
+    assert bare["owner"] == "sub-pm-2"
+
+
+def test_unassigned_queue_entry_resource_is_unchanged() -> None:
+    """``UnassignedQueueEntry`` has no owner to label — the resource carries
+    none of the new owner fields even if the row has one."""
+    row = _project_row(owner_user_id="pm-1", owner_group_id="g-1")
+    resource = events.unassigned_queue_entry_to_resource(row, BASE_PATH)
+    assert resource["@type"] == "UnassignedQueueEntry"
+    assert "ownerDisplayName" not in resource
+    assert "ownerGroupId" not in resource
+    assert "ownerGroupName" not in resource
+
+
+def test_project_assignment_change_event_carries_the_group_owner_pair() -> None:
+    """The assignment event body carries the nullable person/group owner pairs
+    — group assignment from a person-owned project."""
+    assigned_at = datetime(2026, 12, 15, 8, 5, tzinfo=UTC)
+    envelope = build_envelope(
+        events.project_assignment_change_spec(
+            project_id="proj-1",
+            customer_external_id="c-1",
+            previous_owner_user_id="pm-1",
+            previous_owner_group_id=None,
+            owner_user_id=None,
+            owner_group_id="g-1",
+            mode="assign",
+            actor_user_id="galaxy-admin",
+            assigned_at=assigned_at,
+        ),
+        correlation_id="corr-group-1",
+    )
+    assignment = envelope["data"]["event"]["assignment"]
+    assert assignment["previousOwnerUserId"] == "pm-1"
+    assert assignment["previousOwnerGroupId"] is None
+    assert assignment["ownerUserId"] is None
+    assert assignment["ownerGroupId"] == "g-1"
+    assert assignment["mode"] == "assign"
+    assert assignment["actorUserId"] == "galaxy-admin"
+    _assert_envelope_matches_contract(envelope, "CustomerProjectAssignmentChangeEvent")
+
+
+def test_project_assignment_change_event_claim_from_group_carries_null_person_pair() -> (
+    None
+):
+    assigned_at = datetime(2026, 12, 15, 9, 10, tzinfo=UTC)
+    envelope = build_envelope(
+        events.project_assignment_change_spec(
+            project_id="proj-1",
+            customer_external_id="c-1",
+            previous_owner_user_id=None,
+            previous_owner_group_id="g-1",
+            owner_user_id="pm-2",
+            owner_group_id=None,
+            mode="claim",
+            actor_user_id="pm-2",
+            assigned_at=assigned_at,
+        ),
+        correlation_id="corr-group-2",
+    )
+    assignment = envelope["data"]["event"]["assignment"]
+    assert assignment["previousOwnerUserId"] is None
+    assert assignment["previousOwnerGroupId"] == "g-1"
+    assert assignment["ownerUserId"] == "pm-2"
+    assert assignment["ownerGroupId"] is None
+    _assert_envelope_matches_contract(envelope, "CustomerProjectAssignmentChangeEvent")
+
+
+def test_project_assignment_change_event_carries_ids_and_mode_only() -> None:
+    """The payload carries ids and mode — never a display name or an email."""
+    assigned_at = datetime(2026, 12, 15, 8, 5, tzinfo=UTC)
+    envelope = build_envelope(
+        events.project_assignment_change_spec(
+            project_id="proj-1",
+            customer_external_id="c-1",
+            previous_owner_user_id=None,
+            previous_owner_group_id="g-1",
+            owner_user_id=None,
+            owner_group_id="g-2",
+            mode="transfer",
+            actor_user_id="galaxy-admin",
+            assigned_at=assigned_at,
+        ),
+        correlation_id="corr-group-3",
+    )
+    text = json.dumps(envelope)
+    assert "@example.internal" not in text
+    assert "Connectivity PMs" not in text
+    assert set(envelope["data"]["event"]["assignment"]) == {
+        "previousOwnerUserId",
+        "previousOwnerGroupId",
+        "ownerUserId",
+        "ownerGroupId",
+        "mode",
+        "actorUserId",
+        "assignedAt",
+    }
+
+
+def test_write_assignment_change_event_forwards_group_owner_fields(dsql: Any) -> None:
+    assigned_at = datetime(2026, 12, 15, 8, 5, tzinfo=UTC)
+    with use_correlation("corr-group-4"):
+        outbox = events.write_project_assignment_change_event(
+            dsql,
+            project_id="proj-1",
+            customer_external_id="c-1",
+            previous_owner_user_id=None,
+            previous_owner_group_id="g-1",
+            owner_user_id=None,
+            owner_group_id="g-2",
+            mode="transfer",
+            actor_user_id="galaxy-admin",
+            assigned_at=assigned_at,
+        )
+    stored = dsql.tables["project_outbox"][0]
+    assert stored["event_type"] == "CustomerProjectAssignmentChangeEvent"
+    assert stored["aggregate_id"] == "proj-1"
+    assignment = outbox.envelope["data"]["event"]["assignment"]
+    assert assignment["ownerGroupId"] == "g-2"
+    assert assignment["previousOwnerGroupId"] == "g-1"
+    assert assignment["ownerUserId"] is None
+    assert assignment["previousOwnerUserId"] is None
+    _assert_envelope_matches_contract(
+        outbox.envelope, "CustomerProjectAssignmentChangeEvent"
+    )
+
+
+# --------------------------------------------------------------------------
+# D-1 — psycopg uuid.UUID values must be strings at every resource/event
+# boundary (the local PostgreSQL integration suite returns uuid.UUID for the
+# uuid columns; JSON serialization fails on a raw UUID)
+# --------------------------------------------------------------------------
+
+
+def test_project_to_resource_stringifies_a_uuid_group_owner() -> None:
+    """``project_customer_project.owner_group_id`` is a uuid column: psycopg
+    returns uuid.UUID, and ``CustomerProject.ownerGroupId`` must be a string in
+    the JSON response."""
+    group_id = uuid.uuid4()
+    row = _project_row(owner_user_id=None, owner_group_id=group_id)
+    resource = events.project_to_resource(
+        row,
+        BASE_PATH,
+        owner_display_name="Connectivity PMs",
+        owner_group_name="Connectivity PMs",
+    )
+    assert resource["ownerGroupId"] == str(group_id)
+    assert isinstance(resource["ownerGroupId"], str)
+    assert resource["ownerGroupName"] == "Connectivity PMs"
+    assert json.loads(json.dumps(resource))["ownerGroupId"] == str(group_id)
+
+
+def test_project_assignment_change_event_stringifies_uuid_group_ids() -> None:
+    """The assignment event's / outbox payload's ids come from uuid columns
+    (project id, previousOwnerGroupId, ownerGroupId): the envelope must retain
+    the same string values and serialize to JSON."""
+    assigned_at = datetime(2026, 12, 15, 8, 5, tzinfo=UTC)
+    project_id = uuid.uuid4()
+    previous_group = uuid.uuid4()
+    owner_group = uuid.uuid4()
+    envelope = build_envelope(
+        events.project_assignment_change_spec(
+            project_id=str(project_id),
+            customer_external_id="c-1",
+            previous_owner_user_id=None,
+            previous_owner_group_id=previous_group,
+            owner_user_id=None,
+            owner_group_id=owner_group,
+            mode="transfer",
+            actor_user_id="galaxy-admin",
+            assigned_at=assigned_at,
+        ),
+        correlation_id="corr-uuid-group-1",
+    )
+    assignment = envelope["data"]["event"]["assignment"]
+    assert assignment["previousOwnerGroupId"] == str(previous_group)
+    assert assignment["ownerGroupId"] == str(owner_group)
+    assert isinstance(assignment["previousOwnerGroupId"], str)
+    assert isinstance(assignment["ownerGroupId"], str)
+    assert json.loads(json.dumps(envelope))["subject"] == str(project_id)
+
+
+def test_write_assignment_change_event_stringifies_uuid_group_ids(dsql: Any) -> None:
+    """The transactional outbox row is built inside the caller's transaction:
+    raw uuid.UUID owner ids must serialize to strings in the stored envelope."""
+    assigned_at = datetime(2026, 12, 15, 8, 5, tzinfo=UTC)
+    project_id = uuid.uuid4()
+    previous_group = uuid.uuid4()
+    owner_group = uuid.uuid4()
+    with use_correlation("corr-uuid-group-2"):
+        outbox = events.write_project_assignment_change_event(
+            dsql,
+            project_id=str(project_id),
+            customer_external_id="c-1",
+            previous_owner_user_id=None,
+            previous_owner_group_id=previous_group,
+            owner_user_id=None,
+            owner_group_id=owner_group,
+            mode="transfer",
+            actor_user_id="galaxy-admin",
+            assigned_at=assigned_at,
+        )
+    stored = dsql.tables["project_outbox"][0]
+    assert stored["aggregate_id"] == str(project_id)
+    assignment = outbox.envelope["data"]["event"]["assignment"]
+    assert assignment["ownerGroupId"] == str(owner_group)
+    assert assignment["previousOwnerGroupId"] == str(previous_group)
+    assert isinstance(assignment["ownerGroupId"], str)
+    assert isinstance(assignment["previousOwnerGroupId"], str)
+    _assert_envelope_matches_contract(
+        outbox.envelope, "CustomerProjectAssignmentChangeEvent"
+    )

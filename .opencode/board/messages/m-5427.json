@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T10:10:41.551Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: validate-spec PASS from spec-validator",
+  "body": "PASS. Both digests matched the assignment before and after review (specDigest 5cad0eda737f7e3a180ba80e0fae81afa094fa12be8196131070449e50fc76e0, sourceDigest 9c1750dbd85f7c85b63fe9030b0c159ee837dfa2c64d9653ab8edaff7782a676); intake check: docs/requirements/order-manager-requirements.md confirmed=true (2026-12-25), stale=false. VAL-5 fixed: project-management spec line 348 states one rule (non-member target 403; member target not active, lacking project-manager role or not covering the customer 400 InvalidTarget; project outside the group's queue or person-owned 403) matching scenarios lines 362-366, 380-384, 528-532 (unchanged line numbers) and proposal line 83; proposal line 17 already gave 403 for a target outside the group. factory/log.md entry 6 lists only proposal.md and the project-management spec as changed; byte diff impossible (git shell denied). Studio delta re-verified against web-hosting-stack (no event prefix today, runtime base '/'), event-hub contract and user-token auth; reserved-write contract holds: infra/bin/galaxy.ts absent from proposal Impact and row 33 Writes, declared in full-platform row 8, recorded at proposal line 80. Thread m-5267 verified and closed. Remaining risk: design must route the event hub endpoint and live channel address into WebHostingStack without galaxy.ts; checkout roadmap predates main e0d22fb7 (quoted row only); openspec validate --strict and git diff SKIP (shell denied); dual-role admin reading additive (proposal line 74).",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "61162952-8943-4d3d-9505-7e3dcdd4355e",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5427"
+}

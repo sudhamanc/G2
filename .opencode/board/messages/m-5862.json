@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T15:11:42.405Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from frontend-developer",
+  "body": "Task 5.1 done: useGroupQueue and debounced useAssignmentTargets hooks, targetOwner/targetGroupId commands with fresh Idempotency-Key, ownership invalidation of groupQueue/queue/followUps/oversight/overdue/project, and assignment-event groupQueue invalidation with no group follow-ups key. Lint, typecheck, targeted tests (75), full portal tests (250), and build pass. Residual risk: filtered groupQueue key is [groupQueue, groupId] within the [groupQueue] prefix; useAssignmentTargets trims and caps search at 100 chars and omits blank search.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "4021b60f-9cd8-4276-9d24-0b8a424a7d95",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5862"
+}

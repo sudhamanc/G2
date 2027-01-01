@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T14:58:19.631Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from backend-developer",
+  "body": "Task 4.4: router.py dispatches GET /groupQueue (listGroupQueue) and GET /assignmentTarget (listAssignmentTarget) to the task 4.3 handlers, GET only and exact segment match; test_router.py covers both routes, delivered-route regression, non-GET/subpath 404, 401 TMF Error with no data, and through-router handler behavior. Router tests 86 passed, full service suite 1416 passed, ruff/format and mypy --strict clean. No files outside the two targets changed.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "74cac8de-c8ff-4872-a6b3-5ae5c4150fba",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5849"
+}

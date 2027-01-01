@@ -12,6 +12,7 @@ from typing import Any
 import psycopg
 import pytest
 from fakedb import FakeDSQL, FakeDSQLProvider
+from galaxy_common import directory
 
 from project_management import repository
 
@@ -1105,7 +1106,8 @@ _PAGED_COLLECTION_GOLDENS: tuple[
         "SELECT COUNT(*) FROM project_customer_project",
         (
             "SELECT id, customer_external_id, name, description, state, source, "
-            "created_at, updated_at, owner_user_id, execution_readiness "
+            "created_at, updated_at, owner_user_id, owner_group_id, "
+            "execution_readiness "
             "FROM project_customer_project ORDER BY created_at "
             "LIMIT %s OFFSET %s"
         ),
@@ -1247,7 +1249,8 @@ def test_paged_query_where_fragments_join_byte_identically(conn: FakeDSQL) -> No
         ),
         (
             "SELECT id, customer_external_id, name, description, state, source, "
-            "created_at, updated_at, owner_user_id, execution_readiness "
+            "created_at, updated_at, owner_user_id, owner_group_id, "
+            "execution_readiness "
             "FROM project_customer_project WHERE customer_external_id = %s AND "
             "state = %s AND customer_external_id = ANY(%s) "
             "ORDER BY created_at LIMIT %s OFFSET %s"
@@ -1925,4 +1928,714 @@ def test_four_date_update_helpers_bind_every_value_as_parameter(
         if params:
             for value in params:
                 if isinstance(value, str) and "drop table" in value.lower():
+                    assert value not in sql
+
+
+# --------------------------------------------------------------------------
+# assign-projects-through-user-groups (task 4.1): the ownership data layer —
+# owner_group_id columns, the one-owner conditional updates, the history and
+# rule SQL, the group queue, the ownerGroupId filter and the eligible-target
+# SQL (design › Data model › Repository and domain SQL; ADR-0053)
+# --------------------------------------------------------------------------
+
+_CLAIM_UPDATE_GOLDEN = (
+    "UPDATE project_customer_project SET owner_user_id = %s, "
+    "owner_group_id = NULL, updated_at = now() "
+    "WHERE id = %s AND owner_user_id IS NULL "
+    "AND (owner_group_id IS NULL OR owner_group_id = ANY(%s))"
+)
+_ASSIGN_PERSON_GOLDEN = (
+    "UPDATE project_customer_project SET owner_user_id = %s, "
+    "owner_group_id = NULL, updated_at = now() "
+    "WHERE id = %s AND state = 'active' "
+    "AND ((owner_user_id IS NULL AND owner_group_id IS NULL) "
+    "OR owner_user_id = %s OR owner_group_id = %s)"
+)
+_ASSIGN_GROUP_GOLDEN = (
+    "UPDATE project_customer_project SET owner_group_id = %s, "
+    "owner_user_id = NULL, updated_at = now() "
+    "WHERE id = %s AND state = 'active' "
+    "AND ((owner_user_id IS NULL AND owner_group_id IS NULL) "
+    "OR owner_user_id = %s OR owner_group_id = %s)"
+)
+_HISTORY_INSERT_GOLDEN = (
+    "INSERT INTO project_assignment_history "
+    "(customer_project_id, previous_owner_user_id, previous_owner_group_id, "
+    "owner_user_id, owner_group_id, mode, actor_user_id, acted_at) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
+)
+
+
+def _owner_row(**overrides: Any) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "id": str(uuid.uuid4()),
+        "customer_external_id": "c-1",
+        "name": "Project",
+        "description": None,
+        "state": "active",
+        "source": "manual",
+        "created_at": datetime(2026, 12, 1, tzinfo=UTC),
+        "updated_at": datetime(2026, 12, 1, tzinfo=UTC),
+        "owner_user_id": None,
+        "owner_group_id": None,
+        "execution_readiness": "pending",
+    }
+    row.update(overrides)
+    return row
+
+
+def test_project_reads_carry_owner_group_id(conn: FakeDSQL) -> None:
+    conn.seed(
+        "project_customer_project",
+        [_owner_row(id="proj-g", owner_group_id="g-1")],
+    )
+    row = repository.get_project_by_id(conn, "proj-g")
+    assert row is not None
+    assert row["owner_user_id"] is None
+    assert row["owner_group_id"] == "g-1"
+    assert "owner_group_id" in repository._PROJECT_COLUMNS
+    assert "owner_group_id" in repository._SELECT_PROJECT
+    # One owner at a time: no seeded row carries both columns set.
+    assert len(conn.tables["project_customer_project"]) == 1
+
+
+def test_unassigned_queue_predicate_requires_both_owner_columns_null(
+    conn: FakeDSQL,
+) -> None:
+    assert repository._UNASSIGNED_WHERE == (
+        "owner_user_id IS NULL",
+        "owner_group_id IS NULL",
+    )
+    conn.seed(
+        "project_customer_project",
+        [
+            _owner_row(id="proj-none"),
+            _owner_row(id="proj-person", owner_user_id="pm-1"),
+            _owner_row(id="proj-group", owner_group_id="g-1"),
+        ],
+    )
+    total, page = repository.list_unassigned_projects(conn, offset=0, limit=10)
+    assert total == 1
+    assert [row["id"] for row in page] == ["proj-none"]
+    assert page[0]["owner_group_id"] is None
+    assert page[0]["owner_user_id"] is None
+    assert repository.count_unassigned_projects(conn) == 1
+    assert [sql for sql, _ in conn.executed] == [
+        repository._COUNT_UNASSIGNED,
+        repository._SELECT_UNASSIGNED,
+        repository._COUNT_UNASSIGNED,
+    ]
+    assert "owner_group_id IS NULL" in repository._SELECT_UNASSIGNED
+    assert "owner_group_id IS NULL" in repository._COUNT_UNASSIGNED
+
+
+def test_claim_update_clears_group_owner_and_binds_memberships(
+    conn: FakeDSQL,
+) -> None:
+    assert repository._CLAIM_UPDATE == _CLAIM_UPDATE_GOLDEN
+    conn.seed(
+        "project_customer_project",
+        [
+            _owner_row(id="proj-none"),
+            _owner_row(id="proj-group", owner_group_id="g-1"),
+            _owner_row(id="proj-person", owner_user_id="pm-1"),
+        ],
+    )
+    # An empty membership list matches only the unassigned row — never the
+    # group-owned one (ISS-1 defence in the WHERE predicate).
+    assert (
+        repository.claim_project(
+            conn, project_id="proj-group", caller_user_id="pm-2", member_group_ids=[]
+        )
+        is False
+    )
+    assert (
+        repository.claim_project(
+            conn,
+            project_id="proj-person",
+            caller_user_id="pm-2",
+            member_group_ids=["g-1"],
+        )
+        is False
+    )
+    assert (
+        repository.claim_project(
+            conn, project_id="proj-none", caller_user_id="pm-2", member_group_ids=[]
+        )
+        is True
+    )
+    claimed = repository.get_project_by_id(conn, "proj-none")
+    assert claimed is not None
+    assert claimed["owner_user_id"] == "pm-2"
+    assert claimed["owner_group_id"] is None
+
+    # A member of the owning group claims the group-owned project, clearing
+    # the group column.
+    assert (
+        repository.claim_project(
+            conn,
+            project_id="proj-group",
+            caller_user_id="pm-2",
+            member_group_ids=["g-1"],
+        )
+        is True
+    )
+    claimed_group = repository.get_project_by_id(conn, "proj-group")
+    assert claimed_group is not None
+    assert claimed_group["owner_user_id"] == "pm-2"
+    assert claimed_group["owner_group_id"] is None
+    assert conn.executed[0] == (_CLAIM_UPDATE_GOLDEN, ("pm-2", "proj-group", []))
+    assert conn.executed[2] == (_CLAIM_UPDATE_GOLDEN, ("pm-2", "proj-none", []))
+    assert conn.executed[4] == (_CLAIM_UPDATE_GOLDEN, ("pm-2", "proj-group", ["g-1"]))
+
+
+def test_assign_updates_clear_the_other_owner_column(conn: FakeDSQL) -> None:
+    assert repository._ASSIGN_PERSON_UPDATE == _ASSIGN_PERSON_GOLDEN
+    assert repository._ASSIGN_GROUP_UPDATE == _ASSIGN_GROUP_GOLDEN
+    conn.seed(
+        "project_customer_project",
+        [
+            _owner_row(id="proj-group", owner_group_id="g-1"),
+            _owner_row(id="proj-closed", state="closed"),
+        ],
+    )
+    # Group-owned → person clears owner_group_id and carries the loaded pair.
+    assert (
+        repository.assign_project_to_person(
+            conn,
+            project_id="proj-group",
+            target_owner="pm-2",
+            previous_owner_user_id=None,
+            previous_owner_group_id="g-1",
+        )
+        is True
+    )
+    row = repository.get_project_by_id(conn, "proj-group")
+    assert row is not None
+    assert row["owner_user_id"] == "pm-2"
+    assert row["owner_group_id"] is None
+    assert conn.executed[0] == (
+        _ASSIGN_PERSON_GOLDEN,
+        ("pm-2", "proj-group", None, "g-1"),
+    )
+
+    # Person-owned → group clears owner_user_id.
+    assert (
+        repository.assign_project_to_group(
+            conn,
+            project_id="proj-group",
+            target_group_id="g-2",
+            previous_owner_user_id="pm-2",
+            previous_owner_group_id=None,
+        )
+        is True
+    )
+    row = repository.get_project_by_id(conn, "proj-group")
+    assert row is not None
+    assert row["owner_group_id"] == "g-2"
+    assert row["owner_user_id"] is None
+    assert conn.executed[2] == (
+        _ASSIGN_GROUP_GOLDEN,
+        ("g-2", "proj-group", "pm-2", None),
+    )
+
+    # A stale previous owner matches no row (the SQL NULL = NULL is never true).
+    assert (
+        repository.assign_project_to_group(
+            conn,
+            project_id="proj-group",
+            target_group_id="g-3",
+            previous_owner_user_id="pm-stale",
+            previous_owner_group_id=None,
+        )
+        is False
+    )
+    # The state = 'active' guard refuses a closed project.
+    assert (
+        repository.assign_project_to_person(
+            conn,
+            project_id="proj-closed",
+            target_owner="pm-2",
+            previous_owner_user_id=None,
+            previous_owner_group_id=None,
+        )
+        is False
+    )
+
+
+def test_insert_assignment_history_writes_both_owner_columns(
+    conn: FakeDSQL,
+) -> None:
+    assert repository._ASSIGNMENT_HISTORY_INSERT == _HISTORY_INSERT_GOLDEN
+    acted_at = datetime(2026, 12, 15, 9, 0, tzinfo=UTC)
+    repository.insert_assignment_history(
+        conn,
+        project_id="proj-1",
+        previous_owner_user_id="pm-1",
+        previous_owner_group_id=None,
+        owner_user_id=None,
+        owner_group_id="g-1",
+        mode="assign",
+        actor_user_id="galaxy-admin",
+        acted_at=acted_at,
+    )
+    assert conn.executed == [
+        (
+            _HISTORY_INSERT_GOLDEN,
+            ("proj-1", "pm-1", None, None, "g-1", "assign", "galaxy-admin", acted_at),
+        )
+    ]
+    assert conn.tables["project_assignment_history"][0] == {
+        "customer_project_id": "proj-1",
+        "previous_owner_user_id": "pm-1",
+        "previous_owner_group_id": None,
+        "owner_user_id": None,
+        "owner_group_id": "g-1",
+        "mode": "assign",
+        "actor_user_id": "galaxy-admin",
+        "acted_at": acted_at,
+    }
+
+
+def test_assignment_rule_sql_carries_both_target_columns(conn: FakeDSQL) -> None:
+    assert repository._RULE_COLUMNS == (
+        "id",
+        "priority",
+        "customer_external_id",
+        "target_user_id",
+        "target_group_id",
+        "active",
+        "created_at",
+        "updated_at",
+    )
+    assert repository._INSERT_RULE == (
+        "INSERT INTO project_assignment_rule "
+        "(id, priority, customer_external_id, target_user_id, target_group_id, "
+        "active) VALUES (%s, %s, %s, %s, %s, %s)"
+    )
+    assert repository._UPDATE_RULE == (
+        "UPDATE project_assignment_rule SET priority = %s, customer_external_id = %s, "
+        "target_user_id = %s, target_group_id = %s, active = %s, updated_at = now() "
+        "WHERE id = %s"
+    )
+    assert repository._SELECT_ACTIVE_RULES == (
+        "SELECT id, priority, customer_external_id, target_user_id, "
+        "target_group_id, active, created_at, updated_at "
+        "FROM project_assignment_rule WHERE active = %s ORDER BY priority ASC"
+    )
+    created = repository.insert_assignment_rule(
+        conn,
+        rule_id="r-1",
+        priority=10,
+        customer_external_id="c-1",
+        target_user_id=None,
+        target_group_id="g-1",
+        active=True,
+    )
+    assert created["target_user_id"] is None
+    assert created["target_group_id"] == "g-1"
+    found = repository.get_assignment_rule_by_id(conn, "r-1")
+    assert found is not None
+    assert found["target_group_id"] == "g-1"
+
+    updated = repository.update_assignment_rule(
+        conn,
+        rule_id="r-1",
+        priority=20,
+        customer_external_id="c-2",
+        target_user_id="pm-1",
+        target_group_id=None,
+        active=True,
+    )
+    assert updated["target_user_id"] == "pm-1"
+    assert updated["target_group_id"] is None
+
+    assert [rule["id"] for rule in repository.list_active_assignment_rules(conn)] == [
+        "r-1"
+    ]
+    total, rows = repository.list_assignment_rules(
+        conn, offset=0, limit=10, active=True, customer_external_id="c-2"
+    )
+    assert total == 1
+    assert rows[0]["target_user_id"] == "pm-1"
+    total, rows = repository.list_assignment_rules(
+        conn, offset=0, limit=10, active=False
+    )
+    assert total == 0
+
+    repository.delete_assignment_rule(conn, rule_id="r-1")
+    assert repository.get_assignment_rule_by_id(conn, "r-1") is None
+
+
+def test_group_queue_lists_group_owned_projects_fifo(conn: FakeDSQL) -> None:
+    assert repository._GROUP_QUEUE_ALL_WHERE == ("owner_group_id IS NOT NULL",)
+    assert repository._GROUP_QUEUE_SCOPED_WHERE == ("owner_group_id = ANY(%s)",)
+    assert repository._GROUP_QUEUE_ONE_WHERE == ("owner_group_id = %s",)
+    conn.seed(
+        "project_customer_project",
+        [
+            _owner_row(
+                id="proj-b",
+                owner_group_id="g-1",
+                created_at=datetime(2026, 12, 2, tzinfo=UTC),
+            ),
+            _owner_row(
+                id="proj-a",
+                owner_group_id="g-1",
+                created_at=datetime(2026, 12, 2, tzinfo=UTC),
+            ),
+            _owner_row(
+                id="proj-c",
+                owner_group_id="g-1",
+                created_at=datetime(2026, 12, 1, tzinfo=UTC),
+            ),
+            _owner_row(
+                id="proj-d",
+                owner_group_id="g-2",
+                created_at=datetime(2026, 12, 1, tzinfo=UTC),
+            ),
+            _owner_row(id="proj-none"),
+            _owner_row(id="proj-person", owner_user_id="pm-1"),
+        ],
+    )
+    conn.executed.clear()
+    total, page = repository.list_group_queue(conn, group_id="g-1", offset=0, limit=10)
+    assert total == 3
+    assert [row["id"] for row in page] == ["proj-c", "proj-a", "proj-b"]
+    assert conn.executed == [
+        (
+            ("SELECT COUNT(*) FROM project_customer_project WHERE owner_group_id = %s"),
+            ("g-1",),
+        ),
+        (
+            repository._SELECT_PROJECT + " WHERE owner_group_id = %s "
+            "ORDER BY created_at ASC, id ASC LIMIT %s OFFSET %s",
+            ("g-1", 10, 0),
+        ),
+    ]
+
+    conn.executed.clear()
+    total, page = repository.list_group_queue(
+        conn, group_ids=["g-1"], offset=0, limit=10
+    )
+    assert total == 3
+    assert [row["id"] for row in page] == ["proj-c", "proj-a", "proj-b"]
+    assert conn.executed == [
+        (
+            (
+                "SELECT COUNT(*) FROM project_customer_project "
+                "WHERE owner_group_id = ANY(%s)"
+            ),
+            (["g-1"],),
+        ),
+        (
+            repository._SELECT_PROJECT + " WHERE owner_group_id = ANY(%s) "
+            "ORDER BY created_at ASC, id ASC LIMIT %s OFFSET %s",
+            (["g-1"], 10, 0),
+        ),
+    ]
+
+    # A caller in no group gets the empty list bind, which matches nothing.
+    total, page = repository.list_group_queue(conn, group_ids=[], offset=0, limit=10)
+    assert total == 0
+    assert page == []
+
+    # A platform admin with no group named sees every group-owned project.
+    total, page = repository.list_group_queue(conn, admin=True, offset=0, limit=10)
+    assert total == 4
+    assert {row["id"] for row in page} == {"proj-a", "proj-b", "proj-c", "proj-d"}
+    assert conn.executed[-2:] == [
+        (
+            (
+                "SELECT COUNT(*) FROM project_customer_project "
+                "WHERE owner_group_id IS NOT NULL"
+            ),
+            (),
+        ),
+        (
+            repository._SELECT_PROJECT + " WHERE owner_group_id IS NOT NULL "
+            "ORDER BY created_at ASC, id ASC LIMIT %s OFFSET %s",
+            (10, 0),
+        ),
+    ]
+
+
+def test_list_projects_owner_group_id_filter_narrows_count_and_page(
+    conn: FakeDSQL,
+) -> None:
+    conn.seed(
+        "project_customer_project",
+        [
+            _owner_row(id="proj-g1", customer_external_id="c-1", owner_group_id="g-1"),
+            _owner_row(id="proj-g2", customer_external_id="c-2", owner_group_id="g-2"),
+            _owner_row(id="proj-none", customer_external_id="c-1"),
+        ],
+    )
+    conn.executed.clear()
+    total, rows = repository.list_projects(
+        conn, offset=0, limit=10, owner_group_id="g-1"
+    )
+    assert total == 1
+    assert [row["id"] for row in rows] == ["proj-g1"]
+    assert [sql for sql, _ in conn.executed] == [
+        "SELECT COUNT(*) FROM project_customer_project WHERE owner_group_id = %s",
+        repository._SELECT_PROJECT
+        + " WHERE owner_group_id = %s ORDER BY created_at LIMIT %s OFFSET %s",
+    ]
+    assert conn.executed[0][1] == ("g-1",)
+    assert conn.executed[1][1] == ("g-1", 10, 0)
+
+    # Combined with the PM row-filter and the state filter.
+    total, rows = repository.list_projects(
+        conn,
+        offset=0,
+        limit=10,
+        owner_group_id="g-1",
+        row_filter=["c-1"],
+        state="active",
+    )
+    assert total == 1
+    assert [row["id"] for row in rows] == ["proj-g1"]
+
+
+def test_eligible_target_sql_matches_the_design_constants_and_search_escape() -> None:
+    assert repository._DISPLAY_NAME_SQL == directory.DISPLAY_NAME_SQL
+    assert repository._ELIGIBLE_PERSON_WHERE == (
+        "u.status = 'active' "
+        "AND EXISTS (SELECT 1 FROM identity_user_role ur "
+        "JOIN identity_role r ON r.id = ur.role_id "
+        "WHERE ur.user_id = u.user_id AND r.name = 'customerProjectManager') "
+        "AND (EXISTS (SELECT 1 FROM identity_customer_assignment ca "
+        "WHERE ca.user_id = u.user_id AND ca.customer_key = %s) "
+        "OR EXISTS (SELECT 1 FROM identity_user_group_member m "
+        "JOIN identity_user_group_customer c ON c.group_id = m.group_id "
+        "WHERE m.user_id = u.user_id AND c.customer_key = %s))"
+    )
+    assert repository._ELIGIBLE_PERSON_GROUP_PREDICATE == (
+        " AND EXISTS (SELECT 1 FROM identity_user_group_member gm "
+        "WHERE gm.user_id = u.user_id AND gm.group_id = %s)"
+    )
+    assert repository._ELIGIBLE_PERSON_SEARCH_PREDICATE == (
+        " AND (" + repository._DISPLAY_NAME_SQL + " ILIKE %s ESCAPE '\\' "
+        "OR EXISTS (SELECT 1 FROM identity_user_group_member sm "
+        "JOIN identity_user_group g ON g.id = sm.group_id "
+        "WHERE sm.user_id = u.user_id AND g.name ILIKE %s ESCAPE '\\'))"
+    )
+    assert (
+        repository._ELIGIBLE_PERSON_SEARCH_PREDICATE.count("ILIKE %s ESCAPE '\\'") == 2
+    )
+    assert repository._ELIGIBLE_TASK_WHERE == (
+        "u.status = 'active' AND u.user_id <> COALESCE(%s, '')"
+    )
+    assert repository._ELIGIBLE_GROUP_SEARCH_PREDICATE == (
+        " WHERE g.name ILIKE %s ESCAPE '\\'"
+    )
+
+    count_sql, page_sql = repository.eligible_person_statements()
+    assert count_sql == (
+        "SELECT count(*) FROM identity_user u WHERE "
+        + repository._ELIGIBLE_PERSON_WHERE
+    )
+    assert page_sql == (
+        "SELECT u.user_id, "
+        + repository._DISPLAY_NAME_SQL
+        + " AS display_name FROM identity_user u WHERE "
+        + repository._ELIGIBLE_PERSON_WHERE
+        + " ORDER BY display_name ASC, u.user_id ASC LIMIT %s OFFSET %s"
+    )
+    group_count, group_page = repository.eligible_group_statements()
+    assert group_count == "SELECT count(*) FROM identity_user_group g"
+    assert group_page == (
+        "SELECT g.id, g.name FROM identity_user_group g "
+        "ORDER BY g.name_normalized ASC, g.id ASC LIMIT %s OFFSET %s"
+    )
+
+
+def test_eligible_person_statements_filter_and_escape_through_the_fake() -> None:
+    conn = FakeDSQL()
+    conn.seed_identity_user(
+        "pm-active", email="ann@example.internal", display_name="Ann Cover"
+    )
+    conn.seed_identity_user(
+        "pm-percent", email="p@example.internal", display_name="100% Coverage"
+    )
+    conn.seed_identity_user(
+        "pm-other", email="x@example.internal", display_name="100X Coverage"
+    )
+    conn.seed_identity_user(
+        "pm-group-only", email="go@example.internal", display_name="Group Only"
+    )
+    conn.seed_identity_user(
+        "pm-inactive",
+        email="i@example.internal",
+        display_name="Idle PM",
+        status="disabled",
+    )
+    conn.seed_identity_user(
+        "user-no-role", email="n@example.internal", display_name="No Role"
+    )
+    conn.seed("identity_role", [{"id": "role-pm", "name": "customerProjectManager"}])
+    conn.seed(
+        "identity_user_role",
+        [
+            {"user_id": user_id, "role_id": "role-pm"}
+            for user_id in (
+                "pm-active",
+                "pm-percent",
+                "pm-other",
+                "pm-group-only",
+                "pm-inactive",
+            )
+        ],
+    )
+    conn.seed(
+        "identity_customer_assignment",
+        [
+            {"user_id": user_id, "customer_key": "c-1"}
+            for user_id in (
+                "pm-active",
+                "pm-percent",
+                "pm-other",
+                "pm-inactive",
+                "user-no-role",
+            )
+        ],
+    )
+    conn.seed_user_group("g-1", "Connectivity PMs")
+    conn.seed_user_group_member("g-1", "pm-group-only")
+    conn.seed_user_group_customer("g-1", "c-1")
+
+    count_sql, page_sql = repository.eligible_person_statements()
+    assert conn.execute(count_sql, ("c-1", "c-1")).fetchall() == [(4,)]
+    assert conn.execute(page_sql, ("c-1", "c-1", 10, 0)).fetchall() == [
+        ("pm-percent", "100% Coverage"),
+        ("pm-other", "100X Coverage"),
+        ("pm-active", "Ann Cover"),
+        ("pm-group-only", "Group Only"),
+    ]
+
+    # The search pattern is escaped once through directory.escape_like: a
+    # literal '%' matches only the literal '%' row, never a wildcard.
+    search_count, search_page = repository.eligible_person_statements(search=True)
+    pattern = f"%{directory.escape_like('100%')}%"
+    assert conn.execute(search_count, ("c-1", "c-1", pattern, pattern)).fetchall() == [
+        (1,)
+    ]
+    assert conn.execute(
+        search_page, ("c-1", "c-1", pattern, pattern, 10, 0)
+    ).fetchall() == [("pm-percent", "100% Coverage")]
+
+    # The search also matches a group name (the group membership EXISTS).
+    group_pattern = f"%{directory.escape_like('Connectivity')}%"
+    assert conn.execute(
+        search_count, ("c-1", "c-1", group_pattern, group_pattern)
+    ).fetchall() == [(1,)]
+    assert conn.execute(
+        search_page, ("c-1", "c-1", group_pattern, group_pattern, 10, 0)
+    ).fetchall() == [("pm-group-only", "Group Only")]
+
+    # The group-membership predicate is appended only for the owning group's
+    # administrator.
+    group_count, group_page = repository.eligible_person_statements(group_filter=True)
+    assert conn.execute(group_count, ("c-1", "c-1", "g-1")).fetchall() == [(1,)]
+    assert conn.execute(group_page, ("c-1", "c-1", "g-1", 10, 0)).fetchall() == [
+        ("pm-group-only", "Group Only")
+    ]
+
+    # Task targets: active users other than the task's current owner (None
+    # excludes nobody), searchable with the same escaped predicate.
+    task_count, task_page = repository.eligible_person_statements(task=True)
+    assert conn.execute(task_count, ("pm-active",)).fetchall() == [(4,)]
+    assert conn.execute(task_count, (None,)).fetchall() == [(5,)]
+    task_search_count, task_search_page = repository.eligible_person_statements(
+        task=True, search=True
+    )
+    task_pattern = f"%{directory.escape_like('group')}%"
+    assert conn.execute(
+        task_search_count, ("pm-active", task_pattern, task_pattern)
+    ).fetchall() == [(1,)]
+    assert conn.execute(
+        task_search_page, ("pm-active", task_pattern, task_pattern, 10, 0)
+    ).fetchall() == [("pm-group-only", "Group Only")]
+    assert conn.execute(task_page, ("pm-active", 10, 0)).fetchall() == [
+        ("pm-percent", "100% Coverage"),
+        ("pm-other", "100X Coverage"),
+        ("pm-group-only", "Group Only"),
+        ("user-no-role", "No Role"),
+    ]
+
+
+def test_eligible_group_statements_list_and_search_groups() -> None:
+    conn = FakeDSQL()
+    conn.seed_user_group("g-1", "Connectivity PMs")
+    conn.seed_user_group("g-2", "Field Services")
+    count_sql, page_sql = repository.eligible_group_statements()
+    assert conn.execute(count_sql).fetchall() == [(2,)]
+    assert conn.execute(page_sql, (10, 0)).fetchall() == [
+        ("g-1", "Connectivity PMs"),
+        ("g-2", "Field Services"),
+    ]
+    search_count, search_page = repository.eligible_group_statements(search=True)
+    pattern = f"%{directory.escape_like('connect')}%"
+    assert conn.execute(search_count, (pattern,)).fetchall() == [(1,)]
+    assert conn.execute(search_page, (pattern, 10, 0)).fetchall() == [
+        ("g-1", "Connectivity PMs")
+    ]
+
+
+def test_new_ownership_sql_binds_every_value(conn: FakeDSQL) -> None:
+    """T4: every new ownership/eligible-target value travels as a bound
+    parameter — the SQL text never carries user input."""
+    evil = "g-1' OR '1'='1"
+    conn.seed(
+        "project_customer_project",
+        [_owner_row(id="proj-1", owner_group_id=evil)],
+    )
+    repository.list_projects(conn, owner_group_id=evil)
+    repository.list_group_queue(conn, group_id=evil)
+    repository.list_group_queue(conn, group_ids=[evil])
+    repository.claim_project(
+        conn, project_id=evil, caller_user_id=evil, member_group_ids=[evil]
+    )
+    repository.assign_project_to_person(
+        conn,
+        project_id=evil,
+        target_owner=evil,
+        previous_owner_user_id=evil,
+        previous_owner_group_id=evil,
+    )
+    repository.assign_project_to_group(
+        conn,
+        project_id=evil,
+        target_group_id=evil,
+        previous_owner_user_id=evil,
+        previous_owner_group_id=evil,
+    )
+    repository.insert_assignment_history(
+        conn,
+        project_id=evil,
+        previous_owner_user_id=evil,
+        previous_owner_group_id=evil,
+        owner_user_id=evil,
+        owner_group_id=evil,
+        mode="assign",
+        actor_user_id=evil,
+        acted_at=datetime.now(UTC),
+    )
+    repository.insert_assignment_rule(
+        conn,
+        rule_id=evil,
+        priority=1,
+        customer_external_id=evil,
+        target_user_id=None,
+        target_group_id=evil,
+        active=True,
+    )
+    for sql, params in conn.executed:
+        lowered = sql.lower()
+        assert "or '1'='1" not in lowered
+        assert "drop table" not in lowered
+        if params:
+            for value in params:
+                if isinstance(value, str) and "or '1'='1" in value:
                     assert value not in sql

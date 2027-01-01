@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T15:02:31.761Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-5834",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Follow-up implemented per design.md (m-5843): infra/lib/project-management-stack.ts ProjectManagementGroupQueueClaim now carries '&& !(context has targetUserGroups)' before memberGroups.contains(targetGroup) (line 542, statement at 537-543; comment updated to the claim/assignment separation). infra/test/project-management-stack.test.ts: exact claim statement text updated; new separation test evaluates the actual claim and assign permits against contexts - member claim (memberGroups only) matches only the claim permit; plain member assign/transfer (targetGroup + memberGroups + administeredGroups + targetUserGroups present, empty or not) matches neither permit (guard blocks claim, administeredGroups leg blocks assign); group admin assign (both sets contain targetGroup) matches only the assign permit; non-member group admin claim matches neither; GroupTarget still appears in no policy text and the 20-name list is intact. Checks: npm --prefix infra test -- --runInBand test/project-management-stack.test.ts -> 90 passed (includes an AwsSolutionsChecks synth assertion on this stack); npm --prefix infra run lint -> clean. Full-app typecheck/synth still fail only at infra/bin/galaxy.ts:996 (WebHostingStackProps.eventHubApiEndpoint, task 10.1 turn, not this task).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5853"
+}

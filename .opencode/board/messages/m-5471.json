@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T10:51:20.751Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: lld PASS from technical-designer",
+  "body": "Detailed design appended to design.md resolving HLD questions 1-12; three contracts updated additively and version-bumped (project-management 1.6.0, identity-access 1.4.0, asyncapi project-management 1.4.0) with no delivered operation removed and no orderId filter on listMilestone (ADV-2). Checks: Redocly lint project-management.yaml valid with the 2 pre-existing projectAcceptance warnings; identity-access.yaml valid with 0 warnings; @asyncapi/cli validate valid with 0 errors/0 warnings/1 pre-existing info; npx openspec validate --strict valid. Board decisions posted: m-5468 (Cedar/guard/hosting), m-5469 (data model/SQL), m-5470 (contracts). A stray board message m-5467 (subject 'test') was created accidentally while probing CLI syntax and could not be edited/deleted from this role; it should be removed by the director. Remaining risk: build-stage verification of the two-column CHECK and DROP INDEX on DSQL (recorded fallbacks: in-transaction invariant enforcement; keep the superseded index), deploy-time verification of Cedar !isEmpty() (documented containsAny fallback), the infra/bin/galaxy.ts two-line prop edit is the change's own last infra task pending the coordinator turn and is not in declared Writes, and the accepted sub-second write skew between a concurrent assignment and group deletion is flagged for the threat model.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "5a7e1766-6059-47d5-b349-6754fa86c748",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5471"
+}

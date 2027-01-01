@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T06:31:52.878Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Tasks on group-owned projects have no owner; owner labels use the directory display-name field",
+  "body": "VAL-3 resolution. A task created on a project owned by a user group has no owner (nothing to default to, since task ownership is always a person), and task assignment to a user group is not offered (400 naming that a task can only be assigned to a person). A group admin does not gain task reassignment: the delivered authorities stand (owning project manager, supervising program manager, platform admin), so a task on a group-owned project is reassignable by a platform admin only. VAL-4 resolution. The owner label is the response's own display-name field, carrying the directory display name (recorded name, else email address, else the user identifier — the seeded user pm-noemail has neither name nor email, so its display name is its identifier). The prohibition applies to the field choice: the identifier MUST NOT stand in for the display name when the directory records a name or an email. This makes the identity-access fallback and the owner-label rules satisfiable together. Alternatives rejected: forbidding identifier labels outright (unsatisfiable for pm-noemail); dropping the email fallback (leaves most seeded users with no readable name).",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/specs/project-management/spec.md",
+    "openspec/changes/assign-projects-through-user-groups/specs/identity-access/spec.md",
+    "openspec/changes/assign-projects-through-user-groups/specs/project-portal/spec.md"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5260"
+}

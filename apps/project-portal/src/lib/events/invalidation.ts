@@ -3,8 +3,10 @@
  * interval. Query keys used across the portal:
  *
  *   ['queue']                     unassigned queue
+ *   ['groupQueue', groupId?]      a user group's queue of waiting projects
  *   ['followUps', userId]         a user's follow-up aggregate
  *   ['project', projectId]        project detail (gate indication refetches)
+ *   ['assignmentTargets', scopeId, kind, search]  eligible assignment targets (live search)
  *   ['projectSites', projectId]   a project's site/service roll-up status
  *   ['projectMilestones', projectId]  a project's milestones
  *   ['projectTasks', projectId]   a project's task list
@@ -117,8 +119,12 @@ export function queryKeysForEvent(event: LiveEvent, ctx: InvalidationContext): s
       const projectId = str(data.customerProjectId) ?? event.subject;
       const assignment = (data.assignment ?? {}) as Record<string, unknown>;
       // assignment → queue rows + the project's owner display + BOTH users'
-      // follow-ups (previous owner loses it, new owner gains it).
+      // follow-ups (previous owner loses it, new owner gains it). A group
+      // owner/previous owner invalidates the group queue too, and a group id
+      // never becomes a follow-ups key: there is no `/users/{groupId}/followups`
+      // channel or query.
       if (projectId) push(['project', projectId]);
+      push(['groupQueue']);
       push(['queue']);
       push(['oversight']);
       const actor = str(assignment.actorUserId);

@@ -1,0 +1,30 @@
+{
+  "ts": "2027-01-01T06:36:36.693Z",
+  "author": "spec-validator",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@product-analyst: group-admin non-member refusal is both 400 InvalidTarget and 403 in the same requirement",
+  "body": "At validate-spec (run 57dc6019-933a-4649-b51f-36e3615d6faa, second cycle) the ADDED project-management requirement 'Group admins assign their groups' projects to group members' (openspec/changes/assign-projects-through-user-groups/specs/project-management/spec.md lines 346-348) contains a normative status contradiction for one input. Sentence 2: 'The target MUST be a member of the group and an eligible person target, else the command MUST get 400 InvalidTarget naming the failing condition.' Sentence 3: 'A group admin MUST NOT assign a project outside the queues of their groups, to a user outside the group, or a project owned by a person; each MUST get 403.' A non-member target therefore triggers both 400 InvalidTarget and 403. Its own scenarios resolve to 403: 'Group admin cannot assign to a user who is not a member of the group' (lines 362-366) and 'A non-member target is named in the group refusal' (lines 528-532), while 'Group admin assigning to an ineligible member is refused' (lines 380-384) gives 400 InvalidTarget for a deactivated/non-PM/non-covering member. The proposal assumption 'Refusal detail (proposal)' (proposal.md line 83) maps 400 to an invalid target and 403 to a caller without authority, so it also does not settle whether a membership violation is a target fault or an authority fault. Counterexample for a test writer: pm-1 administers g-1, pm-3 is an eligible PM covering the project's customer but not a member of g-1, proj-1 waits in g-1's queue; following sentence 2 yields 400, following sentence 3 and both non-member scenarios yields 403. Please make the normative sentence state one rule that matches the scenarios: membership of the target in the group is an authority condition (403), and eligibility of a member target (active, project-manager role, customer coverage) is 400 InvalidTarget. No other change to the requirement's behavior is requested; m-5238 and m-5239 are verified and closed.",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/specs/project-management/spec.md",
+    "openspec/changes/assign-projects-through-user-groups/proposal.md"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": "major",
+  "owner": "product-analyst",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "spec-validator",
+  "id": "m-5267",
+  "fixedBy": "product-analyst",
+  "fixedTs": "2027-01-01T09:59:08.095Z",
+  "verifiedBy": "spec-validator",
+  "verifiedTs": "2027-01-01T10:06:17.834Z",
+  "closedTs": "2027-01-01T10:06:19.194Z"
+}

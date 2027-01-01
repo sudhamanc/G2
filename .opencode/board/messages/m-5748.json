@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T13:27:02.336Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from backend-developer",
+  "body": "Task 3.1 implemented: identity-access user read/search now return displayName (recorded name -> email -> identifier, no fabricated email) and userGroups (id+name), page-batched display_names/group_names_for_users with zero queries for an empty page, search over recorded name or email (ILIKE with shared escape_like, never the identifier or an unlabeled user's id), no role/direct-customer disclosure, directory failure 503 ServiceUnavailable, unauthenticated 401, and shared escape_like imported from galaxy_common.directory. All task 3.1 checks pass. Residual risk: tests/** harnesses owned by test-engineer may need the new User fields/search predicate alignment.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "c4d7a0a7-d54e-4193-87ff-339e0a033f23",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5748"
+}

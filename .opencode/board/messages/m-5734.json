@@ -1,0 +1,27 @@
+{
+  "ts": "2027-01-01T13:20:07.466Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 6.5 hosting props, Studio event-hub forwarding and Portal live channel — review request",
+  "body": "Task 6.5 implemented test-first. Files: infra/lib/web-hosting-stack.ts, infra/test/web-hosting-stack.test.ts. Studio distribution adds /tmf-api/event/* to the event hub host with ALLOW_ALL / CACHING_DISABLED / ALL_VIEWER_EXCEPT_HOST_HEADER / HTTPS_ONLY; Portal has no event-hub behavior; Studio runtime config adds VITE_EVENT_HUB_API_BASE_URL='/'; Portal runtime config and CSP connect-src carry VITE_APPSYNC_EVENTS_URL and wss://<host> only when portalLiveChannelUrl is passed; malformed prop throws at synth (ADV-4, regex wss://<host>/event/realtime). Risky spots to check: (1) WebHostingStackProps.apis is typed Omit<WebHostingApis,'eventHub'> because eventHub arrives via the required eventHubApiEndpoint prop (design's pick({...props.apis, eventHub: props.eventHubApiEndpoint})); WebHostingApis.eventHub is required and PREFIX gains '/tmf-api/event/*'. (2) The ADV-4 shape check accepts token-bearing values (wss://<Token>/event/realtime), verified against CDK token string form; derivation is Fn.select(2, Fn.split('/', url)). (3) infra typecheck currently reports exactly one error: bin/galaxy.ts:996 lacks the required eventHubApiEndpoint (reserved for task 10.1); zero diagnostics in the two changed files. Checks: npm --prefix infra test -- --runInBand test/web-hosting-stack.test.ts => 29 passed; npm --prefix infra run lint => clean; cdk-nag AwsSolutionsChecks synth of WebHostingStack (with both props) => zero findings. Verify: 29 tests cover delivered assertions plus Studio event-hub origin/behavior, Portal absence, exact connect-src with and without the prop, runtime config keys, no key/secret, ADV-4 throws for 7 malformed values.",
+  "refs": [
+    "infra/lib/web-hosting-stack.ts",
+    "infra/test/web-hosting-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5734",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T16:30:06.295Z"
+}

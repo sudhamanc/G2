@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T11:07:02.862Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "ADV-3 (minor, advisory) — validate the SSM-resolved project-management base URL before forwarding the caller's bearer token",
+  "body": "Threat-model advisory ADV-3 (minor, non-blocking; owner technical-designer). The group-deletion guard sends an admin's access token to the host in the SSM parameter /galaxy/<env>/project-management/api-endpoint (design.md:1936-1955). The parameter is in-account and written only by the project-management stack, so the risk is low, but the token is an admin's bearer: before use, assert the resolved value is https:// on the expected project-management API host pattern (the account's *.execute-api.us-east-2.amazonaws.com host) and fail closed 503 otherwise. Mirrors the delivered project-ordering ProjectClient convention.",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5491"
+}

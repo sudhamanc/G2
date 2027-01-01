@@ -36,7 +36,12 @@ def _seed_directory(conn: Any, *, pm_status: str = "active") -> None:
 
 
 def _seed_rule(
-    conn: Any, *, customer: str = CUSTOMER, target: str = PM_SUB, priority: int = 10
+    conn: Any,
+    *,
+    customer: str = CUSTOMER,
+    target: str | None = PM_SUB,
+    target_group: str | None = None,
+    priority: int = 10,
 ) -> None:
     conn.seed(
         "project_assignment_rule",
@@ -46,6 +51,7 @@ def _seed_rule(
                 "priority": priority,
                 "customer_external_id": customer,
                 "target_user_id": target,
+                "target_group_id": target_group,
                 "active": True,
                 "created_at": NOW,
                 "updated_at": NOW,
@@ -63,7 +69,7 @@ def _unassigned_queue_ids(conn: Any) -> set[str]:
     return {
         str(row["id"])
         for row in conn.tables.get("project_customer_project", [])
-        if row.get("owner_user_id") is None
+        if row.get("owner_user_id") is None and row.get("owner_group_id") is None
     }
 
 
@@ -221,3 +227,107 @@ def test_rule_change_takes_effect_for_the_next_project(
     assert len(active) == 1
     # The fresh project follows the updated rule (pm-2), with no redeployment.
     assert active[0]["owner_user_id"] == "user-pm2"
+
+
+# --------------------------------------------------------------------------
+# assign-projects-through-user-groups (task 4.2) — a rule targeting a user
+# group assigns the project to the group's queue; a missing group skips
+# targetGroupMissing and leaves the project unassigned (fail-safe)
+# --------------------------------------------------------------------------
+
+
+def test_rule_group_target_assigns_creation_to_group_queue(
+    dsql: Any, order_client: Any, party_client: Any, vp: Any, publisher: Any
+) -> None:
+    """Spec › A rule targeting a user group assigns the project to the group's
+    queue: the matched group rule owns the new project (owner_group_id set,
+    owner_user_id null), records history mode rule with actor = the rule id,
+    and publishes one assignment event naming the group and the rule."""
+    dsql.seed_user_group("g-1", "Connectivity PMs")
+    _seed_rule(dsql, target=None, target_group="g-1")
+    _setup_order(order_client, party_client)
+
+    projection.ensure_project(ORDER_ID)
+
+    projects = dsql.tables["project_customer_project"]
+    assert len(projects) == 1
+    project = projects[0]
+    # The group owns the project; no person owner (one owner at a time).
+    assert project["owner_group_id"] == "g-1"
+    assert project["owner_user_id"] is None
+    # It is not in the shared unassigned queue (both owner columns set/null).
+    assert str(project["id"]) not in _unassigned_queue_ids(dsql)
+
+    history = dsql.tables.get("project_assignment_history", [])
+    assert len(history) == 1
+    assert history[0]["mode"] == "rule"
+    assert history[0]["previous_owner_user_id"] is None
+    assert history[0]["previous_owner_group_id"] is None
+    assert history[0]["owner_user_id"] is None
+    assert history[0]["owner_group_id"] == "g-1"
+    # The rule is the actor (ADR-0053 decision 7 / D8).
+    assert history[0]["actor_user_id"] == "rule-1"
+
+    assignment_events = [
+        envelope
+        for envelope in publisher.published
+        if envelope["type"]
+        == "galaxy.project-management.CustomerProjectAssignmentChangeEvent"
+    ]
+    assert len(assignment_events) == 1
+    envelope = assignment_events[0]
+    assert envelope["subject"] == str(project["id"])
+    assignment_body = envelope["data"]["event"]["assignment"]
+    assert assignment_body["mode"] == "rule"
+    assert assignment_body["ownerGroupId"] == "g-1"
+    assert assignment_body["ownerUserId"] is None
+    assert assignment_body["previousOwnerGroupId"] is None
+    assert assignment_body["previousOwnerUserId"] is None
+    assert assignment_body["actorUserId"] == "rule-1"
+
+
+def test_rule_group_target_missing_leaves_project_unassigned(
+    dsql: Any,
+    order_client: Any,
+    party_client: Any,
+    vp: Any,
+    caplog: Any,
+) -> None:
+    """Spec › A rule whose target group was deleted leaves the project
+    unassigned: creation succeeds, the project stays in the shared unassigned
+    queue, no assignment is recorded, and one warning log carries the pinned
+    reason targetGroupMissing with the project, customer and rule id."""
+    import logging
+
+    caplog.set_level(logging.WARNING, logger="project_management.domain.assignment")
+    # The rule names a group that does not exist (deleted after the rule).
+    _seed_rule(dsql, target=None, target_group="g-missing")
+    _setup_order(order_client, party_client)
+
+    projection.ensure_project(ORDER_ID)
+
+    projects = dsql.tables["project_customer_project"]
+    assert len(projects) == 1
+    project = projects[0]
+    # Creation succeeded; the project remains unassigned (fail-safe).
+    assert project.get("owner_group_id") is None
+    assert project["owner_user_id"] is None
+    assert str(project["id"]) in _unassigned_queue_ids(dsql)
+    assert dsql.tables.get("project_assignment_history", []) == []
+    # The creation event is written; no CustomerProjectAssignmentChangeEvent.
+    assert not any(
+        row.get("event_type") == "CustomerProjectAssignmentChangeEvent"
+        for row in dsql.tables.get("project_outbox", [])
+    )
+
+    warnings = [
+        record
+        for record in caplog.records
+        if record.levelname == "WARNING" and getattr(record, "reason", None)
+    ]
+    assert len(warnings) == 1
+    record = warnings[0]
+    assert record.reason == "targetGroupMissing"
+    assert record.project_id == str(project["id"])
+    assert record.customer == CUSTOMER
+    assert record.rule_id == "rule-1"

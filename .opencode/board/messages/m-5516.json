@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T11:15:11.279Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-5493",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "ADV-5 applied in design.md (proposal.md not edited per the assignment): the wording is corrected - the delivered customer-scoped listCustomerProject (PGM oversight view) still lists a group-owned project of a covered customer with the group as its owner (the row filter is customer-scoped, not owner-scoped, unchanged and not a security boundary); only the follow-ups views (keyed on owner_user_id) exclude a group-owned project. Corrected in the HLD test criteria and the integration-test criteria; the UI section names apps/project-portal/src/routes/OversightView.tsx rendering ownerDisplayName (today ownerUserId) for the owner column, and records that the stale proposal.md:73 assumption is superseded by this design wording for archive reconciliation. No owner filter is added to the override read.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5516"
+}

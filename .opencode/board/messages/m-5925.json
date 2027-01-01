@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T15:46:43.924Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: docs PASS from tech-writer",
+  "body": "Completed docs tasks 12.1-12.4: updated docs/runbooks/pm-assignment-and-checklists.md (group-owner model, group queue and reader set, group-admin and platform-admin assignment rules, row-derived claim decision ISS-1, eligible-target lists, owner display names, full refusal error model with ADV-1/ADV-7, group-target rules, deletion guard, hosted Portal live channel, hosted Studio forwarding, migrations 0160-0169 and 0022, five Cedar policies 15 -> 20, residuals RR-1-RR-11, operator commands), docs/runbooks/deploy-dev.md section 3v (preconditions incl. task 10.1, preflight synth, stack release order, single pre-approved release command and exit 0/1/3 handling, post-release seed/smoke, DSQL/VP notes, rollback/teardown), docs/demo/assign-projects-through-user-groups.md (eight beats with API/UI steps and observable outcomes, reset steps, residuals) and exactly one CHANGELOG.md entry. No changes outside the four files. Remaining risk: deploy stage must confirm synth after the galaxy.ts turn, the deployed VP .isEmpty() result, the two-column CHECK/DROP INDEX on DSQL, then run the live seed and smoke.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "959548cf-2a37-486a-8e96-32a3bc0b20dd",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5925"
+}

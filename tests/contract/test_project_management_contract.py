@@ -85,13 +85,26 @@ from project_management_wsgi import (
     ADMIN_CALLER,
     CUSTOMER_A,
     CUSTOMER_B,
+    DISABLED_SUB,
+    DUE_TS,
+    GROUP_ADMIN_CALLER,
+    GROUP_ADMIN_SUB,
+    GROUP_G1_ID,
+    GROUP_G1_NAME,
+    GROUP_G2_ID,
+    GROUP_G2_NAME,
+    GROUP_MEMBER_CALLER,
+    GROUP_MEMBER_SUB,
     IDEMPOTENCY_TABLE,
     INTERNAL_READ_ONLY_CALLER,
     INTERNAL_READ_ONLY_SUB,
     MS_A_ID,
+    ORDER_OPERATIONS_CALLER,
     PGM_CALLER,
     PGM_SUB,
     PM_CALLER,
+    PM_NOEMAIL_SUB,
+    PM_RECORDED_SUB,
     PM_SECOND_SUB,
     PROJ_A_ID,
     PROJ_B_ID,
@@ -109,10 +122,15 @@ from project_management_wsgi import (
     idempotency_table_env,
     order_client,
     outbox_rows,
+    policy_calls,
     published_envelopes,
     reset_harness,
     reset_upload_policy_reader,
     s3,
+    seed_directory_user,
+    seed_group,
+    seed_group_project,
+    seed_project,
     seed_rows,
     set_caller,
     set_policy,
@@ -431,25 +449,33 @@ _HIERARCHY_OPERATIONS = {
     "getOrderProjectReleaseView",
 }
 
+#: The two add-project-assignment-through-user-groups operations (contract
+#: 1.6.0): the group queue read and the eligible-target list.
+_ASSIGN_THROUGH_GROUPS_OPERATIONS = {
+    "listGroupQueue",
+    "listAssignmentTarget",
+}
+
 
 def test_exactly_ninety_one_operations_including_the_new_ones() -> None:
-    """T12 (#7 boundary, extended): the contract exposes exactly the 91
+    """T12 (#7 boundary, extended): the contract exposes exactly the 93
     operations — the #6 sixteen, the nine appointment/jeopardy/report
     operations of add-project-reporting-and-appointments, the seventeen
     document/note operations of add-project-documents-and-notes, the four
-    forecast-override operations of add-four-date-model and the
+    forecast-override operations of add-four-date-model, the
     fifteen rollout-group/release/release-view operations of
     add-project-hierarchy-model (including the F-01 order-scoped
-    ``getOrderProjectReleaseView``).
+    ``getOrderProjectReleaseView``) and the two
+    assign-projects-through-user-groups operations (``listGroupQueue`` and
+    ``listAssignmentTarget``, contract 1.6.0).
 
     The count pin was lifted from xfail (board m-2010 / m-2015) by the
     add-project-documents-and-notes test stage, re-pinned to 86 by the
-    add-project-hierarchy-model test stage and re-pinned to 87 for the
-    review-cycle-1 contract amendment (F-01): the PM router implements the
-    hierarchy paths (the remaining contract-ahead-of-router operations —
-    unassignedQueue, projectAssignmentRule, checklist, acceptance, overdue
-    and follow-ups — stay xfail-ed in ``tests/contract/conftest.py`` until
-    their owning changes land)."""
+    add-project-hierarchy-model test stage, re-pinned to 87 for the
+    review-cycle-1 contract amendment (F-01) and re-pinned to 93 for
+    assign-projects-through-user-groups (additive: +2 operations; the PM
+    router implements every path — the contract-ahead-of-router xfail set in
+    ``tests/contract/conftest.py`` is empty)."""
     import yaml
 
     document = yaml.safe_load(_SPEC_PATH.read_text())
@@ -458,13 +484,14 @@ def test_exactly_ninety_one_operations_including_the_new_ones() -> None:
         for method, op in item.items():
             if method in ("get", "post", "patch", "put", "delete"):
                 operations.append((path, method, op.get("operationId")))
-    assert len(operations) == 91, f"expected 91 operations, got {len(operations)}"
+    assert len(operations) == 93, f"expected 93 operations, got {len(operations)}"
     operation_ids = {operation_id for _, _, operation_id in operations}
     missing = (
         _ROADMAP7_OPERATIONS
         | _DOCUMENTS_OPERATIONS
         | _FOUR_DATE_OPERATIONS
         | _HIERARCHY_OPERATIONS
+        | _ASSIGN_THROUGH_GROUPS_OPERATIONS
     ) - operation_ids
     assert not missing, f"the contract is missing the new operations: {sorted(missing)}"
 
@@ -2643,6 +2670,9 @@ def test_order_release_view__policy_unavailable_503_fails_closed() -> None:
 
 UNASSIGNED_QUEUE = f"{BASE}/unassignedQueue"
 ASSIGNMENT_RULES = f"{BASE}/projectAssignmentRule"
+# assign-projects-through-user-groups (contract 1.6.0): the additive reads.
+GROUP_QUEUE = f"{BASE}/groupQueue"
+ASSIGNMENT_TARGET = f"{BASE}/assignmentTarget"
 CHECKLIST_TEMPLATES = f"{BASE}/projectChecklistTemplate"
 CHECKLISTS = f"{BASE}/projectChecklist"
 CHECKLIST_ITEMS = f"{BASE}/projectChecklistItem"
@@ -2839,6 +2869,10 @@ def test_new_commands_require_idempotency_key(
         ("GET", OVERDUE, None),
         ("GET", FOLLOW_UPS, None),
         ("POST", f"{PROJECT_TASKS}/{TASK_1_ID}/recall", None),
+        # assign-projects-through-user-groups (contract 1.6.0): the two new
+        # reads require a token like every other operation.
+        ("GET", GROUP_QUEUE, None),
+        ("GET", f"{ASSIGNMENT_TARGET}?customerProjectId={PROJ_A_ID}", None),
     ],
 )
 def test_new_operations_require_authentication(
@@ -4987,3 +5021,512 @@ def test_non_covering_pm_claim_on_owned_project_is_400_invalid_target() -> None:
     )
     assert len(table_rows("project_assignment_history")) == before_history
     assert len(_events_named("CustomerProjectAssignmentChangeEvent")) == before_events
+
+
+# ===========================================================================
+# assign-projects-through-user-groups (task 9.1): explicit contract shapes of
+# project-management 1.6.0 — the additive owner fields, the `ownerGroupId`
+# filter, the group-target assignment rule, the two new reads
+# (`GET /groupQueue`, `GET /assignmentTarget`) with paging/fields/validation,
+# and the closed `CustomerProjectPatch` refusing ownership fields.
+# ===========================================================================
+
+
+def _tmf_error_keys() -> set[str]:
+    return {"code", "reason", "message", "status", "@baseType", "@schemaLocation"}
+
+
+def _custom_uuid(prefix: str, index: int) -> str:
+    return f"{prefix}-0000-4000-8000-0000000000{index:02d}"
+
+
+def _assert_error_reason(result: Any, status: int, reason: str) -> None:
+    _assert_tmf_error(result, status)
+    assert result.body["reason"] == reason
+    assert set(result.body) <= _tmf_error_keys()
+
+
+def _seeded_uuid(prefix: str, index: int) -> Any:
+    """A deterministic UUID under the test's prefix (helper for seeded ids)."""
+    import uuid
+
+    digits = f"{index:012d}"
+    return uuid.UUID(f"{prefix}-0000-4000-8000-{digits}")
+
+
+def test_owner_group_fields_on_project_read_and_owner_group_filter() -> None:
+    """Contract 1.6.0: a group-owned project carries additive `ownerGroupId`,
+    `ownerGroupName` and `ownerDisplayName` (the group's name) with no person
+    owner; the collection supports the additive `ownerGroupId` filter with
+    the TMF630 paging headers; an invalid UUID is a 400 naming the field."""
+    group_id = seed_group(
+        GROUP_G1_NAME, group_id=GROUP_G1_ID, admins=[GROUP_ADMIN_SUB]
+    )
+    owned_id = seed_group_project(
+        group_id,
+        project_id=_seeded_uuid("b1c2d3e4", 31),
+        customer=CUSTOMER_A,
+        name="Acme Phase 4 — SD-WAN",
+    )
+    # Another project of the same customer, not owned by the group.
+    seed_group_project(
+        GROUP_G2_ID,
+        project_id=_seeded_uuid("b1c2d3e4", 32),
+        customer=CUSTOMER_A,
+        name="Field Services rollout",
+    )
+
+    filtered = call("GET", f"{CUSTOMER_PROJECTS}?ownerGroupId={group_id}")
+    assert filtered.status == 200, filtered.body
+    assert filtered.headers["x-total-count"] == "1"
+    assert filtered.headers["x-result-count"] == "1"
+    [entry] = filtered.body
+    assert entry["id"] == str(owned_id)
+    assert entry["ownerGroupId"] == str(group_id)
+    assert entry["ownerGroupName"] == GROUP_G1_NAME
+    assert entry["ownerDisplayName"] == GROUP_G1_NAME
+    assert entry.get("ownerUserId") is None
+
+    # Self-read carries the same additive fields.
+    single = call("GET", f"{CUSTOMER_PROJECTS}/{owned_id}")
+    assert single.status == 200, single.body
+    assert single.body["ownerGroupId"] == str(group_id)
+    assert single.body["ownerGroupName"] == GROUP_G1_NAME
+    assert single.body["ownerDisplayName"] == GROUP_G1_NAME
+
+    # Invalid UUID filter → 400 naming the field.
+    invalid = call("GET", f"{CUSTOMER_PROJECTS}?ownerGroupId=not-a-uuid")
+    _assert_error_reason(invalid, 400, "InvalidInput")
+    assert "ownerGroupId" in invalid.body["message"]
+
+    # The filter combines with the customer filter and paging.
+    combined = call(
+        "GET",
+        f"{CUSTOMER_PROJECTS}?ownerGroupId={group_id}&customerExternalId={CUSTOMER_A}",
+    )
+    assert combined.status == 200
+    assert [entry["id"] for entry in combined.body] == [str(owned_id)]
+
+
+def test_owner_display_name_precedence_on_project_reads() -> None:
+    """Spec 'Owners are reported by display name': the recorded name wins over
+    the email, the email over the identifier, and a user with neither a name
+    nor an email shows the identifier with no email fabricated; the identifier
+    stays beside the label."""
+    recorded = seed_project(
+        _seeded_uuid("b1c2d3e4", 41),
+        customer=CUSTOMER_A,
+        name="Recorded owner project",
+        owner_user_id=PM_RECORDED_SUB,
+    )
+    emailed = seed_project(
+        _seeded_uuid("b1c2d3e4", 42),
+        customer=CUSTOMER_A,
+        name="Emailed owner project",
+        owner_user_id=PM_CALLER.subject,
+    )
+    noemail = seed_project(
+        _seeded_uuid("b1c2d3e4", 43),
+        customer=CUSTOMER_A,
+        name="No-email owner project",
+        owner_user_id=PM_NOEMAIL_SUB,
+    )
+    for project_id, expected_label, owner_id in (
+        (recorded, "Recorded Name", PM_RECORDED_SUB),
+        (emailed, "pm@example.com", PM_CALLER.subject),
+        (noemail, "pm-noemail", PM_NOEMAIL_SUB),
+    ):
+        result = call("GET", f"{CUSTOMER_PROJECTS}/{project_id}")
+        assert result.status == 200, result.body
+        assert result.body["ownerUserId"] == owner_id
+        assert result.body["ownerDisplayName"] == expected_label
+        assert result.body.get("ownerGroupId") is None
+
+    # The group-owned label is the group's name (not an identifier).
+    group_id = seed_group(GROUP_G1_NAME, group_id=GROUP_G1_ID)
+    group_project = seed_group_project(
+        group_id, project_id=_seeded_uuid("b1c2d3e4", 44), customer=CUSTOMER_A
+    )
+    group_read = call("GET", f"{CUSTOMER_PROJECTS}/{group_project}")
+    assert group_read.status == 200, group_read.body
+    assert group_read.body["ownerDisplayName"] == GROUP_G1_NAME
+    assert group_read.body["ownerGroupName"] == GROUP_G1_NAME
+    assert group_read.body.get("ownerUserId") is None
+
+
+def test_assignment_rule_target_group_id_with_nullable_target_user_id() -> None:
+    """Contract 1.6.0: a `projectAssignmentRule` may target a user group —
+    `targetGroupId` set with `targetUserId` null, the exactly-one target
+    validated on create and on the merged patch, and never both or neither."""
+    created = call(
+        "POST",
+        ASSIGNMENT_RULES,
+        headers=_idem("key-rule-group-1"),
+        json_body={
+            "priority": 1,
+            "customerExternalId": CUSTOMER_A,
+            "targetGroupId": str(GROUP_G1_ID),
+        },
+    )
+    assert created.status == 201, created.body
+    rule = created.body
+    assert rule["targetGroupId"] == str(GROUP_G1_ID)
+    assert rule.get("targetUserId") is None
+    assert rule["active"] is True
+
+    read = call("GET", f"{ASSIGNMENT_RULES}/{rule['id']}")
+    assert read.status == 200, read.body
+    assert read.body["targetGroupId"] == str(GROUP_G1_ID)
+    assert read.body.get("targetUserId") is None
+
+    # Retarget to a person: the merged pair has exactly one target.
+    retargeted = call(
+        "PATCH",
+        f"{ASSIGNMENT_RULES}/{rule['id']}",
+        headers=_idem("key-rule-group-2"),
+        json_body={"targetGroupId": None, "targetUserId": PM_SECOND_SUB},
+        content_type="application/merge-patch+json",
+    )
+    assert retargeted.status == 200, retargeted.body
+    assert retargeted.body["targetUserId"] == PM_SECOND_SUB
+    assert retargeted.body.get("targetGroupId") is None
+
+    # Both targets → 400 InvalidInput.
+    both = call(
+        "POST",
+        ASSIGNMENT_RULES,
+        headers=_idem("key-rule-group-both"),
+        json_body={
+            "priority": 2,
+            "customerExternalId": CUSTOMER_A,
+            "targetUserId": PM_SECOND_SUB,
+            "targetGroupId": str(GROUP_G1_ID),
+        },
+    )
+    _assert_error_reason(both, 400, "InvalidInput")
+    assert "target" in both.body["message"].lower()
+
+    neither = call(
+        "POST",
+        ASSIGNMENT_RULES,
+        headers=_idem("key-rule-group-neither"),
+        json_body={"priority": 3, "customerExternalId": CUSTOMER_A},
+    )
+    _assert_error_reason(neither, 400, "InvalidInput")
+
+    # A non-UUID targetGroupId → 400 naming the field.
+    bad = call(
+        "POST",
+        ASSIGNMENT_RULES,
+        headers=_idem("key-rule-group-bad"),
+        json_body={
+            "priority": 4,
+            "customerExternalId": CUSTOMER_A,
+            "targetGroupId": "not-a-uuid",
+        },
+    )
+    _assert_error_reason(bad, 400, "InvalidInput")
+    assert "targetGroupId" in bad.body["message"]
+
+
+def test_group_queue_read_paging_fields_entries_and_validation() -> None:
+    """Spec 'Projects assigned to a user group wait in that group's queue':
+    `GET /groupQueue` returns summary-only `GroupQueueEntry` pages with the
+    TMF630 headers, `fields=` selection and the `groupId` filter; a member of
+    the group and a group admin read it, a caller outside every group is 403,
+    and a non-UUID `groupId` is a 400 naming the field."""
+    group_id = seed_group(
+        GROUP_G1_NAME,
+        group_id=GROUP_G1_ID,
+        admins=[GROUP_ADMIN_SUB],
+        members=[GROUP_MEMBER_SUB],
+    )
+    first = seed_group_project(
+        group_id, project_id=_seeded_uuid("b1c2d3e4", 51), customer=CUSTOMER_A, name="Group A"
+    )
+    second = seed_group_project(
+        group_id, project_id=_seeded_uuid("b1c2d3e4", 52), customer=CUSTOMER_A, name="Group B"
+    )
+    other = seed_group_project(
+        GROUP_G2_ID, project_id=_seeded_uuid("b1c2d3e4", 53), customer=CUSTOMER_B, name="Other"
+    )
+
+    # Platform admin reads every group's queue: 3 entries, headers set.
+    all_queues = call("GET", GROUP_QUEUE)
+    assert all_queues.status == 200, all_queues.body
+    assert all_queues.headers["x-total-count"] == "3"
+    assert all_queues.headers["x-result-count"] == "3"
+    assert {entry["id"] for entry in all_queues.body} == {
+        str(first),
+        str(second),
+        str(other),
+    }
+    for entry in all_queues.body:
+        assert entry["@type"] == "GroupQueueEntry"
+        assert entry["href"].endswith(f"/customerProject/{entry['id']}")
+        assert entry["ownerDisplayName"] == entry["ownerGroupName"]
+        assert "sites" not in entry and "tasks" not in entry
+        assert entry["ownerGroupName"] in (GROUP_G1_NAME, GROUP_G2_NAME)
+    by_id = {entry["id"]: entry for entry in all_queues.body}
+    assert by_id[str(first)]["customerExternalId"] == CUSTOMER_A
+    assert by_id[str(first)]["name"] == "Group A"
+    assert by_id[str(first)]["ownerGroupId"] == str(group_id)
+    assert by_id[str(first)]["ownerGroupName"] == GROUP_G1_NAME
+    assert by_id[str(first)]["createdDate"]
+    assert by_id[str(first)]["state"] == "active"
+
+    # Paging: limit=1 keeps X-Total-Count 3 and X-Result-Count 1.
+    page = call("GET", f"{GROUP_QUEUE}?limit=1")
+    assert page.status == 200
+    assert page.headers["x-total-count"] == "3"
+    assert page.headers["x-result-count"] == "1"
+    assert len(page.body) == 1
+
+    # fields= selection drops unselected optional fields, keeps the required
+    # ones (the contract's required list survives).
+    selected = call("GET", f"{GROUP_QUEUE}?fields=name")
+    assert selected.status == 200, selected.body
+    for entry in selected.body:
+        assert "description" not in entry
+        assert "ownerDisplayName" not in entry
+        assert entry["name"]
+        assert entry["ownerGroupId"] and entry["ownerGroupName"]
+    bad_fields = call("GET", f"{GROUP_QUEUE}?fields=totallyUnknown")
+    _assert_error_reason(bad_fields, 400, "InvalidInput")
+
+    # groupId filter: the admin narrows to G1.
+    filtered = call("GET", f"{GROUP_QUEUE}?groupId={group_id}")
+    assert filtered.status == 200, filtered.body
+    assert filtered.headers["x-total-count"] == "2"
+    assert {entry["id"] for entry in filtered.body} == {str(first), str(second)}
+
+    # Invalid groupId → 400 naming the field.
+    invalid = call("GET", f"{GROUP_QUEUE}?groupId=not-a-uuid")
+    _assert_error_reason(invalid, 400, "InvalidInput")
+    assert "groupId" in invalid.body["message"]
+
+    # A member of G1 reads G1's queue (and the collection) but is refused
+    # G2's queue with a TMF 403 (no entries disclosed).
+    set_caller(GROUP_MEMBER_CALLER)
+    member_named = call("GET", f"{GROUP_QUEUE}?groupId={group_id}")
+    assert member_named.status == 200, member_named.body
+    assert member_named.headers["x-total-count"] == "2"
+    assert {entry["id"] for entry in member_named.body} == {str(first), str(second)}
+    member_collection = call("GET", GROUP_QUEUE)
+    assert member_collection.status == 200, member_collection.body
+    assert {entry["id"] for entry in member_collection.body} == {str(first), str(second)}
+    member_other = call("GET", f"{GROUP_QUEUE}?groupId={GROUP_G2_ID}")
+    _assert_error_reason(member_other, 403, "Forbidden")
+    assert str(other) not in json.dumps(member_other.body)
+
+    # The group admin of G1 reads G1's queue (and the collection).
+    set_caller(GROUP_ADMIN_CALLER)
+    admin_named = call("GET", f"{GROUP_QUEUE}?groupId={group_id}")
+    assert admin_named.status == 200, admin_named.body
+    assert {entry["id"] for entry in admin_named.body} == {str(first), str(second)}
+
+    # A caller outside every group (a PM with no membership) is refused 403
+    # with no queue entries.
+    set_caller(PM_CALLER)
+    outsider = call("GET", GROUP_QUEUE)
+    _assert_error_reason(outsider, 403, "Forbidden")
+    assert str(first) not in json.dumps(outsider.body)
+
+
+def test_assignment_target_scope_kind_search_and_validation() -> None:
+    """Spec 'Assignment targets are offered as searchable eligible lists':
+    `GET /assignmentTarget` requires exactly one of `customerProjectId` /
+    `projectTaskId`, offers `kind=group` only for a project (admin-only),
+    escapes `search` metacharacters, bounds `search` to 1–100 characters,
+    pages with `X-Total-Count`/`X-Result-Count`, supports `fields=`, answers
+    404 for an unknown scope and 403 for a caller who may not assign."""
+    group_id = seed_group(
+        GROUP_G1_NAME,
+        group_id=GROUP_G1_ID,
+        admins=[GROUP_ADMIN_SUB],
+        members=[GROUP_MEMBER_SUB],
+        covered_customers=[CUSTOMER_A],
+    )
+    group_project = seed_group_project(
+        group_id, project_id=_seeded_uuid("b1c2d3e4", 61), customer=CUSTOMER_A
+    )
+
+    # Eligible people for PROJ_A (customer c-1): pm-contract-sub (direct) and
+    # pm-second (direct) — never the deactivated user or the order-operations
+    # user; each carries a display name.
+    people = call("GET", f"{ASSIGNMENT_TARGET}?customerProjectId={PROJ_A_ID}")
+    assert people.status == 200, people.body
+    assert people.headers["x-total-count"] == people.headers["x-result-count"]
+    ids = {entry["id"] for entry in people.body}
+    assert PM_CALLER.subject in ids and PM_SECOND_SUB in ids
+    assert DISABLED_SUB not in ids
+    assert ORDER_OPERATIONS_CALLER.subject not in ids
+    for entry in people.body:
+        assert entry["kind"] == "person"
+        assert entry["displayName"]
+        assert "roles" not in entry and "customers" not in entry
+
+    # Search matches the display label/email and group names, escapes LIKE
+    # metacharacters literally, and bounds 1–100 characters.
+    searched = call("GET", f"{ASSIGNMENT_TARGET}?customerProjectId={PROJ_A_ID}&search=pm-second@")
+    assert searched.status == 200, searched.body
+    assert [entry["id"] for entry in searched.body] == [PM_SECOND_SUB]
+
+    literal = call(
+        "GET", f"{ASSIGNMENT_TARGET}?customerProjectId={PROJ_A_ID}&search=%25"
+    )
+    assert literal.status == 200, literal.body
+    assert literal.body == []
+
+    for term in ("", "%20%20", "x" * 101):
+        bad = call(
+            "GET", f"{ASSIGNMENT_TARGET}?customerProjectId={PROJ_A_ID}&search={term}"
+        )
+        _assert_error_reason(bad, 400, "InvalidInput")
+        assert "search" in bad.body["message"]
+
+    # Paging and fields=.
+    paged = call("GET", f"{ASSIGNMENT_TARGET}?customerProjectId={PROJ_A_ID}&limit=1")
+    assert paged.status == 200
+    assert paged.headers["x-result-count"] == "1"
+    assert int(paged.headers["x-total-count"]) >= 2
+    selected = call(
+        "GET", f"{ASSIGNMENT_TARGET}?customerProjectId={PROJ_A_ID}&fields=displayName"
+    )
+    assert selected.status == 200, selected.body
+    assert all("userGroups" not in entry for entry in selected.body)
+    bad_fields = call(
+        "GET", f"{ASSIGNMENT_TARGET}?customerProjectId={PROJ_A_ID}&fields=totallyUnknown"
+    )
+    _assert_error_reason(bad_fields, 400, "InvalidInput")
+
+    # Platform-admin group list: every user group by name.
+    groups = call(f"GET", f"{ASSIGNMENT_TARGET}?customerProjectId={PROJ_A_ID}&kind=group")
+    assert groups.status == 200, groups.body
+    group_entries = {entry["id"]: entry for entry in groups.body}
+    assert group_entries[str(group_id)]["kind"] == "group"
+    assert group_entries[str(group_id)]["displayName"] == GROUP_G1_NAME
+    assert group_entries[str(GROUP_G2_ID)]["displayName"] == GROUP_G2_NAME
+
+    # kind=group is project-only; both/neither scope ids are 400.
+    kind_task = call(
+        "GET", f"{ASSIGNMENT_TARGET}?projectTaskId={TASK_1_ID}&kind=group"
+    )
+    _assert_error_reason(kind_task, 400, "InvalidInput")
+    assert "customer project" in kind_task.body["message"]
+
+    both = call(
+        "GET",
+        f"{ASSIGNMENT_TARGET}?customerProjectId={PROJ_A_ID}&projectTaskId={TASK_1_ID}",
+    )
+    _assert_error_reason(both, 400, "InvalidInput")
+    assert both.body["message"] == (
+        "Exactly one of customerProjectId or projectTaskId is required"
+    )
+    neither = call("GET", ASSIGNMENT_TARGET)
+    _assert_error_reason(neither, 400, "InvalidInput")
+    assert neither.body["message"] == (
+        "Exactly one of customerProjectId or projectTaskId is required"
+    )
+
+    # Unknown scope → 404.
+    unknown = call(
+        "GET",
+        f"{ASSIGNMENT_TARGET}?customerProjectId={MISSING_UUID}",
+    )
+    _assert_error_reason(unknown, 404, "NotFound")
+    unknown_task = call(
+        "GET", f"{ASSIGNMENT_TARGET}?projectTaskId={MISSING_UUID}"
+    )
+    _assert_error_reason(unknown_task, 404, "NotFound")
+
+    # Task transfer list offers active users other than the current owner.
+    task_id = _seeded_uuid("b1c2d3e4", 62)
+    seed_rows(
+        "project_task",
+        [
+            {
+                "id": task_id,
+                "customer_project_id": PROJ_A_ID,
+                "site_id": SITE_A1_ID,
+                "title": "Transferable task",
+                "description": None,
+                "owner": PM_CALLER.subject,
+                "status": "open",
+                "due_date": DUE_TS,
+                "transitions": [],
+                "created_by": ADMIN_CALLER.subject,
+                "created_at": SEED_TS,
+                "updated_at": SEED_TS,
+            }
+        ],
+    )
+    task_targets = call("GET", f"{ASSIGNMENT_TARGET}?projectTaskId={task_id}")
+    assert task_targets.status == 200, task_targets.body
+    task_ids = {entry["id"] for entry in task_targets.body}
+    assert PM_SECOND_SUB in task_ids
+    assert PM_CALLER.subject not in task_ids
+    assert DISABLED_SUB not in task_ids
+
+    # The owning group's admin reads the eligible members of that group only:
+    # group-member-contract-sub (member, covers c-1 via the group) is listed,
+    # pm-contract-sub (eligible PM who is not a member) is not.
+    set_caller(GROUP_ADMIN_CALLER)
+    admin_targets = call(
+        "GET", f"{ASSIGNMENT_TARGET}?customerProjectId={group_project}"
+    )
+    assert admin_targets.status == 200, admin_targets.body
+    admin_ids = {entry["id"] for entry in admin_targets.body}
+    assert GROUP_MEMBER_SUB in admin_ids
+    assert PM_CALLER.subject not in admin_ids
+    first_entry = next(
+        entry for entry in admin_targets.body if entry["id"] == GROUP_MEMBER_SUB
+    )
+    assert first_entry["displayName"] == "group-member@example.com"
+    assert [g["name"] for g in first_entry.get("userGroups", [])] == [GROUP_G1_NAME]
+
+    # A group admin naming kind=group is admin-only → 403 (GroupTarget has no
+    # permit beyond adminFullAccess).
+    admin_group_list = call(
+        "GET", f"{ASSIGNMENT_TARGET}?customerProjectId={group_project}&kind=group"
+    )
+    _assert_error_reason(admin_group_list, 403, "Forbidden")
+
+    # A caller who may not assign or transfer (PM not owning/overseeing/
+    # administering) is refused 403 with no target data.
+    set_caller(PM_CALLER)
+    refused = call(
+        "GET", f"{ASSIGNMENT_TARGET}?customerProjectId={group_project}"
+    )
+    _assert_error_reason(refused, 403, "Forbidden")
+    assert GROUP_MEMBER_SUB not in json.dumps(refused.body)
+
+
+def test_customer_project_patch_refuses_ownership_fields() -> None:
+    """Contract 1.6.0: `CustomerProjectPatch` stays closed to
+    `{name, description, state}` — ownership cannot be set through PATCH; each
+    ownership field is a 400 naming the field and the owner stays unchanged."""
+    group_id = seed_group(GROUP_G1_NAME, group_id=GROUP_G1_ID)
+    before = call("GET", f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}").body
+    assert before.get("ownerUserId") is None
+    assert before.get("ownerGroupId") is None
+    for index, body in enumerate(
+        (
+            {"ownerGroupId": str(group_id)},
+            {"ownerUserId": PM_CALLER.subject},
+            {"ownerDisplayName": "Connectivity PMs"},
+            {"ownerGroupName": GROUP_G1_NAME},
+        )
+    ):
+        result = call(
+            "PATCH",
+            f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}",
+            headers=_idem(f"key-patch-owner-{index}"),
+            json_body=body,
+            content_type="application/merge-patch+json",
+        )
+        _assert_error_reason(result, 400, "InvalidInput")
+        assert "is not patchable" in result.body["message"]
+    after = call("GET", f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}").body
+    assert after.get("ownerUserId") is None
+    assert after.get("ownerGroupId") is None

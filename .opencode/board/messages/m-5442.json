@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T10:23:54.323Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Group-deletion 409 guard: forwarded-token read of project-management via the existing SSM endpoint; rules may target a group (admin only)",
+  "body": "DELETE /userGroup/{id} in identity-access first calls GET {project-management}/customerProject?ownerGroupId=<id> with the caller's forwarded bearer token, X-Correlation-Id and traceparent (ADR-0035 forwarded-token pattern for a human-initiated read: no new M2M identity, no audience change, no component-identities write). Base URL from the existing SSM parameter /galaxy/<env>/project-management/api-endpoint (project-management stack stays sole writer; identity-access gets an exact-ARN ssm:GetParameter grant, cached per environment). Non-empty -> 409 GroupOwnsProjects naming the projects; empty -> delivered delete; unreachable -> 503 nothing deleted. listCustomerProject gains the additive ownerGroupId filter. Sub-second write skew against a concurrent assignment accepted and flagged for the threat model (recovery: reassign). Rules: project_assignment_rule.target_group_id nullable, target_user_id nullable, CHECK exactly one; delivered PGM rule permit gains a context has targetUserId guard so group-target rules are admin-only (PGM 403); rule path stays fail-safe after commit, skips on a dangling group, does not filter group targets by coverage, actor is the rule id. Task on a group-owned project has no owner with no code change (the default copies the NULL owner_user_id); a task transfer naming a group is 400 naming that a task can only be assigned to a person. Alternatives rejected: reading project tables directly (forbidden); new M2M client (outside writes, unneeded); an ownership projection in identity-access; a second rule table.",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/design.md",
+    "docs/adr/0053-project-assignment-to-user-groups.md"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5442"
+}

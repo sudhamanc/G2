@@ -3,6 +3,128 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## assign-projects-through-user-groups (2027-01-01)
+
+### Added
+
+- **project-management, ownership and queues:** a project is now owned by
+  exactly one of no one, a user group (`owner_group_id`) or a person
+  (`owner_user_id`); assigning to a group clears the person owner and puts the
+  project in that group's queue (out of the shared unassigned queue),
+  assigning to a person clears the group. `GET /groupQueue` lists a group's
+  waiting projects as summary-only entries (no sites or tasks) to its
+  members, its admins and platform admins and grants no project access;
+  `GET /customerProject` gains the optional `ownerGroupId` filter.
+- **project-management, assignment:** `POST /customerProject/{id}/assign` and
+  `/transfer` accept `targetOwner` **or** `targetGroupId` (both/neither is
+  `400 InvalidInput`). A platform admin assigns any project to any existing
+  user group or any eligible person, including themselves when eligible; a
+  group admin assigns projects waiting in their group's queue to members of
+  that group only (non-member target `403`, ineligible member `400
+  InvalidTarget`, outside their groups or a person-owned project `403`); a
+  group-target rule is admin-only; a task on a group-owned project has no
+  owner (task ownership is always a person). Claim authorization is chosen
+  from the loaded row — a group-owned project requires membership of the
+  owning group and the conditional update binds the caller's groups (ISS-1),
+  and `!(context has targetUserGroups)` keeps a plain member's assign/transfer
+  off the claim permit (m-5834).
+- **project-management, eligible-target lists and names:** `GET
+  /assignmentTarget` serves searchable eligible targets for a project or a
+  task (`kind=person|group`, `search` trimmed 1–100 with `LIKE` metacharacters
+  escaped, admin-only group list), offering only active project managers
+  covering the project's customer (or a group admin's eligible group members;
+  active users minus the current owner for a task) with display names and
+  group names. Every owner-reporting read carries `ownerDisplayName` /
+  `ownerGroupName` resolved at read time as recorded name → email → identifier
+  (a group by its name; `pm-noemail` by its identifier). Refusals carry the
+  failing condition in the TMF `Error` `reason` and `message` (generic
+  `Access denied by policy` for non-administrators; the non-member claim
+  message names the condition without the group's identity — ADV-1, ADV-7).
+  Assignment rules may target a user group and fail safe with
+  `targetGroupMissing`.
+- **identity-access:** `User` gains read-only `displayName` and `userGroups`,
+  group reads show members by `displayName`, and `GET /user?search=` includes
+  display name and group names without disclosing roles or direct customer
+  assignments. Deleting a user group that owns projects is refused `409
+  GroupOwnsProjects` naming the owned projects (bounded message); the guard
+  reads the project-management API with the caller's forwarded token,
+  validates the SSM base URL against the `https://…execute-api.us-east-2…`
+  host pattern before sending any token (ADV-3), and fails closed `503` with
+  nothing deleted. The identity-access Lambda adds exactly one exact-ARN
+  `ssm:GetParameter` grant and `GALAXY_PM_API_ENDPOINT_PARAMETER`.
+- **data:** project-management migrations **0160–0169** (owner-group column,
+  one-owner two-column `CHECK` NOT VALID + `ALTER TABLE ASYNC … VALIDATE`,
+  group-queue and `unassigned_v2` partial indexes, `DROP INDEX` of the
+  superseded unassigned index, assignment-history group columns and nullable
+  `owner_user_id`, rule `target_group_id` and nullable `target_user_id` with
+  the exactly-one `CHECK`) and identity-access **0022**
+  (`identity_user.display_name`), with byte-identical copies in the
+  `infra/lambda/*-migrations` bundles. Additive only; recorded DSQL fallbacks
+  for a refused two-column `CHECK` or `DROP INDEX`.
+- **Cedar:** five additive project-management policies in the existing policy
+  store — `ProjectManagementGroupQueueAssign`,
+  `ProjectManagementGroupQueueClaim`, `ProjectManagementGroupQueueReadGroup`,
+  `ProjectManagementGroupQueueReadCollection`,
+  `ProjectManagementReadAssignmentTarget` (count **15 → 20**); two in-place
+  `has`-guards on delivered statements (`context has targetOwner` on
+  `ProjectManagementManageAssignmentRecord`, `context has targetUserId` on
+  `ProjectManagementAssignmentRuleScope`); the identity reference schema adds
+  `GroupQueue`, `GroupTarget`, `AssignmentTarget` and the
+  `readAssignmentTarget` action. `GroupTarget` has no permit beyond the admin
+  blanket; `internalReadOnly` remains excluded from mutations and the group
+  queue. `.isEmpty()` was accepted on the deployed engine by `add-user-groups`;
+  this change records the deploy-stage re-check and the `containsAny`
+  fallback.
+- **project-portal:** a **Group queues** view (`/group-queue`) with claim for
+  members and assign for group admins per role; searchable eligible-target
+  pickers replace the user-id box in assign, transfer, group assign and task
+  transfer (options show display name and group names; platform admin gets a
+  user-group tab; no field accepts a typed identifier); owners render by name
+  across project detail, queues, oversight, my follow-ups, overdue and task
+  lists; refusals render the message, reason and correlation id. The hosted
+  Portal's runtime config carries the live-channel address
+  (`VITE_APPSYNC_EVENTS_URL`, a public identifier) and its CSP `connect-src`
+  adds exactly that `wss://` host (ADV-4); the not-configured banner is gone
+  and the claimant's/covered viewer's views update live, while a third-party
+  queue row keeps the delivered ≤ 30 s fallback. A deployment without the
+  address keeps the banner; no publishing key or secret enters the config or
+  bundle.
+- **hosting, Studio event hub path:** `WebHostingStack` gains
+  `eventHubApiEndpoint` and optional `portalLiveChannelUrl`; the Studio
+  distribution forwards `/tmf-api/event/*` to the event hub same-origin
+  (uncached, `Authorization` forwarded, event hub auth and `Error` responses
+  unchanged; no CORS, no Portal forwarding) and the Studio runtime config
+  carries `VITE_EVENT_HUB_API_BASE_URL: '/'` for the dead-letter screen of
+  `wire-walking-skeleton-demo`. `infra/bin/galaxy.ts` gains its two additive
+  prop lines in the coordinator's turn. **`apps/studio` is not changed.**
+- **contracts and clients:** `contracts/openapi/project-management.yaml`
+  **1.6.0**, `contracts/openapi/identity-access.yaml` **1.4.0** and
+  `contracts/asyncapi/project-management.yaml` **1.4.0** (additive fields,
+  the two new reads, the `targetGroupId` command field, the rule
+  `targetGroupId`, `displayName`/`userGroups`, the deletion `409`, the
+  assignment event's group fields); `packages/api-clients` regenerated.
+- **scripts:** `scripts/seed_pm_assignment_and_checklists.py` gets the
+  group-assignment fixtures ("Connectivity PMs", "Field Services", the four
+  demo projects, overdue task, `pm-3`/`pm-noemail`/`ops-1`/`u-9`) with
+  `--self-check`; new `scripts/smoke_assign_through_groups.py` (nine live
+  legs, `--self-check`, temporary group always deleted, no order submitted).
+
+### Notes
+
+- ADR-0053 records group ownership, the group queue, group-admin authority,
+  display names, the rule target and the deletion guard. No new event type,
+  channel, queue, DLQ, secret, table, Lambda, agent, MCP tool, connector or
+  simulator; idle cost stays ≈ $0.
+- **Dev status: not yet deployed.** The release gate
+  ([`docs/runbooks/deploy-dev.md`](docs/runbooks/deploy-dev.md) › §3v), the
+  task 10.1 `infra/bin/galaxy.ts` turn, the live seed and the live smoke are
+  pending the deploy stage; the dev smoke status is **pending** until
+  `factory/deploy-report.md` records it. Offline at the docs stage on
+  2027-01-01: seed `--self-check` 45 PASS, smoke `--self-check` 23 PASS,
+  migration bundle parity 17 + 13 passed, `identity-access` 433 passed,
+  `project-management` 1418 passed, `py-common` 738 passed, OpenAPI lint valid
+  and `openspec validate --strict` valid.
+
 ## Factory traces reach Langfuse again (2026-12-31)
 
 ### Fixed

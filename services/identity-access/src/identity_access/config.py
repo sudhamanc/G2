@@ -14,6 +14,12 @@ from galaxy_common.auth import AuthConfig
 #: Base path of the deployed identity-access HTTP API (contract › servers).
 API_BASE_PATH = "/tmf-api/identityAccessManagement/v1"
 
+#: Environment variable naming the SSM parameter that holds the
+#: project-management API base URL the group-deletion guard reads (design ›
+#: Configuration). One value per environment:
+#: ``/galaxy/<env>/project-management/api-endpoint``.
+PM_API_ENDPOINT_PARAMETER_ENV = "GALAXY_PM_API_ENDPOINT_PARAMETER"
+
 
 def auth_config() -> AuthConfig:
     """The handler-side JWT authentication configuration (inert at build)."""
@@ -33,3 +39,16 @@ def user_pool_id() -> str:
         return override
     issuer = os.environ.get("GALAXY_AUTH_ISSUER", "")
     return issuer.rstrip("/").rsplit("/", 1)[-1] if issuer else ""
+
+
+def pm_api_endpoint_parameter() -> str:
+    """The **name** of the project-management API-endpoint SSM parameter.
+
+    Reads ``GALAXY_PM_API_ENDPOINT_PARAMETER`` (design › Configuration; e.g.
+    ``/galaxy/dev/project-management/api-endpoint``). Empty when unset or
+    blank, which fails the deletion guard cleanly with a 503
+    ``ServiceUnavailable`` ``The policy configuration is unavailable``. The
+    project-management stack is the parameter's sole writer; the name is
+    stack configuration, never request-derived.
+    """
+    return os.environ.get(PM_API_ENDPOINT_PARAMETER_ENV, "").strip()

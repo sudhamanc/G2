@@ -1014,7 +1014,7 @@ def test_cedar_policy_text_matches_the_stacks() -> None:
         "permit(principal, action, resource) when { principal is User && ",
         'principal.roles.contains("admin") };',
         "readProjectData: {",
-        "resourceTypes: ['ProjectCollection', 'ProjectRecord', 'UnassignedQueue', 'MyFollowUps']",
+        "resourceTypes: ['ProjectCollection', 'ProjectRecord', 'UnassignedQueue', 'MyFollowUps', 'GroupQueue']",
         "MyFollowUps: entityType()",
         "sub: { type: 'String' }",
     ]

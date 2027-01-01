@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T13:34:26.911Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review scripts/smoke_assign_through_groups.py (task 7.2)",
+  "body": "Task 7.2 done: added only scripts/smoke_assign_through_groups.py (dev smoke script with --self-check against an in-process fake API). Verify: uv run python scripts/smoke_assign_through_groups.py --self-check exits 0 (23 PASS, 0 FAIL), uv run ruff check / ruff format --check clean, uv run python scripts/smoke_assign_through_groups.py --help exit 0. Risky spots: (1) the refusal assertions follow the contract wording (non-member claim 403 message exactly 'Access denied by policy' and never the group name; member-not-covering claim 400 message naming the customer; 409 GroupOwnsProjects message must start with 'User group ', contain the group name, project id and '<id> (<name>)'); (2) the group-admin assignment leg relies on the dev seed having run so fixture users pm-1/pm-2/pm-3/pm-noemail/ops-1 exist and pm-2 covers customer-a; (3) the deletion guard leg creates one temporary group and one manual smoke project and always deletes the temporary group in a finally block (the manual project has no delete API and stays owned by pm-2); (4) the hosted Portal check verifies /runtime-config.js carries VITE_APPSYNC_EVENTS_URL matching ^wss://<host>/event/realtime$ (the not-configured banner branch is not taken), carries no secret-like key/value, and the page loads /runtime-config.js — it does not drive a browser; (5) the self-check asserts no token/email is printed and no boto3 import happens. No live call or deploy runs in --self-check.",
+  "refs": [
+    "scripts/smoke_assign_through_groups.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5761",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T16:30:09.858Z"
+}

@@ -39,12 +39,14 @@ logs carry only resource ids and correlation id.
 
 from __future__ import annotations
 
+import logging
 import unicodedata
 import uuid
 from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
+from aws_lambda_powertools import Metrics
 from galaxy_common import (
     IdempotencySpec,
     TmfApiError,
@@ -55,10 +57,11 @@ from galaxy_common import (
     tmf_handler,
 )
 from galaxy_common.db import _rows_of
-from galaxy_common.directory import DirectoryScope
+from galaxy_common.directory import DirectoryScope, display_names
+from galaxy_common.observability import get_correlation
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from identity_access import deps
+from identity_access import deps, project_management_client
 from identity_access.audit import write_audit_entry
 from identity_access.config import auth_config
 from identity_access.group_auth import _authorize_group
@@ -74,6 +77,11 @@ from identity_access.tmf_helpers import (
 )
 
 __all__ = ["UserGroupCreate", "UserGroupUpdate", "handler", "user_group_business"]
+
+_logger = logging.getLogger(__name__)
+#: Component metrics instance (the ``group_deletion_blocked`` counter lands in
+#: the POWERTOOLS_METRICS_NAMESPACE; the handler factory's own metric shares it).
+_metrics = Metrics()
 
 _READ_USER_GROUP = "readUserGroup"
 _MANAGE_USER_GROUP = "manageUserGroup"
@@ -269,12 +277,43 @@ def _customer_ref(customer_key: str) -> dict[str, Any]:
     return resource("DemoCustomer", customer_key)
 
 
-def _member_ref(member_id: Any, user_id: Any, added_at: Any) -> dict[str, Any]:
+def _resolve_display_names(user_ids: Iterable[str]) -> dict[str, str]:
+    """Resolve member display names in one batched directory read (design ›
+    D7, Handlers). An empty set performs no query; a directory failure fails
+    closed 503 ``ServiceUnavailable`` so a command's transaction rolls back."""
+    ids = list(dict.fromkeys(str(user_id) for user_id in user_ids))
+    if not ids:
+        return {}
+    try:
+        return display_names(ids, provider=deps.get_provider())
+    except Exception as exc:
+        _logger.warning(
+            "identity directory read failed; failing closed",
+            exc_info=exc,
+            extra={"operation": "userGroup.displayNames"},
+        )
+        raise TmfApiError(
+            TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+            reason="ServiceUnavailable",
+            message="The identity directory is unreachable",
+        ) from exc
+
+
+def _member_display_name(names: dict[str, str], user_id: str) -> str:
+    """The resolved display name, falling back to the identifier when the
+    directory row is absent."""
+    return names.get(user_id) or user_id
+
+
+def _member_ref(
+    member_id: Any, user_id: Any, added_at: Any, display_name: str
+) -> dict[str, Any]:
     """A ``UserGroupMemberRef`` entry of ``UserGroup.members``."""
     return resource(
         "UserGroupMember",
         str(member_id),
         user=_user_ref(str(user_id)),
+        displayName=display_name,
         addedAt=_iso(added_at),
     )
 
@@ -284,6 +323,7 @@ def _assemble_group(
     admins: list[str],
     members: list[tuple[Any, Any, Any]],
     customers: list[str],
+    names: dict[str, str],
 ) -> dict[str, Any]:
     group_id, name, created_at, updated_at = row
     return resource(
@@ -292,7 +332,12 @@ def _assemble_group(
         name=str(name),
         administrators=[_user_ref(admin) for admin in admins],
         members=[
-            _member_ref(member_id, user_id, added_at)
+            _member_ref(
+                member_id,
+                user_id,
+                added_at,
+                _member_display_name(names, str(user_id)),
+            )
             for member_id, user_id, added_at in members
         ],
         coveredCustomers=[_customer_ref(customer) for customer in customers],
@@ -301,25 +346,36 @@ def _assemble_group(
     )
 
 
-def _load_group(conn: Any, group_id: uuid.UUID) -> dict[str, Any] | None:
-    """Read one group and its three child sets in the caller's transaction."""
+def _load_group(
+    conn: Any, group_id: uuid.UUID, names: dict[str, str] | None = None
+) -> dict[str, Any] | None:
+    """Read one group and its three child sets in the caller's transaction.
+
+    Member display names are resolved with one batched directory read in the
+    same connection unless the caller already resolved them inside its write
+    transaction (zero queries for an empty member set)."""
     rows = _rows_of(conn.execute(_SELECT_GROUP_BY_ID, (group_id,)))
     if not rows:
         return None
     admins = _rows_of(conn.execute(_SELECT_ADMINS_BY_GROUP, (group_id,)))
     members = _rows_of(conn.execute(_SELECT_MEMBERS_BY_GROUP, (group_id,)))
     customers = _rows_of(conn.execute(_SELECT_CUSTOMERS_BY_GROUP, (group_id,)))
+    if names is None:
+        names = _resolve_display_names(str(row[1]) for row in members)
     return _assemble_group(
         rows[0],
         [str(row[0]) for row in admins],
         [(row[0], row[1], row[2]) for row in members],
         [str(row[0]) for row in customers],
+        names,
     )
 
 
-def _read_group(group_id: uuid.UUID) -> dict[str, Any] | None:
+def _read_group(
+    group_id: uuid.UUID, names: dict[str, str] | None = None
+) -> dict[str, Any] | None:
     def work(conn: Any) -> dict[str, Any] | None:
-        return _load_group(conn, group_id)
+        return _load_group(conn, group_id, names)
 
     return db.transaction(work, provider=deps.get_provider())
 
@@ -379,6 +435,7 @@ def _assemble_page(conn: Any, rows: list[tuple[Any, ...]]) -> list[dict[str, Any
     admins = _rows_of(conn.execute(_SELECT_ADMINS_BY_GROUPS, (page_ids,)))
     members = _rows_of(conn.execute(_SELECT_MEMBERS_BY_GROUPS, (page_ids,)))
     customers = _rows_of(conn.execute(_SELECT_CUSTOMERS_BY_GROUPS, (page_ids,)))
+    names = _resolve_display_names(str(user_id) for _, _, user_id, _ in members)
 
     admins_by_group: dict[str, list[str]] = {}
     for group_id, user_id in admins:
@@ -398,6 +455,7 @@ def _assemble_page(conn: Any, rows: list[tuple[Any, ...]]) -> list[dict[str, Any
             admins_by_group.get(str(row[0]), []),
             members_by_group.get(str(row[0]), []),
             customers_by_group.get(str(row[0]), []),
+            names,
         )
         for row in rows
     ]
@@ -453,7 +511,7 @@ def create_user_group(request: TmfRequest) -> TmfResponse:
     customer_keys = _reference_ids(body.coveredCustomers)
     new_id = uuid.uuid4()
 
-    def work(conn: Any) -> None:
+    def work(conn: Any) -> dict[str, str]:
         _validate_user_references(conn, list(dict.fromkeys([*admin_ids, *member_ids])))
         _validate_customer_references(conn, customer_keys)
         duplicate_rows = _rows_of(
@@ -468,11 +526,15 @@ def create_user_group(request: TmfRequest) -> TmfResponse:
             conn.execute(_INSERT_GROUP_MEMBER, (uuid.uuid4(), new_id, member_id))
         for customer_key in customer_keys:
             conn.execute(_INSERT_GROUP_CUSTOMER, (uuid.uuid4(), new_id, customer_key))
+        # Response labels are resolved in the write transaction: a directory
+        # failure rolls the whole create back to 503.
+        names = _resolve_display_names(member_ids)
         write_audit_entry(conn, action="userGroup.create", target=str(new_id))
+        return names
 
-    db.transaction(work, provider=deps.get_provider())
+    names = db.transaction(work, provider=deps.get_provider())
 
-    reloaded = _read_group(new_id)
+    reloaded = _read_group(new_id, names)
     if reloaded is None:
         raise RuntimeError("created user group could not be reloaded")
     group_body = apply_fields_one(reloaded, request)
@@ -518,7 +580,7 @@ def patch_user_group(request: TmfRequest) -> TmfResponse:
             raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput")
         customer_keys = _reference_ids(update.coveredCustomers)
 
-    def work(conn: Any) -> None:
+    def work(conn: Any) -> dict[str, str]:
         # Read the current row first: absent → 404 (rollback, no audit).
         current_rows = _rows_of(conn.execute(_SELECT_GROUP_NAME_BY_ID, (group_id,)))
         if not current_rows:
@@ -616,23 +678,100 @@ def patch_user_group(request: TmfRequest) -> TmfResponse:
         if admin_count == 0:
             raise TmfApiError(TmfErrorKind.STATE_CONFLICT, reason="Conflict")
 
+        # Response labels are resolved in the write transaction: a directory
+        # failure rolls the whole patch back to 503.
+        final_member_ids = (
+            member_ids
+            if member_ids is not None
+            else [str(row[1]) for row in current_member_rows]
+        )
+        names = _resolve_display_names(final_member_ids)
+
         for action in changed_actions:
             write_audit_entry(conn, action=action, target=str(group_id))
+        return names
 
-    db.transaction(work, provider=deps.get_provider())
+    names = db.transaction(work, provider=deps.get_provider())
 
-    reloaded = _read_group(group_id)
+    reloaded = _read_group(group_id, names)
     if reloaded is None:
         raise RuntimeError("updated user group could not be reloaded")
     return TmfResponse(200, apply_fields_one(reloaded, request))
 
 
+def _current_correlation_id(request: TmfRequest) -> str | None:
+    """The active request's validated correlation id (for the guard read)."""
+    context = get_correlation()
+    if context is not None:
+        return context.correlation_id
+    return request.headers.get("x-correlation-id")
+
+
+def _load_group_name(group_id: uuid.UUID) -> str | None:
+    """Read a group's name before the deletion guard; None when absent."""
+
+    def work(conn: Any) -> str | None:
+        rows = _rows_of(conn.execute(_SELECT_GROUP_BY_ID, (group_id,)))
+        if not rows:
+            return None
+        return str(rows[0][1])
+
+    return db.transaction(work, provider=deps.get_provider())
+
+
+def _check_group_owns_projects(
+    group_id: uuid.UUID, group_name: str, request: TmfRequest
+) -> None:
+    """Refuse deletion of a group that still owns a project (design › D9).
+
+    The guard read is made with the caller's own forwarded bearer token,
+    ``X-Correlation-Id`` and ``traceparent``. An empty result returns so the
+    delivered delete transaction runs; a non-empty result raises 409
+    ``GroupOwnsProjects`` with the bounded message naming the owned projects
+    (one warning log with the group id, count and correlation id — never the
+    token or a project name — and the ``group_deletion_blocked`` metric). Any
+    guard read or SSM failure propagates as its fail-closed 503; nothing has
+    been deleted at that point.
+    """
+    correlation_id = _current_correlation_id(request)
+    owned = project_management_client.list_group_owned_projects(
+        str(group_id),
+        authorization=request.headers.get("authorization", ""),
+        correlation_id=correlation_id,
+        traceparent=request.headers.get("traceparent"),
+    )
+    if owned.is_empty:
+        return
+    _logger.warning(
+        "user group deletion blocked: the group still owns projects",
+        extra={
+            "operation": "userGroup.delete",
+            "reason": "GroupOwnsProjects",
+            "group_id": str(group_id),
+            "count": owned.total,
+            "correlation_id": correlation_id,
+        },
+    )
+    _metrics.add_metric("group_deletion_blocked", "Count", 1)
+    raise TmfApiError(
+        TmfErrorKind.STATE_CONFLICT,
+        reason="GroupOwnsProjects",
+        message=owned.blocked_message(group_name),
+    )
+
+
 def delete_user_group(request: TmfRequest) -> TmfResponse:
-    """``DELETE /userGroup/{id}`` — admin-only; removes child rows then the
-    group row and writes the audit row in one OCC-retried transaction."""
+    """``DELETE /userGroup/{id}`` — admin-only; the group-deletion guard refuses
+    a group that still owns a project (409 ``GroupOwnsProjects``) and fails
+    closed 503 when the guard read fails; an empty result runs the delivered
+    delete transaction (children then the group row and one audit entry)."""
     raw_id = path_id(request, "userGroup")
     _authorize_group(_MANAGE_USER_GROUP, _USER_GROUP, resource_id=raw_id)
     group_id = uuid_or_404(raw_id)
+    group_name = _load_group_name(group_id)
+    if group_name is None:
+        raise TmfApiError(TmfErrorKind.NOT_FOUND)
+    _check_group_owns_projects(group_id, group_name, request)
 
     def work(conn: Any) -> None:
         conn.execute(_UPDATE_GROUP_TOUCH, (group_id,))

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:39:07.152Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from backend-developer",
+  "body": "Implemented the ten additive project-management migrations 0160-0169 (owner_group_id, one-owner two-column CHECK NOT VALID + ASYNC VALIDATE, partial group-queue and unassigned-v2 indexes, DROP of superseded unassigned index, assignment-history group columns + nullable owner_user_id, assignment-rule target_group_id + nullable target_user_id, exactly-one target CHECK NOT VALID + ASYNC VALIDATE) and extended tests/test_migrations.py (range order, exact shapes, forbidden forms, per-file transactions, re-run no-op; EXPECTED_ASYNC_INDEXES 51 -> 53). Two-column CHECK and DROP INDEX forms verified against current Aurora DSQL docs (ALTER TABLE NOT VALID/VALIDATE, supported DDL list); recorded fallbacks kept in the test docstring. Remaining risk: runtime enforcement on a real DSQL cluster is exercised at deploy (task 2.3 copies the files). Pre-existing: root-level `uv run pytest services/project-management/tests/test_migrations.py -q` fails at conftest import (root dev group lacks galaxy-project-management); package-level configured commands all pass. Did not touch infra copies or any file outside the eleven targets.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "aa512c9e-8a83-4b5e-a3d5-d1498046a480",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5677"
+}

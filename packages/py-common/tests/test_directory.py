@@ -31,8 +31,9 @@ class DirectoryExecutor(FakeExecutor):
     ``customer_assignments`` (user_id → customer keys),
     ``program_assignments`` (program manager → supervised PM ids),
     ``group_memberships`` (user_id → group ids), ``group_customers``
-    (group_id → covered customer keys) and ``group_admins`` (user_id →
-    administered group ids)."""
+    (group_id → covered customer keys), ``group_admins`` (user_id →
+    administered group ids), ``groups`` (group_id → name) and
+    ``display_records`` (user_id → (recorded display_name, email))."""
 
     def __init__(
         self,
@@ -45,6 +46,8 @@ class DirectoryExecutor(FakeExecutor):
         group_memberships: dict[str, list[str]] | None = None,
         group_customers: dict[str, list[str]] | None = None,
         group_admins: dict[str, list[str]] | None = None,
+        groups: dict[str, str] | None = None,
+        display_records: dict[str, tuple[str | None, str | None]] | None = None,
     ) -> None:
         super().__init__()
         self._users = users or {}
@@ -55,6 +58,8 @@ class DirectoryExecutor(FakeExecutor):
         self._group_memberships = group_memberships or {}
         self._group_customers = group_customers or {}
         self._group_admins = group_admins or {}
+        self._groups = groups or {}
+        self._display_records = display_records or {}
 
     def _group_covered(self, user_id: str) -> list[str]:
         out: list[str] = []
@@ -138,6 +143,65 @@ class DirectoryExecutor(FakeExecutor):
         ):
             pms = self._program_assignments.get(str(params[0]), [])
             return FakeResult([(pm,) for pm in pms])
+        if flat.startswith(
+            "SELECT u.user_id, COALESCE(NULLIF(btrim(u.display_name), ''), "
+            "NULLIF(u.email, ''), u.user_id) AS display_name "
+            "FROM identity_user u WHERE u.user_id = ANY(%s)"
+        ):
+            out = []
+            for user_id in params[0]:
+                record = self._display_records.get(str(user_id))
+                if record is None:
+                    continue
+                recorded, email = record
+                label = (
+                    (recorded or "").strip() or (email or "").strip() or str(user_id)
+                )
+                out.append((str(user_id), label))
+            return FakeResult(out)
+        if flat.startswith(
+            "SELECT id, name FROM identity_user_group WHERE id = ANY(%s)"
+        ):
+            out = [
+                (str(gid), self._groups[str(gid)])
+                for gid in params[0]
+                if str(gid) in self._groups
+            ]
+            return FakeResult(out)
+        if flat.startswith(
+            "SELECT m.user_id, g.id, g.name FROM identity_user_group_member m "
+            "JOIN identity_user_group g ON g.id = m.group_id "
+            "WHERE m.user_id = ANY(%s)"
+        ):
+            out = []
+            for user_id in sorted(str(uid) for uid in params[0]):
+                member_of = [
+                    (gid, self._groups[gid])
+                    for gid in self._group_memberships.get(user_id, [])
+                    if gid in self._groups
+                ]
+                member_of.sort(key=lambda pair: (pair[1].lower(), pair[0]))
+                for gid, name in member_of:
+                    out.append((user_id, gid, name))
+            return FakeResult(out)
+        if flat.startswith(
+            "SELECT group_id, 'member' FROM identity_user_group_member "
+            "WHERE user_id = %s UNION ALL"
+        ):
+            user_id = str(params[0])
+            members = self._group_memberships.get(user_id, [])
+            admins = self._group_admins.get(user_id, [])
+            rows = [(gid, "member") for gid in members]
+            rows.extend((gid, "admin") for gid in admins)
+            return FakeResult(rows)
+        if flat.startswith(
+            "SELECT group_id FROM identity_user_group_member WHERE user_id = %s"
+        ):
+            groups = self._group_memberships.get(str(params[0]), [])
+            return FakeResult([(group_id,) for group_id in groups])
+        if flat.startswith("SELECT 1 FROM identity_user_group WHERE id = %s"):
+            hit = str(params[0]) in self._groups
+            return FakeResult([(1,)] if hit else [])
         return FakeResult([])
 
 
@@ -564,6 +628,252 @@ def test_directory_failure_propagates_for_every_helper() -> None:
         directory.customers_for_users(["pm-1"], provider=provider)
     with pytest.raises(RuntimeError, match="dsql unavailable"):
         directory.administered_group_ids("pm-1", provider=provider)
+
+
+# --------------------------------------------------------------------------
+# Directory helper API (assign-projects-through-user-groups, task 1.1;
+# design › Shared helper API; ADR-0053). Additive; delivered helpers above.
+# --------------------------------------------------------------------------
+
+#: The design's exact shared display-name expression (alias ``u``).
+DISPLAY_NAME_SQL = (
+    "COALESCE(NULLIF(btrim(u.display_name), ''), NULLIF(u.email, ''), u.user_id)"
+)
+SELECT_DISPLAY_NAMES_SQL = (
+    "SELECT u.user_id, " + DISPLAY_NAME_SQL + " AS display_name "
+    "FROM identity_user u WHERE u.user_id = ANY(%s)"
+)
+SELECT_GROUP_NAMES_SQL = "SELECT id, name FROM identity_user_group WHERE id = ANY(%s)"
+SELECT_GROUP_NAMES_FOR_USERS_SQL = (
+    "SELECT m.user_id, g.id, g.name FROM identity_user_group_member m "
+    "JOIN identity_user_group g ON g.id = m.group_id "
+    "WHERE m.user_id = ANY(%s) "
+    "ORDER BY m.user_id, g.name_normalized ASC, g.id ASC"
+)
+SELECT_MEMBER_GROUP_IDS_SQL = (
+    "SELECT group_id FROM identity_user_group_member WHERE user_id = %s"
+)
+SELECT_GROUP_AUTHORITY_SCOPE_SQL = (
+    "SELECT group_id, 'member' FROM identity_user_group_member "
+    "WHERE user_id = %s "
+    "UNION ALL "
+    "SELECT group_id, 'admin' FROM identity_user_group_admin WHERE user_id = %s"
+)
+SELECT_GROUP_EXISTS_SQL = "SELECT 1 FROM identity_user_group WHERE id = %s"
+
+
+def test_escape_like_escapes_backslash_percent_and_underscore() -> None:
+    # ADV-2: the one shared LIKE escaping rule; metacharacters become literal
+    # so a search term is always a bound parameter, never a pattern.
+    assert directory.escape_like("%_\\") == "\\%\\_\\\\"
+    assert directory.escape_like("plain") == "plain"
+    assert directory.escape_like("a\\b%c_d") == "a\\\\b\\%c\\_d"
+
+
+def test_display_name_precedence_recorded_then_email_then_identifier() -> None:
+    # Trimmed non-blank recorded name → trimmed non-blank email → identifier.
+    assert directory.display_name("  ", " ", "sub-x") == "sub-x"
+    assert directory.display_name(" Ann ", "a@x", "s") == "Ann"
+    assert directory.display_name(None, " ann@x ", "s") == "ann@x"
+    assert directory.display_name(None, None, "pm-noemail") == "pm-noemail"
+    # A blank recorded name with no email never fabricates an email.
+    assert directory.display_name("   ", None, "sub-y") == "sub-y"
+
+
+def test_display_name_sql_constant_is_the_single_expression() -> None:
+    # The SQL and the Python mirror resolve the same precedence (D7).
+    assert (
+        directory.DISPLAY_NAME_SQL
+        == "COALESCE(NULLIF(btrim(u.display_name), ''), NULLIF(u.email, ''), u.user_id)"
+    )
+
+
+def test_member_group_ids_returns_ids_in_query_order() -> None:
+    conn = DirectoryExecutor(group_memberships={"pm-2": ["g-2", "g-1"]})
+    provider = FakeProvider(conn)
+    assert directory.member_group_ids("pm-2", provider=provider) == ["g-2", "g-1"]
+    assert directory.member_group_ids("ghost", provider=provider) == []
+    sql, params = conn.executed[0]
+    assert _flat(sql) == SELECT_MEMBER_GROUP_IDS_SQL
+    assert params == ("pm-2",)
+    assert provider.connect_count == 2
+
+
+def test_target_user_group_ids_is_the_same_query_and_constant() -> None:
+    # Documented alias over the one member-group query — no second SQL text.
+    conn = DirectoryExecutor(group_memberships={"target-1": ["g-1", "g-2"]})
+    provider = FakeProvider(conn)
+    assert directory.target_user_group_ids("target-1", provider=provider) == [
+        "g-1",
+        "g-2",
+    ]
+    assert directory.member_group_ids("target-1", provider=provider) == [
+        "g-1",
+        "g-2",
+    ]
+    assert len(conn.executed) == 2
+    for sql, params in conn.executed:
+        assert _flat(sql) == SELECT_MEMBER_GROUP_IDS_SQL
+        assert params == ("target-1",)
+
+
+def test_group_authority_scope_is_one_union_all_query() -> None:
+    conn = DirectoryExecutor(
+        group_memberships={"pm-2": ["g-1", "g-2"]},
+        group_admins={"pm-2": ["g-9"]},
+    )
+    provider = FakeProvider(conn)
+    members, admins = directory.group_authority_scope("pm-2", provider=provider)
+    assert members == ["g-1", "g-2"]
+    assert admins == ["g-9"]
+    assert len(conn.executed) == 1
+    assert provider.connect_count == 1
+    sql, params = conn.executed[0]
+    flat = _flat(sql)
+    assert flat == SELECT_GROUP_AUTHORITY_SCOPE_SQL
+    assert flat.count("UNION") == flat.count("UNION ALL")
+    assert "'member'" in flat and "'admin'" in flat
+    assert params == ("pm-2", "pm-2")
+
+
+def test_group_authority_scope_admin_ids_without_membership() -> None:
+    # A group admin who is not a member: members empty, admins carries the id.
+    conn = DirectoryExecutor(group_admins={"pm-1": ["g-1"]})
+    members, admins = directory.group_authority_scope(
+        "pm-1", provider=FakeProvider(conn)
+    )
+    assert members == []
+    assert admins == ["g-1"]
+
+
+def test_group_exists_true_and_false() -> None:
+    conn = DirectoryExecutor(groups={"g-1": "Connectivity PMs"})
+    provider = FakeProvider(conn)
+    assert directory.group_exists("g-1", provider=provider) is True
+    assert directory.group_exists("ghost", provider=provider) is False
+    sql, params = conn.executed[0]
+    assert _flat(sql) == SELECT_GROUP_EXISTS_SQL
+    assert params == ("g-1",)
+    # One connect per call: each runs in its own read transaction.
+    assert provider.connect_count == 2
+
+
+def test_group_exists_in_runs_on_the_given_open_connection() -> None:
+    conn = DirectoryExecutor(groups={"g-1": "Connectivity PMs"})
+    assert directory.group_exists_in(conn, "g-1") is True
+    assert directory.group_exists_in(conn, "ghost") is False
+    assert len(conn.executed) == 2
+    sql, params = conn.executed[0]
+    assert _flat(sql) == SELECT_GROUP_EXISTS_SQL
+    assert params == ("g-1",)
+    # No transaction of its own: it runs on the caller's open connection.
+    assert conn.committed == []
+
+
+def test_group_names_returns_mapping_and_omits_missing_groups() -> None:
+    conn = DirectoryExecutor(groups={"g-1": "Connectivity PMs", "g-2": "Ops"})
+    provider = FakeProvider(conn)
+    assert directory.group_names(["g-1", "g-2", "ghost"], provider=provider) == {
+        "g-1": "Connectivity PMs",
+        "g-2": "Ops",
+    }
+    sql, params = conn.executed[0]
+    assert _flat(sql) == SELECT_GROUP_NAMES_SQL
+    assert params == (["g-1", "g-2", "ghost"],)
+
+
+def test_display_names_returns_mapping_with_display_name_precedence() -> None:
+    conn = DirectoryExecutor(
+        display_records={
+            "pm-1": (" Ann ", "ann@x"),
+            "pm-2": (None, " pm2@x "),
+            "pm-3": ("  ", None),
+        }
+    )
+    provider = FakeProvider(conn)
+    assert directory.display_names(
+        ["pm-1", "pm-2", "pm-3", "ghost"], provider=provider
+    ) == {
+        "pm-1": "Ann",
+        "pm-2": "pm2@x",
+        "pm-3": "pm-3",
+    }
+    sql, params = conn.executed[0]
+    assert _flat(sql) == SELECT_DISPLAY_NAMES_SQL
+    assert params == (["pm-1", "pm-2", "pm-3", "ghost"],)
+
+
+def test_group_names_for_users_returns_pairs_per_user_ordered_by_name() -> None:
+    conn = DirectoryExecutor(
+        groups={"g-1": "Connectivity PMs", "g-2": "Ops", "g-3": "Alpha"},
+        group_memberships={
+            "pm-2": ["g-2", "g-1", "g-3"],
+            "pm-4": ["g-1"],
+            "pm-5": ["g-missing"],
+        },
+    )
+    provider = FakeProvider(conn)
+    assert directory.group_names_for_users(
+        ["pm-2", "pm-4", "pm-5"], provider=provider
+    ) == {
+        "pm-2": [
+            ("g-3", "Alpha"),
+            ("g-1", "Connectivity PMs"),
+            ("g-2", "Ops"),
+        ],
+        "pm-4": [("g-1", "Connectivity PMs")],
+    }
+    sql, params = conn.executed[0]
+    assert _flat(sql) == SELECT_GROUP_NAMES_FOR_USERS_SQL
+    assert params == (["pm-2", "pm-4", "pm-5"],)
+
+
+def test_empty_input_batched_reads_issue_zero_queries() -> None:
+    conn = DirectoryExecutor(groups={"g-1": "Connectivity PMs"})
+    provider = FakeProvider(conn)
+    assert directory.display_names([], provider=provider) == {}
+    assert directory.group_names([], provider=provider) == {}
+    assert directory.group_names_for_users([], provider=provider) == {}
+    assert conn.executed == []
+    assert provider.connect_count == 0
+
+
+def test_new_directory_helpers_propagate_executor_errors() -> None:
+    # Fail closed: no helper swallows a directory failure.
+    provider = FakeProvider(FailingExecutor())
+    with pytest.raises(RuntimeError, match="dsql unavailable"):
+        directory.member_group_ids("pm-1", provider=provider)
+    with pytest.raises(RuntimeError, match="dsql unavailable"):
+        directory.target_user_group_ids("pm-1", provider=provider)
+    with pytest.raises(RuntimeError, match="dsql unavailable"):
+        directory.group_authority_scope("pm-1", provider=provider)
+    with pytest.raises(RuntimeError, match="dsql unavailable"):
+        directory.group_exists("g-1", provider=provider)
+    with pytest.raises(RuntimeError, match="dsql unavailable"):
+        directory.group_names(["g-1"], provider=provider)
+    with pytest.raises(RuntimeError, match="dsql unavailable"):
+        directory.display_names(["pm-1"], provider=provider)
+    with pytest.raises(RuntimeError, match="dsql unavailable"):
+        directory.group_names_for_users(["pm-1"], provider=provider)
+    with pytest.raises(RuntimeError, match="dsql unavailable"):
+        directory.group_exists_in(FailingExecutor(), "g-1")
+
+
+def test_new_directory_names_are_exported_in_all() -> None:
+    expected = {
+        "DISPLAY_NAME_SQL",
+        "display_name",
+        "member_group_ids",
+        "target_user_group_ids",
+        "group_authority_scope",
+        "group_exists",
+        "group_exists_in",
+        "group_names",
+        "display_names",
+        "group_names_for_users",
+        "escape_like",
+    }
+    assert expected <= set(directory.__all__)
 
 
 # --------------------------------------------------------------------------

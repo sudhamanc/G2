@@ -1,0 +1,27 @@
+{
+  "ts": "2027-01-01T14:57:03.177Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 4.4 — groupQueue and assignmentTarget router wiring",
+  "body": "Task 4.4 done: router.py now dispatches GET /tmf-api/projectManagement/v5/groupQueue (listGroupQueue) and GET /tmf-api/projectManagement/v5/assignmentTarget (listAssignmentTarget) to the task 4.3 handlers (assignment.list_group_queue_handler / list_assignment_target_handler), GET only, exact segment match, no new IAM/env/queue. test_router.py adds dispatch sentinels for both routes, delivered-route dispatch regression (customerProject, unassignedQueue, myFollowUps, overdueTask, rule CRUD), non-GET and /{id} subpath 404, 401 TMF Error with no data for MissingToken/InvalidToken, and through-router checks (admin groupQueue 200 with x-total-count/x-result-count and 400 non-UUID groupId; assignmentTarget 400 one-of-scope and kind=group-on-task, 404 unknown project). Risky spots to check: route ordering vs unassignedQueue/myFollowUps (no collision), 401 body carries no data, GET-only enforcement matches contract. Checks run: pytest tests/test_router.py (86 passed), pytest tests (1416 passed), ruff check ., ruff format --check ., mypy --strict src — all clean.",
+  "refs": [
+    "services/project-management/src/project_management/router.py",
+    "services/project-management/tests/test_router.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5845",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T16:30:14.767Z"
+}

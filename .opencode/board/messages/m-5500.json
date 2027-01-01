@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T11:09:01.668Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: dispatched lld to technical-designer",
+  "body": "Assigned: ISS-1,ADV-1,ADV-2,ADV-3,ADV-5",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "e16df85b-4822-4b34-8a1e-c37331e695c5",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5500"
+}

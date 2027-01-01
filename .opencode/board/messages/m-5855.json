@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T15:03:36.045Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from devops-engineer",
+  "body": "Added the m-5834 claim/assignment separation guard to the built ProjectManagementGroupQueueClaim Cedar permit and updated the stack test (exact statement text, separation outcomes evaluated from the actual permit texts, nag synth assertion). Tests 90/90 pass, lint clean. Full-app typecheck/synth fail only at infra/bin/galaxy.ts:996 (WebHostingStackProps.eventHubApiEndpoint, pending task 10.1 turn, outside writes). Board m-5834 answered (m-5853); verify/close refused by raiser-closes (backend-developer is raiser). Remaining notes: pm-assignment-config.test.ts still pins 15 policies until task 8.4; ADV-4 owned by task 6.5.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "9333e781-7fe1-4391-8e19-f18fd6d1d9dd",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5855"
+}

@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T10:24:01.977Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Hosting: two WebHostingStack props, Studio event-hub path, Portal live-channel key and CSP; one tiny last task in infra/bin/galaxy.ts",
+  "body": "WebHostingStackProps gains eventHubApiEndpoint (adds the /tmf-api/event/* behavior on the Studio distribution with the delivered uncached ALL_VIEWER_EXCEPT_HOST_HEADER settings, Authorization forwarded, event hub auth and Error responses unchanged; no CORS per ADR-0048) and portalLiveChannelUrl (optional AppSync realtime wss URL: when present the Portal runtime-config.js carries VITE_APPSYNC_EVENTS_URL and the Portal CSP connect-src adds exactly that host; when absent the keys are omitted so the delivered banner and <=30s fallback stand). Studio runtime config carries VITE_EVENT_HUB_API_BASE_URL: '/' (the delivered VITE_*_API_BASE_URL naming; apps/studio unchanged, the dead-letter screen of wire-walking-skeleton-demo reads the key). No publishing key or secret enters any runtime config; the Portal distribution does not forward the event hub path. How the values arrive: two additive property lines inside the existing new WebHostingStack(...) call in infra/bin/galaxy.ts (eventHub.apiEndpoint, portalEvents.eventsRealtimeEndpoint), planned as this change's own LAST infra task under the coordinator's turn-taking rule (nothing reformatted; everything else builds and tests with the props passed directly by stack tests). Recorded constraint, not a spec change. Alternatives rejected: SSM/dynamic reference at synth (event-hub stack cannot publish a parameter here; dynamic ref inside Fn.split is unreliable); CloudFormation export/import from portal-events-stack (bridge stack exporting another component's endpoint, coupling to export names); hard-coding addresses; a new runtime-config custom resource.",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/design.md",
+    "infra/lib/web-hosting-stack.ts"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5444"
+}

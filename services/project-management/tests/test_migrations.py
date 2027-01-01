@@ -93,8 +93,10 @@ EXPECTED_TABLES = {
 #: expected-completion index, and add-project-hierarchy-model's five
 #: (0155–0159): the rollout-group project index, the two release indexes
 #: (group, project), the site release-state index and the site rollout-group
-#: index.
-EXPECTED_ASYNC_INDEXES = 51
+#: index, plus assign-projects-through-user-groups' two (0163–0164): the
+#: partial group-queue index and the partial unassigned-queue v2 index (0165
+#: drops the superseded delivered index, it is not a new CREATE INDEX ASYNC).
+EXPECTED_ASYNC_INDEXES = 53
 
 
 def _migration_files() -> list[Path]:
@@ -414,6 +416,15 @@ def test_the_async_indexes_exist() -> None:
         "project_order_item (derived_status)",
         "project_site (derived_status)",
         "project_order (expected_completion_date)",
+        # assign-projects-through-user-groups (0163–0164):
+        (
+            "project_customer_project (owner_group_id, created_at) "
+            "where owner_group_id is not null"
+        ),
+        (
+            "project_customer_project (created_at) "
+            "where owner_user_id is null and owner_group_id is null"
+        ),
     ):
         assert column in indexed, f"missing async index on {column}"
 
@@ -1623,6 +1634,231 @@ def test_hierarchy_migrations_commit_each_file_in_its_own_transaction() -> None:
     assert applied == [path.stem for path in files]
 
     for name in HIERARCHY_MIGRATION_FILES:
+        content = (MIGRATIONS_DIR / name).read_text(encoding="utf-8")
+        assert any(len(tx) == 1 and tx[0] == content for tx in conn.transactions), (
+            f"{name} was not executed as one statement in its own transaction"
+        )
+    assert inner.rolled_back == []
+
+    # A re-run applies nothing.
+    assert migrate(conn, MIGRATIONS_DIR) == []
+
+
+# ---------------------------------------------------------------------------
+# assign-projects-through-user-groups (task 2.1): migrations 0160–0169 —
+# the group owner column, the two exactly-one CHECKs (NOT VALID + async
+# validation), the two partial indexes, the DROP INDEX, the history/rule
+# group columns and the nullable person targets. Allocation 0160–0169, one
+# DDL statement per file.
+#
+# DSQL forms verified against the current Aurora DSQL ALTER TABLE reference
+# (alter-table-syntax-support.html): ``ADD table_constraint NOT VALID`` with
+# ``CHECK (expression)`` — a general boolean expression over the row, so a
+# two-column CHECK is accepted — plus ``ALTER TABLE ASYNC … VALIDATE
+# CONSTRAINT`` (also the delivered 0116/0117, 0150/0152 and inventory-sync
+# 0025/0026 / integration-hub 0014/0015 precedent). ``DROP INDEX`` is in the
+# supported DDL command list and removes an index (async-index docs).
+# Recorded fallbacks (design › Data model › DSQL migrations): if a two-column
+# CHECK is refused, enforce the invariant inside the single conditional UPDATE
+# plus an in-transaction validation read and keep the column pair; if the DROP
+# INDEX form is refused, the delivered index stays and is harmless.
+# ---------------------------------------------------------------------------
+
+GROUP_OWNER_MIGRATION_FILES = [
+    "0160_project_customer_project_owner_group_id.sql",
+    "0161_ck_project_customer_project_one_owner.sql",
+    "0162_validate_ck_project_customer_project_one_owner.sql",
+    "0163_idx_project_customer_project_group_queue.sql",
+    "0164_idx_project_customer_project_unassigned_v2.sql",
+    "0165_drop_idx_project_customer_project_unassigned.sql",
+    "0166_project_assignment_history_group_owner.sql",
+    "0167_project_assignment_rule_target_group.sql",
+    "0168_ck_project_assignment_rule_one_target.sql",
+    "0169_validate_ck_project_assignment_rule_one_target.sql",
+]
+
+
+def test_group_owner_migrations_apply_in_order_within_the_allocated_range() -> None:
+    """Task 2.1 verify: the ten files apply through the delivered runner in
+    version order, numbered contiguously inside the allocated 0160–0169 block
+    (one DDL statement per file, next free 0170)."""
+    files = sorted(
+        p.name for p in MIGRATIONS_DIR.glob("*.sql") if 160 <= int(p.name[:4]) <= 169
+    )
+    assert files == GROUP_OWNER_MIGRATION_FILES
+    assert [int(name[:4]) for name in files] == list(range(160, 170))
+    for name in GROUP_OWNER_MIGRATION_FILES:
+        path = MIGRATIONS_DIR / name
+        assert path.exists(), f"missing migration {name}"
+        body = _strip_comments(path.read_text(encoding="utf-8"))
+        assert body.count(";") == 1, f"{name}: expected one statement"
+        assert body.endswith(";"), f"{name}: statement must end with ';'"
+
+
+def test_owner_group_column_is_added_plain_and_nullable() -> None:
+    """0160 / design › D1: project_customer_project gains the nullable
+    owner_group_id uuid beside owner_user_id — plain ADD COLUMN (DSQL rejects
+    NOT NULL/DEFAULT and any inline constraint on ADD COLUMN), no
+    cross-component FK (same convention as owner_user_id)."""
+    flat = _flattened_migration("0160_project_customer_project_owner_group_id.sql")
+    assert flat == "alter table project_customer_project add column owner_group_id uuid"
+    assert "not null" not in flat
+    assert "default" not in flat
+    assert "references" not in flat, "owner_group_id carries no cross-component FK"
+    assert "constraint" not in flat
+
+
+def test_one_owner_check_is_added_not_valid_and_validated_async() -> None:
+    """0161–0162 / design › D1 and Global constraints: the one-owner invariant
+    CHECK (owner_user_id IS NULL OR owner_group_id IS NULL) is added NOT VALID
+    (applies to new writes immediately; every existing row has owner_group_id
+    NULL so validation always succeeds) and validated asynchronously by 0162."""
+    add = _flattened_migration("0161_ck_project_customer_project_one_owner.sql")
+    assert add == (
+        "alter table project_customer_project "
+        "add constraint ck_project_customer_project_one_owner "
+        "check (owner_user_id is null or owner_group_id is null) not valid"
+    )
+    validate = _flattened_migration(
+        "0162_validate_ck_project_customer_project_one_owner.sql"
+    )
+    assert validate == (
+        "alter table async project_customer_project "
+        "validate constraint ck_project_customer_project_one_owner"
+    )
+
+
+def test_group_queue_and_unassigned_v2_indexes_are_partial_and_async() -> None:
+    """0163–0164 / design › D1, D5, Query plan: the two partial CREATE INDEX
+    ASYNC definitions are asserted verbatim — the group queue index on
+    (owner_group_id, created_at) WHERE owner_group_id IS NOT NULL and the
+    shared unassigned-queue v2 index on (created_at) WHERE owner_user_id IS
+    NULL AND owner_group_id IS NULL."""
+    assert _flattened_migration(
+        "0163_idx_project_customer_project_group_queue.sql"
+    ) == (
+        "create index async idx_project_customer_project_group_queue "
+        "on project_customer_project (owner_group_id, created_at) "
+        "where owner_group_id is not null"
+    )
+    assert _flattened_migration(
+        "0164_idx_project_customer_project_unassigned_v2.sql"
+    ) == (
+        "create index async idx_project_customer_project_unassigned_v2 "
+        "on project_customer_project (created_at) "
+        "where owner_user_id is null and owner_group_id is null"
+    )
+
+
+def test_superseded_unassigned_index_is_dropped() -> None:
+    """0165 / design › Data model: the superseded partial index
+    idx_project_customer_project_unassigned (0040) is dropped by its own
+    DROP INDEX statement (DSQL supports DROP INDEX). Recorded fallback: if the
+    runner or local subset refused the drop, the delivered index stays and is
+    harmless — the v2 predicate is a subset of its rows."""
+    flat = _flattened_migration("0165_drop_idx_project_customer_project_unassigned.sql")
+    assert flat == "drop index idx_project_customer_project_unassigned"
+
+
+def test_assignment_history_gains_group_columns_and_person_owner_nullable() -> None:
+    """0166 / design › D1, Migration Plan: project_assignment_history gains
+    owner_group_id and previous_owner_group_id (plain nullable ADD COLUMN) and
+    owner_user_id becomes nullable (a group-owned assignment records no person
+    owner) by ALTER COLUMN … DROP NOT NULL."""
+    flat = _flattened_migration("0166_project_assignment_history_group_owner.sql")
+    assert flat == (
+        "alter table project_assignment_history "
+        "add column owner_group_id uuid, "
+        "add column previous_owner_group_id uuid, "
+        "alter column owner_user_id drop not null"
+    )
+    assert "add column owner_group_id uuid" in flat
+    assert "add column previous_owner_group_id uuid" in flat
+    assert "alter column owner_user_id drop not null" in flat
+    # Every ADD COLUMN clause is plain and nullable (no DSQL-rejected forms).
+    for clause in re.findall(r"add\s+column\b[^,;]*", flat):
+        assert "not null" not in clause, clause
+        assert "default" not in clause, clause
+        assert "constraint" not in clause, clause
+        assert "check" not in clause, clause
+        assert "references" not in clause, clause
+
+
+def test_assignment_rule_gains_group_target_and_target_user_nullable() -> None:
+    """0167 / design › D8, Migration Plan: project_assignment_rule gains
+    target_group_id uuid (plain nullable ADD COLUMN) and target_user_id becomes
+    nullable (a group-target rule names no person) by ALTER COLUMN … DROP NOT
+    NULL."""
+    flat = _flattened_migration("0167_project_assignment_rule_target_group.sql")
+    assert flat == (
+        "alter table project_assignment_rule "
+        "add column target_group_id uuid, "
+        "alter column target_user_id drop not null"
+    )
+    assert "add column target_group_id uuid" in flat
+    assert "alter column target_user_id drop not null" in flat
+    for clause in re.findall(r"add\s+column\b[^,;]*", flat):
+        assert "not null" not in clause, clause
+        assert "default" not in clause, clause
+        assert "constraint" not in clause, clause
+        assert "check" not in clause, clause
+        assert "references" not in clause, clause
+
+
+def test_assignment_rule_one_target_check_is_added_not_valid_and_validated() -> None:
+    """0168–0169 / design › D8 and Global constraints: exactly one of
+    target_user_id or target_group_id is set — the two-column CHECK is added
+    NOT VALID (the delivered rules all carry target_user_id and a NULL
+    target_group_id, so validation always succeeds) and validated
+    asynchronously by 0169."""
+    add = _flattened_migration("0168_ck_project_assignment_rule_one_target.sql")
+    assert add == (
+        "alter table project_assignment_rule "
+        "add constraint ck_project_assignment_rule_one_target "
+        "check ((target_user_id is not null and target_group_id is null) "
+        "or (target_user_id is null and target_group_id is not null)) not valid"
+    )
+    validate = _flattened_migration(
+        "0169_validate_ck_project_assignment_rule_one_target.sql"
+    )
+    assert validate == (
+        "alter table async project_assignment_rule "
+        "validate constraint ck_project_assignment_rule_one_target"
+    )
+
+
+def test_group_owner_migrations_avoid_the_unsupported_dsql_forms() -> None:
+    """Task 2.1 verify: every file in the 0160–0169 block avoids the
+    unsupported DSQL forms — no CREATE TYPE, no TRUNCATE, no temporary table,
+    no sequence, no jsonb index, no ON DELETE CASCADE, no cross-component FK
+    and no SQL interpolation."""
+    for name in GROUP_OWNER_MIGRATION_FILES:
+        stmt = _flattened_migration(name)
+        assert stmt, f"{name}: empty statement"
+        assert not stmt.startswith("create type"), f"{name}: CREATE TYPE"
+        assert not stmt.startswith("truncate"), f"{name}: TRUNCATE"
+        assert "temporary" not in stmt, f"{name}: temporary table"
+        assert "create temp" not in stmt, f"{name}: temp table"
+        assert "create sequence" not in stmt, f"{name}: sequence"
+        assert "cascade" not in stmt, f"{name}: ON DELETE CASCADE"
+        assert "references " not in stmt, f"{name}: foreign key"
+        assert "jsonb" not in stmt, f"{name}: jsonb"
+        assert "{" not in stmt and "%" not in stmt, f"{name}: interpolation"
+
+
+def test_group_owner_migrations_commit_each_file_in_its_own_transaction() -> None:
+    """Task 2.1 verify: the ten files apply through the delivered runner in
+    order, each as one statement in its own transaction, and a re-run applies
+    nothing (the schema_migrations ledger skips every version)."""
+    files = _migration_files()
+    index_jobs = [f"job-{i}" for i in range(EXPECTED_ASYNC_INDEXES)]
+    inner = FakeExecutor(index_job_ids=index_jobs)
+    conn = _TransactionRecorder(inner)
+
+    applied = migrate(conn, MIGRATIONS_DIR)
+    assert applied == [path.stem for path in files]
+
+    for name in GROUP_OWNER_MIGRATION_FILES:
         content = (MIGRATIONS_DIR / name).read_text(encoding="utf-8")
         assert any(len(tx) == 1 and tx[0] == content for tx in conn.transactions), (
             f"{name} was not executed as one statement in its own transaction"

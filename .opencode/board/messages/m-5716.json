@@ -1,0 +1,27 @@
+{
+  "ts": "2027-01-01T13:04:05.775Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 1.4 identity-access directory/policy test fakes",
+  "body": "Task 1.4 delivered: services/identity-access/tests/identity_access_fakedb.py and services/identity-access/tests/conftest.py only (no production code, migrations or contracts touched). FakeDSQL now answers the new directory reads: projection of the shared DISPLAY_NAME_SQL expression (btrim/NULLIF/COALESCE precedence) via paren-aware SELECT-expression parsing, literal SELECT expressions (the UNION ALL group-authority 'member'/'admin' discriminator), [NOT] LIKE/ILIKE %s ESCAPE over columns and expressions, group_names_for_users join ordering, group_names / member_group_ids / group_exists / group_exists_in and an empty ANY(%s) list; new seed_user helper seeds identity_user including nullable display_name. conftest FakePolicyClient records the full context keys (memberGroups/targetUserGroups/targetGroup/administeredGroups, including an empty memberGroups set) and with evaluate=True evaluates the GroupQueue assign+claim permits, GroupTarget (admin only), AssignmentTarget and the GroupQueue named/collection reads, while decision=/raises= still script deny/raise and the default stays ALLOW for delivered tests. Risky spots: the fake's expression evaluator supports only btrim/NULLIF/COALESCE/lower and LIKE/ILIKE; the self-tests live in identity_access_fakedb.py per the delivered convention and run explicitly (module name does not match test_*.py) with the same command as the delivered self-tests; FakePolicyClient.evaluate default False so delivered handler tests are unchanged. Checks run: uv run --directory services/identity-access pytest tests -q (298 passed), uv run --directory services/identity-access pytest tests/identity_access_fakedb.py -q (18 passed, 11 delivered + 7 new), root uv run pytest services/identity-access/tests -q (298 passed), uv run --directory services/identity-access ruff check . and ruff format --check . (clean), uv run --directory services/identity-access mypy --strict src (18 files clean; mypy on tests has pre-existing errors in unmodified files). Check the new self-tests cover every listed query shape and that no delivered assertion changed.",
+  "refs": [
+    "services/identity-access/tests/identity_access_fakedb.py",
+    "services/identity-access/tests/conftest.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5716",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T16:30:04.576Z"
+}

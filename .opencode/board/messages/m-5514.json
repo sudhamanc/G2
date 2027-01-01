@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T11:15:10.709Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-5490",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "ADV-2 applied in design.md: the shared helper lives once in packages/py-common/src/galaxy_common/directory.py as escape_like(value: str) -> str (escapes backslash, percent and underscore; exported in __all__), and services/identity-access/.../users.py imports it instead of keeping its local copy (behaviour unchanged); the eligible-target SQL constants carry ILIKE %s ESCAPE '\\' with %{escape_like(search)}% bound as a parameter (Repository and domain SQL, query-plan page-size note, HLD D6 and input-validation bullets, helper table, Test design hooks incl. test_no_fstring_sql.py and an escape-behaviour test).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5514"
+}

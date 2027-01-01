@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T14:21:46.022Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 4.2 review: assignment domain (transitions, eligibility, rules with group targets, group queue, eligible targets)",
+  "body": "Files changed: services/project-management/src/project_management/domain/assignment.py, services/project-management/tests/test_assignment_domain.py, services/project-management/tests/test_creation_path.py. Implemented row-derived Cedar inputs (claim_authorization/assignment_authorization/group_read_authorization; member_group_ids once, group_authority_scope + target_user_group_ids only for group-owned assign, zero group queries for non-opt-in); claim/assign/transfer with the membership-predicate claim UPDATE, group existence pre+in-txn, in-transaction response labels (display_names/group_names, failure rolls back to 503); validate_assignment_target exact wordings plus task-target group refusal before active check; fail-safe apply_assignment_rules with group target (existence only, targetGroupMissing skip + metric + one warning log, actor = rule id, in-txn group_exists_in, publish contained); rule CRUD with exactly-one-target validation, merge_rule_target and authorize_rule_scope passing target_group= (never extra_context) and no targetUserId for a group target; list_group_queue and list_eligible_targets (eligibility SQL, escaped search, kind=group admin-only, one group_names_for_users per page, none empty). Risky spots: _get_project reads its own project row via select_from(repository._PROJECT_COLUMNS) so the delivered fail-safe refresh test (test_writes monkeypatch) stays green; claim/project owner label keys attached to the returned row (owner_display_name/owner_group_name) for task 4.3 handler mapping; old handler aliases (previous_owner, claim member_group_ids=None) kept for delivered test green. Checks: targeted 84 passed; full service suite 1305 passed; ruff check/format and mypy --strict src clean. What to check: spec scenarios for transitions/409s, rule targetGroupMissing fail-safe, exact refusal messages, ADV-2 escaping, no extra group queries for non-opt-in, and m-5733 target_group= usage.",
+  "refs": [
+    "services/project-management/src/project_management/domain/assignment.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5816",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T16:30:13.391Z"
+}

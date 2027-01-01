@@ -370,3 +370,102 @@ test("live subscription uses the documented AppSync Events WebSocket protocol wi
     expect(authorization?.Authorization ?? "").toMatch(/^Bearer\s+.+/);
   }
 });
+
+// ---------------------------------------------------------------------------
+// assign-projects-through-user-groups (task 9.4): the searchable picker
+// (no typed identifier) and owners shown by display name — additive to the
+// delivered assertions above (which stay unchanged).
+// ---------------------------------------------------------------------------
+
+test("the group queue view offers the searchable assign picker and no typed identifier field", async ({
+  page,
+}) => {
+  await signInAndOpen(page, "/group-queue");
+  await expect(page.getByTestId("group-queue-poll-interval")).toContainText("30s");
+
+  const rows = page.locator('[data-testid^="group-queue-row-"]');
+  if ((await rows.count()) === 0) {
+    test.skip(true, "no project is waiting in a group queue for the signed-in caller");
+  }
+  const assignButton = rows.first().locator('[data-testid^="group-queue-assign-"]');
+  if ((await assignButton.count()) === 0) {
+    test.skip(true, "the signed-in caller has no assign action on the group queue");
+  }
+  await assignButton.first().click();
+
+  const dialog = page.getByTestId("group-queue-assign-dialog");
+  await expect(dialog).toBeVisible({ timeout: 15_000 });
+  // The picker's search input is the only input: no field accepts a typed
+  // user or group identifier.
+  await expect(dialog.locator('input:not([type="search"])')).toHaveCount(0);
+  const search = dialog.getByTestId("group-queue-assign-picker-search");
+  await expect(search).toBeVisible();
+  // A no-match term offers nothing selectable and leaves confirm disabled.
+  await search.fill("Zzz");
+  await expect(dialog.locator('[data-testid^="group-queue-assign-picker-option-"]')).toHaveCount(0);
+  await expect(dialog.getByTestId("group-queue-assign-confirm")).toBeDisabled();
+  await dialog.getByTestId("group-queue-assign-dialog-close").click();
+  await expect(dialog).toBeHidden({ timeout: 15_000 });
+});
+
+test("owners are shown by display name on the project detail and in my follow-ups", async ({
+  page,
+}) => {
+  test.skip(!PROJECT_ID, "needs GALAXY_E2E_PROJECT_ID (a seeded project the caller can open)");
+
+  // Capture the project read's owner label from the API response, then assert
+  // the detail shows that label (a group name for a group-owned project, the
+  // directory display name for a person) rather than only an identifier.
+  let expectedOwner: string | null = null;
+  await page.route(
+    /\/tmf-api\/projectManagement\/v5\/customerProject\/[^/?]+(?:\?.*)?$/,
+    async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      const response = await route.fetch();
+      const body = (await response.json()) as {
+        ownerDisplayName?: string | null;
+        ownerGroupName?: string | null;
+      };
+      expectedOwner = body.ownerGroupName ?? body.ownerDisplayName ?? null;
+      await route.fulfill({ response });
+    },
+  );
+  await signInAndOpen(page, `/projects/${PROJECT_ID}`);
+  const owner = page.getByTestId("project-owner");
+  await expect(owner).toBeVisible({ timeout: 15_000 });
+  if (expectedOwner) {
+    await expect(owner).toContainText(expectedOwner);
+  } else {
+    await expect(owner).toContainText(/unassigned|—/);
+  }
+
+  // Follow-ups: every reported ownerDisplayName renders in its owner cell.
+  let followUps: {
+    projects?: Array<{ id: string; ownerDisplayName?: string | null }>;
+    tasks?: Array<{ id: string; ownerDisplayName?: string | null }>;
+  } | null = null;
+  await page.route("**/tmf-api/projectManagement/v5/myFollowUps*", async (route) => {
+    const response = await route.fetch();
+    followUps = (await response.json()) as typeof followUps;
+    await route.fulfill({ response });
+  });
+  await page.goto(`${BASE_URL}/follow-ups`);
+  await expect(page.getByTestId("followups-panel-projects")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("followups-panel-tasks")).toBeVisible();
+  if (followUps !== null) {
+    for (const project of (followUps as { projects?: Array<{ id: string; ownerDisplayName?: string | null }> }).projects ?? []) {
+      if (project.ownerDisplayName) {
+        await expect(page.getByTestId(`followup-project-owner-${project.id}`)).toContainText(
+          project.ownerDisplayName,
+        );
+      }
+    }
+    for (const task of (followUps as { tasks?: Array<{ id: string; ownerDisplayName?: string | null }> }).tasks ?? []) {
+      if (task.ownerDisplayName) {
+        await expect(page.getByTestId(`followup-task-owner-${task.id}`)).toContainText(
+          task.ownerDisplayName,
+        );
+      }
+    }
+  }
+});

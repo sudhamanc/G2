@@ -13,7 +13,7 @@ info:
     recall/bypass/transfer, handoff and closure checklists gating execution
     readiness and closure, the immutable customer-acceptance archive,
     overdue-task reporting and the per-user "my follow-ups" aggregation.
-  version: 1.5.0
+  version: 1.6.0
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -136,12 +136,14 @@ info:
     specs), a queue entry does **not** grant project access, and
     `internalReadOnly` (or any other role) is refused with a TMF `403`;
     **claim** (any active `customerProjectManager` covering the project's
-    customer), **assign** and **transfer** (target must be an active
-    `customerProjectManager` covering the project's customer, else 400
-    `InvalidTarget`) are idempotent commands authorized by Cedar
-    (`manageProjectAssignment`, ADR-0024) and serialized by conditional updates
-    with OCC retry — concurrent claims resolve to exactly one winner (the loser
-    gets a TMF `409`). **Rule-based automatic assignment**
+    customer; a project owned by a user group may be claimed only by a
+    **member** of that group — a non-member is refused 403, see the
+    `assign-projects-through-user-groups` paragraph below), **assign** and
+    **transfer** (target must be an active `customerProjectManager` covering
+    the project's customer, else 400 `InvalidTarget`) are idempotent commands
+    authorized by Cedar (`manageProjectAssignment`, ADR-0024) and serialized by
+    conditional updates with OCC retry — concurrent claims resolve to exactly
+    one winner (the loser gets a TMF `409`). **Rule-based automatic assignment**
     (`projectAssignmentRule`, `admin` or oversight-scoped `programManager`
     maintenance) applies the first matching rule to a project **after** the
     creation transaction commits; any rule failure (no match, non-PM target,
@@ -242,6 +244,47 @@ info:
     and drives the derived status. Site and milestone date/status changes
     publish `SiteStateChangeEvent` / `MilestoneStateChangeEvent`
     (`contracts/asyncapi/project-management.yaml`).
+
+    **Project assignment to user groups (assign-projects-through-user-groups,
+    ADR-0053).** A project is owned by **exactly one of: no one, a user group
+    or a person** (`ownerUserId` xor `ownerGroupId`, enforced by the
+    conditional ownership update). `assign` and `transfer` accept exactly one
+    of `targetOwner` (a person) or `targetGroupId` (a user group); assigning to
+    a group clears any person owner and places the project in that group's
+    queue (`groupQueue`) and out of the shared unassigned queue; assigning to a
+    person clears the group. A group target is a platform-admin action (Cedar
+    `GroupTarget`; a program manager or group admin naming a group is a TMF
+    `403`) and is **not** filtered by customer coverage. `groupQueue` is the
+    paged group-queue summary read (group members, group administrators and
+    platform admins; grants no project access); `assignmentTarget` lists the
+    **eligible** targets for a project or a task (active project managers
+    covering the project's customer — for a group administrator only members
+    of that group — or active users for a task; every user group by name for a
+    platform admin). A group administrator assigns a project waiting in a group
+    they administer to a **member** of that group (non-member 403; ineligible
+    member 400 `InvalidTarget`; outside the group's queue or a person-owned
+    project 403). A project waiting in a group's queue is claimed only by a
+    **member** of that group (Cedar `GroupQueue` claim permit; a non-member who
+    covers the customer is refused 403, owner unchanged, no event — the message
+    names the failing condition without the group's identity; the claim permit
+    also requires no `targetUserGroups`, so an assign/transfer call cannot
+    satisfy it and a plain member's assign/transfer is 403: only a group
+    administrator assigns a queued project to a member; an unassigned or
+    person-owned project keeps the delivered claim decision). Owner-reporting
+    reads carry the owner's display label in its
+    own field (`ownerDisplayName`; `ownerGroupName` for a group) resolved at
+    response time from the identity directory — the recorded name, otherwise
+    the email address, otherwise the user identifier for a person; the group's
+    name for a group. `projectAssignmentRule` may target a group (platform
+    admin maintenance only); a rule whose target group no longer exists leaves
+    the project unassigned. A task created on a group-owned project has no
+    owner (task ownership is always a person). A user group that owns a project
+    cannot be deleted (`identity-access` `DELETE /userGroup/{id}` → 409
+    `GroupOwnsProjects`). Every refusal is a TMF `Error` whose `reason`
+    identifies the failing condition and whose `message` names the target and
+    the condition. Commands stay synchronous REST with `Idempotency-Key`; no
+    new event type is added — `CustomerProjectAssignmentChangeEvent` carries
+    the group owner.
 servers:
   - url: /
     description: >
@@ -294,8 +337,10 @@ tags:
       caller sees only entries for entities under customers assigned to them.
   - name: projectAssignment
     description: >
-      Project ownership — the unassigned queue, claim/assign/transfer commands,
-      rule-based automatic assignment rules, and the execution-readiness gate.
+      Project ownership — the shared unassigned queue, the user-group queue,
+      claim/assign/transfer commands (to a person or a user group), eligible
+      assignment-target lists, rule-based automatic assignment rules, and the
+      execution-readiness gate.
   - name: projectChecklist
     description: >
       Handoff and closure checklist templates, per-project checklists and
@@ -314,9 +359,12 @@ paths:
         Returns a page of customer projects. Supports TMF630 paging
         (`offset` / `limit` with `X-Total-Count` and `X-Result-Count` response
         headers), `fields=` attribute selection and filtering by
-        `customerExternalId` and `state`. A customer-project-manager caller is
-        row-filtered to their assigned customers (a PM filtering by an
-        unassigned customer is refused with a TMF `403`); admins see all.
+        `customerExternalId`, `state` and `ownerGroupId` (the owning user
+        group's id — additive; the group-deletion guard of `identity-access`
+        reads the collection with it to decide whether a group owns projects).
+        A customer-project-manager caller is row-filtered to their assigned
+        customers (a PM filtering by an unassigned customer is refused with a
+        TMF `403`); admins see all.
       tags: [customerProject]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -325,6 +373,7 @@ paths:
         - $ref: "#/components/parameters/CustomerProjectFields"
         - $ref: "#/components/parameters/CustomerExternalIdFilter"
         - $ref: "#/components/parameters/CustomerProjectStateFilter"
+        - $ref: "#/components/parameters/OwnerGroupIdFilter"
       responses:
         "200":
           description: >
@@ -3851,30 +3900,223 @@ paths:
           $ref: "#/components/responses/InternalServerError"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/groupQueue:
+    get:
+      operationId: listGroupQueue
+      summary: List the queue of projects assigned to a user group
+      description: >
+        Returns a page of **summary entries** for projects owned by a user
+        group — the group's waiting queue — ordered by creation date ascending
+        (FIFO). Each entry is the summary-only `GroupQueueEntry` shape (project
+        id, name, description, customer reference, state, readiness, the owning
+        group's id and name, timestamps) and carries **no sites, tasks or other
+        project detail**. Readable by a member of the group, an administrator
+        of the group, or a platform admin (Cedar `readProjectData` on the
+        `GroupQueue` resource type): the collection row filter is the caller's
+        covered groups (memberships ∪ administered groups; every group for a
+        platform admin). Any other caller — including a caller holding only
+        `internalReadOnly` — is refused with a TMF `403` and no queue entries
+        are disclosed; without a valid token a TMF `401`. The optional
+        `groupId` filter narrows the read to one group: a caller who neither
+        belongs to nor administers that group is a TMF `403` (no existence
+        oracle); a platform admin naming an unknown group receives an empty
+        page. The group queue is disjoint from the shared unassigned queue (one
+        owner at a time), is not customer-scoped as delivered for the
+        unassigned queue, and **a queue entry does not grant project access**:
+        a direct request for the project remains a TMF `403` for a caller not
+        assigned to its customer. Supports TMF630 paging and `fields=`
+        selection over the summary fields.
+      tags: [projectAssignment]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/GroupQueueEntryFields"
+        - $ref: "#/components/parameters/GroupQueueIdFilter"
+      responses:
+        "200":
+          description: >
+            A page of group-queue summary entries. `X-Total-Count` is the
+            total number of waiting projects in the caller's group scope;
+            `X-Result-Count` the number of items in this page.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupQueueEntryCollection"
+              examples:
+                page:
+                  summary: One project waiting in "Connectivity PMs"
+                  value:
+                    - id: "b1c2d3e4-0000-4000-8000-000000000004"
+                      href: "/tmf-api/projectManagement/v5/customerProject/b1c2d3e4-0000-4000-8000-000000000004"
+                      "@type": "GroupQueueEntry"
+                      name: "Acme Phase 4 — SD-WAN"
+                      description: "Fourth phase of the Acme rollout."
+                      customerExternalId: "ext-cust-9"
+                      state: "active"
+                      executionReadiness: "pending"
+                      ownerGroupId: "5f5b1f42-0000-4000-8000-000000000101"
+                      ownerGroupName: "Connectivity PMs"
+                      ownerDisplayName: "Connectivity PMs"
+                      createdDate: "2026-12-15T08:00:00Z"
+                      lastUpdated: "2026-12-15T08:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/assignmentTarget:
+    get:
+      operationId: listAssignmentTarget
+      summary: List the eligible assignment targets for a project or a task
+      description: >
+        Returns a page of **eligible** `AssignmentTargetEntry` targets for a
+        project or a task, computed at request time from the identity directory
+        mirror — only eligible entries are computed, never filtered in the
+        browser. Exactly one of `customerProjectId` or `projectTaskId` is
+        required (both or neither is a TMF `400`). `kind=person` (default)
+        lists eligible people: for a project, active holders of the
+        `customerProjectManager` role whose effective coverage (direct
+        assignments ∪ group-covered customers) covers the project's customer —
+        for a group administrator only members of the addressed group; for a
+        task, active users other than the current owner. `kind=group` lists
+        every user group by name and is offered only to a platform admin for a
+        customer project (`kind=group` with `projectTaskId` is a TMF `400`).
+        Each person entry carries the identifier, the display name and the
+        names of the user groups the person belongs to; each group entry
+        carries the group id and name. Authorized by the same decision the
+        corresponding assignment or transfer command would take for the loaded
+        row (owning project manager / supervising program manager / platform
+        admin for a person-owned project, platform admin or the group
+        administrator of the owning group for a group-owned project, the
+        unassigned-queue role set for an unassigned project, the delivered
+        task-transfer decision for a task) plus the `readAssignmentTarget`
+        action on `AssignmentTarget`; a caller who may not assign or transfer
+        is a TMF `403` with no target data, an unknown project or task is a
+        TMF `404`, and a directory failure fails closed with a TMF `503`. The
+        list discloses no role assignments and no direct customer assignments.
+        `search` matches the display label (recorded name, otherwise email
+        address — never the user identifier when a label exists) and group
+        names. Supports TMF630 paging and `fields=` selection.
+      tags: [projectAssignment]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AssignmentTargetFields"
+        - $ref: "#/components/parameters/CustomerProjectIdFilter"
+        - $ref: "#/components/parameters/ProjectTaskIdFilter"
+        - $ref: "#/components/parameters/AssignmentTargetKindFilter"
+        - $ref: "#/components/parameters/AssignmentTargetSearch"
+      responses:
+        "200":
+          description: >
+            A page of eligible targets. `X-Total-Count` is the total number of
+            eligible targets matching the scope and `search`; `X-Result-Count`
+            the number of items in this page.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssignmentTargetEntryCollection"
+              examples:
+                projectPeople:
+                  summary: Eligible people for a project (one with a group, one direct)
+                  value:
+                    - id: "sub-pm-1"
+                      kind: "person"
+                      displayName: "pm-1@example.internal"
+                    - id: "sub-pm-2"
+                      kind: "person"
+                      displayName: "pm-2@example.internal"
+                      userGroups:
+                        - id: "5f5b1f42-0000-4000-8000-000000000101"
+                          name: "Connectivity PMs"
+                groupTargets:
+                  summary: The user groups a platform admin may assign to
+                  value:
+                    - id: "5f5b1f42-0000-4000-8000-000000000101"
+                      kind: "group"
+                      displayName: "Connectivity PMs"
+                    - id: "5f5b1f42-0000-4000-8000-000000000102"
+                      kind: "group"
+                      displayName: "Field Services"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /tmf-api/projectManagement/v5/customerProject/{id}/claim:
     parameters:
       - $ref: "#/components/parameters/CustomerProjectId"
     post:
       operationId: claimCustomerProject
-      summary: Claim an unassigned project
+      summary: Claim an unassigned project or one waiting in a user group's queue
       description: >
-        Claims an unassigned project for the calling user. The claim is a
-        conditional update (`owner IS NULL`) serialized by OCC — concurrent
-        claims resolve to **exactly one winner**; the loser is refused with a
-        TMF `409` (reason `AlreadyClaimed`) and no owner change. Requires an
-        `Idempotency-Key`; a replay returns the original result and records no
-        second change. Authorized for any caller holding the `UnassignedQueue`
-        permit (`customerProjectManager`, `programManager`, `admin`;
-        ADR-0024) — any other role is a TMF `403`. The **caller** must be an
-        active `customerProjectManager` holding a customer assignment covering
-        the project's customer (TM-2 — ownership must not outrun the customer
-        scope), else a TMF `400` (reason `InvalidTarget`). If the identity
-        directory cannot be read the command fails closed with a TMF `503`
-        (owner unchanged). A closed project is a TMF `409` (reason
-        `ProjectClosed`). On success the project leaves the unassigned queue,
-        the change is recorded with actor and timestamp, and exactly one
-        `CustomerProjectAssignmentChangeEvent` is published; a rejected claim
-        publishes nothing.
+        Claims a project for the calling user. The claim is a conditional
+        update serialized by OCC — concurrent claims resolve to **exactly one
+        winner**; the loser is refused with a TMF `409` (reason
+        `AlreadyClaimed`) and no owner change. It claims an **unassigned**
+        project, or a project waiting in the queue of a user group the caller
+        is a **member of** (a member of the owning group claims it for
+        themselves: the conditional update clears `ownerGroupId` and sets
+        `ownerUserId`). Requires an `Idempotency-Key`; a replay returns the
+        original result and records no second change. **Authorization is chosen
+        from the project's current owner:** for an unassigned or a person-owned
+        project the delivered `UnassignedQueue` decision applies (any caller
+        holding `customerProjectManager`, `programManager` or `admin`;
+        ADR-0024) so a staggered race loser still reaches the conditional
+        update and its 409 `AlreadyClaimed`; for a project **owned by a user
+        group** the decision requires the caller to be a **member of that
+        owning group** (Cedar `GroupQueue` claim permit, which also requires
+        that the call pass no `targetUserGroups` — an assign/transfer call
+        always passes it, so only a claim can satisfy the claim permit) — a
+        caller who is not a member of the owning group is refused with a TMF
+        `403`, even when they hold the project-manager role and cover the
+        project's customer (the owner is unchanged, no history is recorded and
+        no event is published); the refusal message names the failing condition
+        in words without the group's identity: `Caller is not a member of the
+        user group that owns project '<id>'`; a group administrator who is not
+        a member is refused too; a platform admin passes. Any other role is a
+        TMF `403`. The **caller**
+        must then be an active `customerProjectManager` whose effective
+        coverage (direct customer assignments ∪ the customers covered by the
+        user groups the caller is a member of) covers the project's customer
+        (TM-2 — ownership must not outrun the customer scope), else a TMF `400`
+        (reason `InvalidTarget`, the message naming the failing condition: not
+        active, not holding the project-manager role, or not covering the
+        customer). If the identity directory cannot be read the command fails
+        closed with a TMF `503` (owner unchanged). A closed project is a TMF
+        `409` (reason `ProjectClosed`). On success the change is recorded with
+        actor and timestamp, and exactly one
+        `CustomerProjectAssignmentChangeEvent` is published (the new owner is
+        the caller; the previous owner is the owning group when the project was
+        group-owned); a rejected claim publishes nothing.
       tags: [projectAssignment]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -3941,23 +4183,40 @@ paths:
       operationId: assignCustomerProject
       summary: Assign a project to a project manager (manual)
       description: >
-        Manually assigns a project to a target user, who must be an **active
-        `customerProjectManager`** holding a customer assignment **covering
-        the project's customer** (TM-2 — a deactivated user, a non-PM, or a PM
-        who does not cover the customer is a TMF `400`, reason
-        `InvalidTarget`; the owner is unchanged). Authorized for a
-        `programManager` within its oversight scope or an `admin` (Cedar
+        Manually assigns a project to **exactly one** target: a person
+        (`targetOwner`) or a user group (`targetGroupId`) — both or neither is
+        a TMF `400` (`InvalidInput`). **Person target:** the target must be an
+        **active `customerProjectManager`** whose effective coverage (direct
+        customer assignments ∪ group-covered customers) **covers the project's
+        customer** (TM-2 — a deactivated user, a non-PM, or a PM who does not
+        cover the customer is a TMF `400`, reason `InvalidTarget`, the message
+        naming the failing condition; the owner is unchanged); assigning to a
+        person clears any group ownership. Authorized for a `programManager`
+        within its oversight scope or an `admin` (Cedar
         `manageProjectAssignment`; ADR-0024) — commands on an unassigned
-        project authorize against the `UnassignedQueue` resource type, on an
-        owned project against the project record (owner-or-supervisor-or-
-        admin). Requires an `Idempotency-Key`; duplicates return the original
-        result. If the identity directory cannot be read the command fails
-        closed with a TMF `503` (owner unchanged). Every change records actor
-        and timestamp; the previous owner loses modify rights on their very
-        next request (decision-time authorization). On success exactly one
-        `CustomerProjectAssignmentChangeEvent` is published; a rejected
-        command publishes nothing. A closed project is a TMF `409`
-        (reason `ProjectClosed`).
+        project authorize against the `UnassignedQueue` resource type, on a
+        person-owned project against the project record
+        (owner-or-supervisor-or-admin). On a **group-owned** project a group
+        administrator of the owning group may assign the project to a
+        **member** of that same group (Cedar `GroupQueue` permit: the caller
+        administers the group and the target is a member of it — a non-member
+        target is a TMF `403`; an ineligible member is a TMF `400`
+        `InvalidTarget`; a project outside the caller's groups or a
+        person-owned project is a TMF `403`). **Group target:** `targetGroupId`
+        must resolve to an existing user group (unknown group → TMF `400`
+        `InvalidTarget`); the group is **not** filtered by customer coverage,
+        assigning to a group clears any person owner and places the project in
+        that group's queue; authorized for a platform admin only (Cedar
+        `GroupTarget` — a program manager or group administrator naming a
+        group is a TMF `403`). Requires an `Idempotency-Key`; duplicates
+        return the original result. If the identity directory cannot be read
+        the command fails closed with a TMF `503` (owner unchanged). Every
+        change records actor and timestamp; the previous owner loses modify
+        rights on their very next request (decision-time authorization). On
+        success exactly one `CustomerProjectAssignmentChangeEvent` is published
+        (carrying the group as the new owner for a group target); a rejected
+        command publishes nothing. A closed project is a TMF `409` (reason
+        `ProjectClosed`).
       tags: [projectAssignment]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -3973,6 +4232,14 @@ paths:
                 summary: A program manager assigns to pm-1
                 value:
                   targetOwner: "pm-1"
+              assignGroup:
+                summary: A platform admin assigns the project to a user group
+                value:
+                  targetGroupId: "5f5b1f42-0000-4000-8000-000000000101"
+              assignMember:
+                summary: A group administrator assigns a queued project to a member
+                value:
+                  targetOwner: "pm-2"
       responses:
         "200":
           description: The project with its new owner.
@@ -3995,9 +4262,27 @@ paths:
                     state: "active"
                     source: "orderFeed"
                     ownerUserId: "pm-1"
+                    ownerDisplayName: "pm-1@example.internal"
                     executionReadiness: "pending"
                     createdDate: "2026-12-14T08:00:00Z"
                     lastUpdated: "2026-12-14T09:10:00Z"
+                assignedGroup:
+                  summary: The project assigned to the user group "Connectivity PMs"
+                  value:
+                    id: "b1c2d3e4-0000-4000-8000-000000000003"
+                    href: "/tmf-api/projectManagement/v5/customerProject/b1c2d3e4-0000-4000-8000-000000000003"
+                    "@type": "CustomerProject"
+                    name: "Acme Phase 3 — OTT security"
+                    customerExternalId: "ext-cust-9"
+                    state: "active"
+                    source: "orderFeed"
+                    ownerUserId: null
+                    ownerGroupId: "5f5b1f42-0000-4000-8000-000000000101"
+                    ownerGroupName: "Connectivity PMs"
+                    ownerDisplayName: "Connectivity PMs"
+                    executionReadiness: "pending"
+                    createdDate: "2026-12-14T08:00:00Z"
+                    lastUpdated: "2026-12-14T09:15:00Z"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -4019,20 +4304,34 @@ paths:
       operationId: transferCustomerProject
       summary: Transfer a project to another project manager
       description: >
-        Transfers an owned project to a target user, who must be an **active
-        `customerProjectManager`** holding a customer assignment **covering
-        the project's customer** (TM-2 — else TMF `400`, reason
-        `InvalidTarget`). Authorized for the **owning** project manager, the
+        Transfers an owned project to **exactly one** target: a person
+        (`targetOwner`) or a user group (`targetGroupId`) — both or neither is
+        a TMF `400` (`InvalidInput`). **Person target:** the target must be an
+        **active `customerProjectManager`** whose effective coverage (direct
+        customer assignments ∪ group-covered customers) **covers the project's
+        customer** (TM-2 — else a TMF `400`, reason `InvalidTarget`, the
+        message naming the failing condition; assigning to a person clears any
+        group ownership). Authorized for the **owning** project manager, the
         supervising `programManager` within its oversight scope, or an
         `admin` (Cedar `manageProjectAssignment`); a project manager who
         neither owns nor oversees the project is refused with a TMF `403` and
-        the owner is unchanged. Requires an `Idempotency-Key`; duplicates
+        the owner is unchanged. On a **group-owned** project a group
+        administrator of the owning group may transfer the project to a
+        **member** of that same group (Cedar `GroupQueue` permit — a
+        non-member target is a TMF `403`; an ineligible member is a TMF `400`
+        `InvalidTarget`; a project outside the caller's groups is a TMF `403`).
+        **Group target:** `targetGroupId` must resolve to an existing user
+        group (unknown group → TMF `400` `InvalidTarget`), is **not** filtered
+        by customer coverage, and is authorized for a platform admin only
+        (Cedar `GroupTarget` — a program manager or group administrator naming
+        a group is a TMF `403`). Requires an `Idempotency-Key`; duplicates
         return the original result. If the identity directory cannot be read
         the command fails closed with a TMF `503` (owner unchanged). The
         previous owner loses modify rights on their very next request. On
         success exactly one `CustomerProjectAssignmentChangeEvent` is
-        published; a rejected command publishes nothing. A closed project is
-        a TMF `409` (reason `ProjectClosed`).
+        published (carrying the group as the new owner for a group target); a
+        rejected command publishes nothing. A closed project is a TMF `409`
+        (reason `ProjectClosed`).
       tags: [projectAssignment]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -4048,6 +4347,10 @@ paths:
                 summary: The owner hands the project to pm-2
                 value:
                   targetOwner: "pm-2"
+              transferGroup:
+                summary: A platform admin transfers the project to a user group
+                value:
+                  targetGroupId: "5f5b1f42-0000-4000-8000-000000000101"
       responses:
         "200":
           description: The project with its new owner.
@@ -4237,9 +4540,11 @@ paths:
       operationId: createProjectAssignmentRule
       summary: Create an automatic-assignment rule
       description: >
-        Creates a rule mapping a customer's external id to a target project
-        manager. Rules are **DSQL configuration**: they take effect for
-        subsequent project creations with **no redeployment**. Requires an
+        Creates a rule mapping a customer's external id to **exactly one**
+        target: a target project manager (`targetUserId`) or a user group
+        (`targetGroupId`) — both or neither is a TMF `400` (`InvalidInput`).
+        Rules are **DSQL configuration**: they take effect for subsequent
+        project creations with **no redeployment**. Requires an
         `Idempotency-Key`; duplicates return the original result. **Scoped
         maintenance (TM-3, required by the revised spec):** `admin` callers
         are unscoped; a `programManager` may create only rules whose
@@ -4247,12 +4552,15 @@ paths:
         assignments **and** whose `targetUserId` is one of its supervised PMs
         (a dual-roled `programManager` cannot target itself unless an `admin`
         supervises it) — an out-of-scope rule is refused with a TMF `403`
-        before any write; any other role is refused too. Every rule mutation
-        is audited (same transaction).
-        `priority` must be unique (a duplicate is a TMF `409`); the target
-        need not exist at rule-creation time — an invalid target (or one that
-        does not cover the rule's customer) at project creation time leaves
-        the project unassigned (assignment never blocks creation).
+        before any write; any other role is refused too. **A rule targeting a
+        user group is maintained by a platform admin only** — a program
+        manager's attempt is a TMF `403`. Every rule mutation is audited
+        (same transaction). `priority` must be unique (a duplicate is a TMF
+        `409`); the target need not exist at rule-creation time — an invalid
+        target (or one that does not cover the rule's customer) at project
+        creation time leaves the project unassigned (assignment never blocks
+        creation). A rule whose target group was deleted leaves the project
+        unassigned and creation still succeeds.
       tags: [projectAssignment]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -4270,6 +4578,12 @@ paths:
                   priority: 10
                   customerExternalId: "ext-cust-9"
                   targetUserId: "pm-1"
+              ruleGroup:
+                summary: Customer ext-cust-9 goes to the user group "Connectivity PMs"
+                value:
+                  priority: 20
+                  customerExternalId: "ext-cust-9"
+                  targetGroupId: "5f5b1f42-0000-4000-8000-000000000101"
       responses:
         "201":
           description: The created rule.
@@ -4355,12 +4669,18 @@ paths:
       description: >
         Applies an `application/merge-patch+json` update limited to the
         **patchable** fields (`priority`, `customerExternalId`, `targetUserId`,
-        `active`). A rule change takes effect for the **next** project
-        creation — no redeployment. Requires an `Idempotency-Key`. **Scoped
-        maintenance (TM-3):** `admin` callers unscoped; a `programManager` may
-        update only rules within its supervised-coverage customers toward its
-        supervised PMs (out-of-scope → TMF `403` before any write); any other
-        role is refused. Every rule mutation is audited (same transaction).
+        `targetGroupId`, `active`). The **resulting target pair** must carry
+        exactly one of `targetUserId` or `targetGroupId` — retargeting from a
+        person to a group (or back) requires nulling the previous target in the
+        same patch, otherwise the patch is a TMF `400` (`InvalidInput`). A rule
+        change takes effect for the **next** project creation — no
+        redeployment. Requires an `Idempotency-Key`. **Scoped maintenance
+        (TM-3):** `admin` callers unscoped; a `programManager` may update only
+        rules within its supervised-coverage customers toward its supervised
+        PMs (out-of-scope → TMF `403` before any write); any other role is
+        refused. A rule targeting a user group is maintained by a platform
+        admin only — a program manager's attempt is a TMF `403`. Every rule
+        mutation is audited (same transaction).
       tags: [projectAssignment]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -4420,8 +4740,9 @@ paths:
         **Scoped maintenance (TM-3):** `admin` callers unscoped; a
         `programManager` may delete only rules within its supervised-coverage
         customers toward its supervised PMs (out-of-scope → TMF `403`); any
-        other role is refused. Every rule mutation is audited (same
-        transaction).
+        other role is refused. A rule targeting a user group is maintained by a
+        platform admin only — a program manager's attempt is a TMF `403`.
+        Every rule mutation is audited (same transaction).
       tags: [projectAssignment]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -4598,15 +4919,21 @@ paths:
       operationId: transferProjectTask
       summary: Transfer (reassign) a task to another user
       description: >
-        Changes the task's owner to a target user, who must be an **active
-        user** (a deactivated or unknown user is a TMF `400`, reason
-        `InvalidTarget`). Authorized for the project's project manager, the
-        supervising program manager or an admin (Cedar
-        `manageProjectAssignment`); a closed project is a TMF `409` (reason
-        `ProjectClosed`). Requires an `Idempotency-Key`. Every owner change is
-        recorded with actor and timestamp in the task's append-only action log
-        and publishes **exactly one** `ProjectTaskAssignmentChangeEvent`; a
-        rejected transfer publishes nothing.
+        Changes the task's owner to a target **person**, who must be an
+        **active user** (a deactivated or unknown user is a TMF `400`, reason
+        `InvalidTarget`). Task ownership is always a person: a target value
+        that resolves to a user group is refused with a TMF `400` (reason
+        `InvalidTarget`) whose message says a task can only be assigned to a
+        person, and the owner is unchanged. Authorized for the project's
+        project manager, the supervising program manager or an admin (Cedar
+        `manageProjectAssignment` on the project record; a group administrator
+        gains no task authority — a task on a group-owned project is
+        reassignable by a platform admin only); a closed project is a TMF `409`
+        (reason `ProjectClosed`). Requires an `Idempotency-Key`. Every owner
+        change is recorded with actor and timestamp in the task's append-only
+        action log and publishes **exactly one**
+        `ProjectTaskAssignmentChangeEvent`; a rejected transfer publishes
+        nothing.
       tags: [projectTask]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -6251,6 +6578,9 @@ components:
           - state
           - source
           - ownerUserId
+          - ownerGroupId
+          - ownerGroupName
+          - ownerDisplayName
           - executionReadiness
           - createdDate
           - lastUpdated
@@ -6420,6 +6750,7 @@ components:
           - title
           - description
           - owner
+          - ownerDisplayName
           - status
           - dueDate
           - transitions
@@ -6451,6 +6782,70 @@ components:
       schema:
         type: string
         minLength: 1
+    OwnerGroupIdFilter:
+      name: ownerGroupId
+      in: query
+      required: false
+      description: >
+        Filter by the owning user group's id (additive; used by the group
+        deletion guard of `identity-access` and the group-scoped project
+        reads). Row-filtered exactly as the delivered list: a
+        customer-project-manager caller sees only rows of their assigned
+        customers; a platform admin sees all. An invalid UUID is a TMF `400`.
+      schema:
+        type: string
+        format: uuid
+    ProjectTaskIdFilter:
+      name: projectTaskId
+      in: query
+      required: false
+      description: >
+        Select the eligible assignment targets for one project task (exactly
+        one of `customerProjectId` or `projectTaskId` must be given; `kind=group`
+        is offered for a customer project only).
+      schema:
+        type: string
+        minLength: 1
+    GroupQueueIdFilter:
+      name: groupId
+      in: query
+      required: false
+      description: >
+        Restrict the group-queue read to one user group's id. A caller who is
+        neither a member nor an administrator of that group (and is not a
+        platform admin) is refused with a TMF `403` (no existence oracle); a
+        platform admin naming an unknown group receives an empty page.
+      schema:
+        type: string
+        format: uuid
+    AssignmentTargetKindFilter:
+      name: kind
+      in: query
+      required: false
+      description: >
+        The target kind: `person` (default) lists eligible people; `group`
+        lists every user group by name and is offered only to a platform admin
+        for a customer project (`kind=group` with `projectTaskId` is a TMF
+        `400`).
+      schema:
+        type: string
+        enum: [person, group]
+        default: person
+    AssignmentTargetSearch:
+      name: search
+      in: query
+      required: false
+      description: >
+        Case-insensitive substring filter over the entry's display label — a
+        person's display name (recorded name, otherwise email address; never
+        the user identifier when a label exists) and the names of the groups
+        they belong to, or a group's name. `LIKE` metacharacters are escaped.
+        A present empty or whitespace-only value, or a value longer than 100
+        characters, is a TMF `400`.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 100
     RolloutGroupIdFilter:
       name: rolloutGroupId
       in: query
@@ -6785,7 +7180,45 @@ components:
           - priority
           - customerExternalId
           - targetUserId
+          - targetGroupId
           - active
+    GroupQueueEntryFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated attribute selection (TMF630 `fields=`) over the
+        group-queue summary fields. An unknown attribute is a TMF `400`.
+      schema:
+        type: string
+        enum:
+          - id
+          - href
+          - "@type"
+          - name
+          - description
+          - customerExternalId
+          - state
+          - executionReadiness
+          - ownerGroupId
+          - ownerGroupName
+          - ownerDisplayName
+          - createdDate
+          - lastUpdated
+    AssignmentTargetFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated attribute selection (TMF630 `fields=`). An unknown
+        attribute is a TMF `400`.
+      schema:
+        type: string
+        enum:
+          - id
+          - kind
+          - displayName
+          - userGroups
     ProjectChecklistTemplateFields:
       name: fields
       in: query
@@ -6873,6 +7306,7 @@ components:
           - title
           - status
           - owner
+          - ownerDisplayName
           - customerProjectId
           - customerExternalId
           - dueDate
@@ -7064,8 +7498,14 @@ components:
         unknown `fields=` attribute, a non-patchable field in a `PATCH`, a
         malformed payload, or a command submitted without its required
         `Idempotency-Key` header — reason `MissingIdempotencyKey`, per
-        AGENTS.md §8.2). TMF-shaped `400` with non-empty `code` and `reason`;
-        the error message names the offending field. Nothing is stored.
+        AGENTS.md §8.2), or the assignment target is **ineligible** — reason
+        `InvalidTarget` naming the failing condition: the user is not active,
+        lacks the project-manager role, does not cover the project's customer,
+        or the named user group does not exist; a task transfer naming a user
+        group says a task can only be assigned to a person. TMF-shaped `400`
+        with non-empty `code` and `reason`; the error message names the target
+        and the failing condition. Nothing is stored, ownership is unchanged
+        and no event is published.
       content:
         application/json:
           schema:
@@ -7092,6 +7532,62 @@ components:
                 reason: MissingIdempotencyKey
                 message: "Idempotency-Key header is required for this command"
                 status: "400"
+            assignmentTargetRequired:
+              summary: Both or neither assignment target supplied
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "Exactly one of targetOwner or targetGroupId is required"
+                status: "400"
+            invalidTargetInactive:
+              summary: Target user is not active
+              value:
+                code: "400"
+                reason: InvalidTarget
+                message: "User u-9 is not active"
+                status: "400"
+            invalidTargetNoRole:
+              summary: Target user lacks the project-manager role
+              value:
+                code: "400"
+                reason: InvalidTarget
+                message: "User ops-1 does not hold the project-manager role"
+                status: "400"
+            invalidTargetNoCoverage:
+              summary: Target user does not cover the project's customer
+              value:
+                code: "400"
+                reason: InvalidTarget
+                message: "User pm-2 does not cover customer c-1"
+                status: "400"
+            invalidTargetGroupUnknown:
+              summary: The named user group does not exist
+              value:
+                code: "400"
+                reason: InvalidTarget
+                message: "User group 5f5b1f42-0000-4000-8000-000000000999 does not exist"
+                status: "400"
+            taskTargetNotPerson:
+              summary: A task transfer target is a user group
+              value:
+                code: "400"
+                reason: InvalidTarget
+                message: "User group 5f5b1f42-0000-4000-8000-000000000101 is not a person; a task can only be assigned to a person"
+                status: "400"
+            assignmentTargetScopeRequired:
+              summary: Both or neither of customerProjectId or projectTaskId supplied
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "Exactly one of customerProjectId or projectTaskId is required"
+                status: "400"
+            assignmentTargetGroupOnTask:
+              summary: kind=group requested for a task
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "kind=group is only offered for a customer project"
+                status: "400"
     Unauthorized:
       description: >
         The access token is missing, expired, malformed or tampered. TMF-shaped
@@ -7114,9 +7610,24 @@ components:
       description: >
         The policy service returned an explicit deny for this caller — for
         example a customer-project-manager requesting a project (or a
-        sub-resource of one) belonging to a customer they are not assigned to.
-        TMF-shaped `403` with non-empty `code` and `reason`; nothing is changed
-        and **no item data is returned**. The denial is audited.
+        sub-resource of one) belonging to a customer they are not assigned to;
+        a caller who is not a member of the user group owning a project
+        attempting to claim it from that group's queue; a group administrator
+        naming a target who is not a member of the group they administer; a
+        group administrator assigning a project outside their groups' queues or
+        a project owned by a person; a caller who may not transfer a project; a
+        program manager or group administrator naming a user-group target; or a
+        caller who may not read a group queue or the eligible-target list.
+        TMF-shaped `403` with non-empty `code` and `reason`; the `message` names
+        the target and the failing condition. A message that names a user group
+        is emitted only to a caller who administers that group; every other
+        caller gets either a condition-only message that names no group (for
+        example the non-member claim refusal `Caller is not a member of the
+        user group that owns project '<id>'`, which names the failing condition
+        without the group's name or id) or the generic `Access denied by
+        policy` — so a caller who does not administer the group never learns
+        its name or id. Nothing is changed, no event is published and **no item
+        data is returned**. The denial is audited.
       content:
         application/json:
           schema:
@@ -7124,6 +7635,62 @@ components:
           examples:
             forbidden:
               summary: Policy denial
+              value:
+                code: "403"
+                reason: Forbidden
+                message: "Access denied by policy"
+                status: "403"
+            forbiddenNotMemberOfGroup:
+              summary: Group administrator names a non-member target
+              value:
+                code: "403"
+                reason: Forbidden
+                message: "User pm-3 is not a member of user group Connectivity PMs"
+                status: "403"
+            forbiddenOutsideGroups:
+              summary: Group administrator assigns a project outside their queues
+              value:
+                code: "403"
+                reason: Forbidden
+                message: "Project b1c2d3e4-0000-4000-8000-000000000004 is not in the queue of a user group pm-1 administers"
+                status: "403"
+            forbiddenPersonOwned:
+              summary: A caller who administers a group acts on a project owned by a person
+              value:
+                code: "403"
+                reason: Forbidden
+                message: "Project b1c2d3e4-0000-4000-8000-000000000001 is owned by a person, not by a user group pm-1 administers"
+                status: "403"
+            forbiddenTransferNotOwner:
+              summary: A caller who neither owns nor oversees the project attempts a transfer
+              value:
+                code: "403"
+                reason: Forbidden
+                message: "pm-2 may not transfer a project it does not own or oversee"
+                status: "403"
+            forbiddenGroupTarget:
+              summary: A non-admin names a user group as the target
+              value:
+                code: "403"
+                reason: Forbidden
+                message: "Assigning a project to user group Connectivity PMs requires the admin role"
+                status: "403"
+            forbiddenQueueOutsider:
+              summary: A caller outside a group requests its queue
+              value:
+                code: "403"
+                reason: Forbidden
+                message: "Caller is not a member or administrator of that user group"
+                status: "403"
+            forbiddenClaimNonMember:
+              summary: A non-member attempts to claim a project waiting in a group's queue — the failing condition is named in words without the group's identity
+              value:
+                code: "403"
+                reason: Forbidden
+                message: "Caller is not a member of the user group that owns project 'b1c2d3e4-0000-4000-8000-000000000003'"
+                status: "403"
+            forbiddenMemberAssign:
+              summary: A plain member (not a group administrator) attempts to assign a project waiting in their group's queue (generic message — only a group administrator assigns to members)
               value:
                 code: "403"
                 reason: Forbidden
@@ -7151,8 +7718,11 @@ components:
         example a RAID/task status transition not allowed by its state machine,
         an appointment reschedule after confirmation or a lifecycle transition
         not allowed by TMF646 (ADR-0018), or a patch on a resource in a final
-        state. TMF-shaped `409` with non-empty `code` and `reason`; the
-        resource is left unchanged.
+        state; for ownership commands a closed project (`ProjectClosed`), a
+        claim or assignment that lost the OCC race (`AlreadyClaimed`) or an
+        ownership that changed concurrently (`StateConflict`). TMF-shaped `409`
+        with non-empty `code` and `reason`; the resource is left unchanged and
+        no event is published.
       content:
         application/json:
           schema:
@@ -7164,6 +7734,27 @@ components:
                 code: "409"
                 reason: StateConflict
                 message: "Status transition 'closed -> open' is not allowed"
+                status: "409"
+            projectClosed:
+              summary: A closed project rejects the ownership command
+              value:
+                code: "409"
+                reason: ProjectClosed
+                message: "Project b1c2d3e4-0000-4000-8000-000000000001 is closed and cannot be modified"
+                status: "409"
+            alreadyClaimed:
+              summary: The claim lost the race to another owner
+              value:
+                code: "409"
+                reason: AlreadyClaimed
+                message: "Project b1c2d3e4-0000-4000-8000-000000000003 is already owned"
+                status: "409"
+            stateConflictOwnershipChanged:
+              summary: Ownership changed concurrently; re-submit
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Project b1c2d3e4-0000-4000-8000-000000000001 ownership changed concurrently; re-submit"
                 status: "409"
     InternalServerError:
       description: >
@@ -7184,9 +7775,12 @@ components:
     ServiceUnavailable:
       description: >
         A downstream dependency is unavailable and the operation fails closed —
-        the policy service (`PolicyServiceUnavailable`) or exhausted OCC retries
+        the policy service (`PolicyServiceUnavailable`), the identity directory
+        (`ServiceUnavailable`, for an owner-reporting read, the eligible-target
+        list or an assignment command), or exhausted OCC retries
         (`ServiceUnavailable`). TMF-shaped `503` with non-empty `code` and
-        `reason`; no partial result is returned and the sender can retry.
+        `reason`; no partial result is returned, ownership is unchanged and no
+        event is published, and the sender can retry.
       content:
         application/json:
           schema:
@@ -7198,6 +7792,13 @@ components:
                 code: "503"
                 reason: PolicyServiceUnavailable
                 message: "The policy service is unavailable"
+                status: "503"
+            directoryUnavailable:
+              summary: Identity directory unavailable (fail closed)
+              value:
+                code: "503"
+                reason: ServiceUnavailable
+                message: "The identity directory is unreachable"
                 status: "503"
   schemas:
     Error:
@@ -7438,9 +8039,34 @@ components:
           type: [string, "null"]
           description: >
             The owning project manager (Cognito `sub`), or **null** while the
-            project sits in the unassigned queue. Changed only through the
-            claim/assign/transfer commands and rule-based assignment — never
-            through PATCH. **Not patchable.**
+            project is unassigned or owned by a user group. Changed only
+            through the claim/assign/transfer commands and rule-based
+            assignment — never through PATCH. **Not patchable.**
+          readOnly: true
+        ownerGroupId:
+          type: [string, "null"]
+          description: >
+            The owning user group's id, or **null** while the project is
+            unassigned or owned by a person (one owner at a time: `ownerUserId`
+            xor `ownerGroupId`). Changed only through the claim/assign/transfer
+            commands and rule-based assignment — never through PATCH. **Not
+            patchable.**
+          readOnly: true
+        ownerGroupName:
+          type: [string, "null"]
+          description: >
+            The owning user group's name, resolved at response time from the
+            identity directory when the project is group-owned; **null** when
+            owned by a person or unassigned. **Not patchable.**
+          readOnly: true
+        ownerDisplayName:
+          type: [string, "null"]
+          description: >
+            The owner's display label in its own field, resolved at response
+            time: the directory display name for a person (the recorded name,
+            otherwise the email address, otherwise the user identifier), or the
+            owning group's name for a group; **null** while unassigned. **Not
+            patchable.**
           readOnly: true
         executionReadiness:
           type: string
@@ -7519,6 +8145,142 @@ components:
       description: A page of unassigned project summary entries.
       items:
         $ref: "#/components/schemas/UnassignedQueueEntry"
+    GroupQueueEntry:
+      type: object
+      description: >
+        A summary-only entry of a user group's queue — a project owned by a
+        user group (one owner at a time): project id, name, description,
+        customer reference, state, readiness, the owning group's id and name,
+        and timestamps, with **no sites, tasks or other project detail**. A
+        queue entry does not grant access to the project itself.
+      required:
+        - id
+        - href
+        - "@type"
+        - name
+        - customerExternalId
+        - state
+        - ownerGroupId
+        - ownerGroupName
+        - createdDate
+      properties:
+        id:
+          type: string
+          description: The project's id.
+        href:
+          type: string
+          description: >
+            The project's URI. Access to that resource remains subject to
+            assigned-customer scoping — a queue entry does not grant project
+            access (a direct request by a caller not covering the customer is
+            a TMF `403`).
+        "@type":
+          type: string
+          const: GroupQueueEntry
+          description: The resource type, `GroupQueueEntry`.
+        name:
+          type: string
+          minLength: 1
+          description: The project name.
+        description:
+          type: string
+          description: Text describing the project, when set.
+        customerExternalId:
+          type: string
+          minLength: 1
+          description: The project's customer reference (external id).
+        state:
+          type: string
+          enum: [active, closed]
+          description: The project state.
+        executionReadiness:
+          type: string
+          enum: [pending, ready]
+          description: The project's execution-readiness attribute.
+        ownerGroupId:
+          type: string
+          description: The owning user group's id.
+        ownerGroupName:
+          type: string
+          description: >
+            The owning user group's name, resolved at response time from the
+            identity directory.
+        ownerDisplayName:
+          type: string
+          description: >
+            The owner label in its own display-name field — the owning group's
+            name (equal to `ownerGroupName`); the label versus the group's name
+            are both exposed so a UI can render the label and group by name.
+        createdDate:
+          type: string
+          format: date-time
+          description: When the project was created.
+        lastUpdated:
+          type: string
+          format: date-time
+          description: When the project was last updated.
+    GroupQueueEntryCollection:
+      type: array
+      description: A page of group-queue summary entries.
+      items:
+        $ref: "#/components/schemas/GroupQueueEntry"
+    UserGroupNameRef:
+      type: object
+      description: A user group reference by id and name (display only).
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          description: The user group's id.
+        name:
+          type: string
+          minLength: 1
+          description: The user group's name.
+    AssignmentTargetEntry:
+      type: object
+      description: >
+        One **eligible** assignment target for a project or a task, computed at
+        request time from the identity directory mirror. A `person` entry is an
+        eligible user (identifier, display name and the names of the groups
+        they belong to); a `group` entry is a user group (id and name) offered
+        to a platform admin only.
+      required:
+        - id
+        - kind
+        - displayName
+      properties:
+        id:
+          type: string
+          description: >
+            The target's identifier: the user identifier (Cognito `sub`) for
+            `kind=person` (send it as `targetOwner`), the user group's id for
+            `kind=group` (send it as `targetGroupId`).
+        kind:
+          type: string
+          enum: [person, group]
+          description: The target kind.
+        displayName:
+          type: string
+          minLength: 1
+          description: >
+            The display label shown in the list: the person's directory display
+            name (recorded name, otherwise email address, otherwise the
+            identifier) or the user group's name.
+        userGroups:
+          type: array
+          description: >
+            For `kind=person`: the user groups the person belongs to (id and
+            name); absent or empty for a person in no group and for
+            `kind=group`.
+          items:
+            $ref: "#/components/schemas/UserGroupNameRef"
+    AssignmentTargetEntryCollection:
+      type: array
+      description: A page of eligible assignment targets.
+      items:
+        $ref: "#/components/schemas/AssignmentTargetEntry"
     CustomerProjectCreate:
       type: object
       description: >
@@ -8581,9 +9343,18 @@ components:
           minLength: 1
           description: >
             The owner identifier (Cognito `sub`), or **null** when the task
-            has no owner — a task created on an unassigned project, or one
-            returned to the project's open pool by a **recall**. Defaults to
-            the project's current project manager at creation.
+            has no owner — a task created on an unassigned or group-owned
+            project, or one returned to the project's open pool by a
+            **recall**. Defaults to the project's current project manager at
+            creation; task ownership is always a person.
+        ownerDisplayName:
+          type: [string, "null"]
+          description: >
+            The owner's directory display name in its own field, resolved at
+            response time (the recorded name, otherwise the email address,
+            otherwise the user identifier); **null** when the task has no
+            owner. **Not patchable.**
+          readOnly: true
         status:
           type: string
           enum: [open, inProgress, completed, bypassed]
@@ -8642,9 +9413,11 @@ components:
           type: [string, "null"]
           minLength: 1
           description: >
-            The owner identifier. **Optional** (PM-workspace change): when
-            absent the task defaults to the project's current project manager;
-            a task created on an unassigned project has no owner.
+            The owner identifier (a person — task ownership is always a
+            person). **Optional** (PM-workspace change): when absent the task
+            defaults to the project's current project manager; a task created
+            on an unassigned project, or on a project owned by a user group,
+            has no owner.
         dueDate:
           type: [string, "null"]
           format: date-time
@@ -9209,23 +9982,45 @@ components:
       type: object
       description: >
         Payload of the manual assign and transfer commands. The payload is
-        **closed** (`additionalProperties: false`) against `{targetOwner}`.
-      required:
-        - targetOwner
+        **closed** (`additionalProperties: false`) against `{targetOwner,
+        targetGroupId}`. **Exactly one** of `targetOwner` or `targetGroupId`
+        must be present — both or neither is a TMF `400` (`InvalidInput`).
+        `targetOwner` keeps its delivered person meaning (existing clients
+        unchanged); `targetGroupId` names a user group.
       additionalProperties: false
       properties:
         targetOwner:
           type: string
           minLength: 1
           description: >
-            The target user (Cognito `sub`). Must resolve to an **active
-            project manager** — otherwise the command is a TMF `400` (reason
-            `InvalidTarget`) and the owner is unchanged.
+            The target **person** (Cognito `sub`). Must resolve to an **active
+            `customerProjectManager`** whose effective coverage (direct ∪
+            group) covers the project's customer — otherwise a TMF `400`
+            (reason `InvalidTarget`, the message naming the failing condition)
+            and the owner is unchanged. On a group-owned project a group
+            administrator may name only a member of the owning group (a
+            non-member is a TMF `403`). Assigning to a person clears any group
+            ownership.
+        targetGroupId:
+          type: string
+          format: uuid
+          description: >
+            The target **user group's** id (additive). Must resolve to an
+            existing user group — an unknown group is a TMF `400` (reason
+            `InvalidTarget`) and the owner is unchanged; the group is not
+            filtered by customer coverage. A group target is a platform-admin
+            action (Cedar `GroupTarget`; a program manager or group
+            administrator naming a group is a TMF `403`). Assigning to a group
+            clears any person owner and places the project in that group's
+            queue.
     ProjectTaskTransferCommand:
       type: object
       description: >
         Payload of the task transfer (reassign) command. The payload is
         **closed** (`additionalProperties: false`) against `{targetOwner}`.
+        Task ownership is always a person: a target value that resolves to a
+        user group is refused with a TMF `400` (reason `InvalidTarget`) whose
+        message says a task can only be assigned to a person.
       required:
         - targetOwner
       additionalProperties: false
@@ -9234,9 +10029,11 @@ components:
           type: string
           minLength: 1
           description: >
-            The target user (Cognito `sub`). Must resolve to an **active
+            The target **person** (Cognito `sub`). Must resolve to an **active
             user** — otherwise the command is a TMF `400` (reason
-            `InvalidTarget`).
+            `InvalidTarget`). A value that resolves to a user group is refused
+            with a TMF `400` (reason `InvalidTarget`; a task can only be
+            assigned to a person).
     ProjectTaskBypassCommand:
       type: object
       description: >
@@ -9620,10 +10417,12 @@ components:
       description: >
         A rule-based automatic-assignment rule: the first **active** rule
         (lowest `priority`) whose `customerExternalId` matches a created
-        project's customer assigns that project to `targetUserId` — evaluated
-        **after** the creation transaction commits; any failure (no match,
-        inactive/non-PM target, or a target not covering the customer) leaves
-        the project unassigned and never blocks creation. Rules are DSQL
+        project's customer assigns that project to its target — a person
+        (`targetUserId`) or a user group (`targetGroupId`) — evaluated **after**
+        the creation transaction commits; any failure (no match, inactive/non-PM
+        target, a target not covering the customer, or a target group that no
+        longer exists) leaves the project unassigned and never blocks creation.
+        Exactly one of `targetUserId` or `targetGroupId` is set. Rules are DSQL
         configuration — changes apply to subsequent projects with no
         redeployment.
       required:
@@ -9632,7 +10431,6 @@ components:
         - "@type"
         - priority
         - customerExternalId
-        - targetUserId
         - active
       properties:
         id:
@@ -9659,9 +10457,17 @@ components:
           minLength: 1
           description: The customer condition (external id).
         targetUserId:
-          type: string
+          type: [string, "null"]
           minLength: 1
-          description: The project manager (Cognito `sub`) matched projects are assigned to.
+          description: >
+            The target project manager (Cognito `sub`), or **null** when the
+            rule targets a user group (`targetGroupId`).
+        targetGroupId:
+          type: [string, "null"]
+          description: >
+            The target user group's id, or **null** when the rule targets a
+            person (`targetUserId`). A rule targeting a group is maintained by
+            a platform admin only.
         active:
           type: boolean
           description: Whether the rule participates in evaluation.
@@ -9675,11 +10481,12 @@ components:
       description: >
         Payload to create an automatic-assignment rule. The payload is
         **closed** (`additionalProperties: false`) against
-        `{priority, customerExternalId, targetUserId, active}`.
+        `{priority, customerExternalId, targetUserId, targetGroupId, active}`
+        and carries **exactly one** of `targetUserId` or `targetGroupId` (both
+        or neither is a TMF `400` `InvalidInput`).
       required:
         - priority
         - customerExternalId
-        - targetUserId
       additionalProperties: false
       properties:
         priority:
@@ -9693,6 +10500,13 @@ components:
           type: string
           minLength: 1
           description: The target project manager (Cognito `sub`).
+        targetGroupId:
+          type: string
+          format: uuid
+          description: >
+            The target user group's id (additive). A rule targeting a group is
+            maintained by a platform admin only; an unknown group at project
+            creation leaves the project unassigned.
         active:
           type: boolean
           description: Whether the rule participates in evaluation (default true).
@@ -9701,7 +10515,11 @@ components:
       description: >
         A merge-patch update. Only the **patchable** fields may be set; the
         payload is **closed** (`additionalProperties: false`) against
-        `{priority, customerExternalId, targetUserId, active}`.
+        `{priority, customerExternalId, targetUserId, targetGroupId, active}`.
+        The merge is validated on the **resulting** pair: exactly one of
+        `targetUserId` or `targetGroupId` must be non-null — retargeting from a
+        person to a group (or back) nulls the previous target in the same patch,
+        else a TMF `400` (`InvalidInput`).
       additionalProperties: false
       properties:
         priority:
@@ -9712,9 +10530,13 @@ components:
           minLength: 1
           description: The new customer condition.
         targetUserId:
-          type: string
+          type: [string, "null"]
           minLength: 1
-          description: The new target project manager.
+          description: The new target project manager, or `null` to clear it.
+        targetGroupId:
+          type: [string, "null"]
+          format: uuid
+          description: The new target user group's id, or `null` to clear it.
         active:
           type: boolean
           description: The new active flag.
@@ -9760,6 +10582,13 @@ components:
         owner:
           type: [string, "null"]
           description: The task owner (Cognito `sub`), when assigned.
+        ownerDisplayName:
+          type: [string, "null"]
+          description: >
+            The owner's directory display name in its own field, resolved at
+            response time (the recorded name, otherwise the email address,
+            otherwise the user identifier); **null** when the task has no owner.
+          readOnly: true
         customerProjectId:
           type: string
           description: The task's project id.
@@ -9828,6 +10657,12 @@ components:
           type: string
           enum: [pending, ready]
           description: The project's execution-readiness attribute.
+        ownerDisplayName:
+          type: [string, "null"]
+          description: >
+            The owner's directory display name in its own field, resolved at
+            response time (the owner is the caller for a follow-up entry).
+          readOnly: true
     MyFollowUpTask:
       type: object
       description: A follow-up task in the follow-up view.
@@ -9858,6 +10693,12 @@ components:
         overdue:
           type: boolean
           description: Whether the task is past its due date (computed at read time).
+        ownerDisplayName:
+          type: [string, "null"]
+          description: >
+            The owner's directory display name in its own field, resolved at
+            response time (the owner is the caller for a follow-up entry).
+          readOnly: true
     GateConflictError:
       allOf:
         - $ref: "#/components/schemas/Error"

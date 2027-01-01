@@ -3,7 +3,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as cdk from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
-import { ProjectManagementStack } from '../lib/project-management-stack';
+import { AwsSolutionsChecks } from 'cdk-nag';
+import { ProjectManagementStack, ProjectManagementStackProps } from '../lib/project-management-stack';
 
 /**
  * Project-management stack tests (add-project-management-core task 7.2;
@@ -60,16 +61,8 @@ const PRODUCT_ORDERING_M2M_CLIENT_ID = 'product-ordering-m2m-id-5678';
 const AUTH_TOKEN_ENDPOINT =
   'https://galaxy-dev-users.auth.us-east-2.amazoncognito.com/oauth2/token';
 
-function synthProjectManagement(): Template {
-  if (cachedTemplate) {
-    return cachedTemplate;
-  }
-  const app = new cdk.App({
-    outdir: fs.mkdtempSync(path.join(os.tmpdir(), 'galaxy-project-management-test-')),
-  });
-  cdk.Tags.of(app).add('project', 'galaxy');
-  cdk.Tags.of(app).add('env', 'dev');
-  const stack = new ProjectManagementStack(app, 'Galaxy-dev-ProjectManagement', {
+function projectManagementProps(): ProjectManagementStackProps {
+  return {
     env: { account: '123456789012', region: 'us-east-2' },
     dsqlClusterEndpoint: 'cluster-endpoint.example',
     dsqlClusterArn: 'arn:aws:dsql:us-east-2:123456789012:cluster/abc123',
@@ -96,7 +89,23 @@ function synthProjectManagement(): Template {
     // add-project-hierarchy-model task 7.1: the product-ordering M2M client id
     // — the releaseView read bearer (audience) + the named-Client permit pin.
     productOrderingM2mClientId: PRODUCT_ORDERING_M2M_CLIENT_ID,
+  };
+}
+
+function synthProjectManagement(): Template {
+  if (cachedTemplate) {
+    return cachedTemplate;
+  }
+  const app = new cdk.App({
+    outdir: fs.mkdtempSync(path.join(os.tmpdir(), 'galaxy-project-management-test-')),
   });
+  cdk.Tags.of(app).add('project', 'galaxy');
+  cdk.Tags.of(app).add('env', 'dev');
+  const stack = new ProjectManagementStack(
+    app,
+    'Galaxy-dev-ProjectManagement',
+    projectManagementProps(),
+  );
   cachedTemplate = Template.fromStack(stack);
   return cachedTemplate;
 }
@@ -206,6 +215,21 @@ describe('ProjectManagementStack — HTTP API (7.2, design §4)', () => {
   test('the stack has ZERO Lambda function URLs (no public function endpoints)', () => {
     expect(synthProjectManagement().findResources('AWS::Lambda::Url')).toEqual({});
   });
+});
+
+describe('ProjectManagementStack — cdk-nag AwsSolutionsChecks (design › Nag)', () => {
+  test('the stack synth is AwsSolutionsChecks-clean (zero findings; no unacknowledged suppression)', () => {
+    // The full app entry registers AwsSolutionsChecks as a validation plugin
+    // (bin/galaxy.ts); this asserts the same gate on this stack alone.
+    const app = new cdk.App({
+      outdir: fs.mkdtempSync(path.join(os.tmpdir(), 'galaxy-project-management-nag-')),
+    });
+    cdk.Tags.of(app).add('project', 'galaxy');
+    cdk.Tags.of(app).add('env', 'dev');
+    cdk.Validations.of(app).addPlugins(new AwsSolutionsChecks(app));
+    new ProjectManagementStack(app, 'Galaxy-dev-ProjectManagementNag', projectManagementProps());
+    expect(() => app.synth()).not.toThrow();
+  }, 300_000);
 });
 
 describe('ProjectManagementStack — Cedar policies (7.1/7.2, design §5, T8)', () => {
@@ -356,15 +380,301 @@ describe('ProjectManagementStack — Cedar policies (7.1/7.2, design §5, T8)', 
     expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain(PRODUCT_ORDERING_M2M_CLIENT_ID);
   });
 
-  test('all fifteen policy names carry the name/ prefix (the delivered ICA fix)', () => {
+  test('all twenty policy names carry the name/ prefix and the exact names (the delivered ICA fix)', () => {
     // The delivered five, the three hierarchy policies
     // (add-project-hierarchy-model task 7.1), the six pm-assignment policies
-    // (add-pm-assignment-and-checklists task 11.2) and the role-free
-    // own-follow-ups permit (task 11.8).
-    const names = cedarPolicies().map((p) => p.name);
-    expect(names).toHaveLength(15);
+    // (add-pm-assignment-and-checklists task 11.2), the role-free
+    // own-follow-ups permit (task 11.8) and the five assign-projects-through-
+    // user-groups policies (task 6.2).
+    const names = cedarPolicies().map((p) => p.name).sort();
+    expect(names).toHaveLength(20);
+    expect(names).toEqual([
+      'name/projectManagementAssignmentRuleRead',
+      'name/projectManagementAssignmentRuleScope',
+      'name/projectManagementChecklistTemplateManage',
+      'name/projectManagementGroupQueueAssign',
+      'name/projectManagementGroupQueueClaim',
+      'name/projectManagementGroupQueueReadCollection',
+      'name/projectManagementGroupQueueReadGroup',
+      'name/projectManagementInternalReadOnlyRead',
+      'name/projectManagementManageAssignmentRecord',
+      'name/projectManagementManageRecord',
+      'name/projectManagementManageRelease',
+      'name/projectManagementManageRolloutGroup',
+      'name/projectManagementOwnFollowUpsRead',
+      'name/projectManagementPublishBinding',
+      'name/projectManagementReadAssignedRecord',
+      'name/projectManagementReadAssignmentTarget',
+      'name/projectManagementReadCollection',
+      'name/projectManagementReadProjectReleaseView',
+      'name/projectManagementRegisterHub',
+      'name/projectManagementUnassignedQueueAccess',
+    ]);
     for (const name of names) {
       expect(name).toMatch(/^name\//);
+    }
+  });
+});
+
+describe('ProjectManagementStack — group-queue and assignment-target Cedar policies (6.2, design › Security and IAM › Cedar)', () => {
+  // The five additive policies of assign-projects-through-user-groups task
+  // 6.2 (design › Security and IAM › Cedar reference schema and policies).
+  const NEW_POLICY_STATEMENTS: Record<string, string> = {
+    ProjectManagementGroupQueueAssign:
+      'permit(principal is User, action == GalaxyIdentity::Action::"manageProjectAssignment", resource) ' +
+      'when { resource is GroupQueue ' +
+      '&& context has targetGroup ' +
+      '&& context has administeredGroups ' +
+      '&& context has targetUserGroups ' +
+      '&& context.administeredGroups.contains(context.targetGroup) ' +
+      '&& context.targetUserGroups.contains(context.targetGroup) };',
+    ProjectManagementGroupQueueClaim:
+      'permit(principal is User, action == GalaxyIdentity::Action::"manageProjectAssignment", resource) ' +
+      'when { resource is GroupQueue ' +
+      '&& context has targetGroup ' +
+      '&& context has memberGroups ' +
+      '&& !(context has targetUserGroups) ' +
+      '&& context.memberGroups.contains(context.targetGroup) };',
+    ProjectManagementGroupQueueReadGroup:
+      'permit(principal is User, action == GalaxyIdentity::Action::"readProjectData", resource) ' +
+      'when { resource is GroupQueue ' +
+      '&& context has targetGroup ' +
+      '&& ((context has administeredGroups && context.administeredGroups.contains(context.targetGroup)) ' +
+      '|| (context has memberGroups && context.memberGroups.contains(context.targetGroup))) };',
+    ProjectManagementGroupQueueReadCollection:
+      'permit(principal is User, action == GalaxyIdentity::Action::"readProjectData", resource) ' +
+      'when { resource is GroupQueue ' +
+      '&& !(context has targetGroup) ' +
+      '&& ((context has administeredGroups && !context.administeredGroups.isEmpty()) ' +
+      '|| (context has memberGroups && !context.memberGroups.isEmpty())) };',
+    ProjectManagementReadAssignmentTarget:
+      'permit(principal is User, action == GalaxyIdentity::Action::"readAssignmentTarget", resource) ' +
+      'when { resource is AssignmentTarget ' +
+      '&& context has targetGroup ' +
+      '&& context has administeredGroups ' +
+      '&& context.administeredGroups.contains(context.targetGroup) };',
+  };
+
+  test('the five new permits have the exact design statement texts', () => {
+    for (const [name, expected] of Object.entries(NEW_POLICY_STATEMENTS)) {
+      expect(cedarStatement(`${name.charAt(0).toLowerCase()}${name.slice(1)}`)).toBe(expected);
+    }
+  });
+
+  test('every new permit carries principal is User and never principal is Client', () => {
+    for (const statement of Object.values(NEW_POLICY_STATEMENTS)) {
+      expect(statement).toContain('principal is User');
+      expect(statement).not.toContain('principal is Client');
+      expect(statement).not.toContain('Client::');
+    }
+  });
+
+  test('the claim/assignment permit separation holds (m-5834): guard line present and claim cannot match an assign/transfer', () => {
+    // design › Security and IAM › Claim/assignment permit separation (m-5834):
+    // the claim call passes memberGroups only (no targetUserGroups, no
+    // administeredGroups); a group-owned assign/transfer always passes
+    // targetUserGroups present-even-empty (and administeredGroups via
+    // group_authority_scope). The claim permit therefore carries
+    // `&& !(context has targetUserGroups)` and never dereferences
+    // administeredGroups, so a plain member's assign/transfer cannot match it.
+    const claim = cedarStatement('projectManagementGroupQueueClaim');
+    expect(claim).toContain('&& !(context has targetUserGroups)');
+    expect(claim).not.toContain('administeredGroups');
+    expect(claim).not.toContain('GroupTarget');
+
+    const claimPermit = cedarStatement('projectManagementGroupQueueClaim');
+    const assignPermit = cedarStatement('projectManagementGroupQueueAssign');
+
+    // A member's claim: targetGroup + memberGroups (containing the owning
+    // group), no targetUserGroups/administeredGroups -> claim permit ALLOW,
+    // assignment permit does not match.
+    const memberClaim = { targetGroup: ['g-1'], memberGroups: ['g-1'] };
+    expect(groupQueuePermitMatches(claimPermit, memberClaim)).toBe(true);
+    expect(groupQueuePermitMatches(assignPermit, memberClaim)).toBe(false);
+
+    // A plain member's assign/transfer on a group-owned row: targetGroup,
+    // memberGroups, administeredGroups (empty) and targetUserGroups present
+    // (empty or any target) -> claim permit is blocked by the guard; the
+    // assignment permit fails administeredGroups.contains(targetGroup) -> deny.
+    for (const targetUserGroups of [[], ['g-1'], ['g-2']]) {
+      const memberAssign = {
+        targetGroup: ['g-1'],
+        memberGroups: ['g-1'],
+        administeredGroups: [],
+        targetUserGroups,
+      };
+      expect(groupQueuePermitMatches(claimPermit, memberAssign)).toBe(false);
+      expect(groupQueuePermitMatches(assignPermit, memberAssign)).toBe(false);
+    }
+
+    // A group admin's assign to a member: both sets contain the owning group ->
+    // assignment permit ALLOW, claim permit does not match (guard).
+    const adminAssign = {
+      targetGroup: ['g-1'],
+      memberGroups: ['g-1'],
+      administeredGroups: ['g-1'],
+      targetUserGroups: ['g-1'],
+    };
+    expect(groupQueuePermitMatches(assignPermit, adminAssign)).toBe(true);
+    expect(groupQueuePermitMatches(claimPermit, adminAssign)).toBe(false);
+
+    // A group admin who is not a member claiming the row: the claim call has
+    // no targetUserGroups/administeredGroups and memberGroups lacks the group
+    // -> neither permit matches -> deny.
+    const nonMemberAdminClaim = { targetGroup: ['g-1'], memberGroups: [] };
+    expect(groupQueuePermitMatches(claimPermit, nonMemberAdminClaim)).toBe(false);
+    expect(groupQueuePermitMatches(assignPermit, nonMemberAdminClaim)).toBe(false);
+  });
+
+  test('the two delivered permits gain the in-place has-guards (no other change)', () => {
+    const manageAssignment = cedarStatement('projectManagementManageAssignmentRecord');
+    expect(manageAssignment).toContain('resource is ProjectRecord && context has targetOwner');
+    expect(manageAssignment).toBe(
+      'permit(principal, action == GalaxyIdentity::Action::"manageProjectAssignment", resource) ' +
+        'when { principal is User && resource is ProjectRecord && context has targetOwner ' +
+        '&& ((principal.roles.contains("customerProjectManager") ' +
+        '&& context.targetOwner == principal.sub ' +
+        '&& context.assignedCustomers.contains(context.targetCustomer)) ' +
+        '|| (principal.roles.contains("programManager") ' +
+        '&& context.supervisedPMs.contains(context.targetOwner))) };',
+    );
+    const ruleScope = cedarStatement('projectManagementAssignmentRuleScope');
+    expect(ruleScope).toContain('&& context has targetUserId');
+    expect(ruleScope).toBe(
+      'permit(principal, action == GalaxyIdentity::Action::"manageProjectAssignment", resource) ' +
+        'when { principal is User && resource is ProjectAssignmentRule ' +
+        '&& principal.roles.contains("programManager") ' +
+        '&& context.assignedCustomers.contains(context.targetCustomer) ' +
+        '&& context has targetUserId ' +
+        '&& context.supervisedPMs.contains(context.targetUserId) };',
+    );
+  });
+
+  test('GroupTarget appears in no policy text (only adminFullAccess permits it)', () => {
+    const statements = cedarPolicies();
+    expect(statements).toHaveLength(20);
+    for (const policy of statements) {
+      expect(policy.statementJson).not.toContain('GroupTarget');
+    }
+  });
+
+  test('internalReadOnly is absent from every mutation permit and from the GroupQueue read permits', () => {
+    const policies = synthProjectManagement().findResources('AWS::VerifiedPermissions::Policy');
+    const byName = Object.entries(policies).map(([, p]) => ({
+      name: (p.Properties as { Name?: string }).Name ?? '',
+      statement:
+        (p.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition?.Static
+          ?.Statement ?? '',
+    }));
+    // Every mutation permit (manageProjectAssignment / manageProjectData) and
+    // the two GroupQueue read permits never list internalReadOnly.
+    const mutationStatements = byName.filter(
+      (p) =>
+        p.statement.includes('manageProjectAssignment') || p.statement.includes('manageProjectData'),
+    );
+    expect(mutationStatements.length).toBeGreaterThan(0);
+    for (const p of mutationStatements) {
+      expect(p.statement).not.toContain('internalReadOnly');
+    }
+    for (const name of [
+      'name/projectManagementGroupQueueReadGroup',
+      'name/projectManagementGroupQueueReadCollection',
+    ]) {
+      const policy = byName.find((p) => p.name === name);
+      expect(policy).toBeDefined();
+      expect(policy!.statement).not.toContain('internalReadOnly');
+      expect(policy!.statement).not.toContain('orderOperations');
+      expect(policy!.statement).not.toContain('integrationEngineer');
+    }
+  });
+
+  test('the delivered fifteen statements stay byte-identical apart from the two has-guards', () => {
+    const expectedDelivered: Record<string, string> = {
+      ProjectManagementReadCollection:
+        'permit(principal, action == GalaxyIdentity::Action::"readProjectData", resource) ' +
+        'when { principal is User && resource is ProjectCollection ' +
+        '&& (principal.roles.contains("customerProjectManager") ' +
+        '|| principal.roles.contains("programManager")) };',
+      ProjectManagementReadAssignedRecord:
+        'permit(principal, action == GalaxyIdentity::Action::"readProjectData", resource) ' +
+        'when { principal is User && resource is ProjectRecord ' +
+        '&& (principal.roles.contains("customerProjectManager") ' +
+        '|| principal.roles.contains("programManager")) ' +
+        '&& context.assignedCustomers.contains(context.targetCustomer) };',
+      ProjectManagementManageRecord:
+        'permit(principal, action == GalaxyIdentity::Action::"manageProjectData", resource) ' +
+        'when { principal is User && resource is ProjectRecord ' +
+        '&& (principal.roles.contains("customerProjectManager") ' +
+        '|| principal.roles.contains("orderOperations") ' +
+        '|| principal.roles.contains("programManager")) ' +
+        '&& context.assignedCustomers.contains(context.targetCustomer) };',
+      ProjectManagementUnassignedQueueAccess:
+        'permit(principal, action in [\n' +
+        '    GalaxyIdentity::Action::"readProjectData",\n' +
+        '    GalaxyIdentity::Action::"manageProjectAssignment"\n' +
+        '  ], resource) ' +
+        'when { principal is User && resource is UnassignedQueue ' +
+        '&& (principal.roles.contains("customerProjectManager") ' +
+        '|| principal.roles.contains("programManager") ' +
+        '|| principal.roles.contains("admin")) };',
+      ProjectManagementManageAssignmentRecord:
+        'permit(principal, action == GalaxyIdentity::Action::"manageProjectAssignment", resource) ' +
+        'when { principal is User && resource is ProjectRecord && context has targetOwner ' +
+        '&& ((principal.roles.contains("customerProjectManager") ' +
+        '&& context.targetOwner == principal.sub ' +
+        '&& context.assignedCustomers.contains(context.targetCustomer)) ' +
+        '|| (principal.roles.contains("programManager") ' +
+        '&& context.supervisedPMs.contains(context.targetOwner))) };',
+      ProjectManagementAssignmentRuleScope:
+        'permit(principal, action == GalaxyIdentity::Action::"manageProjectAssignment", resource) ' +
+        'when { principal is User && resource is ProjectAssignmentRule ' +
+        '&& principal.roles.contains("programManager") ' +
+        '&& context.assignedCustomers.contains(context.targetCustomer) ' +
+        '&& context has targetUserId ' +
+        '&& context.supervisedPMs.contains(context.targetUserId) };',
+      ProjectManagementAssignmentRuleRead:
+        'permit(principal, action == GalaxyIdentity::Action::"manageProjectAssignment", resource) ' +
+        'when { principal is User && resource is ProjectAssignmentRule ' +
+        '&& (principal.roles.contains("programManager") ' +
+        '|| principal.roles.contains("admin")) ' +
+        '&& !(context has targetCustomer) ' +
+        '&& !(context has targetUserId) };',
+      ProjectManagementChecklistTemplateManage:
+        'permit(principal, action == GalaxyIdentity::Action::"manageProjectAssignment", resource) ' +
+        'when { principal is User && resource is ProjectChecklistTemplate ' +
+        '&& (principal.roles.contains("admin") ' +
+        '|| principal.roles.contains("programManager")) };',
+      ProjectManagementInternalReadOnlyRead:
+        'permit(principal, action == GalaxyIdentity::Action::"readProjectData", resource) ' +
+        'when { principal is User ' +
+        '&& (resource is ProjectCollection || resource is ProjectRecord) ' +
+        '&& principal.roles.contains("internalReadOnly") };',
+      ProjectManagementOwnFollowUpsRead:
+        'permit(principal, action == GalaxyIdentity::Action::"readProjectData", resource) ' +
+        'when { principal is User && resource is MyFollowUps };',
+      ProjectManagementManageRolloutGroup:
+        'permit(principal, action == GalaxyIdentity::Action::"manageRolloutGroup", resource) ' +
+        'when { principal is User && principal.roles.contains("customerProjectManager") ' +
+        '&& context.assignedCustomers.contains(context.targetCustomer) };',
+      ProjectManagementManageRelease:
+        'permit(principal, action == GalaxyIdentity::Action::"manageRelease", resource) ' +
+        'when { principal is User && principal.roles.contains("customerProjectManager") ' +
+        '&& context.assignedCustomers.contains(context.targetCustomer) };',
+      ProjectManagementReadProjectReleaseView:
+        'permit(principal == Client::"product-ordering-m2m-id-5678", ' +
+        'action == GalaxyIdentity::Action::"readProjectReleaseView", resource) ' +
+        'when { context.sourceComponent == "product-ordering" };',
+      ProjectManagementRegisterHub:
+        'permit(principal == Client::"project-management-m2m-id-9012", ' +
+        'action == GalaxyIdentity::Action::"registerHub", resource);',
+      ProjectManagementPublishBinding:
+        'permit(principal == Client::"project-management-m2m-id-9012", ' +
+        'action == GalaxyIdentity::Action::"publishEvent", resource) ' +
+        'when { context.sourceComponent == "project-management" };',
+    };
+    expect(cedarPolicies()).toHaveLength(20);
+    for (const [name, expected] of Object.entries(expectedDelivered)) {
+      expect(cedarStatement(`${name.charAt(0).toLowerCase()}${name.slice(1)}`)).toBe(expected);
     }
   });
 });
@@ -380,6 +690,43 @@ function cedarStatement(name: string): string {
     (policy!.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition?.Static
       ?.Statement ?? ''
   );
+}
+
+/**
+ * Evaluate the `when { ... }` clause list of a GroupQueue permit statement
+ * against a decision context (m-5834 separation tests). Supports only the
+ * clause forms those two permits use, so an unknown clause throws instead of
+ * silently passing: `resource is GroupQueue`, `context has K`,
+ * `!(context has K)`, `context.A.contains(context.B)`.
+ */
+function groupQueuePermitMatches(statement: string, context: Record<string, string[]>): boolean {
+  const whenStart = statement.indexOf('when { ');
+  const whenEnd = statement.lastIndexOf(' };');
+  expect(whenStart).toBeGreaterThanOrEqual(0);
+  expect(whenEnd).toBeGreaterThan(whenStart);
+  const clauses = statement
+    .slice(whenStart + 'when { '.length, whenEnd)
+    .split(' && ')
+    .map((clause) => clause.trim());
+  return clauses.every((clause) => {
+    if (clause === 'resource is GroupQueue') {
+      return true;
+    }
+    const has = /^context has (\w+)$/.exec(clause);
+    if (has) {
+      return Object.prototype.hasOwnProperty.call(context, has[1]);
+    }
+    const notHas = /^!\(context has (\w+)\)$/.exec(clause);
+    if (notHas) {
+      return !Object.prototype.hasOwnProperty.call(context, notHas[1]);
+    }
+    const contains = /^context\.(\w+)\.contains\(context\.(\w+)\)$/.exec(clause);
+    if (contains) {
+      const target = context[contains[2]]?.[0];
+      return target !== undefined && (context[contains[1]] ?? []).includes(target);
+    }
+    throw new Error(`unsupported GroupQueue permit clause: ${clause}`);
+  });
 }
 
 describe('ProjectManagementStack — pm-assignment Cedar policies (11.2, design › Security and IAM › Cedar; TM-3/S8/S9)', () => {
@@ -1452,10 +1799,11 @@ describe('ProjectManagementStack — flowback queue + consumer + second registra
     // registration needs NO new policy. The stack now carries the delivered
     // five PLUS the three additive hierarchy policies of
     // add-project-hierarchy-model task 7.1, the six pm-assignment
-    // policies of task 11.2 and the role-free own-follow-ups permit of task
-    // 11.8 (15 total) — the flowback registration added none.
+    // policies of task 11.2, the role-free own-follow-ups permit of task 11.8
+    // and the five assign-projects-through-user-groups permits of task 6.2
+    // (20 total) — the flowback registration added none.
     const policies = cedarPolicies();
-    expect(policies).toHaveLength(15);
+    expect(policies).toHaveLength(20);
     expect(policies.filter((p) => p.statementJson.includes('registerHub'))).toHaveLength(1);
     const registerHub = policies.find((p) => p.name === 'name/projectManagementRegisterHub');
     expect(registerHub).toBeDefined();

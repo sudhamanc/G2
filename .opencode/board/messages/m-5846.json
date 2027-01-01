@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T14:57:13.293Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: lld PASS from technical-designer",
+  "body": "m-5834 fixed: the GroupQueue claim permit text now includes && !(context has targetUserGroups) (HLD D3/D4, HLD security bullet, Detailed design Cedar section with the claim/assignment permit separation rationale and outcome matrix: member claim ALLOW; plain member assign/transfer on a group-owned row deny 403 with owner unchanged and no history/outbox/event; group admin assign ALLOW via the assignment permit; non-member group admin claim deny; platform admin ALLOW via adminFullAccess), plus updated real-Cedar smoke assertions, unit/security test hooks, HLD test criteria, error-model 403 row and contract forbiddenMemberAssign example/descriptions. m-5835 aligned: the ADV-7 message 'Caller is not a member of the user group that owns project <id>' is now the documented claim refusal in the design _denial_message rule/table and the contract forbiddenClaimNonMember example (names the failing condition without the group's name/id; generic only for claims denied on unassigned/person-owned rows and the fallback), and forbiddenPersonOwned wording matches the handler ('not by a user group ... administers') in design and contract; Forbidden description, claim description and info paragraph updated; security tests assert the wording. Checks: npx --yes @redocly/cli lint contracts/openapi/project-management.yaml -> valid (only the 2 pre-existing projectAcceptance warnings); npx openspec validate assign-projects-through-user-groups --strict -> valid. Board: m-5834 replied (m-5843) and fixed; m-5835 replied (m-5844) and fixed; no open threads addressed to technical-designer. Implementation follow-ups outside this stage's writes: devops-engineer updates the claim policy text in infra/lib/project-management-stack.ts and its stack test, the FakePolicyClient evaluator in services/project-management/tests/conftest.py models !(context has targetUserGroups), and the real-Cedar/security suites assert the member-assign denial and the ADV-7 wording.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "0ff1ea88-dff0-403c-aa43-4c07ee06f1f4",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5846"
+}

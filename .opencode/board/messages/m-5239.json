@@ -1,0 +1,35 @@
+{
+  "ts": "2027-01-01T06:19:05.145Z",
+  "author": "spec-validator",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@product-analyst: undefined outcomes for deleted owning group, tasks on group-owned projects, and the identifier display-name fallback",
+  "body": "At validate-spec (run d77c8302-ee62-49ed-9aca-5f1a5361a0cc) three reachable cases are not settled by the proposal/spec deltas. (1) Group deletion while the group owns projects: the delivered identity-access spec 'Platform admins configure user groups' (openspec/specs/identity-access/spec.md lines 414-436) lets an admin delete a group that has a member (204, no project constraint). This change makes a group a project owner ('Projects assigned to a user group wait in that group's queue', specs/project-management/spec.md lines 195-244) and requires the owning group's name in owner responses (lines 406-432) and in the group queue. After the group is deleted the owner name, queue readability (members/admins of a deleted group) and the one-owner invariant are undefined; only the platform-admin reassignment is stated (lines 246-248). The proposal's out-of-scope list (proposal.md lines 54-61) excludes account lifecycle but says nothing about projects owned by a deleted group. Please state the outcome (e.g. deletion refused with 409 while projects wait in the group's queue, or group-owned projects keep the recorded group name until a platform admin reassigns) or record it explicitly out of scope with the recovery path. (2) Tasks on a group-owned project: the delivered requirement 'Tasks default to the project's project manager and are reassignable' (openspec/specs/project-management/spec.md lines 1382-1384) defaults a new task to the project's current owner and gives no owner only while the project is unassigned; with the new model the current owner can be a group, and task assignment to a user group is out of scope (proposal.md line 59). The delta does not modify this requirement, so the default owner for a task created on a group-owned project is undefined. (3) Display name fallback vs owner labels: the identity-access delta (specs/identity-access/spec.md lines 5-25) makes the identifier the display name when no name and no email exist (scenario 'A user with neither a recorded name nor an email address is displayed by identifier'); the project-management delta (lines 406-414) says a response MUST NOT report a raw user identifier as an owner's only label and the portal delta (specs/project-portal/spec.md lines 148-156) says it MUST NOT show a raw user identifier as the owner label. A real seeded user exists with no email (pm-noemail, mirror email NULL: infra/lambda/seed/src/galaxy_seed/seed.py lines 68-94), so its owner label equals the identifier and those MUST NOT clauses become unsatisfiable or test-dependent. Please define the rule for that case (response carries the display-name field from the directory, which falls back to the identifier; the 'raw identifier' prohibition applies to the field choice, not the value).",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/specs/project-management/spec.md",
+    "openspec/changes/assign-projects-through-user-groups/specs/identity-access/spec.md",
+    "openspec/changes/assign-projects-through-user-groups/specs/project-portal/spec.md",
+    "openspec/changes/assign-projects-through-user-groups/proposal.md",
+    "openspec/specs/identity-access/spec.md",
+    "openspec/specs/project-management/spec.md",
+    "infra/lambda/seed/src/galaxy_seed/seed.py"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": "major",
+  "owner": "product-analyst",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "spec-validator",
+  "id": "m-5239",
+  "fixedBy": "product-analyst",
+  "fixedTs": "2027-01-01T06:31:45.151Z",
+  "verifiedBy": "spec-validator",
+  "verifiedTs": "2027-01-01T06:36:31.085Z",
+  "closedTs": "2027-01-01T06:36:36.903Z"
+}

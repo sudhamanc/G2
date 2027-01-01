@@ -169,6 +169,10 @@ const PROJECT_MANAGEMENT_STACK_SOURCE = fs.readFileSync(
   path.join(REPO_ROOT, 'infra/lib/project-management-stack.ts'),
   'utf8',
 );
+const PORTAL_EVENTS_STACK_SOURCE = fs.readFileSync(
+  path.join(REPO_ROOT, 'infra/lib/portal-events-stack.ts'),
+  'utf8',
+);
 
 const DELIVERED_EVENT_TYPES = [
   'CustomerProjectCreateEvent',
@@ -666,5 +670,100 @@ describe('PortalEventsStack — TM-1 subscription Lambda authorizer (task 11.5)'
     expect(Object.values(authorizerEnv).map(String).join(',')).not.toContain(
       EVENTS_API_KEY_SECRET,
     );
+  });
+});
+
+// --------------------------------------------------------------------------
+// Live-channel endpoint as a public identifier (task 6.4; design › D11 and
+// Hosting; threat-model RR-7, I-12, B9)
+// --------------------------------------------------------------------------
+
+describe('PortalEventsStack — live-channel endpoint is a public identifier (task 6.4)', () => {
+  /** The JSDoc immediately preceding the `eventsRealtimeEndpoint` property. */
+  function realtimeEndpointDoc(): string {
+    const propertyDecl = 'public readonly eventsRealtimeEndpoint: string;';
+    const index = PORTAL_EVENTS_STACK_SOURCE.indexOf(propertyDecl);
+    expect(index).toBeGreaterThan(-1);
+    const docStart = PORTAL_EVENTS_STACK_SOURCE.lastIndexOf('/**', index);
+    expect(docStart).toBeGreaterThan(-1);
+    const doc = PORTAL_EVENTS_STACK_SOURCE.slice(docStart, index);
+    // The comment ends right at the property declaration (no code in between).
+    expect(doc.trimEnd().endsWith('*/')).toBe(true);
+    return doc;
+  }
+
+  test('the public property documents the wss://<host>/event/realtime public-identifier contract (design D11)', () => {
+    const doc = realtimeEndpointDoc();
+    // Documented contract: public identifier, fixed shape, no credential material.
+    expect(doc).toContain('wss://<host>/event/realtime');
+    expect(doc).toMatch(/public identifier/i);
+    expect(doc).toMatch(/carries no key, secret or token/i);
+    // The publish-side key stays out of this address and in Secrets Manager.
+    expect(doc).toMatch(/publish-side API key/i);
+    expect(doc).toMatch(/Secrets Manager/i);
+  });
+
+  test('eventsRealtimeEndpoint is wss://<host>/event/realtime with no key, secret or token', () => {
+    const outputs = (template().toJSON() as JsonObject).Outputs as Record<string, JsonObject>;
+    const output = outputs.EventsApiRealtimeEndpoint;
+    expect(output).toBeDefined();
+    // The value is Fn::Join over exactly: "wss://" + the Events API's
+    // Dns.Realtime attribute (the host) + "/event/realtime" — a fixed suffix,
+    // no other path, query, fragment, port, userinfo or credential.
+    const value = output.Value as JsonObject;
+    const joinParts = (value['Fn::Join'] as [string, unknown[]])[1];
+    expect(joinParts).toHaveLength(3);
+    expect(joinParts[0]).toBe('wss://');
+    const apiLogicalId = resourceEntries('AWS::AppSync::Api')[0][0];
+    expect(joinParts[1]).toEqual({ 'Fn::GetAtt': [apiLogicalId, 'Dns.Realtime'] });
+    expect(joinParts[2]).toBe('/event/realtime');
+    const shape = joinParts.map((part) => (typeof part === 'string' ? part : '<host>')).join('');
+    expect(shape).toMatch(/^wss:\/\/[^/]+\/event\/realtime$/);
+    // Public identifier: only the Events API host is referenced; no key,
+    // secret or token resource crosses into the output value or description.
+    const serialized = JSON.stringify(output);
+    const lower = serialized.toLowerCase();
+    expect(lower).not.toContain('key');
+    expect(lower).not.toContain('secret');
+    expect(lower).not.toContain('token');
+    expect(lower).not.toContain('authorization');
+    expect(lower).not.toContain('password');
+    expect(serialized).not.toContain('?');
+    expect(serialized).not.toContain('#');
+    expect(serialized).not.toContain('@');
+    // Exactly one GetAtt reference in the output value: the Events API realtime
+    // DNS host. The publish API key is not referenced by any output.
+    const referenced = JSON.stringify(output).match(/Fn::GetAtt/g) ?? [];
+    expect(referenced).toHaveLength(1);
+    const apiKeyId = resourceEntries('AWS::AppSync::ApiKey')[0][0];
+    expect(getAttPaths(output, apiKeyId, 'ApiKey')).toHaveLength(0);
+    // No new resource was added by pinning the contract: the stack's resource
+    // histogram and its three outputs are unchanged.
+    const resources = (template().toJSON() as JsonObject).Resources as Record<string, JsonObject>;
+    const histogram: Record<string, number> = {};
+    for (const r of Object.values(resources)) {
+      const type = r.Type as string;
+      histogram[type] = (histogram[type] ?? 0) + 1;
+    }
+    expect(histogram).toEqual({
+      'AWS::Logs::LogGroup': 3,
+      'AWS::IAM::Role': 4,
+      'AWS::IAM::Policy': 4,
+      'AWS::Lambda::Function': 4,
+      'AWS::Lambda::Permission': 1,
+      'AWS::AppSync::Api': 1,
+      'AWS::AppSync::ApiKey': 1,
+      'AWS::AppSync::ChannelNamespace': 2,
+      'AWS::SecretsManager::Secret': 1,
+      'AWS::SQS::Queue': 2,
+      'AWS::SQS::QueuePolicy': 1,
+      'AWS::Lambda::EventSourceMapping': 1,
+      'Custom::GalaxyPortalEventsHubRegistration': 1,
+    });
+    expect(Object.keys(outputs).sort()).toEqual([
+      'BridgeQueueUrl',
+      'EventsApiHttpEndpoint',
+      'EventsApiRealtimeEndpoint',
+    ]);
   });
 });

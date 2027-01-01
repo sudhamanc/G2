@@ -68,12 +68,19 @@ PROJECT_DERIVED_STATUSES: frozenset[str] = frozenset(
 
 __all__ = [
     "PROJECT_DERIVED_STATUSES",
+    "assign_project_to_group",
+    "assign_project_to_person",
     "audit_entity_exists",
     "audit_entity_ids_under_projects",
     "audit_entity_project_customer",
     "bump_document_header",
+    "claim_project",
+    "count_unassigned_projects",
+    "delete_assignment_rule",
     "delete_document_requirement",
     "delete_note",
+    "eligible_group_statements",
+    "eligible_person_statements",
     "find_appointment_by_source",
     "find_or_create_milestone",
     "find_or_create_order",
@@ -81,6 +88,7 @@ __all__ = [
     "find_or_create_orderfeed_project",
     "find_or_create_site",
     "get_appointment_by_id",
+    "get_assignment_rule_by_id",
     "get_document_header_by_id",
     "get_document_header_by_identity",
     "get_document_requirement_by_id",
@@ -104,8 +112,11 @@ __all__ = [
     "get_site_by_id",
     "get_status_report_by_id",
     "get_task_by_id",
+    "group_queue_where",
     "guarded_status_update",
     "insert_appointment",
+    "insert_assignment_history",
+    "insert_assignment_rule",
     "insert_document_header",
     "insert_document_requirement",
     "insert_document_version",
@@ -120,13 +131,16 @@ __all__ = [
     "item_states_for_site",
     "jeopardy_rollup_inputs",
     "link_order_site",
+    "list_active_assignment_rules",
     "list_appointments",
+    "list_assignment_rules",
     "list_audit_records",
     "list_document_requirements",
     "list_document_versions",
     "list_document_versions_by_ids",
     "list_documents",
     "list_enabled_requirements_for_specs",
+    "list_group_queue",
     "list_milestones",
     "list_notes",
     "list_orders_for_project",
@@ -137,6 +151,7 @@ __all__ = [
     "list_sites",
     "list_status_reports",
     "list_tasks",
+    "list_unassigned_projects",
     "order_ids_for_site",
     "order_rows_for_site",
     "patch_appointment",
@@ -146,6 +161,7 @@ __all__ = [
     "site_ids_for_order",
     "transition_appointment",
     "upcoming_appointments",
+    "update_assignment_rule",
     "update_milestone_achieved",
     "update_milestone_forecast_override",
     "update_milestone_four_dates",
@@ -191,11 +207,16 @@ _PROJECT_COLUMNS = (
     # ownership key (nullable — the OCC-conditional claim key) and the
     # execution-readiness attribute.
     "owner_user_id",
+    # assign-projects-through-user-groups (task 4.1; design › D1, Data model):
+    # the nullable group-owner column beside owner_user_id — one owner at a
+    # time (owner_user_id IS NULL OR owner_group_id IS NULL, migration 0161).
+    "owner_group_id",
     "execution_readiness",
 )
 _SELECT_PROJECT = (
     "SELECT id, customer_external_id, name, description, state, source, "
-    "created_at, updated_at, owner_user_id, execution_readiness "
+    "created_at, updated_at, owner_user_id, owner_group_id, "
+    "execution_readiness "
     "FROM project_customer_project"
 )
 
@@ -555,6 +576,13 @@ def get_project_ids_by_customers(
     return [str(row[0]) for row in rows]
 
 
+#: The additive ``ownerGroupId`` collection filter predicate (assign-projects-
+#: through-user-groups, task 4.1; design › Data model › Repository and domain
+#: SQL): the group-deletion guard and the group-scoped project reads filter the
+#: collection and its count by the owning group's id, bound as a parameter.
+_OWNER_GROUP_PREDICATE = "owner_group_id = %s"
+
+
 def list_projects(
     conn: Executor,
     *,
@@ -563,10 +591,13 @@ def list_projects(
     customer_external_id: str | None = None,
     state: str | None = None,
     row_filter: list[str] | None = None,
+    owner_group_id: str | None = None,
 ) -> tuple[int, list[dict[str, Any]]]:
     """The customer-project collection. ``row_filter`` = the PM's assigned
     customer keys (``WHERE customer_external_id = ANY(%s)`` — the typed
-    PM-scoping column, 0010); ``None`` = no row-filter (admin/M2M)."""
+    PM-scoping column, 0010); ``None`` = no row-filter (admin/M2M).
+    ``owner_group_id`` narrows to one owning user group (additive filter,
+    applied to the page and its count from the constant predicate)."""
     where: list[str] = []
     params: list[Any] = []
     if customer_external_id is not None:
@@ -578,6 +609,9 @@ def list_projects(
     if row_filter is not None:
         where.append("customer_external_id = ANY(%s)")
         params.append(row_filter)
+    if owner_group_id is not None:
+        where.append(_OWNER_GROUP_PREDICATE)
+        params.append(owner_group_id)
     total, rows = _paged_query(
         conn,
         table="project_customer_project",
@@ -3062,3 +3096,537 @@ def list_orders_for_project(
         )
     )
     return [_order_from_row(row) for row in rows]
+
+
+# --------------------------------------------------------------------------
+# assign-projects-through-user-groups (task 4.1): the ownership data layer —
+# the conditional ownership updates, the assignment history and rule SQL, the
+# group queue, the eligible-target statements and the unassigned queue
+# (design › Data model › Repository and domain SQL; ADR-0053). Module-level
+# constants only; every value is a bound parameter (%s).
+# --------------------------------------------------------------------------
+
+#: The shared unassigned-queue predicate: a project is unassigned only when
+#: BOTH owner columns are NULL (the one-owner invariant, migration 0161).
+_UNASSIGNED_WHERE = ("owner_user_id IS NULL", "owner_group_id IS NULL")
+_SELECT_UNASSIGNED = select_from(
+    _PROJECT_COLUMNS,
+    "project_customer_project",
+    where=_UNASSIGNED_WHERE,
+    order_by=("created_at ASC",),
+    limit_offset=True,
+)
+_COUNT_UNASSIGNED = count_from("project_customer_project", where=_UNASSIGNED_WHERE)
+
+
+def list_unassigned_projects(
+    conn: Executor, *, offset: int, limit: int
+) -> tuple[int, list[dict[str, Any]]]:
+    """The shared unassigned queue, FIFO by ``created_at`` (the partial index
+    ``idx_project_customer_project_unassigned_v2`` serves it — both owner
+    columns NULL). Returns ``(total, page)`` for the TMF630 paging headers."""
+    count_rows = _rows_of(conn.execute(_COUNT_UNASSIGNED))
+    total = int(count_rows[0][0]) if count_rows else 0
+    rows = _rows_of(conn.execute(_SELECT_UNASSIGNED, (limit, offset)))
+    return total, [_row_to_dict(_PROJECT_COLUMNS, row) for row in rows]
+
+
+def count_unassigned_projects(conn: Executor) -> int:
+    rows = _rows_of(conn.execute(_COUNT_UNASSIGNED))
+    return int(rows[0][0]) if rows else 0
+
+
+#: Claim — the caller claims for themselves. The WHERE carries the membership
+#: predicate beside the owner predicate (ISS-1 defence in depth): an empty
+#: membership list matches only an unassigned row (``owner_group_id IS NULL``),
+#: and a row reassigned to a group the caller does not belong to cannot match.
+_CLAIM_UPDATE = (
+    "UPDATE project_customer_project SET owner_user_id = %s, "
+    "owner_group_id = NULL, updated_at = now() "
+    "WHERE id = %s AND owner_user_id IS NULL "
+    "AND (owner_group_id IS NULL OR owner_group_id = ANY(%s))"
+)
+#: Assign/transfer to a person — clears any group owner, guarded by the loaded
+#: previous owner pair (one owner at a time).
+_ASSIGN_PERSON_UPDATE = (
+    "UPDATE project_customer_project SET owner_user_id = %s, "
+    "owner_group_id = NULL, updated_at = now() "
+    "WHERE id = %s AND state = 'active' "
+    "AND ((owner_user_id IS NULL AND owner_group_id IS NULL) "
+    "OR owner_user_id = %s OR owner_group_id = %s)"
+)
+#: Assign/transfer to a user group — clears any person owner (the mirror).
+_ASSIGN_GROUP_UPDATE = (
+    "UPDATE project_customer_project SET owner_group_id = %s, "
+    "owner_user_id = NULL, updated_at = now() "
+    "WHERE id = %s AND state = 'active' "
+    "AND ((owner_user_id IS NULL AND owner_group_id IS NULL) "
+    "OR owner_user_id = %s OR owner_group_id = %s)"
+)
+#: The append-only ownership history row — both owner pairs, the mode and the
+#: actor, written in the same transaction as the conditional update and the
+#: outbox event.
+_ASSIGNMENT_HISTORY_INSERT = (
+    "INSERT INTO project_assignment_history "
+    "(customer_project_id, previous_owner_user_id, previous_owner_group_id, "
+    "owner_user_id, owner_group_id, mode, actor_user_id, acted_at) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
+)
+
+
+def claim_project(
+    conn: Executor,
+    *,
+    project_id: str,
+    caller_user_id: str,
+    member_group_ids: Sequence[str],
+) -> bool:
+    """The claim conditional UPDATE. ``member_group_ids`` is the caller's
+    ``identity_user_group_member`` group ids, resolved once per request and
+    reused as the Cedar ``memberGroups`` set and this SQL ``ANY(%s)`` bind.
+    True when the row matched (the claim won); False when 0 rows matched (the
+    caller re-reads and raises 409 ``AlreadyClaimed``)."""
+    result = conn.execute(
+        _CLAIM_UPDATE, (caller_user_id, project_id, list(member_group_ids))
+    )
+    return _rowcount_of(result) > 0
+
+
+def assign_project_to_person(
+    conn: Executor,
+    *,
+    project_id: str,
+    target_owner: str,
+    previous_owner_user_id: str | None,
+    previous_owner_group_id: str | None,
+) -> bool:
+    """The assign/transfer conditional UPDATE to a person (clears any group
+    owner). The loaded previous owner pair is carried in the WHERE: a
+    concurrent change re-evaluates to 409 ``StateConflict`` (0 rows matched)."""
+    result = conn.execute(
+        _ASSIGN_PERSON_UPDATE,
+        (target_owner, project_id, previous_owner_user_id, previous_owner_group_id),
+    )
+    return _rowcount_of(result) > 0
+
+
+def assign_project_to_group(
+    conn: Executor,
+    *,
+    project_id: str,
+    target_group_id: str,
+    previous_owner_user_id: str | None,
+    previous_owner_group_id: str | None,
+) -> bool:
+    """The assign/transfer conditional UPDATE to a user group (clears any
+    person owner). The group's existence is re-checked on the same connection
+    before this runs (``galaxy_common.directory.group_exists_in``)."""
+    result = conn.execute(
+        _ASSIGN_GROUP_UPDATE,
+        (
+            target_group_id,
+            project_id,
+            previous_owner_user_id,
+            previous_owner_group_id,
+        ),
+    )
+    return _rowcount_of(result) > 0
+
+
+def insert_assignment_history(
+    conn: Executor,
+    *,
+    project_id: str,
+    previous_owner_user_id: str | None,
+    previous_owner_group_id: str | None,
+    owner_user_id: str | None,
+    owner_group_id: str | None,
+    mode: str,
+    actor_user_id: str,
+    acted_at: datetime,
+) -> None:
+    """Append one ``project_assignment_history`` row (one per accepted
+    ownership change, in the same transaction as the update and the outbox
+    row; ``mode`` is one of claim|assign|transfer|rule)."""
+    conn.execute(
+        _ASSIGNMENT_HISTORY_INSERT,
+        (
+            project_id,
+            previous_owner_user_id,
+            previous_owner_group_id,
+            owner_user_id,
+            owner_group_id,
+            mode,
+            actor_user_id,
+            acted_at,
+        ),
+    )
+
+
+# --------------------------------------------------------------------------
+# project_assignment_rule — both target columns (person or user group)
+# --------------------------------------------------------------------------
+
+_RULE_COLUMNS = (
+    "id",
+    "priority",
+    "customer_external_id",
+    "target_user_id",
+    "target_group_id",
+    "active",
+    "created_at",
+    "updated_at",
+)
+_SELECT_ACTIVE_RULES = select_from(
+    _RULE_COLUMNS,
+    "project_assignment_rule",
+    where=("active = %s",),
+    order_by=("priority ASC",),
+)
+_SELECT_RULE_BY_ID = select_from(
+    _RULE_COLUMNS, "project_assignment_rule", where=("id = %s",)
+)
+_INSERT_RULE = (
+    "INSERT INTO project_assignment_rule "
+    "(id, priority, customer_external_id, target_user_id, target_group_id, "
+    "active) VALUES (%s, %s, %s, %s, %s, %s)"
+)
+_UPDATE_RULE = (
+    "UPDATE project_assignment_rule SET priority = %s, customer_external_id = %s, "
+    "target_user_id = %s, target_group_id = %s, active = %s, updated_at = now() "
+    "WHERE id = %s"
+)
+_DELETE_RULE = "DELETE FROM project_assignment_rule WHERE id = %s"
+
+
+def get_assignment_rule_by_id(conn: Executor, rule_id: str) -> dict[str, Any] | None:
+    rows = _rows_of(conn.execute(_SELECT_RULE_BY_ID, (rule_id,)))
+    if not rows:
+        return None
+    return _row_to_dict(_RULE_COLUMNS, rows[0])
+
+
+def list_active_assignment_rules(conn: Executor) -> list[dict[str, Any]]:
+    """The active rules in configured order (``priority`` ascending — the
+    deterministic first-match order)."""
+    rows = _rows_of(conn.execute(_SELECT_ACTIVE_RULES, (True,)))
+    return [_row_to_dict(_RULE_COLUMNS, row) for row in rows]
+
+
+def list_assignment_rules(
+    conn: Executor,
+    *,
+    offset: int = 0,
+    limit: int = 50,
+    active: bool | None = None,
+    customer_external_id: str | None = None,
+) -> tuple[int, list[dict[str, Any]]]:
+    where: list[str] = []
+    params: list[Any] = []
+    if active is not None:
+        where.append("active = %s")
+        params.append(active)
+    if customer_external_id is not None:
+        where.append("customer_external_id = %s")
+        params.append(customer_external_id)
+    total, rows = _paged_query(
+        conn,
+        table="project_assignment_rule",
+        columns=_RULE_COLUMNS,
+        where=where,
+        params=params,
+        order_by=("priority ASC",),
+        offset=offset,
+        limit=limit,
+    )
+    return total, rows
+
+
+def insert_assignment_rule(
+    conn: Executor,
+    *,
+    rule_id: str,
+    priority: int,
+    customer_external_id: str,
+    target_user_id: str | None,
+    target_group_id: str | None,
+    active: bool,
+) -> dict[str, Any]:
+    """Insert a rule with exactly one target column set (the caller validates
+    the pair; the DB ``CHECK`` ck_project_assignment_rule_one_target is the
+    backstop)."""
+    conn.execute(
+        _INSERT_RULE,
+        (
+            rule_id,
+            priority,
+            customer_external_id,
+            target_user_id,
+            target_group_id,
+            active,
+        ),
+    )
+    rows = _rows_of(conn.execute(_SELECT_RULE_BY_ID, (rule_id,)))
+    return _row_to_dict(_RULE_COLUMNS, rows[0])
+
+
+def update_assignment_rule(
+    conn: Executor,
+    *,
+    rule_id: str,
+    priority: int,
+    customer_external_id: str,
+    target_user_id: str | None,
+    target_group_id: str | None,
+    active: bool,
+) -> dict[str, Any]:
+    conn.execute(
+        _UPDATE_RULE,
+        (
+            priority,
+            customer_external_id,
+            target_user_id,
+            target_group_id,
+            active,
+            rule_id,
+        ),
+    )
+    rows = _rows_of(conn.execute(_SELECT_RULE_BY_ID, (rule_id,)))
+    return _row_to_dict(_RULE_COLUMNS, rows[0])
+
+
+def delete_assignment_rule(conn: Executor, *, rule_id: str) -> None:
+    conn.execute(_DELETE_RULE, (rule_id,))
+
+
+# --------------------------------------------------------------------------
+# The group queue — project_customer_project WHERE owner_group_id …
+# --------------------------------------------------------------------------
+
+#: The three group-queue predicates (constants only; every value bound).
+_GROUP_QUEUE_ALL_WHERE = ("owner_group_id IS NOT NULL",)
+_GROUP_QUEUE_SCOPED_WHERE = ("owner_group_id = ANY(%s)",)
+_GROUP_QUEUE_ONE_WHERE = ("owner_group_id = %s",)
+#: FIFO within the queue with the id tie-breaker (the partial index
+#: idx_project_customer_project_group_queue is on (owner_group_id, created_at)).
+_GROUP_QUEUE_ORDER_BY = ("created_at ASC", "id ASC")
+
+
+def group_queue_where(
+    *,
+    group_id: str | None = None,
+    group_ids: Sequence[str] | None = None,
+    admin: bool = False,
+) -> tuple[tuple[str, ...], list[Any]]:
+    """Pick the group-queue predicate and its bound parameters.
+
+    A named group → ``_GROUP_QUEUE_ONE_WHERE``; a platform admin with no group
+    named → ``_GROUP_QUEUE_ALL_WHERE``; otherwise the caller's covered groups →
+    ``_GROUP_QUEUE_SCOPED_WHERE`` (a caller in no group binds the empty list,
+    which matches nothing)."""
+    if group_id is not None:
+        return _GROUP_QUEUE_ONE_WHERE, [group_id]
+    if admin:
+        return _GROUP_QUEUE_ALL_WHERE, []
+    return _GROUP_QUEUE_SCOPED_WHERE, [list(group_ids or ())]
+
+
+def list_group_queue(
+    conn: Executor,
+    *,
+    offset: int = 0,
+    limit: int = 50,
+    group_id: str | None = None,
+    group_ids: Sequence[str] | None = None,
+    admin: bool = False,
+) -> tuple[int, list[dict[str, Any]]]:
+    """The group-queue page (FIFO: ``created_at ASC, id ASC``) and its total
+    count — one count plus one page statement composed from the constants."""
+    where, params = group_queue_where(
+        group_id=group_id, group_ids=group_ids, admin=admin
+    )
+    total, rows = _paged_query(
+        conn,
+        table="project_customer_project",
+        columns=_PROJECT_COLUMNS,
+        where=where,
+        params=params,
+        order_by=_GROUP_QUEUE_ORDER_BY,
+        offset=offset,
+        limit=limit,
+    )
+    return total, rows
+
+
+# --------------------------------------------------------------------------
+# The eligible-target SQL (kind=person for a project or a task; kind=group)
+# (design › Data model › Repository and domain SQL; ADV-2)
+# --------------------------------------------------------------------------
+
+#: The single shared display-name expression — must equal
+#: ``galaxy_common.directory.DISPLAY_NAME_SQL`` (pinned by test_repository).
+_DISPLAY_NAME_SQL = (
+    "COALESCE(NULLIF(btrim(u.display_name), ''), NULLIF(u.email, ''), u.user_id)"
+)
+#: Eligibility for a project target: an active user holding the project-manager
+#: role whose effective coverage (direct ∪ group) covers the project's customer.
+_ELIGIBLE_PERSON_WHERE = (
+    "u.status = 'active' "
+    "AND EXISTS (SELECT 1 FROM identity_user_role ur "
+    "JOIN identity_role r ON r.id = ur.role_id "
+    "WHERE ur.user_id = u.user_id AND r.name = 'customerProjectManager') "
+    "AND (EXISTS (SELECT 1 FROM identity_customer_assignment ca "
+    "WHERE ca.user_id = u.user_id AND ca.customer_key = %s) "
+    "OR EXISTS (SELECT 1 FROM identity_user_group_member m "
+    "JOIN identity_user_group_customer c ON c.group_id = m.group_id "
+    "WHERE m.user_id = u.user_id AND c.customer_key = %s))"
+)
+#: Appended for a group-owned project read by the owning group's administrator
+#: (target group = owner group).
+_ELIGIBLE_PERSON_GROUP_PREDICATE = (
+    " AND EXISTS (SELECT 1 FROM identity_user_group_member gm "
+    "WHERE gm.user_id = u.user_id AND gm.group_id = %s)"
+)
+#: Appended when ``search`` is present: the bound pattern ``%<escaped>%``
+#: matches the display-name expression or a group name (``ILIKE %s ESCAPE
+#: '\'`` — the one shared escape_like rule; a user with a label never matches
+#: by identifier). The display-name expression repeats the ``_DISPLAY_NAME_SQL``
+#: text inside a pure literal so the constant composes statically.
+_ELIGIBLE_PERSON_SEARCH_PREDICATE = (
+    " AND (COALESCE(NULLIF(btrim(u.display_name), ''), NULLIF(u.email, ''), "
+    "u.user_id) ILIKE %s ESCAPE '\\' "
+    "OR EXISTS (SELECT 1 FROM identity_user_group_member sm "
+    "JOIN identity_user_group g ON g.id = sm.group_id "
+    "WHERE sm.user_id = u.user_id AND g.name ILIKE %s ESCAPE '\\'))"
+)
+#: Eligibility for a task target: any active user other than the task's
+#: current owner (``None`` binds ``''``, excluding nobody).
+_ELIGIBLE_TASK_WHERE = "u.status = 'active' AND u.user_id <> COALESCE(%s, '')"
+#: The eligible-group search predicate: every group, narrowed by name.
+_ELIGIBLE_GROUP_SEARCH_PREDICATE = " WHERE g.name ILIKE %s ESCAPE '\\'"
+_ELIGIBLE_PERSON_ORDER_LIMIT = (
+    " ORDER BY display_name ASC, u.user_id ASC LIMIT %s OFFSET %s"
+)
+_ELIGIBLE_GROUP_ORDER_LIMIT = (
+    " ORDER BY g.name_normalized ASC, g.id ASC LIMIT %s OFFSET %s"
+)
+
+# The complete statements per variant, composed from the pure constants above
+# (module-level statically-constant concatenation — no runtime composition).
+_ELIGIBLE_PERSON_COUNT_SQL = (
+    "SELECT count(*) FROM identity_user u WHERE " + _ELIGIBLE_PERSON_WHERE
+)
+_ELIGIBLE_PERSON_PAGE_SQL = (
+    "SELECT u.user_id, " + _DISPLAY_NAME_SQL + " AS display_name "
+    "FROM identity_user u WHERE "
+    + _ELIGIBLE_PERSON_WHERE
+    + _ELIGIBLE_PERSON_ORDER_LIMIT
+)
+_ELIGIBLE_PERSON_GROUP_COUNT_SQL = (
+    "SELECT count(*) FROM identity_user u WHERE "
+    + _ELIGIBLE_PERSON_WHERE
+    + _ELIGIBLE_PERSON_GROUP_PREDICATE
+)
+_ELIGIBLE_PERSON_GROUP_PAGE_SQL = (
+    "SELECT u.user_id, " + _DISPLAY_NAME_SQL + " AS display_name "
+    "FROM identity_user u WHERE "
+    + _ELIGIBLE_PERSON_WHERE
+    + _ELIGIBLE_PERSON_GROUP_PREDICATE
+    + _ELIGIBLE_PERSON_ORDER_LIMIT
+)
+_ELIGIBLE_PERSON_SEARCH_COUNT_SQL = (
+    "SELECT count(*) FROM identity_user u WHERE "
+    + _ELIGIBLE_PERSON_WHERE
+    + _ELIGIBLE_PERSON_SEARCH_PREDICATE
+)
+_ELIGIBLE_PERSON_SEARCH_PAGE_SQL = (
+    "SELECT u.user_id, " + _DISPLAY_NAME_SQL + " AS display_name "
+    "FROM identity_user u WHERE "
+    + _ELIGIBLE_PERSON_WHERE
+    + _ELIGIBLE_PERSON_SEARCH_PREDICATE
+    + _ELIGIBLE_PERSON_ORDER_LIMIT
+)
+_ELIGIBLE_PERSON_GROUP_SEARCH_COUNT_SQL = (
+    "SELECT count(*) FROM identity_user u WHERE "
+    + _ELIGIBLE_PERSON_WHERE
+    + _ELIGIBLE_PERSON_GROUP_PREDICATE
+    + _ELIGIBLE_PERSON_SEARCH_PREDICATE
+)
+_ELIGIBLE_PERSON_GROUP_SEARCH_PAGE_SQL = (
+    "SELECT u.user_id, " + _DISPLAY_NAME_SQL + " AS display_name "
+    "FROM identity_user u WHERE "
+    + _ELIGIBLE_PERSON_WHERE
+    + _ELIGIBLE_PERSON_GROUP_PREDICATE
+    + _ELIGIBLE_PERSON_SEARCH_PREDICATE
+    + _ELIGIBLE_PERSON_ORDER_LIMIT
+)
+_ELIGIBLE_TASK_COUNT_SQL = (
+    "SELECT count(*) FROM identity_user u WHERE " + _ELIGIBLE_TASK_WHERE
+)
+_ELIGIBLE_TASK_PAGE_SQL = (
+    "SELECT u.user_id, " + _DISPLAY_NAME_SQL + " AS display_name "
+    "FROM identity_user u WHERE " + _ELIGIBLE_TASK_WHERE + _ELIGIBLE_PERSON_ORDER_LIMIT
+)
+_ELIGIBLE_TASK_SEARCH_COUNT_SQL = (
+    "SELECT count(*) FROM identity_user u WHERE "
+    + _ELIGIBLE_TASK_WHERE
+    + _ELIGIBLE_PERSON_SEARCH_PREDICATE
+)
+_ELIGIBLE_TASK_SEARCH_PAGE_SQL = (
+    "SELECT u.user_id, " + _DISPLAY_NAME_SQL + " AS display_name "
+    "FROM identity_user u WHERE "
+    + _ELIGIBLE_TASK_WHERE
+    + _ELIGIBLE_PERSON_SEARCH_PREDICATE
+    + _ELIGIBLE_PERSON_ORDER_LIMIT
+)
+_ELIGIBLE_GROUP_COUNT_SQL = "SELECT count(*) FROM identity_user_group g"
+_ELIGIBLE_GROUP_PAGE_SQL = (
+    "SELECT g.id, g.name FROM identity_user_group g" + _ELIGIBLE_GROUP_ORDER_LIMIT
+)
+_ELIGIBLE_GROUP_SEARCH_COUNT_SQL = (
+    _ELIGIBLE_GROUP_COUNT_SQL + _ELIGIBLE_GROUP_SEARCH_PREDICATE
+)
+_ELIGIBLE_GROUP_SEARCH_PAGE_SQL = (
+    "SELECT g.id, g.name FROM identity_user_group g"
+    + _ELIGIBLE_GROUP_SEARCH_PREDICATE
+    + _ELIGIBLE_GROUP_ORDER_LIMIT
+)
+
+
+def eligible_person_statements(
+    *, task: bool = False, group_filter: bool = False, search: bool = False
+) -> tuple[str, str]:
+    """The ``(count, page)`` SQL for the ``kind=person`` eligible-target read.
+
+    ``task`` selects the active-user-minus-current-owner predicate; otherwise
+    the project predicate (active project manager covering the customer, plus
+    the owning group's membership when ``group_filter``). ``search`` appends
+    the escaped display-name / group-name ``ILIKE %s ESCAPE '\\'`` predicate.
+    Bound parameters in order: project → the customer external id twice; task →
+    the task's current owner (``None`` → ``''``); ``group_filter`` → the group
+    id; ``search`` → the pattern ``%<escape_like(search)>%`` twice; then
+    ``limit``, ``offset`` on the page statement."""
+    if task:
+        if search:
+            return _ELIGIBLE_TASK_SEARCH_COUNT_SQL, _ELIGIBLE_TASK_SEARCH_PAGE_SQL
+        return _ELIGIBLE_TASK_COUNT_SQL, _ELIGIBLE_TASK_PAGE_SQL
+    if group_filter and search:
+        return (
+            _ELIGIBLE_PERSON_GROUP_SEARCH_COUNT_SQL,
+            _ELIGIBLE_PERSON_GROUP_SEARCH_PAGE_SQL,
+        )
+    if group_filter:
+        return _ELIGIBLE_PERSON_GROUP_COUNT_SQL, _ELIGIBLE_PERSON_GROUP_PAGE_SQL
+    if search:
+        return _ELIGIBLE_PERSON_SEARCH_COUNT_SQL, _ELIGIBLE_PERSON_SEARCH_PAGE_SQL
+    return _ELIGIBLE_PERSON_COUNT_SQL, _ELIGIBLE_PERSON_PAGE_SQL
+
+
+def eligible_group_statements(*, search: bool = False) -> tuple[str, str]:
+    """The ``(count, page)`` SQL for the ``kind=group`` eligible-target read
+    (every user group by name; ``search`` narrows by name with the escaped
+    ``ILIKE %s ESCAPE '\\'`` predicate). ``limit``/``offset`` bind on the
+    page statement."""
+    if search:
+        return _ELIGIBLE_GROUP_SEARCH_COUNT_SQL, _ELIGIBLE_GROUP_SEARCH_PAGE_SQL
+    return _ELIGIBLE_GROUP_COUNT_SQL, _ELIGIBLE_GROUP_PAGE_SQL

@@ -25,7 +25,12 @@ import { IdentityAccessStack } from '../lib/identity-access-stack';
  *    /userGroup, GET|PATCH|DELETE /userGroup/{id}, POST /userGroupMember,
  *    DELETE /userGroupMember/{id}, GET /userGroupAuthority); no gateway
  *    authorizer (handler-side auth);
- *  - the IdentityAccessApiUrl output.
+ *  - the IdentityAccessApiUrl output;
+ *  - the group-deletion guard (task 6.3, design › Security and IAM ›
+ *    Least-privilege permissions per function and Configuration): exactly one
+ *    `ssm:GetParameter` statement on the exact parameter ARN (no wildcard, no
+ *    `GetParameters`/`DescribeParameters`), the `GALAXY_PM_API_ENDPOINT_PARAMETER`
+ *    environment variable, and no `aws-cdk-lib/aws-ssm` import.
  */
 
 const BASE = '/tmf-api/identityAccessManagement/v1';
@@ -222,7 +227,7 @@ describe('IdentityAccessStack — no Cedar policy added (task 5.3, design › Se
     }
   });
 
-  test('the execution role policy still carries exactly the four delivered grant statements', () => {
+  test('the execution role policy carries the four delivered grant statements plus the one deletion-guard statement', () => {
     const template = synthIdentityAccess();
     const policies = template.findResources('AWS::IAM::Policy');
     const entry = Object.entries(policies).find(([pid]) =>
@@ -233,10 +238,10 @@ describe('IdentityAccessStack — no Cedar policy added (task 5.3, design › Se
       ((entry![1].Properties as { PolicyDocument?: { Statement?: unknown } }).PolicyDocument ??
         {}) as { Statement?: unknown };
     const statements = Array.isArray(doc.Statement) ? doc.Statement : [doc.Statement];
-    expect(statements).toHaveLength(4);
+    expect(statements).toHaveLength(5);
   });
 
-  test('the function environment key set is unchanged (no new environment variable)', () => {
+  test('the function environment key set is the delivered set plus GALAXY_PM_API_ENDPOINT_PARAMETER (deletion guard)', () => {
     const template = synthIdentityAccess();
     const fns = template.findResources('AWS::Lambda::Function');
     const fn = Object.values(fns).find((f) =>
@@ -254,6 +259,7 @@ describe('IdentityAccessStack — no Cedar policy added (task 5.3, design › Se
         'GALAXY_DSQL_HOST',
         'GALAXY_DSQL_REGION',
         'GALAXY_DSQL_USER',
+        'GALAXY_PM_API_ENDPOINT_PARAMETER',
         'GALAXY_VP_POLICY_STORE_ID',
         'IDEMPOTENCY_TABLE_NAME',
         'POWERTOOLS_METRICS_NAMESPACE',
@@ -281,5 +287,84 @@ describe('IdentityAccessStack — no Cedar policy added (task 5.3, design › Se
       'AWS::IAM::Policy': 1,
       'AWS::Lambda::Function': 1,
     });
+  });
+});
+
+describe('IdentityAccessStack — group-deletion guard grant and configuration (task 6.3)', () => {
+  // The SSM parameter NAME and the exact ARN the identity-access Lambda reads
+  // with ssm:GetParameter (design › Security and IAM › Least-privilege
+  // permissions per function and Configuration; task 6.3). Region/account
+  // come from the stack's own env.
+  const PARAMETER_NAME = '/galaxy/dev/project-management/api-endpoint';
+  const PARAMETER_ARN =
+    'arn:aws:ssm:us-east-2:123456789012:parameter/galaxy/dev/project-management/api-endpoint';
+
+  function executionRoleStatements(): Array<Record<string, unknown>> {
+    const policies = synthIdentityAccess().findResources('AWS::IAM::Policy');
+    const entry = Object.entries(policies).find(([pid]) =>
+      pid.includes('IdentityAccessFunctionExecutionRole'),
+    );
+    expect(entry).toBeDefined();
+    const doc =
+      ((entry![1].Properties as { PolicyDocument?: { Statement?: unknown } }).PolicyDocument ??
+        {}) as { Statement?: unknown };
+    return (Array.isArray(doc.Statement) ? doc.Statement : [doc.Statement]) as Array<
+      Record<string, unknown>
+    >;
+  }
+
+  function asStrings(value: unknown): string[] {
+    return Array.isArray(value) ? value.map(String) : [String(value)];
+  }
+
+  test('exactly one ssm:GetParameter statement, scoped to the exact parameter ARN (no wildcard)', () => {
+    const statements = executionRoleStatements();
+    const ssmStatements = statements.filter((s) =>
+      asStrings(s.Action).some((action) => action.startsWith('ssm:')),
+    );
+    expect(ssmStatements).toHaveLength(1);
+    expect(asStrings(ssmStatements[0].Action)).toEqual(['ssm:GetParameter']);
+    expect(asStrings(ssmStatements[0].Resource)).toEqual([PARAMETER_ARN]);
+  });
+
+  test('no other SSM action and no wildcard resource appears in the execution-role policy', () => {
+    const statements = executionRoleStatements();
+    const json = JSON.stringify(statements);
+    for (const forbidden of [
+      'ssm:GetParameters',
+      'ssm:GetParametersByPath',
+      'ssm:DescribeParameters',
+      'ssm:PutParameter',
+      'ssm:DeleteParameter',
+      'ssm:*',
+    ]) {
+      expect(json).not.toContain(forbidden);
+    }
+    for (const statement of statements) {
+      for (const resource of asStrings(statement.Resource)) {
+        expect(resource).not.toContain('*');
+      }
+    }
+  });
+
+  test('GALAXY_PM_API_ENDPOINT_PARAMETER names the project-management api-endpoint parameter', () => {
+    const fns = synthIdentityAccess().findResources('AWS::Lambda::Function');
+    const fn = Object.values(fns).find((f) =>
+      ((f.Properties as { Handler?: string }).Handler ?? '').startsWith('identity_access.router'),
+    );
+    expect(fn).toBeDefined();
+    const vars =
+      ((fn!.Properties as { Environment?: { Variables?: Record<string, unknown> } }).Environment
+        ?.Variables ?? {}) as Record<string, unknown>;
+    expect(vars.GALAXY_PM_API_ENDPOINT_PARAMETER).toBe(PARAMETER_NAME);
+  });
+
+  test('the grant is a plain IAM statement: the stack source imports no aws-ssm construct', () => {
+    const source = fs.readFileSync(
+      path.join(__dirname, '..', 'lib', 'identity-access-stack.ts'),
+      'utf8',
+    );
+    expect(source).not.toContain('aws-cdk-lib/aws-ssm');
+    expect(source).not.toContain('new ssm.StringParameter(');
   });
 });

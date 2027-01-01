@@ -1,0 +1,28 @@
+{
+  "ts": "2027-01-01T13:32:48.994Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 3.3 deletion-guard client",
+  "body": "Task 3.3 built: services/identity-access/src/identity_access/project_management_client.py (injectable HttpTransport default UrllibTransport on stdlib urllib.request with _NoRedirect, 1s connect/10s total, 256 KiB bounded read, closed parsing of id/name/X-Total-Count, bounded GroupOwnsProjects message, module seam get_client/set_client/list_group_owned_projects), config.py (PM_API_ENDPOINT_PARAMETER_ENV + pm_api_endpoint_parameter), tests/test_project_management_client.py (103 tests, 92% module coverage). Risky spots to check: ADV-3 SSM value validation regex/fail-closed 503 with no request/no token/not cached; token never logged or in error messages; redirect not followed and no retries; 200/empty vs non-empty mapping and N=total-listed message truncation; header injection refusal via traceparent/authorization control chars. Commands: uv run --directory services/identity-access pytest tests/test_project_management_client.py -q; pytest tests -q (422 passed); ruff check/format; mypy --strict src. Task 3.4 wiring of DELETE /userGroup/{id} is not done here.",
+  "refs": [
+    "services/identity-access/src/identity_access/project_management_client.py",
+    "services/identity-access/src/identity_access/config.py",
+    "services/identity-access/tests/test_project_management_client.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5757",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T16:30:09.204Z"
+}

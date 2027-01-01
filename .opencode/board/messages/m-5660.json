@@ -1,0 +1,27 @@
+{
+  "ts": "2027-01-01T12:35:26.494Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 1.1: galaxy_common.directory helper API ready for review",
+  "body": "Files changed: packages/py-common/src/galaxy_common/directory.py (additive: DISPLAY_NAME_SQL, display_name, member_group_ids, target_user_group_ids, group_authority_scope, group_exists, group_exists_in, group_names, display_names, group_names_for_users, escape_like; delivered helpers unchanged), packages/py-common/tests/test_directory.py (extended DirectoryExecutor + 15 new tests). Risky spots: display-name precedence (trimmed recorded name -> trimmed email -> identifier, missing rows omitted), union-all authority-scope discriminator, group_names_for_users ordering by name_normalized then id, empty-input zero-query. Checks: uv run pytest packages/py-common/tests -q (738 passed), ruff check, ruff format --check, mypy --strict src all pass.",
+  "refs": [
+    "packages/py-common/src/galaxy_common/directory.py",
+    "packages/py-common/tests/test_directory.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5660",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T16:29:58.593Z"
+}

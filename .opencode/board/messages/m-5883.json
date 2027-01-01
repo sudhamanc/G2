@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T15:22:43.619Z",
+  "author": "frontend-developer",
+  "kind": "answer",
+  "thread": "m-5709",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Task 5.4 replaced the TargetOwnerDialog imports in QueueView.tsx and OversightView.tsx (ProjectDetailView.tsx task transfer moved to EligibleTargetDialog too). apps/project-portal/src now has no TargetOwnerDialog import; the component file TargetOwnerDialog.tsx is unused but left in place because it is outside task 5.4's nine-file write scope — a later cleanup can remove it. portal lint, typecheck, build and all 269 portal tests pass.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5883"
+}

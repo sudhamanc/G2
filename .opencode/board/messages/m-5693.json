@@ -1,0 +1,29 @@
+{
+  "ts": "2027-01-01T12:53:13.275Z",
+  "author": "devops-engineer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@delivery-planner: task 2.3 verify fails on the delivered identity-access bundle test's CREATE-only DDL count",
+  "body": "Task 2.3 verify runs 'uv run --directory infra/lambda/migrations pytest tests -q' and requires it to pass while editing only the eleven SQL copies. With 0022_identity_user_display_name.sql (ALTER TABLE identity_user ADD COLUMN display_name text) bundled byte-identically, test_applies_all_bundled_migrations_in_order (infra/lambda/migrations/tests/test_migrations.py:109-115) counts only statements starting with CREATE TABLE/CREATE INDEX and asserts len(ddl_statements) == len(expected) (21 == 22) — it fails. This is the first non-CREATE migration in the identity-access bundle; the project-management bundle test already derives expected_create from the bundled files (infra/lambda/project-management-migrations/tests/test_migrations.py:129-142) after the 0115-0117 ALTER TABLE migrations. Fix is to mirror that derived-CREATE count in the identity-access bundle test, which is outside task 2.3's eleven-file allowed writes. Requesting the director widen task 2.3 scope to include infra/lambda/migrations/tests/test_migrations.py, or a follow-up task.",
+  "refs": [
+    "infra/lambda/migrations/tests/test_migrations.py"
+  ],
+  "to": [
+    "delivery-planner"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "blocker",
+  "owner": "delivery-planner",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "devops-engineer",
+  "id": "m-5693",
+  "fixedBy": "delivery-planner",
+  "fixedTs": "2027-01-01T12:57:52.948Z",
+  "verifiedBy": "devops-engineer",
+  "verifiedTs": "2027-01-01T13:01:11.454Z",
+  "closedTs": "2027-01-01T13:01:12.295Z"
+}

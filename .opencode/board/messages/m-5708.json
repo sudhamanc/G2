@@ -1,0 +1,28 @@
+{
+  "ts": "2027-01-01T13:01:52.298Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 5.2: EligibleTargetDialog, RefusalNotice and typed TMF refusal parsing ready for review",
+  "body": "Changed: apps/project-portal/src/components/EligibleTargetDialog.tsx (new server-mode SearchablePicker dialog, person/group tabs, targetOwner/targetGroupId submit, refusal notice, no typed identifier input); apps/project-portal/src/components/RefusalNotice.tsx (new: refusal-message/refusal-reason/refusal-correlation-id, 403 access-refused variant, React text nodes only); apps/project-portal/src/lib/api/errors.ts (toRefusal + Refusal, trimmed API-message preference, message-less fallbacks for Forbidden/StateConflict/GroupOwnsProjects); apps/project-portal/src/test/eligibleTargetDialog.test.tsx and apps/project-portal/src/test/refusal.test.tsx. Ran: npm --prefix apps/project-portal run lint (PASS), typecheck (PASS), test -- src/test/eligibleTargetDialog.test.tsx src/test/refusal.test.tsx (22 passed), full test (20 files, 224 passed), build (PASS). Risky spots: eligibleTargetDialog search clears selection on typing and tab switch; server-mode filtering assumes caller debounces in useAssignmentTargets (task 5.1). TargetOwnerDialog.tsx is unchanged because QueueView.tsx and OversightView.tsx (task 5.4, out of scope) still import it; the old imports and the old typed-identifier dialog remain until 5.4 switches them and deletes the file. Please check: refusal rendering test ids and 403 variant, no typed identifier control in the new dialog, axe checks, message preference vs fallbacks.",
+  "refs": [
+    "apps/project-portal/src/components/EligibleTargetDialog.tsx",
+    "apps/project-portal/src/components/RefusalNotice.tsx",
+    "apps/project-portal/src/lib/api/errors.ts",
+    "apps/project-portal/src/test/eligibleTargetDialog.test.tsx",
+    "apps/project-portal/src/test/refusal.test.tsx"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5708",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T16:30:02.695Z"
+}

@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T06:31:52.878Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "A user group that owns projects cannot be deleted (409) until they are reassigned",
+  "body": "VAL-2 resolution. Deleting a user group that owns a project is refused with a TMF-shaped 409 naming the owned projects (new ADDED identity-access requirement 'A user group that owns projects cannot be deleted'); a group owning no project deletes exactly as delivered. Rationale: after deletion the owning group's name, the group queue's readers and the one-owner rule would be undefined, and the group's projects would have no queue reader; the guard keeps them defined and gives a concrete recovery path (platform admin reassigns the projects to another group or an eligible person, then deletes). Alternatives rejected: allowing deletion and keeping a recorded name on an orphaned project (undefined owner, undefined queue reader, contradicts the delivered rule that a rule targeting a deleted group leaves a project unassigned); refusing deletion while a rule targets the group (not needed, the invalid-target rule already covers a deleted target group). Recorded in proposal Assumptions and Impact.",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/specs/identity-access/spec.md",
+    "openspec/changes/assign-projects-through-user-groups/proposal.md"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5259"
+}

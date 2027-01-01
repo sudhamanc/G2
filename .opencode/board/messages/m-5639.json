@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:22:01.847Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: plan PASS from delivery-planner",
+  "body": "tasks.md rewritten for the extended row 33 Writes: 45 tasks in 13 groups; owners backend-developer 15, devops-engineer 12, test-engineer 9, frontend-developer 5, tech-writer 4. New group 8 (Harness updates and delivered-test alignment) adds 8.1 [test-engineer] tests/contract/identity_wsgi.py + test_user_groups.py (contract+security): healthy deletion-guard default (GALAXY_PM_API_ENDPOINT_PARAMETER, validated SSM value, project-management double 200 X-Total-Count 0) so delivered 204 assertions stay exact; 409 GroupOwnsProjects and fail-closed 503 in NEW separate tests; 8.2 [test-engineer] project_management_wsgi.py new tables/columns, display names, group seed rows, opt-in group context and groupQueue/assignmentTarget reads; 8.3 [test-engineer] test_pm_assignment_policy.py only the pinned readProjectData.appliesTo.resourceTypes drift fragment to include GroupQueue; 8.4 [devops-engineer] pm-assignment-config.test.ts only policy count 15->20 with the five exact policy names and GALAXY_PM_API_ENDPOINT_PARAMETER in the 10-key router env set. Old groups 8-12 shifted to 9-13; 9.1-9.5 tests/traceability, 10.1 final galaxy.ts coordinator-turn task (still last infra task, two additive lines), 11.1 final test run, 12.1-12.4 docs/demo (12.4 single CHANGELOG writer), 13.1-13.2 deploy operator gate. Parallel ready with [after: -]: 1.1, 1.2, 1.3, 2.1, 2.2, 6.1, 6.2, 6.4, 7.1, 7.2; [after] chains unchanged except 8.x run in group 8 after groups 1-7; longest dependent build chain 8 tasks: 1.1->1.5->4.1->4.2->4.3->4.4->5.1->5.3. Review focus pins: (1) admin assigns project to group whose members do not cover its customer -> 4.3, 9.3; (2) refused command retried with same Idempotency-Key -> 4.3, 9.1; (3) search term with %/_/\\ or email fragment -> 4.2, 9.3; (4) owning group deleted moments after assignment (RR-1) -> 4.5, 12.1, 12.3; (5) task created on group-owned project then transferred -> 4.5, 9.2. Choices: task 6.1 appends GroupQueue after MyFollowUps (and GroupQueue, GroupTarget after UnassignedQueue on manageProjectAssignment) so the 8.3 fragment is deterministic; task 6.3 builds the exact SSM ARN string with no aws-cdk-lib/aws-ssm import; apps/studio, the Studio dead-letter screen, tests/conftest.py and tests/e2e/walking-skeleton-demo.spec.ts remain out of scope. Board: m-5593 replied (m-5634), fixed, verified and closed; planning decisions posted m-5632 and m-5633. Stray untracked file openspec/changes/assign-projects-through-user-groups/factory/.dispatch-check.tmp was created accidentally by a redirected dispatch check and could not be removed (rm refused); the director must remove it and must not commit it.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "7659471b-3a7c-4645-99a1-d63b0352dda1",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5639"
+}

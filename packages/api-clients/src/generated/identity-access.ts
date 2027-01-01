@@ -115,7 +115,7 @@ export interface paths {
         };
         /**
          * List users
-         * @description Returns a paginated list of users mirrored from the user directory, with their status (`active` / `disabled`). Supports `offset` / `limit` paging and `fields=` attribute selection. Without `search` the operation is the delivered admin-only list (decided by `manageIdentity`; a non-admin caller is rejected with a TMF `403`). With `search` the request is decided by `searchDirectoryUsers`: platform admins see all matching users, a group admin sees matching **active** users only. Every returned item is a `User` resource (`id`, `email`, `status` and timestamps only — never role assignments or direct customer assignments).
+         * @description Returns a paginated list of users mirrored from the user directory, with their status (`active` / `disabled`). Supports `offset` / `limit` paging and `fields=` attribute selection. Without `search` the operation is the delivered admin-only list (decided by `manageIdentity`; a non-admin caller is rejected with a TMF `403`). With `search` the request is decided by `searchDirectoryUsers`: platform admins see all matching users, a group admin sees matching **active** users only. Every returned item is a `User` resource carrying `id`, `email`, `status`, the resolved `displayName` (recorded name, otherwise email address, otherwise the user identifier) and `userGroups` (the groups the user belongs to, id and name) — never role assignments and never direct customer assignments. The search matches the recorded name or the email address, never the user identifier.
          */
         get: operations["listUser"];
         put?: never;
@@ -138,7 +138,7 @@ export interface paths {
         };
         /**
          * Read a user
-         * @description Returns the mirrored user with the given id. Admin-readable.
+         * @description Returns the mirrored user with the given id, including the resolved `displayName` (recorded name, otherwise email address, otherwise the user identifier) and the `userGroups` the user belongs to (id and name). Admin-readable; never role assignments or direct customer assignments.
          */
         get: operations["getUser"];
         put?: never;
@@ -215,7 +215,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a user group
-         * @description Deletes a user group and every membership, administrator link and covered-customer link of the group in one transaction, with its audit entry; the group's coverage is revoked on the next request. Platform-admin only (`manageUserGroup`; a non-admin is rejected with a TMF `403` before any load). Requires an `Idempotency-Key`. Returns `204` with no body; an unknown group is a TMF `404` for an admin.
+         * @description Deletes a user group and every membership, administrator link and covered-customer link of the group in one transaction, with its audit entry; the group's coverage is revoked on the next request. Platform-admin only (`manageUserGroup`; a non-admin is rejected with a TMF `403` before any load). Requires an `Idempotency-Key`. **Group-deletion guard (ADR-0053):** a user group that owns a project cannot be deleted — before its delete transaction the handler reads `GET {project-management api endpoint}/customerProject?ownerGroupId=<id>` with the caller's forwarded bearer token (fixed base URL from the delivered SSM parameter; the caller's own token; `X-Correlation-Id` and `traceparent` propagated) and refuses with a TMF `409` (`GroupOwnsProjects`) whose message names the owned projects (ids and names, bounded, count from `X-Total-Count`); the group, its children and the projects are left intact. An empty result runs the delivered delete transaction unchanged. A project-management read that is unreachable, denied or timed out fails closed with a TMF `503` (`ServiceUnavailable`) and nothing is deleted. Returns `204` with no body; an unknown group is a TMF `404` for an admin.
          */
         delete: operations["deleteUserGroup"];
         options?: never;
@@ -623,7 +623,7 @@ export interface components {
         };
         /** @description A page of role assignments. */
         UserRoleCollection: components["schemas"]["UserRole"][];
-        /** @description A user mirrored from the managed user directory, with status. Galaxy does not own credentials; it mirrors status for the admin surface. */
+        /** @description A user mirrored from the managed user directory, with status. Galaxy does not own credentials; it mirrors status for the admin surface. The display name and the group nameships are additive (ADR-0053): the display name is resolved at read time from the recorded name, otherwise the email address, otherwise the user identifier; the user-group memberships name the groups the user belongs to. Role assignments and direct customer assignments are never returned. */
         User: {
             /** @description The user identifier (Cognito `sub`). */
             id: string;
@@ -645,6 +645,10 @@ export interface components {
              * @enum {string}
              */
             status: "active" | "disabled";
+            /** @description The user's display name, resolved at read time: the name recorded for the user when one is recorded, otherwise the email address, otherwise the user identifier (no email is fabricated when none is recorded). **Read-only.** */
+            readonly displayName?: string;
+            /** @description The user groups the user belongs to (id and name), for display on the assignment and owner surfaces. Empty when the user is in no group. Read-only. */
+            userGroups?: components["schemas"]["UserGroupNameRef"][];
             /**
              * Format: date-time
              * @description Creation timestamp.
@@ -655,6 +659,13 @@ export interface components {
              * @description Last-update timestamp.
              */
             updatedAt?: string;
+        };
+        /** @description A user group reference by id and name (display only). */
+        UserGroupNameRef: {
+            /** @description The user group's id. */
+            id: string;
+            /** @description The user group's name. */
+            name: string;
         };
         /** @description A page of users. */
         UserCollection: components["schemas"]["User"][];
@@ -713,7 +724,7 @@ export interface components {
         };
         /** @description A page of user groups. */
         UserGroupCollection: components["schemas"]["UserGroup"][];
-        /** @description A membership entry of a user group as returned inside `UserGroup.members`: `id` is the `UserGroupMember` resource id (pass it to `DELETE /userGroupMember/{id}`), `href` addresses the membership resource and `user` identifies the member. */
+        /** @description A membership entry of a user group as returned inside `UserGroup.members`: `id` is the `UserGroupMember` resource id (pass it to `DELETE /userGroupMember/{id}`), `href` addresses the membership resource, `user` identifies the member and `displayName` shows the member by display name. */
         UserGroupMemberRef: {
             /** @description The `UserGroupMember` resource id. */
             id: string;
@@ -723,6 +734,8 @@ export interface components {
             "@type": string;
             /** @description The member user (by Cognito `sub`). */
             user: components["schemas"]["Reference"];
+            /** @description The member's display name, resolved at read time from the identity directory (recorded name, otherwise email address, otherwise the user identifier). Read-only. */
+            readonly displayName?: string;
             /**
              * Format: date-time
              * @description Timestamp the membership was added.
@@ -745,6 +758,8 @@ export interface components {
             group: components["schemas"]["Reference"];
             /** @description The member user (by Cognito `sub`). */
             user: components["schemas"]["Reference"];
+            /** @description The member's display name, resolved at read time from the identity directory (recorded name, otherwise email address, otherwise the user identifier). Read-only. */
+            readonly displayName?: string;
             /**
              * Format: date-time
              * @description Timestamp the membership was added.
@@ -960,7 +975,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description The operation conflicts with the current state (for example a duplicate role name, or deactivating an already-disabled user). TMF-shaped `409`. */
+        /** @description The operation conflicts with the current state (for example a duplicate role name, deactivating an already-disabled user, or deleting a user group that owns a project — reason `GroupOwnsProjects`, the message naming the owned projects). TMF-shaped `409`. */
         Conflict: {
             headers: {
                 [name: string]: unknown;
@@ -1339,7 +1354,7 @@ export interface operations {
                 fields?: components["parameters"]["Fields"];
                 /** @description Filter by user status (combines with `search` by AND). */
                 status?: "active" | "disabled";
-                /** @description Case-insensitive substring of the user's email, used to search the directory for users to pick as group members or admins. A present empty or whitespace-only value, or a value longer than 100 characters, is rejected with a TMF `400` (`InvalidInput`). Combines with `status` (AND); for a non-admin (group-admin) caller the effective status filter is `active`, so `search=…&status=disabled` returns an empty page. Users without an email match only when `search` is absent. */
+                /** @description Case-insensitive substring of the user's recorded name or email address — the search never matches the user identifier, and a user with neither a recorded name nor an email matches only when `search` is absent — used to search the directory for users to pick as group members or admins. A present empty or whitespace-only value, or a value longer than 100 characters, is rejected with a TMF `400` (`InvalidInput`). Combines with `status` (AND); for a non-admin (group-admin) caller the effective status filter is `active`, so `search=…&status=disabled` returns an empty page. */
                 search?: string;
             };
             header?: {
@@ -1576,6 +1591,15 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /** @description The user group owns at least one project and cannot be deleted until they are reassigned (a platform admin reassigns them to another user group or an eligible person, then deletes the group). TMF-shaped `409` (reason `GroupOwnsProjects`); the message names the owned projects (ids and names, bounded). The group and its children are left intact and no project ownership changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };

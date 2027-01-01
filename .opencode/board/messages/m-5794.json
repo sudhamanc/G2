@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T14:04:57.415Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 4.5: owner display names, ownerGroupId filter and task-transfer person rule",
+  "body": "Implemented task 4.5 in reads.py and workspace.py. Changed files: services/project-management/src/project_management/reads.py, services/project-management/src/project_management/workspace.py, services/project-management/tests/test_reads.py, services/project-management/tests/test_pm_workspace_handlers.py. Please check: owner labels resolve from batch display_names/group_names per page (zero queries for empty/no-owner pages), fallback to identifier for missing directory rows, directory failures map to 503 ServiceUnavailable; ownerGroupId filter is UUID-validated and narrows the delivered PM row-filter and its X-Total-Count; getCustomerProject/listCustomerProject/listProjectTask/getProjectTask/listOverdueTask/listMyFollowUps carry ownerDisplayName/ownerGroupName; transfer_project_task checks group_exists first and returns 400 InvalidTarget with the exact person-only message; group-owned project task default owner is null. Focused and full project-management suites pass (84 focused, 1257 full), ruff check/format and mypy --strict clean.",
+  "refs": [
+    "services/project-management/src/project_management/reads.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5794",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T16:30:12.624Z"
+}

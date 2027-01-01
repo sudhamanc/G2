@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T11:15:56.419Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: lld PASS from technical-designer",
+  "body": "ISS-1 fixed in design.md and contracts/openapi/project-management.yaml: the claim decision is now row-derived (group-owned row -> manageProjectAssignment on GroupQueue with targetGroup = owner_group_id and member_groups via the new GroupQueue claim permit; non-member / non-member group admin -> 403 with owner unchanged, no history, no outbox, no event; unassigned and person-owned rows keep the delivered role-only UnassignedQueue decision so the race loser still gets 409 AlreadyClaimed; platform admin rides adminFullAccess; eligibility guard stays 400 InvalidTarget after Cedar), the claim UPDATE binds the caller's member group ids (owner_group_id = ANY(%s)), Cedar gains the ProjectManagementGroupQueueClaim permit and real-Cedar assertions (policy count 4->5), handler table/error model/test criteria/test hooks updated with the required tests, and the contract claim/Forbidden text and example match. Advisories applied: ADV-1 explicit _denial_message selection rule (group name only when administeredGroups contains the group, else generic); ADV-2 one shared escape_like in galaxy_common.directory with ILIKE %s ESCAPE '\\\\' and the pattern bound; ADV-3 the guard validates the SSM-resolved base is https:// on the expected project-management execute-api us-east-2 host pattern before sending the admin token, else 503 nothing sent/deleted; ADV-5 wording corrected (customer-scoped oversight lists a group-owned project of a covered customer with the group as owner; only follow-ups exclude it) and OversightView.tsx renders ownerDisplayName. Checks: npx --yes @redocly/cli lint contracts/openapi/project-management.yaml -> valid (2 pre-existing projectAcceptance warnings); npx openspec validate assign-projects-through-user-groups --strict -> valid. Board: m-5488 replied (m-5513) and marked fixed (security-reviewer verifies and closes); m-5489, m-5490, m-5491, m-5493 replied (m-5512, m-5514, m-5515, m-5516); no open threads addressed to technical-designer. Remaining: m-5488 awaits security-reviewer verification; proposal.md:73 stale oversight wording was not edited per the assignment and is recorded as superseded in design.md for archive reconciliation; ADV-4 is devops-engineer's.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "e16df85b-4822-4b34-8a1e-c37331e695c5",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5519"
+}

@@ -1,0 +1,28 @@
+{
+  "ts": "2027-01-01T15:02:42.226Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: m-5834 Cedar claim/assignment separation fix in the ProjectManagement stack — review request",
+  "body": "Files changed: infra/lib/project-management-stack.ts, infra/test/project-management-stack.test.ts. ProjectManagementGroupQueueClaim now carries '&& !(context has targetUserGroups)'; the stack test's exact statement text, 20-policy name list and GroupTarget-absent check are updated, plus a separation test that evaluates the real claim and assign permit texts against contexts (member claim allow; plain member assign/transfer denied by both permits; group admin assign allow via the assign permit; non-member group admin claim denied) and a cdk-nag AwsSolutionsChecks synth assertion for the stack (zero findings). Risky spots to check: the guard order/placement in the Cedar statement matches design.md:2476-2481; the policy-text evaluator covers only the clause forms these two permits use and throws on anything else; the in-place comment change does not alter other permits. Checks run: npm --prefix infra test -- --runInBand test/project-management-stack.test.ts -> 90 passed; npm --prefix infra run lint -> clean; full-app typecheck/synth fail only at infra/bin/galaxy.ts:996 (pending task 10.1), not in these files.",
+  "refs": [
+    "infra/lib/project-management-stack.ts",
+    "infra/test/project-management-stack.test.ts",
+    "openspec/changes/assign-projects-through-user-groups/design.md"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5854",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T16:30:16.143Z"
+}

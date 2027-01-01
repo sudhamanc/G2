@@ -50,7 +50,7 @@ from galaxy_common.audit import (
 )
 from galaxy_common.auth import current_caller
 from galaxy_common.db import _rows_of
-from galaxy_common.directory import customer_scope
+from galaxy_common.directory import customer_scope, display_names, group_names
 from galaxy_common.policy import authorize
 from galaxy_common.scheduling import (
     Basis,
@@ -109,6 +109,122 @@ __all__ = [
 _READ_ACTION = "readProjectData"
 _PROJECT_COLLECTION = "ProjectCollection"
 _PROJECT_RECORD = "ProjectRecord"
+
+#: Fail-closed directory wording (design › Error model, 503 ServiceUnavailable).
+_DIRECTORY_UNAVAILABLE_MESSAGE = "The identity directory is unreachable"
+
+
+def _directory_unavailable(exc: Exception) -> TmfApiError:
+    """Map a directory read failure to the fail-closed 503 (design › Error
+    model, 503 ServiceUnavailable)."""
+    return TmfApiError(
+        TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+        reason="ServiceUnavailable",
+        message=_DIRECTORY_UNAVAILABLE_MESSAGE,
+    )
+
+
+def _person_labels(user_ids: Sequence[str], *, provider: Any) -> dict[str, str]:
+    """One batched ``directory.display_names`` read for the given user ids
+    (zero queries for an empty list); a missing directory row is omitted so
+    the caller falls back to the identifier; a directory failure fails closed
+    503."""
+    ids = sorted(set(user_ids))
+    if not ids:
+        return {}
+    try:
+        return display_names(ids, provider=provider)
+    except TmfApiError:
+        raise
+    except Exception as exc:  # directory unreachable → fail closed
+        raise _directory_unavailable(exc) from exc
+
+
+def _group_labels(group_ids: Sequence[str], *, provider: Any) -> dict[str, str]:
+    """One batched ``directory.group_names`` read for the given group ids
+    (zero queries for an empty list); a missing directory row is omitted so
+    the caller falls back to the identifier; a directory failure fails closed
+    503."""
+    ids = sorted(set(group_ids))
+    if not ids:
+        return {}
+    try:
+        return group_names(ids, provider=provider)
+    except TmfApiError:
+        raise
+    except Exception as exc:  # directory unreachable → fail closed
+        raise _directory_unavailable(exc) from exc
+
+
+def _owner_labels(
+    rows: Sequence[Mapping[str, Any]], *, provider: Any
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Resolve a page's owner labels from the identity directory.
+
+    One batched ``directory.display_names`` read for all distinct person
+    owner ids and one batched ``directory.group_names`` read for all distinct
+    group owner ids — each skipped when the page has no owner of that kind
+    (an empty page or an owner-less page issues zero directory queries).
+    Returns ``(person_labels, group_labels)``."""
+    user_ids = [
+        str(row["owner_user_id"])
+        for row in rows
+        if row.get("owner_user_id") is not None
+    ]
+    group_ids = [
+        str(row["owner_group_id"])
+        for row in rows
+        if row.get("owner_group_id") is not None
+    ]
+    return (
+        _person_labels(user_ids, provider=provider),
+        _group_labels(group_ids, provider=provider),
+    )
+
+
+def _task_labels(rows: Sequence[Mapping[str, Any]], *, provider: Any) -> dict[str, str]:
+    """One batched display-name read for a page of task rows' owner ids."""
+    owner_ids = [str(row["owner"]) for row in rows if row.get("owner") is not None]
+    return _person_labels(owner_ids, provider=provider)
+
+
+def _owner_display_name(
+    row: Mapping[str, Any], person_labels: Mapping[str, str]
+) -> str | None:
+    """The owner label for a task row (None for an owner-less task; a missing
+    directory row falls back to the owner identifier)."""
+    owner = row.get("owner")
+    if owner is None:
+        return None
+    return person_labels.get(str(owner), str(owner))
+
+
+def _project_resource(
+    row: Mapping[str, Any],
+    *,
+    person_labels: Mapping[str, str],
+    group_labels: Mapping[str, str],
+) -> dict[str, Any]:
+    """A ``CustomerProject`` resource with its owner label resolved from the
+    page's batched directory reads (the directory display name for a person,
+    the owning group's name for a group, none while unassigned; a missing
+    directory row falls back to the identifier)."""
+    owner_user_id = row.get("owner_user_id")
+    owner_group_id = row.get("owner_group_id")
+    owner_display_name: str | None = None
+    owner_group_name: str | None = None
+    if owner_user_id is not None:
+        owner_display_name = person_labels.get(str(owner_user_id), str(owner_user_id))
+    elif owner_group_id is not None:
+        owner_group_name = group_labels.get(str(owner_group_id), str(owner_group_id))
+        owner_display_name = owner_group_name
+    return events.project_to_resource(
+        dict(row),
+        BASE_PATH,
+        owner_display_name=owner_display_name,
+        owner_group_name=owner_group_name,
+    )
+
 
 #: TMF630 identity fields always present under ``fields=`` selection. The
 #: per-resource contract ``required`` attributes (``domain.*_REQUIRED``)
@@ -1134,13 +1250,21 @@ def _list_sites_with_release(
 
 
 def list_customer_projects(request: TmfRequest) -> TmfResponse:
-    """``GET /tmf-api/projectManagement/v5/customerProject``."""
+    """``GET /tmf-api/projectManagement/v5/customerProject`` — the additive
+    ``ownerGroupId`` filter narrows the collection and its count within the
+    delivered customer row-filter; owner labels are resolved once per page."""
     offset, limit = parse_paging(request)
     fields = parse_fields(request, domain.CUSTOMER_PROJECT_FIELDS)
     customer_filter = parse_filter(request, "customerExternalId")
     state = parse_filter(request, "state")
     if state is not None and state not in ("active", "closed"):
         raise domain.invalid_input("state must be one of active, closed")
+    owner_group_filter = parse_filter(request, "ownerGroupId")
+    if owner_group_filter is not None:
+        try:
+            owner_group_filter = str(uuid.UUID(owner_group_filter))
+        except ValueError:
+            raise domain.invalid_input("ownerGroupId must be a UUID") from None
     scope = _authorize_collection()
     assigned = _collection_row_filter(scope)
     if assigned is not None:
@@ -1155,11 +1279,18 @@ def list_customer_projects(request: TmfRequest) -> TmfResponse:
             customer_external_id=customer_filter,
             state=state,
             row_filter=assigned,
+            owner_group_id=owner_group_filter,
         ),
         provider=deps.get_provider(),
     )
+    person_labels, group_labels = _owner_labels(rows, provider=deps.get_provider())
     items = apply_fields(
-        [events.project_to_resource(row, BASE_PATH) for row in rows],
+        [
+            _project_resource(
+                row, person_labels=person_labels, group_labels=group_labels
+            )
+            for row in rows
+        ],
         fields,
         domain.CUSTOMER_PROJECT_REQUIRED,
     )
@@ -1167,7 +1298,8 @@ def list_customer_projects(request: TmfRequest) -> TmfResponse:
 
 
 def get_customer_project(request: TmfRequest) -> TmfResponse:
-    """``GET /tmf-api/projectManagement/v5/customerProject/{id}``."""
+    """``GET /tmf-api/projectManagement/v5/customerProject/{id}`` — carries the
+    owner display label resolved from the identity directory."""
     fields = parse_fields(request, domain.CUSTOMER_PROJECT_FIELDS)
     project_id = str(uuid_or_404(path_id(request, "customerProject")))
     row = db.transaction(
@@ -1178,7 +1310,10 @@ def get_customer_project(request: TmfRequest) -> TmfResponse:
         raise domain.not_found("customer project", project_id)
     # Per-item decision: the project's own customer (T1).
     authorize_item(project_id, str(row["customer_external_id"]))
-    resource = events.project_to_resource(row, BASE_PATH)
+    person_labels, group_labels = _owner_labels([row], provider=deps.get_provider())
+    resource = _project_resource(
+        row, person_labels=person_labels, group_labels=group_labels
+    )
     return TmfResponse(
         200, apply_fields_one(resource, fields, domain.CUSTOMER_PROJECT_REQUIRED)
     )
@@ -1727,7 +1862,8 @@ def get_ra_item(request: TmfRequest) -> TmfResponse:
 
 
 def list_project_tasks(request: TmfRequest) -> TmfResponse:
-    """``GET /tmf-api/projectManagement/v5/projectTask``."""
+    """``GET /tmf-api/projectManagement/v5/projectTask`` — task entries carry
+    the owner display label resolved once per page from the directory."""
     offset, limit = parse_paging(request)
     fields = parse_fields(request, domain.PROJECT_TASK_FIELDS)
     project_filter = parse_filter(request, "customerProjectId")
@@ -1755,8 +1891,16 @@ def list_project_tasks(request: TmfRequest) -> TmfResponse:
         ),
         provider=deps.get_provider(),
     )
+    person_labels = _task_labels(rows, provider=deps.get_provider())
     items = apply_fields(
-        [events.task_to_resource(row, BASE_PATH) for row in rows],
+        [
+            events.task_to_resource(
+                row,
+                BASE_PATH,
+                owner_display_name=_owner_display_name(row, person_labels),
+            )
+            for row in rows
+        ],
         fields,
         domain.PROJECT_TASK_REQUIRED,
     )
@@ -1764,7 +1908,8 @@ def list_project_tasks(request: TmfRequest) -> TmfResponse:
 
 
 def get_project_task(request: TmfRequest) -> TmfResponse:
-    """``GET /tmf-api/projectManagement/v5/projectTask/{id}``."""
+    """``GET /tmf-api/projectManagement/v5/projectTask/{id}`` — carries the
+    owner display label resolved from the identity directory."""
     fields = parse_fields(request, domain.PROJECT_TASK_FIELDS)
     item_id = str(uuid_or_404(path_id(request, "projectTask")))
 
@@ -1778,7 +1923,12 @@ def get_project_task(request: TmfRequest) -> TmfResponse:
     if row is None or customer is None:
         raise domain.not_found("project task", item_id)
     authorize_item(item_id, customer)
-    resource = events.task_to_resource(row, BASE_PATH)
+    person_labels = _task_labels([row], provider=deps.get_provider())
+    resource = events.task_to_resource(
+        row,
+        BASE_PATH,
+        owner_display_name=_owner_display_name(row, person_labels),
+    )
     return TmfResponse(
         200, apply_fields_one(resource, fields, domain.PROJECT_TASK_REQUIRED)
     )

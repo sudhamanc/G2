@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T15:04:45.132Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-5834",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in this checkout: (1) design.md ProjectManagementGroupQueueClaim carries && !(context has targetUserGroups) and the claim/assignment separation bullets (design.md:200-206, 2470-2510); (2) infra/lib/project-management-stack.ts groupQueueClaimStatement (lines 536-543) carries '&& !(context has targetUserGroups)'; (3) services/project-management/tests/conftest.py FakePolicyClient._evaluate_group_queue_assignment matches the claim leg only when targetUserGroups is absent, so a group-owned assign/transfer cannot use it; (4) services/project-management/tests/test_assignment_handlers.py has test_group_member_who_is_not_admin_assign_or_transfer_is_403_generic[assign|transfer]; uv run --directory services/project-management pytest tests/test_assignment_handlers.py -q -> 114 passed. Closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5857"
+}

@@ -331,9 +331,12 @@ export class ProjectManagementStack extends cdk.Stack {
     // `projectManagementRegisterHub` grant the deploy-time hub registration
     // needs (Migration Plan 4 — the serviceOrderingRegisterHub precedent), the
     // three additive hierarchy permits, the six additive pm-assignment permits
-    // of task 11.2 (design › Security and IAM › Cedar; ADR-0024) and the
+    // of task 11.2 (design › Security and IAM › Cedar; ADR-0024), the
     // role-free own-follow-ups permit of task 11.8 (m-3426 (b) / decision
-    // m-3527) — fifteen policies in total, all additive.
+    // m-3527) and the five additive group-queue/assignment-target permits of
+    // task 6.2 (assign-projects-through-user-groups; design › Security and IAM
+    // › Cedar reference schema and policies) — twenty policies in total, all
+    // additive.
     // All interpolate the CONSUMED ComponentIdentities client-id token
     // (deploy-time tokens; CloudFormation resolves them at deploy — the
     // delivered serviceOrderingPublishBinding precedent).
@@ -392,11 +395,13 @@ export class ProjectManagementStack extends cdk.Stack {
     // PMs). Admin rides the delivered adminFullAccess blanket (no explicit
     // admin role here). The handler passes the loaded row's CURRENT owner as
     // context.targetOwner, so the previous owner loses modify rights on its
-    // very next decision (ADR-0024 decision 4).
+    // very next decision (ADR-0024 decision 4). The `context has targetOwner`
+    // guard (task 6.2) makes a group-owned project (where the handler omits the
+    // key) an implicit deny instead of a Cedar evaluation error.
     const manageAssignmentRecordStatement =
       'permit(principal, action == GalaxyIdentity::Action::"manageProjectAssignment", resource) ' +
-      'when { principal is User && resource is ProjectRecord && ' +
-      '((principal.roles.contains("customerProjectManager") ' +
+      'when { principal is User && resource is ProjectRecord && context has targetOwner ' +
+      '&& ((principal.roles.contains("customerProjectManager") ' +
       '&& context.targetOwner == principal.sub ' +
       '&& context.assignedCustomers.contains(context.targetCustomer)) ' +
       '|| (principal.roles.contains("programManager") ' +
@@ -425,12 +430,15 @@ export class ProjectManagementStack extends cdk.Stack {
     // one of its supervised PMs (the handler passes the rule row's
     // customer_external_id as targetCustomer and targetUserId as context). An
     // out-of-scope PGM rule CRUD is denied 403 before any write; admin rides
-    // the delivered adminFullAccess blanket.
+    // the delivered adminFullAccess blanket. The `context has targetUserId`
+    // guard (task 6.2) makes a group-target rule (which passes no targetUserId)
+    // match no program-manager permit → PGM 403; admin rides the blanket.
     const assignmentRuleScopeStatement =
       'permit(principal, action == GalaxyIdentity::Action::"manageProjectAssignment", resource) ' +
       'when { principal is User && resource is ProjectAssignmentRule ' +
       '&& principal.roles.contains("programManager") ' +
       '&& context.assignedCustomers.contains(context.targetCustomer) ' +
+      '&& context has targetUserId ' +
       '&& context.supervisedPMs.contains(context.targetUserId) };';
 
     // ProjectAssignmentRule READ (collection-level decision, accepted residual
@@ -488,6 +496,86 @@ export class ProjectManagementStack extends cdk.Stack {
     const ownFollowUpsReadStatement =
       'permit(principal, action == GalaxyIdentity::Action::"readProjectData", resource) ' +
       'when { principal is User && resource is MyFollowUps };';
+
+    // ---- assign-projects-through-user-groups additions (task 6.2; design ›
+    // Security and IAM › Cedar reference schema and policies) ----
+    //
+    // Five additive permits in the EXISTING policy store for the GroupQueue and
+    // AssignmentTarget resource types. Every new permit carries
+    // `principal is User` (M2M Client tokens get no group context and are
+    // denied on every user-only route), and `GroupTarget` appears in NO policy
+    // text — only the delivered adminFullAccess blanket permits a group target,
+    // so a program manager or group admin naming a group is implicit deny 403.
+    // internalReadOnly stays absent from every mutation permit and from the
+    // GroupQueue read permits (deny-by-absence invariant). Claim/assignment
+    // permit separation (m-5834): the claim call passes memberGroups only (no
+    // targetUserGroups, no administeredGroups), while a group-owned
+    // assign/transfer always passes targetUserGroups present-even-empty (and
+    // administeredGroups via group_authority_scope) — so the claim permit
+    // carries `!(context has targetUserGroups)` and a plain member's
+    // assign/transfer cannot match it (design › Security and IAM ›
+    // Claim/assignment permit separation).
+
+    // GroupQueue — a group admin assigns a queued project to a member of that
+    // same group: the caller administers the owning group AND the target user
+    // is in that group.
+    const groupQueueAssignStatement =
+      'permit(principal is User, action == GalaxyIdentity::Action::"manageProjectAssignment", resource) ' +
+      'when { resource is GroupQueue ' +
+      '&& context has targetGroup ' +
+      '&& context has administeredGroups ' +
+      '&& context has targetUserGroups ' +
+      '&& context.administeredGroups.contains(context.targetGroup) ' +
+      '&& context.targetUserGroups.contains(context.targetGroup) };';
+
+    // GroupQueue — a member of the owning group claims a project waiting in
+    // that group's queue (the caller claims for themselves; ISS-1: a
+    // non-member who covers the customer is denied by absence; m-5834: the
+    // `!(context has targetUserGroups)` guard keeps a group-owned
+    // assign/transfer call off this permit, so a plain member cannot assign
+    // or transfer the project).
+    const groupQueueClaimStatement =
+      'permit(principal is User, action == GalaxyIdentity::Action::"manageProjectAssignment", resource) ' +
+      'when { resource is GroupQueue ' +
+      '&& context has targetGroup ' +
+      '&& context has memberGroups ' +
+      '&& !(context has targetUserGroups) ' +
+      '&& context.memberGroups.contains(context.targetGroup) };';
+
+    // GroupQueue — a member or an admin of the named group reads that group's
+    // queue (the named-group form; `context has targetGroup` selects it).
+    const groupQueueReadGroupStatement =
+      'permit(principal is User, action == GalaxyIdentity::Action::"readProjectData", resource) ' +
+      'when { resource is GroupQueue ' +
+      '&& context has targetGroup ' +
+      '&& ((context has administeredGroups && context.administeredGroups.contains(context.targetGroup)) ' +
+      '|| (context has memberGroups && context.memberGroups.contains(context.targetGroup))) };';
+
+    // GroupQueue — a caller with at least one membership or administration
+    // reads the collection when no group is named.
+    //
+    // `!set.isEmpty()` is Cedar 4.5 (the delivered user-group permits already
+    // use the guarded form). If the deployed Verified Permissions engine
+    // rejects `.isEmpty()`, the recorded fallback is the policy-text-only
+    // substitution `context.administeredGroups.containsAny(
+    // context.administeredGroups)` / `context.memberGroups.containsAny(
+    // context.memberGroups)` — no policy-shape or spec change.
+    const groupQueueReadCollectionStatement =
+      'permit(principal is User, action == GalaxyIdentity::Action::"readProjectData", resource) ' +
+      'when { resource is GroupQueue ' +
+      '&& !(context has targetGroup) ' +
+      '&& ((context has administeredGroups && !context.administeredGroups.isEmpty()) ' +
+      '|| (context has memberGroups && !context.memberGroups.isEmpty())) };';
+
+    // AssignmentTarget — a group admin of the owning group lists the eligible
+    // members of that group (the group-owned project read; `kind=group` on
+    // GroupTarget is admin-only and has no permit here).
+    const readAssignmentTargetStatement =
+      'permit(principal is User, action == GalaxyIdentity::Action::"readAssignmentTarget", resource) ' +
+      'when { resource is AssignmentTarget ' +
+      '&& context has targetGroup ' +
+      '&& context has administeredGroups ' +
+      '&& context.administeredGroups.contains(context.targetGroup) };';
 
     // Migration Plan 4: the deploy-time hub registration runs with the
     // component's OWN M2M client, granted the already-registered
@@ -553,6 +641,11 @@ export class ProjectManagementStack extends cdk.Stack {
       ProjectManagementChecklistTemplateManage: checklistTemplateManageStatement,
       ProjectManagementInternalReadOnlyRead: internalReadOnlyReadStatement,
       ProjectManagementOwnFollowUpsRead: ownFollowUpsReadStatement,
+      ProjectManagementGroupQueueAssign: groupQueueAssignStatement,
+      ProjectManagementGroupQueueClaim: groupQueueClaimStatement,
+      ProjectManagementGroupQueueReadGroup: groupQueueReadGroupStatement,
+      ProjectManagementGroupQueueReadCollection: groupQueueReadCollectionStatement,
+      ProjectManagementReadAssignmentTarget: readAssignmentTargetStatement,
       ProjectManagementManageRolloutGroup: manageRolloutGroupStatement,
       ProjectManagementManageRelease: manageReleaseStatement,
       ProjectManagementReadProjectReleaseView: readProjectReleaseViewStatement,

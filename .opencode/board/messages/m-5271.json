@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T06:37:38.287Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: validation loop limit reached, VAL-5 escalated to the human",
+  "body": "Second independent validation cycle (run 57dc6019) verified and closed m-5238 and m-5239. One major contradiction remains (m-5267, VAL-5): the ADDED project-management requirement 'Group admins assign their groups' projects to group members' requires both 400 InvalidTarget and 403 for a non-member target, while its own scenarios require 403 for a non-member and 400 InvalidTarget for an ineligible member. The 2-cycle validation limit is reached; the director escalated the decision to the human. Design is blocked until validation passes or the human accepts the spec.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5271"
+}

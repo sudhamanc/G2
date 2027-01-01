@@ -7,7 +7,7 @@
  * API. Checklist items are excluded from this view. Overdue flags + due
  * dates; links to the project; live add/remove as assignments and tasks
  * change (the per-user channel + the invalidation map + the ≤30 s fallback
- * poll).
+ * poll). Owners render `ownerDisplayName` from the response (task 5.4).
  *
  * Stored-XSS check (threat-model S15): task titles render as React text
  * nodes — escaped by construction; there is no `dangerouslySetInnerHTML`
@@ -69,11 +69,33 @@ export function FollowUpsView() {
   const projectColumns: ColumnDef<FollowUpProject>[] = [
     { header: 'Project', render: (p) => <ProjectLink projectId={p.id}>{p.name}</ProjectLink> },
     { header: 'Customer', render: (p) => p.customerExternalId },
+    {
+      header: 'Owner',
+      render: (p) =>
+        p.ownerDisplayName ? (
+          <span data-testid={`followup-project-owner-${p.id}`}>{p.ownerDisplayName}</span>
+        ) : (
+          <span data-testid={`followup-project-owner-${p.id}`}>
+            <em className="text-muted-foreground">unassigned</em>
+          </span>
+        ),
+    },
     { header: 'State', render: (p) => <StatusBadge status={p.state} testId={`followup-project-state-${p.id}`} /> },
     { header: 'Readiness', render: (p) => <StatusBadge status={p.executionReadiness ?? 'pending'} testId={`followup-project-readiness-${p.id}`} /> },
   ];
   const taskColumns: ColumnDef<FollowUpTask>[] = [
     { header: 'Task', render: (t) => <ProjectLink projectId={t.customerProjectId}>{t.title}</ProjectLink> },
+    {
+      header: 'Owner',
+      render: (t) =>
+        t.ownerDisplayName ? (
+          <span data-testid={`followup-task-owner-${t.id}`}>{t.ownerDisplayName}</span>
+        ) : (
+          <span data-testid={`followup-task-owner-${t.id}`}>
+            <em className="text-muted-foreground">unassigned</em>
+          </span>
+        ),
+    },
     { header: 'Status', render: (t) => <StatusBadge status={t.status} testId={`followup-task-status-${t.id}`} /> },
     { header: 'Due', render: (t) => (t.dueDate ? new Date(t.dueDate).toLocaleDateString() : '—') },
     {

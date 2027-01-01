@@ -25,7 +25,22 @@ Seeded data
   a rule whose target (``pm-1``) does not cover its customer;
 - demo supervision: ``pgm-1`` oversees ``pm-1`` and ``pm-2``
   (``/programAssignment``); customer assignments ``pm-1`` -> ``customer-a``,
-  ``pm-2`` -> ``customer-a`` and ``customer-b``.
+  ``pm-2`` -> ``customer-a`` and ``customer-b``;
+- the **group assignment scenario** (assign-projects-through-user-groups):
+  user group "Connectivity PMs" administered by ``pm-1`` with members
+  ``pm-2`` (shown by email) and ``pm-noemail``, covering ``customer-b``, and
+  "Field Services" administered by ``pm-3`` with member ``pm-2``, covering
+  ``customer-a``; the groups are created with ``POST /userGroup`` and their
+  memberships with ``POST /userGroupMember``; projects ``proj-1`` unassigned,
+  ``proj-2`` assigned to "Connectivity PMs" through ``POST
+  /customerProject/{id}/assign`` with ``targetGroupId``, ``proj-3`` assigned
+  to ``pm-1`` through ``targetOwner``, a closed project (closure checklist
+  completed and customer acceptance captured, then ``state: closed``) and an
+  overdue task on ``pm-1``'s project;
+- the display-name and eligibility fixtures: ``pm-noemail`` (no recorded name
+  and no directory email — displayed by its identifier), ``ops-1`` holding
+  only the ``orderOperations`` role and the deactivated ``u-9`` (alongside
+  ``pm-deactivated``).
 
 The demo users ``pm-1`` / ``pm-2`` and the admin user are the delivered seeded
 users (resolved from the identity-access ``/user`` mirror by email). Any
@@ -53,6 +68,7 @@ import argparse
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -76,6 +92,16 @@ ADMIN_PASSWORD_SECRET = "galaxy/dev/identity/admin-user-password"
 FIXTURE_PASSWORD_SECRET = "galaxy/dev/identity/fixture-{username}-password"
 
 CUSTOMER_ACCEPTANCE_KEY = "customerAcceptance"
+
+#: The group-scenario demo projects (natural key: name + customer) and the
+#: overdue task seeded for assign-projects-through-user-groups.
+UNASSIGNED_PROJECT_NAME = "Demo project 1 - unassigned"
+GROUP_QUEUE_PROJECT_NAME = "Demo project 2 - group queue"
+OWNED_PROJECT_NAME = "Demo project 3 - owned by pm-1"
+CLOSED_PROJECT_NAME = "Demo project 4 - closed"
+OVERDUE_TASK_TITLE = "Demo overdue task - confirm site access"
+OVERDUE_TASK_DUE_DATE = "2026-12-20T00:00:00Z"
+CLOSURE_EVIDENCE_REFERENCE = "demo-seed-closure-evidence"
 
 
 class SeedError(Exception):
@@ -129,7 +155,11 @@ CLOSURE_TEMPLATE_PAYLOAD: dict[str, Any] = {
 
 #: Demo users in every role (the delivered seeded users are resolved by email;
 #: missing ones are provisioned through the delivered identity seed mechanism).
-DEMO_USERS: tuple[dict[str, str], ...] = (
+#: ``pm-noemail`` has neither a recorded name nor a directory email (the
+#: display-name precedence falls back to its identifier); ``ops-1`` holds only
+#: ``orderOperations``; ``pm-3`` administers "Field Services"; ``u-9`` is the
+#: deactivated assignment/transfer target.
+DEMO_USERS: tuple[dict[str, Any], ...] = (
     {
         "username": "admin",
         "cognito_username": "galaxy-admin",
@@ -152,6 +182,13 @@ DEMO_USERS: tuple[dict[str, str], ...] = (
         "password_secret": FIXTURE_PASSWORD_SECRET.format(username="pm-2"),
     },
     {
+        "username": "pm-3",
+        "cognito_username": "pm-3",
+        "email": "pm-3@example.internal",
+        "role": "customerProjectManager",
+        "password_secret": FIXTURE_PASSWORD_SECRET.format(username="pm-3"),
+    },
+    {
         "username": "pgm-1",
         "cognito_username": "pgm-1",
         "email": "pgm-1@example.internal",
@@ -166,13 +203,85 @@ DEMO_USERS: tuple[dict[str, str], ...] = (
         "password_secret": FIXTURE_PASSWORD_SECRET.format(username="internal-ro-1"),
     },
     {
+        "username": "ops-1",
+        "cognito_username": "ops-1",
+        "email": "ops-1@example.internal",
+        "role": "orderOperations",
+        "password_secret": FIXTURE_PASSWORD_SECRET.format(username="ops-1"),
+    },
+    {
+        "username": "pm-noemail",
+        "cognito_username": "pm-noemail",
+        # Neither a recorded name nor a mirrored email: the Cognito pool's
+        # required email attribute carries a placeholder, the identity mirror
+        # carries NULL (the delivered identity seed convention).
+        "email": None,
+        "cognito_email": "pm-noemail@example.internal",
+        "role": "customerProjectManager",
+        "password_secret": FIXTURE_PASSWORD_SECRET.format(username="pm-noemail"),
+    },
+    {
         "username": "pm-deactivated",
         "cognito_username": "pm-deactivated",
         "email": "pm-deactivated@example.internal",
         "role": "customerProjectManager",
         "password_secret": FIXTURE_PASSWORD_SECRET.format(username="pm-deactivated"),
     },
+    {
+        "username": "u-9",
+        "cognito_username": "u-9",
+        "email": "u-9@example.internal",
+        "role": "customerProjectManager",
+        "password_secret": FIXTURE_PASSWORD_SECRET.format(username="u-9"),
+    },
 )
+
+#: Users deactivated through ``POST /user/{id}/deactivate`` (get-or-create by
+#: status): the fail-safe rule target and the assignment/transfer target.
+DEACTIVATED_USERNAMES: tuple[str, ...] = ("pm-deactivated", "u-9")
+
+#: The assignment group scenario (design › Test design hooks › Seed data).
+#: "Connectivity PMs" (g-1): admin pm-1 (no coverage from administration),
+#: members pm-2 and pm-noemail, covering customer-b. "Field Services" (g-2):
+#: admin pm-3, member pm-2, covering customer-a. Membership is added through
+#: ``POST /userGroupMember``; a group target is not coverage-filtered, so
+#: proj-2 (customer-a) waits in g-1's queue even though g-1 covers customer-b.
+GROUP_SPECS: tuple[dict[str, Any], ...] = (
+    {
+        "key": "g-1",
+        "name": "Connectivity PMs",
+        "administratorUsernames": ("pm-1",),
+        "memberUsernames": ("pm-2", "pm-noemail"),
+        "coveredCustomers": ("customer-b",),
+    },
+    {
+        "key": "g-2",
+        "name": "Field Services",
+        "administratorUsernames": ("pm-3",),
+        "memberUsernames": ("pm-2",),
+        "coveredCustomers": ("customer-a",),
+    },
+)
+
+#: The group-scenario projects (get-or-create by name + customerExternalId).
+#: customer-a has no matching assignment rule, so each project starts
+#: unassigned and the seed drives its owner through the assignment command.
+UNASSIGNED_PROJECT: dict[str, str] = {
+    "name": UNASSIGNED_PROJECT_NAME,
+    "customerExternalId": "customer-a",
+}
+GROUP_QUEUE_PROJECT: dict[str, str] = {
+    "name": GROUP_QUEUE_PROJECT_NAME,
+    "customerExternalId": "customer-a",
+}
+OWNED_PROJECT: dict[str, str] = {
+    "name": OWNED_PROJECT_NAME,
+    "customerExternalId": "customer-a",
+}
+CLOSED_PROJECT: dict[str, str] = {
+    "name": CLOSED_PROJECT_NAME,
+    "customerExternalId": "customer-a",
+}
 
 #: The TMF672 role rows the seed ensures (the camelCase role vocabulary).
 ROLES: tuple[tuple[str, str], ...] = (
@@ -192,6 +301,10 @@ ROLES: tuple[tuple[str, str], ...] = (
         "internalReadOnly",
         "Galaxy internal read-only role (read across customers, no mutations)",
     ),
+    (
+        "orderOperations",
+        "Galaxy order operations role (TMF672 role; ops-1 holds only this role)",
+    ),
 )
 
 #: PM -> customer coverage (pm-1 covers customer-a; pm-2 covers customer-a and
@@ -208,9 +321,6 @@ SUPERVISION: tuple[tuple[str, str], ...] = (
     ("pgm-1", "pm-1"),
     ("pgm-1", "pm-2"),
 )
-
-#: The deactivated fail-safe target user (deactivated via the identity API).
-DEACTIVATED_USERNAME = "pm-deactivated"
 
 #: The three assignment rules (priority unique; first match wins).
 #:  - priority 10: matches demo customer ``customer-b`` -> pm-2 (covers it);
@@ -294,11 +404,25 @@ class Api(Protocol):
 class UserProvisioner(Protocol):
     """Provisions a missing demo user through the delivered seed mechanism."""
 
-    def provision(self, spec: dict[str, str]) -> str: ...
+    def provision(self, spec: dict[str, Any]) -> tuple[str, bool]: ...
 
 
 def _new_idempotency_key(prefix: str) -> str:
     return f"{prefix}-{uuid.uuid4()}"
+
+
+def _now_iso() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def _ref_ids(items: Any) -> list[str]:
+    if not isinstance(items, list):
+        return []
+    return [
+        str(item["id"])
+        for item in items
+        if isinstance(item, dict) and item.get("id") is not None
+    ]
 
 
 def _expect(status: int, body: Any, expected: tuple[int, ...], what: str) -> Any:
@@ -321,6 +445,55 @@ def _list(api: Api, path: str, token: str) -> list[dict[str, Any]]:
     return [item for item in body if isinstance(item, dict)]
 
 
+def _close_project(api: Api, token: str, project_id: str) -> int:
+    """Close a project through the delivered closure gate: complete every
+    mandatory closure checklist item (capturing the customer acceptance as the
+    reserved item's evidence) then PATCH ``state: closed``. Returns the number
+    of API writes issued."""
+    quoted_project = urllib.parse.quote(project_id, safe="")
+    checklists = _list(
+        api,
+        f"/projectChecklist?customerProjectId={quoted_project}&kind=closure",
+        token,
+    )
+    if not checklists:
+        raise SeedError(f"project {project_id} has no closure checklist to complete")
+    checklist_id = str(checklists[0]["id"])
+    items = _list(
+        api,
+        f"/projectChecklistItem?projectChecklistId="
+        f"{urllib.parse.quote(checklist_id, safe='')}",
+        token,
+    )
+    writes = 0
+    for item in items:
+        if item.get("state") == "complete" or item.get("mandatory") is not True:
+            continue
+        body: dict[str, Any] | None = None
+        if item.get("itemKey") == CUSTOMER_ACCEPTANCE_KEY:
+            body = {"evidenceReference": CLOSURE_EVIDENCE_REFERENCE}
+        status, completed = api.request(
+            "POST",
+            f"/projectChecklistItem/{urllib.parse.quote(str(item['id']), safe='')}"
+            "/complete",
+            token=token,
+            body=body,
+            idempotency_key=_new_idempotency_key("seed-close-item"),
+        )
+        _expect(status, completed, (200,), "complete closure checklist item")
+        writes += 1
+    status, closed = api.request(
+        "PATCH",
+        f"/customerProject/{quoted_project}",
+        token=token,
+        body={"state": "closed"},
+        idempotency_key=_new_idempotency_key("seed-close-project"),
+    )
+    _expect(status, closed, (200,), "close project")
+    writes += 1
+    return writes
+
+
 # ---------------------------------------------------------------------------
 # Seed routine
 # ---------------------------------------------------------------------------
@@ -341,6 +514,12 @@ def run_seed(
         "supervision": 0,
         "templates": 0,
         "rules": 0,
+        "groups": 0,
+        "group_members": 0,
+        "projects": 0,
+        "project_assignments": 0,
+        "project_closures": 0,
+        "tasks": 0,
     }
     deactivated = 0
 
@@ -371,22 +550,29 @@ def run_seed(
             role_ids[name] = str(matches[0]["id"])
 
     # 2. Demo users in every role (resolve the delivered seeded users by email;
-    #    provision the missing ones through the delivered seed mechanism).
+    #    provision the missing ones through the delivered seed mechanism; a
+    #    user with no email — pm-noemail — is resolved by its directory
+    #    username through the same get-or-create path).
     users = _list(api, "/user?limit=200", admin_token)
     subs: dict[str, str] = {}
     for spec in DEMO_USERS:
-        email = spec["email"].lower()
+        email = str(spec.get("email") or "").lower()
         match = next(
-            (user for user in users if str(user.get("email") or "").lower() == email),
+            (
+                user
+                for user in users
+                if email and str(user.get("email") or "").lower() == email
+            ),
             None,
         )
         if match is not None:
             subs[spec["username"]] = str(match["id"])
-        else:
-            sub = directory.provision(spec)
-            users.append({"id": sub, "email": spec["email"], "status": "active"})
-            subs[spec["username"]] = sub
+            continue
+        sub, created = directory.provision(spec)
+        subs[spec["username"]] = sub
+        if created:
             creates["users"] += 1
+        users.append({"id": sub, "email": spec.get("email"), "status": "active"})
 
     # 3. userRole membership for each demo user (create if absent; 409 = exists).
     user_roles = _list(api, "/userRole?limit=200", admin_token)
@@ -443,25 +629,23 @@ def run_seed(
             if isinstance(body, dict):
                 assignments.append(body)
 
-    # 5. Deactivate the fail-safe target user (idempotent; GET shows status).
-    deactivated_sub = subs[DEACTIVATED_USERNAME]
-    status, body = api.request(
-        "GET",
-        f"/user/{urllib.parse.quote(deactivated_sub, safe='')}",
-        token=admin_token,
-    )
-    _expect(status, body, (200,), "read deactivated target user")
-    current_status = body.get("status") if isinstance(body, dict) else None
-    if current_status != "disabled":
+    # 5. Deactivate the fail-safe and assignment targets (idempotent; GET
+    #    shows the current status so a re-run issues no write).
+    for username in DEACTIVATED_USERNAMES:
+        deactivated_sub = subs[username]
+        quoted = urllib.parse.quote(deactivated_sub, safe="")
+        status, body = api.request("GET", f"/user/{quoted}", token=admin_token)
+        _expect(status, body, (200,), f"read target user {username}")
+        current_status = body.get("status") if isinstance(body, dict) else None
+        if current_status == "disabled":
+            continue
         status, body = api.request(
             "POST",
-            f"/user/{urllib.parse.quote(deactivated_sub, safe='')}/deactivate",
+            f"/user/{quoted}/deactivate",
             token=admin_token,
-            idempotency_key=_new_idempotency_key(
-                f"seed-deactivate-{DEACTIVATED_USERNAME}"
-            ),
+            idempotency_key=_new_idempotency_key(f"seed-deactivate-{username}"),
         )
-        _expect(status, body, (200, 409), "deactivate fail-safe target")
+        _expect(status, body, (200, 409), f"deactivate target user {username}")
         if status == 200:
             deactivated += 1
 
@@ -559,6 +743,226 @@ def run_seed(
             if isinstance(body, dict):
                 supervision.append(body)
 
+    # 9. User groups (get-or-create by name; members added through
+    #    POST /userGroupMember; admins and covered customers converge only when
+    #    they differ so a re-run issues no write).
+    groups = _list(api, "/userGroup?limit=200", admin_token)
+    group_ids: dict[str, str] = {}
+    for spec in GROUP_SPECS:
+        admin_ids = [subs[name] for name in spec["administratorUsernames"]]
+        member_ids = [subs[name] for name in spec["memberUsernames"]]
+        customer_ids = list(spec["coveredCustomers"])
+        group = next((g for g in groups if str(g.get("name")) == spec["name"]), None)
+        if group is None:
+            status, body = api.request(
+                "POST",
+                "/userGroup",
+                token=admin_token,
+                body={
+                    "name": spec["name"],
+                    "administrators": [{"id": a} for a in admin_ids],
+                    "members": [],
+                    "coveredCustomers": [{"id": c} for c in customer_ids],
+                },
+                idempotency_key=_new_idempotency_key(f"seed-group-{spec['key']}"),
+            )
+            _expect(status, body, (201, 409), f"create user group {spec['name']}")
+            if status == 201 and isinstance(body, dict) and body.get("id"):
+                group = body
+                groups.append(body)
+                creates["groups"] += 1
+            else:
+                refreshed = _list(api, "/userGroup?limit=200", admin_token)
+                group = next(
+                    (g for g in refreshed if str(g.get("name")) == spec["name"]),
+                    None,
+                )
+                if group is None:
+                    raise SeedError(
+                        f"user group {spec['name']} could not be resolved after create"
+                    )
+        group_id = str(group["id"])
+        group_ids[spec["key"]] = group_id
+        current_admins = {
+            str(a.get("id"))
+            for a in (group.get("administrators") or [])
+            if isinstance(a, dict)
+        }
+        current_customers = {
+            str(c.get("id"))
+            for c in (group.get("coveredCustomers") or [])
+            if isinstance(c, dict)
+        }
+        if current_admins != set(admin_ids) or current_customers != set(customer_ids):
+            status, body = api.request(
+                "PATCH",
+                f"/userGroup/{urllib.parse.quote(group_id, safe='')}",
+                token=admin_token,
+                body={
+                    "administrators": [{"id": a} for a in admin_ids],
+                    "coveredCustomers": [{"id": c} for c in customer_ids],
+                },
+                idempotency_key=_new_idempotency_key(
+                    f"seed-group-update-{spec['key']}"
+                ),
+            )
+            _expect(status, body, (200,), f"update user group {spec['name']}")
+            if isinstance(body, dict):
+                group = body
+        existing_members = {
+            str(m["user"]["id"])
+            for m in (group.get("members") or [])
+            if isinstance(m, dict) and isinstance(m.get("user"), dict)
+        }
+        for member_sub in member_ids:
+            if member_sub in existing_members:
+                continue
+            status, body = api.request(
+                "POST",
+                "/userGroupMember",
+                token=admin_token,
+                body={"group": {"id": group_id}, "user": {"id": member_sub}},
+                idempotency_key=_new_idempotency_key(
+                    f"seed-group-member-{spec['key']}-{member_sub}"
+                ),
+            )
+            _expect(status, body, (201, 409), f"add member to {spec['name']}")
+            if status == 201:
+                creates["group_members"] += 1
+                existing_members.add(member_sub)
+                if isinstance(body, dict):
+                    group.setdefault("members", []).append(
+                        {
+                            "id": body.get("id"),
+                            "@type": "UserGroupMember",
+                            "href": body.get("href"),
+                            "user": {"id": member_sub},
+                            "displayName": body.get("displayName"),
+                        }
+                    )
+
+    # 10. Group-scenario projects (get-or-create by name + customerExternalId;
+    #     each starts unassigned — customer-a has no matching assignment rule —
+    #     and the seed drives its owner through the assignment command).
+    projects = _list(api, "/customerProject?limit=200", admin_token)
+
+    def _local_project(spec: dict[str, str]) -> dict[str, Any]:
+        return next(
+            (
+                p
+                for p in projects
+                if p.get("name") == spec["name"]
+                and p.get("customerExternalId") == spec["customerExternalId"]
+            ),
+            {},
+        )
+
+    def _ensure_project(spec: dict[str, str], key: str) -> dict[str, Any]:
+        existing = _local_project(spec)
+        if existing:
+            return existing
+        status, body = api.request(
+            "POST",
+            "/customerProject",
+            token=admin_token,
+            body={
+                "customerExternalId": spec["customerExternalId"],
+                "name": spec["name"],
+            },
+            idempotency_key=_new_idempotency_key(f"seed-project-{key}"),
+        )
+        _expect(status, body, (201,), f"create project {spec['name']}")
+        if not isinstance(body, dict) or not body.get("id"):
+            raise SeedError(f"project {spec['name']} was created without an id")
+        creates["projects"] += 1
+        projects.append(body)
+        return body
+
+    def _assign_project(
+        project: dict[str, Any],
+        body: dict[str, Any],
+        *,
+        key: str,
+        what: str,
+    ) -> dict[str, Any]:
+        status, updated = api.request(
+            "POST",
+            f"/customerProject/{urllib.parse.quote(str(project['id']), safe='')}"
+            "/assign",
+            token=admin_token,
+            body=body,
+            idempotency_key=_new_idempotency_key(key),
+        )
+        _expect(status, updated, (200,), what)
+        if not isinstance(updated, dict):
+            raise SeedError(f"{what} returned no project")
+        creates["project_assignments"] += 1
+        for index, existing in enumerate(projects):
+            if existing.get("id") == project.get("id"):
+                projects[index] = updated
+                break
+        else:
+            projects.append(updated)
+        return updated
+
+    _ensure_project(UNASSIGNED_PROJECT, "unassigned")
+
+    group_queue_project = _ensure_project(GROUP_QUEUE_PROJECT, "group-queue")
+    g1_id = group_ids["g-1"]
+    if str(group_queue_project.get("ownerGroupId") or "") != g1_id:
+        group_queue_project = _assign_project(
+            group_queue_project,
+            {"targetGroupId": g1_id},
+            key="seed-assign-group-queue",
+            what="assign project to Connectivity PMs",
+        )
+
+    owned_project = _ensure_project(OWNED_PROJECT, "owned")
+    pm1_sub = subs["pm-1"]
+    if str(owned_project.get("ownerUserId") or "") != pm1_sub or owned_project.get(
+        "ownerGroupId"
+    ):
+        owned_project = _assign_project(
+            owned_project,
+            {"targetOwner": pm1_sub},
+            key="seed-assign-owned",
+            what="assign project to pm-1",
+        )
+
+    closed_project = _ensure_project(CLOSED_PROJECT, "closed")
+    if closed_project.get("state") != "closed":
+        creates["project_closures"] += _close_project(
+            api, admin_token, str(closed_project["id"])
+        )
+
+    # 11. Overdue task on pm-1's project (get-or-create by title + project).
+    tasks = _list(api, "/projectTask?limit=200", admin_token)
+    overdue_existing = next(
+        (
+            t
+            for t in tasks
+            if t.get("title") == OVERDUE_TASK_TITLE
+            and str(t.get("customerProjectId")) == str(owned_project.get("id"))
+        ),
+        None,
+    )
+    if overdue_existing is None:
+        status, body = api.request(
+            "POST",
+            "/projectTask",
+            token=admin_token,
+            body={
+                "customerProjectId": str(owned_project["id"]),
+                "title": OVERDUE_TASK_TITLE,
+                "owner": pm1_sub,
+                "dueDate": OVERDUE_TASK_DUE_DATE,
+                "status": "open",
+            },
+            idempotency_key=_new_idempotency_key("seed-overdue-task"),
+        )
+        _expect(status, body, (201,), "create overdue task")
+        creates["tasks"] += 1
+
     total_creates = sum(creates.values())
     return {
         "creates": total_creates,
@@ -579,6 +983,7 @@ class FakeApi:
 
     def __init__(self) -> None:
         self.roles: list[dict[str, Any]] = []
+        # The delivered identity seed's users (mirror rows: admin + fixtures).
         self.users: list[dict[str, Any]] = [
             {
                 "id": "sub-admin",
@@ -587,12 +992,21 @@ class FakeApi:
             },
             {"id": "sub-pm-1", "email": "pm-1@example.internal", "status": "active"},
             {"id": "sub-pm-2", "email": "pm-2@example.internal", "status": "active"},
+            {"id": "sub-pm-3", "email": "pm-3@example.internal", "status": "active"},
+            {"id": "sub-ops-1", "email": "ops-1@example.internal", "status": "active"},
+            {"id": "sub-pm-noemail", "email": None, "status": "active"},
         ]
         self.user_roles: list[dict[str, Any]] = []
         self.customer_assignments: list[dict[str, Any]] = []
         self.program_assignments: list[dict[str, Any]] = []
         self.templates: list[dict[str, Any]] = []
         self.rules: list[dict[str, Any]] = []
+        self.groups: list[dict[str, Any]] = []
+        self.projects: list[dict[str, Any]] = []
+        self.tasks: list[dict[str, Any]] = []
+        self.checklists: list[dict[str, Any]] = []
+        self.checklist_items: list[dict[str, Any]] = []
+        self.acceptances: list[dict[str, Any]] = []
         self.created_templates: list[dict[str, Any]] = []
         self.created_rules: list[dict[str, Any]] = []
         self.writes_issued = 0
@@ -611,6 +1025,120 @@ class FakeApi:
             ur["user"]["id"] == sub and ur["role"]["id"] == role["id"]
             for ur in self.user_roles
         )
+
+    def _role_names(self, sub: str) -> set[str]:
+        return {
+            str(role["name"])
+            for role in self.roles
+            if any(
+                ur["user"]["id"] == sub and ur["role"]["id"] == role["id"]
+                for ur in self.user_roles
+            )
+        }
+
+    def _user_by_id(self, sub: str) -> dict[str, Any] | None:
+        return next((u for u in self.users if u["id"] == sub), None)
+
+    def _display_name(self, user: dict[str, Any]) -> str:
+        recorded = str(user.get("display_name") or "").strip()
+        if recorded:
+            return recorded
+        email = str(user.get("email") or "").strip()
+        if email:
+            return email
+        return str(user["id"])
+
+    def _public_user(self, user: dict[str, Any]) -> dict[str, Any]:
+        groups = [
+            {"id": g["id"], "name": g["name"]}
+            for g in self.groups
+            if any(m["user"]["id"] == user["id"] for m in g.get("members", []))
+        ]
+        return {
+            "id": user["id"],
+            "email": user.get("email"),
+            "status": user.get("status"),
+            "displayName": self._display_name(user),
+            "userGroups": groups,
+        }
+
+    def _group_by_id(self, group_id: str) -> dict[str, Any] | None:
+        return next((g for g in self.groups if g["id"] == group_id), None)
+
+    def _project_by_id(self, project_id: str) -> dict[str, Any] | None:
+        return next((p for p in self.projects if p["id"] == project_id), None)
+
+    def _acceptance_for(self, project_id: str) -> dict[str, Any] | None:
+        return next(
+            (a for a in self.acceptances if a["customerProjectId"] == project_id),
+            None,
+        )
+
+    def _member_entry(self, group_id: str, user: dict[str, Any]) -> dict[str, Any]:
+        entry_id = str(uuid.uuid4())
+        return {
+            "id": entry_id,
+            "href": f"{IDENTITY_BASE_PATH}/userGroupMember/{entry_id}",
+            "@type": "UserGroupMember",
+            "group": {"id": group_id},
+            "user": {"id": user["id"]},
+            "displayName": self._display_name(user),
+            "addedAt": _now_iso(),
+        }
+
+    def _covers_customer(self, sub: str, customer: str) -> bool:
+        if any(
+            ca["user"]["id"] == sub and ca["customer"]["id"] == customer
+            for ca in self.customer_assignments
+        ):
+            return True
+        for group in self.groups:
+            customers = {str(c["id"]) for c in group.get("coveredCustomers", [])}
+            if customer in customers and any(
+                m["user"]["id"] == sub for m in group.get("members", [])
+            ):
+                return True
+        return False
+
+    def _instantiate_checklists(self, project: dict[str, Any]) -> None:
+        for kind in ("handoff", "closure"):
+            matching = [
+                tpl
+                for tpl in self.templates
+                if tpl.get("kind") == kind and tpl.get("active", True)
+            ]
+            if not matching:
+                continue
+            template = min(matching, key=lambda tpl: tpl.get("priority", 0))
+            checklist_id = str(uuid.uuid4())
+            self.checklists.append(
+                {
+                    "id": checklist_id,
+                    "href": f"{PM_BASE_PATH}/projectChecklist/{checklist_id}",
+                    "@type": "ProjectChecklist",
+                    "customerProjectId": project["id"],
+                    "kind": kind,
+                    "templateId": template["id"],
+                    "createdDate": _now_iso(),
+                }
+            )
+            for item in template.get("items", []):
+                item_id = str(uuid.uuid4())
+                self.checklist_items.append(
+                    {
+                        "id": item_id,
+                        "href": f"{PM_BASE_PATH}/projectChecklistItem/{item_id}",
+                        "@type": "ProjectChecklistItem",
+                        "projectChecklistId": checklist_id,
+                        "itemKey": item.get("itemKey"),
+                        "label": item.get("label"),
+                        "mandatory": bool(item.get("mandatory")),
+                        "state": "open",
+                        "assignedToUserId": None,
+                        "completedByUserId": None,
+                        "completedAt": None,
+                    }
+                )
 
     # -- Api protocol -----------------------------------------------------
 
@@ -653,11 +1181,13 @@ class FakeApi:
 
         # ---- users ------------------------------------------------------
         if segs == ["user"] and method == "GET":
-            return 200, list(self.users)
+            return 200, [self._public_user(u) for u in self.users]
         if len(segs) == 2 and segs[0] == "user" and method == "GET":
-            match = next((u for u in self.users if u["id"] == segs[1]), None)
+            match = self._user_by_id(segs[1])
             return (
-                (200, match) if match else (404, {"code": "404", "reason": "NotFound"})
+                (200, self._public_user(match))
+                if match
+                else (404, {"code": "404", "reason": "NotFound"})
             )
         if (
             len(segs) == 3
@@ -805,6 +1335,124 @@ class FakeApi:
                 self.created_templates.append(dict(payload))
                 return 201, template
 
+        # ---- userGroup --------------------------------------------------
+        if segs == ["userGroup"]:
+            if method == "GET":
+                return 200, list(self.groups)
+            if method == "POST":
+                payload = body or {}
+                name = str(payload.get("name", "")).strip()
+                if not name:
+                    return 400, {"code": "400", "reason": "InvalidInput"}
+                if any(
+                    str(g.get("name", "")).casefold() == name.casefold()
+                    for g in self.groups
+                ):
+                    return 409, {"code": "409", "reason": "Conflict"}
+                admin_ids = _ref_ids(payload.get("administrators"))
+                member_ids = _ref_ids(payload.get("members"))
+                customer_ids = _ref_ids(payload.get("coveredCustomers"))
+                if not admin_ids or any(
+                    self._user_by_id(a) is None
+                    or self._user_by_id(a)["status"] != "active"
+                    for a in admin_ids
+                ):
+                    return 400, {"code": "400", "reason": "InvalidInput"}
+                if any(
+                    self._user_by_id(m) is None
+                    or self._user_by_id(m)["status"] != "active"
+                    for m in member_ids
+                ):
+                    return 400, {"code": "400", "reason": "InvalidInput"}
+                if any(c not in ("customer-a", "customer-b") for c in customer_ids):
+                    return 400, {"code": "400", "reason": "InvalidInput"}
+                group_id = str(uuid.uuid4())
+                group = {
+                    "id": group_id,
+                    "href": f"{IDENTITY_BASE_PATH}/userGroup/{group_id}",
+                    "@type": "UserGroup",
+                    "name": name,
+                    "administrators": [{"id": a} for a in admin_ids],
+                    "members": [
+                        self._member_entry(group_id, self._user_by_id(m) or {})
+                        for m in member_ids
+                    ],
+                    "coveredCustomers": [{"id": c} for c in customer_ids],
+                    "createdAt": _now_iso(),
+                    "updatedAt": _now_iso(),
+                }
+                self.groups.append(group)
+                return 201, group
+        if len(segs) == 2 and segs[0] == "userGroup":
+            group = self._group_by_id(segs[1])
+            if group is None:
+                return 404, {"code": "404", "reason": "NotFound"}
+            if method == "GET":
+                return 200, group
+            if method == "PATCH":
+                payload = body or {}
+                if any(value is None for value in payload.values()):
+                    return 400, {"code": "400", "reason": "InvalidInput"}
+                if "name" in payload:
+                    new_name = str(payload["name"]).strip()
+                    if not new_name:
+                        return 400, {"code": "400", "reason": "InvalidInput"}
+                    if any(
+                        g is not group
+                        and str(g["name"]).casefold() == new_name.casefold()
+                        for g in self.groups
+                    ):
+                        return 409, {"code": "409", "reason": "Conflict"}
+                    group["name"] = new_name
+                if "administrators" in payload:
+                    admin_ids = _ref_ids(payload["administrators"])
+                    if not admin_ids:
+                        return 409, {"code": "409", "reason": "Conflict"}
+                    if any(
+                        self._user_by_id(a) is None
+                        or self._user_by_id(a)["status"] != "active"
+                        for a in admin_ids
+                    ):
+                        return 400, {"code": "400", "reason": "InvalidInput"}
+                    group["administrators"] = [{"id": a} for a in admin_ids]
+                if "members" in payload:
+                    member_ids = _ref_ids(payload["members"])
+                    if any(
+                        self._user_by_id(m) is None
+                        or self._user_by_id(m)["status"] != "active"
+                        for m in member_ids
+                    ):
+                        return 400, {"code": "400", "reason": "InvalidInput"}
+                    group["members"] = [
+                        self._member_entry(group["id"], self._user_by_id(m) or {})
+                        for m in member_ids
+                    ]
+                if "coveredCustomers" in payload:
+                    customer_ids = _ref_ids(payload["coveredCustomers"])
+                    if any(c not in ("customer-a", "customer-b") for c in customer_ids):
+                        return 400, {"code": "400", "reason": "InvalidInput"}
+                    group["coveredCustomers"] = [{"id": c} for c in customer_ids]
+                group["updatedAt"] = _now_iso()
+                return 200, group
+
+        # ---- userGroupMember -------------------------------------------
+        if segs == ["userGroupMember"] and method == "POST":
+            payload = body or {}
+            group_id = str((payload.get("group") or {}).get("id", ""))
+            user_id = str((payload.get("user") or {}).get("id", ""))
+            group = self._group_by_id(group_id)
+            if group is None:
+                return 404, {"code": "404", "reason": "NotFound"}
+            user = self._user_by_id(user_id)
+            if user is None or user["status"] != "active":
+                return 400, {"code": "400", "reason": "InvalidInput"}
+            if any(m["user"]["id"] == user_id for m in group["members"]):
+                return 409, {"code": "409", "reason": "Conflict"}
+            entry = self._member_entry(group_id, user)
+            group["members"].append(entry)
+            group["updatedAt"] = _now_iso()
+            return 201, entry
+
         # ---- projectAssignmentRule ------------------------------------
         if segs == ["projectAssignmentRule"]:
             if method == "GET":
@@ -819,11 +1467,343 @@ class FakeApi:
                     "priority": priority,
                     "customerExternalId": payload.get("customerExternalId"),
                     "targetUserId": payload.get("targetUserId"),
+                    "targetGroupId": payload.get("targetGroupId"),
                     "active": payload.get("active", True),
                 }
                 self.rules.append(rule)
                 self.created_rules.append(dict(payload))
                 return 201, rule
+
+        # ---- customerProject --------------------------------------------
+        if segs == ["customerProject"]:
+            if method == "GET":
+                items = list(self.projects)
+                customer_filter = _query_first(query, "customerExternalId")
+                state_filter = _query_first(query, "state")
+                group_filter = _query_first(query, "ownerGroupId")
+                if customer_filter is not None:
+                    items = [
+                        p
+                        for p in items
+                        if p.get("customerExternalId") == customer_filter
+                    ]
+                if state_filter is not None:
+                    items = [p for p in items if p.get("state") == state_filter]
+                if group_filter is not None:
+                    items = [p for p in items if p.get("ownerGroupId") == group_filter]
+                return 200, items
+            if method == "POST":
+                payload = body or {}
+                customer = str(payload.get("customerExternalId", ""))
+                name = str(payload.get("name", ""))
+                if not customer.strip() or not name.strip():
+                    return 400, {"code": "400", "reason": "InvalidInput"}
+                allowed = {
+                    "customerExternalId",
+                    "name",
+                    "description",
+                    "handoffTemplateId",
+                    "closureTemplateId",
+                }
+                if any(key not in allowed for key in payload):
+                    return 400, {"code": "400", "reason": "InvalidInput"}
+                project_id = str(uuid.uuid4())
+                project = {
+                    "id": project_id,
+                    "href": f"{PM_BASE_PATH}/customerProject/{project_id}",
+                    "@type": "CustomerProject",
+                    "name": name,
+                    "customerExternalId": customer,
+                    "state": "active",
+                    "source": "manual",
+                    "ownerUserId": None,
+                    "ownerGroupId": None,
+                    "ownerGroupName": None,
+                    "ownerDisplayName": None,
+                    "executionReadiness": "pending",
+                    "createdDate": _now_iso(),
+                    "lastUpdated": _now_iso(),
+                }
+                self.projects.append(project)
+                self._instantiate_checklists(project)
+                return 201, project
+        if (
+            len(segs) == 2
+            and segs[0] == "customerProject"
+            and method in ("GET", "PATCH")
+        ):
+            project = self._project_by_id(segs[1])
+            if project is None:
+                return 404, {"code": "404", "reason": "NotFound"}
+            if method == "GET":
+                return 200, project
+            payload = body or {}
+            allowed = {"name", "description", "state"}
+            if any(key not in allowed for key in payload):
+                return 400, {"code": "400", "reason": "InvalidInput"}
+            if any(value is None for value in payload.values()):
+                return 400, {"code": "400", "reason": "InvalidInput"}
+            if project["state"] == "closed":
+                return 409, {
+                    "code": "409",
+                    "reason": "ProjectClosed",
+                    "message": f"Project '{project['id']}' is closed and cannot be modified",
+                    "status": "409",
+                }
+            if payload.get("state") == "closed":
+                closure = next(
+                    (
+                        c
+                        for c in self.checklists
+                        if c["customerProjectId"] == project["id"]
+                        and c["kind"] == "closure"
+                    ),
+                    None,
+                )
+                refusal = None
+                if closure is None:
+                    refusal = "NoClosureChecklist"
+                else:
+                    items = [
+                        i
+                        for i in self.checklist_items
+                        if i["projectChecklistId"] == closure["id"]
+                    ]
+                    if any(i["mandatory"] and i["state"] == "open" for i in items):
+                        refusal = "OpenMandatoryClosureItems"
+                    elif self._acceptance_for(project["id"]) is None:
+                        refusal = "MissingCustomerAcceptance"
+                if refusal is not None:
+                    return 409, {
+                        "code": "409",
+                        "reason": refusal,
+                        "message": refusal,
+                        "status": "409",
+                    }
+            if "name" in payload:
+                project["name"] = str(payload["name"])
+            if "description" in payload:
+                project["description"] = str(payload["description"])
+            if "state" in payload:
+                project["state"] = str(payload["state"])
+            project["lastUpdated"] = _now_iso()
+            return 200, project
+        if (
+            len(segs) == 3
+            and segs[0] == "customerProject"
+            and segs[2] == "assign"
+            and method == "POST"
+        ):
+            project = self._project_by_id(segs[1])
+            if project is None:
+                return 404, {"code": "404", "reason": "NotFound"}
+            payload = body or {}
+            has_owner = payload.get("targetOwner") is not None
+            has_group = payload.get("targetGroupId") is not None
+            if has_owner == has_group:
+                return 400, {
+                    "code": "400",
+                    "reason": "InvalidInput",
+                    "message": "Exactly one of targetOwner or targetGroupId is required",
+                    "status": "400",
+                }
+            if project["state"] == "closed":
+                return 409, {
+                    "code": "409",
+                    "reason": "ProjectClosed",
+                    "message": f"Project '{project['id']}' is closed and cannot be modified",
+                    "status": "409",
+                }
+            if has_group:
+                group_id = str(payload["targetGroupId"])
+                group = self._group_by_id(group_id)
+                if group is None:
+                    return 400, {
+                        "code": "400",
+                        "reason": "InvalidTarget",
+                        "message": f"User group '{group_id}' does not exist",
+                        "status": "400",
+                    }
+                project["ownerGroupId"] = group_id
+                project["ownerGroupName"] = group["name"]
+                project["ownerDisplayName"] = group["name"]
+                project["ownerUserId"] = None
+            else:
+                target = str(payload["targetOwner"])
+                user = self._user_by_id(target)
+                if user is None or user["status"] != "active":
+                    return 400, {
+                        "code": "400",
+                        "reason": "InvalidTarget",
+                        "message": f"User '{target}' is not active",
+                        "status": "400",
+                    }
+                if not self._user_holds_role(target, "customerProjectManager"):
+                    return 400, {
+                        "code": "400",
+                        "reason": "InvalidTarget",
+                        "message": (
+                            f"User '{target}' does not hold the project-manager role"
+                        ),
+                        "status": "400",
+                    }
+                if not self._covers_customer(
+                    target, str(project["customerExternalId"])
+                ):
+                    return 400, {
+                        "code": "400",
+                        "reason": "InvalidTarget",
+                        "message": (
+                            f"User '{target}' does not cover customer "
+                            f"'{project['customerExternalId']}'"
+                        ),
+                        "status": "400",
+                    }
+                project["ownerUserId"] = target
+                project["ownerDisplayName"] = self._display_name(user)
+                project["ownerGroupId"] = None
+                project["ownerGroupName"] = None
+            project["lastUpdated"] = _now_iso()
+            return 200, project
+
+        # ---- projectTask ------------------------------------------------
+        if segs == ["projectTask"]:
+            if method == "GET":
+                items = list(self.tasks)
+                project_filter = _query_first(query, "customerProjectId")
+                if project_filter is not None:
+                    items = [
+                        t for t in items if t.get("customerProjectId") == project_filter
+                    ]
+                return 200, items
+            if method == "POST":
+                payload = body or {}
+                project_id = str(payload.get("customerProjectId", ""))
+                title = str(payload.get("title", ""))
+                project = self._project_by_id(project_id)
+                if not title.strip():
+                    return 400, {"code": "400", "reason": "InvalidInput"}
+                if project is None:
+                    return 404, {"code": "404", "reason": "NotFound"}
+                if project["state"] == "closed":
+                    return 409, {
+                        "code": "409",
+                        "reason": "ProjectClosed",
+                        "message": f"Project '{project_id}' is closed and cannot be modified",
+                        "status": "409",
+                    }
+                if payload.get("status", "open") != "open":
+                    return 400, {"code": "400", "reason": "InvalidInput"}
+                task_id = str(uuid.uuid4())
+                task = {
+                    "id": task_id,
+                    "href": f"{PM_BASE_PATH}/projectTask/{task_id}",
+                    "@type": "ProjectTask",
+                    "customerProjectId": project_id,
+                    "title": title,
+                    "description": payload.get("description"),
+                    "owner": payload.get("owner"),
+                    "status": "open",
+                    "dueDate": payload.get("dueDate"),
+                    "createdDate": _now_iso(),
+                    "lastUpdated": _now_iso(),
+                }
+                self.tasks.append(task)
+                return 201, task
+
+        # ---- overdueTask ------------------------------------------------
+        if segs == ["overdueTask"] and method == "GET":
+            now = _now_iso()
+            overdue = []
+            for task in self.tasks:
+                due = task.get("dueDate")
+                if task.get("status") != "open" or not due or str(due) >= now:
+                    continue
+                overdue.append(
+                    {
+                        "id": task["id"],
+                        "href": f"{PM_BASE_PATH}/overdueTask/{task['id']}",
+                        "@type": "OverdueTask",
+                        "title": task["title"],
+                        "status": task["status"],
+                        "customerProjectId": task["customerProjectId"],
+                        "dueDate": due,
+                        "owner": task.get("owner"),
+                        "daysPastDue": 1,
+                    }
+                )
+            return 200, overdue
+
+        # ---- projectChecklist -------------------------------------------
+        if segs == ["projectChecklist"] and method == "GET":
+            items = list(self.checklists)
+            project_filter = _query_first(query, "customerProjectId")
+            kind_filter = _query_first(query, "kind")
+            if project_filter is not None:
+                items = [c for c in items if c["customerProjectId"] == project_filter]
+            if kind_filter is not None:
+                items = [c for c in items if c["kind"] == kind_filter]
+            return 200, items
+        if segs == ["projectChecklistItem"] and method == "GET":
+            checklist_filter = _query_first(query, "projectChecklistId")
+            items = list(self.checklist_items)
+            if checklist_filter is not None:
+                items = [
+                    i for i in items if i["projectChecklistId"] == checklist_filter
+                ]
+            return 200, items
+        if (
+            len(segs) == 3
+            and segs[0] == "projectChecklistItem"
+            and segs[2] == "complete"
+            and method == "POST"
+        ):
+            item = next((i for i in self.checklist_items if i["id"] == segs[1]), None)
+            if item is None:
+                return 404, {"code": "404", "reason": "NotFound"}
+            checklist = next(
+                (c for c in self.checklists if c["id"] == item["projectChecklistId"]),
+                None,
+            )
+            project = (
+                self._project_by_id(checklist["customerProjectId"])
+                if checklist is not None
+                else None
+            )
+            if project is not None and project["state"] == "closed":
+                return 409, {
+                    "code": "409",
+                    "reason": "ProjectClosed",
+                    "message": (
+                        f"Project '{project['id']}' is closed and cannot be modified"
+                    ),
+                    "status": "409",
+                }
+            if item["state"] == "complete":
+                return 200, item
+            item["state"] = "complete"
+            item["completedByUserId"] = "sub-admin"
+            item["completedAt"] = _now_iso()
+            if item.get("itemKey") == CUSTOMER_ACCEPTANCE_KEY and project is not None:
+                acceptance_id = str(uuid.uuid4())
+                self.acceptances.append(
+                    {
+                        "id": acceptance_id,
+                        "href": f"{PM_BASE_PATH}/projectAcceptance/{acceptance_id}",
+                        "@type": "ProjectAcceptance",
+                        "customerProjectId": project["id"],
+                        "acceptedByUserId": "sub-admin",
+                        "acceptedAt": item["completedAt"],
+                        "evidenceReference": (body or {}).get("evidenceReference"),
+                    }
+                )
+            return 200, item
+        if segs == ["projectAcceptance"] and method == "GET":
+            project_filter = _query_first(query, "customerProjectId")
+            items = list(self.acceptances)
+            if project_filter is not None:
+                items = [a for a in items if a["customerProjectId"] == project_filter]
+            return 200, items
 
         return 404, {"code": "404", "reason": "NotFound"}
 
@@ -839,17 +1819,21 @@ class FakeDirectory:
             "admin": "sub-admin",
             "pm-1": "sub-pm-1",
             "pm-2": "sub-pm-2",
+            "pm-3": "sub-pm-3",
+            "ops-1": "sub-ops-1",
+            "pm-noemail": "sub-pm-noemail",
         }
 
-    def provision(self, spec: dict[str, str]) -> str:
+    def provision(self, spec: dict[str, Any]) -> tuple[str, bool]:
         username = spec["username"]
         sub = self._sub_by_username.get(username, f"sub-{username}")
         self._sub_by_username[username] = sub
-        if not any(u["id"] == sub for u in self.api.users):
+        created = not any(u["id"] == sub for u in self.api.users)
+        if created:
             self.api.users.append(
-                {"id": sub, "email": spec["email"], "status": "active"}
+                {"id": sub, "email": spec.get("email"), "status": "active"}
             )
-        return sub
+        return sub, created
 
 
 # ---------------------------------------------------------------------------
@@ -869,6 +1853,8 @@ class LiveHttpApi:
         identity_resources = (
             "/role",
             "/user",
+            "/userGroup",
+            "/userGroupMember",
             "/userRole",
             "/customerAssignment",
             "/programAssignment",
@@ -895,7 +1881,10 @@ class LiveHttpApi:
         data = None
         if body is not None:
             data = json.dumps(body).encode()
-            headers.setdefault("Content-Type", "application/json")
+            if method == "PATCH":
+                headers.setdefault("Content-Type", "application/merge-patch+json")
+            else:
+                headers.setdefault("Content-Type", "application/json")
         request = urllib.request.Request(url, data=data, method=method, headers=headers)
         try:
             with urllib.request.urlopen(request, timeout=self.timeout_s) as response:
@@ -936,34 +1925,40 @@ class LiveDirectory:
                 f"{FOUNDATION_STACK} outputs missing DsqlClusterEndpoint — deploy Foundation first"
             )
 
-    def provision(self, spec: dict[str, str]) -> str:
+    def provision(self, spec: dict[str, Any]) -> tuple[str, bool]:
         import boto3  # type: ignore[import-untyped]  # lazy — self-check never needs boto3
 
         cognito = boto3.client("cognito-idp", region_name=self.region)
         secretsmanager = boto3.client("secretsmanager", region_name=self.region)
         username = spec["cognito_username"]
         secret_name = spec["password_secret"]
+        mirror_email = spec.get("email")
+        cognito_email = spec.get("cognito_email") or mirror_email
         try:
             existing = cognito.admin_get_user(
                 UserPoolId=self.user_pool_id, Username=username
             )
         except Exception:  # noqa: BLE001 - absent user raises UserNotFound
             existing = None
+        created_user = existing is None
         if existing is not None:
             sub = self._extract_sub(existing)
         else:
             password = self._generate_password()
-            created = cognito.admin_create_user(
+            attributes: list[dict[str, str]] = []
+            if cognito_email:
+                attributes = [
+                    {"Name": "email", "Value": str(cognito_email)},
+                    {"Name": "email_verified", "Value": "true"},
+                ]
+            response = cognito.admin_create_user(
                 UserPoolId=self.user_pool_id,
                 Username=username,
                 TemporaryPassword=password,
                 MessageAction="SUPPRESS",
-                UserAttributes=[
-                    {"Name": "email", "Value": spec["email"]},
-                    {"Name": "email_verified", "Value": "true"},
-                ],
+                UserAttributes=attributes,
             )
-            sub = self._extract_sub(created)
+            sub = self._extract_sub(response)
             try:
                 secretsmanager.create_secret(
                     Name=secret_name,
@@ -982,8 +1977,8 @@ class LiveDirectory:
             )
         # The user's role group is granted via POST /userRole (which also
         # adds the Cognito group membership) — nothing to do here.
-        self._mirror_user(sub=sub, email=spec["email"])
-        return sub
+        self._mirror_user(sub=sub, email=mirror_email)
+        return sub, created_user
 
     @staticmethod
     def _extract_sub(response: dict[str, Any]) -> str:
@@ -1014,9 +2009,11 @@ class LiveDirectory:
         rng.shuffle(chars)
         return "".join(chars)
 
-    def _mirror_user(self, *, sub: str, email: str) -> None:
+    def _mirror_user(self, *, sub: str, email: str | None) -> None:
         """Mirror the user into identity_user (parameterized SQL only; the
-        delivered seed store's get-or-create pattern)."""
+        delivered seed store's get-or-create pattern). A row that already
+        carries the desired email and active status is left untouched so a
+        re-run changes nothing."""
         from aurora_dsql_psycopg import connect  # type: ignore[import-untyped]
 
         conn = connect(host=self.dsql_endpoint, region=self.region, user="admin")
@@ -1024,15 +2021,18 @@ class LiveDirectory:
         try:
             with conn.transaction(), conn.cursor() as cursor:
                 cursor.execute(
-                    "SELECT id FROM identity_user WHERE user_id = %s", (sub,)
+                    "SELECT id, email, status FROM identity_user WHERE user_id = %s",
+                    (sub,),
                 )
                 row = cursor.fetchone()
+            if row is not None and row[1] == email and str(row[2]) == "active":
+                return
             with conn.transaction(), conn.cursor() as cursor:
                 if row is None:
                     cursor.execute(
                         "INSERT INTO identity_user (user_id, email, status) "
-                        "VALUES (%s, %s, %s)",
-                        (sub, email, "active"),
+                        "VALUES (%s, %s, 'active')",
+                        (sub, email),
                     )
                 else:
                     cursor.execute(
@@ -1065,6 +2065,7 @@ def self_check() -> int:
 
     try:
         first = run_seed(api, directory, admin_token=admin_token)
+        writes_before_second = api.writes_issued
         second = run_seed(api, directory, admin_token=admin_token)
     except SeedError as exc:
         check("seed runs without error", False, str(exc))
@@ -1124,9 +2125,20 @@ def self_check() -> int:
         f"creates={second['creates']}",
     )
     check(
-        "second run state unchanged (same template/rule counts)",
-        len(api.templates) == 2 and len(api.rules) == 3,
-        f"templates={len(api.templates)} rules={len(api.rules)}",
+        "second run state unchanged (templates, rules, groups, projects, tasks)",
+        len(api.templates) == 2
+        and len(api.rules) == 3
+        and len(api.groups) == 2
+        and len(api.projects) == 4
+        and len(api.tasks) == 1,
+        f"templates={len(api.templates)} rules={len(api.rules)} "
+        f"groups={len(api.groups)} projects={len(api.projects)} "
+        f"tasks={len(api.tasks)}",
+    )
+    check(
+        "second run issues no writes (idempotent)",
+        api.writes_issued == writes_before_second,
+        f"new_writes={api.writes_issued - writes_before_second}",
     )
 
     # --- demo users in every role ----------------------------------------
@@ -1135,8 +2147,12 @@ def self_check() -> int:
         "admin": "admin",
         "pm-1": "customerProjectManager",
         "pm-2": "customerProjectManager",
+        "pm-3": "customerProjectManager",
         "pgm-1": "programManager",
         "internal-ro-1": "internalReadOnly",
+        "ops-1": "orderOperations",
+        "pm-noemail": "customerProjectManager",
+        "u-9": "customerProjectManager",
     }
     for username, role in expected_users.items():
         sub = subs.get(username, "")
@@ -1147,12 +2163,15 @@ def self_check() -> int:
             and api._user_holds_role(sub, role),
         )
     check(
-        "fail-safe deactivated target is disabled",
+        "fail-safe deactivated targets are disabled (pm-deactivated and u-9)",
         any(
             u["id"] == subs.get("pm-deactivated") and u["status"] == "disabled"
             for u in api.users
         )
-        and first["deactivated"] == 1
+        and any(
+            u["id"] == subs.get("u-9") and u["status"] == "disabled" for u in api.users
+        )
+        and first["deactivated"] == 2
         and second["deactivated"] == 0,
     )
 
@@ -1209,6 +2228,186 @@ def self_check() -> int:
             (pm2_sub, "customer-a"),
             (pm2_sub, "customer-b"),
         },
+    )
+
+    # --- group scenario (assign-projects-through-user-groups) ------------
+    pm3_sub = subs.get("pm-3", "")
+    pm_noemail_sub = subs.get("pm-noemail", "")
+    ops1_sub = subs.get("ops-1", "")
+    u9_sub = subs.get("u-9", "")
+
+    groups_by_name = {str(g.get("name")): g for g in api.groups}
+    g1 = groups_by_name.get("Connectivity PMs")
+    g2 = groups_by_name.get("Field Services")
+    check("user group Connectivity PMs exists", g1 is not None)
+    check("user group Field Services exists", g2 is not None)
+    g1_id = str(g1["id"]) if g1 is not None else ""
+    if g1 is not None:
+        g1_admins = {str(a.get("id")) for a in g1.get("administrators", [])}
+        g1_members = {
+            str(m["user"]["id"]): m
+            for m in g1.get("members", [])
+            if isinstance(m, dict) and isinstance(m.get("user"), dict)
+        }
+        g1_customers = {str(c.get("id")) for c in g1.get("coveredCustomers", [])}
+        check("Connectivity PMs admin is pm-1", g1_admins == {pm1_sub})
+        check(
+            "Connectivity PMs members are pm-2 and pm-noemail",
+            set(g1_members) == {pm2_sub, pm_noemail_sub},
+            f"members={len(g1_members)}",
+        )
+        check(
+            "Connectivity PMs shows pm-2 by email",
+            g1_members.get(pm2_sub, {}).get("displayName") == "pm-2@example.internal",
+        )
+        check(
+            "Connectivity PMs shows pm-noemail by identifier",
+            g1_members.get(pm_noemail_sub, {}).get("displayName") == pm_noemail_sub,
+        )
+        check(
+            "Connectivity PMs covers customer-b",
+            g1_customers == {"customer-b"},
+            f"covered={len(g1_customers)}",
+        )
+    if g2 is not None:
+        g2_admins = {str(a.get("id")) for a in g2.get("administrators", [])}
+        g2_members = {
+            str(m["user"]["id"])
+            for m in g2.get("members", [])
+            if isinstance(m, dict) and isinstance(m.get("user"), dict)
+        }
+        g2_customers = {str(c.get("id")) for c in g2.get("coveredCustomers", [])}
+        check("Field Services admin is pm-3", g2_admins == {pm3_sub})
+        check("Field Services member is pm-2", g2_members == {pm2_sub})
+        check(
+            "Field Services covers customer-a",
+            g2_customers == {"customer-a"},
+            f"covered={len(g2_customers)}",
+        )
+    check(
+        "group scenario rows created once (2 groups, 3 memberships)",
+        first["creates_by_kind"].get("groups", 0) == 2
+        and first["creates_by_kind"].get("group_members", 0) == 3
+        and second["creates_by_kind"].get("groups", 0) == 0
+        and second["creates_by_kind"].get("group_members", 0) == 0,
+    )
+
+    projects_by_name = {str(p.get("name")): p for p in api.projects}
+    p1 = projects_by_name.get(UNASSIGNED_PROJECT_NAME)
+    p2 = projects_by_name.get(GROUP_QUEUE_PROJECT_NAME)
+    p3 = projects_by_name.get(OWNED_PROJECT_NAME)
+    p4 = projects_by_name.get(CLOSED_PROJECT_NAME)
+    check(
+        "unassigned project exists with no owner and no group",
+        p1 is not None
+        and p1.get("state") == "active"
+        and p1.get("ownerUserId") is None
+        and p1.get("ownerGroupId") is None,
+    )
+    check(
+        "group-queue project waits in Connectivity PMs queue",
+        p2 is not None
+        and p2.get("state") == "active"
+        and p2.get("ownerGroupId") == g1_id
+        and p2.get("ownerGroupName") == "Connectivity PMs"
+        and p2.get("ownerDisplayName") == "Connectivity PMs"
+        and p2.get("ownerUserId") is None,
+    )
+    check(
+        "owned project is owned by pm-1",
+        p3 is not None
+        and p3.get("ownerUserId") == pm1_sub
+        and p3.get("ownerGroupId") is None
+        and p3.get("ownerDisplayName") == "pm-1@example.internal",
+    )
+    check(
+        "closed project exists in state closed",
+        p4 is not None and p4.get("state") == "closed",
+    )
+    if p4 is not None:
+        closure = next(
+            (
+                c
+                for c in api.checklists
+                if c["customerProjectId"] == p4["id"] and c.get("kind") == "closure"
+            ),
+            None,
+        )
+        closure_items = [
+            i
+            for i in api.checklist_items
+            if closure is not None and i["projectChecklistId"] == closure["id"]
+        ]
+        acceptance = next(
+            (a for a in api.acceptances if a["customerProjectId"] == p4["id"]),
+            None,
+        )
+        check(
+            "closed project mandatory closure items are complete",
+            closure is not None
+            and bool(closure_items)
+            and all(i["state"] == "complete" for i in closure_items if i["mandatory"]),
+        )
+        check(
+            "closed project has a captured customer acceptance",
+            acceptance is not None
+            and acceptance.get("evidenceReference") == CLOSURE_EVIDENCE_REFERENCE,
+        )
+    overdue_task = next(
+        (
+            t
+            for t in api.tasks
+            if t.get("title") == OVERDUE_TASK_TITLE
+            and p3 is not None
+            and t.get("customerProjectId") == p3.get("id")
+        ),
+        None,
+    )
+    check(
+        "overdue task seeded on pm-1's project",
+        overdue_task is not None
+        and overdue_task.get("owner") == pm1_sub
+        and overdue_task.get("status") == "open"
+        and overdue_task.get("dueDate") == OVERDUE_TASK_DUE_DATE,
+    )
+    overdue_status, overdue_items = api.request(
+        "GET", "/overdueTask", token=admin_token
+    )
+    check(
+        "overdue task is listed by /overdueTask",
+        overdue_status == 200
+        and isinstance(overdue_items, list)
+        and any(
+            isinstance(item, dict) and item.get("title") == OVERDUE_TASK_TITLE
+            for item in overdue_items
+        ),
+    )
+    pm_noemail_user = next(
+        (
+            api._public_user(u)
+            for u in api.users
+            if u["id"] == pm_noemail_sub and pm_noemail_sub
+        ),
+        None,
+    )
+    check(
+        "pm-noemail exists with no email and displays by identifier",
+        pm_noemail_user is not None
+        and pm_noemail_user.get("email") is None
+        and pm_noemail_user.get("displayName") == pm_noemail_sub,
+    )
+    ops_user = next((u for u in api.users if u["id"] == ops1_sub and ops1_sub), None)
+    check(
+        "ops-1 holds only the orderOperations role",
+        ops_user is not None
+        and ops_user.get("status") == "active"
+        and api._role_names(ops1_sub) == {"orderOperations"},
+    )
+    check(
+        "u-9 is deactivated",
+        any(u["id"] == u9_sub and u["status"] == "disabled" for u in api.users)
+        and first["deactivated"] == 2
+        and second["deactivated"] == 0,
     )
 
     if failures:

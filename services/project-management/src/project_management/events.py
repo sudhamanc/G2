@@ -189,12 +189,29 @@ _writer = OutboxWriter(OUTBOX_TABLE)
 OUTBOX = OutboxBinding(table=OUTBOX_TABLE, publisher=deps.get_publisher)
 
 
+def _id_text(value: Any) -> str | None:
+    """Render a database id as the string the contracts' JSON payloads require.
+
+    psycopg returns ``uuid.UUID`` for the uuid columns (``owner_group_id``,
+    ``previous_owner_group_id``, ``target_group_id`` and the uuid primary keys);
+    a raw UUID in a resource body or CloudEvents payload fails JSON
+    serialization (D-1). ``None`` stays ``None`` (nullable ids are omitted by
+    ``without_none`` or emitted as JSON null where the contract says so)."""
+    return str(value) if value is not None else None
+
+
 # --------------------------------------------------------------------------
 # Resource mapping (shared by the event bodies and the read handlers)
 # --------------------------------------------------------------------------
 
 
-def project_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any]:
+def project_to_resource(
+    row: dict[str, Any],
+    base_path: str,
+    *,
+    owner_display_name: str | None = None,
+    owner_group_name: str | None = None,
+) -> dict[str, Any]:
     """The ``CustomerProject`` resource (contract › CustomerProject).
 
     add-pm-assignment-and-checklists (M01): the resource carries ``ownerUserId``
@@ -203,8 +220,21 @@ def project_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any]:
     never through PATCH) and ``executionReadiness`` (``pending | ready``).
     ``ownerUserId`` is explicitly nullable and meaningful, so it is always
     present (the platform's omit-None convention does not apply to it);
-    ``executionReadiness`` defaults to ``pending``."""
+    ``executionReadiness`` defaults to ``pending``.
+
+    assign-projects-through-user-groups (task 4.1; contract › CustomerProject
+    1.6.0): one owner at a time — a user group (``ownerGroupId`` with
+    ``ownerUserId`` null) or a person (``ownerUserId`` with no group fields).
+    ``ownerDisplayName`` is the owner label the caller resolved from the
+    identity directory, in its own field (the directory display name for a
+    person, the owning group's name for a group; omitted while unassigned), and
+    ``ownerGroupName`` is the owning group's name (group-owned only). A
+    group-owned row with no label passed falls back to the group's name."""
     resource_id = str(row["id"])
+    group_id = _id_text(row.get("owner_group_id"))
+    label = owner_display_name
+    if group_id is not None and label is None:
+        label = owner_group_name
     resource = domain.without_none(
         {
             "id": resource_id,
@@ -217,9 +247,16 @@ def project_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any]:
             "source": row["source"],
             "createdDate": domain.iso(row.get("created_at")),
             "lastUpdated": domain.iso(row.get("updated_at")),
+            # assign-projects-through-user-groups (task 4.1; contract ›
+            # CustomerProjectFields 1.6.0): omitted when null (group-owned and
+            # unassigned rows carry no group owner / no label). The uuid column
+            # ids are rendered as strings (D-1).
+            "ownerGroupId": group_id,
+            "ownerGroupName": owner_group_name,
+            "ownerDisplayName": label,
         }
     )
-    resource["ownerUserId"] = row.get("owner_user_id")
+    resource["ownerUserId"] = _id_text(row.get("owner_user_id"))
     resource["executionReadiness"] = row.get("execution_readiness") or "pending"
     return resource
 
@@ -323,13 +360,22 @@ def ra_item_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any]:
     )
 
 
-def task_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any]:
+def task_to_resource(
+    row: dict[str, Any],
+    base_path: str,
+    *,
+    owner_display_name: str | None = None,
+) -> dict[str, Any]:
     """The ``ProjectTask`` resource (contract › ProjectTask).
 
     add-pm-assignment-and-checklists (M03): ``owner`` is relaxed to nullable
     (a task on an unassigned project has no owner) and dropped from ``required``
     — so it is **always present** (``null`` for an owner-less task), unlike the
-    omit-None convention for the other optional attributes."""
+    omit-None convention for the other optional attributes.
+
+    assign-projects-through-user-groups (task 4.1; contract › ProjectTask
+    1.6.0): ``ownerDisplayName`` is the owner label the caller resolved in its
+    own field, omitted when absent (an owner-less task has no label)."""
     resource_id = str(row["id"])
     resource = domain.without_none(
         {
@@ -341,6 +387,7 @@ def task_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any]:
             "title": row["title"],
             "description": row.get("description"),
             "owner": row.get("owner"),
+            "ownerDisplayName": owner_display_name,
             "status": row["status"],
             "dueDate": domain.iso(row.get("due_date")),
             "transitions": row.get("transitions") or [],
@@ -447,33 +494,50 @@ def project_assignment_change_spec(
     project_id: str,
     customer_external_id: str | None,
     previous_owner_user_id: str | None,
-    owner_user_id: str,
+    owner_user_id: str | None,
     mode: str,
     actor_user_id: str,
     assigned_at: datetime,
+    previous_owner_group_id: str | None = None,
+    owner_group_id: str | None = None,
     order_id: str | None = None,
 ) -> EventSpec:
     """``CustomerProjectAssignmentChangeEvent`` (contract ›
     CustomerProjectAssignmentChangeEventBody — a **flat** body, not
     resource-wrapped). ``subject`` = the project id; ``orderid`` where the
     project's originating order is known (optional; the creation path passes
-    it, a manual command has no order tie at command time)."""
+    it, a manual command has no order tie at command time).
+
+    assign-projects-through-user-groups (task 4.1; contract ›
+    CustomerProjectAssignmentChangeEventBody 1.4.0): the owner is one of a
+    person or a user group, so the body carries the **nullable pairs**
+    ``previousOwnerUserId`` / ``previousOwnerGroupId`` and ``ownerUserId`` /
+    ``ownerGroupId`` — all four always present (a claim from a group's queue
+    carries ``previousOwnerGroupId`` and a null ``previousOwnerUserId``). Only
+    identifiers and the mode ride the payload: no display name, email or token
+    ever enters it (threat-model T7)."""
+    project_id_text = str(project_id)
     assignment: dict[str, Any] = {
-        "previousOwnerUserId": previous_owner_user_id,
-        "ownerUserId": owner_user_id,
+        "previousOwnerUserId": _id_text(previous_owner_user_id),
+        "previousOwnerGroupId": _id_text(previous_owner_group_id),
+        "ownerUserId": _id_text(owner_user_id),
+        "ownerGroupId": _id_text(owner_group_id),
         "mode": mode,
-        "actorUserId": actor_user_id,
+        "actorUserId": str(actor_user_id),
         "assignedAt": assigned_at.isoformat(),
     }
-    event: dict[str, Any] = {"customerProjectId": project_id, "assignment": assignment}
+    event: dict[str, Any] = {
+        "customerProjectId": project_id_text,
+        "assignment": assignment,
+    }
     if customer_external_id is not None:
-        event["customerExternalId"] = customer_external_id
+        event["customerExternalId"] = str(customer_external_id)
     return EventSpec(
         component=COMPONENT,
         event_type=CUSTOMER_PROJECT_ASSIGNMENT_CHANGE,
-        subject=project_id,
+        subject=project_id_text,
         event=event,
-        order_id=order_id,
+        order_id=_id_text(order_id),
     )
 
 
@@ -942,23 +1006,29 @@ def write_project_assignment_change_event(
     project_id: str,
     customer_external_id: str | None,
     previous_owner_user_id: str | None,
-    owner_user_id: str,
+    owner_user_id: str | None,
     mode: str,
     actor_user_id: str,
     assigned_at: datetime,
+    previous_owner_group_id: str | None = None,
+    owner_group_id: str | None = None,
     order_id: str | None = None,
 ) -> OutboxRow:
     """Write the ``CustomerProjectAssignmentChangeEvent`` outbox row **inside
     the caller's transaction** — the same transaction as the conditional
     ownership update and its history row (D10). Rejected commands publish
-    nothing (the row is written only inside the successful transaction)."""
+    nothing (the row is written only inside the successful transaction). The
+    group-owner pair (``previous_owner_group_id`` / ``owner_group_id``) rides
+    the nullable owner fields (contract 1.4.0; ids and mode only)."""
     return _writer.write(
         conn,
         project_assignment_change_spec(
             project_id=project_id,
             customer_external_id=customer_external_id,
             previous_owner_user_id=previous_owner_user_id,
+            previous_owner_group_id=previous_owner_group_id,
             owner_user_id=owner_user_id,
+            owner_group_id=owner_group_id,
             mode=mode,
             actor_user_id=actor_user_id,
             assigned_at=assigned_at,

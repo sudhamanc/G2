@@ -14,12 +14,14 @@ from galaxy_common.testing import make_api_event
 
 from project_management import (
     appointments,
+    assignment,
     documents,
     notes,
     overrides,
     reads,
     reports,
     router,
+    workspace,
     writes,
 )
 from project_management.config import BASE_PATH
@@ -431,3 +433,243 @@ def test_literal_upload_intent_is_not_shadowed_by_document_id(
         make_api_event(method="GET", path=f"{BASE_PATH}/document/{uuid.uuid4()}"), None
     )
     assert response2 is get_sentinel
+
+
+# --------------------------------------------------------------------------
+# assign-projects-through-user-groups — the group queue and assignment-target
+# reads (task 4.4; contracts/openapi/project-management.yaml 1.6.0)
+# --------------------------------------------------------------------------
+
+#: The two additive read routes (contracts/openapi/project-management.yaml
+#: 1.6.0): ``listGroupQueue`` and ``listAssignmentTarget``.
+ASSIGNMENT_READ_ROUTES: list[tuple[str, str, Any]] = [
+    ("GET", f"{BASE_PATH}/groupQueue", assignment.list_group_queue_handler),
+    (
+        "GET",
+        f"{BASE_PATH}/assignmentTarget",
+        assignment.list_assignment_target_handler,
+    ),
+]
+
+#: The delivered routes the task 4.4 verify names: the ownership queues and the
+#: rule CRUD keep dispatching as delivered.
+DELIVERED_ASSIGNMENT_ROUTES: list[tuple[str, str, Any]] = [
+    ("GET", f"{BASE_PATH}/customerProject", reads.list_customer_project_handler),
+    ("GET", f"{BASE_PATH}/unassignedQueue", assignment.list_unassigned_queue_handler),
+    ("GET", f"{BASE_PATH}/myFollowUps", workspace.list_my_follow_ups_handler),
+    ("GET", f"{BASE_PATH}/overdueTask", workspace.list_overdue_task_handler),
+    (
+        "GET",
+        f"{BASE_PATH}/projectAssignmentRule",
+        assignment.list_project_assignment_rule_handler,
+    ),
+    (
+        "POST",
+        f"{BASE_PATH}/projectAssignmentRule",
+        assignment.create_project_assignment_rule_handler,
+    ),
+    (
+        "GET",
+        f"{BASE_PATH}/projectAssignmentRule/{{id}}",
+        assignment.get_project_assignment_rule_handler,
+    ),
+    (
+        "PATCH",
+        f"{BASE_PATH}/projectAssignmentRule/{{id}}",
+        assignment.patch_project_assignment_rule_handler,
+    ),
+    (
+        "DELETE",
+        f"{BASE_PATH}/projectAssignmentRule/{{id}}",
+        assignment.delete_project_assignment_rule_handler,
+    ),
+]
+
+
+@pytest.mark.parametrize(("method", "path_template", "handler"), ASSIGNMENT_READ_ROUTES)
+def test_every_assignment_read_route_dispatches(
+    method: str, path_template: str, handler: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each new read route dispatches to its assignment handler (the sentinel
+    proves the dispatch; the router reads the handler off ``assignment`` at
+    dispatch time)."""
+    sentinel = {"statusCode": 418, "body": "{}", "headers": {}}
+    called: list[Any] = []
+
+    def fake_handler(event: Any, context: Any) -> dict[str, Any]:
+        called.append((event, context))
+        return sentinel
+
+    attr = next(name for name, value in vars(assignment).items() if value is handler)
+    monkeypatch.setattr(assignment, attr, fake_handler)
+
+    path = path_template.replace("{id}", str(uuid.uuid4()))
+    event = make_api_event(method=method, path=path)
+    response = router.handler(event, None)
+    assert response is sentinel
+    assert called
+
+
+@pytest.mark.parametrize(
+    ("method", "path_template", "handler"), DELIVERED_ASSIGNMENT_ROUTES
+)
+def test_delivered_assignment_routes_still_dispatch(
+    method: str, path_template: str, handler: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The delivered assignment routes dispatch unchanged (no collision with
+    the two additive reads)."""
+    sentinel = {"statusCode": 418, "body": "{}", "headers": {}}
+    called: list[Any] = []
+
+    def fake_handler(event: Any, context: Any) -> dict[str, Any]:
+        called.append((event, context))
+        return sentinel
+
+    module = next(
+        mod
+        for mod in (*_OWNERS, assignment, workspace)
+        if handler in vars(mod).values()
+    )
+    attr = next(name for name, value in vars(module).items() if value is handler)
+    monkeypatch.setattr(module, attr, fake_handler)
+
+    path = path_template.replace("{id}", str(uuid.uuid4()))
+    event = make_api_event(method=method, path=path)
+    response = router.handler(event, None)
+    assert response is sentinel
+    assert called
+
+
+@pytest.mark.parametrize("resource", ["groupQueue", "assignmentTarget"])
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+def test_assignment_read_routes_have_no_other_contracted_method(
+    method: str, resource: str
+) -> None:
+    """The contract declares only GET on ``/groupQueue`` and
+    ``/assignmentTarget``; any other method is a TMF-shaped 404."""
+    response = router.handler(
+        make_api_event(method=method, path=f"{BASE_PATH}/{resource}"), None
+    )
+    assert response["statusCode"] == 404
+    body = json.loads(response["body"])
+    assert body["code"] == "404"
+    assert body["reason"] == "NotFound"
+
+
+@pytest.mark.parametrize("resource", ["groupQueue", "assignmentTarget"])
+def test_assignment_read_routes_have_no_item_path(resource: str) -> None:
+    """Neither new route has a parameterised ``{id}`` sibling in the contract
+    — no route is added outside the contract's paths."""
+    response = router.handler(
+        make_api_event(method="GET", path=f"{BASE_PATH}/{resource}/{uuid.uuid4()}"),
+        None,
+    )
+    assert response["statusCode"] == 404
+
+
+@pytest.mark.parametrize(
+    "path", [f"{BASE_PATH}/groupQueue", f"{BASE_PATH}/assignmentTarget"]
+)
+@pytest.mark.parametrize("reason", ["MissingToken", "InvalidToken"])
+def test_assignment_read_routes_refuse_missing_or_invalid_token_401_no_data(
+    path: str, reason: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A missing or invalid bearer token is a 401 TMF ``Error`` with no data
+    disclosed on both new read routes."""
+    from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
+    def fake_authenticate(event: Any, config: Any) -> None:
+        raise TmfApiError(TmfErrorKind.AUTHENTICATION, reason=reason)
+
+    monkeypatch.setattr("galaxy_common.handler.authenticate", fake_authenticate)
+    response = router.handler(make_api_event(method="GET", path=path), None)
+    assert response["statusCode"] == 401
+    body = json.loads(response["body"])
+    assert body["code"] == "401"
+    assert body["reason"] == reason
+    assert body["status"] == "401"
+    assert set(body) <= {
+        "code",
+        "reason",
+        "message",
+        "status",
+        "referenceError",
+        "@type",
+    }
+    assert "id" not in body
+    assert "name" not in body
+    headers = {key.lower(): value for key, value in response["headers"].items()}
+    assert headers["content-type"] == "application/json"
+    assert headers["x-correlation-id"]
+
+
+def test_group_queue_read_reaches_the_handler_through_the_router(
+    as_caller: Any,
+    vp: Any,
+    dsql: Any,
+    publisher: Any,
+    directory: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Through the router, the admin's ``GET /groupQueue`` reaches the real
+    handler: an empty page with the TMF630 paging headers, and the contract's
+    ``groupId`` UUID filter is validated by the handler (400 InvalidInput)."""
+    directory.patch(monkeypatch, "project_management.domain.assignment")
+    as_caller(ADMIN)
+    response = router.handler(
+        make_api_event(method="GET", path=f"{BASE_PATH}/groupQueue"), None
+    )
+    assert response["statusCode"] == 200
+    assert response["headers"]["x-total-count"] == "0"
+    assert response["headers"]["x-result-count"] == "0"
+    assert json.loads(response["body"]) == []
+    bad = router.handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE_PATH}/groupQueue",
+            query_string="groupId=not-a-uuid",
+        ),
+        None,
+    )
+    assert bad["statusCode"] == 400
+    assert json.loads(bad["body"])["reason"] == "InvalidInput"
+
+
+def test_assignment_target_read_reaches_the_handler_through_the_router(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any
+) -> None:
+    """Through the router, ``GET /assignmentTarget`` reaches the real handler:
+    the one-of-scope rule and the admin-only ``kind=group`` rule are enforced
+    by the handler's boundary validation, and an unknown project is 404."""
+    as_caller(ADMIN)
+    missing_scope = router.handler(
+        make_api_event(method="GET", path=f"{BASE_PATH}/assignmentTarget"), None
+    )
+    assert missing_scope["statusCode"] == 400
+    body = json.loads(missing_scope["body"])
+    assert body["reason"] == "InvalidInput"
+    assert body["message"] == (
+        "Exactly one of customerProjectId or projectTaskId is required"
+    )
+    group_on_task = router.handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE_PATH}/assignmentTarget",
+            query_string=f"projectTaskId={uuid.uuid4()}&kind=group",
+        ),
+        None,
+    )
+    assert group_on_task["statusCode"] == 400
+    assert json.loads(group_on_task["body"])["message"] == (
+        "kind=group is only offered for a customer project"
+    )
+    unknown_project = router.handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE_PATH}/assignmentTarget",
+            query_string=f"customerProjectId={uuid.uuid4()}",
+        ),
+        None,
+    )
+    assert unknown_project["statusCode"] == 404
+    assert json.loads(unknown_project["body"])["reason"] == "NotFound"

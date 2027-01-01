@@ -1,0 +1,498 @@
+# Test report: assign-projects-through-user-groups
+
+Verdict: **FAIL** — two open defects (D-1 blocker, D-2 major) plus one minor tooling gap
+(D-3). Every other runnable suite is green, every one of the 136 scenarios across the four
+spec deltas maps to at least one automated test (0 unmapped), and the three changed Python
+packages exceed the 80% line threshold. The verdict is FAIL because a production defect in
+the group-ownership serialization path makes five integration legs return HTTP 500 (D-1)
+and a delivered integration test is stale against the new rule-mode actor (D-2).
+
+Validation receipt: `61162952-8943-4d3d-9505-7e3dcdd4355e:1`
+Implementation digest: `00be79ef4def10bea4af0a08fcd1f27c83cd75c2d40e6a8d0763166aa8467172`
+Run: 2027-01-01T16:34:06Z · `9ec87ce1` (branch `change/assign-projects-through-user-groups`; working tree with the new tests)
+
+## Scope and changes under test
+
+Tasks 8.1–8.3 (harness and delivered-test alignment) and 9.1–9.5 (contract, integration,
+security, e2e suites, traceability and this report). Changed files (all within the declared
+13-file scope):
+
+- `tests/contract/identity_wsgi.py` — group-deletion guard wiring: healthy default (the
+  `GALAXY_PM_API_ENDPOINT_PARAMETER` name, a validated API Gateway base URL and a
+  project-management double answering `200` with `X-Total-Count: 0`), scriptable SSM/HTTP
+  failure seams (malformed values, missing env, 401/403/404/500, timeout, connection error,
+  redirect, malformed body), request/Authorization recording.
+- `tests/contract/test_user_groups.py` — new guard case tests (409 `GroupOwnsProjects` and
+  bounded message, 10-listed/120-char/`N more`; 503 mapping over ten failure modes and key
+  reuse; malformed/missing SSM with no request and no token sent; forwarded headers on the
+  204 path). Delivered `test_admin_deletes_user_group` and its exact 204 assertions are
+  untouched.
+- `tests/security/test_user_groups.py` — new guard security controls (non-admin 403 and
+  unknown group 404 before any guard request; no existence oracle; 409/503 delete nothing and
+  write no audit row; `group_deletion_blocked` metric; malformed SSM value never logged and
+  never sent a token). Delivered audit-set assertion unchanged; the search-field allow-list
+  gained the additive `displayName`/`userGroups` keys (identity-access 1.4.0).
+- `tests/contract/project_management_wsgi.py` — seeds extended (`owner_group_id`, group rows,
+  email/display-name precedence users including `pm-noemail`, the group admin/member and
+  disabled fixtures), store-independent policy evaluator for the five group decisions,
+  `on_call` scripting, `seed_group`/`seed_project`/`seed_group_project`/`seed_directory_user`.
+- `tests/security/test_pm_assignment_policy.py` — only the pinned drift fragment
+  `resourceTypes: ['ProjectCollection', 'ProjectRecord', 'UnassignedQueue', 'MyFollowUps',
+  'GroupQueue']`.
+- `tests/contract/test_project_management_contract.py` — operation count pin 91 → 93, the two
+  new 401 cases, and explicit contract shapes for the additive owner fields, `ownerGroupId`
+  filter, group-target rule pair, `groupQueue` paging/`fields=`/filter, `assignmentTarget`
+  scope/kind/search, and the closed `CustomerProjectPatch`.
+- `tests/contract/test_identity_access_contract.py` — explicit shapes for
+  `User.displayName`/`userGroups` (recorded name over email over identifier), member
+  `displayName`, and the 409 `GroupOwnsProjects` body. The conformance run added one
+  documented exclusion: `positive_data_acceptance` for `GET /user`, because a whitespace-only
+  `search` is schema-valid (`minLength: 1`) yet the contract documents a TMF 400 (pinned by
+  the explicit test); no other status, `Error` or schema assertion is weakened.
+- `tests/contract/test_assign_through_groups.py` (new, 15 tests) — `groupQueue`,
+  `assignmentTarget`, `assign`/`transfer` with `targetGroupId`, claim separation, idempotency
+  and the `Error` shapes driven through the extended project-management harness.
+- `tests/security/test_assign_through_groups.py` (new, 13 tests) — real-Cedar matrix over the
+  deployed policy text (5 new permits, 2 `has`-guards, policy count 20, `principal is User`,
+  no `GroupTarget` permit, deny-by-absence for `internalReadOnly`/M2M `Client`), the ISS-1 /
+  ADV-1 / ADV-7 claim refusal, m-5834 member assign/transfer denial, group-admin matrix and
+  revocations, group queue read with no project access, eligible-target allow/deny and
+  disclosure bounds, PGM group-target rule denial / admin allow, omitted `targetOwner` deny,
+  non-owner transfer, policy/directory outage 503, no-event refusals, deletion guard 409/503
+  and ADV-3 SSM base-URL validation, no publishing key in the runtime config/bundle.
+- `tests/integration/test_assign_through_groups.py` (new, 9 tests) — real router over a local
+  PostgreSQL 16 cluster built from the real migrations (`0160`–`0169`, `0022`), plus the
+  deletion-guard end-to-end against the identity-access WSGI harness's scriptable double.
+  **5 legs fail on D-1**; 4 pass.
+- `tests/e2e/project-assignment.spec.ts` (new, 21 tests, mocked auth/API at the browser
+  boundary; runs against a built portal preview) and
+  `tests/e2e/project-portal-pm-workspace.spec.ts` (two additive picker/owner-by-name tests,
+  suite-gated on credentials like the delivered spec).
+
+## Traceability
+
+Every `#### Scenario:` in the four spec deltas (identity-access 10, project-management 83,
+project-portal 38, studio 5 = 136 rows; scenario names verbatim). Module aliases:
+
+- `PM-UNIT` = `services/project-management/tests/test_assignment_handlers.py`;
+  `PM-DOMAIN` = `test_assignment_domain.py`; `PM-CREATE` = `test_creation_path.py`;
+  `PM-READS` = `test_reads.py`; `PM-WORKSPACE` = `test_pm_workspace_handlers.py`;
+  `PM-EVENTS` = `test_events.py`; `PM-REPO` = `test_repository.py`;
+  `PM-POLICY` = `tests/security/test_pm_assignment_policy.py`;
+  `PM-SEC` = `tests/security/test_project_management_security.py`.
+- `PM-CONTRACT` = `tests/contract/test_project_management_contract.py` (updated);
+  `ATG-CONTRACT` = `tests/contract/test_assign_through_groups.py` (new);
+  `ATG-SEC` = `tests/security/test_assign_through_groups.py` (new);
+  `ATG-INT` = `tests/integration/test_assign_through_groups.py` (new).
+- `IA-UNIT-U` / `IA-UNIT-G` = `services/identity-access/tests/test_users.py` / `test_groups.py`;
+  `IA-CONTRACT` = `tests/contract/test_identity_access_contract.py`;
+  `UG-CONTRACT` = `tests/contract/test_user_groups.py`;
+  `UG-SEC` = `tests/security/test_user_groups.py`;
+  `SEC-CONFIG` = `tests/security/test_assign_through_groups.py`.
+- `PORTAL-Q` / `PORTAL-GQ` / `PORTAL-PICK` / `PORTAL-REFUSAL` / `PORTAL-DETAIL` /
+  `PORTAL-OVER` / `PORTAL-FOLLOW` / `PORTAL-RO` / `PORTAL-LIVE` = the
+  `apps/project-portal/src/test/{queue,groupQueue,eligibleTargetDialog,refusal,projectDetail,
+  oversightOverdue,followups,readOnly,liveEvents}.test.tsx` suites;
+  `PORTAL-E2E` = `tests/e2e/project-assignment.spec.ts`;
+  `PORTAL-PM-E2E` = `tests/e2e/project-portal-pm-workspace.spec.ts`.
+- `INFRA` = the affected `infra/test/{web-hosting-stack,portal-events-stack,identity-stack,
+  project-management-stack,identity-access-stack,pm-assignment-config}.test.ts` suites.
+- `PENDING-11.1` = planned `tests/e2e/hosted-live-updates.spec.ts` tests (task 11.1, after
+  task 10.1's `infra/bin/galaxy.ts` turn); these rows also carry existing infra/unit evidence
+  where noted.
+
+Rows marked `PASS unit/contract; FAIL integration (D-1)` have passing unit/contract tests and
+an integration leg that fails on the open production defect D-1. Rows marked `PENDING
+(task 11.1)` map to tests not yet written by design (task 11.1); rows marked `PASS (partial);
+PENDING 11.1` have existing passing evidence plus a hosted leg due in 11.1.
+
+| Capability | Requirement | Scenario | Test(s) | Result |
+|---|---|---|---|---|
+| identity-access | The user directory provides a display name and group memberships | A directory search returns display names and group names | `IA-CONTRACT::test_user_reads_and_search_carry_display_name_and_user_groups`; `IA-UNIT-U::test_user_directory__search_returns_display_names_and_group_names` | PASS |
+| identity-access | The user directory provides a display name and group memberships | A user with an email address and no recorded name is displayed by email | `IA-CONTRACT::test_user_reads_and_search_carry_display_name_and_user_groups`; `IA-UNIT-U::test_user_directory__get_user_reports_email_display_name_and_no_groups` | PASS |
+| identity-access | The user directory provides a display name and group memberships | A user with neither a recorded name nor an email address is displayed by identifier | `IA-CONTRACT::test_user_reads_and_search_carry_display_name_and_user_groups`; `IA-UNIT-U::test_user_directory__get_user_without_name_or_email_uses_identifier` | PASS |
+| identity-access | The user directory provides a display name and group memberships | A user read reports the groups the user belongs to | `IA-CONTRACT::test_user_reads_and_search_carry_display_name_and_user_groups`; `IA-UNIT-U::test_user_directory__get_user_lists_group_names_with_ids` | PASS |
+| identity-access | The user directory provides a display name and group memberships | A user group read shows its members by display name | `IA-CONTRACT::test_group_and_member_reads_carry_member_display_names`; `IA-UNIT-G::test_group_read_shows_members_by_display_name` | PASS |
+| identity-access | The user directory provides a display name and group memberships | The group admin member search still discloses no roles or assignments | `IA-CONTRACT::test_group_and_member_reads_carry_member_display_names`; `UG-SEC::test_group_admin_search_returns_user_fields_only_and_no_leak`; `IA-UNIT-U::test_user_directory__group_admin_search_discloses_no_roles_or_assignments` | PASS |
+| identity-access | The user directory provides a display name and group memberships | Unauthenticated directory request is refused | `IA-CONTRACT::test_identity_access_api_conforms_to_contract`; `IA-UNIT-U::test_user_directory__unauthenticated_read_and_search_are_401` | PASS |
+| identity-access | A user group that owns projects cannot be deleted | Deleting a group that owns a project is refused | `UG-CONTRACT::test_delete_group_owning_projects_is_409_group_owns_projects`; `UG-SEC::test_delete_guard_409_and_503_delete_nothing_write_no_audit_and_emit_metric`; `IA-CONTRACT::test_delete_user_group_owning_projects_409_shape_matches_contract`; `IA-UNIT-G::test_delete_group_owning_projects_is_409_group_owns_projects_nothing_deleted`; `ATG-SEC::test_security__deletion_guard_409_503_nothing_deleted_and_ssm_base_url_validation`; `ATG-INT::test_deletion_guard_end_to_end_against_project_management_stub` | PASS |
+| identity-access | A user group that owns projects cannot be deleted | Deleting the group after its projects are reassigned succeeds | `UG-CONTRACT::test_delete_group_owning_projects_is_409_group_owns_projects`; `IA-UNIT-G::test_delete_group_after_reassignment_is_204_and_the_blocked_key_is_reusable`; `ATG-INT::test_deletion_guard_end_to_end_against_project_management_stub` | PASS |
+| identity-access | A user group that owns projects cannot be deleted | A group that owns no project still deletes as delivered | `UG-CONTRACT::test_admin_deletes_user_group`; `UG-CONTRACT::test_delete_group_guard_empty_result_runs_delivered_delete_with_forwarded_headers`; `UG-SEC::test_successful_group_changes_write_expected_audit_actions_and_targets`; `IA-UNIT-G::test_delete_group_owning_no_projects_runs_guard_then_delivered_204` | PASS |
+| project-management | Unassigned projects land in the unassigned queue | New project appears in the unassigned queue | `PM-UNIT::test_queue_lists_unassigned_and_gates_roles`; `PM-UNIT::test_unassigned_queue_returns_summary_only_entries`; `PM-CREATE::test_no_rule_match_leaves_project_in_queue` | PASS |
+| project-management | Unassigned projects land in the unassigned queue | Queue entry does not grant project access | `PM-READS::test_unassigned_customer_is_refused_no_data`; `PM-SEC::test_a_unassigned_pm_refused_on_all_sixteen_operations`; `ATG-SEC::test_router__group_queue_read_routes_and_direct_project_read_still_403` | PASS |
+| project-management | Unassigned projects land in the unassigned queue | Assignment removes the project from the queue | `PM-UNIT::test_claim_success_and_race_one_200_one_409`; `ATG-CONTRACT::test_admin_assigns_unassigned_project_to_group_with_event_and_history`; `PM-CONTRACT::test_claim_by_covering_pm_succeeds_records_history_and_publishes_event` | PASS |
+| project-management | Unassigned projects land in the unassigned queue | Queue is refused for unauthorized readers | `PM-UNIT::test_queue_refused_for_unauthorized_role`; `PM-SEC::test_a_non_pm_non_ops_caller_write_denied` | PASS |
+| project-management | Unassigned projects land in the unassigned queue | Unauthenticated queue request is refused | `PM-CONTRACT::test_new_operations_require_authentication`; `PM-READS::test_unauthenticated_request_is_refused_tmf_shape` | PASS |
+| project-management | Unassigned projects land in the unassigned queue | A group assignment moves the project to the group's queue | `ATG-INT::test_admin_group_assignment_moves_project_from_unassigned_queue_to_group_queue`; `ATG-CONTRACT::test_admin_assigns_unassigned_project_to_group_with_event_and_history`; `PM-CONTRACT::test_group_queue_read_paging_fields_entries_and_validation` | PASS unit/contract; FAIL integration (D-1) |
+| project-management | Projects are claimed, assigned and transferred through authorized modes | Project manager claims an unassigned project | `PM-UNIT::test_claim_success_and_race_one_200_one_409`; `PM-CONTRACT::test_claim_by_covering_pm_succeeds_records_history_and_publishes_event` | PASS |
+| project-management | Projects are claimed, assigned and transferred through authorized modes | Concurrent claims resolve to one winner | `PM-DOMAIN::test_two_claim_race_yields_exactly_one_winner_and_one_history_row`; `PM-UNIT::test_claim_success_and_race_one_200_one_409`; `ATG-CONTRACT::test_claim_of_person_owned_project_is_409_already_claimed_and_unauthenticated_401` | PASS |
+| project-management | Projects are claimed, assigned and transferred through authorized modes | Claim by a project manager who does not cover the project's customer is rejected | `PM-UNIT::test_claim_uncovered_caller_is_400_invalid_target`; `PM-CONTRACT::test_claim_by_non_covering_pm_is_400_invalid_target_no_mutation_no_event`; `ATG-CONTRACT::test_claim_group_owned_project_member_200_non_member_403_without_group_name` | PASS |
+| project-management | Projects are claimed, assigned and transferred through authorized modes | Program manager assigns a project manually | `PM-CONTRACT::test_assign_and_transfer_record_ownership_and_publish_events`; `PM-UNIT::test_assign_validates_target_coverage` | PASS |
+| project-management | Projects are claimed, assigned and transferred through authorized modes | Owning project manager transfers a project | `PM-CONTRACT::test_assign_and_transfer_record_ownership_and_publish_events`; `PM-DOMAIN::test_transfer_mode_is_recorded` | PASS |
+| project-management | Projects are claimed, assigned and transferred through authorized modes | Transfer by a project manager who does not own it is refused | `ATG-SEC::test_router__rule_group_target_pgm_deny_admin_allow_and_task_owner_omitted_deny`; `PM-UNIT::test_non_owner_pm_assign_or_transfer_on_owned_project_still_403` | PASS |
+| project-management | Projects are claimed, assigned and transferred through authorized modes | Assignment to an invalid target is rejected | `ATG-CONTRACT::test_assign_and_transfer_target_validation_400_exact_messages`; `PM-CONTRACT::test_assignment_to_invalid_or_uncovered_target_is_400_invalid_target`; `PM-DOMAIN::test_coverage_guard_rejects_non_pm`; `PM-DOMAIN::test_coverage_guard_rejects_inactive_user` | PASS |
+| project-management | Projects are claimed, assigned and transferred through authorized modes | Assignment to a target outside the project's customer coverage is rejected | `ATG-CONTRACT::test_assign_and_transfer_target_validation_400_exact_messages`; `PM-CONTRACT::test_assignment_to_invalid_or_uncovered_target_is_400_invalid_target`; `PM-DOMAIN::test_coverage_guard_rejects_uncovered_target` | PASS |
+| project-management | Projects are claimed, assigned and transferred through authorized modes | Assignment fails closed when the identity directory is unreachable | `PM-CONTRACT::test_assignment_fails_closed_503_when_identity_directory_unreachable`; `PM-DOMAIN::test_coverage_guard_fails_closed_503_when_directory_unreachable`; `ATG-SEC::test_router__outages_fail_closed_503_and_refusals_publish_no_event` | PASS |
+| project-management | Projects are claimed, assigned and transferred through authorized modes | Duplicate assignment submission is idempotent | `PM-UNIT::test_idempotent_replay_returns_the_original_body_without_second_write`; `ATG-CONTRACT::test_command_idempotency_key_required_replay_and_refused_key_reusable`; `PM-CONTRACT::test_claim_by_covering_pm_succeeds_records_history_and_publishes_event` | PASS |
+| project-management | Projects are claimed, assigned and transferred through authorized modes | Admin assigns a project to a user group | `ATG-CONTRACT::test_admin_assigns_unassigned_project_to_group_with_event_and_history`; `ATG-INT::test_admin_group_assignment_moves_project_from_unassigned_queue_to_group_queue` | PASS unit/contract; FAIL integration (D-1) |
+| project-management | Projects are claimed, assigned and transferred through authorized modes | Admin assigns a project to themselves when eligible | `PM-UNIT::test_admin_assigns_themselves_when_eligible_is_200`; `PM-UNIT::test_admin_assigning_themselves_without_pm_role_is_400_naming_condition` | PASS |
+| project-management | Projects are claimed, assigned and transferred through authorized modes | A project manager claims a project waiting in their group's queue | `ATG-INT::test_member_claims_from_group_queue_clears_group_owner`; `ATG-CONTRACT::test_claim_group_owned_project_member_200_non_member_403_without_group_name`; `ATG-SEC::test_router__claim_group_owned_member_allows_and_non_member_covering_pm_denies`; `PM-UNIT::test_member_claims_group_owned_project_is_200_and_clears_group` | PASS unit/contract; FAIL integration (D-1) |
+| project-management | Rule-based automatic assignment applies at project creation | Matching rule assigns the owner at creation | `PM-CREATE::test_rule_match_assigns_at_creation_not_in_queue`; `PM-DOMAIN::test_rule_first_match_wins_by_priority`; `PM-DOMAIN::test_rule_assignment_publishes_assignment_event_after_commit` | PASS |
+| project-management | Rule-based automatic assignment applies at project creation | No matching rule leaves the project unassigned | `PM-CREATE::test_no_rule_match_leaves_project_in_queue`; `PM-DOMAIN::test_rule_no_match_leaves_unassigned` | PASS |
+| project-management | Rule-based automatic assignment applies at project creation | Rule with an invalid target leaves the project unassigned | `PM-CREATE::test_deactivated_target_leaves_project_unassigned`; `PM-DOMAIN::test_rule_inactive_target_leaves_unassigned` | PASS |
+| project-management | Rule-based automatic assignment applies at project creation | Rule target not covering the project's customer leaves the project unassigned | `PM-CREATE::test_non_covering_target_leaves_project_unassigned`; `PM-DOMAIN::test_rule_target_not_covering_leaves_unassigned` | PASS |
+| project-management | Rule-based automatic assignment applies at project creation | Rule change takes effect for the next project | `PM-CREATE::test_rule_change_takes_effect_for_the_next_project` | PASS |
+| project-management | Rule-based automatic assignment applies at project creation | Unauthorized rule maintenance is refused | `PM-UNIT::test_rule_patch_out_of_pgm_scope_is_403_unchanged`; `ATG-SEC::test_router__rule_group_target_pgm_deny_admin_allow_and_task_owner_omitted_deny` | PASS |
+| project-management | Rule-based automatic assignment applies at project creation | Program manager maintains a rule within the oversight scope | `PM-UNIT::test_rule_create_audits_and_is_scoped`; `PM-UNIT::test_rule_patch_in_pgm_scope_is_200_audited`; `PM-POLICY::test_policy__pgm_oversight_read_assign_and_rule_scope_matrix` | PASS |
+| project-management | Rule-based automatic assignment applies at project creation | Program manager rule maintenance outside the oversight scope is refused | `PM-UNIT::test_rule_patch_out_of_pgm_scope_is_403_unchanged`; `PM-POLICY::test_policy__pgm_oversight_read_assign_and_rule_scope_matrix` | PASS |
+| project-management | Rule-based automatic assignment applies at project creation | A rule targeting a user group assigns the project to the group's queue | `PM-CREATE::test_rule_group_target_assigns_creation_to_group_queue`; `PM-DOMAIN::test_rule_group_target_assigns_project_to_group_queue`; `ATG-INT::test_group_target_rule_assigns_at_creation_and_deleted_group_leaves_unassigned` | PASS unit/contract; FAIL integration (D-1) |
+| project-management | Rule-based automatic assignment applies at project creation | A rule whose target group was deleted leaves the project unassigned | `PM-CREATE::test_rule_group_target_missing_leaves_project_unassigned`; `PM-DOMAIN::test_rule_group_target_missing_skips_target_group_missing`; `ATG-INT::test_group_target_rule_assigns_at_creation_and_deleted_group_leaves_unassigned` | PASS unit/contract; FAIL integration (D-1) |
+| project-management | Rule-based automatic assignment applies at project creation | A program manager cannot maintain a rule targeting a user group | `PM-UNIT::test_admin_creates_group_target_rule_and_pgm_is_403`; `PM-UNIT::test_pgm_cannot_patch_a_rule_to_a_group_target`; `ATG-SEC::test_router__rule_group_target_pgm_deny_admin_allow_and_task_owner_omitted_deny` | PASS |
+| project-management | Tasks default to the project's project manager and are reassignable | Task defaults to the project's project manager | `PM-WORKSPACE::test_follow_ups_contain_only_the_caller_entries`; `PM-WORKSPACE::test_task_transfer_to_active_user_shows_new_owner_by_name` | PASS |
+| project-management | Tasks default to the project's project manager and are reassignable | Task on an unassigned project has no owner | `PM-WORKSPACE::test_follow_ups_drop_completed_bypassed_and_unassigned_tasks` | PASS |
+| project-management | Tasks default to the project's project manager and are reassignable | Task on a group-owned project has no owner | `PM-WORKSPACE::test_group_owned_project_task_default_owner_is_null`; `ATG-INT::test_task_created_on_group_owned_project_has_no_owner` | PASS |
+| project-management | Tasks default to the project's project manager and are reassignable | Task ownership cannot be given to a user group | `PM-WORKSPACE::test_task_transfer_to_user_group_is_refused_invalid_target`; `PM-UNIT::test_task_transfer_to_a_user_group_is_400_not_a_person`; `PM-DOMAIN::test_task_target_group_is_refused_before_the_active_user_check` | PASS |
+| project-management | Tasks default to the project's project manager and are reassignable | Program manager reassigns a task | `PM-WORKSPACE::test_task_transfer_to_active_user_shows_new_owner_by_name`; `PM-CONTRACT::test_assignment_to_invalid_or_uncovered_target_is_400_invalid_target` | PASS |
+| project-management | Tasks default to the project's project manager and are reassignable | Task reassignment to an active target is evented via the task update | `PM-WORKSPACE::test_task_transfer_to_active_user_shows_new_owner_by_name`; `PM-WORKSPACE::test_task_transfer_to_active_user_shows_new_owner_by_name` | PASS |
+| project-management | Tasks default to the project's project manager and are reassignable | Task reassignment to an inactive target is rejected | `PM-WORKSPACE::test_task_transfer_to_unknown_target_keeps_active_user_refusal`; `PM-DOMAIN::test_coverage_guard_rejects_inactive_user` | PASS |
+| project-management | Tasks default to the project's project manager and are reassignable | Unauthorized reassignment is refused | `PM-UNIT::test_non_owner_pm_assign_or_transfer_on_owned_project_still_403` | PASS |
+| project-management | Tasks default to the project's project manager and are reassignable | A group admin cannot reassign a task on a group-owned project | `ATG-SEC::test_router__rule_group_target_pgm_deny_admin_allow_and_task_owner_omitted_deny`; `PM-WORKSPACE::test_group_owned_project_task_default_owner_is_null` | PASS |
+| project-management | Projects assigned to a user group wait in that group's queue | Group queue lists the waiting project to a member | `PM-CONTRACT::test_group_queue_read_paging_fields_entries_and_validation`; `ATG-SEC::test_router__group_queue_read_routes_and_direct_project_read_still_403`; `PM-UNIT::test_group_queue_member_reads_page_with_paging_headers_and_fields`; `PM-DOMAIN::test_list_group_queue_scope_is_member_union_administered` | PASS |
+| project-management | Projects assigned to a user group wait in that group's queue | Group admin reads the queue of the group they administer | `ATG-CONTRACT::test_group_queue_group_id_filter_and_outsider_403_no_oracle`; `ATG-SEC::test_router__group_queue_read_routes_and_direct_project_read_still_403`; `PM-UNIT::test_group_admin_reads_an_administered_group_queue` | PASS |
+| project-management | Projects assigned to a user group wait in that group's queue | A caller outside the group cannot read its queue | `ATG-CONTRACT::test_group_queue_group_id_filter_and_outsider_403_no_oracle`; `ATG-SEC::test_router__group_queue_read_routes_and_direct_project_read_still_403`; `PM-UNIT::test_group_queue_named_group_filter_and_outsider_refusal`; `PM-UNIT::test_group_queue_refuses_callers_without_group_authority` | PASS |
+| project-management | Projects assigned to a user group wait in that group's queue | Unauthenticated group queue request is refused | `ATG-CONTRACT::test_group_queue_401_400_and_policy_fail_closed_shapes`; `PM-CONTRACT::test_new_operations_require_authentication` | PASS |
+| project-management | Projects assigned to a user group wait in that group's queue | Reading a group's queue does not grant project access | `ATG-SEC::test_router__group_queue_read_routes_and_direct_project_read_still_403` | PASS |
+| project-management | Projects assigned to a user group wait in that group's queue | Assigning a project to another group moves it between queues | `ATG-CONTRACT::test_assign_between_groups_transfer_to_person_and_closed_project_409`; `PM-DOMAIN::test_transition_group_to_group` | PASS |
+| project-management | Projects assigned to a user group wait in that group's queue | Idempotent re-submission of a group assignment returns the original result | `ATG-CONTRACT::test_command_idempotency_key_required_replay_and_refused_key_reusable`; `PM-UNIT::test_idempotent_replay_returns_the_original_body_without_second_write` | PASS |
+| project-management | Projects assigned to a user group wait in that group's queue | Assigning a person-owned project to a group clears the person owner | `PM-DOMAIN::test_transition_person_to_group`; `ATG-SEC::test_policy__group_queue_claim_and_assign_matrix` | PASS |
+| project-management | Platform admins assign any project to any user group or eligible person | Admin assigns a group-owned project to an eligible person | `PM-UNIT::test_admin_assigns_group_owned_project_to_eligible_person_is_200`; `PM-DOMAIN::test_transition_group_to_person`; `ATG-CONTRACT::test_assign_between_groups_transfer_to_person_and_closed_project_409` | PASS |
+| project-management | Platform admins assign any project to any user group or eligible person | Admin reassigns a project between two groups | `PM-UNIT::test_admin_reassigns_group_owned_project_between_groups_is_200`; `ATG-CONTRACT::test_assign_between_groups_transfer_to_person_and_closed_project_409` | PASS |
+| project-management | Platform admins assign any project to any user group or eligible person | Admin is not offered as a target when they are not eligible | `PM-UNIT::test_admin_assigning_themselves_without_pm_role_is_400_naming_condition`; `PM-UNIT::test_admin_assigns_themselves_when_eligible_is_200` | PASS |
+| project-management | Platform admins assign any project to any user group or eligible person | Admin cannot assign to a user who is not an active project manager | `PM-UNIT::test_admin_assign_invalid_person_target_is_400_naming_condition`; `ATG-CONTRACT::test_assign_and_transfer_target_validation_400_exact_messages` | PASS |
+| project-management | Platform admins assign any project to any user group or eligible person | Admin assignment of a closed project is refused | `PM-UNIT::test_closed_project_is_409_after_the_cedar_decision`; `ATG-CONTRACT::test_assign_between_groups_transfer_to_person_and_closed_project_409` | PASS |
+| project-management | Platform admins assign any project to any user group or eligible person | Duplicate admin assignment is idempotent | `ATG-CONTRACT::test_command_idempotency_key_required_replay_and_refused_key_reusable`; `PM-UNIT::test_idempotent_replay_returns_the_original_body_without_second_write` | PASS |
+| project-management | Group admins assign their groups' projects to group members | Group admin assigns a queued project to a member | `ATG-INT::test_group_admin_assigns_member_who_then_sees_project_in_my_follow_ups`; `ATG-CONTRACT::test_group_admin_assigns_member_and_refusals_name_the_failing_condition`; `ATG-SEC::test_router__claim_group_owned_member_allows_and_non_member_covering_pm_denies`; `PM-UNIT::test_group_admin_assigns_member_is_200_with_group_context` | PASS unit/contract; FAIL integration (D-1) |
+| project-management | Group admins assign their groups' projects to group members | A group admin who is a member assigns a queued project to themselves | `PM-UNIT::test_group_admin_who_is_member_assigns_themselves_is_200` | PASS |
+| project-management | Group admins assign their groups' projects to group members | Group admin cannot assign to a user who is not a member of the group | `ATG-CONTRACT::test_group_admin_assigns_member_and_refusals_name_the_failing_condition`; `ATG-SEC::test_router__group_admin_assign_matrix_and_removed_authority`; `PM-UNIT::test_group_admin_assigning_non_member_is_403_naming_group` | PASS |
+| project-management | Group admins assign their groups' projects to group members | Group admin cannot assign a project waiting in another group's queue | `ATG-CONTRACT::test_group_admin_assigns_member_and_refusals_name_the_failing_condition`; `ATG-SEC::test_router__group_admin_assign_matrix_and_removed_authority`; `PM-UNIT::test_group_admin_assigning_outside_groups_is_403_naming_condition` | PASS |
+| project-management | Group admins assign their groups' projects to group members | Group admin cannot assign a project owned by a person | `ATG-CONTRACT::test_non_admin_group_target_403_and_group_admin_person_owned_403`; `ATG-SEC::test_router__group_admin_assign_matrix_and_removed_authority`; `PM-UNIT::test_group_admin_assigning_person_owned_project_is_403_naming_condition` | PASS |
+| project-management | Group admins assign their groups' projects to group members | Group admin assigning to an ineligible member is refused | `ATG-SEC::test_router__group_admin_assign_matrix_and_removed_authority`; `PM-UNIT::test_group_admin_assigning_ineligible_member_is_400_naming_condition` | PASS |
+| project-management | Group admins assign their groups' projects to group members | A caller who is neither admin nor group admin is refused | `ATG-CONTRACT::test_non_admin_group_target_403_and_group_admin_person_owned_403`; `PM-UNIT::test_non_admin_naming_a_group_target_is_403`; `PM-UNIT::test_plain_pm_assigning_group_owned_project_is_403_generic` | PASS |
+| project-management | Group admins assign their groups' projects to group members | A removed group admin is refused on the next request | `ATG-SEC::test_router__group_admin_assign_matrix_and_removed_authority`; `PM-UNIT::test_removed_group_admin_is_403_on_the_next_request` | PASS |
+| project-management | Group admins assign their groups' projects to group members | Duplicate group-admin assignment is idempotent | `ATG-CONTRACT::test_command_idempotency_key_required_replay_and_refused_key_reusable`; `PM-UNIT::test_idempotent_replay_returns_the_original_body_without_second_write` | PASS |
+| project-management | Assignment targets are offered as searchable eligible lists | Eligible person list for a project offers only eligible people with names and groups | `PM-CONTRACT::test_assignment_target_scope_kind_search_and_validation`; `ATG-SEC::test_router__assignment_target_allow_deny_and_no_disclosure`; `PM-UNIT::test_assignment_target_person_list_for_admin_offers_only_eligible_people`; `PM-UNIT::test_assignment_target_owner_pm_reads_and_other_pm_is_403` | PASS |
+| project-management | Assignment targets are offered as searchable eligible lists | The platform admin is a listed target only when eligible | `PM-UNIT::test_assignment_target_person_list_for_admin_offers_only_eligible_people` | PASS |
+| project-management | Assignment targets are offered as searchable eligible lists | Group admin's eligible list offers only eligible members of the group | `PM-CONTRACT::test_assignment_target_scope_kind_search_and_validation`; `ATG-SEC::test_router__assignment_target_allow_deny_and_no_disclosure`; `PM-UNIT::test_assignment_target_group_owned_project_group_admin_only_and_member_filtered`; `PM-DOMAIN::test_eligible_person_list_for_the_owning_groups_admin_filters_to_members` | PASS |
+| project-management | Assignment targets are offered as searchable eligible lists | The owning project manager's transfer list offers the eligible people | `ATG-SEC::test_router__assignment_target_allow_deny_and_no_disclosure`; `PM-UNIT::test_assignment_target_owner_pm_reads_and_other_pm_is_403` | PASS |
+| project-management | Assignment targets are offered as searchable eligible lists | Platform admin's group list offers every user group by name | `PM-CONTRACT::test_assignment_target_scope_kind_search_and_validation`; `ATG-SEC::test_router__assignment_target_allow_deny_and_no_disclosure`; `PM-UNIT::test_assignment_target_group_list_is_admin_only`; `PM-DOMAIN::test_eligible_targets_kind_group_is_admin_only_and_lists_groups` | PASS |
+| project-management | Assignment targets are offered as searchable eligible lists | Task transfer list offers active users with names and groups | `PM-CONTRACT::test_assignment_target_scope_kind_search_and_validation`; `PM-UNIT::test_assignment_target_task_list_excludes_the_current_owner`; `PM-DOMAIN::test_eligible_task_targets_exclude_the_current_owner_and_inactive_users` | PASS |
+| project-management | Assignment targets are offered as searchable eligible lists | Searching the list matches display names and group names | `PM-CONTRACT::test_assignment_target_scope_kind_search_and_validation`; `PM-UNIT::test_assignment_target_search_matches_display_and_group_names`; `PM-DOMAIN::test_eligible_target_search_matches_display_name_and_group_name` | PASS |
+| project-management | Assignment targets are offered as searchable eligible lists | A caller who may not assign or transfer is refused the list | `ATG-CONTRACT::test_assignment_target_404_unknown_scope_403_non_assigner_and_503_directory`; `ATG-SEC::test_router__assignment_target_allow_deny_and_no_disclosure`; `PM-UNIT::test_assignment_target_owner_pm_reads_and_other_pm_is_403` | PASS |
+| project-management | Assignment targets are offered as searchable eligible lists | An unreadable directory refuses the list | `ATG-CONTRACT::test_assignment_target_404_unknown_scope_403_non_assigner_and_503_directory`; `PM-UNIT::test_assignment_target_directory_failure_is_503`; `PM-DOMAIN::test_eligible_target_unreadable_directory_is_503` | PASS |
+| project-management | Owners are reported by display name | A project read reports its owner's display name | `ATG-INT::test_display_names_on_every_owner_reporting_read`; `PM-CONTRACT::test_owner_display_name_precedence_on_project_reads`; `PM-READS::test_project_reads_report_owner_display_name_by_email_name_and_identifier` | PASS |
+| project-management | Owners are reported by display name | A person with neither a name nor an email address is reported by identifier | `ATG-INT::test_display_names_on_every_owner_reporting_read`; `PM-CONTRACT::test_owner_display_name_precedence_on_project_reads`; `PM-READS::test_project_reads_report_owner_display_name_by_email_name_and_identifier` | PASS |
+| project-management | Owners are reported by display name | A group-owned project reports the group's name | `ATG-INT::test_group_owned_project_absent_from_follow_ups_but_listed_for_oversight`; `PM-CONTRACT::test_owner_group_fields_on_project_read_and_owner_group_filter`; `PM-READS::test_group_owned_project_reports_group_name_and_missing_group_falls_back` | PASS unit/contract; FAIL integration (D-1) |
+| project-management | Owners are reported by display name | A task read reports its owner's display name | `ATG-INT::test_display_names_on_every_owner_reporting_read`; `PM-READS::test_task_reads_carry_owner_display_name_and_ownerless_task_has_none`; `PM-EVENTS::test_task_to_resource_carries_owner_display_name_when_given` | PASS |
+| project-management | Owners are reported by display name | Queue, follow-up and overdue entries carry owner display names | `ATG-INT::test_display_names_on_every_owner_reporting_read`; `PM-READS::test_project_reads_report_owner_display_name_by_email_name_and_identifier`; `PM-WORKSPACE::test_follow_ups_carry_owner_display_name`; `PM-WORKSPACE::test_overdue_task_carries_owner_display_name`; `PM-CONTRACT::test_owner_display_name_precedence_on_project_reads` | PASS |
+| project-management | Assignment refusals name the failing condition | An inactive target is named in the refusal | `ATG-CONTRACT::test_assign_and_transfer_target_validation_400_exact_messages`; `PM-UNIT::test_admin_assign_invalid_person_target_is_400_naming_condition` | PASS |
+| project-management | Assignment refusals name the failing condition | A target without the project-manager role is named in the refusal | `ATG-CONTRACT::test_assign_and_transfer_target_validation_400_exact_messages`; `PM-UNIT::test_admin_assign_invalid_person_target_is_400_naming_condition`; `PM-DOMAIN::test_coverage_guard_rejects_non_pm` | PASS |
+| project-management | Assignment refusals name the failing condition | A target outside the project's customer coverage is named in the refusal | `ATG-CONTRACT::test_assign_and_transfer_target_validation_400_exact_messages`; `PM-UNIT::test_admin_assign_invalid_person_target_is_400_naming_condition`; `PM-DOMAIN::test_coverage_guard_rejects_uncovered_target` | PASS |
+| project-management | Assignment refusals name the failing condition | A claim outside the caller's coverage is named in the refusal | `PM-UNIT::test_group_member_claiming_without_coverage_is_400_naming_customer`; `ATG-CONTRACT::test_assign_and_transfer_target_validation_400_exact_messages` | PASS |
+| project-management | Assignment refusals name the failing condition | A non-member target is named in the group refusal | `ATG-CONTRACT::test_group_admin_assigns_member_and_refusals_name_the_failing_condition`; `ATG-SEC::test_router__group_admin_assign_matrix_and_removed_authority`; `PM-UNIT::test_group_admin_assigning_non_member_is_403_naming_group` | PASS |
+| project-management | Assignment refusals name the failing condition | An assignment outside the caller's groups is named in the refusal | `ATG-CONTRACT::test_group_admin_assigns_member_and_refusals_name_the_failing_condition`; `ATG-SEC::test_router__group_admin_assign_matrix_and_removed_authority`; `PM-UNIT::test_group_admin_assigning_outside_groups_is_403_naming_condition` | PASS |
+| project-management | Assignment refusals name the failing condition | A transfer by a non-owner names the failing authority | `ATG-SEC::test_router__rule_group_target_pgm_deny_admin_allow_and_task_owner_omitted_deny`; `PM-UNIT::test_non_owner_transfer_is_403_naming_failing_authority` | PASS |
+| project-portal | Unassigned queue and assignment actions in the portal | New unassigned project appears in the queue | `PORTAL-Q::lists owner-less projects with customer and creation time, and offers claim to a PM`; `PORTAL-E2E::A member claims a queued project and the row leaves the queue without a reload` | PASS |
+| project-portal | Unassigned queue and assignment actions in the portal | Claiming removes the project from the queue live | `PORTAL-Q::claim removes the row without a reload`; `PORTAL-E2E::A member claims a queued project and the row leaves the queue without a reload` | PASS |
+| project-portal | Unassigned queue and assignment actions in the portal | Program manager cannot assign outside the oversight scope | `PORTAL-Q::renders a 403 assign refusal as the access-refused variant with reason and correlation id`; `PORTAL-OVER::renders a 403 transfer refusal as the access-refused variant with reason and correlation id and leaves the owner unchanged` | PASS |
+| project-portal | Unassigned queue and assignment actions in the portal | Claim is refused when the caller does not cover the project's customer | `PORTAL-GQ::a member claim refused for missing coverage names the customer and keeps the row waiting`; `PORTAL-E2E::A member is offered claim in a group whose members do not cover the project's customer` | PASS |
+| project-portal | Unassigned queue and assignment actions in the portal | Read-only caller cannot open the unassigned queue | `PORTAL-Q::refuses the queue to a role without the permit (guard mirrors the API 403)`; `PORTAL-RO::offers no mutating control on any view for a read-only caller` | PASS |
+| project-portal | Unassigned queue and assignment actions in the portal | Group admin is offered assign on their group's queue | `PORTAL-GQ::a group admin sees only the administered queues and is offered assign, not transfer`; `PORTAL-E2E::A group admin sees only the queues they administer and is offered assign` | PASS |
+| project-portal | Group queues and group assignment in the portal | A member sees their group's queue | `PORTAL-GQ::shows the member's group queue with name, customer, owning group and created date, offers claim, and renders no project detail column`; `PORTAL-E2E::A member sees their group's queue` | PASS |
+| project-portal | Group queues and group assignment in the portal | Group admin assigns a queued project to a member and the member sees it in my follow-ups | `PORTAL-GQ::a group admin assigns to an eligible member from the searchable list; the row leaves the view and ownership keys are invalidated`; `PORTAL-E2E::A group admin assigns a queued project to a member and the member sees it in my follow-ups` | PASS |
+| project-portal | Group queues and group assignment in the portal | A group admin sees only the queues they administer | `PORTAL-GQ::a group admin sees only the administered queues and is offered assign, not transfer`; `PORTAL-E2E::A group admin sees only the queues they administer and is offered assign` | PASS |
+| project-portal | Group queues and group assignment in the portal | A platform admin sees every group's queue | `PORTAL-GQ::a platform admin sees every group's queue with owning group names and both assign and transfer`; `PORTAL-E2E::A platform admin sees every group's queue` | PASS |
+| project-portal | Group queues and group assignment in the portal | Other callers see no group queue | `PORTAL-GQ::a caller with no authority sees the access-refused state after the 403 with reason and correlation id and no entries`; `PORTAL-E2E::Other callers see no group queue` | PASS |
+| project-portal | Group queues and group assignment in the portal | A member is offered claim in a group whose members do not cover the project's customer | `PORTAL-GQ::a member claim refused for missing coverage names the customer and keeps the row waiting`; `PORTAL-E2E::A member is offered claim in a group whose members do not cover the project's customer` | PASS |
+| project-portal | A platform admin assigns a project to a user group from a searchable list | Admin picks a user group from a list for a new project | `PORTAL-Q::offers a platform admin the user-group picker and sends a selected group as targetGroupId`; `PORTAL-E2E::Admin picks a user group from a list for a new project` | PASS |
+| project-portal | A platform admin assigns a project to a user group from a searchable list | A group list with no match offers nothing to select | `PORTAL-PICK::shows the empty message and nothing selectable when the search has no match`; `PORTAL-E2E::A group list with no match offers nothing to select` | PASS |
+| project-portal | A platform admin assigns a project to a user group from a searchable list | A platform admin reassigns a project from one group to another from the list | `PORTAL-GQ::a platform admin assigns a queued project to another user group from the searchable group list`; `PORTAL-GQ::a platform admin transfers a queued project to a user group from the list`; `PORTAL-E2E::A platform admin reassigns a project from one group to another from the list` | PASS |
+| project-portal | Assign, transfer and task transfer choose from searchable lists of eligible people | Assign dialog lists eligible people with their names and groups | `PORTAL-Q::lists eligible people by display name and group name, sends targetOwner and has no typed identifier input`; `PORTAL-PICK::lists eligible people by display name with their group names and sends the selected id as targetOwner`; `PORTAL-E2E::Assign dialog lists eligible people with their names and groups` | PASS |
+| project-portal | Assign, transfer and task transfer choose from searchable lists of eligible people | Group admin's assign dialog lists only members of the group | `PORTAL-GQ::a group admin assigns to an eligible member from the searchable list; the row leaves the view and ownership keys are invalidated`; `PORTAL-E2E::Group admin's assign dialog lists only members of the group` | PASS |
+| project-portal | Assign, transfer and task transfer choose from searchable lists of eligible people | Transfer from the oversight view lists eligible people | `PORTAL-OVER::offers transfer as a searchable list of eligible people with names and group names and no typed identifier input`; `PORTAL-OVER::transfer-from-oversight succeeds and fires the transfer command with the target` | PASS |
+| project-portal | Assign, transfer and task transfer choose from searchable lists of eligible people | Task transfer dialog lists active users with names and groups | `PORTAL-DETAIL::offers a people-only searchable list with names and group names and no typed identifier input, then sends targetOwner`; `PORTAL-E2E::Task transfer dialog lists active users with names and groups` | PASS |
+| project-portal | Assign, transfer and task transfer choose from searchable lists of eligible people | A list with no match offers nothing to select | `PORTAL-PICK::shows the empty message and nothing selectable when the search has no match`; `PORTAL-E2E::A list with no match offers nothing to select` | PASS |
+| project-portal | Assign, transfer and task transfer choose from searchable lists of eligible people | No dialog accepts a typed user identifier | `PORTAL-PICK::has no field that accepts a typed user or group identifier`; `PORTAL-DETAIL::offers a people-only searchable list with names and group names and no typed identifier input, then sends targetOwner`; `PORTAL-E2E::Assign dialog lists eligible people with their names and groups` | PASS |
+| project-portal | Owners are shown by name in the portal | The project detail shows the owner by name | `PORTAL-DETAIL::shows the project owner by display name from the response`; `PORTAL-E2E::The project detail shows the owner by name`; `PORTAL-PM-E2E::owners are shown by display name on the project detail and in my follow-ups` | PASS |
+| project-portal | Owners are shown by name in the portal | A person with neither a name nor an email address is shown by identifier | `PORTAL-DETAIL::shows an identifier-only owner by identifier and fabricates no email or name`; `PORTAL-E2E::The project detail shows the owner by name` | PASS |
+| project-portal | Owners are shown by name in the portal | The oversight view shows each project's owner by name | `PORTAL-OVER::renders ownerDisplayName for a recorded name, an identifier-only owner and a group-owned project`; `PORTAL-E2E::The oversight view shows each project's owner by name and a group-owned project by group name` | PASS |
+| project-portal | Owners are shown by name in the portal | My follow-ups and overdue tasks show owners by name | `PORTAL-FOLLOW::shows owners by display name on follow-up projects and tasks`; `PORTAL-OVER::shows owners by display name from the response, including an identifier-only owner`; `PORTAL-E2E::My follow-ups and overdue tasks show owners by name` | PASS |
+| project-portal | Owners are shown by name in the portal | A group-owned project is shown by group name | `PORTAL-DETAIL::a group-owned project shows the owning group by name`; `PORTAL-OVER::renders ownerDisplayName for a recorded name, an identifier-only owner and a group-owned project`; `PORTAL-E2E::The oversight view shows each project's owner by name and a group-owned project by group name` | PASS |
+| project-portal | Owners are shown by name in the portal | A new owner is shown by name after an assignment made elsewhere | `PORTAL-E2E::A backend change appears without a reload through the configured live channel`; `PORTAL-GQ::a member's claim removes the row without a reload and invalidates the ownership query family` | PASS |
+| project-portal | Assignment refusals say what is wrong in the portal | Claim refused for missing coverage names the customer | `PORTAL-GQ::a member claim refused for missing coverage names the customer and keeps the row waiting`; `PORTAL-E2E::A member is offered claim in a group whose members do not cover the project's customer` | PASS |
+| project-portal | Assignment refusals say what is wrong in the portal | Group assign refused for a non-member names the group | `PORTAL-GQ::an assign refusal renders through RefusalNotice, keeps the dialog open and leaves the row in the queue`; `PORTAL-REFUSAL::renders a group-assign refusal message naming the target and the group verbatim`; `PORTAL-E2E::Group assign refused for a non-member names the group` | PASS |
+| project-portal | Assignment refusals say what is wrong in the portal | A refused transfer shows that the caller may not transfer | `PORTAL-REFUSAL::renders the message, reason and correlation id, never a bare status`; `PORTAL-E2E::A refused transfer shows that the caller may not transfer` | PASS |
+| project-portal | Assignment refusals say what is wrong in the portal | A 403 refusal renders as access refused with reason and correlation id | `PORTAL-REFUSAL::renders a 403 as the access-refused variant with reason and correlation id`; `PORTAL-GQ::a caller with no authority sees the access-refused state after the 403 with reason and correlation id and no entries`; `PORTAL-E2E::A 403 refusal renders as access refused with reason and correlation id` | PASS |
+| project-portal | The hosted Project Portal connects to its live channel | The hosted portal shows the live indicator instead of the not-configured banner | `INFRA::the portal runtime config carries the live channel address only when the prop is passed`; `INFRA::the live channel host is the one new connect-src entry: portal only, only when configured, host-limited`; `PENDING-11.1::hosted portal shows the live indicator instead of the not-configured banner` | PASS (partial); PENDING 11.1 |
+| project-portal | The hosted Project Portal connects to its live channel | A backend change appears without a reload in the hosted portal | `PORTAL-E2E::A backend change appears without a reload through the configured live channel`; `PENDING-11.1::a backend change appears without a reload in the hosted portal` | PASS (partial); PENDING 11.1 |
+| project-portal | The hosted Project Portal connects to its live channel | The claimant's open My follow-ups view shows the claimed project live | `PORTAL-LIVE::applyEventToCache invalidates the mapped queries`; `PENDING-11.1::the claimant's open My follow-ups view shows the claimed project live` | PASS (partial); PENDING 11.1 |
+| project-portal | The hosted Project Portal connects to its live channel | An open project view of a viewer covering the customer shows the new owner live | `PORTAL-E2E::A backend change appears without a reload through the configured live channel`; `PENDING-11.1::an open project view of a viewer covering the customer shows the new owner live` | PASS (partial); PENDING 11.1 |
+| project-portal | The hosted Project Portal connects to its live channel | A third-party viewer's open queue refreshes at the delivered fallback | `PORTAL-LIVE::the fallback poll is never faster than 30 s (O-1)`; `PORTAL-LIVE::no AppSync events API key exists anywhere in the portal source`; `PENDING-11.1::a third-party viewer's open queue refreshes at the delivered fallback` | PASS (partial); PENDING 11.1 |
+| project-portal | The hosted Project Portal connects to its live channel | The published configuration and loaded code carry no publishing key | `SEC-CONFIG::test_security__runtime_config_and_portal_bundle_carry_no_publishing_key`; `PORTAL-LIVE::no AppSync events API key exists anywhere in the portal source`; `INFRA::neither runtime config carries a publishing key, secret or token` | PASS |
+| project-portal | The hosted Project Portal connects to its live channel | A deployment with no channel address keeps the banner and slow refresh | `PORTAL-LIVE::the fallback poll is never faster than 30 s (O-1)`; `INFRA::the portal runtime config carries the live channel address only when the prop is passed`; `PENDING-11.1::a deployment with no channel address keeps the banner and slow refresh` | PASS (partial); PENDING 11.1 |
+| studio | The hosted Studio serves the event hub interface on its own address | A dead-letter request from the hosted Studio is answered by the event hub | `INFRA::the hosted Studio forwards the event hub interface on its own address, uncached and with the caller's token`; `PENDING-11.1::a dead-letter request from the hosted Studio is answered by the event hub` | PASS (partial); PENDING 11.1 |
+| studio | The hosted Studio serves the event hub interface on its own address | The event hub address in the Studio's configuration is its own origin | `INFRA::the Studio runtime config names the event hub base as its own origin` | PASS |
+| studio | The hosted Studio serves the event hub interface on its own address | The Studio address does not open the event hub without a sign-in | `INFRA::the hosted Studio forwards the event hub interface on its own address, uncached and with the caller's token`; `PENDING-11.1::the Studio address does not open the event hub without a sign-in` | PASS (partial); PENDING 11.1 |
+| studio | The hosted Studio serves the event hub interface on its own address | The event hub is not reachable from the Studio by another origin | `INFRA::the hosted Portal does not forward the event hub, and hosting adds no distribution, policy or firewall`; `PENDING-11.1::the event hub is not reachable from the Studio by another origin` | PASS (partial); PENDING 11.1 |
+| studio | The hosted Studio serves the event hub interface on its own address | A redrive command submitted through the Studio address reaches the event hub | `PENDING-11.1::a redrive command submitted through the Studio address reaches the event hub` | PENDING (task 11.1) |
+## Suites
+
+All commands run from the checkout root. Counts are the final observed values; a failing
+suite is listed with its failures (defects D-1/D-2).
+
+| Suite | Passed | Failed | Skipped | Duration |
+|---|---|---|---|---|
+| `uv run pytest packages/py-common/tests -q --cov=packages/py-common/src/galaxy_common` | 738 | 0 | 0 | 22.1s |
+| `uv run pytest services/identity-access/tests -q` | 433 | 0 | 0 | 3.8s |
+| `uv run pytest tests/contract/test_user_groups.py tests/security/test_user_groups.py -q` | 55 | 0 | 0 | 4.2s |
+| `uv run --with schemathesis pytest tests/contract/test_identity_access_contract.py -q` | 43 | 0 | 0 | 92.4s |
+| `uv run pytest services/project-management/tests -q` | 1418 | 0 | 0 | 47.8s |
+| `uv run --with schemathesis pytest tests/contract/test_project_management_contract.py -q` | 326 | 0 | 0 | 305.8s |
+| `uv run pytest tests/contract/test_assign_through_groups.py -q` | 15 | 0 | 0 | 0.9s |
+| `uv run --with cedarpy pytest tests/security/test_pm_assignment_policy.py -q` | 21 | 0 | 0 | 5.9s |
+| `uv run --with cedarpy pytest tests/security/test_assign_through_groups.py -q` | 13 | 0 | 0 | 2.9s |
+| `uv run pytest tests/integration/test_assign_through_groups.py -q` | 4 | **5** | 0 | 3.2s |
+| `uv run pytest tests/integration/test_pm_assignment_local.py -q` | 8 | 0 | 0 | 9.2s |
+| `uv run pytest tests/integration/test_pm_assignment_target_coverage.py -q` | 12 | **1** | 0 | 2.8s |
+| `uv run --with cedarpy pytest tests/security/test_pm_assignment_gates.py tests/security/test_project_management_security.py tests/security/test_project_reporting_security.py tests/security/test_entity_audit_trail_security.py tests/security/test_four_date_model_security.py tests/integration/test_pm_assignment_bridge_routing.py tests/integration/test_user_groups.py tests/integration/test_pm_assignment_local.py -q` (other suites importing the extended PM/identity harnesses) | 152 | 0 | 0 | 96.2s |
+| `npm --prefix apps/project-portal test` (Vitest) | 290 (21 files) | 0 | 0 | 21.7s |
+| `npm --prefix packages/api-clients test` (node --test codegen) | 22 | 0 | 0 | 0.2s |
+| `npm --prefix infra test -- --runInBand test/web-hosting-stack.test.ts test/portal-events-stack.test.ts test/identity-stack.test.ts test/project-management-stack.test.ts test/identity-access-stack.test.ts test/pm-assignment-config.test.ts` | 237 (6 suites) | 0 | 0 | 21.7s |
+| `GALAXY_PORTAL_BASE_URL=http://127.0.0.1:4173 npx playwright test tests/e2e/project-assignment.spec.ts tests/e2e/project-portal-pm-workspace.spec.ts` (built portal preview) | 21 | 0 | 10 | 16.2s |
+| `npx playwright test tests/e2e/project-assignment.spec.ts tests/e2e/project-portal-pm-workspace.spec.ts` (no `GALAXY_PORTAL_BASE_URL`) | 0 | 0 | 31 | — |
+| `npx openspec validate assign-projects-through-user-groups --strict` | valid | — | — | — |
+
+Notes:
+- The 10 skipped in the combined Playwright run are the delivered
+  `tests/e2e/project-portal-pm-workspace.spec.ts` tests (suite-gated on `GALAXY_E2E_USERNAME`
+  / `GALAXY_E2E_PASSWORD`, the deploy-stage operator gate; the two additive tests in that file
+  are gated the same way). All 21 new `tests/e2e/project-assignment.spec.ts` tests pass against
+  a production build (`npm --prefix apps/project-portal run build` + `vite preview`), where
+  React's StrictMode double-effect does not break the mocked PKCE code exchange; on the Vite
+  dev server the delivered `AuthProvider` double-effect consumes the PKCE verifier twice and
+  the mocked sign-in never completes (an existing dev-mode artifact, not asserted here).
+- `uv run python tests/security/secret_scan_gate.py` exits **2** with
+  `could not load the Langfuse secret: LoginRefreshRequired` (needs an active `aws-toolkit`
+  session and Langfuse reachability). Recorded as **SKIP** per the dev rule; the local static
+  no-publishing-key check is in `tests/security/test_assign_through_groups.py` and the infra
+  hosting tests.
+- The delivered local PG harness `tests/integration/test_pm_assignment_local.py` stays green
+  (8 passed) because it never exercises a group owner (the new defect D-1 path).
+- No test submitted a product order; no live dev suite or cloud-marked test was run; no AWS
+  call was made from the local suites.
+
+## Coverage
+
+Line coverage on changed packages (threshold ≥ 80% lines). Python figures are from
+`pytest --cov=<package>` over the package's unit suite plus the contract/security/integration
+suites that exercise it.
+
+| Package | Lines % | Notes |
+|---|---|---|
+| `packages/py-common` | **95%** | `directory.py` 100% (shared helper API, display-name precedence, zero-query empty, escape_like), `policy.py` 91% (opt-in `memberGroups`/`targetUserGroups`, reserved keys, fail-closed); 738 passed. |
+| `services/identity-access` | **93%** | `groups.py` 98% (409 guard, bounded message, warning log, metric), `project_management_client.py` 92% (SSM allowlist, bounded read, closed parsing), `config.py` 100%, `users.py` 89% (displayName/userGroups), `group_members.py` 96%, `group_authority.py` 97%; 433 unit + 68 contract/security tests. |
+| `services/project-management` | **92%** | `assignment.py` 89% (six ownership transitions, group queue/targets, refusal messages), `domain/assignment.py` 93% (claim/assign/transfer, rules, eligibility), `domain/__init__.py` 98%, `events.py` 100%, `reads.py` 93%, `repository.py` 93%, `workspace.py` 85%, `router.py` 82%, `writes.py` 87%; 1418 unit + 28 explicit contract/security/integration tests. |
+| `apps/project-portal` | **not measured** (D-3) | Vitest 290/290 passed; no coverage provider (`@vitest/coverage-v8`) is installed and the workspace has no coverage config, so line % could not be measured without adding a dependency (out of scope). |
+| `packages/api-clients` | **n/a** (generated type-only output) | 22 codegen assertions pass (`npm --prefix packages/api-clients test`); regenerated clients are declarations, no executable lines. |
+| `infra` | **n/a** (TypeScript stack tests) | 6 affected Jest suites, 237 tests pass (Cedar count 20 and exact statements, identity-access exact-ARN SSM grant and env var, Studio `/tmf-api/event/*` forwarding, portal runtime config/CSP/ADV-4, no publishing key). No Jest coverage threshold configured for stacks. |
+
+## Operational evidence
+
+No load generator or live dev environment measurement ran in this test stage (dev release is
+deploy-stage task 13.1/13.2; live latency/throughput is recorded there). The deterministic
+checks below stand in for the correctness side of the budgets; all local suites complete in
+seconds (project-management unit suite 47.8s, Schemathesis 305.8s).
+
+**Bounded work, timeouts, retries and recovery.**
+- Guard read: connect 1 s / total 10 s, 256 KiB response cap, no redirects, no retries; every
+  failure (401/403/404/500, timeout, connection error, redirect, malformed body, missing
+  `X-Total-Count`, oversize body) maps to 503 `The project-management service is unreachable;
+  the user group was not deleted` with exactly one request and no redirect follow —
+  `UG-CONTRACT::test_delete_group_guard_read_failures_are_503_and_delete_nothing`.
+- SSM base-URL allowlist (ADV-3): `http://`, another host, port, userinfo, path, query,
+  fragment, non-URL, empty string and missing env each → 503 `The policy configuration is
+  unavailable` with zero requests, zero `Authorization` headers, nothing deleted and the value
+  never logged (`UG-CONTRACT::test_delete_group_guard_refuses_malformed_ssm_value_with_no_request_no_token`,
+  `UG-CONTRACT::test_delete_group_guard_refuses_missing_env_and_ssm_read_error_without_request`,
+  `UG-SEC::test_delete_guard_malformed_ssm_value_never_logged_and_sends_no_token`,
+  `ATG-SEC::test_security__deletion_guard_409_503_nothing_deleted_and_ssm_base_url_validation`).
+- Rejected SSM value not cached: restore the valid value and the same refusal key executes the
+  delete (204) — same tests plus `UG-CONTRACT::test_delete_group_guard_empty_result_runs_delivered_delete_with_forwarded_headers`.
+- OCC / conditional updates: six ownership transitions plus stale-previous pair → 409
+  `StateConflict`; two-claim race yields one winner/one 409; stale claim matches zero rows —
+  `PM-DOMAIN::test_transition_none_to_group, test_transition_group_to_group,
+  test_transition_group_to_person, test_transition_person_to_group,
+  test_transition_none_to_person, test_transition_stale_previous_pair_is_state_conflict,
+  test_two_claim_race_yields_exactly_one_winner_and_one_history_row,
+  test_stale_claim_on_owned_project_matches_zero_rows`.
+- Idempotency: missing key → 400 `MissingIdempotencyKey`; replay returns the stored status/body
+  with one history row and one event; a refused command does not consume its key (retry after
+  the member is added succeeds with one history row and one event) —
+  `ATG-CONTRACT::test_command_idempotency_key_required_replay_and_refused_key_reusable`,
+  `PM-UNIT::test_refused_command_does_not_consume_its_key_and_retry_succeeds`,
+  `PM-UNIT::test_idempotent_replay_returns_the_original_body_without_second_write`.
+- Duplicate delivery: rule publish failure stays fail-safe; double redelivery is a no-op —
+  `PM-DOMAIN::test_rule_assignment_publish_failure_stays_fail_safe`,
+  `PM-CREATE::test_double_redelivery_is_a_no_op`.
+
+**Invalid and unauthorized requests.**
+- Every refusal is a TMF `Error` (`code`/`reason`/`message`/`status` subset) with
+  `X-Correlation-Id` and no data: 400 `InvalidInput`/`InvalidTarget`/`MissingIdempotencyKey`,
+  401 `MissingToken`, 403 `Forbidden`, 404 `NotFound`, 409
+  `ProjectClosed`/`AlreadyClaimed`/`StateConflict`/`GroupOwnsProjects`, 503
+  `PolicyServiceUnavailable`/`ServiceUnavailable` —
+  `ATG-CONTRACT::*` (15 tests) and `ATG-SEC::*` (13 tests) assert the TMF key subset and the
+  correlation header on every refusal; no test asserts 200 under a policy deny.
+- Unauthenticated: `GET /groupQueue`, `GET /assignmentTarget` and `claim`/`assign`/`transfer`
+  → 401 no data — `ATG-CONTRACT::test_group_queue_401_400_and_policy_fail_closed_shapes`,
+  `ATG-CONTRACT::test_claim_of_person_owned_project_is_409_already_claimed_and_unauthenticated_401`,
+  `PM-CONTRACT::test_new_operations_require_authentication`.
+- Claim vs assignment permit separation (m-5834): plain member's assign/transfer on a
+  group-owned row → 403 generic, owner unchanged, no history/outbox/event, while member claim
+  and group-admin assign allow — `ATG-SEC::test_router__plain_member_assign_or_transfer_group_owned_is_403_generic`,
+  `ATG-SEC::test_policy__group_queue_claim_and_assign_matrix`.
+- ISS-1 / ADV-1 / ADV-7: non-member covering PM and non-member group admin claiming a
+  group-owned project → 403 with `Caller is not a member of the user group that owns project
+  '<id>'`, no group name or id, owner unchanged, no history/outbox/event —
+  `ATG-SEC::test_router__claim_group_owned_member_allows_and_non_member_covering_pm_denies`,
+  `ATG-CONTRACT::test_claim_group_owned_project_member_200_non_member_403_without_group_name`,
+  `ATG-INT::test_non_member_covering_pm_claim_is_403_and_project_stays_in_group_queue`.
+- No existence oracle: group queue named other/unknown both 403 identical; group admin
+  unknown/other both 403 before load — `ATG-CONTRACT::test_group_queue_group_id_filter_and_outsider_403_no_oracle`,
+  `ATG-SEC::test_router__group_queue_read_routes_and_direct_project_read_still_403`,
+  `UG-SEC::test_delete_guard_non_admin_and_unknown_group_refused_before_any_guard_request`.
+- Queue read grants no project access: member reads the queue then the direct project read of
+  an out-of-coverage customer stays 403 with no data —
+  `ATG-SEC::test_router__group_queue_read_routes_and_direct_project_read_still_403`.
+- Search escaping: `%`, `_`, `\` matched literally through the shared `escape_like`; labeled
+  users never matched by identifier — `ATG-CONTRACT::test_assignment_target_one_of_scope_kind_and_search_validation`,
+  `PM-UNIT::test_assignment_target_search_escapes_like_metacharacters`,
+  `PM-DOMAIN::test_eligible_target_search_escapes_percent_underscore_and_backslash`.
+- Refusals publish nothing and write no audit row: asserted in `ATG-SEC::*` and
+  `UG-SEC::test_delete_guard_409_and_503_delete_nothing_write_no_audit_and_emit_metric`.
+
+**Fail-closed outages.** Policy outage → 503 `PolicyServiceUnavailable`; directory failure →
+503 `ServiceUnavailable` with the match message; both leave state unchanged and publish
+nothing — `ATG-SEC::test_router__outages_fail_closed_503_and_refusals_publish_no_event`,
+`ATG-CONTRACT::test_assignment_target_404_unknown_scope_403_non_assigner_and_503_directory`,
+`PM-UNIT::test_group_queue_directory_failure_is_503`,
+`IA-UNIT-G::test_delete_group_guard_unreachable_is_503_nothing_deleted_and_key_reusable`.
+
+**Deletion guard outcomes.** 200 empty → 204 (children and group deleted, one
+`userGroup.delete` audit row); non-empty → 409 naming the project (group/children intact, no
+audit row, key reusable); 503 → nothing deleted, key reusable; 409 emits exactly one
+`group_deletion_blocked` metric — `UG-CONTRACT::test_delete_group_guard_empty_result_runs_delivered_delete_with_forwarded_headers`,
+`UG-CONTRACT::test_delete_group_owning_projects_is_409_group_owns_projects`,
+`UG-SEC::test_delete_guard_409_and_503_delete_nothing_write_no_audit_and_emit_metric`.
+
+**Live/hosting.** The hosted Portal/Studio live-channel and forwarding legs are task 11.1
+(after the 10.1 `infra/bin/galaxy.ts` turn); recordable evidence now is the infra stack tests
+(`INFRA`, 237 passed) and the mocked browser live leg
+(`PORTAL-E2E::A backend change appears without a reload through the configured live channel`)
+— no deployed-environment evidence was collected here.
+
+## Defects
+
+| Id | Severity | Scenario | Repro command | Expected | Observed | Suspected file | Root-cause hypothesis | Owner |
+|---|---|---|---|---|---|---|---|---|
+| D-1 | blocker | A group assignment moves the project to the group's queue; A project manager claims a project waiting in their group's queue; Group admin assigns a queued project to a member; A group-owned project reports the group's name; A rule targeting a user group assigns the project to the group's queue | `uv run pytest tests/integration/test_assign_through_groups.py -q` | 200 with `ownerGroupId`/`ownerGroupName`/`ownerDisplayName`, the group queue/read and one `CustomerProjectAssignmentChangeEvent`; 5 legs pass | 5 legs return `500 InternalServerError` with `TypeError: Object of type UUID is not JSON serializable` | `services/project-management/src/project_management/events.py:242` (`project_to_resource` puts raw `row["owner_group_id"]` into `ownerGroupId`), `events.py:511` (`project_assignment_change_spec` carries raw `previousOwnerGroupId`/`ownerGroupId`), `domain/assignment.py:505-528` and `:918` (rule/claim history and event pass `row.get("owner_group_id")`/rule group id unstringified), `assignment.py:787` (`_rule_resource` `targetGroupId`) | psycopg returns `uuid.UUID` for uuid columns; the group-owner ids are not coerced to `str` at the resource/event boundaries (the fakedb returns strings, so the service unit tests pass). `galaxy_common.handler` response serialization and `cloudevents` `json.dumps` both fail on the UUID. Fix: `str(...)` at those boundaries (or a text cast). | backend-developer (board m-5932) |
+| D-2 | major | Matching rule assigns the owner at creation / Rule change takes effect for the next project (delivered integration regression) | `uv run pytest tests/integration/test_pm_assignment_target_coverage.py -q` | 13 passed; a rule-assigned history row has `actor_user_id == str(rule["id"])` per this change's Global constraints (`mode = "rule"` and `actor_user_id = str(rule["id"])` for both target kinds) | 1 failed (`assert 'r0000000-0000-4000-8000-000000000001' == 'pm-contract-sub'` at line 472) | `tests/integration/test_pm_assignment_target_coverage.py:472` (expectation) vs `services/project-management/src/project_management/domain/assignment.py:905/918` (intended new behaviour) | The delivered test stubs the old rule-mode actor and is outside row 33's reserved `Writes` and this run's allowed 13 files; needs the reservation extended and the single assertion updated to the rule id (not a code revert) | delivery-planner (reservation, board m-5935) / test-engineer (assertion once allowed) |
+| D-3 | minor | Coverage of changed package `apps/project-portal` (process gap, not a behaviour defect) | `npm --prefix apps/project-portal test -- --coverage` | Line coverage ≥ 80% recorded under the Coverage section | `MISSING DEPENDENCY Cannot find dependency '@vitest/coverage-v8'`; Vitest 290/290 pass but line % is unmeasured | `apps/project-portal/package.json` / `vitest.config.ts` (no coverage provider/config) | No coverage provider is installed and adding a dependency is outside this run's scope; record the gap or add the provider in a tooling task | test-engineer / devops-engineer |
+
+No other defects. All other runnable suites are green; the delivered 204 delete assertions
+in `tests/contract/test_user_groups.py::test_admin_deletes_user_group` and
+`tests/security/test_user_groups.py::test_successful_group_changes_write_expected_audit_actions_and_targets`
+are unchanged (their bodies show no diff besides the additive `displayName`/`userGroups`
+field allow-list in the search assertion).
+
+## Threat-model evidence status
+
+- **Cedar statements and counts (task 6.2 / 9.3).** `INFRA::project-management-stack` asserts
+  20 policies (15 delivered + 5 new: `ProjectManagementGroupQueueAssign`,
+  `ProjectManagementGroupQueueClaim`, `ProjectManagementGroupQueueReadGroup`,
+  `ProjectManagementGroupQueueReadCollection`, `ProjectManagementReadAssignmentTarget`), the
+  two in-place `has`-guards (`context has targetOwner`, `context has targetUserId`),
+  `principal is User` on every new permit, no `GroupTarget` permit text,
+  `internalReadOnly` absent from every mutation and `GroupQueue` read permit. The new
+  real-Cedar suite re-asserts the same over the deployed text
+  (`ATG-SEC::test_cedar_policy_text_matches_the_stacks_and_counts`,
+  `test_policy__group_queue_claim_and_assign_matrix`,
+  `test_policy__group_queue_read_and_assignment_target_matrix`,
+  `test_policy__has_guards_rule_scope_and_deny_by_absence`); the delivered real-Cedar matrix
+  (`PM-POLICY`, 21 tests) stays green with the one drift-fragment change.
+- **Real-Cedar decisions (router).** ISS-1 / ADV-1 / ADV-7 claim matrix; m-5834 claim/assignment
+  separation; group-admin assign allow/deny (member, non-member, outside groups, person-owned,
+  ineligible member, removed admin/member); group queue member/admin reads and outsider deny;
+  `readAssignmentTarget` allow/deny; `GroupTarget` deny for PGM/group admin; PGM group-target
+  rule deny / admin allow; omitted `targetOwner` deny (not an evaluation error); non-owner
+  transfer; M2M deny on every new route — `ATG-SEC::test_router__*` (6 tests).
+- **Fail-closed paths.** Policy outage 503 `PolicyServiceUnavailable`, directory failure 503
+  `ServiceUnavailable`, reserved context keys rejected before any VP call/audit
+  (`UG-SEC::test_reserved_context_keys_rejected_before_any_vp_call_or_audit`), force-fail
+  toggle (`UG-SEC::test_policy_outage_and_force_fail_are_503_fail_closed_no_change`).
+- **Idempotency and no-event refusals.** See Operational evidence; `ATG-SEC` asserts no outbox
+  row and no published event on every refusal leg; the single event on success is asserted in
+  `ATG-CONTRACT::test_admin_assigns_unassigned_project_to_group_with_event_and_history`,
+  `test_assign_between_groups_transfer_to_person_and_closed_project_409`,
+  `test_group_admin_assigns_member_and_refusals_name_the_failing_condition`,
+  `test_claim_group_owned_project_member_200_non_member_403_without_group_name`.
+- **Deletion guard 409/503 and ADV-3.** See Operational evidence; the 409 message is bounded
+  (10 listed/120-char/`and N more`), the group/children/audit are untouched, the blocked metric
+  fires, malformed SSM values send no request and no token, and the valid value is cached.
+- **Display-name precedence and zero extra queries.** `packages/py-common/tests` (directory
+  goldens; `policy.py` default context byte-identical with zero extra queries), identity
+  `IA-UNIT-U::test_user_directory__*` (recorded name → email → identifier, blank trims, batch
+  reads), `PM-READS::test_project_reads_report_owner_display_name_by_email_name_and_identifier`,
+  `PM-READS::test_empty_page_and_unowned_page_perform_no_name_queries`,
+  `PM-DOMAIN::test_assignment_authorization_non_opt_in_performs_zero_group_queries`.
+- **Search escaping / LIKE safety.** Shared `escape_like` goldens in `py-common`; explicit
+  literal-search contract/unit cases above; `PM-DOMAIN::test_module_carries_no_flagged_sql_constructions`.
+- **Secrets / PII.** `SEC-CONFIG::test_security__runtime_config_and_portal_bundle_carry_no_publishing_key`
+  (no `events-api-key`/`apiKey`/`SecretValue` in the hosting stack; publish key secret only in
+  the events stack's bridge; no AppSync key literal in the Portal source); infra web-hosting
+  tests assert neither runtime config matches `/secret|password|api[_-]?key|token|authorization/`
+  or `da2-`; logs carry no token/email/malformed value (`UG-SEC::test_delete_guard_malformed_ssm_value_never_logged_and_sends_no_token`,
+  `UG-SEC::test_refusal_and_search_logs_carry_no_search_term_email_or_payload`). The
+  `secret_scan_gate.py` live gate could not run here (exit 2, needs an active AWS/Langfuse
+  session) and is recorded as SKIP.
+- **m-5834 / ADV-7 choice.** Recorded in the security suite: the non-member claim message is
+  `Caller is not a member of the user group that owns project '<id>'` (names the condition in
+  words, no group name or id), asserted in `ATG-SEC::test_router__claim_group_owned_member_allows_and_non_member_covering_pm_denies`
+  and `ATG-CONTRACT::test_claim_group_owned_project_member_200_non_member_403_without_group_name`.
+
+## Pending items
+
+- **Task 10.1 (devops-engineer, coordinator turn)** — the two additive `WebHostingStack` props
+  in `infra/bin/galaxy.ts` (`eventHubApiEndpoint`, `portalLiveChannelUrl`) are not applied;
+  the infra tests pass their props directly.
+- **Task 11.1 (test-engineer, after 10.1)** — `tests/e2e/hosted-live-updates.spec.ts` (hosted
+  Portal live indicator/no banner, live claim/new owner for a covered viewer, third-party
+  queue convergence within the ≤ 30 s fallback, no publishing key in config/code, no-address
+  banner; hosted Studio `/tmf-api/event/*` forwarded on its own address, unsigned 401, another
+  origin not usable, redrive with `Idempotency-Key` reaching the event hub) and the final full
+  re-run and final report. The `PENDING-11.1` traceability rows name the planned tests; the
+  existing infra tests (`INFRA::*`) already pin the forwarding behaviour, the runtime config
+  and the CSP/ADV-4 shape.
+- **Deploy stage 13.1–13.2** — live dev release, real Verified Permissions `.isEmpty()` /
+  `containsAny` result, DSQL two-column `CHECK` / `DROP INDEX` outcome, live deletion-guard
+  probe and the live smoke legs; none ran in this test stage (no live calls).
+- **D-2 reservation** — extend row 33 `Writes` to include
+  `tests/integration/test_pm_assignment_target_coverage.py` and update its single rule-mode
+  actor assertion; after the backend fix for D-1, re-run
+  `tests/integration/test_assign_through_groups.py` plus the full affected suites and refresh
+  this report (the suite is currently FAIL).
+- **D-3 coverage tooling** — install/configure `@vitest/coverage-v8` (or record an exemption)
+  before the final report can evidence ≥ 80% line coverage on `apps/project-portal`.
+
+## Agent evals
+
+No agent, MCP tool, eval set, model profile or simulator changed in this change; none run.
