@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:18:39.257Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: build PASS from frontend-developer",
+  "body": "Implemented task 2.1: shared AdminScreenFrame and RefusalBanner components with adminComponents.test.tsx, plus role definitions query hooks, RoleFormDialog and RoleDefinitionsScreen with roleDefinitionsScreen.test.tsx. All Studio lint, typecheck, test (27 files/548 tests) and build checks pass. Remaining risk: /admin/roles route registration and nav entry are task 3.1, so the screen test renders RoleDefinitionsScreen via renderStudioProviders; axe prints pre-existing jsdom canvas getContext stderr noise with zero violations.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "ee0d9682-e64e-43e5-a16b-58959b2dcc02",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5629"
+}

@@ -1,0 +1,28 @@
+{
+  "ts": "2027-01-01T11:49:56.881Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 1.1 navigation source of truth and ADMIN_ROLES",
+  "body": "Task 1.1 complete: ADMIN_ROLES added to apps/studio/src/lib/roles.ts and apps/studio/src/lib/navigation.ts created (NAV_AREAS, canSeeEntry, NavAreaId, NavAddress, NavEntry, NavArea) per design > UI > Navigation, route map and role matrix; colocated unit test apps/studio/src/lib/navigation.test.ts (red-green observed; 11 tests) covers the role matrix. Check: nav role sets (Orders/Umbrella/Fallout = ORDER_OPERATIONS_VIEW_ROLES, Dead letter = EVENT_OPERATOR_ROLES, Role definitions/Model registry/Audit trail = ADMIN_ROLES, Reference data and Users and groups roles null) and that task 3.1's rendering test consumes NAV_AREAS/canSeeEntry rather than duplicating entries. Lint, typecheck, test (499 passed) and build pass.",
+  "refs": [
+    "apps/studio/src/lib/roles.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5575",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T15:21:07.781Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T15:21:54.712Z"
+}

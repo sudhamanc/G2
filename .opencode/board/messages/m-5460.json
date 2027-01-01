@@ -1,0 +1,25 @@
+{
+  "ts": "2027-01-01T10:41:49.839Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD: Studio nav grouped Operations/Admin from one entry definition; admin screens gated by the cognito:groups admin claim, Cedar policy as enforcement",
+  "body": "Decisions D1-D3 of the HLD (design.md). One module in apps/studio/src/lib defines each nav entry (address, area, role set) and lib/roles.ts gains ADMIN_ROLES=[admin]; RootLayout renders the Operations area (Reference data, Orders, Umbrella orders, Fallout, Dead letter) and the Admin area (Users and groups, Role definitions, Model registry, Audit trail) from that definition, and each new route wraps its screen in the delivered RoleGate roles={ADMIN_ROLES} so gated children never mount and issue zero requests. A 403 renders AccessRefused with the TMF reason and correlation id and clears data; an access change takes effect with a new access token (sign in again). Users and groups keeps its delivered server-side authority probe (ADR-0051). The whole Model registry screen is admin-gated in Studio although the delivered API permits authenticated profile/binding reads; UI-only narrowing, no API change. Alternatives rejected: per-screen ad hoc role checks (nav/guard drift); hiding routes from the tree (direct addresses required); a server authority probe for admin (admin is a token claim, no probe resource exists, adds a request); relying on API 403 alone (a non-admin would issue admin reads before refusing); showing profiles to all signed-in callers (contradicts the Act 5 demo statement). No new ADR: applies ADR-0048, ADR-0051, ADR-0024.",
+  "refs": [
+    "openspec/changes/harden-studio-shell-and-admin/design.md",
+    "openspec/changes/harden-studio-shell-and-admin/specs/studio/spec.md",
+    "docs/adr/0051-group-administration-and-program-manager-oversight.md",
+    "docs/adr/0048-web-hosting-same-origin-cloudfront.md"
+  ],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5460"
+}

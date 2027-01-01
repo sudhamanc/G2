@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T11:53:42.068Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: build PASS from frontend-developer",
+  "body": "Task 1.1 done: added ADMIN_ROLES to apps/studio/src/lib/roles.ts (single line added; delivered exports unchanged) and created apps/studio/src/lib/navigation.ts exactly per design (NavAreaId, NavAddress, NavEntry, NavArea, NAV_AREAS with Operations/Admin areas, nine entries, testIds, role sets, canSeeEntry). Task 1.1 lists no test file but the handoff requires TDD evidence for behavior-changing work, so a colocated unit test apps/studio/src/lib/navigation.test.ts (11 tests) was added inside apps/* and outside sibling-owned apps/studio/src/test/*. Two red-green cycles observed. Checks run from checkout root: lint, typecheck, test (22 files, 499 tests), build all PASS; git diff of roles.ts shows only ADMIN_ROLES added. Remaining risk: hosted Studio forwarding of /tmf-api/modelRegistryManagement/* is deferred to task 4.2; the rendering-level nav matrix assertion remains task 3.1's verify (adminNavigation.test.tsx).",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "da1c1c67-7bf0-4f14-a21c-56003cafc378",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5585"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T15:21:58.848Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5576",
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified: adminCommon.test.ts 21/21, adminCommands.test.ts 45/45 cases (i)/(j), contract tests for request/query/error shapes and integration duplicate/audit tests; security static query-lifecycle assertions pass. Report R3/R5 and V-6/V-9 in openspec/changes/harden-studio-shell-and-admin/factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5868"
+}

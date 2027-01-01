@@ -1,12 +1,20 @@
 /**
  * Route tree (TanStack Router, code-based). The Studio shell contains the
  * reference-data route, the three order-operations routes, the umbrella-order
- * cockpit, the dead-letter route, the Users and groups route, the index
+ * cockpit, the dead-letter route, the Users and groups route, the three lazy
+ * admin routes (Role definitions, Model registry, Audit trail), the index
  * redirect and the 404 route (design › UI › Routes and screens, Route and
- * navigation).
+ * navigation, UI › Navigation, route map and role matrix).
  */
-import { createRootRoute, createRoute, createRouter, Navigate } from '@tanstack/react-router';
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  lazyRouteComponent,
+  Navigate,
+} from '@tanstack/react-router';
 import { RootLayout } from './routes/RootLayout';
+import { RouteLoading } from './routes/RouteLoading';
 import { NotFoundRoute } from './routes/NotFoundRoute';
 import { ReferenceDataScreen } from '@/features/reference-data/ReferenceDataScreen';
 import { OrdersScreen } from '@/features/order-operations/OrdersScreen';
@@ -85,6 +93,41 @@ const usersAndGroupsRoute = createRoute({
   component: UsersAndGroupsScreen,
 });
 
+// Admin screens (design › UI › Navigation, route map and role matrix): each is
+// a route-level code-split lazy chunk whose import is pending behind the
+// RouteLoading skeleton; the screen itself wraps its body in
+// `<RoleGate roles={ADMIN_ROLES}>`, so a gate miss renders AccessRefused and
+// issues zero requests (the gated child never mounts).
+const roleDefinitionsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/roles',
+  pendingComponent: RouteLoading,
+  component: lazyRouteComponent(
+    () => import('@/features/role-definitions/RoleDefinitionsScreen'),
+    'RoleDefinitionsScreen',
+  ),
+});
+
+const modelRegistryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/model-registry',
+  pendingComponent: RouteLoading,
+  component: lazyRouteComponent(
+    () => import('@/features/model-registry/ModelRegistryScreen'),
+    'ModelRegistryScreen',
+  ),
+});
+
+const auditTrailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/audit',
+  pendingComponent: RouteLoading,
+  component: lazyRouteComponent(
+    () => import('@/features/audit-trail/AuditTrailScreen'),
+    'AuditTrailScreen',
+  ),
+});
+
 // Catch-all 404 route. NOTE: TanStack Router 1.171 parses the splat segment
 // as `$` (a literal `*` would only ever match the path "/*") — verified
 // against the installed version per AGENTS.md §8.9.
@@ -103,6 +146,9 @@ const routeTree = rootRoute.addChildren([
   deadLetterRoute,
   umbrellaOrdersRoute,
   usersAndGroupsRoute,
+  roleDefinitionsRoute,
+  modelRegistryRoute,
+  auditTrailRoute,
   notFoundRoute,
 ]);
 

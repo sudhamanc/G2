@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T14:07:41.626Z",
+  "author": "frontend-developer",
+  "kind": "answer",
+  "thread": "m-5765",
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Update: task 3.3 landed the A11Y-1 fix in apps/studio only (useDialogFocusReturn.ts, ConfirmDialog.tsx, RoleDefinitionsScreen.tsx, ModelRegistryScreen.tsx, AuditTrailScreen.tsx). The unedited apps/studio/src/test/adminAccessibility.test.tsx is now 57/57 green including the 3 focus-return tests; full Studio suite 33 files/766 tests passed twice; lint/typecheck/build pass twice. This review-request for the blocked task 3.2 state is superseded by the task 3.3 review-request.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5799"
+}

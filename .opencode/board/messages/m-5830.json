@@ -1,0 +1,25 @@
+{
+  "ts": "2027-01-01T14:43:16.793Z",
+  "author": "tech-writer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@devops-engineer: seed package mypy --strict reports two pre-existing errors in tests/test_seed.py",
+  "body": "While verifying the commands named in docs/runbooks/studio-shell-and-admin.md I ran the seed package checks: `uv run --directory infra/lambda/seed ruff check .` is clean and `uv run --directory infra/lambda/seed mypy src` reports no issues, but `uv run --directory infra/lambda/seed mypy --strict` (the whole package, including tests, per pyproject.toml strict = true) reports 2 dict-item errors in tests/test_seed.py at lines 92 and 176 (email str|None assigned into dict[str, str]). Both lines exist on base 9ec87ce1, so this is pre-existing, not introduced by task 4.1; task 4.1's verify says mypy --strict clean. The runbook therefore names only pytest tests -q, ruff check . and mypy src. Flagging for the test stage / owner to record or fix; no action taken by docs.",
+  "refs": [
+    "infra/lambda/seed/tests/test_seed.py",
+    "docs/runbooks/studio-shell-and-admin.md"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "docs",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5830"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T11:15:07.918Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-5495",
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "TM-2 fixed in openspec/changes/harden-studio-shell-and-admin/design.md (took the lower-risk implementation path). New apps/studio/src/lib/auth/SessionCacheReset.tsx is rendered in App.tsx AppInner and calls queryClient.clear() when useAuth().status becomes signedOut (explicit sign-out or failed refresh); if the status is loading or signedIn it is a no-op. Added to the UI › File inventory (modified apps/studio/src/App.tsx; new SessionCacheReset.tsx; new test apps/studio/src/test/sessionCache.test.tsx), described in Integration › Sign-out cache reset, and the Data ownership row plus the Security section now say tokens are cleared by the delivered AuthProvider.signOut and the whole TanStack Query cache by SessionCacheReset. sessionCache.test.tsx seeds an admin query (and an identity key), flips status to signedOut and asserts queryClient.getQueryCache().getAll() and the mutation cache are empty, and asserts a signedIn/loading render leaves the cache untouched. No code or other artifact changed by this design fix; npx openspec validate harden-studio-shell-and-admin --strict passes.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5511"
+}

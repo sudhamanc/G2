@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T11:42:26.773Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: dispatched build to devops-engineer",
+  "body": "Assigned: 4.1",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "382a5d6c-0e2a-4940-be5e-0403337c9910",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5570"
+}

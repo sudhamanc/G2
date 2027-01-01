@@ -1,0 +1,32 @@
+{
+  "ts": "2027-01-01T14:07:51.659Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 3.3 A11Y-1 dialog focus-return fix — adminAccessibility.test.tsx 57/57 green, full Studio checks pass twice",
+  "body": "Task 3.3 implemented the A11Y-1 dialog focus-return fix in apps/studio only; packages/ui-kit, packages/api-clients, package.json, lockfiles, contracts and services are untouched. Changed files (five declared only): new apps/studio/src/lib/a11y/useDialogFocusReturn.ts (focuses the trigger captured via event.currentTarget on open->closed when non-null and isConnected, deps [open, trigger]); new apps/studio/src/components/ConfirmDialog.tsx (local confirmation on the delivered Modal, controlled open/onOpenChange, trigger rendered by the screen, same copy/test ids: dialogTestId, confirmTestId, -cancel, optional role=alert -error, onConfirm awaited then closes); modified apps/studio/src/features/role-definitions/RoleDefinitionsScreen.tsx (role-definitions-new-role / role-edit-* trigger capture + hook), apps/studio/src/features/model-registry/ModelRegistryScreen.tsx (profile form, bind/rebind and confirmation triggers; the two ConfirmAction blocks replaced by plain trigger buttons + ConfirmDialog keeping labels/copy/test ids/per-profileId|action key ref/409/403/503 mapping/RefusalBanner/ErrorState), apps/studio/src/features/audit-trail/AuditTrailScreen.tsx (audit-inspect-* trigger capture + hook). RoleFormDialog, ModelProfileFormDialog, AgentBindingDialog and AuditEntryDetailDialog unchanged. Evidence from this checkout: red re-confirmed before fix (adminAccessibility 3 failed / 54 passed, activeElement <body>), green after: npm run test -w apps/studio -- src/test/adminAccessibility.test.tsx 57/57 (adminAccessibility.test.tsx unedited, sha256/sha1 bd99085947e544f211bcba1ac6bfde6194e5cb22); named suites roleDefinitionsScreen, modelRegistryScreen, auditTrailScreen, modelRegistryDialogs, adminCommands, adminNavigation, adminComponents, sessionCache + studioShell/studioFoundation/usersAndGroupsScreen/deadLetterScreen/referenceData 13 files/311 tests pass; full package checks run twice: lint PASS, typecheck PASS, test 33 files/766 tests PASS, build PASS (both runs exit 0). Risky spots to check: ConfirmDialog parity with the delivered ConfirmAction (copy, test ids, destructive styling, close-on-resolve), focus restore after confirmed deactivation relies on the isConnected guard when the row trigger is replaced, and the passive-effect timing versus Radix's setTimeout(0) close auto-focus.",
+  "refs": [
+    "apps/studio/src/lib/a11y/useDialogFocusReturn.ts",
+    "apps/studio/src/components/ConfirmDialog.tsx",
+    "apps/studio/src/features/role-definitions/RoleDefinitionsScreen.tsx",
+    "apps/studio/src/features/model-registry/ModelRegistryScreen.tsx",
+    "apps/studio/src/features/audit-trail/AuditTrailScreen.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5800",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T15:21:17.042Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T15:22:18.838Z"
+}

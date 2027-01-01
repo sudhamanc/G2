@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T14:12:53.678Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: plan PASS from delivery-planner",
+  "body": "Plan correction only; no code touched. Removed task 3.3 and merged its content into task 3.2, which is now the single 'A11Y-1 accessibility test and dialog focus-return fix' task with [files: apps/studio/src/test/adminAccessibility.test.tsx, apps/studio/src/lib/a11y/useDialogFocusReturn.ts, apps/studio/src/components/ConfirmDialog.tsx, apps/studio/src/features/role-definitions/RoleDefinitionsScreen.tsx, apps/studio/src/features/model-registry/ModelRegistryScreen.tsx, apps/studio/src/features/audit-trail/AuditTrailScreen.tsx] and [after: 1.2, 2.1, 2.3, 2.4, 3.1]. Its text combines the accessibility test requirements (axe zero violations on every state and open dialog, keyboard confirmation and focus, aria-invalid/aria-describedby on the blank role-name error, aria-live=polite connectivity region, status not by colour alone) with the A11Y-1 fix requirements (useDialogFocusReturn hook, local ConfirmDialog on the delivered Modal with the same copy/test ids and onConfirm awaited then onOpenChange(false), trigger capture in the three screens, ConfirmAction replaced by plain triggers + ConfirmDialog keeping the per-profileId|action key ref and 409/403/503 mapping, dialogs unchanged, packages/ui-kit untouched, ui-kit follow-up for rows 16+ not scheduled); the focus-return assertions are written for the red run and stay exactly as written when the fix turns them green (no assertion weakened, edited or deleted); TDD note states the red run observed before the fix (3 focus-return tests failed with activeElement <body>, 54 passed with zero axe violations) and requires the green run on the same test file (57/57). Verify: npm run test -w apps/studio -- src/test/adminAccessibility.test.tsx 57/57 (3 previously red tests green on role-definitions-new-role, model-profile-deactivate-p-fast with no POST, audit-inspect-e-2; other 54 unchanged), then as the last build writer npm run lint && typecheck && test && build -w apps/studio twice-clean with roleDefinitionsScreen, modelRegistryScreen, auditTrailScreen, modelRegistryDialogs, adminCommands, adminNavigation, adminComponents, sessionCache and the delivered suites green, the A11Y-1 review-focus behaviour asserted, and grep confirming only the six declared apps/studio files changed with no dangerouslySetInnerHTML. The Review focus A11Y-1 item stays and now points at task 3.2's verify. No 3.3 reference remains; task 4.2 text and everything else in tasks.md unchanged. npx openspec validate harden-studio-shell-and-admin --strict passes. Dispatch exits 0: ready = 3.2 (six targets listed above) and 4.2 (four infra files, still held by the supervisor); deferred = [].",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "2cb899c2-7f74-4e6a-aa15-b4192dda7109",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5806"
+}

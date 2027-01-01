@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T15:22:19.438Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5820",
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified: infra test web-hosting-stack.test.ts 22/22 (six Studio paths, Portal three, runtime config '/'), security asserts the granted infra diffs add only model-registry/apiEndpoint lines, connect-src unchanged, no new IAM/secret/resource; npm run synth exits 0 clean. Report V-14 and task 4.2 section in openspec/changes/harden-studio-shell-and-admin/factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5879"
+}

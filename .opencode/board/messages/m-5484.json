@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T10:58:02.871Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: lld PASS from technical-designer",
+  "body": "Appended `## Detailed design` to design.md resolving all ten HLD questions: one navigation module (lib/navigation.ts NAV_AREAS + canSeeEntry) with the ADMIN_ROLES addition, grouped RootLayout, lazy admin routes (lazyRouteComponent with per-route RouteLoading pending skeleton), full route/role matrix and exact apps/studio file inventory; the shared admin screen state machine (gate miss, loading, empty, 403 AccessRefused with cache clear, ErrorState with correlation id and retry, DataTable); the per-submission Idempotency-Key lifecycle (one key per submission, reused on 503/network retry, new key on edit, key absent on connectivity test); query keys under a single `admin` prefix with staleTime 0/refetchOnMount always, no polling and an invalidation map; 400/403/409/503/network/non-JSON-200 error mapping; per-screen detail for Role definitions, Model registry (secret reference text only, active-only bind/rebind, fallback picker, ConfirmAction state change, connectivity result region) and Audit trail (platform filters with UTC conversion, detail read with 404, registry changed fields old to new, per-list retry isolation); accessibility (keyboard, focus, aria-live, StatusBadge, axe); model-registry client wiring and guarded dev proxy; the deferred hosting task exact diff; and the 12-requirement/56-scenario traceability map across component/contract/integration/security/e2e suites. Contracts and shared packages consumed unchanged. Remaining risk: the deferred hosting task needs one additional infra file beyond the HLD list (infra/lib/model-registry-stack.ts must expose apiEndpoint before galaxy.ts can pass it); hosted Studio reaches no model-registry data until that task releases (interim locally run Studio via the dev proxy); dev seed has no admin identity_role row and no profiles/bindings; server refusal wording must be asserted from rendered values, not the frozen scenario fixtures. Board decisions posted: m-5479, m-5480, m-5481, m-5482, m-5483.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "897c45b7-a07c-4a8c-aebc-ac76f97c80eb",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5484"
+}

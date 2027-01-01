@@ -1,0 +1,28 @@
+{
+  "ts": "2027-01-01T11:50:17.783Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: Task 1.4 admin-common modules ready for downstream/unit verification",
+  "body": "Task 1.4 implemented apps/studio/src/features/admin-common/{adminQueryKeys.ts,adminState.ts,adminResponse.ts,adminCommand.ts} plus unit test apps/studio/src/test/adminCommon.test.ts (21 tests). Risky spots to check when writing adminCommands.test.ts and the screen tests: (1) adminQueryKeys keys are ['admin', ...] with segment 2 'identity' for role/audit keys per design; nothing starts with 'identity'; clearing predicates should use queryKey[0] === 'admin'. (2) listState precedence is error > loading(isPending) > empty(data null/undefined/[]) > data; 403 check isForbidden only matches ApiError.status===403; correlationIdOf returns ApiError.parsed.correlationId else null. (3) expectList/expectRecord throw plain Error (no correlation id) for non-JSON 200 (SPA fallback): expectList message names interface + 'not a JSON array' + dev proxy hint; expectRecord requires object with string id and says 'not a JSON object'. (4) classifyCommandError: 403 forbidden, 400/409 refusal, all else (503/5xx/network/non-ApiError/non-JSON guard) retryable. Local checks: lint, typecheck, test (22 files/499 tests), build all pass.",
+  "refs": [
+    "apps/studio/src/features/admin-common"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5576",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T15:21:08.241Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T15:22:04.578Z"
+}

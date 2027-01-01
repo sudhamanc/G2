@@ -23,6 +23,11 @@
  *                                   client factory); unset/empty ⇒ not
  *                                   configured, `/` ⇒ same-origin (the local
  *                                   dev proxy path)
+ *   VITE_MODEL_REGISTRY_API_BASE_URL   model-registry API host (the TMF base
+ *                                   path /tmf-api/modelRegistryManagement/v1
+ *                                   is appended by the client factory; empty
+ *                                   string ⇒ same-origin, the runtime config
+ *                                   may set `/`)
  *   VITE_APPSYNC_EVENTS_URL         optional AppSync Events real-time endpoint;
  *                                   unset/empty ⇒ no live socket (≤ 30 s poll)
  */
@@ -55,12 +60,17 @@ export interface StudioEnv {
    * always sets it.
    */
   eventHubApiBaseUrl?: string;
+  /** Model-registry API base URL; empty string means same-origin. */
+  modelRegistryApiBaseUrl?: string;
   /** AppSync Events real-time endpoint (`wss://…/event/realtime`) or null. */
   appsyncEventsUrl: string | null;
 }
 
-/** The resolved environment: `readStudioEnv` always supplies `eventHubApiBaseUrl`. */
-export type ResolvedStudioEnv = StudioEnv & { eventHubApiBaseUrl: string };
+/** The resolved environment: `readStudioEnv` always supplies the optional fields. */
+export type ResolvedStudioEnv = StudioEnv & {
+  eventHubApiBaseUrl: string;
+  modelRegistryApiBaseUrl: string;
+};
 
 export function readStudioEnv(env: Record<string, string | undefined> = appEnv()): ResolvedStudioEnv {
   const domain = env.VITE_COGNITO_DOMAIN;
@@ -81,6 +91,7 @@ export function readStudioEnv(env: Record<string, string | undefined> = appEnv()
     orchestrationApiBaseUrl: env.VITE_ORCHESTRATION_API_BASE_URL ?? '',
     identityAccessApiBaseUrl: env.VITE_IDENTITY_ACCESS_API_BASE_URL ?? '',
     eventHubApiBaseUrl: env.VITE_EVENT_HUB_API_BASE_URL ?? '',
+    modelRegistryApiBaseUrl: env.VITE_MODEL_REGISTRY_API_BASE_URL ?? '',
     appsyncEventsUrl: env.VITE_APPSYNC_EVENTS_URL || null,
   };
 }

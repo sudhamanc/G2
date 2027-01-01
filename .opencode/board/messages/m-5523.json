@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T11:20:18.002Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: threat-model PASS from security-reviewer",
+  "body": "Round 2 re-review of factory/threat-model.md. TM-1 (major) and TM-2 (advisory) verified resolved in the revised design.md against the delivered code; TM-3 remains an accepted residual with owner solution-architect. TM-1: the admin identity_role row is a seeded system role (is_system = true, canonical description) and is never created from the Role definitions screen (screen-creation precondition removed everywhere); the additive dev-seed task names exact targets (infra/lambda/seed/src/galaxy_seed/seed.py, optional store.py correction, test_seed.py), write scope, devops-engineer task-level plan and test assertions; verified store.get_or_create_role(name, description, is_system) exists and is insert-only, the optional correction is one parameterized UPDATE scoped to name = 'admin' AND is_system = false, the admin Cognito group is declared by Identity, and no new group/user/user-role/resource/IAM/secret is added; the follow-up identity-access hardening is recorded for solution-architect; the runbook records the out-of-band admin Cognito-group recovery. Remaining platform-role-name class (programManager, internalReadOnly, integrationEngineer) recorded as residual r6 with the solution-architect follow-up. TM-2: SessionCacheReset.tsx rendered in AppInner calls queryClient.clear() only when useAuth().status === 'signedOut'; verified AuthContext and AuthStatus are exported (AuthProvider.tsx:43,57), AppInner sits below AuthProvider and QueryClientProvider (App.tsx:18-33), and installed @tanstack/query-core 5.108.9 QueryClient.clear() empties query and mutation caches at runtime; App.tsx, SessionCacheReset.tsx and sessionCache.test.tsx are in the inventory and Data ownership/Security are updated. TM-3 unchanged (accepted residual, owner solution-architect). No new major threat; prior mitigations remain in the revised design. Advisory nit: proposal.md was not updated with the additive dev-seed task write scope (infra/lambda/seed/**); planner should take it from design.md. Board: m-5496 verified and closed by security-reviewer; m-5495 is a non-actionable message (no lifecycle to close), answer posted as m-5522 confirming the verified fix; no open threads for the change.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "80b3745d-ed18-45ef-8e5d-6eccb0acf296",
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5523"
+}

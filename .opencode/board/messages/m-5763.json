@@ -1,0 +1,32 @@
+{
+  "ts": "2027-01-01T13:43:32.543Z",
+  "author": "frontend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: dialog focus does not return to its trigger — delivered Modal/ConfirmAction lack Dialog.Trigger",
+  "body": "Design UI > Accessibility (Keyboard / Focus management) and task 3.2 exit criteria require dialogs and confirmations to return focus to their trigger on close. Delivered packages/ui-kit/src/Modal.tsx (Dialog.Root, no Dialog.Trigger; callers render the trigger button in apps/studio/src/features/role-definitions/RoleDefinitionsScreen.tsx, apps/studio/src/features/model-registry/ModelRegistryScreen.tsx and apps/studio/src/features/audit-trail/AuditTrailScreen.tsx) and packages/ui-kit/src/ConfirmAction.tsx (plain trigger button lines 74-86 outside Dialog.Root, no Dialog.Trigger) never register Radix context.triggerRef. Radix DialogContentModal onCloseAutoFocus (node_modules/@radix-ui/react-dialog/dist/index.mjs) calls event.preventDefault() and focuses context.triggerRef.current (null), so after close focus falls to <body>. Red observed in apps/studio/src/test/adminAccessibility.test.tsx: 3 focus-return tests fail (role form Escape from role-definitions-new-role; deactivate confirmation Escape from model-profile-deactivate-p-fast; audit detail Escape from audit-inspect-e-2) with expected button, received <body>; the other 54 accessibility tests pass with zero axe violations. ConfirmAction exposes no onOpenChange/trigger ref, so apps/studio cannot restore focus for it; a fix needs packages/ui-kit, which tasks.md Global constraints and the design forbid this change from editing. Request: decide the fix location/scope (ui-kit change or approved alternative) and have delivery-planner add the fix task; task 3.2 cannot PASS until focus restoration lands.",
+  "refs": [
+    "packages/ui-kit/src/Modal.tsx",
+    "packages/ui-kit/src/ConfirmAction.tsx",
+    "apps/studio/src/test/adminAccessibility.test.tsx",
+    "openspec/changes/harden-studio-shell-and-admin/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "blocker",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "frontend-developer",
+  "id": "m-5763",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2027-01-01T13:55:27.562Z",
+  "verifiedBy": "frontend-developer",
+  "verifiedTs": "2027-01-01T14:07:25.051Z",
+  "closedTs": "2027-01-01T14:07:25.424Z"
+}

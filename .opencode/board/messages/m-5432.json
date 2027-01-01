@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T10:12:29.007Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: requirements PASS from product-analyst",
+  "body": "Created the OpenSpec change harden-studio-shell-and-admin with proposal.md and an ADDED-only delta for the studio capability (12 requirements, 56 scenarios) covering grouped navigation with role-gated admin entries, admin-only access to /admin/roles, /admin/model-registry and /admin/audit with refusal and error states, idempotent admin commands, the Role definitions screen, the Model registry screen (profiles, secret references only, confirmed activate/deactivate, connectivity test, bind/rebind effective with no deploy) and the Audit trail screen (platform audit entries with filters and inspect, plus model-registry audit entries with changed fields). User, group and customer-assignment screens are explicitly out of scope (delivered by add-user-groups). Contract, event and shared-package changes are excluded. The hosted Studio does not yet forward /tmf-api/modelRegistryManagement/*; the proposal records that the forwarding lines in the web hosting stack and infra/bin/galaxy.ts are planned as the last infrastructure task, that other in-flight features hold those files until they merge, and that the exact files are requested from the supervisor at plan time. Remaining risk: until that hosting task releases the hosted Studio reaches no model-registry data (demo/runbook state the locally run Studio path); profile deletion and binding removal are excluded; the UI admin gate is a role-claim affordance with the API policy decision as enforcement. Board decisions m-5429 and m-5430 posted.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "0ec99be4-606a-4774-bac3-f2a48f1ffe90",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5432"
+}

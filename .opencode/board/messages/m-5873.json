@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T15:22:11.353Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5671",
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified: modelRegistryDialogs.test.tsx 36/36 (formatters, hooks, both dialogs), modelRegistryScreen no-key connectivity and per-submission key tests, security form invariants (name/state immutable, only active profiles, no credential field). Report R6-R10 and V-10/V-11 in openspec/changes/harden-studio-shell-and-admin/factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5873"
+}

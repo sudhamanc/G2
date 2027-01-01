@@ -1,0 +1,22 @@
+{
+  "ts": "2027-01-01T10:56:22.624Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD-4: model-registry client wiring and guarded dev proxy",
+  "body": "lib/api/clients.tsx adds MODEL_REGISTRY_TMF_BASE = '/tmf-api/modelRegistryManagement/v1', type ModelRegistryClient, a required modelRegistry client in GalaxyStudioClients built with createModelRegistryClient and the same authFetch (Bearer token + X-Correlation-Id), and ClientFactoryOptions.modelRegistryApiBaseUrl. lib/auth/config.ts adds StudioEnv.modelRegistryApiBaseUrl (optional on StudioEnv, required on ResolvedStudioEnv) from VITE_MODEL_REGISTRY_API_BASE_URL ?? ''; appEnv() already lets window.__GALAXY_CONFIG__ override the build value; empty and '/' both resolve same-origin. App.tsx passes env.modelRegistryApiBaseUrl. vite.proxy.ts adds MODEL_REGISTRY_PROXY_TARGET_ENV = 'GALAXY_MODEL_REGISTRY_PROXY_TARGET' and resolveModelRegistryProxyTarget reusing the event-hub guard (https only, execute-api.us-east-2.amazonaws.com host, no userinfo/path/query/hash, blank => null, invalid throws); vite.config.ts adds the '/tmf-api/modelRegistryManagement' proxy entry beside '/tmf-api/event' with changeOrigin/secure and no rewrite/configure; dev-only and never in build or bundle. Non-JSON 200 (SPA fallback) is rejected by expectList/expectRecord guards and rendered as a retryable ErrorState, never data. Alternatives rejected: null client when unset (proposal fixes empty = same-origin), hand-written fetch (contract-first), CORS.",
+  "refs": [
+    "openspec/changes/harden-studio-shell-and-admin/design.md"
+  ],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": "minor",
+  "owner": "delivery-planner",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5482"
+}

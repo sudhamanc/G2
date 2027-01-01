@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:48:50.209Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: build PASS from frontend-developer",
+  "body": "Task 2.4 implemented: AuditTrailScreen with independent platform/model-registry lists, AuditFilters (draft vs applied, UTC conversion, Clear), AuditEntryDetailDialog (detail read only while open, 404 not-found), auditTrailQueries, auditTrailFormat and 27-test auditTrailScreen.test.tsx (red observed, then green). Lint, typecheck, full Studio test (29 files/611 tests) and build pass. Remaining risk: Playwright flow and route wiring belong to task 3.1; only pre-existing non-failing axe jsdom canvas stderr warnings observed. Review thread m-5679 posted to test-engineer.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "d70dd879-3eec-4e20-8396-e98b5e8f2639",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5683"
+}

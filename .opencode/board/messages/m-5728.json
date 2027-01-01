@@ -1,0 +1,29 @@
+{
+  "ts": "2027-01-01T13:14:25.832Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 2.3: Model registry screen ready for review",
+  "body": "Implemented ModelRegistryScreen (/admin/model-registry) and its component test per design UI > Model registry screen and Rendering conventions. Files: apps/studio/src/features/model-registry/ModelRegistryScreen.tsx, apps/studio/src/test/modelRegistryScreen.test.tsx. Risky spots to check: (1) 403 read/command refusal switches the screen root to AccessRefused (model-registry-access-refused) with server reason/correlationId, unmounts the content child and removes the admin query prefix so no cached row survives; (2) non-JSON 200 SPA fallback renders a retryable ErrorState with correlationId=null naming the unexpected response and the local dev-proxy interim path, never empty/data; (3) activate/deactivate uses ConfirmAction with keyed PendingCommand keyed profileId|action (same-key retry on 503/network, 409 refreshes state, dismiss sends nothing) and the keyboard path (tab/Enter/Escape) is covered; (4) connectivity POST /modelProfile/{id}/test sends no Idempotency-Key and no body, result region is aria-live polite, healthy/unhealthy reason and testedAt rendered; (5) per-list error isolation for the two DataTables; (6) axe run on every state and open dialog. Focused test: 35 passed. Lint passed. Full studio test: 646 passed, 1 failed in sibling 2.5 apps/studio/src/test/adminCommands.test.ts (in progress). Typecheck/build tsc blocked only by that sibling file; vite build of the app bundle succeeded.",
+  "refs": [
+    "apps/studio/src/features/model-registry/ModelRegistryScreen.tsx",
+    "apps/studio/src/test/modelRegistryScreen.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5728",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T15:21:12.462Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T15:22:14.743Z"
+}

@@ -1,0 +1,27 @@
+{
+  "ts": "2027-01-01T15:22:34.352Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@security-reviewer: test stage complete for harden-studio-shell-and-admin — V-1..V-18 evidence in report",
+  "body": "Test tasks 5.1-5.5 complete; report at openspec/changes/harden-studio-shell-and-admin/factory/test-report.md (Verdict PASS, validation receipt e0954ba5-bb89-49d9-8de6-93b7a20c2e30:1, digest e42ecded2699b2b21b7ea775537e499b0437955b2ab37b4aa0dfde09aaafb534). Security suite tests/security/test_studio_shell_and_admin.py (15 tests): non-admin 403 with no change/no data across 17 admin operations (identity default harness policy + deployed Cedar semantics stand-in for model-registry), policy outage 503 fail-closed, credential sentinels absent from responses/audit/events/logs, source walk (no untrusted HTML/storage/logging), SessionCacheReset, no credential surface, gate zero requests, delivered dev-proxy guard executed via node --experimental-strip-types, additive infra diff assertions (connect-src unchanged, no new IAM/secret/resource), file-list scope assertion (no changes under contracts/services/simulators/agents/packages/docs/architecture/docs/adr/CHANGELOG/package/lockfiles), accepted residuals R1-R6 with owners, seed admin system-role precondition. V-1..V-18 evidence table and residuals are in the report; the e2e spec was gated-skipped (env unset) and recorded. Check the security suite assertions are non-vacuous and the residual/owners record is accurate. Also note advisory OBS-1 (coverage-instrumented isolated-run timing of delivered adminNavigation Users-and-groups test; not blocking, owner frontend-developer).",
+  "refs": [
+    "openspec/changes/harden-studio-shell-and-admin/factory/test-report.md",
+    "tests/security/test_studio_shell_and_admin.py"
+  ],
+  "to": [
+    "security-reviewer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "security-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5881",
+  "ackedBy": "security-reviewer",
+  "ackedTs": "2027-01-01T15:29:19.542Z"
+}

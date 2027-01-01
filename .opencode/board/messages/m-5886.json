@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T15:24:22.183Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: test PASS from test-engineer",
+  "body": "Test tasks 5.1-5.5 complete and verified. Four new suites exist (contract 10 passed, integration 9 passed, security 15 passed; gated Playwright spec 3 skipped cleanly because GALAXY_STUDIO_BASE_URL/GALAXY_E2E_USERNAME/GALAXY_E2E_PASSWORD are unset; the env-set e2e run was not executed in this checkout and is recorded as gated). Full Studio suite 766/766 (33 files), lint/typecheck/build green; coverage 93.26% lines (7930/8503) on apps/studio with every changed file >= 80%; seed 21/21, infra web-hosting 22/22, secret-scan gate 19/19, Redocly 0/0, openspec validate --strict valid, synth exit 0, npm audit root/studio 0 vulnerabilities, pip-audit SKIP (no Python lockfile changed). Traceability matrix covers all 12 ADDED requirements and 56 scenarios verbatim (56/56 PASS, 0 unmapped, 0 failing), review-focus items and V-1..V-18 evidence recorded, residuals R1-R6 recorded with owners, tasks 4.1/4.2 landed. Implementation digest stable before/after suites: e42ecded2699b2b21b7ea775537e499b0437955b2ab37b4aa0dfde09aaafb534; validation receipt e0954ba5-bb89-49d9-8de6-93b7a20c2e30:1. Remaining risk: gated e2e pass path (env-set) unexecuted; release-stage operator gates (dev seed run, hosted Studio swap verification) remain; advisory OBS-1 on a coverage-instrumented isolated-run timing flake of the delivered adminNavigation Users-and-groups test (not blocking; owner frontend-developer). All 14 developer review-requests addressed to test-engineer were acked, answered and fixed (awaiting raiser closure); review-requests m-5881/m-5882 posted to security-reviewer and code-reviewer.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "a429dd3c-d203-401e-9728-7f763cf5e54e",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5886"
+}

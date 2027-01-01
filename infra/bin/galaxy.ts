@@ -689,7 +689,7 @@ portalEvents.addStackDependency(
 // is scoped to the model-secret prefix + the M2M client-secret path, and there
 // is NO events:PutEvents grant (HTTP publish with the M2M bearer token). Deploy
 // order: Foundation → Identity → ComponentIdentities → EventHub → ModelRegistry.
-new ModelRegistryStack(app, 'Galaxy-dev-ModelRegistry', {
+const modelRegistry = new ModelRegistryStack(app, 'Galaxy-dev-ModelRegistry', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
   dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
   dsqlClusterArn: foundation.cluster.attrResourceArn,
@@ -1002,6 +1002,7 @@ new WebHostingStack(app, 'Galaxy-dev-WebHosting', {
     orchestration: orchestration.apiEndpoint,
     productCatalog: productCatalog.apiEndpoint,
     serviceCatalog: serviceCatalog.apiEndpoint,
+    modelRegistry: modelRegistry.apiEndpoint,
   },
   webClientClientId: identity.webClientClientId,
   documentsBucketName: DOCUMENTS_BUCKET,

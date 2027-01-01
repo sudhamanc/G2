@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T15:22:07.717Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5584",
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified: seed tests 21/21 (admin row is_system=True + canonical description, rerun inserts one row, existing non-system correction, parameterized SQL assertions); integration and security suites execute task 4.1's test_seed_gives_admin_the_admin_system_role assertion and assert the admin list row isSystem. Report V-17 and task 4.1 section in openspec/changes/harden-studio-shell-and-admin/factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5870"
+}

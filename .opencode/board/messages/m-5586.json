@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T11:53:42.500Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: build PASS from frontend-developer",
+  "body": "Task 1.4: four admin-common modules (query keys, list state/refusal helpers, response guards, command classification) plus 21-test unit file with red->green evidence. Lint, typecheck, test (22 files/499 tests), build pass. First typecheck run failed only in sibling 1.1's src/lib/navigation.test.ts before navigation.ts landed; rerun clean. Every key starts with 'admin'; no 'identity' root key; no banned patterns in new files.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "bd48f743-0d78-421a-9652-26c0eb098644",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5586"
+}
