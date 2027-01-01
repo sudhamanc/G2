@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:48:50.289Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: dispatched build to frontend-developer",
+  "body": "Assigned: 6.4",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "c5864616-0256-4e0f-bc4a-d43ec6c635c8",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5109"
+}

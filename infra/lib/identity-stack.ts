@@ -483,6 +483,40 @@ export class IdentityStack extends cdk.Stack {
         '    GalaxyIdentity::Action::"readProductOrderData",\n' +
         '    GalaxyIdentity::Action::"readServiceOrderData"\n' +
         '  ], resource);',
+      // add-user-groups (task 5.1; design › Security and IAM › Cedar schema and
+      // policies, ADR-0051, threat-model S-2/E-1/E-2/E-3/E-7/E-8): the five
+      // additive user-group permits. Every one guards `principal is User`
+      // (ICA-08; an M2M Client token has no permit for any new group action →
+      // implicit deny → 403, fail closed), none mentions `principal.roles` and
+      // no delivered permit is changed. `manageUserGroup` has NO explicit
+      // permit: the platform admin passes the unchanged adminFullAccess blanket
+      // and a non-admin/group admin gets implicit deny. The set predicate for
+      // "administers at least one group" is Cedar's `!set.isEmpty()` (Cedar 4;
+      // Verified Permissions runs Cedar 4.5) guarded by
+      // `context has administeredGroups`. DOCUMENTED FALLBACK if the deployed
+      // engine rejects `.isEmpty()`: replace `!context.administeredGroups.isEmpty()`
+      // with `context.administeredGroups.containsAny(context.administeredGroups)`
+      // (semantically identical: true iff the set is non-empty; already used by
+      // the delivered order-read permits) — a policy-text change only, no
+      // policy-shape or spec change. Validation stays OFF (reference schema).
+      groupAdminManageMembership:
+        'permit(principal is User, action == GalaxyIdentity::Action::"manageGroupMembership", resource)\n' +
+        '  when { context has targetGroup && context has administeredGroups &&\n' +
+        '         context.administeredGroups.contains(context.targetGroup) };',
+      groupAdminReadUserGroupCollection:
+        'permit(principal is User, action == GalaxyIdentity::Action::"readUserGroup", resource)\n' +
+        '  when { resource is UserGroupCollection && context has administeredGroups &&\n' +
+        '         !context.administeredGroups.isEmpty() };',
+      groupAdminReadUserGroup:
+        'permit(principal is User, action == GalaxyIdentity::Action::"readUserGroup", resource)\n' +
+        '  when { resource is UserGroup && context has targetGroup && context has administeredGroups &&\n' +
+        '         context.administeredGroups.contains(context.targetGroup) };',
+      groupAdminSearchDirectoryUsers:
+        'permit(principal is User, action == GalaxyIdentity::Action::"searchDirectoryUsers", resource)\n' +
+        '  when { resource is UserDirectory && context has administeredGroups &&\n' +
+        '         !context.administeredGroups.isEmpty() };',
+      userGroupAuthorityRead:
+        'permit(principal is User, action == GalaxyIdentity::Action::"readUserGroupAuthority", resource);',
     };
     for (const [name, statement] of Object.entries(cedarPolicies)) {
       new verifiedpermissions.CfnPolicy(this, name, {
@@ -1300,6 +1334,33 @@ function buildCedarSchema(): Record<string, unknown> {
             resourceTypes: ['ServiceOrderCollection', 'ServiceOrder', 'ServiceOrderDecomposition'],
           },
         },
+        // add-user-groups (task 5.1; design › Security and IAM › Cedar schema
+        // and policies, ADR-0051): the five additive user-group actions. All
+        // apply to User principals only (a Client/M2M token holds no permit for
+        // any new group action). `manageUserGroup` has no explicit permit (the
+        // platform admin rides the delivered adminFullAccess blanket);
+        // `manageGroupMembership` is permitted when administeredGroups contains
+        // targetGroup; `readUserGroup` covers the collection (administeredGroups
+        // non-empty) and the item (contains targetGroup); `searchDirectoryUsers`
+        // covers the directory search for a group admin; `readUserGroupAuthority`
+        // is the any-authenticated-User booleans-only probe (mirrors
+        // modelRegistryRead). Reference-only (validation is OFF); the resource
+        // types match the group handlers' Cedar resource= strings.
+        manageUserGroup: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['UserGroup'] },
+        },
+        manageGroupMembership: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['UserGroupMember'] },
+        },
+        readUserGroup: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['UserGroup', 'UserGroupCollection'] },
+        },
+        searchDirectoryUsers: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['UserDirectory'] },
+        },
+        readUserGroupAuthority: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['UserGroupAuthority'] },
+        },
       },
       entityTypes: {
         // add-pm-assignment-and-checklists (task 11.2): the `User` entity also
@@ -1456,6 +1517,17 @@ function buildCedarSchema(): Record<string, unknown> {
         ProductOrderCollection: entityType(),
         ServiceOrderCollection: entityType(),
         ServiceOrderDecomposition: entityType(),
+        // add-user-groups (task 5.1; design › Security and IAM › Cedar schema
+        // and policies): the five additive user-group decision resources —
+        // UserGroup (item), UserGroupCollection (list gate), UserGroupMember
+        // (membership add/remove), UserDirectory (user search) and
+        // UserGroupAuthority (authority probe). Empty attribute records,
+        // reference-only (validation is OFF).
+        UserGroup: entityType(),
+        UserGroupCollection: entityType(),
+        UserGroupMember: entityType(),
+        UserDirectory: entityType(),
+        UserGroupAuthority: entityType(),
       },
     },
   };

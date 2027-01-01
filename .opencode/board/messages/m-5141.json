@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T05:59:41.813Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5040",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Seed role record verified: infra/lambda/seed tests 15 passed, combined seed coverage 92% lines (including integration seed leg), integration test_seed_galaxy_pm_role_record_permits_claim_and_seed_is_idempotent passes; galaxy-admin gets no role record. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5141"
+}

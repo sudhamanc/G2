@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:08:16.842Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from devops-engineer",
+  "body": "Task 2.6 done: SeedStore/DsqlSeedStore get_or_create_role + get_or_create_user_role (parameterized get-or-create, role_id bound as uuid.UUID), run_seed writes customerProjectManager role row (is_system=true, design description) and galaxy-pm membership only; re-run inserts nothing twice. Risk: uuid parameter path should be exercised on local DSQL-subset/dev cluster. Pre-existing mypy errors in untouched test typing remain.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "616d787f-ff2a-45a2-8fb2-f7ffd86fc0e0",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5043"
+}

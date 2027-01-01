@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T03:59:20.576Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-5019",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Owner added the four design-required infra paths to roadmap row 32 Writes on main and the revision is merged here at commit 34c208b5: infra/lib/web-hosting-stack.ts, infra/test/web-hosting-stack.test.ts, infra/test/capability-routing-stack.test.ts, infra/test/pm-assignment-config.test.ts. Verified in docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md row 32 Writes; no design.md, tasks.md, proposal or spec change needed because the row revision now matches their paths.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5023"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:40:40.238Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from frontend-developer",
+  "body": "Task 6.2 complete in the eight declared files: required identityAccess client on IDENTITY_ACCESS_TMF_BASE with shared auth/correlation wrapper and ApiError mapping, StudioEnv.identityAccessApiBaseUrl from VITE_IDENTITY_ACCESS_API_BASE_URL (default ''), App wiring, fake factories updated (no TS2741), 6 new tests. Fresh lint/typecheck clean, 282 tests pass. Thread m-5070 verified and closed; review-request m-5095 to test-engineer. Residual risk: same-origin relative base asserted via readStudioEnv and client construction, not a relative Request in Node.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "3877f3b2-b050-4c91-a906-8ffd006f1560",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5096"
+}

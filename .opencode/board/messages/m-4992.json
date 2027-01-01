@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T03:05:45.506Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: requirements PASS from product-analyst",
+  "body": "Created the add-user-groups change with proposal.md and spec deltas for identity-access and studio. identity-access covers admin-managed user groups (name, admins, members, covered customers), group-admin membership-only authority, group-admin read and user-search limits, group-derived customer coverage applying to every customer-scoped decision and target check on the next request (owner-restated delivered requirements), audit of group changes, and the seeded customerProjectManager role record for galaxy-pm. studio covers the separate Users and groups screen, searchable pickers with no typed identifiers, access gating for admins and group admins, and refusal/error states. Strict validation passes; proposal and specs are done. Remaining risk: how group admins relate to Program Manager supervision (ADR-0024) is deliberately left to design per the owner, and all rules derived beyond the owner's words are listed as proposals in the proposal's Assumptions.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "172650d1-0892-4a3e-ac81-1cc268fe061f",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4992"
+}

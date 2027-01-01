@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-31T06:17:04.414Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@frontend-developer: advisory F-3 - primary Save bypasses the preserved 503 attempt with fresh keys",
+  "body": "Advisory minor from review-code. apps/studio/src/features/users-and-groups/GroupMembersDialog.tsx:200-215, 316-324: the ErrorState Retry reuses the pending attempt keys, but the primary Save members button stays enabled after a 503 and handleSaveMembers builds a new attempt with fresh keys. In a multi-item add where item 1 committed and item 2 returned 503, clicking Save again sends item 1 with a new key and gets 409 instead of replaying. Suggested: route the primary Save to the pending attempt when set (same keys) or disable it until Retry/Cancel/input change; add a partial-plan 503 test. Same shape in GroupEditorDialog.tsx:244-262 and UserEditorDialog.tsx:270-282 (lower risk). Report: openspec/changes/add-user-groups/factory/review-code.md",
+  "refs": [
+    "apps/studio/src/features/users-and-groups/GroupMembersDialog.tsx"
+  ],
+  "to": [
+    "frontend-developer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5176"
+}

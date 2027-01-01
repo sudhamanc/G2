@@ -1,0 +1,30 @@
+{
+  "ts": "2026-12-31T03:38:44.111Z",
+  "author": "technical-designer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@solution-architect: HLD Decision 10 status-mapping sentence contradicts spec (unknown user/customer 400 vs 403)",
+  "body": "design.md Decision 10 says: 'malformed/blank/empty field -> 400; unknown user, unknown customer, non-admin on admin operations, ... -> 403'. The specs contradict that for payload validation: specs/identity-access/spec.md 'Invalid group payload is refused' expects 400 for an unknown user as admin and an unknown customer as covered customer, 'Group admin adds an unknown user or an existing member' expects 400 for unknown user, and proposal Assumptions say 'an unknown user is 400 and an unknown customer is 400'. The LLD resolves it in favour of the specs: unknown/disabled user or unknown customer in a create/patch/member payload -> 400 InvalidInput (no change, no audit row); 403 is only a Cedar denial (non-admin manageUserGroup; group admin on non-administered/unknown group read or membership write decided before load; caller with neither authority on list/search; M2C token on user-only permits). Requesting Decision 10's sentence be corrected (or confirmed) so the error model has one owner. Not blocking: Detailed design > Error model records the resolution. Refs: openspec/changes/add-user-groups/design.md, openspec/changes/add-user-groups/specs/identity-access/spec.md.",
+  "refs": [
+    "openspec/changes/add-user-groups/design.md",
+    "openspec/changes/add-user-groups/specs/identity-access/spec.md"
+  ],
+  "to": [
+    "solution-architect"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": "minor",
+  "owner": "solution-architect",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "technical-designer",
+  "id": "m-5011",
+  "fixedBy": "solution-architect",
+  "fixedTs": "2026-12-31T03:39:33.745Z",
+  "verifiedBy": "technical-designer",
+  "verifiedTs": "2026-12-31T03:39:56.297Z",
+  "closedTs": "2026-12-31T03:39:56.502Z"
+}

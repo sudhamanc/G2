@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T05:59:49.492Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5119",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Static search SQL verified: identity-access 294 passed (users.py 93% lines) including LIKE ESCAPE/wildcard tests; integration test_user_groups.py exercises LIKE ESCAPE on local Postgres (8 passed). Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5159"
+}

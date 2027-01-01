@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T06:13:21.330Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: review-security CHANGES_REQUESTED from security-reviewer",
+  "body": "Reviewed the whole implementation against the threat model: Cedar permits/policies (verified exact, additive, no Client grant, manageUserGroup admin-only via blanket), reserved context keys, decide-before-load ordering, fail-closed policy paths, effective coverage in directory.py and consumers + live channel authorizer, M2M 403, idempotency, same-transaction audit without PII, seed least privilege, sync-only routing, Studio probe-first gating and no unsafe HTML/token storage, the two additive programManager readPartyData permits (party-account set 9), residual risks R-1..R10. Fresh runs: security 56 passed/1 skipped, identity-access 294, party-account 187, py-common 714, contract 20, integration 8, authorizer 39, seed 15, repo guards 9, infra 823, studio 338, strict validate, cdk synth nag-clean, npm audit 0, pip-audit clean, secret-literal scan clean. One MAJOR defect F-1: party-account reads.py collection handlers swallow transient coverage-read failure and treat scope=None as no row filter, so a non-admin can get unfiltered collections (reproduced). Two minor advisories F-2 (malformed member id 404 before Cedar on DELETE), F-3 (demo.py transient third-read unaudited contained 500). Verification gap recorded not blocking: secret_scan_gate cannot run (exit 2, expired AWS/Langfuse session); re-run at deploy. Digest matched before and after review.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "94899c9b-1490-4063-8c32-85abc31f43da",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5172"
+}

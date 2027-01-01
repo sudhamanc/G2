@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:55:00.053Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from devops-engineer",
+  "body": "Added the two additive programManager readPartyData permits to cedarPolicies in party-account-stack.ts and updated party-account-stack.test.ts to nine policies, exact statement pins and byte-identical delivered seven; focused test, full infra suite, typecheck, lint and synth passed with cdk-nag clean. Remaining risk: deployed Verified Permissions semantics verified by task 8.3 real-Cedar tests at test stage.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "efd09562-3a0a-4959-9087-228b02add017",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5115"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T05:14:56.028Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from devops-engineer",
+  "body": "Task 7.1: scripts/smoke_user_groups.py only change. --self-check exit 0, 47 PASS / 0 FAIL: all 12 live legs on the fake, negative controls (non-TMF 403, missing correlation id, permissive group-admin PATCH, non-revoking delete, static guard), local 503 fail-closed mapping, no order submission/deploy call. ruff check, ruff format --check, py_compile clean. Risk: live dev run (Secrets Manager sign-in, seeded subs, Lambda env check, claim skip) is the deploy-stage gate, not run in build.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "4420bfc4-6179-4bcc-af1b-f01cd9757244",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5134"
+}

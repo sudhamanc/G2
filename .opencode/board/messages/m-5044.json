@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-31T04:08:28.859Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: review add-user-groups 5.1 Cedar user-group policies and policy-count tests",
+  "body": "Task 5.1 adds the five additive user-group Cedar actions, five empty-record entity types and five permits in infra/lib/identity-stack.ts exactly per design › Security and IAM (validation OFF, adminFullAccess unchanged, manageUserGroup has no explicit permit). Updated: infra/test/identity-stack.test.ts (policies 18->23, action == 12->17, role-keyed 15 unchanged, schema actions 54->59, exact statement texts/appliesTo/entity types), infra/test/capability-routing-stack.test.ts (18->23 at both assertions) and infra/test/pm-assignment-config.test.ts (18->23). Risky spots: byte-identical statement text for groupAdminManageMembership, groupAdminReadUserGroupCollection, groupAdminReadUserGroup, groupAdminSearchDirectoryUsers, userGroupAuthorityRead; every new permit guards principal is User and mentions neither principal.roles nor Client; no policy mentions manageUserGroup; .isEmpty() kept with the containsAny(context.administeredGroups) fallback documented as a comment only (deployed-engine verification belongs to the deploy stage). Verify: statements match design.md lines 1634-1657; no delivered permit changed; the five entity types are empty attribute records; counts 23/17/15/59. Checks run: npm test --workspace @galaxy/infra -- --runInBand test/identity-stack.test.ts test/capability-routing-stack.test.ts test/pm-assignment-config.test.ts test/aspects.test.ts (4 suites, 99 passed); full infra suite (36 suites, 814 passed); npm run typecheck/lint/synth --workspace @galaxy/infra clean.",
+  "refs": [
+    "infra/lib/identity-stack.ts",
+    "infra/test/identity-stack.test.ts",
+    "infra/test/capability-routing-stack.test.ts",
+    "infra/test/pm-assignment-config.test.ts"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5044",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2026-12-31T06:16:52.220Z"
+}

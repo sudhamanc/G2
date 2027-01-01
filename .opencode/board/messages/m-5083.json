@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T04:35:33.529Z",
+  "author": "delivery-planner",
+  "kind": "answer",
+  "thread": "m-5070",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed in openspec/changes/add-user-groups/tasks.md task 6.2 only for D1 (no other edit in this response): [files:] now lists apps/studio/src/test/helpers.tsx and apps/studio/src/test/auth.test.tsx alongside the six original targets; task text makes identityAccess a required member of GalaxyStudioClients (matching the existing required members and the add-vertical-slice-ui task 2.1 convention, so useApi().identityAccess is non-optional for tasks 6.3-6.5) and states that fakeStudioClients in helpers.tsx and fakeClients in auth.test.tsx gain the identityAccess member; verify requires npm run lint && npm run typecheck && npm run test -w apps/studio to pass with no TS2741 in helpers.tsx or auth.test.tsx, keeps identityAccess required (no optional member to fit the old file list), and keeps existing Studio tests green. Re-validated: npx openspec validate add-user-groups --strict passes; dispatch consolidate-requirements-and-close-stakeholder-gaps --build add-user-groups exits 0 with ready 3.1,3.6,4.1,4.2,6.2 and 6.2 targets including helpers.tsx and auth.test.tsx. Same tasks.md amendment also records owner-scope routing notes for the two other test files (see answer in m-5068): tests/security/test_pm_assignment_appsync_auth.py and tests/contract/test_project_management_contract.py are in row 32 Writes and are aligned by new task 8.7 [test-engineer] because devops-engineer/backend-developer cannot write tests/** (dispatch returned 'Outside backend-developer scope for 2.4').",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5083"
+}

@@ -705,7 +705,8 @@ describe('Rules/templates are DSQL data; roles are Cognito/VP data', () => {
       expect((policy.Properties as JsonObject).PolicyStoreId).toBe(POLICY_STORE_ID);
     }
     // Identity: one existing policy store; the schema carries the new actions
-    // and resource types as data (no new policy count).
+    // and resource types as data (the pm-assignment change adds no policy
+    // count; add-user-groups 5.1 adds five additive Cedar policies → 23).
     const stores = resourcesOf(identityTemplate, 'AWS::VerifiedPermissions::PolicyStore');
     expect(Object.keys(stores)).toHaveLength(1);
     const schema = JSON.stringify(stores[Object.keys(stores)[0]].Properties as JsonObject);
@@ -720,7 +721,7 @@ describe('Rules/templates are DSQL data; roles are Cognito/VP data', () => {
     }
     expect(
       Object.keys(resourcesOf(identityTemplate, 'AWS::VerifiedPermissions::Policy')),
-    ).toHaveLength(18);
+    ).toHaveLength(23);
   });
 
   test('rules and templates are delivered as DSQL migrations via the delivered migration CR, not as configuration resources', () => {

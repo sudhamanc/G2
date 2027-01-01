@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T05:59:40.537Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5033",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test stage verified: injection-free infra web-hosting assertions pass in the full infra Jest suite (823 passed, 36 suites); Studio UI (338 passed) and mocked Playwright users-and-groups spec (23 passed) exercise the same-origin identity API wiring. Report: openspec/changes/add-user-groups/factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5138"
+}

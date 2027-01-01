@@ -197,6 +197,16 @@ class RegistryDSQL:
         self.outbox: list[dict[str, Any]] = []
         self.audit_records: list[dict[str, Any]] = []
         self.identity_audit: list[tuple[Any, ...]] = []
+        # add-user-groups (task 2.5): the four identity user-group tables and
+        # the direct assignments, answered for the shared effective-coverage
+        # resolution the policy helper issues.
+        self.identity: dict[str, list[dict[str, Any]]] = {
+            "identity_user_group": [],
+            "identity_user_group_admin": [],
+            "identity_user_group_member": [],
+            "identity_user_group_customer": [],
+            "identity_customer_assignment": [],
+        }
         self.guard: dict[str, int] = {}
         self.executed: list[tuple[str, tuple[Any, ...] | None]] = []
         self._clock = itertools.count()
@@ -429,14 +439,163 @@ class RegistryDSQL:
             ]
             return _Result(rowcount=before - len(self.variants))
 
-        # -- policy helper (identity assignment lookup / deny audit) --------
-        if "identity_customer_assignment" in body:
-            return _Result()
+        # -- policy helper (identity coverage lookup / deny audit) ----------
+        identity = self._identity_read(body, params)
+        if identity is not None:
+            return identity
         if body.lower().startswith("insert into identity_audit_entry"):
             self.identity_audit.append(tuple(params))
             return _Result(rowcount=1)
 
         raise AssertionError(f"RegistryDSQL: unrecognised SQL: {sql!r}")
+
+    # -- identity-directory reads (add-user-groups, task 2.5) -------------
+    def _identity_read(self, body: str, params: tuple[Any, ...]) -> _Result | None:
+        """Answer the effective-coverage reads ``galaxy_common.directory``
+        issues: direct assignments ∪ group-covered customers (``UNION ALL`` +
+        ``JOIN``), the ``ANY(%s)`` union for a program manager's supervised
+        PMs, ``covers_customer`` and the administered-group ids."""
+        if "identity_user_group_admin" in body:
+            user_id = str(params[0])
+            rows = self.identity["identity_user_group_admin"]
+            return _Result(
+                [
+                    (row.get("group_id"),)
+                    for row in rows
+                    if str(row.get("user_id")) == user_id
+                ]
+            )
+        if (
+            "identity_user_group_member" in body
+            and "identity_user_group_customer" in body
+        ):
+            if "LIMIT 1" in body:
+                # covers_customer: (user, customer, user, customer).
+                user_id, customer_key, user_id_2, customer_key_2 = params
+                if self._covers_direct(str(user_id), str(customer_key)) or (
+                    self._covers_group(str(user_id_2), str(customer_key_2))
+                ):
+                    return _Result([(1,)])
+                return _Result([])
+            if "ANY(%s)" in body:
+                member_ids = {str(value) for value in params[0]}
+                return _Result(self._coverage_rows(member_ids))
+            return _Result(self._coverage_rows({str(params[0])}))
+        if "identity_customer_assignment" in body:
+            # The plain direct-assignment read.
+            assignments = self.identity["identity_customer_assignment"]
+            if "ANY(%s)" in body:
+                user_ids = {str(value) for value in params[0]}
+            else:
+                user_ids = {str(params[0])}
+            return _Result(
+                [
+                    (row.get("customer_key"),)
+                    for row in assignments
+                    if str(row.get("user_id")) in user_ids
+                ]
+            )
+        return None
+
+    def _coverage_rows(self, user_ids: set[str]) -> list[tuple[Any, ...]]:
+        """Direct ``customer_key`` rows followed by the group-covered rows
+        (``identity_user_group_member`` ⋈ ``identity_user_group_customer``),
+        in the ``UNION ALL`` order (duplicates kept; ``directory`` dedupes)."""
+        rows: list[tuple[Any, ...]] = []
+        for assignment in self.identity["identity_customer_assignment"]:
+            if str(assignment.get("user_id")) in user_ids:
+                rows.append((assignment.get("customer_key"),))
+        membership_groups = [
+            str(member.get("group_id"))
+            for member in self.identity["identity_user_group_member"]
+            if str(member.get("user_id")) in user_ids
+        ]
+        customers = self.identity["identity_user_group_customer"]
+        for group_id in membership_groups:
+            for customer in customers:
+                if str(customer.get("group_id")) == group_id:
+                    rows.append((customer.get("customer_key"),))
+        return rows
+
+    def _covers_direct(self, user_id: str, customer_key: str) -> bool:
+        return any(
+            str(row.get("user_id")) == user_id
+            and str(row.get("customer_key")) == customer_key
+            for row in self.identity["identity_customer_assignment"]
+        )
+
+    def _covers_group(self, user_id: str, customer_key: str) -> bool:
+        group_ids = {
+            str(member.get("group_id"))
+            for member in self.identity["identity_user_group_member"]
+            if str(member.get("user_id")) == user_id
+        }
+        return any(
+            str(row.get("group_id")) in group_ids
+            and str(row.get("customer_key")) == customer_key
+            for row in self.identity["identity_user_group_customer"]
+        )
+
+    # -- identity seed helpers (add-user-groups, task 2.5) ----------------
+    def seed_group(self, group_id: str, *, name: str | None = None) -> None:
+        """Seed an ``identity_user_group`` parent row (test setup)."""
+        display = name or f"Group {group_id}"
+        groups = self.identity["identity_user_group"]
+        if any(str(row.get("id")) == str(group_id) for row in groups):
+            return
+        now = datetime.now(UTC)
+        groups.append(
+            {
+                "id": group_id,
+                "name": display,
+                "name_normalized": display.casefold(),
+                "created_at": now,
+                "updated_at": now,
+            }
+        )
+
+    def seed_group_admin(self, group_id: str, user_id: str) -> None:
+        """Seed an ``identity_user_group_admin`` row (group-admin authority)."""
+        self.seed_group(group_id)
+        self.identity["identity_user_group_admin"].append(
+            {
+                "id": str(uuid.uuid4()),
+                "group_id": group_id,
+                "user_id": user_id,
+                "created_at": datetime.now(UTC),
+            }
+        )
+
+    def seed_group_membership(self, group_id: str, user_id: str) -> None:
+        """Seed an ``identity_user_group_member`` row (the user joins group)."""
+        self.seed_group(group_id)
+        self.identity["identity_user_group_member"].append(
+            {
+                "id": str(uuid.uuid4()),
+                "group_id": group_id,
+                "user_id": user_id,
+                "added_at": datetime.now(UTC),
+            }
+        )
+
+    def seed_group_customers(self, group_id: str, customer_keys: Sequence[str]) -> None:
+        """Seed the group's ``identity_user_group_customer`` rows."""
+        self.seed_group(group_id)
+        for customer_key in customer_keys:
+            self.identity["identity_user_group_customer"].append(
+                {
+                    "id": str(uuid.uuid4()),
+                    "group_id": group_id,
+                    "customer_key": customer_key,
+                    "added_at": datetime.now(UTC),
+                }
+            )
+
+    def seed_customer_assignment(self, user_id: str, customer_key: str) -> None:
+        """Seed a direct ``identity_customer_assignment`` row."""
+        self.identity["identity_customer_assignment"].append(
+            {"user_id": user_id, "customer_key": customer_key}
+        )
 
     # -- helpers -----------------------------------------------------------
     def _table_rows(self, table: str) -> list[dict[str, Any]]:
@@ -574,6 +733,7 @@ class _Txn:
                 list[dict[str, Any]],
                 list[tuple[Any, ...]],
                 dict[str, int],
+                dict[str, list[dict[str, Any]]],
             ]
             | None
         ) = None
@@ -588,6 +748,10 @@ class _Txn:
             [dict(row) for row in conn.audit_records],
             list(conn.identity_audit),
             dict(conn.guard),
+            {
+                table: [dict(row) for row in rows]
+                for table, rows in conn.identity.items()
+            },
         )
 
     def __exit__(
@@ -605,6 +769,7 @@ class _Txn:
                 self._conn.audit_records,
                 self._conn.identity_audit,
                 self._conn.guard,
+                self._conn.identity,
             ) = self._snapshot
         self._snapshot = None
 
@@ -620,3 +785,30 @@ class RegistryProvider:
 
     def invalidate(self, conn: Any) -> None:
         pass
+
+
+def test_registry_fakedb_group_coverage_resolves_through_shared_directory() -> None:
+    """Self-test (add-user-groups, task 2.5): the registry fake answers the
+    shared effective-coverage resolution (direct assignments ∪ group-covered
+    customers) as ``galaxy_common.directory`` issues it."""
+    from galaxy_common import directory
+
+    fake = RegistryDSQL()
+    fake.seed_customer_assignment("pm-1", "customer-a")
+    fake.seed_group_membership("g-1", "pm-1")
+    fake.seed_group_customers("g-1", ["customer-b"])
+    provider = RegistryProvider(fake)
+
+    assigned, supervised = directory.customer_scope(
+        "pm-1", ("customerProjectManager",), provider=provider
+    )
+    assert assigned == ["customer-a", "customer-b"]
+    assert supervised == []
+    assert directory.covers_customer("pm-1", "customer-b", provider=provider)
+    assert not directory.covers_customer("pm-2", "customer-b", provider=provider)
+    assert directory.customers_for_users(["pm-1", "pm-2"], provider=provider) == [
+        "customer-a",
+        "customer-b",
+    ]
+    fake.seed_group_admin("g-1", "admin-1")
+    assert directory.administered_group_ids("admin-1", provider=provider) == ["g-1"]

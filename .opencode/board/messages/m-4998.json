@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T03:23:53.934Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: validate-spec PASS from spec-validator",
+  "body": "PASS. Both digests match the assignment before and after review (specDigest af8e823c88477d341bfd4a1ae9c65498173426b82a18054ca51171e407bd1b97, sourceDigest 9c1750dbd85f7c85b63fe9030b0c159ee837dfa2c64d9653ab8edaff7782a676); intake check reports confirmed true and stale false; no open board threads. Prior findings corrected: SV-1 (party-account delta added; proposal Impact and revised row 32 Writes include services/party-account, demo.py, portal-events-authorizer and tests), SV-2 (studio delta makes group-admin roles and direct customers absent, not read-only), SV-3 (sync-only §8.2 deviation to be ADR-recorded by HLD). Out-of-scope components already call shared customer_scope and contain no direct identity_customer_assignment SQL in src. Advisory minor SV-4: studio 'no request' clause needs HLD authority check or softer wording. Remaining risk: HLD must record the two ADRs and wire new Cedar permits plus party-account/authorizer table reads.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "d00e6352-f365-4f4c-bf8f-0f256a887ca9",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4998"
+}

@@ -70,6 +70,7 @@ describe('studio__foundation__readStudioEnv_defaults_and_values', () => {
     expect(env.appsyncEventsUrl).toBeNull();
     expect(env.productCatalogApiBaseUrl).toBe('');
     expect(env.serviceCatalogApiBaseUrl).toBe('');
+    expect(env.identityAccessApiBaseUrl).toBe('');
     expect(env.cognito).toBeNull();
   });
 
@@ -79,6 +80,7 @@ describe('studio__foundation__readStudioEnv_defaults_and_values', () => {
       VITE_APPSYNC_EVENTS_URL: 'wss://events.example.test/event/realtime',
       VITE_PRODUCT_CATALOG_API_BASE_URL: 'https://catalog.example.test',
       VITE_SERVICE_CATALOG_API_BASE_URL: 'https://service.example.test',
+      VITE_IDENTITY_ACCESS_API_BASE_URL: 'https://identity-api.example.test',
       VITE_COGNITO_DOMAIN: 'galaxy.auth.example.test',
       VITE_COGNITO_CLIENT_ID: 'client-1',
       VITE_COGNITO_REDIRECT_URI: 'https://studio.example.test/callback',
@@ -88,6 +90,7 @@ describe('studio__foundation__readStudioEnv_defaults_and_values', () => {
     expect(env.appsyncEventsUrl).toBe('wss://events.example.test/event/realtime');
     expect(env.productCatalogApiBaseUrl).toBe('https://catalog.example.test');
     expect(env.serviceCatalogApiBaseUrl).toBe('https://service.example.test');
+    expect(env.identityAccessApiBaseUrl).toBe('https://identity-api.example.test');
     expect(env.cognito).toEqual({
       domain: 'galaxy.auth.example.test',
       clientId: 'client-1',
@@ -151,6 +154,75 @@ describe('studio__foundation__orchestration_client', () => {
     expect(apiError.parsed.code).toBe('ServiceUnavailable');
     expect(apiError.parsed.reason).toBe('ServiceUnavailable');
     expect(apiError.parsed.message).toBe('Projection read failed');
+    expect(apiError.parsed.correlationId).toBe('corr-9');
+  });
+});
+
+describe('studio__foundation__identity_access_client', () => {
+  function studyIdentityClients(fetchImpl: typeof fetch, identityAccessApiBaseUrl?: string) {
+    return createGalaxyStudioClients({
+      productCatalogApiBaseUrl: '',
+      serviceCatalogApiBaseUrl: '',
+      identityAccessApiBaseUrl,
+      getAccessToken: () => 'identity-access-token',
+      fetchImpl,
+    });
+  }
+
+  it('sends the Bearer token and a generated X-Correlation-Id to the identity-access TMF base', async () => {
+    const { fetchImpl, seen } = recordingFetch(200, { id: 'authority', platformAdmin: false, groupAdmin: false });
+    const clients = studyIdentityClients(fetchImpl, 'https://identity.example.test/');
+    expect(clients.identityAccess).toBeDefined();
+    const result = await clients.identityAccess.GET('/userGroupAuthority');
+    expect(result.data).toEqual({ id: 'authority', platformAdmin: false, groupAdmin: false });
+    expect(seen).toHaveLength(1);
+    expect(seen[0].url).toBe('https://identity.example.test/tmf-api/identityAccessManagement/v1/userGroupAuthority');
+    expect(seen[0].headers.authorization).toBe('Bearer identity-access-token');
+    expect(seen[0].headers['x-correlation-id']).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+    );
+  });
+
+  it('defaults the identity-access client base to same-origin', () => {
+    const clients = studyIdentityClients(async () => new Response('{}', { status: 200 }));
+    expect(clients.identityAccess).toBeDefined();
+  });
+
+  it('keeps the command Idempotency-Key header and body on POST', async () => {
+    const { fetchImpl, seen } = recordingFetch(201, { id: 'g-1', name: 'Connectivity PMs' });
+    const clients = studyIdentityClients(fetchImpl, 'https://identity.example.test');
+    expect(clients.identityAccess).toBeDefined();
+    const result = await clients.identityAccess.POST('/userGroup', {
+      params: { header: { 'Idempotency-Key': 'key-1' } },
+      body: { name: 'Connectivity PMs', administrators: [{ id: 'pm-1' }] },
+    });
+    expect(result.data).toEqual({ id: 'g-1', name: 'Connectivity PMs' });
+    expect(seen[0].method).toBe('POST');
+    expect(seen[0].url).toBe('https://identity.example.test/tmf-api/identityAccessManagement/v1/userGroup');
+    expect(seen[0].headers['idempotency-key']).toBe('key-1');
+    expect(seen[0].headers.authorization).toBe('Bearer identity-access-token');
+    expect(seen[0].headers['x-correlation-id']).toBeTruthy();
+    expect(JSON.parse(seen[0].body)).toEqual({ name: 'Connectivity PMs', administrators: [{ id: 'pm-1' }] });
+  });
+
+  it('throws ApiError carrying the TMF reason and correlation id on a non-2xx response', async () => {
+    const { fetchImpl } = recordingFetch(
+      503,
+      { code: 'PolicyServiceUnavailable', reason: 'PolicyServiceUnavailable', message: 'Policy service unavailable' },
+      { 'X-Correlation-Id': 'corr-9' },
+    );
+    const clients = studyIdentityClients(fetchImpl, 'https://identity.example.test');
+    expect(clients.identityAccess).toBeDefined();
+    let caught: unknown;
+    try {
+      await clients.identityAccess.GET('/userGroupAuthority');
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(ApiError);
+    const apiError = caught as ApiError;
+    expect(apiError.status).toBe(503);
+    expect(apiError.parsed.reason).toBe('PolicyServiceUnavailable');
     expect(apiError.parsed.correlationId).toBe('corr-9');
   });
 });

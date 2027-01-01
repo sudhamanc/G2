@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T03:59:55.012Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: plan PASS from delivery-planner",
+  "body": "Re-validated the add-user-groups plan against the revised row 32 Writes (commit 34c208b5 now includes the four infra paths). dispatch --build add-user-groups exits 0 with no out-of-scope error: first ready build batch 1.1, 1.3, 2.1, 2.6, 5.1, 5.3, 6.1; 20 tasks deferred by their [after:] dependencies. Plan unchanged: 38 tasks (backend-developer 13, frontend-developer 6, devops-engineer 10, test-engineer 6, tech-writer 3) in 10 groups; groups 1 and 4 (parallel) on disjoint folders. Review-focus pins unchanged. Strict OpenSpec validation passes and status shows tasks done. Thread m-5019 verified and closed by delivery-planner (fixed by product-analyst in m-5023). tasks.md unchanged.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "bb837d68-0f47-415f-83a1-d6cbafca3240",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5025"
+}

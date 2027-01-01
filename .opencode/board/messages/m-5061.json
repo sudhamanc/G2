@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:13:52.872Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from devops-engineer",
+  "body": "Task 5.4 complete: pinned the unchanged party-account stack posture in infra/test/party-account-stack.test.ts only; infra/lib/party-account-stack.ts is untouched (empty diff). Five new tests pin the four function roles' dsql:DbConnect/DbConnectAdmin grants on the shared Foundation cluster ARN, exact execution-role statement/action sets, env key sets and three-client audience, seven delivered Cedar policies with no group-coverage policy, and stack resource inventory. Focused suite 38 passed, typecheck and lint clean, cdk-nag-clean synth exit 0. Remaining risk: future stack changes must update pinned inventory/action counts; peer review-request m-5060 open for test-engineer. No deploy performed.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "d2a343a0-c4fd-4c22-b671-f8740822b5cd",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5061"
+}

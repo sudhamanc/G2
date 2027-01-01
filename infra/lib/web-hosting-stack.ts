@@ -63,20 +63,24 @@ export class WebHostingStack extends cdk.Stack {
 
     // The apps read this before they start. It holds public identifiers only.
     // "/" means the API paths are on the app's own origin.
-    const config = {
+    const baseConfig = {
       VITE_COGNITO_DOMAIN: signIn,
       VITE_COGNITO_CLIENT_ID: props.webClientClientId,
       VITE_PRODUCT_ORDERING_API_BASE_URL: '/',
     };
-    const runtimeConfig = `window.__GALAXY_CONFIG__ = ${this.toJsonString(config)};\n`;
+    const runtimeConfig = (config: Record<string, string>) =>
+      `window.__GALAXY_CONFIG__ = ${this.toJsonString(config)};\n`;
 
     const studio = new WebApp(this, 'Studio', {
-      dist: props.studioDist, runtimeConfig, webAclArn,
+      dist: props.studioDist,
+      // Studio reaches identity-access same-origin through its own distribution (ADR-0048).
+      runtimeConfig: runtimeConfig({ ...baseConfig, VITE_IDENTITY_ACCESS_API_BASE_URL: '/' }),
+      webAclArn,
       connect: [signIn],
-      apis: pick(props.apis, ['orchestration', 'productOrdering', 'productCatalog', 'serviceCatalog']),
+      apis: pick(props.apis, ['identityAccess', 'orchestration', 'productOrdering', 'productCatalog', 'serviceCatalog']),
     });
     const portal = new WebApp(this, 'Portal', {
-      dist: props.portalDist, runtimeConfig, webAclArn,
+      dist: props.portalDist, runtimeConfig: runtimeConfig(baseConfig), webAclArn,
       connect: [signIn, documents],
       apis: pick(props.apis, ['projectManagement', 'identityAccess', 'productOrdering']),
     });

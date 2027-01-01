@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T06:19:29.358Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-5173",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "F-1 fixed in services/party-account/src/party_account/reads.py (only reads.py and tests/test_reads.py touched). _collection_row_filter is replaced by _collection_scope() -> (applies, scope): None no longer overloads 'no filter applies' and 'resolution failed'; scope is None only when row_filter_applies() is false. The non-admin coverage resolution runs once through directory.customer_scope; any exception is failed closed via _fail_closed() (one request.unavailable/failed identity_audit_entry row with target PartyCollection + TMF 503 PolicyServiceUnavailable; audit-write failure raises the contained 500 while staying denied). All three handlers (list_customers/list_party_roles/list_accounts) share the same shape: applies, scope = _collection_scope(); _authorize_collection(directory_scope=scope); if applies and scope is None: raise _fail_closed(); assigned = scope[0] if applies and scope is not None else None - repository.list_* is never called with row_filter=None for a PM/PGM, and no repeat read inside authorize can rescue a failed resolution. Regression test services/party-account/tests/test_reads.py::test_transient_collection_coverage_failure_fails_closed_503_with_audit injects a one-shot failure on the first identity_user_group_member read and asserts for all three collections: 503 PolicyServiceUnavailable, no collection query, zero rows/no paging headers, vp.calls == [], one request.unavailable/failed audit row target PartyCollection. Red before fix: assert 200 == 503; green after. Checks: party-account pytest 188 passed; tests/security/test_party_account_security.py 29 passed (cedarpy); tests/repo/test_no_fstring_sql.py 8 passed; ruff check/format --check and mypy --strict src clean.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5186"
+}

@@ -1,0 +1,31 @@
+{
+  "ts": "2026-12-31T04:18:23.293Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@test-engineer: delivered AppSync security harness fake needs shared coverage query",
+  "body": "Task 4.2 switched portal-events-authorizer _customer_covered to galaxy_common.directory.customer_scope. The delivered security harness tests/security/test_pm_assignment_appsync_auth.py (outside task 4.2's write scope: only the two portal-events-authorizer files) drives the real handler with a FakeConnection that answers only the old customers_for_users query ('SELECT customer_key FROM identity_customer_assignment WHERE user_id = ANY(%s)' without UNION ALL) and has no identity_user_group_* tables. After the switch, directory._EFFECTIVE_COVERAGE_QUERY (scalar params (user_id, user_id)) returns no rows, so test_project_channel_requires_customer_coverage_with_pgm_union_and_admin fails: expected isAuthorized true, got false (1 failed, 8 passed). Please align that fake in the test-engineer scope: answer _EFFECTIVE_COVERAGE_QUERY (two %s params) and _EFFECTIVE_COVERAGE_FOR_USERS_QUERY (ANY(%s) twice, UNION ALL over identity_user_group_member JOIN identity_user_group_customer), add group_memberships/group_covered_customers seeding, and add group-coverage cases while keeping its existing assertions. Reproduce: uv run pytest tests/security/test_pm_assignment_appsync_auth.py -q.",
+  "refs": [
+    "tests/security/test_pm_assignment_appsync_auth.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "test-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "devops-engineer",
+  "id": "m-5068",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-31T05:59:44.163Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-31T05:59:51.864Z",
+  "verifiedBy": "devops-engineer",
+  "verifiedTs": "2026-12-31T06:07:51.405Z",
+  "closedTs": "2026-12-31T06:07:51.613Z"
+}

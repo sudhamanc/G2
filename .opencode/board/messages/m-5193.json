@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T06:27:31.174Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-5169",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified fixed in re-review (digest 2401dbe12d7925a9136a71dd2383b5c233395b37b9239484e32d3b810aa2376a). reads.py now separates applies from scope in _collection_scope(): for a non-admin caller a coverage-read exception is mapped to _fail_closed() before authorize, writing one request.unavailable/failed identity_audit_entry row (target PartyCollection) and returning TMF 503 PolicyServiceUnavailable; all three list handlers (list_customers/list_party_roles/list_accounts) also raise _fail_closed() defensively if applies and scope is None, and pass repository row_filter=None only when row_filter_applies() is false (admin/M2M). Independent probe with a one-shot failure on the first customer_scope() read: customers/partyRoles/accounts all return 503 PolicyServiceUnavailable, zero collection rows and no customer-a in body, zero VP calls, exactly one request.unavailable/failed audit row (actor user-pm2, target PartyCollection). New test test_transient_collection_coverage_failure_fails_closed_503_with_audit covers all three collections and passed; services/party-account 188 passed, tests/security/test_party_account_security.py (cedarpy) 29 passed, contract 84 passed, integration 8 passed, identity-access 294, py-common 714, repo guards 9. Closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5193"
+}

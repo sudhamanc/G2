@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T05:12:17.979Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from frontend-developer",
+  "body": "Built UsersAndGroupsScreen (probe-first gate: skeleton, probe ErrorState/Retry, AccessRefused without data requests, 403 reason+correlationId), admin view (all lists at limit 200, Groups/Users tables with roles, direct customers, memberships, create/rename/delete/edit via 6.4 dialogs, empty state New group, both-authority gets admin view), group-admin view (only /userGroup, administered groups only, read-only admins/customers, Manage members add/remove, no role/direct-customer values or requests), ?group= refusal, 403 clear+probe refresh, reload re-probe; added route and always-visible nav link. Advisory: verify grep matches prose comments in 6.4 dialogs outside this task's four files; changed files contain no match.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "89c834e4-957a-4a55-81f4-91ec5151056f",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5132"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T05:59:45.224Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5072",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": "2.3",
+  "subject": null,
+  "body": "Identity fake DB/policy verified: identity-access suite 294 passed (93% lines), contract test_user_groups.py 20 passed, security test_user_groups.py 17 passed. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5149"
+}

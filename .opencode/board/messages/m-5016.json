@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T03:40:02.948Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: dispatched threat-model to security-reviewer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "02cdf577-ad6a-452b-a3b3-7ae9454520ea",
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5016"
+}

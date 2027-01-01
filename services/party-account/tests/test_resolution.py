@@ -14,12 +14,19 @@ from typing import Any
 
 import pytest
 from conftest import ADMIN, M2M, PM
+from galaxy_common.auth import Caller
 from galaxy_common.testing import make_api_event
 
 from party_account import resolution, router
 
 SYSTEM = "party-simulator"
 EXTENSION_BASE = "/galaxy/party-account/v1"
+
+#: add-user-groups: pm-2 has no direct customer assignment (coverage comes
+#: only from user-group membership); pgm-1 holds only the programManager role
+#: and oversees pm-2.
+PM2 = Caller(kind="user", subject="user-pm2", roles=("customerProjectManager",))
+PGM = Caller(kind="user", subject="user-pgm", roles=("programManager",))
 
 
 def _role_row(external_id: str, customer_external_id: str) -> dict[str, Any]:
@@ -440,3 +447,149 @@ def test_router_dispatches_the_extension_routes() -> None:
         router._match_handler(f"{EXTENSION_BASE}/reference/customer/x", "GET")
         is resolution.resolve_reference_by_external_id_handler
     )
+
+
+# --------------------------------------------------------------------------
+# add-user-groups task 4.1 — party-context resolution follows shared effective
+# coverage (direct ∪ group; program manager supervised union)
+# --------------------------------------------------------------------------
+
+
+@pytest.fixture
+def grouped(dsql: Any) -> dict[str, Any]:
+    """pm-2 has no direct assignment and is a member of group g-1 covering
+    customer-b; pgm-1 oversees pm-2. Party role ``ext-pr-b`` belongs to
+    customer-b and ``ext-pr-c`` to customer-c (spec › Order party-context
+    resolution follows group coverage)."""
+    role_b = _role_row("ext-pr-b", "customer-b")
+    role_c = _role_row("ext-pr-c", "customer-c")
+    dsql.seed("party_role", [role_b, role_c])
+    dsql.seed_group("g-1", name="Connectivity PMs")
+    dsql.seed_group_customers("g-1", ["customer-b"])
+    dsql.seed_group_membership("g-1", PM2.subject)
+    dsql.seed(
+        "identity_program_assignment",
+        [
+            {
+                "program_manager_user_id": PGM.subject,
+                "project_manager_user_id": PM2.subject,
+            }
+        ],
+    )
+    return {"role_b": role_b, "role_c": role_c}
+
+
+def _remove_group_membership(dsql: Any, user_id: str) -> None:
+    """Administrator removes the user from every group (the membership rows)."""
+    dsql.tables["identity_user_group_member"] = [
+        row
+        for row in dsql.tables.get("identity_user_group_member", [])
+        if str(row.get("user_id")) != user_id
+    ]
+
+
+def test_group_member_resolves_group_covered_reference_and_reports_uncovered(
+    as_caller: Any, vp: Any, grouped: Any
+) -> None:
+    """Spec: Order party-context resolution follows group coverage — the
+    group-covered reference resolves, the uncovered one is reported
+    ``notFound`` with no name leak."""
+    as_caller(PM2)
+    response = resolution.resolve_party_context_handler(
+        _post(
+            f"{EXTENSION_BASE}/resolvePartyContext",
+            {
+                "relatedParty": [
+                    {"externalId": "ext-pr-b"},
+                    {"externalId": "ext-pr-c"},
+                ]
+            },
+            {"Idempotency-Key": "key-group-1"},
+        ),
+        None,
+    )
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert [item["externalId"] for item in body["resolved"]] == ["ext-pr-b"]
+    assert body["resolved"][0]["@type"] == "PartyRole"
+    assert [item["reference"]["externalId"] for item in body["unresolvable"]] == [
+        "ext-pr-c"
+    ]
+    assert body["unresolvable"][0]["reason"] == "notFound"
+    assert "role-ext-pr-c" not in response["body"]
+
+
+def test_leaving_a_group_revokes_resolution_coverage_on_the_next_request(
+    as_caller: Any, vp: Any, dsql: Any, grouped: Any
+) -> None:
+    """Removal from the group revokes the resolution coverage on the next
+    call."""
+    as_caller(PM2)
+    first = resolution.resolve_party_context_handler(
+        _post(
+            f"{EXTENSION_BASE}/resolvePartyContext",
+            {"relatedParty": [{"externalId": "ext-pr-b"}]},
+            {"Idempotency-Key": "key-group-2"},
+        ),
+        None,
+    )
+    assert [item["externalId"] for item in json.loads(first["body"])["resolved"]] == [
+        "ext-pr-b"
+    ]
+
+    _remove_group_membership(dsql, PM2.subject)
+
+    second = resolution.resolve_party_context_handler(
+        _post(
+            f"{EXTENSION_BASE}/resolvePartyContext",
+            {"relatedParty": [{"externalId": "ext-pr-b"}]},
+            {"Idempotency-Key": "key-group-3"},
+        ),
+        None,
+    )
+    body = json.loads(second["body"])
+    assert body["resolved"] == []
+    assert body["unresolvable"][0]["reason"] == "notFound"
+    assert "role-ext-pr-b" not in second["body"]
+
+
+def test_program_manager_resolution_includes_supervised_group_coverage(
+    as_caller: Any, vp: Any, grouped: Any
+) -> None:
+    """The program manager's resolution row filter gets the supervised union,
+    which includes a supervised group member's covered customers."""
+    as_caller(PGM)
+    response = resolution.resolve_party_context_handler(
+        _post(
+            f"{EXTENSION_BASE}/resolvePartyContext",
+            {"relatedParty": [{"externalId": "ext-pr-b"}]},
+            {"Idempotency-Key": "key-group-4"},
+        ),
+        None,
+    )
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert [item["externalId"] for item in body["resolved"]] == ["ext-pr-b"]
+
+
+def test_resolution_directory_failure_fails_closed_503(
+    as_caller: Any, vp: Any, dsql: Any, grouped: Any
+) -> None:
+    """A shared-directory read failure fails closed: 503
+    PolicyServiceUnavailable with no reference data."""
+    as_caller(PM2)
+    dsql._fail_on = "identity_user_group_member"
+    response = resolution.resolve_party_context_handler(
+        _post(
+            f"{EXTENSION_BASE}/resolvePartyContext",
+            {"relatedParty": [{"externalId": "ext-pr-b"}]},
+            {"Idempotency-Key": "key-group-5"},
+        ),
+        None,
+    )
+    assert response["statusCode"] == 503
+    body = json.loads(response["body"])
+    assert body["code"] == "503"
+    assert body["reason"] == "PolicyServiceUnavailable"
+    assert "ext-pr-b" not in response["body"]
+    assert "role-ext-pr-b" not in response["body"]

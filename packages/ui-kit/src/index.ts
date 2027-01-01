@@ -40,3 +40,8 @@ export {
   type PlanGraphProps,
 } from './PlanGraph';
 export { AccessRefused, type AccessRefusedProps } from './AccessRefused';
+export {
+  SearchablePicker,
+  type SearchablePickerOption,
+  type SearchablePickerProps,
+} from './SearchablePicker';

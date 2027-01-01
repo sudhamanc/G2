@@ -7,10 +7,12 @@
  * component scope gets its own generated client and API base. The TMF base
  * paths are fixed by the contracts' server URLs
  * (`/tmf-api/productCatalogManagement/v5`, `/tmf-api/serviceCatalogManagement/v5`,
- * `/tmf-api/processFlowManagement/v4`).
+ * `/tmf-api/processFlowManagement/v4`,
+ * `/tmf-api/identityAccessManagement/v1`).
  */
 import { createContext, useContext, type ReactNode } from 'react';
 import {
+  createIdentityAccessClient,
   createOrchestrationClient,
   createProductCatalogClient,
   createServiceCatalogClient,
@@ -19,19 +21,23 @@ import type { Client } from 'openapi-fetch';
 import type { paths as PcPaths } from '@galaxy/api-clients/generated/product-catalog';
 import type { paths as ScPaths } from '@galaxy/api-clients/generated/service-catalog';
 import type { paths as OrchestrationPaths } from '@galaxy/api-clients/generated/orchestration';
+import type { paths as IaPaths } from '@galaxy/api-clients/generated/identity-access';
 import { ApiError, parseTmfError } from './errors';
 
 export const PRODUCT_CATALOG_TMF_BASE = '/tmf-api/productCatalogManagement/v5';
 export const SERVICE_CATALOG_TMF_BASE = '/tmf-api/serviceCatalogManagement/v5';
 export const ORCHESTRATION_TMF_BASE = '/tmf-api/processFlowManagement/v4';
+export const IDENTITY_ACCESS_TMF_BASE = '/tmf-api/identityAccessManagement/v1';
 
 export type ProductCatalogClient = Client<PcPaths>;
 export type ServiceCatalogClient = Client<ScPaths>;
+export type IdentityAccessClient = Client<IaPaths>;
 
 export interface GalaxyStudioClients {
   productCatalog: ProductCatalogClient;
   serviceCatalog: ServiceCatalogClient;
   orchestration: Client<OrchestrationPaths>;
+  identityAccess: IdentityAccessClient;
 }
 
 export interface ClientFactoryOptions {
@@ -42,6 +48,11 @@ export interface ClientFactoryOptions {
    * or omitted before the App wiring lands (task 2.8) — ⇒ same-origin.
    */
   orchestrationApiBaseUrl?: string;
+  /**
+   * Identity-access API base URL (the TMF base path is appended). Empty string
+   * or omitted ⇒ same-origin (CloudFront forwards `/tmf-api/identityAccessManagement/*`).
+   */
+  identityAccessApiBaseUrl?: string;
   /** Returns the current in-memory access token (AuthProvider). */
   getAccessToken: () => string | null;
   fetchImpl?: typeof fetch;
@@ -54,8 +65,9 @@ function joinUrl(base: string, path: string): string {
 }
 
 /**
- * Build the catalog and orchestration clients with an auth+correlation fetch
- * wrapper. The wrapper keeps the Request headers openapi-fetch set (such as
+ * Build the catalog, orchestration and identity-access clients with an
+ * auth+correlation fetch wrapper. The wrapper keeps the Request headers
+ * openapi-fetch set (such as
  * `Content-Type` and a command's `Idempotency-Key`), adds `Authorization`
  * (in-memory token) and `X-Correlation-Id`; non-2xx responses throw an
  * `ApiError` carrying the TMF error body so the UI renders the server's
@@ -92,6 +104,10 @@ export function createGalaxyStudioClients(opts: ClientFactoryOptions): GalaxyStu
     orchestration: createOrchestrationClient(joinUrl(opts.orchestrationApiBaseUrl ?? '', ORCHESTRATION_TMF_BASE), {
       fetch: authFetch,
     }),
+    identityAccess: createIdentityAccessClient(
+      joinUrl(opts.identityAccessApiBaseUrl ?? '', IDENTITY_ACCESS_TMF_BASE),
+      { fetch: authFetch },
+    ),
   };
 }
 

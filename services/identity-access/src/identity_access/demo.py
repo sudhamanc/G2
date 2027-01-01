@@ -5,12 +5,17 @@ control (threat model T-10):
 
 - **Collection queries** are decided once (``readDemoCollection``) and then
   **row-filtered in the handler** on the typed ``customer_key`` column: a PM
-  (a non-admin user) sees only items of assigned customers; admins and M2M
-  clients see all. A PM filtering by an **unassigned** customer is rejected
-  with a TMF-shaped 403.
+  (a non-admin user) sees only items of the customers in its **effective
+  coverage** — direct assignments ∪ group-covered customers, plus for a
+  ``programManager`` the supervised union — resolved at decision time through
+  the one shared helper ``galaxy_common.directory.customer_scope`` (no cache;
+  a membership change takes effect on the next request). Admins and M2M
+  clients see all. A PM filtering by a customer outside its coverage is
+  rejected with a TMF-shaped 403.
 - **Direct item requests** are decided per item (``readDemoRecord``) with the
-  item's customer as ``targetCustomer`` in the Cedar context; an unassigned PM
-  gets a 403 with **no item data**.
+  item's customer as ``targetCustomer`` in the Cedar context (the Cedar
+  context carries the same effective coverage); an uncovered PM gets a 403
+  with **no item data**.
 
 ``demoCustomer`` is the seeded registry (it validates assignment targets); it
 is decided by ``readDemoCollection`` and is not row-filtered (it is not
@@ -33,6 +38,7 @@ from galaxy_common import (
 )
 from galaxy_common.auth import current_caller
 from galaxy_common.db import _rows_of
+from galaxy_common.directory import customer_scope
 from galaxy_common.policy import authorize
 
 from identity_access import deps
@@ -75,9 +81,6 @@ _COUNT_RECORDS_BY_CUSTOMERS = (
 )
 _SELECT_RECORDS_PAGE = _SELECT_RECORD + " LIMIT %s OFFSET %s"
 _COUNT_RECORDS = "SELECT COUNT(*) FROM identity_demo_customer_record"
-_SELECT_ASSIGNMENTS = (
-    "SELECT customer_key FROM identity_customer_assignment WHERE user_id = %s"
-)
 
 
 def _iso(value: Any) -> str | None:
@@ -106,12 +109,18 @@ def _row_to_record(row: tuple[Any, ...]) -> dict[str, Any]:
     )
 
 
-def _assigned_customers(user_sub: str) -> list[str]:
-    def work(conn: Any) -> list[str]:
-        rows = _rows_of(conn.execute(_SELECT_ASSIGNMENTS, (user_sub,)))
-        return [str(row[0]) for row in rows]
-
-    return db.transaction(work, provider=deps.get_provider())
+def _caller_scope() -> tuple[list[str], list[str]]:
+    """The caller's decision-time directory scope: ``(effective_customers,
+    supervised_pm_ids)``. Effective customers are the direct assignments ∪
+    group-covered customers (plus, for a ``programManager``, the effective
+    coverage of its supervised PMs) — the one shared resolution in
+    ``galaxy_common.directory.customer_scope``. Shared by authorization (as
+    ``directory_scope``) and the collection row-filter so one request resolves
+    its scope **once**."""
+    caller = current_caller()
+    if caller is None or caller.kind != "user":
+        return [], []
+    return customer_scope(caller.subject, caller.roles, provider=deps.get_provider())
 
 
 def _row_filter_applies() -> bool:
@@ -178,11 +187,25 @@ def get_demo_customer(request: TmfRequest) -> TmfResponse:
 
 
 def list_demo_customer_record(request: TmfRequest) -> TmfResponse:
+    caller = current_caller()
+    filter_applies = _row_filter_applies()
+    # Resolve the effective coverage scope ONCE for a non-admin user (the
+    # row-filter branch) and hand it to authorize as ``directory_scope`` so the
+    # Cedar context and the row filter share one directory read (I-6). A read
+    # failure is left for authorize() to repeat and map to its audited
+    # fail-closed 503 (TM-02) instead of an unaudited 500.
+    scope: tuple[list[str], list[str]] | None = None
+    if filter_applies and caller is not None:
+        try:
+            scope = _caller_scope()
+        except Exception:  # noqa: BLE001 — authorize() repeats and audits it
+            scope = None
     authorize(
         action=_READ_DEMO_COLLECTION,
         resource=_DEMO_COLLECTION,
         vp_client=deps.get_vp_client(),
         provider=deps.get_provider(),
+        directory_scope=scope if filter_applies else None,
     )
     offset, limit = parse_paging(request)
     customer_filter = request.query.get("customer")
@@ -190,14 +213,16 @@ def list_demo_customer_record(request: TmfRequest) -> TmfResponse:
     # The set of customer keys the query is narrowed to (None = no narrowing,
     # the caller may see every customer's records).
     keys: list[str] | None
-    if _row_filter_applies():
-        # A PM (a non-admin user): row filtering to the assigned customers
-        # (T-10). ICA-07: the ``customer`` query parameter narrows *within*
-        # the assignments — a PM assigned to several customers who filters by
-        # one of them gets only that customer's records (the contract's
-        # "Filter by customer key"). An unassigned filter is still a 403.
-        caller = current_caller()
-        assigned = _assigned_customers(caller.subject if caller else "")
+    if filter_applies:
+        # A PM (a non-admin user): row filtering to the effective coverage
+        # — direct assignments ∪ group-covered customers (plus the supervised
+        # union for a programManager) — the same scope authorize's Cedar
+        # context carried (T-10, I-6). ICA-07: the ``customer`` query
+        # parameter narrows *within* the coverage — a PM covering several
+        # customers who filters by one of them gets only that customer's
+        # records (the contract's "Filter by customer key"). A filter outside
+        # the coverage is still a 403.
+        assigned = scope[0] if scope is not None else _caller_scope()[0]
         if customer_filter is not None:
             if customer_filter not in assigned:
                 raise TmfApiError(TmfErrorKind.AUTHORIZATION)

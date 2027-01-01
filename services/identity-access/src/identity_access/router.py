@@ -11,9 +11,10 @@ operation).
 
 Dispatch matches the **first path segment that equals a resource name**, which
 is robust to the API base path (the base segments are never resource names) and
-disambiguates ``demoCustomer`` from ``demoCustomerRecord`` (exact segment
-match). An unknown route is answered with a TMF-shaped ``404`` carrying the
-request's correlation id.
+disambiguates ``demoCustomer`` from ``demoCustomerRecord``, and ``user`` from
+``userGroup``, ``userGroupMember`` and ``userGroupAuthority`` (exact segment
+match, no ordering dependency). An unknown route is answered with a TMF-shaped
+``404`` carrying the request's correlation id.
 
 Authentication is **not** done here: it is required-by-default in every
 per-resource ``tmf_handler`` (TM-02), so a known route always authenticates and
@@ -34,6 +35,9 @@ from identity_access import (
     assignments,
     audit_entries,
     demo,
+    group_authority,
+    group_members,
+    groups,
     program_assignments,
     roles,
     user_roles,
@@ -51,6 +55,9 @@ _DISPATCH: dict[str, _Handler] = {
     "role": roles.handler,
     "userRole": user_roles.handler,
     "user": users.handler,
+    "userGroup": groups.handler,
+    "userGroupMember": group_members.handler,
+    "userGroupAuthority": group_authority.handler,
     "customerAssignment": assignments.handler,
     "programAssignment": program_assignments.handler,
     "auditEntry": audit_entries.handler,

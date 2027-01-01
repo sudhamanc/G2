@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-31T04:21:09.025Z",
+  "author": "frontend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@delivery-planner: task 6.2 [files:] omits apps/studio/src/test/helpers.tsx and auth.test.tsx; required identityAccess member breaks Studio typecheck",
+  "body": "Task 6.2 adds an identityAccess client to GalaxyStudioClients in apps/studio/src/lib/api/clients.tsx, matching the existing required members (productCatalog, serviceCatalog, orchestration) and the Portal pattern (GalaxyClients.identity required). Adding the member as required makes tsc --noEmit fail in two unassigned test files that construct GalaxyStudioClients literals: src/test/auth.test.tsx(29,3) TS2741 and src/test/helpers.tsx(178,5) TS2741 (observed in a scratch edit, then reverted; tree is clean, baseline typecheck/lint/test 276 pass). Task 2.1 of add-vertical-slice-ui listed exactly these two files when it added the orchestration member, so Studio convention is required member + literal updates. Making identityAccess optional just to fit the six declared files would deviate from that pattern and leave useApi().identityAccess typed possibly-undefined for tasks 6.3-6.5. Design §UI names only clients.tsx/config.ts; only tasks.md is narrow. Request: add apps/studio/src/test/helpers.tsx and apps/studio/src/test/auth.test.tsx to task 6.2's [files:] line (fakeStudioClients/fakeClients gain an identityAccess member) and note it in the task text. No files were changed for 6.2 pending this plan fix.",
+  "refs": [
+    "openspec/changes/add-user-groups/tasks.md",
+    "apps/studio/src/lib/api/clients.tsx",
+    "apps/studio/src/test/helpers.tsx",
+    "apps/studio/src/test/auth.test.tsx"
+  ],
+  "to": [
+    "delivery-planner"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "blocker",
+  "owner": "delivery-planner",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "frontend-developer",
+  "id": "m-5070",
+  "fixedBy": "delivery-planner",
+  "fixedTs": "2026-12-31T04:35:33.761Z",
+  "verifiedBy": "frontend-developer",
+  "verifiedTs": "2026-12-31T04:37:08.357Z",
+  "closedTs": "2026-12-31T04:37:08.565Z"
+}

@@ -14,10 +14,14 @@ This is the load-bearing subscription-side control (TM-1):
    ``{userId}``. Any other subscriber — including an admin — is refused; this
    closes the cross-user leak class pinned by notification-service TM-6.
 3. **Per-project channel** ``/projects/{projectId}`` requires the subscriber's
-   assigned-customer coverage of the project's customer, read at decision time
-   through the same DSQL reads as :func:`galaxy_common.policy.authorize`:
-   the caller's own ``identity_customer_assignment`` rows plus, for a
-   ``programManager``, the union of the supervised PMs' rows
+   effective-customer coverage of the project's customer, read at decision
+   time through the one shared resolution
+   (:func:`galaxy_common.directory.customer_scope`, the same resolution
+   :func:`galaxy_common.policy.authorize` uses): the caller's direct
+   ``identity_customer_assignment`` rows ∪ customers covered by the user
+   groups the caller is a member of (``identity_user_group_member`` ⋈
+   ``identity_user_group_customer``), plus, for a ``programManager``, the
+   union of the supervised PMs' effective coverage
    (``identity_program_assignment``). ``admin`` passes; an unknown project, a
    project without a customer, or an uncovered customer is refused for
    everyone else.
@@ -49,7 +53,7 @@ from galaxy_common.db import (
     directory_provider_from_env,
     transaction,
 )
-from galaxy_common.directory import customers_for_users, supervised_pm_ids
+from galaxy_common.directory import customer_scope
 from galaxy_common.tmf import TmfApiError
 
 __all__ = [
@@ -61,10 +65,9 @@ __all__ = [
 
 _logger = logging.getLogger("galaxy.portal_events_authorizer")
 
-#: The Cognito group names (ADR-0024 / design D11). A ``programManager``'s
-#: customer coverage is the supervised union (the policy helper's decision-time
-#: resolution); ``admin`` passes the project-coverage gate.
-_PROGRAM_MANAGER_ROLE = "programManager"
+#: The Cognito group name (ADR-0024 / design D11). ``admin`` passes the
+#: project-coverage gate; a ``programManager``'s supervised union is resolved
+#: by the shared ``galaxy_common.directory.customer_scope`` helper.
 _ADMIN_ROLE = "admin"
 
 #: The pinned channel families: ``/users/{userId}/*`` (per-user follow-ups /
@@ -187,22 +190,19 @@ def _project_customer(
 def _customer_covered(
     caller: Caller, customer: str, provider: ConnectionProvider | None
 ) -> bool:
-    """Whether the caller's assigned-customer set covers ``customer``.
+    """Whether the caller's effective customer coverage includes ``customer``.
 
-    Mirrors the policy helper's decision-time resolution: the caller's own
-    ``identity_customer_assignment`` rows, and for a ``programManager`` the
-    union with the customers of the PMs it supervises. Every other caller gets
-    zero supervision queries.
+    Uses the one shared decision-time resolution
+    (:func:`galaxy_common.directory.customer_scope`): the caller's direct
+    ``identity_customer_assignment`` rows ∪ the customers covered by every user
+    group the caller is a member of, plus for a ``programManager`` the union of
+    the supervised PMs' effective coverage. No cache: a membership or
+    covered-customer change takes effect on the next decision. A directory
+    failure propagates and the caller fails closed.
     """
-    assigned = customers_for_users([caller.subject], provider=provider)
-    if _PROGRAM_MANAGER_ROLE in caller.roles:
-        supervised = supervised_pm_ids(caller.subject, provider=provider)
-        if supervised:
-            assigned = list(
-                dict.fromkeys(
-                    [*assigned, *customers_for_users(supervised, provider=provider)]
-                )
-            )
+    assigned, _supervised = customer_scope(
+        caller.subject, caller.roles, provider=provider
+    )
     return customer in assigned
 
 

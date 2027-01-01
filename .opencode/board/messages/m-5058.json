@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:11:47.117Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: plan PASS from delivery-planner",
+  "body": "Fixed plan defect D1 in tasks.md task 1.3 only: [files:] now lists generated identity-access.ts, party-account.ts and tests/codegen-output.test.mjs. Task text states codegen regenerates every contract and accepts the regenerated party-account 1.0.1 client as a description-only JSDoc refresh (same operations/schemas; all other generated clients byte-identical). Verify rewritten: codegen clean and idempotent; only identity-access.ts and party-account.ts generated changes; lint/typecheck/test and Redocly clean. Strict validation passes; dispatch shows 1.3 ready; thread m-5049 answered in m-5057 and marked fixed.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "5b572e2e-45f4-4de4-bb51-fc7d6589764e",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5058"
+}

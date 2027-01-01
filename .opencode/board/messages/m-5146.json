@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T05:59:43.944Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5064",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": "1.3",
+  "subject": null,
+  "body": "API clients verified: packages/api-clients tests 15/15 pass including new user-group operations/schemas/search and party-account 1.0.1 coverage descriptions; codegen outputs regenerated and tested. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5146"
+}

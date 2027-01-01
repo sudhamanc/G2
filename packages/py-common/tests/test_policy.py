@@ -842,6 +842,8 @@ _RESERVED_CONTEXT_KEYS = (
     "supervisedPMs",
     "targetCustomer",
     "targetCustomers",
+    "administeredGroups",
+    "targetGroup",
 )
 
 
@@ -1054,3 +1056,294 @@ def test_record_denial_routes_to_directory_provider() -> None:
     assert len(audits) == 1
     assert audits[0] is not None
     assert audits[0][4] == "denied"
+
+
+# --------------------------------------------------------------------------
+# Opt-in group authority context (add-user-groups task 1.2; ADR-0051):
+# administeredGroups / targetGroup reserved keys for user principals only.
+# --------------------------------------------------------------------------
+
+_GROUP_ADMIN_QUERY_PREFIX = "SELECT group_id FROM identity_user_group_admin"
+
+
+class GroupAuthorityExecutor(AssignmentsExecutor):
+    """FakeExecutor answering the effective-coverage read and the
+    administered-groups read; can fail the administered read."""
+
+    def __init__(
+        self,
+        *,
+        assignments: list[str] | None = None,
+        administered: list[str] | None = None,
+        admin_read_fails: bool = False,
+        audit_fails: bool = False,
+    ) -> None:
+        super().__init__(assignments=assignments, audit_fails=audit_fails)
+        self._administered = administered or []
+        self._admin_read_fails = admin_read_fails
+
+    def execute(self, sql: str, params: Any = None) -> FakeResult:
+        if sql.startswith(_GROUP_ADMIN_QUERY_PREFIX):
+            if self._admin_read_fails:
+                raise RuntimeError("directory read failed")
+            self.executed.append((sql, params))  # record like the base fake
+            return FakeResult([(group_id,) for group_id in self._administered])
+        return super().execute(sql, params)
+
+
+def _group_admin_reads(conn: FakeExecutor) -> list[Any]:
+    return [
+        sql for sql, _ in conn.executed if sql.startswith(_GROUP_ADMIN_QUERY_PREFIX)
+    ]
+
+
+def test_group_authority_defaults_keep_context_byte_identical_and_zero_reads() -> None:
+    """With the new parameters at their defaults the context is byte-identical
+    to the delivered helper and no administered-groups read runs."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = GroupAuthorityExecutor(
+        assignments=["customer-a"], administered=["g-should-not-be-read"]
+    )
+    with use_caller(_user(roles=("customerProjectManager",))):
+        authorize(
+            action="readDemoCollection",
+            resource="DemoCollection",
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    context = vp.calls[0]["context"]
+    assert context == {"assignedCustomers": {"set": [{"string": "customer-a"}]}}
+    assert "administeredGroups" not in context
+    assert "targetGroup" not in context
+    assert _group_admin_reads(conn) == []
+
+
+def test_group_authority_true_reads_and_adds_administered_groups_set() -> None:
+    """``group_authority=True`` reads the caller's administered group ids and
+    carries them as the Cedar set ``context["administeredGroups"]``."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = GroupAuthorityExecutor(administered=["g-1", "g-2"])
+    with use_caller(_user()):
+        authorize(
+            action="readUserGroup",
+            resource="UserGroupCollection",
+            group_authority=True,
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    context = vp.calls[0]["context"]
+    assert context["administeredGroups"] == {
+        "set": [{"string": "g-1"}, {"string": "g-2"}]
+    }
+    reads = [
+        params
+        for sql, params in conn.executed
+        if sql.startswith(_GROUP_ADMIN_QUERY_PREFIX)
+    ]
+    assert len(reads) == 1
+    assert reads[0] == ("user-1",)
+
+
+def test_group_authority_true_empty_set_still_presents_key() -> None:
+    """A caller who administers no group still gets an empty Cedar set — the
+    permits test ``!isEmpty()``/``contains`` and a missing key would deny."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = GroupAuthorityExecutor(administered=[])
+    with use_caller(_user(roles=("customerProjectManager",))):
+        authorize(
+            action="searchDirectoryUsers",
+            resource="UserDirectory",
+            group_authority=True,
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    assert vp.calls[0]["context"]["administeredGroups"] == {"set": []}
+
+
+def test_target_group_adds_target_group_string_without_administered_groups() -> None:
+    """``target_group`` adds the string key ``context["targetGroup"]``; without
+    ``group_authority``/``group_authority_scope`` the administered key stays
+    absent (collection decisions and admin callers)."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = GroupAuthorityExecutor(administered=["g-should-not-be-read"])
+    with use_caller(_user(roles=("customerProjectManager",))):
+        authorize(
+            action="manageGroupMembership",
+            resource="UserGroupMember",
+            target_group="g-1",
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    context = vp.calls[0]["context"]
+    assert context["targetGroup"] == {"string": "g-1"}
+    assert "administeredGroups" not in context
+    assert _group_admin_reads(conn) == []
+
+
+def test_group_authority_scope_skips_the_directory_read() -> None:
+    """``group_authority_scope`` takes the ids as given (already resolved by
+    ``directory.resolve_scope``) — no administered-groups read runs."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = GroupAuthorityExecutor(administered=["g-should-not-be-read"])
+    with use_caller(_user(roles=("customerProjectManager",))):
+        authorize(
+            action="readUserGroup",
+            resource="UserGroup",
+            resource_id="g-1",
+            target_group="g-1",
+            group_authority=True,
+            group_authority_scope=["g-1"],
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    context = vp.calls[0]["context"]
+    assert context["administeredGroups"] == {"set": [{"string": "g-1"}]}
+    assert context["targetGroup"] == {"string": "g-1"}
+    assert _group_admin_reads(conn) == []
+
+
+def test_group_authority_scope_without_flag_still_adds_administered_groups() -> None:
+    """A supplied ``group_authority_scope`` alone is enough to add the key
+    (``group_authority or group_authority_scope is not None``)."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = GroupAuthorityExecutor(administered=["g-should-not-be-read"])
+    with use_caller(_user(roles=("customerProjectManager",))):
+        authorize(
+            action="readUserGroup",
+            resource="UserGroupCollection",
+            group_authority_scope=["g-7"],
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    assert vp.calls[0]["context"]["administeredGroups"] == {"set": [{"string": "g-7"}]}
+    assert _group_admin_reads(conn) == []
+
+
+def test_group_authority_scope_empty_presents_empty_set_and_skips_read() -> None:
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = GroupAuthorityExecutor(administered=["g-should-not-be-read"])
+    with use_caller(_user(roles=("customerProjectManager",))):
+        authorize(
+            action="readUserGroup",
+            resource="UserGroupCollection",
+            group_authority=True,
+            group_authority_scope=[],
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    assert vp.calls[0]["context"]["administeredGroups"] == {"set": []}
+    assert _group_admin_reads(conn) == []
+
+
+def test_directory_scope_and_group_authority_scope_keep_one_resolution() -> None:
+    """A handler that resolved the scope once passes both ``directory_scope``
+    and ``group_authority_scope``: authorize() runs no directory read at all."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = GroupAuthorityExecutor(
+        assignments=["c-should-not-be-read"],
+        administered=["g-should-not-be-read"],
+    )
+    with use_caller(_user(roles=("customerProjectManager",))):
+        authorize(
+            action="readUserGroup",
+            resource="UserGroup",
+            resource_id="g-1",
+            target_group="g-1",
+            group_authority=True,
+            group_authority_scope=["g-1"],
+            directory_scope=(["c-a"], []),
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    context = vp.calls[0]["context"]
+    assert context["assignedCustomers"] == {"set": [{"string": "c-a"}]}
+    assert context["administeredGroups"] == {"set": [{"string": "g-1"}]}
+    assert conn.executed == []
+
+
+def test_group_authority_read_uses_directory_provider() -> None:
+    """The opt-in administered-groups read is a directory interaction and
+    follows ``directory_provider`` when a component owns a dedicated cluster."""
+    vp = FakePolicyClient(decision="ALLOW")
+    dir_conn = GroupAuthorityExecutor(administered=["g-1"])
+    component_conn = _IdentityGuardExecutor()
+    with use_caller(_user()):
+        authorize(
+            action="readUserGroup",
+            resource="UserGroupCollection",
+            group_authority=True,
+            vp_client=vp,
+            provider=FakeProvider(component_conn),
+            directory_provider=FakeProvider(dir_conn),
+        )
+    assert vp.calls[0]["context"]["administeredGroups"] == {"set": [{"string": "g-1"}]}
+    assert len(_group_admin_reads(dir_conn)) == 1
+
+
+def test_group_authority_read_failure_fails_closed_503_with_unavailable_audit() -> None:
+    """A failing administered-groups read takes the existing fail-closed path:
+    no VP call, one ``request.unavailable`` audit row, 503
+    ``PolicyServiceUnavailable``."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = GroupAuthorityExecutor(admin_read_fails=True)
+    with use_caller(_user()), pytest.raises(TmfApiError) as exc_info:
+        authorize(
+            action="readUserGroup",
+            resource="UserGroupCollection",
+            group_authority=True,
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    exc = exc_info.value
+    assert exc.kind is TmfErrorKind.DOWNSTREAM_UNAVAILABLE
+    assert exc.reason == "PolicyServiceUnavailable"
+    assert vp.calls == []
+    audits = [
+        params
+        for sql, params in conn.executed
+        if sql.startswith("INSERT INTO identity_audit_entry")
+    ]
+    assert len(audits) == 1
+    assert audits[0] is not None
+    assert audits[0][2] == "request.unavailable"
+    assert audits[0][4] == "failed"
+
+
+def test_group_authority_read_and_audit_failure_is_contained_500() -> None:
+    """When the same directory outage also breaks the audit write, the failure
+    is the contained 500 (RuntimeError) and the request stays denied — no VP
+    call is made."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = GroupAuthorityExecutor(admin_read_fails=True, audit_fails=True)
+    with use_caller(_user()), pytest.raises(RuntimeError, match="stays denied"):
+        authorize(
+            action="readUserGroup",
+            resource="UserGroupCollection",
+            group_authority=True,
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    assert vp.calls == []
+
+
+def test_client_principal_gets_no_group_context_keys() -> None:
+    """A Client (M2M) principal gets no group context — neither
+    ``administeredGroups`` nor ``targetGroup`` — and no group read."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = GroupAuthorityExecutor(
+        assignments=["should-not-be-read"], administered=["g-should-not-be-read"]
+    )
+    with use_caller(_client()):
+        authorize(
+            action="manageGroupMembership",
+            resource="UserGroupMember",
+            target_group="g-1",
+            group_authority=True,
+            group_authority_scope=["g-1"],
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    context = vp.calls[0]["context"]
+    assert "administeredGroups" not in context
+    assert "targetGroup" not in context
+    assert _group_admin_reads(conn) == []

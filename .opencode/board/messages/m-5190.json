@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T06:26:03.782Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: test PASS from test-engineer",
+  "body": "Re-ran the add-user-groups test stage after review fix F-1 (party-account fail-closed coverage resolution). Only openspec/changes/add-user-groups/factory/test-report.md updated in this run; no product or test code edited. F-1 regression test services/party-account/tests/test_reads.py::test_transient_collection_coverage_failure_fails_closed_503_with_audit mapped and passes (party-account suite 188 passed / 93% lines, reads.py 91%); 80/80 scenario matrix unchanged with 0 unmapped and 0 failing. Suites rerun green: py-common 714/95%, identity-access 294/93%, authorizer 39/96%, seed 23/92%, migrations 13/88%, contract 124/632/316/212, security 45+1 skip (cedarpy party 29, AppSync 11, scope+PM policy 165), integration 29, infra 823, ui-kit 147/98.7%, api-clients 15, studio 338/90.87%, Playwright 23 + 23 skipped, smoke self-check 0, strict validate, ruff. Implementation digest stable 2401dbe12d7925a9136a71dd2383b5c233395b37b9239484e32d3b810aa2376a. Advisory F-2..F-6 recorded for follow-up. secret_scan_gate unavailable (LoginRefreshRequired); live dev/cloud suites not run. Verdict PASS.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "496b7a7f-cf08-4155-948f-99bc989d9f36",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5190"
+}

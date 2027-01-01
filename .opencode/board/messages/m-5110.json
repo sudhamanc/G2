@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:49:37.187Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: lld PASS from technical-designer",
+  "body": "Resolved backend-developer's major challenge m-5097: party-account spec delta scenario stands; design.md Detailed design records two additive programManager readPartyData permits in infra/lib/party-account-stack.ts (PartyReadCollectionProgramManager and PartyReadAssignedRecordProgramManager, principal is User, resource is PartyCollection / PartyRecord with context.assignedCustomers.contains(context.targetCustomer) on the record permit), on the same GalaxyIdentity policy store, no new action/resource/IAM/env/audience, delivered policies byte-identical; also records Contracts cross-ref, call-site note, least-privilege row and Test design hooks (party-account stack test policy count 7 -> 9 and exact-statement pins, task 5.4 pin reworded for delivery-planner, security DeployedCedarSemantics/_DEPLOYED_POLICY_TEXT/cedarpy PGM allow-deny cases, PGM_CALLER fixture). Thread m-5097 answered (m-5107) and marked fixed; backend-developer (raiser) verifies and closes after implementation. No spec, task, code or contract edited; strict validation passes.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "97537536-cb7a-4366-bc9f-093f95564129",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5110"
+}

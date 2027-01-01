@@ -24,10 +24,12 @@ from identity_access_fakedb import FakeDSQL
 from identity_access_principals import ADMIN
 
 from identity_access.audit_entries import list_audit_entry
+from identity_access.config import API_BASE_PATH
 from identity_access.tmf_helpers import (
     apply_fields,
     apply_fields_one,
     parse_paging,
+    resource,
     validate_datetime_param,
     validate_enum_param,
 )
@@ -347,3 +349,81 @@ def test_list_audit_entry_accepts_valid_filters_200(dsql: FakeDSQL, vp: Any) -> 
         )
     assert resp.status == 200
     assert len(resp.body) == 1
+
+
+# ---------------------------------------------------------------------------
+# add-user-groups task 3.1 — group resource route segments + required fields
+# ---------------------------------------------------------------------------
+
+
+def test_resource_user_group_href_uses_user_group_segment() -> None:
+    """``UserGroup`` builds its href from the ``/userGroup/{id}`` route."""
+    body = resource("UserGroup", "g-1", name="Connectivity PMs")
+    assert body["id"] == "g-1"
+    assert body["href"] == f"{API_BASE_PATH}/userGroup/g-1"
+    assert body["@type"] == "UserGroup"
+    assert body["name"] == "Connectivity PMs"
+
+
+def test_resource_user_group_member_href_uses_user_group_member_segment() -> None:
+    """``UserGroupMember`` builds its href from the ``/userGroupMember/{id}``
+    route (not the ``userGroup`` segment)."""
+    body = resource(
+        "UserGroupMember",
+        "m-1",
+        group={"id": "g-1"},
+        user={"id": "pm-2"},
+    )
+    assert body["id"] == "m-1"
+    assert body["href"] == f"{API_BASE_PATH}/userGroupMember/m-1"
+    assert body["@type"] == "UserGroupMember"
+
+
+def test_apply_fields_user_group_keeps_all_required_fields() -> None:
+    """``fields=`` never drops a required ``UserGroup`` property."""
+    item = {
+        "id": "g-1",
+        "href": "/h",
+        "@type": "UserGroup",
+        "name": "Connectivity PMs",
+        "administrators": [{"id": "pm-1"}],
+        "members": [],
+        "coveredCustomers": [{"id": "customer-b"}],
+        "createdAt": "2026-12-04T10:00:00+00:00",
+    }
+    result = apply_fields_one(item, _request("fields=id"))
+    for required in ("name", "administrators", "members", "coveredCustomers"):
+        assert required in result
+    assert "createdAt" not in result
+
+
+def test_apply_fields_user_group_member_keeps_group_and_user() -> None:
+    """``fields=`` keeps the required ``group``/``user`` on a membership."""
+    item = {
+        "id": "m-1",
+        "href": "/h",
+        "@type": "UserGroupMember",
+        "group": {"id": "g-1"},
+        "user": {"id": "pm-2"},
+        "addedAt": "2026-12-04T10:00:00+00:00",
+    }
+    result = apply_fields_one(item, _request("fields=id"))
+    assert result["group"] == {"id": "g-1"}
+    assert result["user"] == {"id": "pm-2"}
+    assert "addedAt" not in result
+
+
+def test_apply_fields_user_group_authority_keeps_booleans() -> None:
+    """``fields=`` keeps the required ``platformAdmin``/``groupAdmin``
+    booleans of the authority singleton."""
+    item = {
+        "id": "authority",
+        "href": f"{API_BASE_PATH}/userGroupAuthority",
+        "@type": "UserGroupAuthority",
+        "platformAdmin": False,
+        "groupAdmin": False,
+    }
+    result = apply_fields_one(item, _request("fields=id"))
+    assert result["platformAdmin"] is False
+    assert result["groupAdmin"] is False
+    assert set(result) == {"id", "href", "@type", "platformAdmin", "groupAdmin"}

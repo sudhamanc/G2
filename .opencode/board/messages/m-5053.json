@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:09:09.646Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: dispatched build to backend-developer",
+  "body": "Assigned: 2.5",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "6a13ba37-be44-4b18-a0a5-076e5e7e1323",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5053"
+}

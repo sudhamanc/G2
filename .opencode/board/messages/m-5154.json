@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T05:59:47.357Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5102",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "User search verified: identity-access 294 passed, contract test_user_groups.py 20 passed and test_identity_access_contract.py includes GET /user?search= validation/status/LIKE cases; security 17 passed (fields-only, disabled empty, null email, wildcard escaping). Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5154"
+}

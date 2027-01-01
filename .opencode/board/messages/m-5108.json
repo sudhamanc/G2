@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:48:48.348Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from frontend-developer",
+  "body": "Implemented task 6.3 Users and groups query hooks and tests over the generated identity-access client; lint, typecheck, build and studio tests pass (296 tests, 14 new). Authority probe uncached; read hooks for groups, users, server search, roles, user roles, assignments, customers; command hooks generate idempotency keys, PATCH merge-patch, invalidate affected keys on settle; no polling. Remaining risk: 6.4/6.5 dialogs must consume variable shapes; invalidation on settle reloads lists after refused saves.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "c1d5a297-cccc-451a-aee7-226874f5765f",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5108"
+}

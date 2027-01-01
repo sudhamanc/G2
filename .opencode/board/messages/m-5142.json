@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T05:59:42.238Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5042",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": "6.1",
+  "subject": null,
+  "body": "SearchablePicker verified: ui-kit suite 147 passed (98.7% lines; searchablePicker 21 tests), Studio editor/screen tests 338 passed, mocked Playwright picker flows 23 passed. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5142"
+}

@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-31T05:14:35.180Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review scripts/smoke_user_groups.py (task 7.1 smoke gate)",
+  "body": "Implemented task 7.1 in scripts/smoke_user_groups.py (only changed file). Self-check: uv run python scripts/smoke_user_groups.py --self-check exits 0 (47 PASS / 0 FAIL) covering every live leg against the in-process fake, the negative controls (403 without TMF Error body or correlation id fails the leg; group-admin PATCH that changes customers fails; delete that does not revoke fails; authority/group-list shape controls; env-flag and static guards), the local 503 PolicyServiceUnavailable fail-closed mapping (never forced in dev) and the static checks (no deploy/destroy or shell call, no order submission, docstring dev rules + CPQ restore rule + live flags). ruff check, ruff format --check and py_compile clean. No live calls were run in build mode. Risky spots to check: the fake mirrors the spec semantics (group-admin membership permit on administered groups only, admin-only PATCH/DELETE/create, TMF Error keys and correlation echo, idempotency replay with current correlation, coverage = direct union group-covered for members only and revoked on delete); live URL resolution (Galaxy-dev-IdentityAccess.IdentityAccessApiUrl + /tmf-api/identityAccessManagement/v1, Galaxy-dev-ProjectManagement.ApiEndpoint + /tmf-api/projectManagement/v5), JWT sub decode for admin/member ids, policy_outage_disabled CloudFormation describe_stack_resources + list_functions fallback with CDK-truncated name matching; group-admin list leg asserts X-Total-Count 1 (a leftover group from a failed run fails it by design), claim leg skips cleanly when no unassigned customer-a project is discoverable, records_visible_problems expects X-Total-Count == len with limit 200. What to check: live leg list matches task 7.1 and design smoke notes, negative controls genuinely fail the legs they name, docstring prints the dev rules (Lambda concurrency 10, one live suite at a time and never during a release, never tests/integration/test_project_management_dev.py) and the CPQ restore rule, no order submission and no CPQ simulator call, secrets read from Secrets Manager at runtime and never printed.",
+  "refs": [
+    "scripts/smoke_user_groups.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5133",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-31T05:59:51.431Z"
+}

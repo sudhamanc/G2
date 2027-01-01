@@ -20,7 +20,10 @@ import { IdentityAccessStack } from '../lib/identity-access-stack';
  *  - the grants: VP IsAuthorized (the store's real ARN), DSQL
  *    DbConnect/DbConnectAdmin, the five idempotency verbs, the cognito-idp
  *    group/admin actions;
- *  - the routes: every contract route wired to the router Lambda; no gateway
+ *  - the routes: every contract route wired to the router Lambda — 25 delivered
+ *    routes plus the eight add-user-groups routes (task 5.2: GET|POST
+ *    /userGroup, GET|PATCH|DELETE /userGroup/{id}, POST /userGroupMember,
+ *    DELETE /userGroupMember/{id}, GET /userGroupAuthority); no gateway
  *    authorizer (handler-side auth);
  *  - the IdentityAccessApiUrl output.
  */
@@ -146,6 +149,14 @@ describe('IdentityAccessStack — HTTP API routes (moved from Identity 5.5)', ()
       `GET ${BASE}/user`,
       `GET ${BASE}/user/{id}`,
       `POST ${BASE}/user/{id}/deactivate`,
+      `GET ${BASE}/userGroup`,
+      `POST ${BASE}/userGroup`,
+      `GET ${BASE}/userGroup/{id}`,
+      `PATCH ${BASE}/userGroup/{id}`,
+      `DELETE ${BASE}/userGroup/{id}`,
+      `POST ${BASE}/userGroupMember`,
+      `DELETE ${BASE}/userGroupMember/{id}`,
+      `GET ${BASE}/userGroupAuthority`,
       `GET ${BASE}/customerAssignment`,
       `POST ${BASE}/customerAssignment`,
       `GET ${BASE}/customerAssignment/{id}`,
@@ -262,8 +273,8 @@ describe('IdentityAccessStack — no Cedar policy added (task 5.3, design › Se
     expect(counts).toEqual({
       'AWS::ApiGatewayV2::Api': 1,
       'AWS::ApiGatewayV2::Integration': 1,
-      'AWS::Lambda::Permission': 25,
-      'AWS::ApiGatewayV2::Route': 25,
+      'AWS::Lambda::Permission': 33,
+      'AWS::ApiGatewayV2::Route': 33,
       'AWS::Logs::LogGroup': 2,
       'AWS::ApiGatewayV2::Stage': 1,
       'AWS::IAM::Role': 1,

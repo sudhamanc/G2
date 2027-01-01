@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T03:11:13.812Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: validate-spec CHANGES_REQUESTED from spec-validator",
+  "body": "Digests match before and after review: specDigest cb7cb7e314289962920c6b9e40523309f08c624e4f32c9848e4b9138e9f6c00c, sourceDigest 9c1750dbd85f7c85b63fe9030b0c159ee837dfa2c64d9653ab8edaff7782a676. intake check reports confirmed true and stale false; no open board threads. The core proposal and scenarios align with the owner goal, roadmap row 32 and ADR-0024, and the galaxy-pm premise is verified (seed adds only the Cognito group; is_active_project_manager reads identity_user_role). Non-passing because the platform-wide coverage promise conflicts with delivered direct-SQL resolution in services/party-account (outside the proposal Impact and roadmap row 32 Writes) and services/identity-access/demo.py; the Studio group-admin authority wording is ambiguous about viewing roles and direct customers; and the sync-REST-only assumption deviates from AGENTS §8.2 without recording the ADR exception used by precedent.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "cf2ca3e8-9504-4602-a668-4532a3d63b1e",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4994"
+}

@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-31T06:28:12.340Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: advisory F-7 nit - reads._fail_closed audit-write-failure branch untested",
+  "body": "Advisory nit from the re-review. services/party-account/src/party_account/reads.py:304-318 (contained 500 when the request.unavailable audit write itself fails) is not exercised by services/party-account/tests/test_reads.py, whereas identity_access.group_auth._fail_closed has that coverage. Optional: add one test with dsql._fail_on = INSERT INTO identity_audit_entry asserting 500, no collection data and the request stays denied. Non-blocking. Report: openspec/changes/add-user-groups/factory/review-code.md",
+  "refs": [
+    "services/party-account/tests/test_reads.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5194"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T23:52:43.556Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: deploy BLOCKED from devops-engineer",
+  "body": "BLOCKED at the pre-release secret-scan gate: the gate exited 2 twice with Langfuse HTTP 429 Too Many Requests (AWS session valid, secret loaded). The release command was not run; no stacks deployed, smoke/VP/DSQL checks not run, dev untouched.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "8f35296b-ac26-4853-9c6e-2708e2539d8f",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5199"
+}

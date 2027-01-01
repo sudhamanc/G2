@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:07:52.462Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from devops-engineer",
+  "body": "Copied migrations 0015-0021 byte-identically from services/identity-access/migrations to infra/lambda/migrations/src/galaxy_migrations/sql/. No runner or test changes; existing parity test failed before the copy (7 files missing) and its suite now passes (13 passed). Focused infra CR trigger tests pass (11 passed). Remaining risk: DSQL migrations not applied to dev in build mode; application is covered by the deploy stage.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "64ffeb5e-9766-4187-a846-e289fed4ed27",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5041"
+}

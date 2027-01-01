@@ -1,7 +1,8 @@
 /**
  * App providers — wires auth (in-memory Cognito PKCE), TanStack Query, the
- * generated API clients (product-catalog, service-catalog and orchestration)
- * and the Studio live-events provider (design › UI › Studio client wiring).
+ * generated API clients (product-catalog, service-catalog, orchestration and
+ * identity-access) and the Studio live-events provider (design › UI › Studio
+ * client wiring).
  * The provider sits above the auth guard/router so the root layout can render
  * the live indicator and stale banner.
  */
@@ -41,12 +42,14 @@ function AppInner({ env, children }: { env: StudioEnv; children?: ReactNode }) {
         productCatalogApiBaseUrl: env.productCatalogApiBaseUrl,
         serviceCatalogApiBaseUrl: env.serviceCatalogApiBaseUrl,
         orchestrationApiBaseUrl: env.orchestrationApiBaseUrl,
+        identityAccessApiBaseUrl: env.identityAccessApiBaseUrl,
         getAccessToken,
       }),
     [
       env.productCatalogApiBaseUrl,
       env.serviceCatalogApiBaseUrl,
       env.orchestrationApiBaseUrl,
+      env.identityAccessApiBaseUrl,
       getAccessToken,
     ],
   );

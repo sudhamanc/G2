@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-31T05:11:57.255Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 6.5 Users and groups screen ready for test",
+  "body": "Implemented task 6.5: apps/studio/src/features/users-and-groups/UsersAndGroupsScreen.tsx (probe-first authority gate: skeleton users-and-groups-probe-loading, probe ErrorState with correlation id + Retry, AccessRefused testId users-and-groups-access-refused for both-false and probe 403; admin view loads /userGroup, /user, /role, /userRole, /customerAssignment, /demoCustomer at limit 200 with Groups and Users DataTables, roles/direct customers/group memberships, New group + row Edit/Delete + User Edit wired to 6.4 dialogs, empty state offering New group; group-admin view loads only /userGroup, lists administered groups only, admins/covered customers read-only text, only Manage members with server-mode /user?search= picker add/remove; later read or save 403 renders AccessRefused with TMF reason/correlationId, clears cached identity data and refreshes the probe; ?group= address of a non-administered group renders AccessRefused with no data; reload re-probes). Added route /admin/users-and-groups (usersAndGroupsRoute, validateSearch group, no RoleGate) in apps/studio/src/router.tsx and always-visible Users and groups nav link in apps/studio/src/routes/RootLayout.tsx. Risky spots to check: (1) 403 handling: AdminView/GroupAdminView report first 403 error to the parent; parent sets lateRefusal, renders AccessRefused, removes identity queries (except authority) and calls authority.refetch(); dialog save 403 reads latest 403 mutation from the mutation cache to keep reason/correlationId at screen level; (2) group-admin addressed group not in the server-filtered list renders AccessRefused without a direct group read; (3) probe error branch renders AccessRefused for 403 and ErrorState for other statuses; (4) only /userGroup is requested in group-admin view (no /user until member search, no /role,/userRole,/customerAssignment,/demoCustomer); (5) probe loading shows skeleton with only the probe call. Tests: apps/studio/src/test/usersAndGroupsScreen.test.tsx (19 tests covering probe loading/error/403/refused with zero data requests, admin both-authority admin view, all lists and cells, empty state, create/rename/delete group, edit user roles/customers, group-admin list/add/remove member and no role/direct-customer values or requests, read and save 403, addressed group, reload re-probe, nav/routing, axe both views). Checks: npm --prefix apps/studio run lint PASS, typecheck PASS, focused test PASS (19), full studio test PASS (17 files/338 tests), build PASS. Note for the verify grep: prose comments mentioning the forbidden token exist in task 6.4 dialogs (GroupMembersDialog.tsx:24, GroupEditorDialog.tsx:20, UserEditorDialog.tsx:19); the four task 6.5 files contain no match and no executable usage exists.",
+  "refs": [
+    "apps/studio/src/features/users-and-groups/UsersAndGroupsScreen.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5131",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-31T05:59:50.988Z"
+}

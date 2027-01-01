@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T05:59:44.368Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5068",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Task 8.7 fixed: tests/security/test_pm_assignment_appsync_auth.py FakeConnection now answers directory._EFFECTIVE_COVERAGE_QUERY (two %s) and _EFFECTIVE_COVERAGE_FOR_USERS_QUERY (ANY twice, UNION ALL + JOIN over the four identity_user_group* tables), seeds group_memberships/group_covered_customers, keeps all nine delivered assertions and adds group-member/removed-member and supervised-PGM group-coverage cases. Verify: uv run pytest tests/security/test_pm_assignment_appsync_auth.py -q -> 11 passed. Also aligned tests/contract/test_project_management_contract.py fail injection to 'FROM identity_user WHERE' -> 316 passed. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5147"
+}

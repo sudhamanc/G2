@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:28:52.429Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from backend-developer",
+  "body": "Aligned the seven identity-table test fakes (party-account, notifications, integration-hub, service-catalog) with the four identity_user_group* tables, seed helpers and shared directory effective-coverage SQL (UNION ALL/JOIN, ANY(%s), covers_customer, administered_group_ids). Added red-then-green fixture-driven self-tests in each fake module; no product code or existing assertions changed; only seven declared files modified. Per-package suites and configured checks pass. Risk: fake SQL recognisers key off fragments and self-tests run by explicit path; root-level combined pytest not runnable due to missing workspace dev members (pre-existing).",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "6a13ba37-be44-4b18-a0a5-076e5e7e1323",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5075"
+}

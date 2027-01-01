@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-31T04:35:42.995Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 3.6 demo effective coverage switched to shared resolution",
+  "body": "Task 3.6 done: demo.py now resolves effective coverage (direct union group-covered; programManager supervised union) via galaxy_common.directory.customer_scope; list_demo_customer_record resolves the scope once and passes directory_scope to authorize; local identity_customer_assignment SQL removed; per-item get_demo_customer_record authorize and _row_filter_applies unchanged. Files: services/identity-access/src/identity_access/demo.py, services/identity-access/tests/test_demo.py. Risky spots: one-read sharing (covered by test asserting a single group-member SQL read), fail-closed 503 path when the coverage read fails (pre-read exception falls through to authorize which audits request.unavailable), admin/M2M behavior unchanged. Checks: pytest tests/test_demo.py 17 passed, pytest tests 160 passed, ruff check/format clean, mypy --strict src clean.",
+  "refs": [
+    "services/identity-access/src/identity_access/demo.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": "3.6",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5084",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-31T05:59:45.445Z"
+}

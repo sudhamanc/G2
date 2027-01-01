@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T06:17:12.426Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-5067",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "review-code of task 4.2: verified _customer_covered now calls galaxy_common.directory.customer_scope and the local customers_for_users/supervised_pm_ids branch is gone (no second coverage implementation in the handler); authorizer tests mirror the shared UNION ALL/JOIN query shapes and pass (39); tests/security/test_pm_assignment_appsync_auth.py passes (11) after the test-stage FakeConnection realignment. No findings in handler.py. Interaction noted: the same swallow-and-retry pattern appears in services/identity-access/src/identity_access/demo.py (advisory F-2, m-5174; the fail-open variant in party-account reads.py is major F-1, m-5173). Full report: openspec/changes/add-user-groups/factory/review-code.md",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5180"
+}

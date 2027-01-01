@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T03:23:57.818Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: dispatched hld to solution-architect",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "38e9bfd8-c928-4137-8ae9-f27f9b10e267",
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4999"
+}

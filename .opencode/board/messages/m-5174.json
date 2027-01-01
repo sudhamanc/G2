@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-31T06:17:00.074Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: advisory F-2 - demo.py double-swallow leaves a third uncaught read after Cedar ALLOW",
+  "body": "Advisory minor from review-code. services/identity-access/src/identity_access/demo.py:189-231: when the first scope resolution fails and authorize repeats it successfully, line 225 does a third _caller_scope() read with no error handling; if that read fails the request ends as a contained 500 or a generic 503 ServiceUnavailable, without the audited request.unavailable row, instead of 503 PolicyServiceUnavailable. Fail-closed holds (no data returned). Suggested: resolve coverage once and map failure to the audited 503, matching resolution.py. Report: openspec/changes/add-user-groups/factory/review-code.md",
+  "refs": [
+    "services/identity-access/src/identity_access/demo.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5174"
+}

@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-31T03:29:48.261Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Decision: Studio authority probe resolves SV-4; searchable pickers with no typed identifiers",
+  "body": "HLD Dec 7, resolves advisory SV-4 without a spec change. The screen first calls GET /userGroupAuthority (Cedar readUserGroupAuthority, any authenticated User) which returns only platformAdmin and groupAdmin booleans and no group or user data; a caller with neither sees AccessRefused and issues no /userGroup or /user request. Admin view loads userGroup, user, role, userRole, customerAssignment, demoCustomer; group-admin view loads only userGroup (administered only), has no role or direct-customer fields or requests, and searches active users via GET /user?search= for the member picker. Every choice uses a shared searchable picker in packages/ui-kit whose text input is search-only and whose value is an option identifier. Covered customers come from the delivered demoCustomer registry. Route /admin/users-and-groups with a nav entry; not wrapped in the role-only RoleGate.",
+  "refs": [
+    "openspec/changes/add-user-groups/design.md",
+    "openspec/changes/add-user-groups/specs/studio/spec.md",
+    "packages/ui-kit/src/AccessRefused.tsx"
+  ],
+  "to": [],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5004"
+}

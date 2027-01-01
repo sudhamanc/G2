@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T06:28:45.151Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: review-security PASS from security-reviewer",
+  "body": "Re-reviewed add-user-groups after the F-1 fix. F-1 VERIFIED FIXED: party-account reads.py replaces _collection_row_filter with _collection_scope() returning (applies, scope); non-admin coverage-read exception raises _fail_closed() (one request.unavailable/failed identity_audit_entry row, target PartyCollection, TMF 503 PolicyServiceUnavailable; audit-write failure contained 500 while denied), and all three list handlers defensively raise if applies and scope is None, passing row_filter=None only when row_filter_applies() is false (admin/M2M). Independent one-shot-failure probe confirms 503, zero rows, zero VP calls, one audit row each; healthy path returns only covered rows. New regression test passes. No other file changed since round 1; round-1 threat-model verification stands. Still open non-blocking advisories F-2 (malformed DELETE member 404 before Cedar) and F-3 (demo.py transient third read unaudited 500). Verification gap recorded not blocking: secret_scan_gate cannot run (LoginRefreshRequired); change adds no tracing/secrets; re-run at deploy. Remaining risk: accepted R-1 group-admin self-add audited/admin-revocable and deploy-stage smoke of five new Cedar permits.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "6b90a837-d939-4d9b-b300-f122e69d4984",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5197"
+}

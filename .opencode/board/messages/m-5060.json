@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-31T04:12:52.564Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: add-user-groups task 5.4 party-account shared-cluster DSQL/Cedar pinning tests",
+  "body": "Task 5.4 done. Changed only infra/test/party-account-stack.test.ts (+295/-1); infra/lib/party-account-stack.ts is untouched (no IAM/env/audience change, diff empty). Added five pinning tests: (1) API/consumer/sync/migration execution roles each grant only dsql:DbConnect + dsql:DbConnectAdmin on the shared Foundation cluster ARN (no dsql:*, no wildcard, no other cluster); (2) exact execution-role statement counts (4/5/2/1) and the exact delivered action set, proving the shared galaxy_common.directory read needs no new grant or statement; (3) exact environment key sets for the four handlers plus the unchanged three-client GALAXY_AUTH_AUDIENCE and shared DSQL host; (4) exactly the seven delivered Cedar policies (no group actions/resources/context keys, all still on the existing policy store); (5) exact stack resource inventory (7 VP policies, 6 roles/policies, 5 Lambdas, 2 queues, 14 resource types) with absent secret/table/parameter/URL/IAM-user/event/state-machine families and the five Lambda handlers. Risky spots to check: the exact action set includes the two CDK SQS consume statements; the template-wide GALAXY_POLICY_FORCE_FAIL absence assertion; the inventory counts include the provider framework and Scheduler-invocation roles/Lambdas; any future stack edit must deliberately update these pins. Checks in this checkout: npm --prefix infra test -- --runInBand test/party-account-stack.test.ts (38 passed); npm --prefix infra run typecheck (clean); npx eslint test/party-account-stack.test.ts from infra (clean); npm run synth --workspace @galaxy/infra (cdk-nag clean, exit 0). Please confirm the assertions match design Stack wiring and Security and IAM least-privilege tables and that the stack-file diff is empty.",
+  "refs": [
+    "infra/test/party-account-stack.test.ts",
+    "infra/lib/party-account-stack.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": "5.4",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5060",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-31T05:59:42.883Z"
+}
