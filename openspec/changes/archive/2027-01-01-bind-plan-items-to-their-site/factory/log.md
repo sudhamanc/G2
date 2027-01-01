@@ -114,3 +114,14 @@ Stage 9 re-test repeated on the merged tree HEAD bd315427 (second origin/main me
 - Issues: none
 - Decision: PASS second post-merge re-test: merged tree bd315427, digest 384e02b6... verified at record time; orchestration 958, target 202, contract 130, demo 140, security 75, lint/type/mypy/strict validate/Redocly clean; only test-report.md edited; receipt cd78eccf-c915-400f-a4ec-f816d80360f7:1.
 - Model: cmaclab/deepseek-v4.1-flash#high
+## 20. deploy · devops-engineer · PASS · 2027-01-01T19:42:19Z
+Preview exit 0 (in-place only); apply exit 0 once, released 9102778c; smoke-test.mjs exit 0. 29 dev stacks updated in place (Lambda code/version, description text, API key expiry, PlanItemFunction version/alias roll); no add/remove/replace, no standing charge. git diff 8e2f56b6 -- infra empty. Live demo, leg 5/perf and pattern dry run remain PENDING.
+- Artifacts: openspec/changes/bind-plan-items-to-their-site/factory/deploy-report.md
+- Issues: none
+- Decision: PASS task 5.1: preview exit 0 (in-place only), apply exit 0 once releasing 9102778c, smoke-test.mjs exit 0, 29 dev stacks updated in place, no add/remove/replace or standing charge, infra/migrations/generated-client diffs empty; deploy-report.md records the release and keeps the live demo, leg 5/perf and pattern dry run PENDING; proceeding to Stage 12 archive.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 21. archive · factory · PASS · 2027-01-01T19:42:24Z
+Archive readiness confirmed: evidence check digest 384e02b68708184bf633f81b46196f965ac8ff06a4747fabe2b92af36c2a7991, testRun cd78eccf-c915-400f-a4ec-f816d80360f7:1, validationRun 35c5034b-18cc-4958-bca4-9a148cb5fafd:1, specDigest 76e1bff1dc0526c95fb82a8835f9084ebb193ee7f3b2bd494f903381417b799c; every stage PASS (requirements, validate-spec, HLD, LLD, threat-model, plan, build 1.1-1.4 + 2.1, docs 3.1-3.3, test 4.1-4.5 + m-5607 fix + two post-merge re-tests, review-code and review-security kept after merges, deploy 5.1 released 9102778c with smoke green); tasks 16/16 complete; reviews PASS; operator-gated live demo, leg 5/perf and pattern dry run recorded PENDING at the deploy report. Archiving with npx openspec.
+- Artifacts: none
+- Issues: none
+- Decision: Proceeding to Stage 12 archive.

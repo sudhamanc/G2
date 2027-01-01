@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T19:42:19.099Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "bind-plan-items-to-their-site: deploy PASS from devops-engineer",
+  "body": "Preview exit 0 (in-place only); apply exit 0 once, released 9102778c; smoke-test.mjs exit 0. 29 dev stacks updated in place (Lambda code/version, description text, API key expiry, PlanItemFunction version/alias roll); no add/remove/replace, no standing charge. git diff 8e2f56b6 -- infra empty. Live demo, leg 5/perf and pattern dry run remain PENDING.",
+  "refs": [],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": "fd976ab1-8ff3-4c65-903d-cd57994408a7",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6096"
+}
