@@ -9,6 +9,13 @@ dead-letter list → inspect → redrive leg. It also covers the locally run Stu
 dead-letter walkthrough and the operator-gated **leg 5** and **`perf`** runs of
 `scripts/smoke_capability_routing.py` (unchanged).
 
+It also carries the operator gate for **`bind-plan-items-to-their-site`**
+(roadmap row 10): every plan item records the site its work is for at
+creation (`plan_builder` / `commands`), so the main order's 12 plan items carry
+`site-a`, `site-b` and `site-c` and the Cosmos and OSO work requests carry
+their `siteRef`. Plans stored before this change keep NULL sites — there is no
+back-fill — and the demo creates fresh run-suffixed artifacts each run.
+
 All commands run against **dev** (profile `aws-toolkit`, region `us-east-2`).
 The script never prints a secret value; output carries ids, states, reasons and
 links only.
@@ -170,6 +177,42 @@ secrets). Record the result and the measured p50/p95/p99 in the change's
 `factory/` records and summarise them in §10 below. Never mark them passed
 without a run.
 
+### 2f. Operator gate for `bind-plan-items-to-their-site` (row 10)
+
+No new AWS resource, DDL, migration, index, secret or IAM permission is added;
+the single pre-approved dev release redeploys the orchestration service and
+releases the simulator settings fix (`6c858055`) and the demo registration fix
+already on main. Nothing is provisioned by the change, so the keep/cleanup
+decision on existing dev resources stays with the human.
+
+```bash
+# The one pre-approved dev release, run once by devops-engineer after assign
+# accepts the test and review evidence (AGENTS.md §4.4); no other cdk deploy form:
+node scripts/release.mjs apply --target=dev
+# Shared release smoke, after the release:
+node scripts/smoke-test.mjs
+# The demo, once the outputs are refreshed (node scripts/merge-cdk-outputs.mjs):
+AWS_PROFILE=aws-toolkit python3 scripts/demo-walking-skeleton.py
+# Leg 5 + perf, unchanged, operator-gated:
+AWS_PROFILE=aws-toolkit python3 scripts/smoke_capability_routing.py --legs 5,perf
+```
+
+**Expected (recorded as pending until an operator runs them):** the release
+exits `0` (exit `1` or `3` is routed as an issue, never worked around); the
+shared smoke passes; the demo exits `0` — the Act 3 plan check asserts the plan
+state, 12 items carrying `site-a`/`site-b`/`site-c` (four per site), pattern id
+and version 1, and job states in the item-state vocabulary, the Cosmos and OSO
+work requests carry their `siteRef` and are accepted, the scripted site failure
+is recovered from the fallout queue, and the order completes `completed`.
+Leg 5 + `perf` is unchanged; record its pass/fail and p50/p95/p99 per §3.
+
+**Plans stored before this change keep NULL sites (no back-fill).** The demo
+reads no stored plan: it builds fresh run-suffixed catalog, pattern and rule
+artifacts and a new three-site order each run. The script's plan check asserts
+only the attributes the plan read carries — state, the 12 items and their
+sites, pattern id and version 1, and job states — and no optional plan field
+the service does not return.
+
 ## 3. Budgets and where each is asserted
 
 | Budget | Target | Where asserted |
@@ -228,7 +271,7 @@ data:
 | Artifact | Left behind | How to clean up |
 |---|---|---|
 | Active product specification `Walking Skeleton OTT Security <run>`, draft `… Draft <run>`, CFS `Walking Skeleton CFS <run>`, fulfillment pattern `walking-skeleton <run>`, decomposition rule | yes — **no DELETE routes** for patterns/rules (and none for the catalog artifacts created this way) | leave as identifiable run-suffixed demo data, or full dev teardown (`docs/runbooks/deploy-dev.md` §5) |
-| Main order (12 plan items, `completed`), its plan, its resolved fallout task | yes | data only; no delete route |
+| Main order (12 plan items carrying `site-a`, `site-b`, `site-c`, `completed`), its plan, its resolved fallout task — the Cosmos and OSO work requests carry their `siteRef` | yes | data only; no delete route |
 | Probe order (`inProgress`) and probe plan (`partial`, 3 completed / 1 cancelled) | yes — a deliberate open probe order; each re-run leaves another run-suffixed probe | data only; teardown per `docs/runbooks/deploy-dev.md` §5 |
 | Hub listener `sqs:walking-skeleton-demo` (`query component=orchestration`), queue `galaxy-eventhub-walking-skeleton-demo` (4-day retention) and DLQ `galaxy-eventhub-walking-skeleton-demo-dlq` (14-day retention) | yes | `DELETE <EventHubApiUrl>/tmf-api/event/v4/hub/<listener-id>` with an admin token — delivery stops immediately (the rule is removed and the row retired); the hub-owned queues are reclaimed by the hub's sweeper after a grace period and reused by a re-registration |
 | Redriven copy of the seeded message in the listener's source queue | yes | expires by the queue's 4-day retention (the listener has no consumer) |
@@ -347,6 +390,8 @@ summarised in §5; never marked passed without a run).
 | Offline dry-run, zero network | `AWS_PROFILE=aws-toolkit python3 scripts/demo-walking-skeleton.py --outputs <path/to/outputs.json> --dry-run --run-id demo1` | pass (exit `0`, 2 entries, 12 mappings, 4-step `callSystem` pattern; requires the outputs file — the default `infra/cdk-outputs.dev.json` or a copy passed with `--outputs`) |
 | Offline dry-run with no outputs file | `python3 scripts/demo-walking-skeleton.py --dry-run --run-id demo1` (no `infra/cdk-outputs.dev.json`) | exit `2`, `BLOCKED  — outputs file not found: … (deploy the dev stacks or pass --outputs)` — the dry-run reads the outputs file first |
 | Offline URL-guard refusals | dry-run with an `http://` outputs value / non-execute-api host / missing outputs | pass (exit `2`, `BLOCKED`) |
-| Live demo run | `AWS_PROFILE=aws-toolkit python3 scripts/demo-walking-skeleton.py` | **pending** |
+| Row 10 dev release (operator gate) | `node scripts/release.mjs apply --target=dev` | **pending** — deploy stage, recorded in the change's `factory/deploy-report.md` |
+| Row 10 shared smoke (operator gate) | `node scripts/smoke-test.mjs` | **pending** — deploy stage |
+| Live demo run | `AWS_PROFILE=aws-toolkit python3 scripts/demo-walking-skeleton.py` | **pending** — the corrected plan check asserts state, 12 items with `site-a`/`site-b`/`site-c`, pattern version and states; the Cosmos and OSO work requests carry their `siteRef`; the scripted failure is recovered and the order completes |
 | Live demo run, operator-confirmed redrive | `AWS_PROFILE=aws-toolkit python3 scripts/demo-walking-skeleton.py --hold-dead-letter --hold-timeout 120` (local Studio per §2d) | **pending** |
 | Leg 5 + `perf` | `AWS_PROFILE=aws-toolkit python3 scripts/smoke_capability_routing.py --legs 5,perf` | **pending** — record leg 5 pass/fail and p50/p95/p99 per §3 |

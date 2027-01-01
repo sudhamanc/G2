@@ -1,0 +1,30 @@
+{
+  "ts": "2027-01-01T11:51:55.355Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 1.3 guarded model-registry dev proxy ready for verification",
+  "body": "Task 1.3 complete. Files: apps/studio/vite.proxy.ts (added MODEL_REGISTRY_PROXY_TARGET_ENV and resolveModelRegistryProxyTarget; factored shared private resolveGuardedProxyTarget(raw, subject) keeping delivered event-hub message substrings and never echoing the raw target), apps/studio/vite.config.ts (added /tmf-api/modelRegistryManagement proxy entry beside /tmf-api/event with target = origin, changeOrigin true, secure true, no rewrite/configure; both entries only when respective env var is set), apps/studio/src/test/modelRegistryProxy.test.ts (node-environment Vitest, 18 tests). Risky spots to check: (1) env var literal must not appear under apps/studio/src (test assembles it from parts and scans src); (2) /tmf-api/event entry and deadLetterProxy.test.ts must stay unchanged and green; (3) config load must fail fast on invalid target if either env var is invalid (http, other host/Region, lookalike suffix, userinfo, path/query/hash, malformed); (4) no VITE_ variable carries the target and build carries no proxy. Checks run this checkout: lint PASS, typecheck PASS, test PASS (23 files, 517 tests incl. modelRegistryProxy 18 and deadLetterProxy 13), build PASS; grep for the env literal under apps/studio/src returns nothing. Playwright flow for the dev proxy is the test engineer's e2e scope (tests/e2e/studio-shell-and-admin.spec.ts).",
+  "refs": [
+    "apps/studio/vite.proxy.ts",
+    "apps/studio/vite.config.ts",
+    "apps/studio/src/test/modelRegistryProxy.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5579",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T15:21:08.709Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T15:22:06.770Z"
+}

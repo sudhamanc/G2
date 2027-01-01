@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T15:22:13.875Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5728",
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified: modelRegistryScreen.test.tsx 35/35 (states, 403, non-JSON 200 guard, profile/binding CRUD, state confirm, connectivity, per-list isolation); integration confirms profile/state/test/binding persistence, next-resolution after rebind and audit/event shape. Report R6-R10 and V-6/V-11 in openspec/changes/harden-studio-shell-and-admin/factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5875"
+}

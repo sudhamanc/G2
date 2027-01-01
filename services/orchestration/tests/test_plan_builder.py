@@ -20,8 +20,10 @@ date replaces the fallback" at build, the snapshot (`acceptance_date`,
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
+from types import TracebackType
 from typing import Any
 
 import pytest
@@ -33,6 +35,7 @@ from galaxy_common.scheduling_config import (
     set_scheduling_defaults_reader,
 )
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
+from galaxy_fulfillment_dsl.expand import Sample, expand
 from orchestration import deps, plan_builder, repository
 from orchestration.hub_client import ResolutionOutcome
 
@@ -45,6 +48,7 @@ from .conftest import (
     SPEC_ID,
     default_steps,
     resolved_pattern,
+    seed_item,
     seed_plan,
     service_order,
     service_order_item,
@@ -2105,3 +2109,543 @@ def test_product_order_read_failure_stores_no_plan(
     assert dsql.tables.get("orchestration_plan", []) == []
     assert dsql.tables.get("orchestration_outbox", []) == []
     assert publisher.published == []
+
+
+# ==========================================================================
+# Site binding at plan creation (bind-plan-items-to-their-site task 1.1)
+# ==========================================================================
+
+_SITE_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+
+def _four_step_non_fan_out_steps() -> list[dict[str, Any]]:
+    """The spec's four-step pattern (R1.1) with no per-site fan-out group:
+    ``cosmos-activate`` and ``oso-activate`` depend on ``pilot-check`` and
+    ``service-live`` depends on ``oso-activate``."""
+    return [
+        {
+            "id": "pilot-check",
+            "kind": "manualTask",
+            "assigneeRole": "orderOperations",
+            "taskType": "pilotCheck",
+            "dependsOn": [],
+            "retryPolicy": RETRY,
+            "timeout": "P3D",
+            "ponr": False,
+        },
+        {
+            "id": "cosmos-activate",
+            "kind": "callSystem",
+            "system": "cosmos",
+            "operation": "activateService",
+            "completionMode": "callback",
+            "dependsOn": ["pilot-check"],
+            "retryPolicy": RETRY,
+            "timeout": "P10D",
+            "ponr": False,
+        },
+        {
+            "id": "oso-activate",
+            "kind": "callSystem",
+            "system": "oso",
+            "operation": "activateService",
+            "completionMode": "callback",
+            "dependsOn": ["pilot-check"],
+            "retryPolicy": RETRY,
+            "timeout": "P10D",
+            "ponr": False,
+        },
+        {
+            "id": "service-live",
+            "kind": "callSystem",
+            "system": "nrm",
+            "operation": "startCharging",
+            "completionMode": "sync",
+            "dependsOn": ["oso-activate"],
+            "retryPolicy": RETRY,
+            "timeout": "P3D",
+            "ponr": True,
+        },
+    ]
+
+
+class _TransactionCounter:
+    """A FakeDSQL proxy that counts ``transaction()`` entries and how many of
+    them execute an ``INSERT`` (the write transaction)."""
+
+    def __init__(self, conn: Any) -> None:
+        self._conn = conn
+        self.transactions = 0
+        self.write_transactions = 0
+        self._inserts = 0
+        self._in_txn = False
+
+    def execute(self, sql: str, params: Any = None) -> Any:
+        if self._in_txn and sql.lstrip().upper().startswith("INSERT"):
+            self._inserts += 1
+        return self._conn.execute(sql, params)
+
+    def transaction(self) -> Any:
+        counter = self
+
+        class _Txn:
+            def __enter__(self) -> None:
+                counter.transactions += 1
+                counter._in_txn = True
+                counter._inserts = 0
+                self._inner = counter._conn.transaction()
+                self._inner.__enter__()
+
+            def __exit__(
+                self,
+                exc_type: type[BaseException] | None,
+                exc: BaseException | None,
+                tb: TracebackType | None,
+            ) -> Any:
+                counter._in_txn = False
+                if counter._inserts:
+                    counter.write_transactions += 1
+                return self._inner.__exit__(exc_type, exc, tb)
+
+        return _Txn()
+
+
+class _CountingProvider:
+    """Connection provider returning the counting proxy."""
+
+    def __init__(self, conn: _TransactionCounter) -> None:
+        self.conn = conn
+
+    def connect(self) -> _TransactionCounter:
+        return self.conn
+
+
+def test_orchestration__plan_item_records_its_site__single_site_order_records_each_items_site(
+    dsql: Any, upstream: Any, catalog: Any, publisher: Any
+) -> None:
+    """Spec scenario "A plan built for single-site service order items records
+    each item's site": three single-site service order items and the four-step
+    non-fan-out pattern build 12 items — four per site — each recording its
+    service order item's site."""
+    catalog.spec_refs[SPEC_ID] = PATTERN_ID
+    catalog.patterns[PATTERN_ID] = resolved_pattern(
+        version=1, steps=_four_step_non_fan_out_steps()
+    )
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[
+            service_order_item(item_id="soi-a", spec_id=SPEC_ID, sites=["site-a"]),
+            service_order_item(item_id="soi-b", spec_id=SPEC_ID, sites=["site-b"]),
+            service_order_item(item_id="soi-c", spec_id=SPEC_ID, sites=["site-c"]),
+        ]
+    )
+
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-1"
+    )
+
+    assert result.created is True
+    items = result.items
+    assert len(items) == 12
+    expected_steps = {
+        "pilot-check",
+        "cosmos-activate",
+        "oso-activate",
+        "service-live",
+    }
+    for soi_id, site in (
+        ("soi-a", "site-a"),
+        ("soi-b", "site-b"),
+        ("soi-c", "site-c"),
+    ):
+        site_items = [item for item in items if item["service_order_item_id"] == soi_id]
+        assert len(site_items) == 4
+        assert {item["step_id"] for item in site_items} == expected_steps
+        assert {item["site_id"] for item in site_items} == {site}
+    per_site: dict[str | None, int] = {}
+    for item in items:
+        per_site[item["site_id"]] = per_site.get(item["site_id"], 0) + 1
+    assert per_site == {"site-a": 4, "site-b": 4, "site-c": 4}
+
+
+def test_orchestration__plan_item_records_its_site__async_build_and_sync_trigger_record_same_sites(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    publisher: Any,
+    insert_item_spy: RecordingInsertItem,
+) -> None:
+    """Spec scenario "The asynchronous build and the synchronous trigger record
+    the same sites": the coordinator's async branch builds the plan first; the
+    sync trigger submitted afterwards returns the original plan with the same
+    recorded sites and creates no second plan."""
+    catalog.spec_refs[SPEC_ID] = PATTERN_ID
+    catalog.patterns[PATTERN_ID] = resolved_pattern(
+        version=1, steps=_four_step_non_fan_out_steps()
+    )
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[
+            service_order_item(item_id="soi-a", spec_id=SPEC_ID, sites=["site-a"]),
+            service_order_item(item_id="soi-b", spec_id=SPEC_ID, sites=["site-b"]),
+            service_order_item(item_id="soi-c", spec_id=SPEC_ID, sites=["site-c"]),
+        ]
+    )
+    first = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-async"
+    )
+    assert first.created is True
+    assert len(first.items) == 12
+    assert len(insert_item_spy.calls) == 12
+    first_sites = sorted(
+        (item["service_order_item_id"], item["step_id"], item["site_id"])
+        for item in first.items
+    )
+    assert {entry[2] for entry in first_sites} == {"site-a", "site-b", "site-c"}
+
+    dsql.violate_unique("INSERT INTO orchestration_plan")
+    second = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-sync"
+    )
+
+    assert second.created is False
+    assert second.plan["id"] == first.plan["id"]
+    second_sites = sorted(
+        (item["service_order_item_id"], item["step_id"], item["site_id"])
+        for item in second.items
+    )
+    assert second_sites == first_sites
+    assert len(insert_item_spy.calls) == 12  # no second insert
+    assert len(dsql.tables.get("orchestration_plan", [])) == 1
+    assert len(dsql.tables.get("orchestration_outbox", [])) == 1
+    assert len(publisher.published) == 1
+
+
+def test_orchestration__plan_item_records_its_site__fan_out_branch_site_takes_precedence(
+    dsql: Any, upstream: Any, catalog: Any, publisher: Any
+) -> None:
+    """Spec scenario "A fan-out branch site takes precedence over the service
+    order item's sites": a multi-site service order item's fan-out members keep
+    their branch site, while the join belongs to no branch and its service
+    order item names several sites, so it records no site."""
+    catalog.spec_refs[SPEC_ID] = PATTERN_ID
+    catalog.patterns[PATTERN_ID] = resolved_pattern(version=1, steps=_fan_out_steps())
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[
+            service_order_item(spec_id=SPEC_ID, sites=["site-a", "site-b", "site-c"])
+        ]
+    )
+
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-1"
+    )
+
+    items = result.items
+    assert len(items) == 5
+    activate = {item["site_id"] for item in items if item["step_id"] == "activate"}
+    assert activate == {"site-a", "site-b", "site-c"}
+    join = next(item for item in items if item["step_id"] == "per-site")
+    assert join["site_id"] is None
+    notify = next(item for item in items if item["step_id"] == "notify")
+    assert notify["site_id"] is None
+
+
+def test_orchestration__plan_item_records_its_site__single_site_item_under_fan_out_join_records_site(
+    dsql: Any, upstream: Any, catalog: Any, publisher: Any
+) -> None:
+    """A single-site service order item under a pattern with a per-site fan-out
+    group: the fan-out member keeps its branch site and the join records the
+    service order item's single site (design §1 precedence table)."""
+    catalog.spec_refs[SPEC_ID] = PATTERN_ID
+    catalog.patterns[PATTERN_ID] = resolved_pattern(version=1, steps=_fan_out_steps())
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[service_order_item(spec_id=SPEC_ID, sites=["site-a"])]
+    )
+
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-1"
+    )
+
+    items = result.items
+    assert len(items) == 3
+    activate = next(item for item in items if item["step_id"] == "activate")
+    join = next(item for item in items if item["step_id"] == "per-site")
+    notify = next(item for item in items if item["step_id"] == "notify")
+    assert activate["site_id"] == "site-a"
+    assert join["site_id"] == "site-a"
+    assert notify["site_id"] == "site-a"
+
+
+def test_orchestration__plan_item_records_its_site__multi_site_item_has_no_site(
+    dsql: Any, upstream: Any, catalog: Any, publisher: Any
+) -> None:
+    """Spec scenario "An item whose service order item names several sites has
+    no site": every item of a multi-site service order item under a pattern
+    with no per-site fan-out records no site; no site is chosen from the
+    three."""
+    catalog.spec_refs[SPEC_ID] = PATTERN_ID
+    catalog.patterns[PATTERN_ID] = resolved_pattern(
+        version=1, steps=_four_step_non_fan_out_steps()
+    )
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[
+            service_order_item(sites=["site-a", "site-b", "site-c"], spec_id=SPEC_ID)
+        ]
+    )
+
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-1"
+    )
+
+    assert len(result.items) == 4
+    assert {item["site_id"] for item in result.items} == {None}
+
+
+@pytest.mark.parametrize("empty_place", [False, True])
+def test_orchestration__plan_item_records_its_site__no_site_item_has_no_site(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    publisher: Any,
+    empty_place: bool,
+) -> None:
+    """Spec scenario "An item whose service order item names no site has no
+    site": the plan is built, every item records no site and no value is
+    invented (absent ``place`` and an empty ``place`` list)."""
+    catalog.spec_refs[SPEC_ID] = PATTERN_ID
+    catalog.patterns[PATTERN_ID] = resolved_pattern(
+        version=1, steps=_four_step_non_fan_out_steps()
+    )
+    soi = service_order_item(spec_id=SPEC_ID, places=[] if empty_place else None)
+    assert plan_builder.sites_of(soi) == []
+    upstream.orders[SERVICE_ORDER_ID] = service_order(items=[soi])
+
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-1"
+    )
+
+    assert len(result.items) == 4
+    assert {item["site_id"] for item in result.items} == {None}
+
+
+def test_orchestration__plan_item_records_its_site__duplicate_place_entries_bind_the_site_once(
+    dsql: Any, upstream: Any, catalog: Any, publisher: Any
+) -> None:
+    """A service order item naming the same site twice in different ``place``
+    entries (``id`` then ``code``) de-duplicates to one site, so its items
+    record ``site-a`` — not treated as "several sites"."""
+    catalog.spec_refs[SPEC_ID] = PATTERN_ID
+    catalog.patterns[PATTERN_ID] = resolved_pattern(
+        version=1, steps=_four_step_non_fan_out_steps()
+    )
+    soi = service_order_item(
+        spec_id=SPEC_ID,
+        places=[
+            {"id": "site-a", "@type": "GeographicSiteRef"},
+            {"code": "site-a"},
+        ],
+    )
+    assert plan_builder.sites_of(soi) == ["site-a"]
+    assert plan_builder.site_of(soi) == "site-a"
+    upstream.orders[SERVICE_ORDER_ID] = service_order(items=[soi])
+
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-1"
+    )
+
+    assert len(result.items) == 4
+    assert {item["site_id"] for item in result.items} == {"site-a"}
+
+
+def test_orchestration__plan_item_records_its_site__fan_out_pattern_with_no_site_item_is_invalid_sample(
+    dsql: Any, upstream: Any, catalog: Any, publisher: Any
+) -> None:
+    """Design §1 precedence table row 9 (delivered): a fan-out pattern with a
+    no-site service order item fails 400 ``InvalidSample`` in ``_expand_item``
+    before any row is written or any site is bound."""
+    catalog.spec_refs[SPEC_ID] = PATTERN_ID
+    catalog.patterns[PATTERN_ID] = resolved_pattern(version=1, steps=_fan_out_steps())
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[service_order_item(spec_id=SPEC_ID)]
+    )
+
+    with pytest.raises(TmfApiError) as excinfo:
+        plan_builder.build_plan_for_service_order(
+            SERVICE_ORDER_ID, correlation_id="corr-1"
+        )
+
+    assert excinfo.value.kind == TmfErrorKind.VALIDATION
+    assert excinfo.value.reason == "InvalidSample"
+    assert dsql.tables.get("orchestration_plan_item", []) == []
+    assert dsql.tables.get("orchestration_outbox", []) == []
+    assert publisher.published == []
+
+
+def test_orchestration__stored_plans_not_rewritten__duplicate_build_does_not_fill_in_a_missing_site(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    publisher: Any,
+    insert_item_spy: RecordingInsertItem,
+) -> None:
+    """Spec scenario "A duplicate build does not fill in a missing site": a
+    plan stored without sites is returned by the pre-check with its items
+    still without a site — nothing written, no second plan, no event."""
+    seed_plan(dsql, plan_id=PLAN_ID)
+    seed_item(dsql, item_id="pi-1", site_id=None, step_id="pilot-check")
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[service_order_item(spec_id=SPEC_ID, sites=["site-a"])]
+    )
+
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-1"
+    )
+
+    assert result.created is False
+    assert result.plan["id"] == PLAN_ID
+    assert [item["site_id"] for item in result.items] == [None]
+    assert insert_item_spy.calls == []
+    assert len(dsql.tables.get("orchestration_plan", [])) == 1
+    assert dsql.tables.get("orchestration_outbox", []) == []
+    assert publisher.published == []
+
+
+def test_orchestration__plan_item_records_its_site__bound_site_rule_precedence() -> (
+    None
+):
+    """The pure rule (ADR-0053 D1): the branch site when the item is a fan-out
+    member, else the sole de-duplicated site of its service order item, else
+    None — never a site chosen among several, never invented."""
+    one_site = {"service": {"place": [{"id": "site-a"}]}}
+    many_sites = {
+        "service": {"place": [{"id": "site-a"}, {"id": "site-b"}, {"id": "site-c"}]}
+    }
+    duplicate = {"service": {"place": [{"id": "site-a"}, {"code": "site-a"}]}}
+
+    assert plan_builder.bound_site("site-b", many_sites) == "site-b"
+    assert plan_builder.bound_site("site-b", {}) == "site-b"
+    assert plan_builder.bound_site("site-a", one_site) == "site-a"
+    assert plan_builder.bound_site(None, one_site) == "site-a"
+    assert plan_builder.bound_site(None, duplicate) == "site-a"
+    assert plan_builder.bound_site(None, many_sites) is None
+    assert plan_builder.bound_site(None, {"service": {"place": []}}) is None
+    assert plan_builder.bound_site(None, {}) is None
+
+
+def test_orchestration__plan_item_records_its_site__bind_item_site_is_pure_and_keeps_every_other_field() -> (
+    None
+):
+    """V-3: ``bind_item_site`` returns a new frozen ``PlanItem`` via
+    ``dataclasses.replace`` — the expander's item is unchanged and every field
+    except ``site_id`` is carried over; the result is either the branch site or
+    an element of ``sites_of(soi)`` and matches the validated site grammar."""
+    one_site_soi = {"service": {"place": [{"id": "site-a"}]}}
+    many_sites_soi = {
+        "service": {"place": [{"id": "site-a"}, {"id": "site-b"}, {"id": "site-c"}]}
+    }
+    document = {"dslVersion": "1.0", "steps": _four_step_non_fan_out_steps()}
+    preview = expand(document, Sample.of(["site-a"]))
+    original = next(item for item in preview.items if item.item_id == "pilot-check")
+    assert original.site_id is None
+
+    bound = plan_builder.bind_item_site(original, one_site_soi)
+
+    assert bound is not original
+    assert original.site_id is None  # the frozen expander item is untouched
+    assert bound.site_id == "site-a"
+    assert bound.site_id in plan_builder.sites_of(one_site_soi)
+    assert _SITE_RE.match(bound.site_id or "") is not None
+    assert bound.item_id == original.item_id
+    assert bound.step_id == original.step_id
+    assert bound.kind == original.kind
+    assert bound.role == original.role
+    assert bound.compensates == original.compensates
+    assert bound.depends_on == original.depends_on
+    assert bound.ponr == original.ponr
+    assert bound.timeout == original.timeout
+    assert bound.jeopardy_after == original.jeopardy_after
+    assert bound.retry_policy == original.retry_policy
+    assert bound.attributes == original.attributes
+
+    # A fan-out member keeps its branch site even though soi names several.
+    fan_out_document = {"dslVersion": "1.0", "steps": _fan_out_steps()}
+    fan_out_preview = expand(fan_out_document, Sample.of(["site-a", "site-b"]))
+    member = next(
+        item for item in fan_out_preview.items if item.item_id == "activate@site-b"
+    )
+    assert member.site_id == "site-b"
+    bound_member = plan_builder.bind_item_site(member, many_sites_soi)
+    assert bound_member is not member
+    assert bound_member.site_id == "site-b"  # the branch site wins
+    assert _SITE_RE.match(bound_member.site_id or "") is not None
+    assert member.site_id == "site-b"  # unchanged
+
+
+def test_orchestration__plan_item_records_its_site__build_adds_no_transaction_or_extra_calls(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    publisher: Any,
+    product_ordering: Any,
+    install_hub: Callable[..., FakeHubClient],
+) -> None:
+    """NFR: the binding is one in-memory comparison per expanded item — the
+    build keeps the same three transactions as delivered (the pre-check read,
+    the single plan-write transaction that INSERTs and the post-commit outbox
+    mark) and makes one service-order read, one product-order read and zero
+    hub calls."""
+    counter = _TransactionCounter(dsql)
+    deps.set_provider(_CountingProvider(counter))
+    catalog.spec_refs[SPEC_ID] = PATTERN_ID
+    catalog.patterns[PATTERN_ID] = resolved_pattern(
+        version=1, steps=_four_step_non_fan_out_steps()
+    )
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[
+            service_order_item(item_id="soi-a", spec_id=SPEC_ID, sites=["site-a"]),
+            service_order_item(item_id="soi-b", spec_id=SPEC_ID, sites=["site-b"]),
+            service_order_item(item_id="soi-c", spec_id=SPEC_ID, sites=["site-c"]),
+        ]
+    )
+    hub = install_hub()
+
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-1"
+    )
+
+    assert len(result.items) == 12
+    # Pre-check read + the one plan-write transaction (the only INSERTing one)
+    # + the post-commit outbox mark — no transaction added per item.
+    assert counter.write_transactions == 1
+    assert counter.transactions == 3
+    assert upstream.calls == [SERVICE_ORDER_ID]
+    assert product_ordering.calls == [PRODUCT_ORDER_ID]
+    assert hub.calls == []
+
+
+def test_orchestration__stored_plans_not_rewritten__no_update_names_site_id(
+    dsql: Any, upstream: Any, catalog: Any, publisher: Any
+) -> None:
+    """V-9: across a plan build the fake DSQL records no ``UPDATE`` whose SQL
+    text names ``site_id`` — the column is written once by ``INSERT``."""
+    catalog.spec_refs[SPEC_ID] = PATTERN_ID
+    catalog.patterns[PATTERN_ID] = resolved_pattern(
+        version=1, steps=_four_step_non_fan_out_steps()
+    )
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[
+            service_order_item(item_id="soi-a", spec_id=SPEC_ID, sites=["site-a"]),
+            service_order_item(item_id="soi-b", spec_id=SPEC_ID, sites=["site-b"]),
+        ]
+    )
+
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-1"
+    )
+
+    assert len(result.items) == 8
+    updates = [
+        sql
+        for sql, _params in dsql.executed
+        if sql.lstrip().upper().startswith("UPDATE") and "site_id" in sql.lower()
+    ]
+    assert updates == []
+    assert {item["site_id"] for item in result.items} == {"site-a", "site-b"}

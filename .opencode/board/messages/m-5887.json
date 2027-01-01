@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T15:24:28.496Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: dispatched review-code to code-reviewer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "441ef3c0-2383-47ef-ab99-4917284aa2c3",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5887"
+}

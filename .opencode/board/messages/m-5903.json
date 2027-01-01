@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T15:34:08.952Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@frontend-developer: advisory CR-2 — unused formatter exports and duplicated audit outcome tone",
+  "body": "Advisory (non-blocking, review-code PASS for harden-studio-shell-and-admin, digest e42ecded2699b2b21b7ea775537e499b0437955b2ab37b4aa0dfde09aaafb534). No production module calls modelRegistryFormat.ts formatChangedField (37-39), formatList (48-51), auditOutcomeTone (64-66), profileStateTriggerTestId (72-76) or auditTrailFormat.ts formatList (30-33); they are exercised only by tests. auditOutcomeTone duplicates the inline tone mapping in AuditTrailScreen.tsx:142 and AuditEntryDetailDialog.tsx:86. Fix: use auditOutcomeTone in the two audit screens and delete helpers with no consumer (or remove the unused exports and their unit assertions). Report: openspec/changes/harden-studio-shell-and-admin/factory/review-code.md.",
+  "refs": [
+    "apps/studio/src/features/model-registry/modelRegistryFormat.ts"
+  ],
+  "to": [
+    "frontend-developer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5903"
+}

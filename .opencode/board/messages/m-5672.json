@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:37:40.375Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "bind-plan-items-to-their-site: build PASS from backend-developer",
+  "body": "Task 1.3 done with no production code change: pinned reads, events and manual-task surfaces in the three assigned test files (19 new cases). New cases: 8 test_reads + 8 test_events + 3 test_manual_tasks passed. Three-file run: 209 passed, only pre-existing unrelated failure tests/test_reads.py::test_filter_injection_as_a_valid_length_value_is_bound (red-flag m-5607, owned by test-engineer, untouched; still fails for the identity-directory UNION ALL query). Full orchestration suite 957 passed, same single failure. ruff check/format and mypy --strict src clean. TDD red observed by disabling the existing binding in-process (assert {None} == {'site-a','site-b','site-c'}), green in tree. Review-request m-5663 posted to test-engineer.",
+  "refs": [],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": "916ebb3f-60ba-4d90-8436-3c02f7937097",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5672"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T11:15:43.051Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: lld PASS from technical-designer",
+  "body": "Fixed threat-model TM-1 (major) and TM-2 (advisory) in the Detailed design of design.md and answered board m-5496 (reply m-5510, marked fixed by me; security-reviewer verifies/closes) plus the advisory m-5495 (reply m-5511). TM-1: Context › Seed reality now states the admin identity_role row is a seeded SYSTEM role (is_system = true, description 'Platform administrator — sees all customers and all admin APIs.'), never created from the Role definitions screen (POST /role omits is_system; column defaults to false), with the rename-lockout model (roles.py group rename + adminFullAccess principal.roles.contains('admin')) and the same caution for platform/Cedar role names; new Configuration › Seed task — admin system role gives the exact targets infra/lambda/seed/src/galaxy_seed/seed.py and infra/lambda/seed/tests/test_seed.py (plus a recommended idempotent existing-row correction in infra/lambda/seed/src/galaxy_seed/store.py, with the runbook one-off fallback), and a Task-level plan for devops-engineer listing the seed task (write scope infra/lambda/seed/**, land with the app change, run before demo) and the deferred hosting task (write scope model-registry-stack/web-hosting-stack/galaxy.ts/web-hosting-stack.test.ts, planned last); Migration Plan, Open Questions, Data ownership, Role definitions screen, Security and the test criteria/traceability (SEED, R4) updated; the system-role name stays read-only (no input control, delivered server refusal relied on) and the runbook records the out-of-band admin Cognito-group recovery; the follow-up identity-access hardening (refuse renaming platform/Cedar role names or platform-seeded backing groups regardless of is_system) is recorded as a later change owned by solution-architect in Risks/Trade-offs and Open Questions (roadmap not edited); the screen-creation precondition is removed everywhere. TM-2: took the lower-risk implementation path — new apps/studio/src/lib/auth/SessionCacheReset.tsx rendered in App.tsx AppInner calls queryClient.clear() when useAuth().status becomes signedOut, added to the file inventory (modified App.tsx, new SessionCacheReset.tsx, new sessionCache.test.tsx), described in Integration › Sign-out cache reset, with Data ownership and Security corrected; the component test seeds an admin query, flips status to signedOut and asserts the query/mutation cache is empty while signedIn/loading leaves it untouched. TM-3 is recorded as an accepted residual (owner solution-architect) in Risks/Trade-offs and the Detailed design intro. Remaining risk: the additive seed task and the deferred hosting task await their write-scope grants/slots at plan time; hosted Studio reaches no model-registry data until the hosting task releases (interim local Studio via the dev proxy); the server-side platform-role-name hardening is a later identity-access change.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "cb52c124-ef4c-4d8e-9261-87860a22d4e3",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5517"
+}

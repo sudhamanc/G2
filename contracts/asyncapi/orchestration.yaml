@@ -1448,6 +1448,11 @@ components:
                 fulfills — the project-management projection join key.
             siteId:
               type: ["string", "null"]
+              description: >
+                The site the item's work is for (the item's recorded site): the
+                per-site fan-out branch site when the item is a member of one,
+                otherwise the single site its service order item names; absent
+                when the item has none.
             pastPONR:
               type: ["boolean", "null"]
               description: >
@@ -1642,7 +1647,11 @@ components:
               description: The product order item (`productOrderItem[].id`) this item fulfills.
             siteId:
               type: ["string", "null"]
-              description: The site for per-site fan-out items.
+              description: >
+                The site the item's work is for (the item's recorded site): the
+                per-site fan-out branch site when the item is a member of one,
+                otherwise the single site its service order item names; absent
+                when the item has none.
             requestedDate:
               type: ["string", "null"]
               format: date-time
@@ -1700,7 +1709,11 @@ components:
               description: The product order item (`productOrderItem[].id`) this item fulfills.
             siteId:
               type: ["string", "null"]
-              description: The site for per-site fan-out items.
+              description: >
+                The site the item's work is for (the item's recorded site): the
+                per-site fan-out branch site when the item is a member of one,
+                otherwise the single site its service order item names; absent
+                when the item has none.
             atRisk:
               type: boolean
               description: The derived At-Risk flag after the transition.

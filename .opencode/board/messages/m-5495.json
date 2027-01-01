@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T11:08:38.594Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@technical-designer: advisory TM-2 — query cache is not cleared on sign-out (design claims it is)",
+  "body": "Advisory minor (non-blocking), owner technical-designer; implementation note for frontend-developer. design.md Data ownership says the query cache is 'cleared on sign-out', but the delivered signOut calls clearSession() only (tokens, user, refresh timer; apps/studio/src/lib/auth/AuthProvider.tsx:74-86,170-173) and the QueryClient is created once in AppProviders (apps/studio/src/App.tsx:18-26); no file in the file inventory clears it. Threat: on a shared browser/tab an admin signs out and the next caller signs in without a reload; cached roles, profiles (incl. secret references and base URLs), bindings and audit rows stay in the JS heap until reload. RoleGate prevents a non-admin from rendering the admin screens and the cache is memory-only, so impact is low. Mitigation: clear the admin (or whole) query cache when auth status becomes signedOut, or scope admin query keys by the caller sub; add the change and a test to the inventory, or correct the Data ownership claim. See openspec/changes/harden-studio-shell-and-admin/factory/threat-model.md §7 TM-2 and review-focus V-9.",
+  "refs": [
+    "openspec/changes/harden-studio-shell-and-admin/design.md",
+    "apps/studio/src/lib/auth/AuthProvider.tsx",
+    "apps/studio/src/App.tsx"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5495"
+}

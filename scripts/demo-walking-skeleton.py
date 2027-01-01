@@ -189,6 +189,22 @@ MAIN_ORDER_FAILING_STEP = "cosmos-activate"
 MAIN_ORDER_ITEM_COUNT = 12
 MAIN_ORDER_ITEMS_COMPLETED = 12
 MAIN_ORDER_PATTERN_VERSION = 1
+#: Delivered plan-item state vocabulary (``orchestration.domain.ITEM_STATES``,
+#: the ``job.state`` enum): the plan check asserts membership, never a specific
+#: state, because states advance during the run (design §13).
+PLAN_ITEM_STATE_VOCABULARY = (
+    "pending",
+    "running",
+    "waiting",
+    "completed",
+    "failed",
+    "fallout",
+    "skipped",
+    "compensating",
+    "compensated",
+    "cancelled",
+    "rolled_over",
+)
 MAIN_ORDER_FIRST_ATTEMPT = 1
 MAIN_ORDER_RETRY_ATTEMPT = 2
 MAIN_ORDER_JEOPARDY_REASON = "order item 1 in jeopardy"
@@ -2842,9 +2858,8 @@ def act3_main_order(
     """
     admin = _require_token(state, "admin_token", "admin token")
     pm = _require_token(state, "pm_token", "PM token")
-    run_id = _require_state_value(state, "run_id", "run id")
+    _require_state_value(state, "run_id", "run id")
     pattern_id = _require_state_value(state, "pattern_id", "fulfillment pattern id")
-    cfs_name = _catalog_names(run_id)["cfs_spec"]
 
     # -- pinned simulator configuration for the main-order leg --------------
     _configure_simulator(
@@ -2931,12 +2946,6 @@ def act3_main_order(
         "design D9",
     )
     expect(
-        plan.get("processFlowSpecification") == cfs_name,
-        "plan processFlowSpecification is the CFS",
-        f"specification={plan.get('processFlowSpecification')} expected={cfs_name}",
-        "design D9",
-    )
-    expect(
         len(jobs) == MAIN_ORDER_ITEM_COUNT,
         "plan item count 12",
         f"jobs={len(jobs)} expected={MAIN_ORDER_ITEM_COUNT}",
@@ -2966,6 +2975,19 @@ def act3_main_order(
         "plan jobs carry patternId and patternVersion 1",
         f"patternId={pattern_id} patternVersion={MAIN_ORDER_PATTERN_VERSION} "
         f"mismatches={len(wrong_pattern)}",
+        "design D9",
+    )
+    observed_states = {str(job.get("state")) for job in jobs}
+    invalid_state_jobs = [
+        job.get("id")
+        for job in jobs
+        if job.get("state") not in PLAN_ITEM_STATE_VOCABULARY
+    ]
+    expect(
+        not invalid_state_jobs,
+        "plan job states in the item-state vocabulary",
+        f"jobs={len(jobs)} states={','.join(sorted(observed_states))} "
+        f"invalid={len(invalid_state_jobs)}",
         "design D9",
     )
     failing_job = _job_at(jobs, MAIN_ORDER_FAILING_SITE, MAIN_ORDER_FAILING_STEP)

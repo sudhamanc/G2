@@ -9,12 +9,14 @@
  * (`/tmf-api/productCatalogManagement/v5`, `/tmf-api/serviceCatalogManagement/v5`,
  * `/tmf-api/processFlowManagement/v4`,
  * `/tmf-api/identityAccessManagement/v1`,
+ * `/tmf-api/modelRegistryManagement/v1`,
  * `/tmf-api/event/v4`).
  */
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import {
   createEventHubClient,
   createIdentityAccessClient,
+  createModelRegistryClient,
   createOrchestrationClient,
   createProductCatalogClient,
   createServiceCatalogClient,
@@ -24,6 +26,7 @@ import type { paths as PcPaths } from '@galaxy/api-clients/generated/product-cat
 import type { paths as ScPaths } from '@galaxy/api-clients/generated/service-catalog';
 import type { paths as OrchestrationPaths } from '@galaxy/api-clients/generated/orchestration';
 import type { paths as IaPaths } from '@galaxy/api-clients/generated/identity-access';
+import type { paths as ModelRegistryPaths } from '@galaxy/api-clients/generated/model-registry';
 import type { paths as EventHubPaths } from '@galaxy/api-clients/generated/event-hub';
 import { ApiError, parseTmfError } from './errors';
 
@@ -31,11 +34,13 @@ export const PRODUCT_CATALOG_TMF_BASE = '/tmf-api/productCatalogManagement/v5';
 export const SERVICE_CATALOG_TMF_BASE = '/tmf-api/serviceCatalogManagement/v5';
 export const ORCHESTRATION_TMF_BASE = '/tmf-api/processFlowManagement/v4';
 export const IDENTITY_ACCESS_TMF_BASE = '/tmf-api/identityAccessManagement/v1';
+export const MODEL_REGISTRY_TMF_BASE = '/tmf-api/modelRegistryManagement/v1';
 export const EVENT_HUB_TMF_BASE = '/tmf-api/event/v4';
 
 export type ProductCatalogClient = Client<PcPaths>;
 export type ServiceCatalogClient = Client<ScPaths>;
 export type IdentityAccessClient = Client<IaPaths>;
+export type ModelRegistryClient = Client<ModelRegistryPaths>;
 export type EventHubClient = Client<EventHubPaths>;
 
 export interface GalaxyStudioClients {
@@ -43,6 +48,8 @@ export interface GalaxyStudioClients {
   serviceCatalog: ServiceCatalogClient;
   orchestration: Client<OrchestrationPaths>;
   identityAccess: IdentityAccessClient;
+  /** Model-registry client; always a client (empty base = same-origin). */
+  modelRegistry: ModelRegistryClient;
   /**
    * Event-hub client, or `null` when no event-hub address is configured (a
    * null client cannot issue a request). Optional on hand-built test doubles
@@ -71,6 +78,11 @@ export interface ClientFactoryOptions {
    */
   identityAccessApiBaseUrl?: string;
   /**
+   * Model-registry API base URL (the TMF base path is appended). Empty string
+   * or omitted ⇒ same-origin (CloudFront forwards `/tmf-api/modelRegistryManagement/*`).
+   */
+  modelRegistryApiBaseUrl?: string;
+  /**
    * Event-hub API base URL (the TMF base path is appended). Empty string or
    * omitted ⇒ not configured (`eventHub` is null); `'/'` ⇒ same-origin.
    */
@@ -87,8 +99,9 @@ function joinUrl(base: string, path: string): string {
 }
 
 /**
- * Build the catalog, orchestration, identity-access and event-hub clients with
- * an auth+correlation fetch wrapper. The wrapper keeps the Request headers
+ * Build the catalog, orchestration, identity-access, model-registry and
+ * event-hub clients with an auth+correlation fetch wrapper. The wrapper keeps
+ * the Request headers
  * openapi-fetch set (such as `Content-Type` and a command's `Idempotency-Key`),
  * adds `Authorization` (in-memory token) and `X-Correlation-Id`; non-2xx
  * responses throw an `ApiError` carrying the TMF error body so the UI renders
@@ -128,6 +141,10 @@ export function createGalaxyStudioClients(opts: ClientFactoryOptions): ResolvedG
     }),
     identityAccess: createIdentityAccessClient(
       joinUrl(opts.identityAccessApiBaseUrl ?? '', IDENTITY_ACCESS_TMF_BASE),
+      { fetch: authFetch },
+    ),
+    modelRegistry: createModelRegistryClient(
+      joinUrl(opts.modelRegistryApiBaseUrl ?? '', MODEL_REGISTRY_TMF_BASE),
       { fetch: authFetch },
     ),
     eventHub:

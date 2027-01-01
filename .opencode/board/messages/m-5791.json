@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T14:03:57.467Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5663",
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified at test stage (task 4.1/4.2/4.3): task 1.3 reads/events/manual-task pinning tests green (full orchestration suite 958 passed, reads 96%, events 100%, manual_tasks 91%). Contract tests in tests/contract/test_plan_item_sites.py prove R3.1-R3.6 shapes (job/plan embedded jobs siteId, siteId filter 4/4 and stored-without-site 0, no-site omitted attribute, four site-declaring events with siteId/subject/extensions, completed event without siteId, manual task siteId/no siteId), plan read omits processFlowSpecification and fields= returns identity only; security V-1/V-5 pin 403 no-data/no orchestration SQL, log hygiene and assert_no_secrets on outbound payload and four envelopes; manual task integration test covers site-a and no-site tasks. No defect found.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5791"
+}

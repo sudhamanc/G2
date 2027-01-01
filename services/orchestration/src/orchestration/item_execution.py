@@ -33,6 +33,7 @@ import math
 import os
 import uuid
 from collections.abc import Callable
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -64,6 +65,7 @@ from aws_durable_execution_sdk_python.waits import (
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from galaxy_common import db
+from galaxy_common.events import EventSpec, OutboxRow
 from galaxy_common.secrets import assert_no_secrets
 from orchestration import audit, deps, domain, events, plan_builder, repository
 from orchestration.item_completion import record_completion
@@ -111,6 +113,46 @@ class RetryableInvokeError(Exception):
         self.code = code
         self.message = message
         super().__init__(message)
+
+
+#: The outbox rows written by the transaction attempt in progress
+#: (:func:`_commit_and_publish`).
+_written_rows: ContextVar[list[OutboxRow] | None] = ContextVar(
+    "orchestration_item_written_rows", default=None
+)
+
+
+def _write_outbox(conn: Any, spec: EventSpec, *, correlation_id: str) -> None:
+    """Insert the outbox row in the caller's transaction and note it for the
+    publish that follows the commit."""
+    row = events.write_outbox(conn, spec, correlation_id=correlation_id)
+    rows = _written_rows.get()
+    if rows is not None:
+        rows.append(row)
+
+
+def _commit_and_publish[T](work: Callable[[Any], T]) -> T:
+    """Run ``work`` in one OCC-guarded transaction, then publish the outbox
+    rows it committed (AGENTS.md §2.4: publish right after commit). Without
+    this the coordinator learns of a finished item only from the event-hub
+    sweeper, one to two minutes later for every step of a plan.
+
+    Runs inside a durable step, so a replay does not publish again. Publishing
+    never raises: a row that fails to publish stays unpublished and the sweeper
+    recovers it. Consumers dedupe on the event id."""
+    rows: list[OutboxRow] = []
+
+    def attempt(conn: Any) -> T:
+        rows.clear()  # an OCC retry re-runs work; its first rows rolled back
+        return work(conn)
+
+    token = _written_rows.set(rows)
+    try:
+        result = db.transaction(attempt, provider=deps.get_provider())
+    finally:
+        _written_rows.reset(token)
+    events.publish_rows(rows, provider=deps.get_provider())
+    return result
 
 
 def _make_retry_strategy(
@@ -378,7 +420,7 @@ def _make_load_context(
             )
             return {"item": item, "plan": plan, "was_rolled_over": was_rolled_over}
 
-        loaded = db.transaction(work, provider=deps.get_provider())
+        loaded = _commit_and_publish(work)
         if loaded is None:
             # The item (or its plan) is gone — a no-op context.
             return {"item_state": "missing"}
@@ -441,7 +483,7 @@ def _make_load_context(
         def ponr_work(conn: Any) -> list[dict[str, Any]]:
             return repository.load_items_for_plan(conn, str(item["plan_id"]))
 
-        all_items = db.transaction(ponr_work, provider=deps.get_provider())
+        all_items = _commit_and_publish(ponr_work)
         item_views = [domain.ItemView.from_row(row) for row in all_items]
         self_view = domain.ItemView.from_row(item)
         ponr_position = domain.compute_ponr_position(item=self_view, items=item_views)
@@ -865,7 +907,7 @@ def _make_update_input_fingerprint(
                     conn, str(ctx["item_id"]), input_values=input_values
                 )
 
-        db.transaction(work, provider=deps.get_provider())
+        _commit_and_publish(work)
         return {"input_fingerprint": fingerprint}
 
     return update
@@ -949,8 +991,8 @@ def _make_create_manual_task(
     ``running`` or ``waiting`` — F-1 fix, evaluated BEFORE the running-only
     skip) returns the existing task and its ``created_at``; otherwise the
     guarded ``running → waiting`` transition, the open-task insert, two audits
-    and exactly one waiting outbox row (published by the event-hub sweeper —
-    never in-step)."""
+    and exactly one waiting outbox row (published right after commit, AGENTS.md
+    §2.4; the event-hub sweeper recovers a failed publish)."""
 
     def create_manual_task(step_ctx: StepContext) -> dict[str, Any]:
         item_id = str(ctx["item_id"])
@@ -1048,7 +1090,7 @@ def _make_create_manual_task(
             )
             item = repository.load_item(conn, item_id)
             assert item is not None
-            events.write_outbox(
+            _write_outbox(
                 conn,
                 events.item_state_change_spec(item, previous_state="running"),
                 correlation_id=correlation_id,
@@ -1061,7 +1103,7 @@ def _make_create_manual_task(
                 "skipped": False,
             }
 
-        return db.transaction(work, provider=deps.get_provider())
+        return _commit_and_publish(work)
 
     return create_manual_task
 
@@ -1340,7 +1382,7 @@ def _make_raise_jeopardy_manual(
             repository.set_item_jeopardy(conn, item_id, jeopardy=True, raised_at=_now())
             item = repository.load_item(conn, item_id)
             assert item is not None
-            events.write_outbox(
+            _write_outbox(
                 conn,
                 events.jeopardy_raised_spec(item, reason="wait-timeout"),
                 correlation_id=correlation_id,
@@ -1363,7 +1405,7 @@ def _make_raise_jeopardy_manual(
             )
             return {"raised": True, "jeopardy": True, "item_state": state}
 
-        return db.transaction(work, provider=deps.get_provider())
+        return _commit_and_publish(work)
 
     return raise_jeopardy
 
@@ -1441,7 +1483,7 @@ def _make_manual_fallout(
             )
             task = repository.load_fallout_task(conn, task_id)
             assert task is not None
-            events.write_outbox(
+            _write_outbox(
                 conn,
                 events.item_fallout_spec(item, task),
                 correlation_id=correlation_id,
@@ -1460,7 +1502,7 @@ def _make_manual_fallout(
             )
             return {"skipped": False, "task_id": task_id}
 
-        return db.transaction(work, provider=deps.get_provider())
+        return _commit_and_publish(work)
 
     return fallout
 
@@ -1481,7 +1523,7 @@ def _make_finalize_manual_result(
                 "item_state": state,
             }
 
-        return db.transaction(work, provider=deps.get_provider())
+        return _commit_and_publish(work)
 
     return finalize
 
@@ -1531,7 +1573,7 @@ def _make_skip_manual(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str, 
                 )
             item = repository.load_item(conn, item_id)
             assert item is not None
-            events.write_outbox(
+            _write_outbox(
                 conn,
                 events.item_state_change_spec(item, previous_state="waiting"),
                 correlation_id=correlation_id,
@@ -1549,7 +1591,7 @@ def _make_skip_manual(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str, 
             )
             return {"skipped": False, "status": "skipped"}
 
-        return db.transaction(work, provider=deps.get_provider())
+        return _commit_and_publish(work)
 
     return skip
 
@@ -1632,7 +1674,7 @@ def _make_compensation_finalize_manual(
                 )
             item = repository.load_item(conn, item_id)
             assert item is not None
-            events.write_outbox(
+            _write_outbox(
                 conn,
                 events.item_state_change_spec(item, previous_state="waiting"),
                 correlation_id=correlation_id,
@@ -1650,7 +1692,7 @@ def _make_compensation_finalize_manual(
             )
             return {"finalized": True, "status": target}
 
-        return db.transaction(work, provider=deps.get_provider())
+        return _commit_and_publish(work)
 
     return finalize
 
@@ -1677,7 +1719,7 @@ def _make_refresh_manual_task(
             )
             return {"updated": updated}
 
-        return db.transaction(work, provider=deps.get_provider())
+        return _commit_and_publish(work)
 
     return refresh
 
@@ -1776,7 +1818,7 @@ def _make_rollover_manual(
             repository.update_item_state(conn, item_id, state="rolled_over")
             item = repository.load_item(conn, item_id)
             assert item is not None
-            events.write_outbox(
+            _write_outbox(
                 conn,
                 events.item_state_change_spec(item, previous_state=previous),
                 correlation_id=correlation_id,
@@ -1794,7 +1836,7 @@ def _make_rollover_manual(
             )
             return {"next_generation": new_generation}
 
-        db.transaction(work, provider=deps.get_provider())
+        _commit_and_publish(work)
 
         # Self-invoke at the qualified alias with the fresh execution name (the
         # execution role holds lambda:InvokeFunction on itself). A lost
@@ -1889,7 +1931,7 @@ def _make_invoke_system(
                     conn, str(ctx["item_id"]), callback_id=callback_id
                 )
 
-        db.transaction(work, provider=deps.get_provider())
+        _commit_and_publish(work)
         return {
             "status": result.status,
             "external_ref": result.external_ref,
@@ -1984,7 +2026,7 @@ def _make_fallout(
             )
             task = repository.load_fallout_task(conn, task_id)
             assert task is not None
-            events.write_outbox(
+            _write_outbox(
                 conn,
                 events.item_fallout_spec(item, task),
                 correlation_id=str(ctx["correlation_id"]),
@@ -2005,7 +2047,7 @@ def _make_fallout(
             )
             return task
 
-        return db.transaction(work, provider=deps.get_provider())
+        return _commit_and_publish(work)
 
     return fallout
 
@@ -2160,7 +2202,7 @@ def _make_complete_item(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str
             item = repository.load_item(conn, item_id)
             assert item is not None
 
-            events.write_outbox(
+            _write_outbox(
                 conn,
                 events.item_state_change_spec(
                     item, previous_state="running", past_ponr=crossed
@@ -2187,17 +2229,17 @@ def _make_complete_item(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str
             # The milestone rule (D13/m-1104): a named step publishes exactly
             # one PlanMilestoneReachedEvent naming the milestone.
             for spec in events.milestone_specs_for_completion(item):
-                events.write_outbox(conn, spec, correlation_id=correlation_id)
+                _write_outbox(conn, spec, correlation_id=correlation_id)
             # add-four-date-model: completion always changes the actual and
             # forecast dates (forecast_date = actual_date), so one
             # PlanItemDateChangeEvent carries the post-change dates.
-            events.write_outbox(
+            _write_outbox(
                 conn,
                 events.item_date_change_spec(item),
                 correlation_id=correlation_id,
             )
             if facts.was_at_risk:
-                events.write_outbox(
+                _write_outbox(
                     conn,
                     events.item_at_risk_cleared_spec(item, reason="completed"),
                     correlation_id=correlation_id,
@@ -2210,7 +2252,7 @@ def _make_complete_item(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str
             # "Jeopardy clears on recovery".
             if facts.was_in_jeopardy:
                 reason = facts.jeopardy_clear_reason
-                events.write_outbox(
+                _write_outbox(
                     conn,
                     events.jeopardy_cleared_spec(item, reason=reason),
                     correlation_id=correlation_id,
@@ -2232,7 +2274,7 @@ def _make_complete_item(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str
                 )
             return {"status": "completed", "actualDate": now.isoformat()}
 
-        return db.transaction(work, provider=deps.get_provider())
+        return _commit_and_publish(work)
 
     return complete_item
 
@@ -2251,7 +2293,7 @@ def _make_skip(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str, Any]]:
             repository.update_item_state(conn, str(ctx["item_id"]), state="skipped")
             item = repository.load_item(conn, str(ctx["item_id"]))
             assert item is not None
-            events.write_outbox(
+            _write_outbox(
                 conn,
                 events.item_state_change_spec(item, previous_state=previous),
                 correlation_id=str(ctx["correlation_id"]),
@@ -2270,7 +2312,7 @@ def _make_skip(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str, Any]]:
                 new_values={"state": "skipped"},
             )
 
-        db.transaction(work, provider=deps.get_provider())
+        _commit_and_publish(work)
         return {"status": "skipped"}
 
     return skip
@@ -2289,7 +2331,7 @@ def _make_finalize_failed(
             )
             item = repository.load_item(conn, str(ctx["item_id"]))
             assert item is not None
-            events.write_outbox(
+            _write_outbox(
                 conn,
                 events.item_state_change_spec(item, previous_state="fallout"),
                 correlation_id=str(ctx["correlation_id"]),
@@ -2308,7 +2350,7 @@ def _make_finalize_failed(
                 new_values={"state": "failed"},
             )
 
-        db.transaction(work, provider=deps.get_provider())
+        _commit_and_publish(work)
         return {"status": "failed"}
 
     return finalize_failed
@@ -2331,7 +2373,7 @@ def _make_retry_item(
                 clear_execution_stamp=False,
             )
 
-        db.transaction(work, provider=deps.get_provider())
+        _commit_and_publish(work)
         return {"status": "retry", "attempt": new_attempt}
 
     return retry_item
@@ -2346,7 +2388,7 @@ def _make_update_callback(
                 conn, str(ctx["item_id"]), callback_id=callback_id
             )
 
-        db.transaction(work, provider=deps.get_provider())
+        _commit_and_publish(work)
         return {"callback_id": callback_id}
 
     return update_callback
@@ -2371,7 +2413,7 @@ def _make_raise_jeopardy(
             )
             item = repository.load_item(conn, str(ctx["item_id"]))
             assert item is not None
-            events.write_outbox(
+            _write_outbox(
                 conn,
                 events.jeopardy_raised_spec(item, reason="wait-timeout"),
                 correlation_id=str(ctx["correlation_id"]),
@@ -2401,7 +2443,7 @@ def _make_raise_jeopardy(
                 },
             )
 
-        db.transaction(work, provider=deps.get_provider())
+        _commit_and_publish(work)
         return {"jeopardy": True}
 
     return raise_jeopardy
@@ -2441,7 +2483,7 @@ def _run_polling(
             item = repository.load_item(conn, str(ctx["item_id"]))
             return (item or {}).get("external_refs") or {}
 
-        persisted = db.transaction(load_refs, provider=deps.get_provider())
+        persisted = _commit_and_publish(load_refs)
         persisted_ref = persisted.get("externalRef")
         ref = str(persisted_ref) if persisted_ref else None
     if not ref:
@@ -2538,7 +2580,7 @@ def _make_compensation_finalize(
             repository.update_item_state(conn, str(ctx["item_id"]), state=target)
             item = repository.load_item(conn, str(ctx["item_id"]))
             assert item is not None
-            events.write_outbox(
+            _write_outbox(
                 conn,
                 events.item_state_change_spec(item, previous_state="running"),
                 correlation_id=str(ctx["correlation_id"]),
@@ -2558,7 +2600,7 @@ def _make_compensation_finalize(
                 new_values={"state": target},
             )
 
-        db.transaction(work, provider=deps.get_provider())
+        _commit_and_publish(work)
         return {"status": target}
 
     return finalize
@@ -2648,7 +2690,7 @@ def _make_rollover(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str, Any
             repository.update_item_state(conn, str(ctx["item_id"]), state="rolled_over")
             item = repository.load_item(conn, str(ctx["item_id"]))
             assert item is not None
-            events.write_outbox(
+            _write_outbox(
                 conn,
                 events.item_state_change_spec(item, previous_state="running"),
                 correlation_id=str(ctx["correlation_id"]),
@@ -2668,7 +2710,7 @@ def _make_rollover(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str, Any
                 new_values={"state": "rolled_over"},
             )
 
-        db.transaction(work, provider=deps.get_provider())
+        _commit_and_publish(work)
 
         # Self-invoke at the qualified alias with the fresh execution name (the
         # execution role holds lambda:InvokeFunction on itself).

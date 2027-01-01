@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T14:27:41.152Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: build PASS from devops-engineer",
+  "body": "Task 4.2 deferred hosting implemented additively in the four granted files: ModelRegistryStack.apiEndpoint, Studio prefix /tmf-api/modelRegistryManagement/*, Studio API pick and VITE_MODEL_REGISTRY_API_BASE_URL '/', galaxy.ts wiring, and stack-test assertions. 42/42 stack tests, infra typecheck and lint, and a clean synth pass. No release performed; hosted Studio forwarding takes effect with the next dev release.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "99471b5f-85ac-44a5-8091-fec836462837",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5822"
+}

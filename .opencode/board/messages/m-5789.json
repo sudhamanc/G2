@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T14:03:54.865Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5618",
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified at test stage (task 4.1/4.2): task 1.2 amendment binding verified — test_commands 8 new cases + full orchestration suite 958 passed, orchestration.commands 92% lines; integration tests in tests/integration/test_plan_item_sites.py prove R2.1 (added soi-9 items site-d, existing sites kept, generation 2, zero hub calls), R2.2 (multi-site added items none), R2.3 (in-place amend keeps stored site, no UPDATE names site_id, revisionAmended audit old/new siteId site-a -> site-z, amend control callback), R2.4 (duplicate notification and repeated sync amendment change nothing) and one revision write transaction; contract/security V-11 and archive confirmations pass. No defect found.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5789"
+}

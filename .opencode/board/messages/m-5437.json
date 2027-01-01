@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T10:22:29.388Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: validate-spec CHANGES_REQUESTED from spec-validator",
+  "body": "One contradiction between the proposed studio delta and delivered platform evidence: four model-registry scenarios use secret references (galaxy/dev/model/openai-primary, galaxy/dev/model/anthropic-fast, galaxy/dev/model/slowpoke, sec-old/sec-new) that the delivered model-registry refuses under the deployed GALAXY_MODEL_SECRET_PREFIX (galaxy-model-): validate_secret_reference returns 400 InvalidInput, so the create-profile and edit-profile scenarios promise outcomes the platform cannot produce and the two read fixtures cannot exist via the API. Everything else verified: 12 ADDED requirements and 56 scenarios are testable against the delivered identity-access and model-registry contracts; nav and role gating, admin-only gating with zero reads on a miss, audit filters and newest-first ordering, isSystem/system-name rules, idempotency-key retry semantics (failed 503 does not poison the key), x-correlation-id on every response, 409/400 message fixtures, connectivity test without a key, events and audit changed fields all match. No other contradiction with the confirmed requirements baseline. Remaining risks: hosted Studio does not forward /tmf-api/modelRegistryManagement/* until this change's last infrastructure task (roadmap row 15 defers it; proposal records the local-Studio interim path); dev seed has no admin identity_role row; minor wording advisories on inactive-profile rebind and next-load prose.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "b79cd0ee-2987-4218-a4ea-7a7e2567d497",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5437"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T15:40:07.189Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: deploy BLOCKED from devops-engineer",
+  "body": "Preflight synth PASS (nag clean). node scripts/release.mjs apply --target=dev exited 3: No valid AWS session, a person must run aws login --profile aws-toolkit. Dev untouched; smoke skipped; tasks 7.1 and 7.2 pending. Next stop recorded: 61 uncommitted product files on branch at 9ec87ce1 (checkSource). m-5830 advisory recorded in deploy-report.md.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "8bc519ab-1c0d-4bb4-b4e3-15f386ee56c1",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5912"
+}

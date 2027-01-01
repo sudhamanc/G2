@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:03:40.415Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: dispatched build to frontend-developer",
+  "body": "Assigned: 2.1",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "8f95e13d-1d18-4108-a05f-e0689d55a296",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5603"
+}

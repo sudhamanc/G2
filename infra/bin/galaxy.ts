@@ -1007,6 +1007,7 @@ new WebHostingStack(app, 'Galaxy-dev-WebHosting', {
     orchestration: orchestration.apiEndpoint,
     productCatalog: productCatalog.apiEndpoint,
     serviceCatalog: serviceCatalog.apiEndpoint,
+    modelRegistry: modelRegistry.apiEndpoint,
   },
   webClientClientId: identity.webClientClientId,
   documentsBucketName: DOCUMENTS_BUCKET,

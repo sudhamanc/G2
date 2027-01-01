@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T20:16:45.900Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: test PASS from test-engineer",
+  "body": "Test stage re-test 2 on the merged checkout (HEAD 9d5920ba, merge of 0df9309b with origin/main 61ba630d; docs/roadmap-only delta since prior re-test) — PASS. All required suites green at this HEAD: Studio lint/typecheck/test (766/766, 33 files, 19.10s)/build PASS; coverage run 766/766 64.85s, apps/studio 93.26% lines (7930/8503), every changed file >=80%; contract 10 (1.55s), integration 9 (1.87s), security 15 (1.76s), combined 34 (13.07s) PASS; seed 21 (0.71s) PASS; infra web-hosting-stack 22 (6.17s) PASS; gated Playwright 3 clean skips (GALAXY_STUDIO_BASE_URL/GALAXY_E2E_USERNAME/GALAXY_E2E_PASSWORD unset); secret-scan gate 19 (1.06s) PASS; Redocly 0/0; openspec validate --strict valid; synth exit 0; npm audit root/studio 0 vulnerabilities; pip-audit SKIP (no Python lockfile changed); traceability matrix 56/56 scenarios PASS (0 unmapped, 0 failing). Only the report was changed in this re-test; no code, test, contract, service, infra, seed or doc file was edited (TH-1/TH-2 test-harness fixes remain committed in 5ef9632d from the prior re-test). Evidence digest b3474a476954f5e6ea1e8515930bc739821207504c8cb4beb4c5d4cbdb2c58e5 matches the assignment and was verified identical before/after suites with evidence digest; evidence check and validation check shell commands are denied by the test-engineer role shell permission policy in this checkout, so validationRun e0954ba5-bb89-49d9-8de6-93b7a20c2e30:1 is echoed from the assignment. Report at openspec/changes/harden-studio-shell-and-admin/factory/test-report.md updated with new digest, HEAD and fresh results. Known env notes unchanged: Lambda concurrency limit 1,000; tests/security/test_plan_item_sites.py::test_threat_model__v12 known one-off not edited/not run. Advisory OBS-1 unchanged (not blocking, owner frontend-developer). Review requests posted to code-reviewer (m-6119) and security-reviewer (m-6120) for the new digest; no unanswered threads addressed to this run.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "d54ab2df-ae69-49f2-8b5d-1249a1ad4301",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6121"
+}

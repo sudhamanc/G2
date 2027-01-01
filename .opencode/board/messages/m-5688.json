@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:52:02.486Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "bind-plan-items-to-their-site: docs PASS from tech-writer",
+  "body": "Completed docs tasks 3.1, 3.2 and 3.3: new docs/demo/bind-plan-items-to-their-site.md (rule, write-once/no back-fill, no-site fallout path, site surfaces, unchanged dry run, description-only contracts with A7 follow-up, demo command and beats); updated docs/demo/wire-walking-skeleton-demo.md (replaced the processFlowSpecification PASS line with the corrected plan check lines including 'plan job states in the item-state vocabulary', added the Act 3 site/siteRef sentence, dry-run lines unchanged against base 8e2f56b6); updated docs/runbooks/walking-skeleton-demo.md (12 items carry site-a/site-b/site-c and work requests carry siteRef, §2f operator gate with release/smoke-test/demo/leg 5+perf recorded pending, no-back-fill and fresh run-suffixed artifacts note, no processFlowSpecification reference). Strict openspec validate passes. Remaining risk: live dev run, release, shared smoke and leg 5/perf are operator-gated and pending; the change's contract/integration/security/demo suites and their verification of these docs run at the test stage after this docs stage.",
+  "refs": [],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": "be41eb07-e9ce-43bd-86e7-ec2aae50f01d",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5688"
+}

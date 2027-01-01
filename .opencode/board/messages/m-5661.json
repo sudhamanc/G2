@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:35:33.349Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "bind-plan-items-to-their-site: build PASS from backend-developer",
+  "body": "Task 1.4 done: 7 durable-workflow tests added to services/orchestration/tests/workflows/test_item_execution.py (R3.7, R3.8 fallout/retry/compensate, g+1 rollover site re-read, V-9 refresh writes only build inputs); no production code change. pytest 65 passed; target ruff check/format and mypy --strict src clean; package-wide ruff check/format SKIP only on sibling 1.3 files (test_events.py, test_reads.py, test_manual_tasks.py). Board: review-request m-5653, minor red-flag m-5654.",
+  "refs": [],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": "60fb2d37-3b8d-4e12-9923-553a38f62627",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5661"
+}

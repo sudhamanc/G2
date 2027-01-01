@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T14:08:18.788Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "bind-plan-items-to-their-site: test PASS from test-engineer",
+  "body": "Re-verified the existing m-5607 fix without editing any file. Implementation digest 834b49865edc1e232240b20e4647a2d4fd0e18d43345414a62a20cc623a8a72b was recorded before and after the runs and is unchanged; it matches the accepted test-stage report. Repro test passes (1 passed), tests/test_reads.py passes (64 passed). Artifacts now include openspec/changes/bind-plan-items-to-their-site/factory/test-report.md. Remaining risk: none for this correction.",
+  "refs": [],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": "16a11c8d-3ddb-4cb2-8756-40e3bef24e56",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5801"
+}

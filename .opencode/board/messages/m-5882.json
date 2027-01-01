@@ -1,0 +1,32 @@
+{
+  "ts": "2027-01-01T15:22:34.352Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: test stage complete for harden-studio-shell-and-admin",
+  "body": "Test tasks 5.1-5.5 complete; report at openspec/changes/harden-studio-shell-and-admin/factory/test-report.md (Verdict PASS, 56/56 scenarios mapped, 0 failing, apps/studio lines 93.26% 7930/8503, digest e42ecded2699b2b21b7ea775537e499b0437955b2ab37b4aa0dfde09aaafb534, validation receipt e0954ba5-bb89-49d9-8de6-93b7a20c2e30:1). New files: tests/contract/test_studio_shell_and_admin.py (10), tests/integration/test_studio_shell_and_admin.py (9), tests/security/test_studio_shell_and_admin.py (15), tests/e2e/studio-shell-and-admin.spec.ts (3 gated, clean skip when GALAXY_STUDIO_BASE_URL/GALAXY_E2E_USERNAME/GALAXY_E2E_PASSWORD unset), factory/test-report.md. Risk spots: the contract test re-runs openapi-typescript to a temp file and compares byte-identical; the security suite executes the delivered vite.proxy.ts guard through node --experimental-strip-types and asserts infra diffs are additive via git against base 9ec87ce1; integration uses the WSGI doubles with the fake DSQL unique-violation injection to reach the server 409 mapping. Review the suites for vacuous assertions and any weakened delivered test (none edited). Suites: Studio 766/766 (33 files) standard, coverage run 766/766 93.26%, 34 python passed, seed 21/21, infra 22/22, secret scan 19/19, redocly 0/0, openspec strict valid, synth exit 0.",
+  "refs": [
+    "openspec/changes/harden-studio-shell-and-admin/factory/test-report.md",
+    "tests/contract/test_studio_shell_and_admin.py",
+    "tests/integration/test_studio_shell_and_admin.py",
+    "tests/security/test_studio_shell_and_admin.py",
+    "tests/e2e/studio-shell-and-admin.spec.ts"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5882",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2027-01-01T15:25:18.917Z",
+  "fixedBy": "code-reviewer",
+  "fixedTs": "2027-01-01T15:34:19.622Z"
+}

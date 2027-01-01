@@ -1,0 +1,33 @@
+{
+  "ts": "2027-01-01T14:04:16.627Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: test stage files for bind-plan-items-to-their-site (tasks 4.1-4.5)",
+  "body": "Test stage complete, verdict PASS (open issues: none; advisory wording notes in the report). Changed test files: tests/contract/test_plan_item_sites.py (new, 14 tests: R3.1-R3.8, R4.3/R4.4, R5.1/R5.2, V-6 description-only deep-equality vs 8e2f56b6), tests/contract/test_orchestration_contract.py (3 new siteId/plan-read tests), tests/integration/test_plan_item_sites.py (new, 31 tests: R1.1-R1.5, R2.1-R2.4, R3.2/R3.6-R3.8, R4.1-R4.4, V-2/V-7/V-8/V-9/V-11, NFR one-transaction/zero-extra-calls), tests/security/test_plan_item_sites.py (new, 17 tests: V-1, V-2, V-4, V-5, V-7, R-7, V-11, V-12), tests/contract/test_walking_skeleton_demo.py, tests/integration/test_walking_skeleton_demo.py (fake plan view loses processFlowSpecification; main-order leg asserts plan active, 12 jobs site-a/b/c 4 per site, patternId/version 1, state vocabulary, no /job call, 480s cap, <=160), tests/security/test_walking_skeleton_demo.py (3 tests: plan check read-only, no credential/host, plan summary whitelist no secret shape), and openspec/changes/bind-plan-items-to-their-site/factory/test-report.md. Risky spots to review: (1) tests/security/test_plan_item_sites.py V-2 excludes bare '..' (R-7 accepted residual; challenge thread raised); (2) V-1 allows the delivered identity-directory scope read and asserts no orchestration_* SQL; (3) the no-site simulator 400 reason is 'siteRef is invalid' for explicit JSON null (absent key is 'siteRef is required') and the integration test asserts the delivered behavior; (4) integration NFR counts 4 transactions through the router (one write + pre-check + outbox mark + delivered auth scope read) and asserts one write transaction; (5) dry-run contract test uses the service-catalog harness and requires the workspace's jsonata-python/integration-hub mapping engine (present in the lockfile; root venv synced with all workspace packages frozen). Checks: orchestration suite 958 passed (plan_builder 95%, commands 92%), contract with --with schemathesis 130 passed, plain combined target 202 passed/2 ephemeral-schemathesis skips, security combined 75 passed/1 optional-cedarpy skip, demo 140 passed, Redocly/OpenSpec/ruff/mypy clean.",
+  "refs": [
+    "tests/contract/test_plan_item_sites.py",
+    "tests/contract/test_orchestration_contract.py",
+    "tests/integration/test_plan_item_sites.py",
+    "tests/security/test_plan_item_sites.py",
+    "tests/contract/test_walking_skeleton_demo.py",
+    "tests/integration/test_walking_skeleton_demo.py",
+    "tests/security/test_walking_skeleton_demo.py",
+    "openspec/changes/bind-plan-items-to-their-site/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5792",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2027-01-01T14:15:37.188Z"
+}

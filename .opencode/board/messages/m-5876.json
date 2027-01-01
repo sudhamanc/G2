@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T15:22:15.369Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5737",
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified: adminCommands.test.ts 45/45 green in the test stage; integration confirms duplicate same-key role replay returns the original result with one row, model-registry duplicate create 409 with one row, repeated rebind leaves one binding. Report R5 and review-focus item 3 in openspec/changes/harden-studio-shell-and-admin/factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5876"
+}

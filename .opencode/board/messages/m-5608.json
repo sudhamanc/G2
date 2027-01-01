@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:05:03.784Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "bind-plan-items-to-their-site: build PASS from backend-developer",
+  "body": "Task 1.1 done: pure bound_site/bind_item_site added beside site_of/sites_of and exported; binding called immediately after _expand_item(soi, resolved); site_of, expand() and _expand_item untouched; insert_item site_id call unchanged. 17 new unit tests written test-first (red: 8 of 17 failed with items stored without site and helpers absent; green: 17 passed), focused suite 66 passed with 95% line coverage on orchestration.plan_builder; ruff check, ruff format --check and mypy --strict src all clean. Remaining risk: full package suite has one pre-existing failure at base 8e2f56b6 (tests/test_reads.py::test_filter_injection_as_a_valid_length_value_is_bound asserts no UNION in all executed SQL but galaxy_common.directory's UNION ALL scope query runs; unrelated to this task, outside assigned files; reported as red-flag m-5607 and advisory issue); task 1.2 (amendment call site) is not in this assignment.",
+  "refs": [],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": "739ff563-7780-4e5f-965f-4e3b19d98f56",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5608"
+}

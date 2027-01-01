@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T19:42:56.352Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "bind-plan-items-to-their-site: archived to openspec/changes/archive/2027-01-01-bind-plan-items-to-their-site",
+  "body": "Change archived after Stage 11 PASS: dev released 9102778c by node scripts/release.mjs apply --target=dev (exit 0) with smoke-test.mjs exit 0; tasks 16/16 complete; the five ADDED orchestration requirements were synced into openspec/specs/orchestration/spec.md (validated, 24 specs pass); evidence check digest 384e02b6... testRun cd78eccf...:1 with both reviews kept. Operator-gated live demo, leg 5/perf and pattern dry run remain PENDING at the archived factory/deploy-report.md.",
+  "refs": [],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "stage": "archive",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6097"
+}

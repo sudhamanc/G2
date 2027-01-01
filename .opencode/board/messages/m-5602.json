@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:03:36.739Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: build PASS from frontend-developer",
+  "body": "Task 1.2 done: wired createModelRegistryClient (MODEL_REGISTRY_TMF_BASE; modelRegistryApiBaseUrl from env/runtime config, empty=same-origin; AppProviders passes it) and added SessionCacheReset (clears query+mutation caches on signedOut only; rendered in AppInner). Added helpers modelRegistry fake + admin fixtures and modelRegistry stub in three hand-built literals (no assertion changes). Tests red to green. Lint/typecheck/test(25 files,528)/build pass; grep confirms SessionCacheReset in App.tsx, no token storage writes.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "3f2431c0-5684-4efd-ab6f-4b0cb6141ede",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5602"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T13:56:15.200Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: lld PASS from technical-designer",
+  "body": "Decided and documented A11Y-1 in openspec/changes/harden-studio-shell-and-admin/design.md, staying within this change's scope (packages/ui-kit, packages/api-clients, package.json and lockfiles unchanged; all paths under apps/studio; no new ADR). New Detailed design › UI › Dialog focus return (A11Y-1) section (plus updates to Risks / Trade-offs, UI › Accessibility, UI › Model registry screen, UI › Forms and validation, UI › Command idempotency lifecycle, UI › File inventory, Test design hooks, traceability supporting notes and the Detailed design intro): apps/studio restores dialog focus itself because the delivered ui-kit Modal/ConfirmAction render no Radix Dialog.Trigger (Radix DialogContentModal onCloseAutoFocus preventDefaults and skips ?.focus() when triggerRef.current is null, so focus falls to <body>). (1) New apps/studio/src/lib/a11y/useDialogFocusReturn.ts — invoked by the screen (which stays mounted while its dialog unmounts); the trigger element is captured synchronously in the open handler (event.currentTarget), held in state, and refocused with preventScroll on the open→closed transition if still isConnected (a confirmed deactivation replaces the row trigger and a 403 unmounts it, so detached nodes are skipped). (2) New apps/studio/src/components/ConfirmDialog.tsx — a local confirm dialog built on the delivered Modal, controlled open/onOpenChange with the trigger rendered by the screen, carrying the same copy and test ids as the ConfirmAction it replaces (dialogTestId, confirmTestId, `${dialogTestId}-cancel`, optional `-error`; onConfirm awaited then onOpenChange(false) on resolve). (3) Modified RoleDefinitionsScreen.tsx, ModelRegistryScreen.tsx and AuditTrailScreen.tsx (capture triggers for role-definitions-new-role / role-edit-${id}; model-registry-new-profile / model-profile-edit-${id} / model-registry-bind-agent / agent-binding-rebind-${id}; activate/deactivate triggers; audit-inspect-${id}; ModelRegistryScreen replaces its two ui-kit ConfirmAction usages with plain trigger buttons + ConfirmDialog while keeping executeStateChange, key ref, 409/403/503 outcome mapping, copy and test ids). RoleFormDialog/ModelProfileFormDialog/AgentBindingDialog/AuditEntryDetailDialog are unchanged. The 3 red tests in apps/studio/src/test/adminAccessibility.test.tsx (role-form Escape from role-definitions-new-role, deactivate-confirm Escape from model-profile-deactivate-p-fast with no POST, audit-detail Escape from audit-inspect-e-2) turn green with the fix and the test file unedited; the other 54 stay green; roleDefinitionsScreen, modelRegistryScreen, auditTrailScreen, modelRegistryDialogs, adminCommands, adminNavigation, adminComponents, sessionCache and the delivered suites stay green with no assertion changes. Task-level notes for the delivery planner name a new A11Y-1 fix task (owner frontend-developer) with write scope exactly the two new + three modified apps/studio files, make task 3.2 depend on it, and give the verification command; the underlying ui-kit gap (Modal/ConfirmAction trigger registration) is recorded as a follow-up for the ui-kit owners in rows 16+ and is NOT scheduled in this change. Remaining risk: the A11Y-1 fix task and task 3.2 must still be planned and built; delivered reference-data/order-operations callers keep the ui-kit focus-return gap until the recorded follow-up lands.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "a85231bb-2fb5-4c9f-8973-cf4d436852e2",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5779"
+}

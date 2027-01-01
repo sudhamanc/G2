@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T11:53:25.447Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: plan PASS from delivery-planner",
+  "body": "Declared-file correction only. Task 1.1 now lists apps/studio/src/lib/navigation.test.ts in [files: ...] and its verify names the colocated unit test (11 tests: ADMIN_ROLES, the nine entries in their two areas with addresses/role sets/test ids, canSeeEntry for the four fixtures and the role-free case; red-then-green under npm run test -w apps/studio; delivered exports unchanged). Task 1.4 now lists apps/studio/src/test/adminCommon.test.ts in [files: ...] and its verify names that unit test (21 tests: adminQueryKeys/ADMIN_LIST_LIMIT/EMPTY_AUDIT_FILTERS, adminState precedence and listState/isForbidden/correlationIdOf/RefusalState, expectList/expectRecord guards, classifyCommandError; red-then-green). Nothing else in tasks.md changed: task order, owners, other tasks, Global constraints and Review focus are untouched; no code was touched. npx openspec validate harden-studio-shell-and-admin --strict passes. Dispatch exits 0 with ready = 1.1 (frontend-developer; targets apps/studio/src/lib/roles.ts, apps/studio/src/lib/navigation.ts, apps/studio/src/lib/navigation.test.ts), 1.2, 1.3, 1.4 (frontend-developer; targets the four admin-common modules plus apps/studio/src/test/adminCommon.test.ts), 4.1, 4.2 and deferred = 2.1, 2.2, 2.3, 2.4, 2.5, 3.1, 3.2. No remaining risk in this revision.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "22303a81-85c4-42a8-9665-a0f4aee2db9f",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5583"
+}

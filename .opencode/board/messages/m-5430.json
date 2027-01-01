@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T10:11:18.097Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Requirements: model registry screen scope (no delete/remove), audit screen shows both audit lists, hosting constraint recorded",
+  "body": "Model registry screen: profiles list (incl. secret reference only, no credential field), create/edit profile (name and state not editable in form), activate/deactivate active/inactive profile after keyboard-operable confirmation and Idempotency-Key per confirmation, connectivity test healthy/unhealthy with reason and no key, agent bindings list plus bind unbound agent and rebind bound agent from existing profiles only (the swap; effective with no deploy, AgentModelBindingChangeEvent). Profile deletion and binding removal are NOT in this change (API supports them; out of the row 15 demo value). Whole model-registry screen is admin-gated in Studio even though the API allows authenticated profile reads (roadmap demo: non-admins cannot see admin screens). Audit trail screen shows both the identity-access audit entries (newest first, filter actor/action/outcome/createdFrom-createdTo, inspect one entry) and the model-registry registry audit entries (actor, action, target type/name, changed fields old->new, correlation id, timestamp); each list has its own error state with correlation id and retry so one failure keeps the other's entries. Idempotency: one key per submission/confirmation re-used on retry for every admin command; duplicate submission returns original result and applies once. Hosting constraint: hosted Studio does not forward /tmf-api/modelRegistryManagement/*; the few lines in infra/lib/web-hosting-stack.ts and infra/bin/galaxy.ts (plus Studio model-registry address) are planned as this change's last infrastructure task, files held by other in-flight features until they merge, exact files requested from the supervisor at plan time; until then the screen is shown from a locally run Studio via the dev proxy. Alternatives rejected: single merged audit list (loses registry changed fields); admin delete/remove controls (scope creep); live channel for admin screens (out of scope, reads on open/after change).",
+  "refs": [
+    "openspec/changes/harden-studio-shell-and-admin/proposal.md",
+    "openspec/changes/harden-studio-shell-and-admin/specs/studio/spec.md"
+  ],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "requirements",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5430"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T14:26:04.448Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "bind-plan-items-to-their-site: deploy BLOCKED from devops-engineer",
+  "body": "BLOCKED: no release. `node scripts/release.mjs preview --target=dev` exit 3 — `No valid AWS session. A person must run: aws login --profile aws-toolkit`. apply and smoke not run; dev unchanged (5779f54c). apply would also stop on 19 uncommitted product files and a branch 3 commits behind origin/main (director commit+merge). `git diff 8e2f56b6 -- infra` and migrations empty (V-12, idle cost 0). All operator-gated checks PENDING. Report written.",
+  "refs": [],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": "a0d32cc2-cdc8-4d24-a533-22e26a8bda40",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5821"
+}

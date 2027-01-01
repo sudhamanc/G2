@@ -330,14 +330,22 @@ def service_order_item(
     item_id: str = SERVICE_ORDER_ITEM_ID,
     spec_id: str = SPEC_ID,
     sites: list[str] | None = None,
+    places: list[dict[str, Any]] | None = None,
     characteristics: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """One ``serviceOrderItem`` (the shape service-ordering serves)."""
+    """One ``serviceOrderItem`` (the shape service-ordering serves).
+
+    ``places`` expresses raw ``service.place`` entries verbatim (for example
+    ``{"id": ...}`` and ``{"code": ...}`` entries naming one site); when it is
+    omitted the shorthand ``sites`` builds ``{"id": site}`` entries as before.
+    """
     service: dict[str, Any] = {
         "@type": "Service",
         "serviceSpecification": {"id": spec_id, "@type": "ServiceSpecificationRef"},
     }
-    if sites is not None:
+    if places is not None:
+        service["place"] = places
+    elif sites is not None:
         service["place"] = [
             {"id": site, "@type": "GeographicSiteRef"} for site in sites
         ]

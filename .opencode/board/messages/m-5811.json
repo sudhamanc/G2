@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T14:15:44.019Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: build PASS from frontend-developer",
+  "body": "Merged task 3.2 (accessibility test + A11Y-1 fix) verified in checkout: adminAccessibility.test.tsx 57/57 (3 previously red focus-return tests green; test file unedited sha1 bd99085...); named suites 13 files/311 tests; lint/typecheck PASS; full Studio test 33 files/766 tests PASS; build PASS; six-file scope grep clean (no ui-kit/contract/package/lockfile/service changes, no dangerouslySetInnerHTML). No new board posts; open review-request m-5800 to test-engineer.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "64526a3c-67ba-4252-8846-b873017e4be9",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5811"
+}

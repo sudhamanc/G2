@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T20:44:25.079Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin merged to main (PR #10, merge commit 4f6a1f94)",
+  "body": "PR #10 merged into main: head 9ee9e47d, base 61ba630d, merge commit 4f6a1f94; 240 files in scope (apps/studio, tests, infra, docs, archived change, studio spec, board records). dispatch --verify passed before merge (target 61ba630d, head 9ee9e47d). Roadmap row 15 can be marked done and the reservation released.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "archive",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6147"
+}

@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any
+from collections.abc import Sequence
+from typing import Any, Self
 
 import pytest
 
@@ -31,6 +32,7 @@ from galaxy_seed.seed import (
     fixture_secret_name,
     run_seed,
 )
+from galaxy_seed.store import DsqlSeedStore
 
 USER_POOL_ID = "us-east-2_pool123"
 ADMIN_EMAIL = "admin@galaxy-dev.example"
@@ -153,6 +155,8 @@ class FakeStore:
         #: INSERT-only records: a get-or-create re-run must add nothing here.
         self.role_inserts: list[dict[str, Any]] = []
         self.user_role_inserts: list[tuple[str, str]] = []
+        #: Existing non-system rows converged by ensure_system_role (TM-1).
+        self.role_updates: list[dict[str, Any]] = []
         #: Every get-or-create call (proves the re-run re-checks, not skips).
         self.get_role_calls: list[str] = []
         self.get_user_role_calls: list[tuple[str, str]] = []
@@ -183,11 +187,70 @@ class FakeStore:
         # Stable fake id per role name (the real store returns the row's uuid).
         return f"role-{name}"
 
+    def ensure_system_role(self, name: str, description: str) -> str:
+        # Mirrors DsqlSeedStore.ensure_system_role: insert when absent, then
+        # converge an existing non-system row to is_system = true with the
+        # canonical description (the real UPDATE is scoped to
+        # `name = %s AND is_system = false`, so a system row is untouched).
+        role_id = self.get_or_create_role(name, description, is_system=True)
+        role = self.roles[name]
+        if role["is_system"] is False:
+            role["is_system"] = True
+            role["description"] = description
+            self.role_updates.append(
+                {"name": name, "description": description, "is_system": True}
+            )
+        return role_id
+
     def get_or_create_user_role(self, user_id: str, role_id: str) -> None:
         self.get_user_role_calls.append((user_id, role_id))
         if (user_id, role_id) not in self.user_roles:
             self.user_roles[(user_id, role_id)] = True
             self.user_role_inserts.append((user_id, role_id))
+
+
+class FakeDsqlCursor:
+    """psycopg cursor double recording every executed statement."""
+
+    def __init__(self, conn: FakeDsqlConnection) -> None:
+        self._conn = conn
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        return None
+
+    def execute(self, sql: str, params: Sequence[Any]) -> None:
+        self._conn.statements.append((sql, tuple(params)))
+
+    def fetchone(self) -> Any:
+        if not self._conn.select_results:
+            return None
+        return self._conn.select_results.pop(0)
+
+
+class _NullContext:
+    def __enter__(self) -> None:
+        return None
+
+    def __exit__(self, *args: object) -> None:
+        return None
+
+
+class FakeDsqlConnection:
+    """Minimal psycopg connection double for the DsqlSeedStore SQL path."""
+
+    def __init__(self, select_results: Sequence[Any] = ()) -> None:
+        self.select_results: list[Any] = list(select_results)
+        self.statements: list[tuple[str, tuple[Any, ...]]] = []
+        self.autocommit = True
+
+    def transaction(self) -> _NullContext:
+        return _NullContext()
+
+    def cursor(self) -> FakeDsqlCursor:
+        return FakeDsqlCursor(self)
 
 
 def _seed(
@@ -460,11 +523,9 @@ def test_seed_gives_pm_the_project_manager_role_record() -> None:
     cognito, sm, store = FakeCognito(), FakeSecretsManager(), FakeStore()
     _seed(cognito, sm, store)
 
-    assert store.roles == {
-        "customerProjectManager": {
-            "description": "Customer project manager — sees only assigned customers' data.",
-            "is_system": True,
-        }
+    assert store.roles["customerProjectManager"] == {
+        "description": "Customer project manager — sees only assigned customers' data.",
+        "is_system": True,
     }
     pm_sub = cognito.users[PM_USERNAME]["sub"]
     admin_sub = cognito.users[ADMIN_USERNAME]["sub"]
@@ -477,19 +538,165 @@ def test_rerun_adds_no_second_role_or_membership() -> None:
     """Seeding the role record is idempotent: a re-run inserts nothing twice."""
     cognito, sm, store = FakeCognito(), FakeSecretsManager(), FakeStore()
     _seed(cognito, sm, store)
-    _seed(cognito, sm, store)  # second run — role and membership already exist
+    _seed(cognito, sm, store)  # second run — roles and membership already exist
 
-    assert len(store.role_inserts) == 1
+    assert len(store.role_inserts) == 2
     assert len(store.user_role_inserts) == 1
-    assert len(store.roles) == 1
+    assert set(store.roles) == {"customerProjectManager", "admin"}
     assert len(store.user_roles) == 1
     # The re-run re-checks the existing rows (get-or-create), never skips.
-    assert store.get_role_calls == ["customerProjectManager", "customerProjectManager"]
+    assert store.get_role_calls == [
+        "customerProjectManager",
+        "admin",
+        "customerProjectManager",
+        "admin",
+    ]
     pm_sub = cognito.users[PM_USERNAME]["sub"]
     assert store.get_user_role_calls == [
         (pm_sub, "role-customerProjectManager"),
         (pm_sub, "role-customerProjectManager"),
     ]
+
+
+# --------------------------------------------- seeded admin system role (TM-1)
+
+ADMIN_ROLE_TEXT = "Platform administrator — sees all customers and all admin APIs."
+
+
+def test_seed_gives_admin_the_admin_system_role() -> None:
+    """The seed writes the admin identity_role row as a system role (TM-1).
+
+    The Role definitions screen cannot create an is_system row (POST /role
+    omits is_system; the column defaults to false), so the seeded row is the
+    only in-product way the list shows ``admin`` as a system role whose name is
+    not editable.
+    """
+    cognito, sm, store = FakeCognito(), FakeSecretsManager(), FakeStore()
+    _seed(cognito, sm, store)
+
+    assert store.roles["admin"] == {
+        "description": ADMIN_ROLE_TEXT,
+        "is_system": True,
+    }
+    # No user-role membership for admin: admin authority is the admin Cognito
+    # group claim, not an identity_user_role row.
+    admin_sub = cognito.users[ADMIN_USERNAME]["sub"]
+    assert all(user_id != admin_sub for user_id, _ in store.user_roles)
+    # No new Cognito group: the admin group is declared by the Identity stack
+    # and created by the seed's existing group loop.
+    assert set(cognito.groups) == set(GROUPS)
+
+
+def test_rerun_inserts_admin_role_once() -> None:
+    """Re-running the seed inserts one admin row and corrects nothing."""
+    cognito, sm, store = FakeCognito(), FakeSecretsManager(), FakeStore()
+    _seed(cognito, sm, store)
+    _seed(cognito, sm, store)
+
+    admin_inserts = [row for row in store.role_inserts if row["name"] == "admin"]
+    assert admin_inserts == [
+        {"name": "admin", "description": ADMIN_ROLE_TEXT, "is_system": True}
+    ]
+    assert store.roles["admin"]["is_system"] is True
+    assert store.role_updates == []
+
+
+def test_existing_non_system_admin_role_is_corrected() -> None:
+    """An existing non-system admin row converges to a system role (TM-1).
+
+    Two seeds must leave ``admin`` as is_system = true with the canonical
+    description; another existing non-system role is never touched.
+    """
+    cognito, sm, store = FakeCognito(), FakeSecretsManager(), FakeStore()
+    # Simulate an admin row created earlier from the Role definitions screen
+    # (POST /role omits is_system; the column default is false).
+    store.roles["admin"] = {
+        "description": "Created from the screen",
+        "is_system": False,
+    }
+    store.roles["billingClerk"] = {"description": "Untouched", "is_system": False}
+
+    _seed(cognito, sm, store)
+
+    assert store.roles["admin"] == {
+        "description": ADMIN_ROLE_TEXT,
+        "is_system": True,
+    }
+    assert store.roles["billingClerk"] == {
+        "description": "Untouched",
+        "is_system": False,
+    }
+    # The existing admin row was corrected, not re-inserted.
+    assert [row["name"] for row in store.role_inserts] == ["customerProjectManager"]
+    assert store.role_updates == [
+        {"name": "admin", "description": ADMIN_ROLE_TEXT, "is_system": True}
+    ]
+
+
+def test_dsql_ensure_system_role_inserts_absent_row_as_system(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GALAXY_DSQL_HOST", "dsql.seed.example")
+    conn = FakeDsqlConnection(select_results=[None, None, ("role-id",)])
+    store = DsqlSeedStore()
+    store._conn = conn
+
+    role_id = store.ensure_system_role("admin", ADMIN_ROLE_TEXT)
+
+    assert role_id == "role-id"
+    inserts = [
+        (sql, params) for sql, params in conn.statements if sql.startswith("INSERT")
+    ]
+    assert inserts == [
+        (
+            (
+                "INSERT INTO identity_role (name, description, is_system) "
+                "VALUES (%s, %s, %s)"
+            ),
+            ("admin", ADMIN_ROLE_TEXT, True),
+        )
+    ]
+    assert not any(sql.startswith("UPDATE") for sql, _ in conn.statements)
+
+
+def test_dsql_ensure_system_role_corrects_existing_non_system_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GALAXY_DSQL_HOST", "dsql.seed.example")
+    conn = FakeDsqlConnection(select_results=[("role-id", False)])
+    store = DsqlSeedStore()
+    store._conn = conn
+
+    role_id = store.ensure_system_role("admin", ADMIN_ROLE_TEXT)
+
+    assert role_id == "role-id"
+    assert not any(sql.startswith("INSERT") for sql, _ in conn.statements)
+    updates = [
+        (sql, params) for sql, params in conn.statements if sql.startswith("UPDATE")
+    ]
+    assert updates == [
+        (
+            (
+                "UPDATE identity_role SET is_system = true, description = %s "
+                "WHERE name = %s AND is_system = false"
+            ),
+            (ADMIN_ROLE_TEXT, "admin"),
+        )
+    ]
+
+
+def test_dsql_ensure_system_role_leaves_existing_system_row_untouched(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GALAXY_DSQL_HOST", "dsql.seed.example")
+    conn = FakeDsqlConnection(select_results=[("role-id", True)])
+    store = DsqlSeedStore()
+    store._conn = conn
+
+    role_id = store.ensure_system_role("admin", ADMIN_ROLE_TEXT)
+
+    assert role_id == "role-id"
+    assert not any(sql.startswith(("INSERT", "UPDATE")) for sql, _ in conn.statements)
 
 
 # ------------------------------------------------------------- secret hygiene

@@ -26,6 +26,7 @@ Run (from the repository root)::
 from __future__ import annotations
 
 import contextlib
+import copy
 import io
 import json
 import math
@@ -475,6 +476,95 @@ def _assert_valid(
 # ===========================================================================
 # Dry-run document
 # ===========================================================================
+
+
+def test_walking_skeleton_demo__dry_run_preview__keeps_site_id_null_on_every_non_fan_out_item(
+    demo: Any, contracts: dict[str, Any], document: dict[str, Any]
+) -> None:
+    """The dry-run preview assertion is unchanged: every non-fan-out preview
+    item (steps ``pilot-check``, ``cosmos-activate``, ``oso-activate`` and
+    ``service-live`` with a sample naming only ``site-a``) reports ``siteId``
+    null. The script's own ``_assert_plan_preview`` passes such a preview and
+    fails one carrying a site; the preview response and the requested sample
+    still validate against the consumed service-catalog contract."""
+    _assert_valid(
+        contracts,
+        "service-catalog",
+        "DryRunRequest",
+        document["patternDryRun"],
+        "patternDryRun",
+    )
+    assert [site["id"] for site in document["patternDryRun"]["sampleOrderItem"]["sites"]] == [
+        "site-a",
+        "site-b",
+        "site-c",
+    ]
+
+    retry = {
+        "maxAttempts": 1,
+        "initialInterval": "PT1S",
+        "backoffCoefficient": 1.0,
+        "maxInterval": "PT1S",
+    }
+    edges = {
+        "pilot-check": [],
+        "cosmos-activate": ["pilot-check"],
+        "oso-activate": ["pilot-check"],
+        "service-live": ["oso-activate"],
+    }
+    modes = {
+        "pilot-check": "sync",
+        "cosmos-activate": "callback",
+        "oso-activate": "callback",
+        "service-live": "sync",
+    }
+    items = [
+        {
+            "itemId": step,
+            "stepId": step,
+            "kind": "callSystem",
+            "siteId": None,
+            "role": "execute",
+            "compensates": None,
+            "dependsOn": edges[step],
+            "ponr": step == "service-live",
+            "timeout": "PT30M",
+            "retryPolicy": retry,
+            "system": "oso" if step == "oso-activate" else "cosmos",
+            "operation": "activateWork" if step.endswith("activate") else "listWork",
+            "completionMode": modes[step],
+        }
+        for step in ("pilot-check", "cosmos-activate", "oso-activate", "service-live")
+    ]
+    preview = {
+        "patternVersionId": "7f1c2d3e-0000-4000-8000-000000000001",
+        "contentSha256": "a" * 64,
+        "dslVersion": "1.0",
+        "itemCount": 4,
+        "items": items,
+        "dryRunValidated": True,
+    }
+    _assert_valid(contracts, "service-catalog", "PlanPreview", preview, "plan preview")
+
+    demo.CHECKS.clear()
+    demo._assert_plan_preview(preview)
+    assert demo.CHECKS
+    assert all(entry["ok"] for entry in demo.CHECKS)
+    assert any(
+        entry["name"] == "fulfillment pattern dry run siteId null" and entry["ok"]
+        for entry in demo.CHECKS
+    )
+
+    # The assertion is not vacuous: a preview carrying a site fails.
+    with_site = copy.deepcopy(preview)
+    with_site["items"][0]["siteId"] = "site-a"
+    with pytest.raises(demo.DemoFailed):
+        demo._assert_plan_preview(with_site)
+    assert any(
+        entry["name"] == "fulfillment pattern dry run siteId null"
+        and entry["ok"] is False
+        for entry in demo.CHECKS
+    )
 
 
 def test_walking_skeleton_demo__dry_run__exits_0_with_zero_network_and_planned_keys(

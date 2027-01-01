@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T15:38:15.437Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-5830",
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Deploy stage received m-5830 (seed mypy --strict 2 dict-item errors in infra/lambda/seed/tests/test_seed.py). Verified in this checkout: 'uv run --directory infra/lambda/seed mypy --strict src tests' reports the 2 errors at tests/test_seed.py:92 and :176; 'mypy src' is clean (5 files); 'pytest tests -q' is 21 passed; both lines exist on base 9ec87ce1 (base lines 90/172). Decision: leave advisory, not fixed in deploy — the deploy assignment freezes code and only allows writes to openspec/changes/harden-studio-shell-and-admin/factory/deploy-report.md, the errors are in the seed test file (not seed source), and the runbook's documented checks (pytest tests -q, ruff check ., mypy src) are clean. Recorded in deploy-report.md section 8 as a pre-existing advisory for a later infra seed-test build task. No code changed in this stage.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5909"
+}

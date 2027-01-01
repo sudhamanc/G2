@@ -23,6 +23,7 @@ export interface WebHostingApis {
   readonly orchestration: string;
   readonly productCatalog: string;
   readonly serviceCatalog: string;
+  readonly modelRegistry: string;
 }
 
 const PREFIX: Record<keyof WebHostingApis, string> = {
@@ -32,6 +33,7 @@ const PREFIX: Record<keyof WebHostingApis, string> = {
   orchestration: '/tmf-api/processFlowManagement/*',
   productCatalog: '/tmf-api/productCatalogManagement/*',
   serviceCatalog: '/tmf-api/serviceCatalogManagement/*',
+  modelRegistry: '/tmf-api/modelRegistryManagement/*',
 };
 
 export interface WebHostingStackProps extends cdk.StackProps {
@@ -74,10 +76,10 @@ export class WebHostingStack extends cdk.Stack {
     const studio = new WebApp(this, 'Studio', {
       dist: props.studioDist,
       // Studio reaches identity-access same-origin through its own distribution (ADR-0048).
-      runtimeConfig: runtimeConfig({ ...baseConfig, VITE_IDENTITY_ACCESS_API_BASE_URL: '/' }),
+      runtimeConfig: runtimeConfig({ ...baseConfig, VITE_IDENTITY_ACCESS_API_BASE_URL: '/', VITE_MODEL_REGISTRY_API_BASE_URL: '/' }),
       webAclArn,
       connect: [signIn],
-      apis: pick(props.apis, ['identityAccess', 'orchestration', 'productOrdering', 'productCatalog', 'serviceCatalog']),
+      apis: pick(props.apis, ['identityAccess', 'orchestration', 'productOrdering', 'productCatalog', 'serviceCatalog', 'modelRegistry']),
     });
     const portal = new WebApp(this, 'Portal', {
       dist: props.portalDist, runtimeConfig: runtimeConfig(baseConfig), webAclArn,

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T11:09:53.478Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "harden-studio-shell-and-admin: threat-model CHANGES_REQUESTED from security-reviewer",
+  "body": "Wrote openspec/changes/harden-studio-shell-and-admin/factory/threat-model.md (assets, trust boundaries and entry points, 24-row STRIDE table, common checks, Galaxy-specific checks, findings, residual register, 16 review-focus items, verdict). CHANGES_REQUESTED on TM-1 (major, owner technical-designer): the design's precondition creates the admin role record from the Role definitions screen via POST /role, which cannot set is_system (RoleCreate has only name/description; INSERT omits it; default false; no admin row in the seed), so the role is presented as non-system and offered for rename; PATCH /role/{id} renames the backing admin Cognito group (move members, delete group), and admin authority rides principal.roles.contains(\"admin\"), so every admin is locked out with no in-product recovery; it also contradicts the delta spec scenarios that require admin to be a system role. Required fix: seed the admin role with is_system=true (additive seed task with write-scope grant), state it is not created from the screen, and record the follow-up identity-access hardening (refuse renaming platform role names) for solution-architect. Advisory minors: TM-2 (query cache is not cleared on sign-out although design claims it is) and TM-3 (accepted residual: non-admin authenticated reads of model-registry profiles/bindings via the delivered readModelRegistry permit; UI narrowing only; no credential values). Verified covered: UI gate as affordance with Cedar fail-closed enforcement and zero requests on a gate miss; secret references only, no credential input or value anywhere; per-submission idempotency keys with a principal-scoped server gate; admin-only append-only audit reads; dev proxy guard (https, execute-api.us-east-2, no userinfo/path/query/hash, dev-only); deferred forwarding adds no origin, CSP entry, cache, IAM, secret or resource. Remaining risk: hosted Studio reaches no model-registry data until the deferred infrastructure task releases (design-recorded); revoked-admin claim window until a new access token (delivered platform property). Board posts: m-5496 challenge (technical-designer), m-5495 and m-5497 advisory messages.",
+  "refs": [],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": "3d15a280-02ab-488d-801a-a796cf75ef30",
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5501"
+}

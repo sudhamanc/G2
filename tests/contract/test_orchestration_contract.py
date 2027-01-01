@@ -58,9 +58,11 @@ against the deployed endpoint::
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 schemathesis = pytest.importorskip(
     "schemathesis",
@@ -72,6 +74,7 @@ from orchestration_wsgi import (
     ITEM_B_ID,
     ITEM_C_ID,
     ITEM_ID,
+    MANUAL_TASK_ID,
     PLAN_ID,
     PM_CALLER,
     PRODUCT_ORDER_ID,
@@ -84,6 +87,7 @@ from orchestration_wsgi import (
     idempotency_table_env,
     reset_harness,
     seed_fallout_state,
+    seed_manual_task,
     set_caller,
     set_catalog,
     set_policy,
@@ -1055,3 +1059,77 @@ def test_orchestration__trigger__catalog_unavailable_is_500_contained() -> None:
     _assert_tmf_error(result, 500)
     # The body carries no exception text.
     assert "exploded" not in str(result.body)
+
+
+# ---------------------------------------------------------------------------
+# bind-plan-items-to-their-site — contract shapes of the site-bearing fields
+# ---------------------------------------------------------------------------
+
+_CONTRACT = (
+    Path(__file__).resolve().parents[2] / "contracts" / "openapi" / "orchestration.yaml"
+)
+
+
+def test_orchestration__site_id_shape__job_site_id_conforms_to_the_contract() -> None:
+    """The conformance suite validates the Job schema; this pins the siteId
+    shape on a real job read: ``siteId`` present for an item that recorded one
+    (nullable in the contract, not required), absent for an item without one."""
+    result = call("GET", _job(ITEM_ID))
+    assert result.status == 200, result.body
+    assert result.body["siteId"] == "site-a"
+
+    doc = yaml.safe_load(_CONTRACT.read_text())
+    job_schema = doc["components"]["schemas"]["Job"]
+    assert job_schema["properties"]["siteId"]["type"] == ["string", "null"]
+    assert "siteId" not in job_schema.get("required", [])
+
+    # An item stored without a site omits the attribute entirely (R3.3).
+    for row in dsql().tables["orchestration_plan_item"]:
+        if row["id"] == ITEM_ID:
+            row["site_id"] = None
+    without = call("GET", _job(ITEM_ID))
+    assert without.status == 200, without.body
+    assert "siteId" not in without.body
+
+
+def test_orchestration__site_id_shape__manual_task_site_id_conforms_to_the_contract() -> (
+    None
+):
+    """The conformance suite validates the ManualTask schema; this pins the
+    siteId shape on a real manual-task read: ``siteId`` present when copied
+    from the item (nullable in the contract, not required) and absent when the
+    item has none."""
+    seed_manual_task(dsql(), site_id="site-a")
+    got = call("GET", f"{BASE}/manualTask/{MANUAL_TASK_ID}")
+    assert got.status == 200, got.body
+    assert got.body["siteId"] == "site-a"
+
+    doc = yaml.safe_load(_CONTRACT.read_text())
+    task_schema = doc["components"]["schemas"]["ManualTask"]
+    assert task_schema["properties"]["siteId"]["type"] == ["string", "null"]
+    assert "siteId" not in task_schema.get("required", [])
+
+    for row in dsql().tables["orchestration_manual_task"]:
+        if row["id"] == MANUAL_TASK_ID:
+            row["site_id"] = None
+    without = call("GET", f"{BASE}/manualTask/{MANUAL_TASK_ID}")
+    assert without.status == 200, without.body
+    assert "siteId" not in without.body
+
+
+def test_orchestration__plan_read__omits_the_optional_process_flow_specification() -> (
+    None
+):
+    """The plan read returns the plan's attributes and its embedded job graph
+    and carries no ``processFlowSpecification`` — an optional contract
+    attribute, absent in the delivered read."""
+    result = call("GET", _flow())
+    assert result.status == 200, result.body
+    assert result.body["state"] == "active"
+    assert result.body["job"]
+    assert "processFlowSpecification" not in result.body
+
+    doc = yaml.safe_load(_CONTRACT.read_text())
+    plan_schema = doc["components"]["schemas"]["ProcessFlow"]
+    assert "processFlowSpecification" in plan_schema["properties"]
+    assert "processFlowSpecification" not in plan_schema.get("required", [])

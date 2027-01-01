@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T10:51:29.136Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Plan-item site rule: branch site first, else the single site of the service order item; no back-fill, dry run unchanged",
+  "body": "Decisions recorded in openspec/changes/bind-plan-items-to-their-site (proposal.md, specs/orchestration/spec.md): (1) an item takes its per-site fan-out branch site when it is a member of one, else the single site named by its service order item; an item whose service order item names several sites or none stays without a site and no site is inferred (verified: the expander gives a site only to fan-out members; service ordering emits one place per per-site item). (2) Items added by an amendment follow the same rule; items that already exist keep the site recorded at their creation and are not rewritten or back-filled; plans already stored are not rewritten. (3) The fulfillment-pattern dry-run preview does not change (items outside a fan-out group still preview siteId null with a single-site sample). (4) The site reaches observable behavior through the paths that already read the stored column: job reads and the siteId filter, PlanItemStateChangeEvent / PlanItemDateChangeEvent / PlanItemAtRiskRaisedEvent / PlanItemAtRiskClearedEvent, the manual task's siteId, and the call-step payload handed to the hub (cosmos/oso mappings render siteId as siteRef). Alternatives rejected: adding the site to the plan-item events that do not declare siteId (asyncio schema change), back-filling stored rows, and changing the expander. Refs: openspec/changes/bind-plan-items-to-their-site/proposal.md, openspec/changes/bind-plan-items-to-their-site/specs/orchestration/spec.md, services/orchestration/src/orchestration/plan_builder.py, packages/fulfillment-dsl/src/galaxy_fulfillment_dsl/expand.py",
+  "refs": [
+    "openspec/changes/bind-plan-items-to-their-site/proposal.md",
+    "openspec/changes/bind-plan-items-to-their-site/specs/orchestration/spec.md"
+  ],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "stage": "requirements",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5473"
+}

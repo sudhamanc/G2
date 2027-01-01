@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T14:17:29.376Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "bind-plan-items-to-their-site: review-code PASS from code-reviewer",
+  "body": "PASS. Reviewed the whole change against its spec delta (5 requirements, 26 scenarios), design/ADR-0053, contracts, architecture rules and project standards, and independently re-ran verification in the assigned checkout: orchestration suite 958 passed (plan_builder 95%, commands 92% coverage); combined contract/integration/security/demo target 202 passed with 2 ephemeral-schemathesis skips; security combined 75 passed with 1 optional cedarpy skip; Redocly OpenAPI clean and AsyncAPI valid (6 pre-existing warnings, 0 errors); openspec validate --strict valid; schema-stripped contract deep-equality identical to base 8e2f56b6; write scope confined to row 10 (no infra, migrations, packages, apps, agents, simulators, CHANGELOG or generated-client diff); demo script compiles/lints with processFlowSpecification removed; implementation digest 834b49865edc1e232240b20e4647a2d4fd0e18d43345414a62a20cc623a8a72b unchanged before and after review. Source diff matches design exactly (pure bound_site/bind_item_site plus two insert call sites; no consumer, durable-workflow, repository, DDL or mapping change). 0 blocker, 0 major; 2 minor advisory wording findings (threat-model V-2 lists bare '..' as refused while R-7/design/expander accept it; docs/design say no-site refusal is 'siteRef is required' while delivered simulator answers 'siteRef is invalid' for an explicit null siteRef). Residual risk: operator-gated live demo, pre-approved release, shared smoke and perf leg remain pending at deploy (task 5.1) and are not claimed here.",
+  "refs": [],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": "27b17206-1181-4cee-9d9f-c755333380ea",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5813"
+}

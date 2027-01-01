@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T14:34:10.584Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: re-run Stage 9 on merged tree 41d5ec79 (test receipt refreshed)",
+  "body": "Re-ran the orchestration and change suites on the merged tree HEAD 41d5ec79 (origin/main merge, docs/roadmap only; merge base 8e2f56b6). Changed file: openspec/changes/bind-plan-items-to-their-site/factory/test-report.md only (digest line, merged-tree run header and fresh suite durations/rows; traceability matrix unchanged, 26 scenarios + V-1..V-12). No test or production file touched; implementation unchanged since the accepted run. Checks on 41d5ec79: orchestration 958 passed with plan_builder 95% / commands 92% (packages 92%); combined change target 202 passed 2 skipped (ephemeral schemathesis); contract --with schemathesis 130 passed; security 75 passed 1 skipped; demo 140 passed; ruff check/format and mypy --strict clean; openspec validate --strict valid; Redocly OpenAPI valid, AsyncAPI valid (6 pre-existing warnings). Implementation digest aa70be35a89315fe208114279354b85fb15abf6dcc4806da5b8261ff45a27074 unchanged before/after edit and final checks. What to check: review the report diff at openspec/changes/bind-plan-items-to-their-site/factory/test-report.md against this merged tree and confirm no implementation or test drift; the earlier review-code PASS was at digest 834b4986 and must be repeated on the new digest aa70be35.",
+  "refs": [
+    "openspec/changes/bind-plan-items-to-their-site/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5828"
+}

@@ -1,0 +1,22 @@
+{
+  "ts": "2027-01-01T20:11:32.898Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory (F-2, minor): TH-2 _base_ref falls back to HEAD when no main ref resolves",
+  "body": "Security re-review PASS on digest 9dcf30bd. Advisory, non-blocking. File: tests/security/test_studio_shell_and_admin.py (_base_ref). TH-2 replaced fixed BASE_COMMIT with merge-base(HEAD, origin/main|main); scope/additive assertions are unchanged and non-vacuous in this checkout (origin/main = main = merge-base = 896ec001; scope still asserts a non-empty diff and banned prefixes/names; merge-base cannot be moved by branch state). Edge case: if both origin/main and main refs are absent, _base_ref() returns 'HEAD', making the committed diff empty (untracked-only changed set could still pass 'assert changed') and _added_lines empty. Not branch-state exploitable in the review/CI checkout. Suggest failing loudly (raise/skip-fail) when no baseline main ref resolves. F-1/OBS-1 (adminNavigation.test.tsx:379 jsdom scrollTo flake) remains advisory, unchanged; both full Studio runs passed 766/766 this time. Report: openspec/changes/harden-studio-shell-and-admin/factory/review-security.md",
+  "refs": [
+    "tests/security/test_studio_shell_and_admin.py"
+  ],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6113"
+}

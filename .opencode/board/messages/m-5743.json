@@ -1,0 +1,31 @@
+{
+  "ts": "2027-01-01T13:25:59.142Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 3.1: Studio shell grouped nav, lazy admin routes and adminNavigation tests",
+  "body": "Files: apps/studio/src/routes/RootLayout.tsx (nav rendered from NAV_AREAS filtered by useRoles()/canSeeEntry; nav-operations/nav-admin groups with role=group + aria-labelledby and visible nav-area-* labels), apps/studio/src/routes/RouteLoading.tsx (route-loading role=status aria-label='Loading screen' with three Skeleton bars), apps/studio/src/router.tsx (three lazyRouteComponent routes /admin/roles, /admin/model-registry, /admin/audit with pendingComponent: RouteLoading; delivered routes unchanged), apps/studio/src/test/adminNavigation.test.tsx (18 tests: area order/labels, nine entries for admin, role matrix for admin/catalogManager/orderOperations/eventOperator/role-free with Admin-area membership via within(nav-admin), direct admin addresses, lazy registration + RouteLoading identity + skeleton shape, non-admin AccessRefused naming admin with zero admin requests, delivered routes incl. index redirect, users-and-groups and catch-all). Risky spots: the nav is now two groups instead of a flat list (check keyboard tab order and landmarks); admin screens are lazy chunks so a slow chunk shows route-loading; non-admin gate refusal must stay zero-request. What to check: run npm run lint/typecheck/test/build -w apps/studio; confirm the e2e flows for the grouped nav, direct admin addresses and catalog-manager refusal; verify route-loading skeleton appears on slow chunk loads. Checks run here: lint, typecheck, test (32 files, 709 tests) and build all PASS.",
+  "refs": [
+    "apps/studio/src/routes/RootLayout.tsx",
+    "apps/studio/src/routes/RouteLoading.tsx",
+    "apps/studio/src/router.tsx",
+    "apps/studio/src/test/adminNavigation.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5743",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T15:21:16.062Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T15:22:17.467Z"
+}

@@ -1,0 +1,25 @@
+{
+  "ts": "2027-01-01T11:25:10.362Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD: two pure helpers in plan_builder bind the item site right after expansion at both insert paths",
+  "body": "Chosen shape: bound_site(branch_site, soi) -> str | None (the pure rule: branch site when not None, else the sole de-duplicated sites_of(soi) entry when len == 1, else None) and bind_item_site(item, soi) -> PlanItem (dataclasses.replace copy; never mutates the frozen expander item), both exported in plan_builder.__all__. Call site 1: plan_builder.build_plan_for_service_order line 588 immediately after _expand_item(soi, resolved) (line 587), before expansions/ItemFacts/dependencies/_PreparedItem; insert_item line 763 keeps site_id=prepared_item.item.site_id and receives the bound value. Call site 2: commands.apply_amendment additions.append line 1072 passes [plan_builder.bind_item_site(item, soi) for item in preview.items]; insert_item line 1219 keeps site_id=plan_item.site_id. site_of(soi) stays unchanged so input_values.siteId, input_fingerprint and the revision diff do not move; expand() untouched; item_id, depends_on, ponr and pinned routing carried unchanged by replace. Alternatives rejected: a mutating copy on PlanItem (frozen/shared with the dry-run preview), binding inside expand() (would change the preview), binding at insert time (soi not in scope in the insert loops; would split the rule from its call sites). See design.md Detailed design §1.",
+  "refs": [
+    "openspec/changes/bind-plan-items-to-their-site/design.md",
+    "services/orchestration/src/orchestration/plan_builder.py",
+    "services/orchestration/src/orchestration/commands.py",
+    "packages/fulfillment-dsl/src/galaxy_fulfillment_dsl/expand.py"
+  ],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5529"
+}

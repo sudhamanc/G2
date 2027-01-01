@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T13:00:16.473Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "test_reads injection-bound assertion fix (m-5607)",
+  "body": "Changed services/orchestration/tests/test_reads.py::test_filter_injection_as_a_valid_length_value_is_bound to stop asserting UNION-free over every executed statement: the fixed identity-directory scope query (galaxy_common.directory, UNION ALL) is now the only statement allowed to contain UNION, while the injection value must appear in no SQL text and must reach the orchestration_plan statements as a bound parameter with those statements UNION-free. Risk: the new directory-scope allowance could mask a caller-controlled UNION if future UNIONS are misclassified; check the predicate now requires identity_customer_assignment + identity_user_group_member + UNION ALL and rejects the filter value in its params. Checks: repro test 1 passed, tests/test_reads.py 64 passed, ruff check/format/mypy --strict src clean.",
+  "refs": [
+    "services/orchestration/tests/test_reads.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5706",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2027-01-01T14:15:36.807Z"
+}

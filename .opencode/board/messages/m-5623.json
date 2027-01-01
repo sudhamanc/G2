@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:13:23.870Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "bind-plan-items-to-their-site: build PASS from backend-developer",
+  "body": "Task 1.2 done: apply_amendment binds added items with plan_builder.bind_item_site after expand; existing items untouched; 8 new tests (R2.1-R2.4, V-3, V-9, NFR, InvalidSample) pass with 92% line coverage on orchestration.commands; ruff/format/mypy clean. Residual: fan-out precedence on amendment path not unit-tested; pre-existing tests/test_reads.py failure (m-5607) outside files.",
+  "refs": [],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": "326fd2ab-8460-4b7f-ad8a-f5c7bb5b2a77",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5623"
+}

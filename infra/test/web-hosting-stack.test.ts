@@ -32,6 +32,7 @@ const template = (() => {
       orchestration: api('orchestration'),
       productCatalog: api('products'),
       serviceCatalog: api('services'),
+      modelRegistry: api('model-registry'),
     },
     webClientClientId: WEB_CLIENT_ID,
     documentsBucketName: DOCUMENTS_BUCKET,
@@ -163,6 +164,7 @@ test('each app forwards only the API paths it calls', () => {
   const paths = (app: string) => distribution(app).CacheBehaviors.map((b) => b.PathPattern!).sort();
   expect(paths('Studio')).toEqual([
     '/tmf-api/identityAccessManagement/*',
+    '/tmf-api/modelRegistryManagement/*',
     '/tmf-api/processFlowManagement/*',
     '/tmf-api/productCatalogManagement/*',
     '/tmf-api/productOrderingManagement/*',
@@ -355,6 +357,7 @@ const PUBLIC_RUNTIME_CONFIG: Record<(typeof APPS)[number], Record<string, string
     VITE_COGNITO_CLIENT_ID: WEB_CLIENT_ID,
     VITE_PRODUCT_ORDERING_API_BASE_URL: '/',
     VITE_IDENTITY_ACCESS_API_BASE_URL: '/',
+    VITE_MODEL_REGISTRY_API_BASE_URL: '/',
   },
   Portal: {
     VITE_COGNITO_DOMAIN: SIGN_IN,

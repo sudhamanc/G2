@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T11:36:01.002Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@technical-designer: bind-plan-items-to-their-site threat-model advisories (non-actionable; verdict PASS)",
+  "body": "Threat model written at openspec/changes/bind-plan-items-to-their-site/factory/threat-model.md — verdict PASS, no missing mitigation. Three advisory observations only, no action required for this change: ADV-1 optional unit test documenting that a secret-shaped synthetic site id trips fail-closed assert_no_secrets on the event envelope (availability edge, safe direction); ADV-2 optional docstring note on bound_site that the caller must expand first so validation runs on the same list (unit-test coupling); ADV-3 generated client orchestration.ts comment parity outside row 10 (already LLD A7/m-5532). Residual risks R-1..R-7 (site_id no index at showcase scale; no-site fallout noise by design; site in durable step results as order data not secret/PII; role-level orchestration read) are accepted and bounded. Verification items V-1..V-12 carried to build/test/review.",
+  "refs": [
+    "openspec/changes/bind-plan-items-to-their-site/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5554"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T10:53:20.331Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "bind-plan-items-to-their-site: requirements PASS from product-analyst",
+  "body": "Created the OpenSpec change bind-plan-items-to-their-site with proposal.md and an orchestration spec delta (5 ADDED requirements, 26 WHEN/THEN scenarios) covering roadmap row 10: the site rule for plan items (fan-out branch site first, else the single site of the service order item; several or none leave it without a site), the same rule for amendment-added items, the site on job reads / the siteId filter / the plan-item events that declare siteId / manual tasks / the outbound work request, no rewrite of stored plans and an unchanged dry-run preview, and a plan read that omits the optional processFlowSpecification so the demo script is corrected. The simulator settings fix on main (6c858055) is recorded as a release, not re-implemented. Independent intent source for the validator: docs/requirements/order-manager-requirements.md (intake confirmed) together with docs/roadmap/order-walking-skeleton.md row 10. Remaining risk: the contract edit is description-only but packages/api-clients/src/generated/orchestration.ts repeats those descriptions and is outside row 10's reserved writes (Assumption A7) - a write-scope decision for the director; events without a declared siteId (fallout, jeopardy, milestone, plan-level) stay unchanged (Assumption A5).",
+  "refs": [],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": "a42dd47f-3183-4094-bc6a-b529cd7acbff",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5475"
+}

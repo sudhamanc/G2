@@ -1,0 +1,22 @@
+{
+  "ts": "2027-01-01T10:56:14.035Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD-2: admin query layer - one 'admin' key prefix, re-read on open, invalidation on settle, 403 clears",
+  "body": "All admin query keys live under one 'admin' prefix (distinct from the delivered 'identity' prefix used by Users and groups, so a 403 never clears that screen). Admin list queries use staleTime: 0 and refetchOnMount: 'always' (every screen open re-reads; retry: false inherited; no refetchInterval, no live subscription). Commands invalidate their affected list in onSettled so a 400/409 refusal refreshes it; a 403 calls the screen's refusal path, which runs removeQueries({ predicate: q => q.queryKey[0] === 'admin' }) and renders AccessRefused with reason and correlation id. Read state machine: pending -> loading skeleton; 403 -> AccessRefused; other error -> ErrorState with correlation id and Retry=refetch() (never EmptyState in place of an error); success with 0 rows -> EmptyState; success -> DataTable. The audit screen holds two independent list states and retries only the failed one. Alternatives rejected: a shared ScreenState component in packages/ui-kit (out of write scope), polling, client-side sorting.",
+  "refs": [
+    "openspec/changes/harden-studio-shell-and-admin/design.md"
+  ],
+  "to": [],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": "minor",
+  "owner": "delivery-planner",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5480"
+}
