@@ -1050,6 +1050,8 @@ def _registry_entry_body(
                 "transport": "rest",
                 "method": "GET",
                 "path": spec["status_path"],
+                # ADR-0018: the hub refuses a path placeholder without an entry here.
+                "pathParams": {"id": spec["work_ref_field"]},
                 "completion": "sync",
                 "responseMapping": f"{sys_id}-getwork-resp",
             },

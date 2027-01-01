@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from typing import Any
+
+import pytest
+
 from fulfillment_core.plan import compute_plan
 from fulfillment_core.profile import VendorProfile, WorkTypeDef
 from fulfillment_core.rng import work_id
@@ -65,7 +69,6 @@ def test_padded_ms_is_lexicographically_numeric() -> None:
 
 
 def test_work_item_round_trip_and_ttl(store: object) -> None:
-    from typing import Any
 
     s: Any = store
     wid = work_id(
@@ -147,7 +150,6 @@ def test_work_item_round_trip_and_ttl(store: object) -> None:
 
 
 def test_gsi1_time_ordered_pagination_newest_first(store: object) -> None:
-    from typing import Any
 
     s: Any = store
     base = 1_700_000_000_000
@@ -187,7 +189,6 @@ def test_gsi1_time_ordered_pagination_newest_first(store: object) -> None:
 
 
 def test_gsi2_due_and_undelivered_query(store: object) -> None:
-    from typing import Any
 
     s: Any = store
     base = 1_700_000_000_000
@@ -235,3 +236,28 @@ def test_deterministic_record_ids(store: object) -> None:
     )
     rej = rejection_record_id("demo-seed-1", "happy-path", "k1", 2)
     assert rej.startswith("rej-") and len(rej) == 16
+
+
+def test_update_config_separates_set_and_remove_clauses(
+    store: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Setting one field while clearing another sends a valid expression.
+
+    Regression: the clauses were joined with a comma. DynamoDB refuses that
+    (``Syntax error; token: "REMOVE"``) but moto accepts it, so the expression
+    text itself is checked.
+    """
+    sent: list[str] = []
+    real = store._table.update_item
+
+    def spy(**kwargs: Any) -> Any:
+        sent.append(kwargs["UpdateExpression"])
+        return real(**kwargs)
+
+    monkeypatch.setattr(store._table, "update_item", spy)
+    store.update_config({"scenario": "partial-failure", "callbackUrl": None})
+
+    assert sent == ["SET #scenario = :scenario REMOVE #callbackUrl"]
+    config = store.get_config()
+    assert config["scenario"] == "partial-failure"
+    assert "callbackUrl" not in config

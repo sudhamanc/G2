@@ -587,6 +587,23 @@ def test_walking_skeleton_demo__contract__integration_systems_match_integration_
     assert oso["operations"][1]["path"] == "/v1/provisioningJobs/{id}"
 
 
+def test_walking_skeleton_demo__contract__pattern_passes_the_service_catalog_checks(
+    document: dict[str, Any],
+) -> None:
+    """The pattern and rule condition pass the real fulfillment-DSL validation."""
+    from galaxy_fulfillment_dsl.conditions import parse_condition
+    from service_catalog.known_systems import ConfigKnownSystems
+    from service_catalog.patterns import _validated
+
+    pattern = document["fulfillmentPattern"]
+    _validated(pattern["steps"], pattern["dslVersion"], ConfigKnownSystems.from_env({}))
+    declared = {
+        item["name"]: item["valueType"]
+        for item in document["productSpecification"]["characteristics"]
+    }
+    assert parse_condition(document["decompositionRule"]["condition"], declared)
+
+
 def test_walking_skeleton_demo__contract__twelve_mappings_match_integration_hub_mapping_create(
     contracts: dict[str, Any], document: dict[str, Any]
 ) -> None:
