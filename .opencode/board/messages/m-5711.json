@@ -18,8 +18,10 @@
   "stage": "build",
   "severity": "minor",
   "owner": "test-engineer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-5711"
+  "id": "m-5711",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T16:44:07.003Z"
 }

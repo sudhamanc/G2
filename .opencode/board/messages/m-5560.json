@@ -22,8 +22,10 @@
   "stage": "build",
   "severity": null,
   "owner": null,
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-5560"
+  "id": "m-5560",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T16:43:56.119Z"
 }

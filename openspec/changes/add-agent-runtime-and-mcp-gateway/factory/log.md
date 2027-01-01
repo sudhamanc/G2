@@ -296,3 +296,15 @@ Task 6.4 complete. infra/test/capability-routing-stack.test.ts gains Galaxy-dev-
 - Issues: none
 - Decision: Task 6.4 PASS: the capability-routing test now pins 31 delivered stacks with Galaxy-dev-AgentRuntime added and the exact-set/no-capability-routing assertions unchanged; full infra suite 37 suites/876 tests pass, typecheck/lint/nag-clean 31-stack synth pass; galaxy.ts wiring and model-registry prop/audience/test were already verified; m-5899 closed.
 - Model: cmaclab/deepseek-v4.1-flash#high
+## 51. docs · tech-writer · PASS · 2027-01-01T16:13:34Z
+Delivered tasks 8.1, 8.2 and 8.3: agents/sample-agent/README.md, agents/sample-agent/evals/README.md, docs/runbooks/agent-runtime-and-mcp-gateway.md and docs/demo/add-agent-runtime-and-mcp-gateway.md. The READMEs cover module layout, names-only env table, per-request profile resolution, the gateway targets/allowlists, the confirmation/permission gate, the audit table, eval format/seven cases/PENDING/exit rules, commands and adoption. The runbook covers what changed, deploy order and release gate, operator binding/secret actions, deploy-stage smoke checks (/ping Healthy), troubleshooting, rotation, rollback/teardown, cost note and residual risk status. The demo walks the proposal story beat by beat with exact steps and observable results. Only the four declared files were written; no code, tests, tasks.md, design.md, proposal.md or specs edited.
+- Artifacts: agents/sample-agent/README.md, agents/sample-agent/evals/README.md, docs/runbooks/agent-runtime-and-mcp-gateway.md, docs/demo/add-agent-runtime-and-mcp-gateway.md
+- Issues: none
+- Decision: Docs gate met: four declared doc files written (sample-agent README, evals README, runbook, demo), verification commands pass, strict validation passes, no secret values, only the four docs added.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 52. test · test-engineer · PASS · 2027-01-01T16:52:50Z
+Contract 23, integration 37 plus 1 cloud skipped, security 28 passed; sample-agent 787 at 93% lines, agent-tracing 98 at 97%, infra 876; evals 6 pass and 1 pending; strict validation valid; synth nag-clean; audits clean; all 39 ai-agents and 19 model-registry scenarios mapped to passing tests; digest be17e778 stable; all 18 review-request threads replied and fixed. Advisories OBS-1 and OBS-2 pre-existing.
+- Artifacts: openspec/changes/add-agent-runtime-and-mcp-gateway/factory/test-report.md
+- Issues: OBS-1 (minor, test-engineer): Pre-existing cross-module contract harness coupling; each module alone is green.; OBS-2 (minor, devops-engineer): Pre-existing dev-only npm audit findings; --omit=dev is 0.
+- Decision: Test gate met: contract 23, integration 37 (+1 cloud skip), security 28; sample-agent 787 at 93%, agent-tracing 98 at 97%, infra 876; evals 6 pass/1 pending; all 39+19 scenarios mapped; digest be17e778; deployed checks remain.
+- Model: cmaclab/deepseek-v4.1-flash#high
