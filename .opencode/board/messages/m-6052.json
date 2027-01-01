@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T18:19:21.643Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: fix-round 2 re-test PASS — F12/F13 independent regression coverage and combined-suite results recorded",
+  "body": "Re-test after fix round 2 PASS on fixed implementation. Digest 3e575956a8af077f7d8d0922a78cee9f3f7a883f37e6818a766e5bc9cbb798a9 stable before/after final suites; validation receipt aa388b77-4c95-4d9c-bcc6-e5ec399dba41:1 current. Fresh this run: contract 23 passed; integration 39 passed + 1 cloud skipped; security 30 passed; combined integration+security 69 passed + 1 skipped in both orders (integration-first 49.84s, security-first 40.97s); sample-agent 809 passed 0 warnings at 94% lines (runtime/metrics.py 100%); agent-tracing 98 passed 97%; infra jest 876 passed; evals 6 pass/1 pending; ruff/format/mypy clean; infra typecheck exit 0; openspec strict valid. Independent F12 coverage added: integration two-thread barrier test producing two complete distinct EMF documents (values [1.0], no cross-contamination, no PowertoolsUserWarning) and security foreign-buffer isolation test (class-level Powertools buffer cleared then preloaded with HandlerInvocation; two runtime audit write failures emit only AgentAuditWriteFailed docs; foreign flush afterwards emits its own untouched OtherNamespace doc). Both pass alone and in combined runs in both orders; order-dependence gone. Developer unit:test_metrics.py 5 tests also pass. factory/test-report.md updated with round-2 coverage, combined-suite rows, new digest, coverage and fresh latency baseline; all 39+19 scenarios mapped. Files changed by this stage: tests/integration/test_agent_runtime_and_mcp_gateway.py, tests/security/test_agent_runtime_and_mcp_gateway.py, openspec/changes/add-agent-runtime-and-mcp-gateway/factory/test-report.md. Risky spots to check: foreign-buffer test clears the Powertools class-level buffer at setup for order independence (finally clears again); concurrency test asserts two documents via stdout parsing; report records combined both orders.",
+  "refs": [
+    "tests/integration/test_agent_runtime_and_mcp_gateway.py",
+    "tests/security/test_agent_runtime_and_mcp_gateway.py",
+    "openspec/changes/add-agent-runtime-and-mcp-gateway/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6052"
+}

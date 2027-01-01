@@ -54,7 +54,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Final, NoReturn, cast
 
-from aws_lambda_powertools import Logger, Metrics
+from aws_lambda_powertools import Logger
 from galaxy_agent_tracing import (
     AgentRequestContext,
     TracingHandle,
@@ -91,6 +91,9 @@ from galaxy_sample_agent.runtime import (
     prompt,
     secrets_cache,
 )
+from galaxy_sample_agent.runtime import (
+    metrics as metrics_module,
+)
 from galaxy_sample_agent.runtime.app import InvocationRequest
 from galaxy_sample_agent.runtime.gateway_client import (
     GatewayMcpClient,
@@ -114,7 +117,9 @@ __all__ = [
 ]
 
 _logger = Logger(service="sample-agent")
-_metrics = Metrics(namespace="Galaxy", service="sample-agent")
+#: Metrics seam (tests inject a recording double); ``None`` emits through the
+#: isolated per-event provider in ``runtime/metrics.py``.
+_metrics: Any = None
 
 #: Operation name of a chat turn on the trace (``sample-agent:chat``).
 OPERATION: Final[str] = "chat"
@@ -324,40 +329,6 @@ def _update_trace_usage(handle: TracingHandle, usage: CacheUsage) -> None:
         )
     except Exception:  # noqa: BLE001 — tracing fails open, never the request
         return
-
-
-def _publish_metrics(
-    *,
-    dimensions: Mapping[str, str],
-    metrics: Sequence[tuple[str, str, float]],
-) -> None:
-    """Publish one EMF metric set and clear the provider state after it.
-
-    Powertools writes EMF only on a flush (the runtime is a container, not a
-    decorated Lambda handler). ``flush_metrics`` emits the set and clears the
-    provider's metric and dimension state, so nothing leaks into the next
-    emission in a warm container; metric emission is best-effort and never
-    fails the request. The metrics object is a seam: the production Powertools
-    provider implements the flush/clear contract, while an injected recording
-    double that only records calls is tolerated.
-    """
-    flush_metrics = getattr(_metrics, "flush_metrics", None)
-    clear_metrics = getattr(_metrics, "clear_metrics", None)
-    try:
-        for name, dimension_value in dimensions.items():
-            _metrics.add_dimension(name, dimension_value)
-        for metric_name, unit, metric_value in metrics:
-            _metrics.add_metric(metric_name, unit, metric_value)
-        if callable(flush_metrics):
-            flush_metrics()
-    except Exception as exc:  # noqa: BLE001 — metrics never fail the request
-        _logger.warning(
-            "metric_emission_failed",
-            extra={"metric_namespace": "Galaxy", "error_type": type(exc).__name__},
-        )
-    finally:
-        if callable(clear_metrics):
-            clear_metrics()
 
 
 class _UsageRecordingLlm(BaseLlm):
@@ -1239,7 +1210,8 @@ class Runtime:
                 "cache_ratio": round(usage.cache_ratio, 4),
             },
         )
-        _publish_metrics(
+        metrics_module.publish_metric_set(
+            seam=_metrics,
             dimensions={"Agent": self._agent_name, "ModelProfile": profile_name},
             metrics=[
                 ("ModelInputTokens", "Count", usage.input_tokens),

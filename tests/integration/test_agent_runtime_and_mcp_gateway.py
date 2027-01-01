@@ -55,6 +55,7 @@ import json
 import logging
 import os
 import sys
+import threading
 import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -90,6 +91,7 @@ from galaxy_sample_agent.runtime import (  # noqa: E402
     entrypoint,
     gateway_client,
     m2m,
+    metrics as runtime_metrics_module,
     model as model_module,
     secrets_cache,
 )
@@ -1338,6 +1340,85 @@ def test_model_registry__fallback_profile_is_used_on_primary_failure__fallback_m
             isinstance(warning.message, PowertoolsUserWarning)
             for warning in recwarn.list
         )
+
+
+def test_model_registry__fallback_profile_is_used_on_primary_failure__two_concurrent_emissions_produce_complete_emf_documents_without_loss(
+    capsys: pytest.CaptureFixture[str],
+    recwarn: pytest.WarningsRecorder,
+) -> None:
+    """Review-code F12 regression: two concurrent metric sets published through
+    the shared runtime emitter produce two complete, correctly dimensioned EMF
+    documents — no merged dimensions, no duplicated or lost metric value, and
+    no ``PowertoolsUserWarning``.
+
+    Two threads are released together at a barrier; one emits a successful
+    fallback set (``reasoning`` -> ``fast``) and the other a failed fallback
+    set (``slow`` -> ``tiny``)."""
+    barrier = threading.Barrier(2)
+    failures: list[BaseException] = []
+
+    def emit(primary: str, fallback: str, failed: bool) -> None:
+        try:
+            barrier.wait(timeout=5)
+            metric_set = [("ModelFallbackUsed", "Count", 1)]
+            if failed:
+                metric_set.append(("ModelFallbackFailed", "Count", 1))
+            runtime_metrics_module.publish_metric_set(
+                dimensions={
+                    "Agent": AGENT_NAME,
+                    "PrimaryProfile": primary,
+                    "FallbackProfile": fallback,
+                },
+                metrics=metric_set,
+            )
+        except BaseException as exc:  # noqa: BLE001 - record the worker failure
+            failures.append(exc)
+
+    threads = [
+        threading.Thread(target=emit, args=("reasoning", "fast", False)),
+        threading.Thread(target=emit, args=("slow", "tiny", True)),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+
+    assert failures == []
+    documents = _emf_documents(capsys.readouterr().out)
+    assert len(documents) == 2, "two concurrent emissions produce two EMF documents"
+    by_primary = {document["PrimaryProfile"]: document for document in documents}
+    assert set(by_primary) == {"reasoning", "slow"}
+
+    reasoning = by_primary["reasoning"]
+    reasoning_definition = reasoning["_aws"]["CloudWatchMetrics"][0]
+    assert reasoning_definition["Namespace"] == "Galaxy"
+    assert [metric["Name"] for metric in reasoning_definition["Metrics"]] == [
+        "ModelFallbackUsed"
+    ]
+    assert reasoning["Agent"] == AGENT_NAME
+    assert reasoning["FallbackProfile"] == "fast"
+    assert reasoning["ModelFallbackUsed"] == [1.0]
+    assert "ModelFallbackFailed" not in reasoning
+    assert "slow" not in json.dumps(reasoning)
+    assert "tiny" not in json.dumps(reasoning)
+
+    slow = by_primary["slow"]
+    slow_definition = slow["_aws"]["CloudWatchMetrics"][0]
+    assert slow_definition["Namespace"] == "Galaxy"
+    assert sorted(metric["Name"] for metric in slow_definition["Metrics"]) == [
+        "ModelFallbackFailed",
+        "ModelFallbackUsed",
+    ]
+    assert slow["Agent"] == AGENT_NAME
+    assert slow["FallbackProfile"] == "tiny"
+    assert slow["ModelFallbackUsed"] == [1.0]
+    assert slow["ModelFallbackFailed"] == [1.0]
+    assert "reasoning" not in json.dumps(slow)
+    assert "fast" not in json.dumps(slow)
+
+    assert not any(
+        isinstance(warning.message, PowertoolsUserWarning) for warning in recwarn.list
+    )
 
 
 def test_model_registry__fallback_profile_is_used_on_primary_failure__no_fallback_on_a_rejected_request_401_yields_model_provider_config_error(

@@ -18,7 +18,7 @@ from typing import Any, Final
 from urllib.parse import urlencode, urlsplit
 
 import openai
-from aws_lambda_powertools import Logger, Metrics
+from aws_lambda_powertools import Logger
 from google.adk.models.lite_llm import LiteLlm
 from litellm.exceptions import (
     APIConnectionError,
@@ -30,6 +30,7 @@ from litellm.exceptions import (
 )
 from pydantic import SecretStr
 
+from galaxy_sample_agent.runtime import metrics as metrics_module
 from galaxy_sample_agent.runtime import profile as profile_module
 from galaxy_sample_agent.runtime import secrets_cache
 
@@ -118,7 +119,9 @@ FALLBACK_USED_METRIC: Final[str] = "ModelFallbackUsed"
 FALLBACK_FAILED_METRIC: Final[str] = "ModelFallbackFailed"
 
 _logger = Logger(service="sample-agent")
-_metrics = Metrics(namespace="Galaxy", service="sample-agent")
+#: Metrics seam (tests inject a recording double); ``None`` emits through the
+#: isolated per-event provider in ``runtime/metrics.py``.
+_metrics: Any = None
 
 
 def model_string(provider: str, model_id: str) -> str:
@@ -587,43 +590,6 @@ def classify_provider_failure(exc: BaseException) -> str | None:
     return None
 
 
-def _publish_metrics(
-    *,
-    dimensions: Mapping[str, str],
-    metrics: Sequence[tuple[str, str, float]],
-) -> None:
-    """Publish one EMF metric set and clear the provider state after it.
-
-    Powertools writes EMF only when a metric set is flushed (the runtime is a
-    container, not a decorated Lambda handler). ``flush_metrics`` emits the
-    set and clears the provider's metric and dimension state, so nothing leaks
-    into the next emission in a warm container; metric emission is best-effort
-    and never fails the call. The metrics object is a seam: the production
-    Powertools provider implements the flush/clear contract, while an injected
-    recording double that only records calls is tolerated.
-    """
-    flush_metrics = getattr(_metrics, "flush_metrics", None)
-    clear_metrics = getattr(_metrics, "clear_metrics", None)
-    try:
-        for name, dimension_value in dimensions.items():
-            _metrics.add_dimension(name, dimension_value)
-        for metric_name, unit, metric_value in metrics:
-            _metrics.add_metric(metric_name, unit, metric_value)
-        if callable(flush_metrics):
-            flush_metrics()
-    except Exception as exc:  # noqa: BLE001 — metrics never fail the call
-        _logger.warning(
-            "metric_emission_failed",
-            extra={
-                "metric_namespace": "Galaxy",
-                "error_type": type(exc).__name__,
-            },
-        )
-    finally:
-        if callable(clear_metrics):
-            clear_metrics()
-
-
 def _emit_fallback_observability(
     *,
     agent: str,
@@ -643,7 +609,8 @@ def _emit_fallback_observability(
     metric_set: list[tuple[str, str, float]] = [(FALLBACK_USED_METRIC, "Count", 1)]
     if result != "ok":
         metric_set.append((FALLBACK_FAILED_METRIC, "Count", 1))
-    _publish_metrics(
+    metrics_module.publish_metric_set(
+        seam=_metrics,
         dimensions={
             "Agent": agent,
             "PrimaryProfile": primary_profile,

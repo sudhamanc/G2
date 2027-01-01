@@ -81,6 +81,7 @@ from typing import Any
 import jwt
 import pytest
 import yaml
+from aws_lambda_powertools import Metrics
 from aws_lambda_powertools.metrics.base import PowertoolsUserWarning
 from fastapi.testclient import TestClient
 from galaxy_agent_tracing.setup import TracingHandle
@@ -1586,6 +1587,79 @@ def test_ai_agents__side_effecting_tool_calls_require_explicit_permit_and_confir
             "AgentAuditWriteFailed"
         ]
         assert document["AgentAuditWriteFailed"] == [1.0]
+    assert not any(
+        isinstance(warning.message, PowertoolsUserWarning) for warning in recwarn.list
+    )
+
+
+def test_ai_agents__side_effecting_tool_calls_require_explicit_permit_and_confirmed_intent__foreign_metrics_buffer_does_not_merge_or_get_cleared_by_audit_emf(
+    capsys: pytest.CaptureFixture[str],
+    recwarn: pytest.WarningsRecorder,
+) -> None:
+    """Review-code F12 regression (order independence): a foreign Powertools
+    ``Metrics`` buffer already holding ``HandlerInvocation`` (for example
+    ``galaxy_common``'s handler metric) is neither merged into the runtime's
+    audit EMF documents nor flushed or cleared by them; flushing the foreign
+    buffer afterwards still emits its own untouched document.
+
+    This reproduces the combined-suite failure deterministically: the old
+    class-level shared buffer emitted ``['HandlerInvocation',
+    'AgentAuditWriteFailed']`` and cleared the foreign metric."""
+    foreign = Metrics(namespace="OtherNamespace", service="other-service")
+    # Start from an empty Powertools class-level buffer so this test is
+    # independent of process state left by earlier tests in the same run.
+    foreign.clear_metrics()
+    foreign.add_metric("HandlerInvocation", "Count", 1)
+    try:
+        with runtime_stack(audit_writer=RaisingAuditSink()) as stack:
+            user_token = stack.token("u-1", ())
+            _proposal, pending = _propose(
+                stack,
+                user_token,
+                session_id="sess-sec-foreign",
+                correlation="corr-sec-foreign-1",
+            )
+            refused = _confirm(
+                stack,
+                user_token,
+                pending,
+                session_id="sess-sec-foreign",
+                correlation="corr-sec-foreign-2",
+            )
+            assert refused["status"] == "refused", refused
+            assert refused["refusal"] == {
+                "tool": "updateProductSpecification",
+                "reason": "permission_denied",
+            }
+            assert stack.gateway_tool_calls("updateProductSpecification") == []
+            assert stack.catalog.requests == []
+            assert stack.catalog.lifecycle_status("ps-1") == "test"
+
+        runtime_documents = _emf_documents(capsys.readouterr().out)
+        assert len(runtime_documents) == 2, "one EMF set per failed audit write"
+        for document in runtime_documents:
+            metrics_definition = document["_aws"]["CloudWatchMetrics"][0]
+            assert metrics_definition["Namespace"] == "Galaxy"
+            assert [metric["Name"] for metric in metrics_definition["Metrics"]] == [
+                "AgentAuditWriteFailed"
+            ]
+            assert document["AgentAuditWriteFailed"] == [1.0]
+            assert "HandlerInvocation" not in json.dumps(document)
+
+        # The foreign buffer is still intact: flushing it emits its own
+        # untouched document and does not carry the runtime metric.
+        foreign.flush_metrics()
+        foreign_documents = _emf_documents(capsys.readouterr().out)
+        assert len(foreign_documents) == 1
+        foreign_definition = foreign_documents[0]["_aws"]["CloudWatchMetrics"][0]
+        assert foreign_definition["Namespace"] == "OtherNamespace"
+        assert [metric["Name"] for metric in foreign_definition["Metrics"]] == [
+            "HandlerInvocation"
+        ]
+        assert foreign_documents[0]["HandlerInvocation"] == [1.0]
+        assert "AgentAuditWriteFailed" not in json.dumps(foreign_documents[0])
+    finally:
+        foreign.clear_metrics()
     assert not any(
         isinstance(warning.message, PowertoolsUserWarning) for warning in recwarn.list
     )

@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T17:47:29.416Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory F13 (nit): _publish_metrics duplicated in model/entrypoint/audit",
+  "body": "Advisory nit, non-actionable. The F1 fix copied the same ~25-line _publish_metrics emitter into runtime/model.py:590-628, runtime/entrypoint.py:329-362 and runtime/audit.py:308-333 (audit's without the dimensions argument). Consolidate into one shared runtime helper carrying the F12 lock/fresh-provider semantics in a single place. See review-code.md F13.",
+  "refs": [
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/model.py",
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/entrypoint.py",
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/audit.py"
+  ],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "agent-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6037"
+}

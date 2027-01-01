@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T17:57:55.576Z",
+  "author": "agent-developer",
+  "kind": "answer",
+  "thread": "m-6037",
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "F13 addressed together with F12: the three duplicated _publish_metrics helpers were removed from runtime/model.py, runtime/entrypoint.py and runtime/audit.py and replaced by one shared runtime/metrics.py::publish_metric_set that carries the isolated-provider and process-wide-lock semantics. tests/test_metrics.py::test_metrics__all_runtime_call_sites_emit_through_the_shared_emitter asserts the model fallback, entrypoint cache-usage and audit write-failure call sites all route through it.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6046"
+}

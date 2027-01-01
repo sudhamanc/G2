@@ -1923,3 +1923,44 @@ def test_model__fallback_metrics_are_emitted_as_emf_and_dimensions_do_not_leak(
     assert not any(
         isinstance(warning.message, PowertoolsUserWarning) for warning in recwarn.list
     )
+
+
+def test_model__fallback_metric_is_isolated_from_a_foreign_shared_metrics_buffer(
+    capsys: pytest.CaptureFixture[str],
+    recwarn: pytest.WarningsRecorder,
+) -> None:
+    """Review-code F12 regression: a foreign ``Metrics()`` in the process (for
+    example ``galaxy_common``'s handler metrics adding ``HandlerInvocation``)
+    shares the Powertools class-level metric/dimension buffers with any
+    module-level ``Metrics`` instance. Flushing the fallback metric must emit
+    only the fallback document and must neither merge that foreign metric into
+    it nor wipe the foreign buffer."""
+    foreign = Metrics(namespace="OtherNamespace", service="other-service")
+    foreign.add_metric("HandlerInvocation", "Count", 1)
+    try:
+        model_module._emit_fallback_observability(
+            agent="sample-agent",
+            correlation_id="corr-isolated",
+            primary_profile="reasoning",
+            fallback_profile="fast",
+            primary_error_category="timeout",
+            result="ok",
+        )
+
+        documents = _emf_documents(capsys.readouterr().out)
+        assert len(documents) == 1
+        document = documents[0]
+        definition = document["_aws"]["CloudWatchMetrics"][0]
+        assert definition["Namespace"] == "Galaxy"
+        assert [metric["Name"] for metric in definition["Metrics"]] == [
+            "ModelFallbackUsed"
+        ]
+        assert "HandlerInvocation" not in json.dumps(document)
+        # The foreign buffer is neither flushed into our document nor cleared.
+        assert "HandlerInvocation" in foreign.provider.metric_set
+        assert not any(
+            isinstance(warning.message, PowertoolsUserWarning)
+            for warning in recwarn.list
+        )
+    finally:
+        foreign.clear_metrics()

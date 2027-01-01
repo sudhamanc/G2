@@ -19,10 +19,13 @@
   "stage": "review-code",
   "severity": "major",
   "owner": "agent-developer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
   "id": "m-5994",
   "fixedBy": "agent-developer",
-  "fixedTs": "2027-01-01T17:25:28.916Z"
+  "fixedTs": "2027-01-01T17:25:28.916Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2027-01-01T17:47:30.792Z",
+  "closedTs": "2027-01-01T17:47:31.289Z"
 }

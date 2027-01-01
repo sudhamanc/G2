@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T17:44:52.138Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: review-security PASS from security-reviewer",
+  "body": "Second security-review cycle after fix round 1: PASS. No blocker or major finding. F1 fix verified: one Powertools EMF metric set per event flushed and cleared, no dimension leak, dimensions limited to Agent/ModelProfile/PrimaryProfile/FallbackProfile and log extras carry no token, secret, email or caller identifier. F2 fix verified: gateway discovery, M2M token, auth-config and unexpected-escape failures return contained JSON 500 configuration_error bodies echoing X-Correlation-Id, leaking no URL/traceback/token/exception text, with no model call or component request; auth config resolved once at startup. Prior threat-model controls still hold on digest d130cc71. Five minor advisories carried open and non-blocking; deployed checks deferred to deploy stage.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "81a21356-98a4-4715-9d5a-7015501ce7ea",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6036"
+}

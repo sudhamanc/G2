@@ -1,0 +1,30 @@
+{
+  "ts": "2027-01-01T17:47:29.416Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@agent-developer: major — Powertools Metrics class-level shared state: concurrent emissions race and new F1 regression test is order-dependent",
+  "body": "Cycle-2 review F12 (major, CHANGES_REQUESTED). Powertools 3.41.0 Metrics binds every instance to class-level dicts (self.metric_set = self._metrics; Metrics().metric_set is Metrics().metric_set is True), so model/entrypoint/audit _metrics share one metric_set/dimension_set, and so does any other Metrics() in the process (galaxy_common.observability used by the delivered model-registry handler adds HandlerInvocation). _publish_metrics (model.py:590-628, entrypoint.py:329-362, audit.py:308-333) runs add_dimension -> add_metric -> flush_metrics -> clear_metrics with no lock; app.py:243 calls the sync handler via run_in_threadpool, so concurrent /invocations requests (design allows up to 10 concurrent sessions) can merge/mis-attribute/drop metric sets, and the finally clear_metrics can wipe another emitter's pending set. Reproduced failing test: uv run pytest tests/integration/test_agent_runtime_and_mcp_gateway.py tests/security/test_agent_runtime_and_mcp_gateway.py -q -> 1 failed, 66 passed, 1 skipped; tests/security/...::test_ai_agents__side_effecting_tool_calls_require_explicit_permit_and_confirmed_intent__audit_write_failure_keeps_a_refusal_refused fails with AssertionError: assert ['HandlerInvocation', 'AgentAuditWriteFailed'] == ['AgentAuditWriteFailed']; security alone 29 passed, reverse order 67 passed/1 skipped, integration alone 38 passed/1 skipped. Fix: one shared emitter (see F13) that does not rely on the class-level buffer — build a fresh provider per emission (Metrics(provider=AmazonCloudWatchEMFProvider(namespace='Galaxy', service='sample-agent', metric_set={}, dimension_set={}, metadata_set={}, default_dimensions={}))) or hold a process-wide threading.Lock across add_dimensions->add_metric->flush->clear; add a two-thread concurrency test producing two complete correctly-dimensioned EMF documents; make the security test order-independent (inject a fresh provider at the audit._metrics seam or clear Metrics().clear_metrics() in a fixture before asserting its own document(s)) and re-run the two suites as one command, recording the result in factory/test-report.md. Full detail: openspec/changes/add-agent-runtime-and-mcp-gateway/factory/review-code.md F12.",
+  "refs": [
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/model.py",
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/entrypoint.py",
+    "agents/sample-agent/src/galaxy_sample_agent/runtime/audit.py",
+    "tests/security/test_agent_runtime_and_mcp_gateway.py",
+    "tests/integration/test_agent_runtime_and_mcp_gateway.py"
+  ],
+  "to": [
+    "agent-developer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "agent-developer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6038",
+  "fixedBy": "agent-developer",
+  "fixedTs": "2027-01-01T17:57:55.911Z"
+}

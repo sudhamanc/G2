@@ -26,14 +26,16 @@ import os
 import re
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Final, Protocol, runtime_checkable
 
 import boto3
-from aws_lambda_powertools import Logger, Metrics
+from aws_lambda_powertools import Logger
 from boto3.dynamodb.types import TypeSerializer
+
+from galaxy_sample_agent.runtime import metrics as metrics_module
 
 __all__ = [
     "AUDIT_CONDITION_EXPRESSION",
@@ -98,7 +100,9 @@ _ULID_RE = re.compile(r"^[0-9A-HJKMNP-TV-Z]{26}$")
 _CROCKFORD32: Final = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
 _logger = Logger()
-_metrics = Metrics(namespace="Galaxy", service="sample-agent")
+#: Metrics seam (tests inject a recording double); ``None`` emits through the
+#: isolated per-event provider in ``runtime/metrics.py``.
+_metrics: Any = None
 _type_serializer = TypeSerializer()
 
 
@@ -305,36 +309,12 @@ def build_audit_item(record: AuditRecord, *, now: float, ulid: str) -> dict[str,
     return item
 
 
-def _publish_metrics(*, metrics: Sequence[tuple[str, str, float]]) -> None:
-    """Publish one EMF metric set and clear the provider state after it.
-
-    Powertools writes EMF only on a flush; ``flush_metrics`` emits the set and
-    clears the provider's state so nothing leaks into the next emission in a
-    warm container. Metric emission is best-effort and never fails the audit
-    path. The metrics object is a seam: the production Powertools provider
-    implements the flush/clear contract, while an injected recording double
-    that only records calls is tolerated.
-    """
-    flush_metrics = getattr(_metrics, "flush_metrics", None)
-    clear_metrics = getattr(_metrics, "clear_metrics", None)
-    try:
-        for metric_name, unit, metric_value in metrics:
-            _metrics.add_metric(metric_name, unit, metric_value)
-        if callable(flush_metrics):
-            flush_metrics()
-    except Exception as exc:  # noqa: BLE001 — metrics never fail the audit path
-        _logger.warning(
-            "metric_emission_failed",
-            extra={"metric_namespace": "Galaxy", "error_type": type(exc).__name__},
-        )
-    finally:
-        if callable(clear_metrics):
-            clear_metrics()
-
-
 def _log_write_failure(record: AuditRecord, error: Exception) -> None:
     """Log and count an audit append failure without leaking internal detail."""
-    _publish_metrics(metrics=[(AUDIT_WRITE_FAILED_METRIC, "Count", 1)])
+    metrics_module.publish_metric_set(
+        seam=_metrics,
+        metrics=[(AUDIT_WRITE_FAILED_METRIC, "Count", 1)],
+    )
     _logger.warning(
         "agent_audit_write_failed",
         extra={

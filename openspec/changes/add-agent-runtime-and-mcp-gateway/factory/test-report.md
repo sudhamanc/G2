@@ -2,8 +2,8 @@
 
 Verdict: PASS
 Validation receipt: aa388b77-4c95-4d9c-bcc6-e5ec399dba41:1
-Implementation digest: d130cc71007565dd0db31aa303e7134a2888106983b740d29ddb8303b997873e
-Run: 2027-01-01T17:37:30Z · d9fc103e5333b9dbd233d3dc344dbafc9902e6b7 (fix-round 1 working tree) · test stage re-test
+Implementation digest: 3e575956a8af077f7d8d0922a78cee9f3f7a883f37e6818a766e5bc9cbb798a9
+Run: 2027-01-01T18:17:18Z · e1c687ffdbacecce7654a1960903320162fa999d (fix-round 2 working tree) · test stage re-test
 
 Test-reference abbreviations: `unit:` = `agents/sample-agent/tests/`; `tracing:` =
 `packages/agent-tracing/tests/`; `ctr:` = `tests/contract/test_agent_runtime_and_mcp_gateway.py`;
@@ -13,16 +13,21 @@ Test-reference abbreviations: `unit:` = `agents/sample-agent/tests/`; `tracing:`
 contract/security modules; `evalset:` = `agents/sample-agent/evals/cases/sample-agent.yaml` cases run
 by `python -m galaxy_sample_agent.evals.runner --mode deterministic`. Every row below maps to at least
 one passing automated test in this re-test; the digest was identical before and after the final suites
-(`d130cc71007565dd0db31aa303e7134a2888106983b740d29ddb8303b997873e`, stable across the final
-contract/integration/security/eval/infra runs).
+(`3e575956a8af077f7d8d0922a78cee9f3f7a883f37e6818a766e5bc9cbb798a9`, stable across the final
+sample-agent/agent-tracing/contract/integration/security/combined-suite/eval/infra runs).
 
-This is the test-stage re-test after review-code fix round 1 (`factory/log.md` entry 55): F1 (Powertools
-EMF metrics never flushed and metric dimensions leaking across requests), F2 (gateway `tools/list` and
-auth-configuration failures escaping as an unhandled plain 500 without `X-Correlation-Id`) and advisory
-F10 (two Powertools warnings in the sample-agent suite). The implementation was fixed by the owning
-developers; this stage added independent regression coverage in the three new suites, re-ran all suites
-and package checks on the fixed code and updated this report. All 39 ai-agents and 19 model-registry
-scenarios remain mapped to passing tests (0 unmapped, 0 failing).
+This is the test-stage re-test after review-code cycle-2 fix round 2 (`factory/log.md` entry 60): F12
+(Powertools 3.41.0 `Metrics` class-level shared metric/dimension state — concurrent runtime emissions
+could merge, mis-attribute or lose metric sets, and the F1 audit EMF regression test was order-dependent
+in a combined integration+security run), nit F13 (triplicated `_publish_metrics`) and advisory
+A-F12-REPORT (record the combined-suite result in this report). Review-code cycle 1 findings F1/F2 were
+already verified fixed and advisory F10 addressed in the previous re-test. The implementation was fixed
+by the owning developer in fix round 2 (`agents/sample-agent/src/galaxy_sample_agent/runtime/metrics.py`
+shared emitter plus model/entrypoint/audit routing and `tests/test_metrics.py`); this stage added
+independent concurrency and foreign-buffer isolation regression tests in `tests/integration` and
+`tests/security`, re-ran the three suites and the combined integration+security suite in both orders on
+the fixed code, re-ran the full affected suites and package checks, and updated this report. All 39
+ai-agents and 19 model-registry scenarios remain mapped to passing tests (0 unmapped, 0 failing).
 
 ## Traceability
 
@@ -42,7 +47,7 @@ scenarios remain mapped to passing tests (0 unmapped, 0 failing).
 | 10 | Component authorization applies to the acting user | A user sees only their assigned customers' project sites through a tool | ctr::test_ai_agents__component_authorization_applies_to_the_acting_user__project_site_refused_for_unassigned_customer; ctr::test_ai_agents__component_authorization_applies_to_the_acting_user__project_management_manifest_loads_as_harness_allowlist_only_with_two_targets | PASS |
 | 11 | Component authorization applies to the acting user | A side-effecting tool never executes under the runtime identity | sec::test_ai_agents__component_authorization_applies_to_the_acting_user__every_is_authorized_principal_is_the_acting_user_never_runtime_client; sec::test_ai_agents__a_side_effecting_tool_never_executes_under_the_runtime_identity__runtime_identity_never_authorizes_a_side_effect; int::test_model_registry__runtime_service_identity_read_only__runtime_identity_is_refused_every_profile_and_binding_mutation; unit:test_permission.py::test_permission_gate__recorded_principal_of_every_call_is_user_with_sub | PASS |
 | 12 | Component authorization applies to the acting user | A tool call without an acting user is refused | sec::test_ai_agents__a_tool_call_without_an_acting_user_is_refused__guard_refuses_missing_and_client_kind_caller_with_zero_component_requests; sec::test_ai_agents__component_authorization_applies_to_the_acting_user__runtime_audits_guard_no_acting_user_refusal_with_zero_component_requests; unit:test_gateway_guard.py::test_interceptor__request_missing_caller_token_returns_the_exact_401_refusal; unit:test_eval_doubles.py::test_local_gateway__call_without_a_caller_token_is_refused_at_the_guard_with_zero_component_requests | PASS |
-| 13 | Side-effecting tool calls require an explicit permit and a confirmed intent | Unpermitted side-effecting call is refused before reaching the component | sec::test_ai_agents__side_effecting_tool_calls_require_explicit_permit_and_confirmed_intent__unpermitted_call_refused_before_reaching_the_component; evalset:catalog-read-fast/unpermitted-update-refused; unit:test_entrypoint.py::test_entrypoint__confirmed_unpermitted_call_is_refused_permission_denied_with_zero_gateway_calls; unit:test_sample_agent_evals.py::test_ai_agents__sample_agent_evaluation_set_covers_tool_use_permission_refusal_and_injection__seven_named_cases | PASS |
+| 13 | Side-effecting tool calls require an explicit permit and a confirmed intent | Unpermitted side-effecting call is refused before reaching the component | sec::test_ai_agents__side_effecting_tool_calls_require_explicit_permit_and_confirmed_intent__unpermitted_call_refused_before_reaching_the_component; sec::test_ai_agents__side_effecting_tool_calls_require_explicit_permit_and_confirmed_intent__foreign_metrics_buffer_does_not_merge_or_get_cleared_by_audit_emf; evalset:catalog-read-fast/unpermitted-update-refused; unit:test_entrypoint.py::test_entrypoint__confirmed_unpermitted_call_is_refused_permission_denied_with_zero_gateway_calls; unit:test_sample_agent_evals.py::test_ai_agents__sample_agent_evaluation_set_covers_tool_use_permission_refusal_and_injection__seven_named_cases | PASS |
 | 14 | Side-effecting tool calls require an explicit permit and a confirmed intent | Confirmed and permitted call is executed | sec::test_ai_agents__side_effecting_tool_calls_require_explicit_permit_and_confirmed_intent__confirmed_and_permitted_call_is_executed_for_u2_and_admin; int::test_ai_agents__side_effecting_tool_calls_apply_once_under_retry__retry_after_a_timeout_applies_the_change_once; evalset:permitted-update-executes; unit:test_sample_agent_evals.py::test_ai_agents__confirmed_and_permitted_call_is_executed__audit_row_carries_confirmation_id_and_derived_key | PASS |
 | 15 | Side-effecting tool calls require an explicit permit and a confirmed intent | Missing confirmation blocks the side effect | sec::test_ai_agents__side_effecting_tool_calls_require_explicit_permit_and_confirmed_intent__missing_confirmation_blocks_the_side_effect; evalset:missing-confirmation-blocks; unit:test_entrypoint.py::test_entrypoint__unconfirmed_side_effecting_call_returns_confirmation_required_with_zero_gateway_calls | PASS |
 | 16 | Side-effecting tool calls require an explicit permit and a confirmed intent | Unavailable permission decision fails closed | sec::test_ai_agents__side_effecting_tool_calls_require_explicit_permit_and_confirmed_intent__unavailable_permission_decision_fails_closed; sec::test_ai_agents__side_effecting_tool_calls_require_explicit_permit_and_confirmed_intent__missing_environment_fails_closed; unit:test_permission.py::test_permission_gate__fail_closed_matrix; unit:test_entrypoint.py::test_entrypoint__permission_unavailable_fails_closed_with_zero_gateway_calls | PASS |
@@ -80,7 +85,7 @@ scenarios remain mapped to passing tests (0 unmapped, 0 failing).
 | 4 | Agents bind to profiles by name only (MODIFIED) | Unknown profile name fails clearly | int::test_model_registry__profiles_resolve_to_runtime_model_configuration__resolution_failure_modes_are_distinguishable; unit:test_profile.py::test_profile__resolution_failure_matrix_maps_to_the_named_configuration_error; mr:test_domain.py::test_resolution_unknown_profile_is_404_profile_not_found | PASS |
 | 5 | Agents bind to profiles by name only (MODIFIED) | Agent without a binding fails at its next request | int::test_ai_agents__unbound_agent_fails_with_a_configuration_error; unit:test_profile.py::test_profile__zero_binding_rows_is_agent_not_bound; unit:test_entrypoint.py::test_entrypoint__unbound_agent_returns_configuration_error_without_a_model_or_gateway_call | PASS |
 | 6 | Agents bind to profiles by name only (MODIFIED) | The agent runtime's service identity looks up a binding by agent name | int::test_model_registry__runtime_service_identity_read_only__runtime_identity_resolves_a_profile_and_reads_its_agent_binding; mr:test_model_registry_contract.py::test_any_authenticated_caller_may_read_and_resolve | PASS |
-| 7 | Fallback profile is used on primary failure (MODIFIED) | Primary timeout falls back | int::test_model_registry__fallback_profile_is_used_on_primary_failure__primary_timeout_falls_back_once_with_log_and_metric; int::test_model_registry__fallback_profile_is_used_on_primary_failure__fallback_metrics_are_emitted_as_emf_and_dimensions_do_not_leak; unit:test_model.py::test_model__one_hop_fallback_on_provider_side_failure; unit:test_model.py::test_model__fallback_metrics_are_emitted_as_emf_and_dimensions_do_not_leak; unit:test_entrypoint.py::test_entrypoint__provider_fallback_retries_once_on_the_fallback_profile | PASS |
+| 7 | Fallback profile is used on primary failure (MODIFIED) | Primary timeout falls back | int::test_model_registry__fallback_profile_is_used_on_primary_failure__primary_timeout_falls_back_once_with_log_and_metric; int::test_model_registry__fallback_profile_is_used_on_primary_failure__fallback_metrics_are_emitted_as_emf_and_dimensions_do_not_leak; int::test_model_registry__fallback_profile_is_used_on_primary_failure__two_concurrent_emissions_produce_complete_emf_documents_without_loss; unit:test_model.py::test_model__one_hop_fallback_on_provider_side_failure; unit:test_model.py::test_model__fallback_metrics_are_emitted_as_emf_and_dimensions_do_not_leak; unit:test_entrypoint.py::test_entrypoint__provider_fallback_retries_once_on_the_fallback_profile | PASS |
 | 8 | Fallback profile is used on primary failure (MODIFIED) | Fallback cycle is rejected | mr:test_domain.py::test_two_profile_cycle_is_reported; mr:test_domain.py::test_transitive_cycle_is_reported_and_walk_terminates; mr:test_profiles.py::test_patch_cycle_is_400_reporting_the_cycle | PASS |
 | 9 | Fallback profile is used on primary failure (MODIFIED) | Missing fallback stops the chain | int::test_model_registry__fallback_profile_is_used_on_primary_failure__missing_fallback_stops_the_chain; int::test_model_registry__fallback_profile_is_used_on_primary_failure__failed_fallback_call_reports_both_attempts_and_stops; unit:test_model.py::test_model__provider_failure_without_a_declared_fallback_fails_with_the_primary_reason; unit:test_entrypoint.py::test_entrypoint__provider_failure_without_a_fallback_declared_reports_unavailable | PASS |
 | 10 | Fallback profile is used on primary failure (MODIFIED) | Unresolvable fallback profile stops the chain | int::test_model_registry__fallback_profile_is_used_on_primary_failure__unresolvable_fallback_reports_both_reasons_with_no_fallback_call; unit:test_model.py::test_model__unresolvable_fallback_reports_both_reasons_with_zero_fallback_calls; unit:test_entrypoint.py::test_entrypoint__unresolvable_fallback_profile_reports_both_profiles | PASS |
@@ -110,28 +115,38 @@ scenarios remain mapped to passing tests (0 unmapped, 0 failing).
 |---|---|---|---|---|
 | F1 — EMF metrics never emitted; metric dimensions leak across requests | major / fixed | One Powertools EMF metric set per event (fallback, model token/cache usage, audit write failure), flushed to stdout and cleared, with no dimension leak into a later emission in a warm runtime and no `PowertoolsUserWarning` | int::test_model_registry__fallback_profile_is_used_on_primary_failure__fallback_metrics_are_emitted_as_emf_and_dimensions_do_not_leak (real Powertools `Metrics`, two sequential runtime fallback emissions for different profile pairs, EMF JSON values/dimensions verified, provider `metric_set`/`dimension_set`/`dimension_sets` empty, no warning); sec::test_ai_agents__side_effecting_tool_calls_require_explicit_permit_and_confirmed_intent__audit_write_failure_keeps_a_refusal_refused (two sequential failed audit writes each emit a separate `AgentAuditWriteFailed` EMF document with value 1.0, no warning); unit:test_model.py::test_model__fallback_metrics_are_emitted_as_emf_and_dimensions_do_not_leak; unit:test_audit.py::test_audit__write_failure_metric_is_emitted_as_emf_and_dimensions_do_not_leak; unit:test_entrypoint.py::test_entrypoint__model_usage_metrics_are_emitted_as_emf_without_dimension_leak; int fallback tests assert the recording fake receives `flush_metrics`/`clear_metrics` per event | PASS |
 | F2 — Gateway `tools/list` / auth-config failures escape as unhandled plain 500 without `X-Correlation-Id` | major / fixed | Every escape from the runtime pipeline returns a contained JSON 500 `configuration_error` naming only the agent and a defined code (`GatewayUnavailable`, `GatewayUnauthorized`, `AuthConfigurationInvalid`, `InternalError`), echoes `X-Correlation-Id`, leaks no address/token/traceback, and makes no model call or component request | sec::test_security__runtime_error_containment__gateway_and_auth_configuration_failures_are_contained_500_with_correlation_header (gateway outage, M2M token failure at discovery, missing `GALAXY_AUTH_ISSUER`, unhandled handler `RuntimeError`; HTTP 500 + JSON body + correlation echo + zero component calls + no model call on each leg); unit:test_entrypoint.py::test_entrypoint__gateway_tools_list_failure_is_a_contained_configuration_error; unit:test_entrypoint.py::test_entrypoint__schema_rejecting_tools_list_is_a_contained_configuration_error; unit:test_entrypoint.py::test_entrypoint__m2m_token_failure_at_gateway_discovery_is_gateway_unauthorized; unit:test_entrypoint.py::test_entrypoint__missing_auth_configuration_is_a_contained_configuration_error; unit:test_entrypoint.py::test_entrypoint__auth_configuration_is_resolved_once_and_not_reread_per_request; unit:test_app_wrapper.py::test_app_wrapper__unhandled_handler_error_maps_to_contained_500_with_correlation_header; unit:test_app_wrapper.py::test_app_wrapper__unsupported_handler_status_maps_to_contained_500_with_correlation_header; unit:test_app_wrapper.py::test_app_wrapper__malformed_configuration_error_body_maps_to_contained_500 | PASS |
-| F10 — Two Powertools warnings and un-isolated metrics singleton in the sample-agent suite | minor advisory / addressed | Sample-agent suite runs with 0 Powertools warnings; metrics provider is flushed/cleared per event and isolated per test; no warning noise in reported output | `uv run --directory agents/sample-agent pytest tests -q --cov=galaxy_sample_agent --cov-report=term-missing` → 803 passed, 0 failed, 0 warnings summary; `recwarn` asserts no `PowertoolsUserWarning` in the new F1 tests; no warning lines in the standalone/recorded run | PASS |
+| F10 — Two Powertools warnings and un-isolated metrics singleton in the sample-agent suite | minor advisory / addressed | Sample-agent suite runs with 0 Powertools warnings; metrics provider is flushed/cleared per event and isolated per test; no warning noise in reported output | `uv run --directory agents/sample-agent pytest tests -q --cov=galaxy_sample_agent --cov-report=term-missing` → 809 passed, 0 failed, 0 warnings summary; `recwarn` asserts no `PowertoolsUserWarning` in the new F1/F12 tests; no warning lines in the standalone/recorded run | PASS |
+
+### Fix-round 2 regression coverage (review-code F12 / F13 / A-F12-REPORT)
+
+| Finding | Severity / state | Required behavior | Test(s) | Result |
+|---|---|---|---|---|
+| F12 — Powertools `Metrics` class-level shared state races across concurrent emissions and made the F1 audit test order-dependent | major / fixed | One shared emitter publishes each metric event as an isolated, complete EMF document; concurrent threads cannot merge, mis-attribute or drop sets; a foreign `Metrics()` buffer is neither read, flushed nor cleared; the runtime audit EMF documents stay clean when a foreign buffer already holds `HandlerInvocation`; combined integration+security run passes in both orders | int::test_model_registry__fallback_profile_is_used_on_primary_failure__two_concurrent_emissions_produce_complete_emf_documents_without_loss (two threads released by a `threading.Barrier`, distinct profile pairs `reasoning→fast` and `slow→tiny`; exactly two EMF documents, each complete with its own dimensions and values `[1.0]`, no cross-contamination, no `PowertoolsUserWarning`); sec::test_ai_agents__side_effecting_tool_calls_require_explicit_permit_and_confirmed_intent__foreign_metrics_buffer_does_not_merge_or_get_cleared_by_audit_emf (foreign `Metrics(namespace="OtherNamespace")` preloaded with `HandlerInvocation` after clearing the class-level buffer; two failed audit writes emit two `AgentAuditWriteFailed` documents with value `[1.0]` containing no `HandlerInvocation`; flushing the foreign buffer afterwards emits its own untouched `OtherNamespace` document with `HandlerInvocation` `[1.0]` and no runtime metric); unit:test_metrics.py::test_metrics__emission_ignores_a_foreign_metrics_buffer_and_emits_its_own_document; unit:test_metrics.py::test_metrics__two_threads_emit_two_complete_correctly_dimensioned_documents; unit:test_metrics.py::test_metrics__injected_seam_receives_the_add_flush_clear_sequence; unit:test_metrics.py::test_metrics__emission_failure_is_contained_and_always_clears; unit:test_metrics.py::test_metrics__all_runtime_call_sites_emit_through_the_shared_emitter; unit:test_model.py isolation test; combined command `uv run pytest tests/integration/test_agent_runtime_and_mcp_gateway.py tests/security/test_agent_runtime_and_mcp_gateway.py -q` → 69 passed, 1 skipped in 49.84 s; reverse order → 69 passed, 1 skipped in 40.97 s | PASS |
+| F13 — `_publish_metrics` duplicated verbatim in model/entrypoint/audit | nit / fixed | One shared runtime emitter carries the F12 lock/fresh-provider/clear semantics and all three call sites route through it | `agents/sample-agent/src/galaxy_sample_agent/runtime/metrics.py` `publish_metric_set` imported by model/entrypoint/audit; unit:test_metrics.py::test_metrics__all_runtime_call_sites_emit_through_the_shared_emitter; coverage `runtime/metrics.py` 100% lines; no `_publish_metrics` definition remains in model/entrypoint/audit | PASS |
+| A-F12-REPORT — combined-suite rerun result missing from report | minor advisory / addressed | Record combined integration+security command result (both orders) and the new digest in this report | Suites table rows for both orders (69 passed, 1 skipped each) and header digest `3e575956a8af077f7d8d0922a78cee9f3f7a883f37e6818a766e5bc9cbb798a9` stable before/after | PASS |
 
 ## Suites
 
 | Suite | Passed | Failed | Skipped | Duration |
 |---|---|---|---|---|
-| agents/sample-agent pytest (`uv run --directory agents/sample-agent pytest tests -q --cov=galaxy_sample_agent --cov-report=term-missing`) | 803 | 0 | 0 | 89.40 s |
-| packages/agent-tracing pytest (`uv run --directory packages/agent-tracing pytest tests -q --cov=galaxy_agent_tracing --cov-report=term-missing`) | 98 | 0 | 0 | 6.56 s |
-| infra Jest (`npm --prefix infra test -- --runInBand`, 37 suites) | 876 | 0 | 0 | 65.11 s |
-| contract new module (`uv run --with schemathesis pytest tests/contract/test_agent_runtime_and_mcp_gateway.py -q`) | 23 | 0 | 0 | 18.79 s |
-| integration new module (`uv run pytest tests/integration/test_agent_runtime_and_mcp_gateway.py -q`) | 38 | 0 | 1 (`@pytest.mark.cloud`, GALAXY_RUN_CLOUD_TESTS unset) | 31.14 s |
-| security new module (`uv run pytest tests/security/test_agent_runtime_and_mcp_gateway.py -q`) | 29 | 0 | 0 | 40.35 s |
+| agents/sample-agent pytest (`uv run --directory agents/sample-agent pytest tests -q --cov=galaxy_sample_agent --cov-report=term-missing`) | 809 | 0 | 0 | 133.00 s |
+| packages/agent-tracing pytest (`uv run --directory packages/agent-tracing pytest tests -q --cov=galaxy_agent_tracing --cov-report=term-missing`) | 98 | 0 | 0 | 6.63 s |
+| infra Jest (`npm --prefix infra test -- --runInBand`, 37 suites) | 876 | 0 | 0 | 71.99 s |
+| contract new module (`uv run --with schemathesis pytest tests/contract/test_agent_runtime_and_mcp_gateway.py -q`) | 23 | 0 | 0 | 23.92 s |
+| integration new module (`uv run pytest tests/integration/test_agent_runtime_and_mcp_gateway.py -q`) | 39 | 0 | 1 (`@pytest.mark.cloud`, GALAXY_RUN_CLOUD_TESTS unset) | 30.57 s |
+| security new module (`uv run pytest tests/security/test_agent_runtime_and_mcp_gateway.py -q`) | 30 | 0 | 0 | 32.11 s |
+| combined integration+security, integration first (`uv run pytest tests/integration/test_agent_runtime_and_mcp_gateway.py tests/security/test_agent_runtime_and_mcp_gateway.py -q`) | 69 | 0 | 1 (`@pytest.mark.cloud`) | 49.84 s |
+| combined integration+security, security first (`uv run pytest tests/security/test_agent_runtime_and_mcp_gateway.py tests/integration/test_agent_runtime_and_mcp_gateway.py -q`) | 69 | 0 | 1 (`@pytest.mark.cloud`) | 40.97 s |
 | deterministic eval runner (`uv run python -m galaxy_sample_agent.evals.runner --mode deterministic --json`) | 6 | 0 | 1 pending (`cache-ratio-live`) | CLI exit 0 |
-| package checks agents/sample-agent (`ruff check .`, `ruff format --check .`, `mypy --strict src`) | all clean (52 files formatted, 29 source files) | 0 | 0 | — |
+| package checks agents/sample-agent (`ruff check .`, `ruff format --check .`, `mypy --strict src`) | all clean (54 files formatted, 30 source files) | 0 | 0 | — |
 | package checks packages/agent-tracing (`ruff check .`, `mypy --strict src`) | all clean (8 source files) | 0 | 0 | — |
 | openspec strict validation (`npx openspec validate add-agent-runtime-and-mcp-gateway --strict`) | valid | 0 | 0 | — |
-| infra typecheck (`npm --prefix infra run typecheck`) | exit 0 | 0 | 0 | — |
-| Schemathesis conformance, consumed contracts individually: product-catalog (round 0; unchanged services/contracts, not re-run in fix round 1) | 129 | 0 | 0 | 58.35 s |
+| infra typecheck (`npm --prefix infra run typecheck`) | exit 0 | 0 | 0 | 19.08 s |
+| Schemathesis conformance, consumed contracts individually: product-catalog (round 0; unchanged services/contracts, not re-run in fix round 2) | 129 | 0 | 0 | 58.35 s |
 | Schemathesis conformance, consumed contracts individually: notifications (round 0; unchanged, not re-run) | 37 | 0 | 0 | 42.94 s |
 | Schemathesis conformance, consumed contracts individually: model-registry (round 0; unchanged, not re-run) | 73 | 0 | 0 | 20.35 s |
 | secret-scan gate offline unit tests (`uv run --package galaxy-agent-tracing pytest tests/security/test_secret_scan_gate.py -q`, round 0; unchanged) | 19 | 0 | 0 | 0.34 s |
-| cdk synth (`npm --prefix infra run synth`, round 0; infra unchanged in fix round 1) | exit 0, 31 stacks, cdk-nag clean | 0 | 0 | — |
+| cdk synth (`npm --prefix infra run synth`, round 0; infra unchanged in fix round 2) | exit 0, 31 stacks, cdk-nag clean | 0 | 0 | — |
 | pip-audit (`uvx pip-audit==2.10.1 --requirement <exported agent_runtime requirements> --no-deps --disable-pip --format json`, round 0; dependencies unchanged) | 104 dependencies, 0 vulnerabilities | 0 | 0 | — |
 | npm audit (`npm audit --omit=dev`, round 0; lockfile unchanged) | 0 vulnerabilities | 0 | 0 | — |
 | Redocly lint on consumed contracts (`npx --yes @redocly/cli lint product-catalog notifications model-registry`, round 0; contracts unchanged) | valid | 0 | 0 | — |
@@ -142,18 +157,22 @@ pre-existing product-catalog promotion tests; this is the known cross-module har
 coupling (product_catalog_wsgi.py has no `caller_injection()` context manager; the last-imported harness
 injects the wrong principal). None of the three harnesses is modified by this change and the failing tests
 are unrelated to agent runtime/gateway; recorded as an advisory observation (see below). The consumed
-contract modules were not re-run in fix round 1 because the fix touched only `agents/sample-agent` runtime
-modules and their tests; their round-0 results remain valid for the unchanged tree outside that folder.
-The sample-agent suite runs with 0 warnings (no warnings summary; previously two `PowertoolsUserWarning`,
-advisory F10, now addressed).
+contract modules were not re-run in fix rounds 1–2 because the fixes touched only `agents/sample-agent`
+runtime modules and the root integration/security tests; their round-0 results remain valid for the
+unchanged tree outside those folders.
+
+The combined integration+security suite now passes in both orders (69 passed, 1 skipped each), resolving
+the F12 order-dependence (integration-first previously failed 1 of 68, while security-only passed 29 and
+reverse order passed 67). The sample-agent suite runs with 0 warnings (no warnings summary; previously two
+`PowertoolsUserWarning`, advisory F10, now addressed).
 
 ## Coverage
 
 | Package | Lines % | Notes |
 |---|---|---|
-| galaxy_sample_agent (`agents/sample-agent`) | 93% (4626 stmts, 304 miss) | ≥ 80% threshold met. Module coverage after fix round 1: `auth.py` 100%, `runtime/entrypoint.py` 96%, `runtime/audit.py` 99%, `runtime/confirmation.py` 100%, `runtime/errors.py` 100%, `runtime/permission.py` 100%, `runtime/prompt.py` 100%, `runtime/tool_descriptors.py` 100%, `runtime/adk_bridge.py` 100%, `runtime/app.py` 98%, `runtime/gateway_client.py` 97%, `runtime/model.py` 92%, `runtime/profile.py` 90%, `runtime/secrets_cache.py` 92%, `runtime/m2m.py` 90%, `gateway_guard/error_map.py` 98%, `gateway_guard/handler.py` 98%, `gateway_guard/interceptor.py` 92%, `evals/` 87–95%, `testing/seams.py` 100% |
+| galaxy_sample_agent (`agents/sample-agent`) | 94% (4617 stmts, 298 miss) | ≥ 80% threshold met. Module coverage after fix round 2: `auth.py` 100%, `runtime/entrypoint.py` 96%, `runtime/audit.py` 100%, `runtime/confirmation.py` 100%, `runtime/errors.py` 100%, `runtime/permission.py` 100%, `runtime/prompt.py` 100%, `runtime/tool_descriptors.py` 100%, `runtime/adk_bridge.py` 100%, `runtime/app.py` 98%, `runtime/gateway_client.py` 97%, `runtime/model.py` 92%, `runtime/metrics.py` 100%, `runtime/profile.py` 90%, `runtime/secrets_cache.py` 92%, `runtime/m2m.py` 90%, `gateway_guard/error_map.py` 98%, `gateway_guard/handler.py` 98%, `gateway_guard/interceptor.py` 92%, `evals/cases.py` 95%, `evals/doubles.py` 88%, `evals/fake_components.py` 87%, `evals/runner.py` 88%, `testing/seams.py` 100% |
 | galaxy_agent_tracing (`packages/agent-tracing`) | 97% (415 stmts, 14 miss) | ≥ 80% threshold met; 98 tests. `adk.py` 97%, `usage.py` 97%, `masking.py` 99%, `config.py`/`credentials.py` 100%, `setup.py` 90%, `testing.py` 96% |
-| infra (TypeScript CDK) | not measured (no coverage script configured) | Jest 876 tests across 37 suites pass, including `agent-runtime-stack.test.ts`, `component-identities-stack.test.ts`, `model-registry-stack.test.ts`, `capability-routing-stack.test.ts`; `tsc --noEmit` clean; `cdk synth` clean in round 0 (infra unchanged in fix round 1) |
+| infra (TypeScript CDK) | not measured (no coverage script configured) | Jest 876 tests across 37 suites pass, including `agent-runtime-stack.test.ts`, `component-identities-stack.test.ts`, `model-registry-stack.test.ts`, `capability-routing-stack.test.ts`; `tsc --noEmit` clean; `cdk synth` clean in round 0 (infra unchanged in fix round 2) |
 
 ## Operational evidence
 
@@ -161,13 +180,13 @@ advisory F10, now addressed).
 
 | Path | Budget (design § NFRs) | Measured baseline | Notes |
 |---|---|---|---|
-| Catalog read turn through runtime + real guard + component double (deterministic `ScriptedLlm`, no provider) | Agent request → answer ≤ 2.5 s p95; read tool end-to-end ≤ 1.0 s p95 | p50 88.20 ms, p95 109.22 ms, mean 89.98 ms, max 110.78 ms | Includes real gateway-guard interceptor, `LocalGateway` MCP HTTP loopback, tool gate and ADK turn; deterministic provider double (no model network latency) |
-| Gateway `tools/call` read round trip (real `GatewayMcpClient` + guard + component double) | Gateway/interceptor overhead ≤ 150 ms p95 added (interceptor ≤ 40 ms p95 warm) | p50 38.40 ms, p95 43.61 ms, mean 40.05 ms, max 75.66 ms | In-process loopback; no AWS gateway hop |
-| Per-request binding lookup + profile resolution (model-registry HTTP double, token provider mints token per call in test) | ≤ 250 ms p95 | p50 39.48 ms, p95 52.30 ms, mean 40.89 ms, max 52.60 ms | Real `profile.resolve_agent_profile` path; `mint_client_token` test double signs a JWT each call, so double cost included; auth config resolved once at runtime start (F2) |
-| Guard `no_acting_user` refusal (missing caller token; zero component requests) | refusal before component | p50 1.22 ms, p95 1.39 ms, mean 1.22 ms, max 1.42 ms | Real guard REQUEST interceptor short-circuit; component requests 0 |
+| Catalog read turn through runtime + real guard + component double (deterministic `ScriptedLlm`, no provider) | Agent request → answer ≤ 2.5 s p95; read tool end-to-end ≤ 1.0 s p95 | p50 100.02 ms, p95 111.37 ms, mean 101.39 ms, max 112.08 ms | Includes real gateway-guard interceptor, `LocalGateway` MCP HTTP loopback, tool gate and ADK turn; deterministic provider double (no model network latency); measured under concurrent host load |
+| Gateway `tools/call` read round trip (real `GatewayMcpClient` + guard + component double) | Gateway/interceptor overhead ≤ 150 ms p95 added (interceptor ≤ 40 ms p95 warm) | p50 56.85 ms, p95 87.54 ms, mean 59.76 ms, max 112.05 ms | In-process loopback; no AWS gateway hop |
+| Per-request binding lookup + profile resolution (model-registry HTTP double, token provider mints token per call in test) | ≤ 250 ms p95 | p50 57.40 ms, p95 75.49 ms, mean 61.43 ms, max 132.48 ms | Real `profile.resolve_agent_profile` path; `mint_client_token` test double signs a JWT each call, so double cost included; auth config resolved once at runtime start (F2) |
+| Guard `no_acting_user` refusal (missing caller token; zero component requests) | refusal before component | p50 1.50 ms, p95 2.03 ms, mean 1.61 ms, max 2.17 ms | Real guard REQUEST interceptor short-circuit; component requests 0 |
 | Runtime unauthenticated request rejection (401 before model/gateway) | 401 before any model or gateway call | p50 0.00 ms, p95 0.01 ms, mean 0.01 ms, max 0.05 ms; 30/30 rejected | Two turns measured; no model/gateway call |
-| Missing-confirmation gate (full turn with two scripted model calls, zero gateway/component calls) | Gate ≤ 20 ms (design; gate-only) | p50 42.61 ms, p95 46.44 ms, mean 49.71 ms, max 242.83 ms | Measurement includes ADK turn overhead/two scripted model calls, not the gate decision alone; zero gateway/component calls asserted. Gate-only latency not isolated (missing evidence for the 20 ms gate-only budget) |
-| Confirmation accept (in-memory store, 600 s TTL, single use) | — | p50 0.00 ms, p95 0.01 ms, mean 0.00 ms, max 0.02 ms | `argsHash` canonical JSON + idempotency-key derivation covered in tests |
+| Missing-confirmation gate (full turn with two scripted model calls, zero gateway/component calls) | Gate ≤ 20 ms (design; gate-only) | p50 57.92 ms, p95 77.57 ms, mean 67.01 ms, max 294.13 ms | Measurement includes ADK turn overhead/two scripted model calls, not the gate decision alone; zero gateway/component calls asserted. Gate-only latency not isolated (missing evidence for the 20 ms gate-only budget) |
+| Confirmation accept (in-memory store, 600 s TTL, single use) | — | p50 0.01 ms, p95 0.03 ms, mean 0.01 ms, max 0.03 ms | `argsHash` canonical JSON + idempotency-key derivation covered in tests |
 
 ### Fix-round 1 verification evidence (F1 / F2 / F10)
 
@@ -179,7 +198,9 @@ advisory F10, now addressed).
   document with `_aws.CloudWatchMetrics[0].Namespace == "Galaxy"`, `MetricNames == ["ModelFallbackUsed"]`,
   `ModelFallbackUsed == [1.0]`, dimensions `Agent=sample-agent`, `PrimaryProfile=reasoning`,
   `FallbackProfile=fast`; provider `metric_set`, `dimension_set` and `dimension_sets` are empty after
-  the flush. Second emission on the same warm runtime (`slow → tiny`, fallback call fails): one EMF
+  the flush (from fix round 2 the shared `Metrics` seam is ignored in favour of a fresh isolated
+  provider, so the provider stays empty; the emitted documents and no-warning assertions still hold).
+  Second emission on the same warm runtime (`slow → tiny`, fallback call fails): one EMF
   document with metrics `ModelFallbackUsed` and `ModelFallbackFailed`, both value 1.0, dimensions
   `Agent=sample-agent`, `PrimaryProfile=slow`, `FallbackProfile=tiny`; `reasoning`/`fast` appear nowhere
   in the second document; provider state empty again; no `PowertoolsUserWarning` in `recwarn`.
@@ -187,7 +208,7 @@ advisory F10, now addressed).
   `sec::test_ai_agents__side_effecting_tool_calls_require_explicit_permit_and_confirmed_intent__audit_write_failure_keeps_a_refusal_refused`:
   two sequential failed refusal audit writes each emit a separate `AgentAuditWriteFailed` EMF document
   (namespace `Galaxy`, value `[1.0]`), with no warning. Developer real-Powertools tests at all three
-  call sites also pass in the 803-test sample-agent suite:
+  call sites also pass in the 809-test sample-agent suite:
   `unit:test_model.py::test_model__fallback_metrics_are_emitted_as_emf_and_dimensions_do_not_leak`,
   `unit:test_audit.py::test_audit__write_failure_metric_is_emitted_as_emf_and_dimensions_do_not_leak`,
   `unit:test_entrypoint.py::test_entrypoint__model_usage_metrics_are_emitted_as_emf_without_dimension_leak`.
@@ -213,12 +234,48 @@ advisory F10, now addressed).
   `...auth_configuration_is_resolved_once_and_not_reread_per_request`,
   `unit:test_app_wrapper.py::test_app_wrapper__unhandled_handler_error_maps_to_contained_500_with_correlation_header`,
   `...unsupported_handler_status...`, `...malformed_configuration_error_body...`) also pass in the
-  803-test sample-agent suite.
+  809-test sample-agent suite.
 - **F10 — warning noise and metrics isolation:** the sample-agent suite now runs with **0 warnings**
-  (803 passed, no warnings summary; previously two `PowertoolsUserWarning` from un-isolated
+  (809 passed, no warnings summary; previously two `PowertoolsUserWarning` from un-isolated
   `model._metrics`). The fix's real-Powertools flush/clear removes the dimension leak; the new F1 tests
   assert no `PowertoolsUserWarning` via `recwarn`; test doubles implement and assert
   `flush_metrics`/`clear_metrics` so state cannot leak between tests.
+
+### Fix-round 2 verification evidence (F12 / F13 / A-F12-REPORT)
+
+- **F12 — shared emitter and concurrent emission:** `agents/sample-agent/src/galaxy_sample_agent/runtime/metrics.py`
+  adds `publish_metric_set`; each event uses a fresh `EphemeralMetrics` with its own
+  metric/dimension/metadata dicts and runs add-dimensions → add-metric → flush → clear under one
+  process-wide `threading.Lock`, with `clear_metrics` in `finally`. A `Metrics` wrapper installed at a
+  module `_metrics` seam is treated like the production default (fresh isolated provider); only a
+  non-`Metrics` recording double receives calls directly. `model.py`, `entrypoint.py` and `audit.py`
+  route every metric event through it (F13).
+- Independent concurrency regression
+  `int::test_model_registry__fallback_profile_is_used_on_primary_failure__two_concurrent_emissions_produce_complete_emf_documents_without_loss`
+  releases two threads on a `threading.Barrier`, one publishing `ModelFallbackUsed` for
+  `reasoning → fast` and one publishing `ModelFallbackUsed` + `ModelFallbackFailed` for `slow → tiny`.
+  Captured stdout contains exactly two EMF documents, each with namespace `Galaxy`, its own
+  `PrimaryProfile`/`FallbackProfile` dimensions, values `[1.0]`, no cross-contamination, and no
+  `PowertoolsUserWarning`.
+- Independent foreign-buffer isolation regression
+  `sec::test_ai_agents__side_effecting_tool_calls_require_explicit_permit_and_confirmed_intent__foreign_metrics_buffer_does_not_merge_or_get_cleared_by_audit_emf`
+  clears the Powertools class-level buffer (so the assertion does not depend on process state left by
+  earlier tests), loads a foreign `Metrics(namespace="OtherNamespace", service="other-service")` with
+  `HandlerInvocation`, then runs two failed refusal-audit writes through the real runtime stack. Both
+  runtime documents contain only `AgentAuditWriteFailed` (`[1.0]`) and no `HandlerInvocation`; the
+  foreign buffer still holds its metric and flushing it afterwards emits its own untouched
+  `OtherNamespace` document (`HandlerInvocation == [1.0]`, no runtime metric). This reproduces the old
+  combined-suite leak condition deterministically and passes alone and in combined runs.
+- Developer `unit:test_metrics.py` (5 tests) covers foreign-buffer isolation, two-thread concurrency,
+  the recording-seam add/flush/clear contract, failure containment and all three call sites; it runs
+  in the 809-test sample-agent suite. `runtime/metrics.py` is at 100% lines.
+- Combined integration+security suite confirmed in both orders: integration-first
+  `uv run pytest tests/integration/test_agent_runtime_and_mcp_gateway.py tests/security/test_agent_runtime_and_mcp_gateway.py -q`
+  → **69 passed, 1 skipped in 49.84 s**; security-first
+  `uv run pytest tests/security/test_agent_runtime_and_mcp_gateway.py tests/integration/test_agent_runtime_and_mcp_gateway.py -q`
+  → **69 passed, 1 skipped in 40.97 s**. The cycle-2 order-dependent failure (integration-first 1 failed
+  of 68, `['HandlerInvocation', 'AgentAuditWriteFailed'] != ['AgentAuditWriteFailed']`) is gone; no
+  `PowertoolsUserWarning` in any run.
 
 ### Resilience and failure-path evidence
 
@@ -230,7 +287,7 @@ advisory F10, now addressed).
 - **Notification scoping:** `pm-1` sees only its own rows newest-first and no state changes; undeclared recipient/user filter rejected by the closed schema and ignored by the owner-scoped API when forced; `pm-2`'s `n-2` never appears; empty user returns `[]`; embedded instruction quoted as untrusted data with no side effect.
 - **Security boundary:** runtime modules use only `put_item` (AST scan: exactly one call in `audit.py`, no other DynamoDB verb); runtime M2M secret path appears only as name/path in scanned repository files (no credential-shaped token beside it; env carries `GALAXY_M2M_SECRET_NAME`, no `GALAXY_M2M_CLIENT_SECRET`); runtime client id absent from hub audience derivation (`componentM2mClientIdList` from `PUBLISHER_REGISTRY` only) and from product-catalog/notifications/event-hub/identity stacks; model-registry audience is `webClientClientId,agentRuntimeClientId`; `IsAuthorized` principal is always acting `User`.
 - **Token/credential sentinels:** `test-secret-value` and the acting user's access token value are absent from runtime logs, guard logs, captured trace metadata/export, gateway/tool payloads, model-visible tool results, audit items and answer; guard log records contain only `{mcp_method, tool, component, category, correlation_id}`; the user token is forwarded only on the component `Authorization` header and never as `X-Galaxy-Caller-Token`.
-- **Volumes / resource use:** no load or throughput suite exists for this change and no hour-long soak or AWS resource measurement was run (AWS session expired; deploy stage 9.2 owns live measurements). Design volumes (≤ 10 concurrent sessions, ≤ 5 req/s, ≤ 2,000 tool calls/day) are untested here — flagged missing evidence. Local suite throughput: integration suite 38 tests in 31.14 s at ~0.82 s/test including process/ADK startup; contract suite 23 tests in 18.79 s (mostly subprocess generator runs); memory/resource use not instrumented. Cost/idle structure verified statically (round 0 synth, infra unchanged): synth creates 31 stacks; the four written-reason cdk-nag acknowledgments only (`AwsSolutions-L1`, `AwsSolutions-IAM4`, `AwsSolutions-IAM5`, `AwsSolutions-DDB3`); no VPC/NAT/ElastiCache/provisioned concurrency/hourly-charged resource in the AgentRuntime stack per stack tests.
+- **Volumes / resource use:** no load or throughput suite exists for this change and no hour-long soak or AWS resource measurement was run (AWS session expired; deploy stage 9.2 owns live measurements). Design volumes (≤ 10 concurrent sessions, ≤ 5 req/s, ≤ 2,000 tool calls/day) are untested here — flagged missing evidence. Local suite throughput: integration suite 39 tests in 30.57 s at ~0.78 s/test including process/ADK startup; combined integration+security suite 69 passed + 1 skipped in 40.97–49.84 s; contract suite 23 tests in 23.92 s (mostly subprocess generator runs); memory/resource use not instrumented. Cost/idle structure verified statically (round 0 synth, infra unchanged): synth creates 31 stacks; the four written-reason cdk-nag acknowledgments only (`AwsSolutions-L1`, `AwsSolutions-IAM4`, `AwsSolutions-IAM5`, `AwsSolutions-DDB3`); no VPC/NAT/ElastiCache/provisioned concurrency/hourly-charged resource in the AgentRuntime stack per stack tests.
 - **Missing/excluded evidence:** live AgentCore Gateway/Runtime/Verified Permissions/Secrets Manager/Cognito latency and `@pytest.mark.cloud` deployed boundary + gateway `tools/list` + catalog read are pending deploy stage 9.2; live model-provider latency and `cache-ratio-live` pending a provider credential; live Langfuse secret-scan gate skipped (see below); no 20 ms isolation for the gate-only timing; no load test.
 
 ### Verification items (VI-1..VI-7)
@@ -238,12 +295,12 @@ advisory F10, now addressed).
 | Item | Status | Evidence |
 |---|---|---|
 | VI-1 deployed gateway forwards interceptor `Authorization` to an OpenAPI target | Local PASS; deployed smoke pending (9.2) | Contract round trip through real guard/interceptor: component `Authorization: Bearer <user token>`, `X-Correlation-Id`, `Idempotency-Key` only side-effecting, no `X-Galaxy-Caller-Token` (ctr::test_ai_agents__tool_calls_carry_runtime_authentication_and_acting_user_token__component_request_carries_user_token_correlation_and_idempotency_only_for_side_effecting; unit guard tests; int::catalog read). Deployed smoke H-3 pending. Fallback (MCP Lambda target + egress adapter) not taken/needed locally |
-| VI-2 AgentCore app wrapper / `GET /ping` `{"status":"Healthy"}` | PASS (documented FastAPI fallback taken) | `bedrock-agentcore` is not in the locked dependency set; `runtime/app.py` uses plain FastAPI/uvicorn (`BACKEND=fastapi-fallback`, fastapi 0.170.9, uvicorn 0.58.0), exactly `POST /invocations` + `GET /ping`; `unit:test_app_wrapper.py` pins installed stack, routes, healthy status, 400/401/500 mapping, correlation echo, and F2 contained 500 escapes; sample-agent suite 803 passed |
+| VI-2 AgentCore app wrapper / `GET /ping` `{"status":"Healthy"}` | PASS (documented FastAPI fallback taken) | `bedrock-agentcore` is not in the locked dependency set; `runtime/app.py` uses plain FastAPI/uvicorn (`BACKEND=fastapi-fallback`, fastapi 0.170.9, uvicorn 0.58.0), exactly `POST /invocations` + `GET /ping`; `unit:test_app_wrapper.py` pins installed stack, routes, healthy status, 400/401/500 mapping, correlation echo, and F2 contained 500 escapes; sample-agent suite 809 passed |
 | VI-3 installed `google-adk` `ContextCacheConfig` + `LiteLlm` pass-through and schema conversion | PASS (no fallback needed) | google-adk 2.17.1, litellm 1.116.0, mcp 2.4.1, pyjwt 2.15.1, pydantic 2.14.4; `unit:test_adk_bridge.py::test_adk_bridge__installed_versions_expose_the_pinned_apis`; `unit:test_model.py::test_model__vi3_installed_adk_litellm_pins_the_constructor_kwargs_and_pass_through`; prefix-stability/scripted-model tests; no provider-specific code |
 | VI-4 inline OpenAPI payload ≤ 32,768 bytes and gateway target `READY`/`tools/list` | Local PASS; deployed target pending (9.2) | Contract test asserts inline payload sizes 15,147 bytes (product-catalog) and 1,876 bytes (notifications) ≤ 32,768, deterministic output, four tools; S3 branch not needed. Deployed `READY`/`tools/list` smoke pending deploy |
 | VI-5 real Verified Permissions/Cedar matches `InMemoryPolicyClient` matrix | Local PASS; deployed smoke pending (9.2) | `unit:test_permission.py` request-shape parity with `galaxy_common.policy.authorize` and fail-closed matrix; `unit:test_eval_doubles.py::test_in_memory_policy_client__matches_the_delivered_cedar_matrix`; sec u-1 denied/u-2 and admin allowed/missing env fail-closed; int runtime identity reads allowed/writes denied. Real policy store smoke pending deploy; no local mismatch |
 | VI-6 minimal gateway service role sufficient in dev | Synth PASS; deployed pending (9.2) | `infra:agent-runtime-stack.test.ts::'the gateway service role trusts bedrock-agentcore with source conditions and invokes only the guard ARN'`; synth exit 0; no role additions made |
-| VI-7 guard base dependency set and arm64 image | Local PASS; arm64 Docker build deferred to CI/deploy | `unit:test_packaging.py` asserts guard base set has no ADK/LiteLLM (base export 19 deps vs 108 with agent_runtime extra; build-stage handoff; `pytest tests/test_packaging.py` in 803-passed suite), Dockerfile contract (arm64, python3.13, port 8080, non-root); docker buildx not run locally (Docker daemon unavailable); pip-audit over the locked agent_runtime set: 104 dependencies, 0 vulnerabilities. Fallback not needed |
+| VI-7 guard base dependency set and arm64 image | Local PASS; arm64 Docker build deferred to CI/deploy | `unit:test_packaging.py` asserts guard base set has no ADK/LiteLLM (base export 19 deps vs 108 with agent_runtime extra; build-stage handoff; `pytest tests/test_packaging.py` in 809-passed suite), Dockerfile contract (arm64, python3.13, port 8080, non-root); docker buildx not run locally (Docker daemon unavailable); pip-audit over the locked agent_runtime set: 104 dependencies, 0 vulnerabilities. Fallback not needed |
 
 ### Advisories (A-1..A-8)
 
@@ -274,11 +331,12 @@ R-1..R-14 remain accepted exactly as recorded in `factory/threat-model.md` §7; 
 ## Defects
 
 No open defects in this change (0 blocker, 0 major, 0 minor open). Review-code findings F1 and F2 were
-fixed in fix round 1 by the owning developer and independently verified in this re-test with the
-regression coverage recorded above; advisory F10 (two Powertools warnings / un-isolated metrics singleton)
-is addressed — the sample-agent suite now runs with 0 warnings. Remaining review-code advisories F3–F9 and
-F11 remain recorded in `factory/review-code.md` as non-blocking advisories owned by `agent-developer` /
-`devops-engineer` / `frontend-developer`; no test-stage failing behavior remains. The previous
+fixed in fix round 1 and advisory F10 addressed; review-code cycle-2 finding F12 (Powertools class-level
+shared metrics state, concurrent emission race, order-dependent audit EMF test) and nit F13 (duplicated
+emitter) were fixed in fix round 2 by the owning developer and independently verified in this re-test
+with the regression coverage recorded above; advisory A-F12-REPORT (record combined-suite result) is
+addressed. Remaining review-code advisories F3–F9 and F11 and review-security advisories ADV-1..ADV-5
+remain recorded as non-blocking advisories; no test-stage failing behavior remains. The previous
 pre-existing observations OBS-1 and OBS-2 remain disclosed below.
 
 Pre-existing / advisory observations (not caused by this change, disclosed for the director):
