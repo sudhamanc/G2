@@ -38,7 +38,13 @@ import {
   type WebSocketLike,
 } from '@galaxy/ui-kit';
 import { LiveEventsProvider, useLiveEvents } from '@/lib/events/LiveEventsProvider';
-import { orderStatusFixture, processFlowFixture, type FakeClientOptions } from './helpers';
+import { EVENT_OPERATOR_ROLES } from '@/lib/roles';
+import {
+  deadLetterFixture,
+  orderStatusFixture,
+  processFlowFixture,
+  type FakeClientOptions,
+} from './helpers';
 import { renderStudioRoute } from './studioRender';
 
 /* -------------------------------------------------------------------------- */
@@ -64,8 +70,22 @@ const NO_DANGEROUS_HTML_FILES = [
   path.resolve(STUDIO_SRC, 'features/order-operations/OrdersScreen.tsx'),
   path.resolve(STUDIO_SRC, 'features/order-operations/OrderDetailScreen.tsx'),
   path.resolve(STUDIO_SRC, 'features/order-operations/FalloutQueueScreen.tsx'),
+  path.resolve(STUDIO_SRC, 'features/order-operations/DeadLetterScreen.tsx'),
+  path.resolve(STUDIO_SRC, 'features/order-operations/deadLetterQueries.ts'),
+  path.resolve(STUDIO_SRC, 'features/order-operations/deadLetterFormat.ts'),
   path.resolve(PORTAL_SRC, 'routes/ProjectStatusView.tsx'),
 ];
+
+/** The three dead-letter modules added by tasks 1.2/1.3 (design › UI › Queries). */
+const DEAD_LETTER_FILES = [
+  path.resolve(STUDIO_SRC, 'features/order-operations/DeadLetterScreen.tsx'),
+  path.resolve(STUDIO_SRC, 'features/order-operations/deadLetterQueries.ts'),
+  path.resolve(STUDIO_SRC, 'features/order-operations/deadLetterFormat.ts'),
+] as const;
+
+function readStudioSource(relative: string): string {
+  return readFileSync(path.resolve(STUDIO_SRC, relative), 'utf8');
+}
 
 function walk(dir: string): string[] {
   const out: string[] = [];
@@ -136,7 +156,7 @@ describe('studio__security__source_walk_appsync_api_key', () => {
     }
   });
 
-  it('keeps no dangerouslySetInnerHTML in the seven guarded views/components', () => {
+  it('keeps no dangerouslySetInnerHTML in the guarded views/components', () => {
     expect(/dangerouslySetInnerHTML\s*[:=]/.test('<div dangerouslySetInnerHTML={{ __html: x }} />')).toBe(
       true,
     );
@@ -555,6 +575,7 @@ describe('studio__security__fallback_poll_bound', () => {
   it('the Studio and Portal projection hooks use FALLBACK_POLL_MS, never a hard-coded interval', () => {
     for (const file of [
       path.resolve(STUDIO_SRC, 'features/order-operations/queries.ts'),
+      path.resolve(STUDIO_SRC, 'features/order-operations/deadLetterQueries.ts'),
       path.resolve(PORTAL_SRC, 'hooks/queries.ts'),
     ]) {
       const content = readFileSync(file, 'utf8');
@@ -565,5 +586,153 @@ describe('studio__security__fallback_poll_bound', () => {
         /refetchInterval:\s*\d/,
       );
     }
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Dead-letter view source assertions (task 1.4; threat-model S4, S8, I3, I4, */
+/* V-7, V-9)                                                                  */
+/* -------------------------------------------------------------------------- */
+
+describe('studio__security__dead_letter_source_assertions', () => {
+  it('guards the dead-letter view, queries and format modules against dangerous HTML', () => {
+    expect(/dangerouslySetInnerHTML\s*[:=]/.test('<div dangerouslySetInnerHTML={{ __html: x }} />')).toBe(
+      true,
+    );
+    for (const name of ['DeadLetterScreen.tsx', 'deadLetterQueries.ts', 'deadLetterFormat.ts']) {
+      expect(
+        NO_DANGEROUS_HTML_FILES.map(projectPath),
+        `dead-letter module missing from the guarded list: ${name}`,
+      ).toContain(path.join('apps/studio/src/features/order-operations', name));
+    }
+    for (const file of DEAD_LETTER_FILES) {
+      const content = readFileSync(file, 'utf8');
+      expect(content, `empty dead-letter module: ${projectPath(file)}`).not.toBe('');
+      expect(content, `dangerouslySetInnerHTML in ${projectPath(file)}`).not.toMatch(
+        /dangerouslySetInnerHTML\s*[:=]/,
+      );
+    }
+  });
+
+  it('stores no token or secret in browser storage in the dead-letter modules', () => {
+    expect(/\b(?:local|session)Storage\b/.test(['local', 'Storage.setItem(x)'].join(''))).toBe(true);
+    for (const file of DEAD_LETTER_FILES) {
+      const content = readFileSync(file, 'utf8');
+      expect(content, `browser storage access in ${projectPath(file)}`).not.toMatch(
+        /\b(?:local|session)Storage\b/,
+      );
+    }
+  });
+
+  it('calls the event-hub API only through the generated client, never a hand-written fetch', () => {
+    expect(/\bfetch\s*\(/.test(['const res = await ', 'fetch', '(url)'].join(''))).toBe(true);
+    expect(/\bfetch\s*\(/.test('const query = useQuery({ queryFn }); refetchInterval')).toBe(false);
+    for (const file of DEAD_LETTER_FILES) {
+      const content = readFileSync(file, 'utf8');
+      expect(content, `hand-written fetch in ${projectPath(file)}`).not.toMatch(/\bfetch\s*\(/);
+      expect(content, `interpolated dead-letter URL in ${projectPath(file)}`).not.toMatch(
+        /\/deadLetter\/\$\{/,
+      );
+    }
+    // A template-built URL sample proves the detector works.
+    expect(`/deadLetter/\${id}`).toMatch(/\/deadLetter\/\$\{/);
+  });
+
+  it('passes the message id only as the generated client params.path.id', () => {
+    const queries = readStudioSource('features/order-operations/deadLetterQueries.ts');
+    expect(queries, 'detail read must use params.path.id').toMatch(
+      /params:\s*\{\s*path:\s*\{\s*id:\s*messageId\s*\}/,
+    );
+    expect(queries, 'redrive command must use params.path.id').toMatch(
+      /params:\s*\{\s*path:\s*\{\s*id:\s*variables\.messageId\s*\}/,
+    );
+    expect(queries).toMatch(/client\.GET\('\/deadLetter\/\{id\}',\s*\{\s*params:/);
+    expect(queries).toMatch(/client\.POST\('\/deadLetter\/\{id\}\/redrive',/);
+    // The id is never interpolated into a route string.
+    expect(queries, 'message id interpolated into a URL').not.toMatch(/`\/deadLetter\/\$\{/);
+  });
+
+  it('logs no Authorization header or token in the dead-letter modules', () => {
+    expect(/\bconsole\s*\./.test(['console', '.log(token)'].join(''))).toBe(true);
+    for (const file of DEAD_LETTER_FILES) {
+      const content = readFileSync(file, 'utf8');
+      expect(content, `console logging in ${projectPath(file)}`).not.toMatch(/\bconsole\s*\./);
+    }
+  });
+
+  it('reads no secret-shaped VITE_*KEY* environment variable in the dead-letter modules', () => {
+    const detector = /VITE_[A-Z0-9_]*KEY/i;
+    expect(detector.test(['VITE_EVENT_HUB_API', '_KEY'].join(''))).toBe(true);
+    for (const file of DEAD_LETTER_FILES) {
+      const content = readFileSync(file, 'utf8');
+      expect(content, `key env in ${projectPath(file)}`).not.toMatch(detector);
+    }
+  });
+
+  it('keeps the Vite proxy target environment variable out of every Studio browser source file', () => {
+    const marker = ['GALAXY_EVENT_HUB', 'PROXY_TARGET'].join('_');
+    const violations = walk(STUDIO_SRC)
+      .filter((file) => readFileSync(file, 'utf8').includes(marker))
+      .map(projectPath);
+    expect(violations).toEqual([]);
+  });
+
+  it('gates the dead-letter route only by EVENT_OPERATOR_ROLES', () => {
+    expect(EVENT_OPERATOR_ROLES).toEqual(['eventOperator', 'admin']);
+    const rolesSource = readStudioSource('lib/roles.ts');
+    expect(rolesSource).toMatch(
+      /EVENT_OPERATOR_ROLES:\s*Role\[\]\s*=\s*\[\s*ROLES\.eventOperator,\s*ROLES\.admin\s*\]/,
+    );
+
+    const routerSource = readStudioSource('router.tsx');
+    const routeBlock = /const deadLetterRoute = createRoute\(\{[\s\S]*?\n\}\);/.exec(routerSource)?.[0] ?? '';
+    expect(routeBlock, 'deadLetterRoute is not registered in router.tsx').not.toBe('');
+    expect(routeBlock).toMatch(/getParentRoute:\s*\(\)\s*=>\s*rootRoute/);
+    expect(routeBlock).toMatch(/path:\s*'\/operations\/dead-letter'/);
+    expect(routeBlock).toMatch(/validateSearch/);
+    expect(routeBlock).toMatch(/messageId\.trim\(\)/);
+    expect(routeBlock).toMatch(/component:\s*DeadLetterScreen/);
+    // The router does not gate the dead-letter route itself; the screen wraps
+    // its content in the fail-closed gate below.
+    expect(routeBlock).not.toMatch(/RoleGate/);
+    expect(routerSource).toMatch(/deadLetterRoute/);
+    expect(routerSource).toMatch(/deadLetterRoute,/);
+
+    const screenSource = readStudioSource('features/order-operations/DeadLetterScreen.tsx');
+    expect(screenSource).toMatch(/<RoleGate\s+roles=\{EVENT_OPERATOR_ROLES\}>/);
+    expect(screenSource, 'orderOperations must not gate the dead-letter view').not.toMatch(
+      /ORDER_OPERATIONS_VIEW_ROLES|ROLES\.orderOperations/,
+    );
+  });
+});
+
+describe('studio__security__dead_letter_role_gate', () => {
+  it.each([
+    ['orderOperations', { sub: 'ops-1', groups: ['orderOperations'], email: 'ops@galaxy.test' }],
+    ['legacy order-operations', { sub: 'ops-2', groups: ['order-operations'], email: 'legacy@galaxy.test' }],
+    ['catalogManager', { sub: 'u-2', groups: ['catalogManager'], email: 'catalog@galaxy.test' }],
+    ['integrationEngineer', { sub: 'u-3', groups: ['integrationEngineer'], email: 'ie@galaxy.test' }],
+  ])('refuses %s at /operations/dead-letter with zero event-hub reads', async (_label, user) => {
+    const dl1 = deadLetterFixture({ id: 'dl-1' });
+    const rendered = await renderStudioRoute('/operations/dead-letter', {
+      user,
+      endpoint: null,
+      clients: {
+        GET: async (requestPath) =>
+          requestPath === '/deadLetter' ? { data: [dl1] } : { data: [] },
+      },
+    });
+
+    const refused = await screen.findByTestId('access-refused');
+    expect(refused).toHaveAttribute('role', 'alert');
+    const message = screen.getByTestId('access-refused-message');
+    expect(message).toHaveTextContent(/eventOperator/);
+    expect(message).toHaveTextContent(/admin/);
+    expect(rendered.router.state.location.pathname).toBe('/operations/dead-letter');
+    expect(rendered.calls).toHaveLength(0);
+    expect(screen.queryByTestId('dead-letter-screen')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dead-letter-row-dl-1')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dead-letter-detail')).not.toBeInTheDocument();
+    rendered.unmount();
   });
 });

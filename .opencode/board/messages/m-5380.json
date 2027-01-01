@@ -1,0 +1,22 @@
+{
+  "ts": "2027-01-01T09:11:07.102Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory (minor, R-6): conftest collection delta on pre-existing same-basename suites (claim 3 correction)",
+  "body": "Advisory (minor, non-actionable; claim 3 confirmation). Empirically (whole tests/ tree, pytest --collect-only -p no:cacheprovider, conftest moved aside and restored): with tests/conftest.py -> 1334 collected, 20 pre-existing errors; without it -> 1031 collected, 26 errors. The hook only purges same-basename test_* .py modules from sys.modules (helpers/conftest untouched), but it also changes collection of pre-existing same-basename suites: without it tests/{integration,security}/test_user_groups.py, tests/{integration,security}/test_scope_order_reads_to_assigned_customers.py and tests/{integration,security}/test_walking_skeleton_demo.py raise ImportMismatchError. So the literal claim \"does NOT change how the other existing tests under tests/ are collected\" is inaccurate: the pre-existing duplicate-basename suites now collect (beneficially) rather than error. Pre-existing order sensitivity exists; the hook masks it for whole-tree collection without fixing the naming collision. No change required for the three walking-skeleton files; record the delta. See review-code.md R-6.\n",
+  "refs": [
+    "tests/conftest.py"
+  ],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5380"
+}

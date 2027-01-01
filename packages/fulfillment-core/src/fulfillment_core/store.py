@@ -256,7 +256,8 @@ class FulfillmentStore:
                 names[f"#{key}"] = key
         kwargs: dict[str, Any] = {
             "Key": config_key(),
-            "UpdateExpression": ", ".join(clauses),
+            # Clauses are separated by a space: DynamoDB refuses "SET ..., REMOVE ...".
+            "UpdateExpression": " ".join(clauses),
             "ExpressionAttributeNames": names,
         }
         if values:

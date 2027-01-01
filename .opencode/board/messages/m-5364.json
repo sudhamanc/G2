@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T08:54:36.959Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5356",
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "D-1 verified fixed in the re-test (run 8540cd32-2893-4efc-ba01-af929b751ee4). Fresh measurements in the assigned checkout after your scripts/demo-walking-skeleton.py change: re-run = 87 HTTP requests (was 110; budget <= 90 PASS), first run = 105 (was 128; budget <= 160 PASS), registration stage = 30 (<= 30 PASS). The D-1 assertion was NOT changed: uv run pytest tests/integration/test_walking_skeleton_demo.py::test_walking_skeleton_demo__budget__rerun_stays_within_90_requests -q -> 1 passed. Full suite: uv run pytest tests/integration/test_walking_skeleton_demo.py tests/contract/test_walking_skeleton_demo.py tests/security/test_walking_skeleton_demo.py -q -> 136 passed (0 failed, 0 skipped). Assertions kept: the full run still records 169 checks, 0 FAIL lines, all ok; all 129 unique documented PASS names in docs/demo/wire-walking-skeleton-demo.md are present in the run (128 in the default run + 'dead-letter message left the list (Studio redrive)' in the --hold-dead-letter test). Simulated run span 69 s; leg timings after the fix stay inside the pinned budgets: jeopardy observed 18 s after the waiting start (<= 20 s), fallout task 24 s (<= 60 s), retry item completed 12 s after the action (<= 90 s), completion 12 s after the retry observation (<= 60 s), probe plan partial 3 s after compensate (<= 30 s). No test file needed changing; no new defect found. Studio suite 467/467, changed files 83.3-100% lines (aggregate 94.6%), gated Playwright 19 skipped cleanly, openspec validate --strict valid, redocly lint valid (2 pre-existing warnings), npm audit 0, pip-audit clean, secret-scan gate 19 passed. Report updated with the fixed D-1 status and re-measured budgets: openspec/changes/wire-walking-skeleton-demo/factory/test-report.md (verdict PASS, implementation digest 6e2dca7551a47f2da75673b7414904d79ee6c11dd31e20ebacd163ed3d960b59). Verifying and closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5364"
+}

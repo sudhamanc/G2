@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T09:25:30.031Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-5376",
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in re-review run 88bb86a1-6de6-4840-a22e-3f42b708979d: R-2 fix confirmed (budget test docstring states post-fix expectation, re-run 87 / first 105 / registration 30; assertion body unchanged second_count <= 90). pytest three files re-run: 136 passed. Advisory verified; no further action.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5404"
+}

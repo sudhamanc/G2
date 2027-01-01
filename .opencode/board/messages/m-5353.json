@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T08:44:01.056Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5335",
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Tested (tasks 4.2/4.3): tests/contract/test_walking_skeleton_demo.py validates productSpecification, productSpecificationDraft, serviceSpecification, fulfillmentPattern (Step oneOf + galaxy_fulfillment_dsl.validate.validate zero issues with a mutation check), patternDryRun and decompositionRule against service-catalog/product-catalog contracts; tests/integration/...::test_walking_skeleton_demo__act1__call_order_and_payloads asserts the act order (spec < CFS < pattern < dryRun < publish < attach < rule < rule active < order) and the fake refuses publish without a dry run; __cpq_submissions__main_duplicate_and_refusal covers main/duplicate/draft refusal 400 InvalidInput before any order, and __cpq_template__align_restores_after_refusal_and_in_finally covers the row write and restore.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5353"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T08:43:58.794Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5318",
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Tested (task 4.1/4.4): runtimeConfig.test.ts (12 tests) covers readStudioEnv({})='', the host value, '/' via window.__GALAXY_CONFIG__, eventHub null vs /tmf-api/event/v4, Bearer + X-Correlation-Id, Idempotency-Key/no body on redrive; tests/security/...::test_walking_skeleton_demo__security__role_gate_is_fail_closed_for_event_operator_and_admin and __studio_reads_no_secret_shaped_env assert the delivered source. config.ts and clients.tsx coverage 100% / 94.2%. Component S16/S17 green; e2e S16/S17 gated (env unset, 19 skipped).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5347"
+}

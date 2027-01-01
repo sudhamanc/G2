@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T06:32:42.204Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: requirements PASS from product-analyst",
+  "body": "Applied the human scope decisions to the requirements change. Independent source: docs/requirements/order-manager-requirements.md (confirmed baseline); roadmap row 9 as currently on main at e0d22fb7. proposal.md: kept the Studio dead-letter view with confirmed redrive (address from VITE_EVENT_HUB_API_BASE_URL, read like the other API addresses; unconfigured address shows a clear notice, never an empty list); removed the hosted-forwarding claim and old Assumption A9 (infra/lib/web-hosting-stack.ts, infra/bin/galaxy.ts, infra/test/web-hosting-stack.test.ts) and named the hosting dependency as owned by assign-projects-through-user-groups (consolidate row 33, moved 2027-01-01, per the updated roadmap row 9); proof is component tests + e2e against a mocked or local API + a locally run Studio through the Vite dev proxy (no CORS change), no hosted proof claimed, and the demo guide/runbook must say the hosted Studio shows the screen only after row 33 is released; AppSync live channel deferred with no AppSync/contracts/services writes (Portal live link -> row 33; Studio live updates -> full-platform row 19 add-studio-ops-cockpit; 30-second refresh stated); ADV-2 carry-forwards mapped to named rows (bridge channel-segment validation and authorizer cognito:groups role mapping/malformed-segment denial -> row 19; read-only listMilestone orderId filter -> row 33); architecture-brief refresh left to full-platform row 24 refresh-architecture-brief and CHANGELOG.md not written here (held by another running change), release notes supplied via handoff for that owner. specs/studio/spec.md: removed the 'Dead-letter view works from Galaxy Studio's public address' requirement and scenario; scoped the list/inspect requirement and its scenarios (including the empty-state scenario) to a configured event-hub address; added 'Dead-letter view says when no event-hub address is configured' with two scenarios, modelled on the delivered VITE_APPSYNC_EVENTS_URL || null / data-reason=not-configured pattern verified in apps/studio/src/lib/auth/config.ts and packages/ui-kit/src/live/LiveEvents.tsx. Delta is ADDED-only: 5 requirements, 16 scenarios. Residual risk: hosted Studio does not show the dead-letter view until row 33 merges (demo shows it locally); apps/studio/vite.config.ts has no dev proxy today so the local proxy path is build work inside apps/studio; the dead-letter e2e is mocked/local only; delivered advisories SEC-1/SEC-2 remain; live updates stay no-live (<= 30 s refresh) until rows 19/33.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "1d7763db-a4b3-4f7c-ba1e-ada2e8394858",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5261"
+}

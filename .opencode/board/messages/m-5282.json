@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T06:48:54.398Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: validate-spec PASS from spec-validator",
+  "body": "Corrected proposal and studio delta verified against the confirmed source and delivered repository. SV-1 (409 conflict) fixed: scenario now uses the delivered 404 NotFound ('Dead-lettered message not found'), not-found requirement scoped to detail opens, redrive covers any refusal; no 409 remains in the delta. SV-2 fixed: OM-PM-81 has its own row with the add-notification-service basis. SV-3 fixed: delta role requirement and Assumption A13 qualify the planned cockpit dead-letter clause; openspec/specs/studio is untouched. SV-4 fixed: list GIVEN excludes other messages, event type read from the returned body, non-parseable-body scenario added. Digests unchanged before/after; m-5272 verified and closed. Residual risk: advisory wording that hosted Studio will render the not-configured notice, not an absent screen; openspec strict validate not runnable in this session (analyst reported pass; structure checked by reading).",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "189c06b8-4668-460f-8fb1-4f6fec870c32",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5282"
+}

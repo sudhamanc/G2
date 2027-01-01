@@ -13,9 +13,15 @@ import { render, type RenderResult } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi } from 'vitest';
 import type { components as OrchestrationComponents } from '@galaxy/api-clients/generated/orchestration';
+import type { components as EventHubComponents } from '@galaxy/api-clients/generated/event-hub';
 import type { LiveEvent } from '@galaxy/ui-kit';
 import { AuthContext, type AuthContextValue } from '@/lib/auth/AuthProvider';
-import { ClientsProvider, ORCHESTRATION_TMF_BASE, type GalaxyStudioClients } from '@/lib/api/clients';
+import {
+  ClientsProvider,
+  ORCHESTRATION_TMF_BASE,
+  type EventHubClient,
+  type GalaxyStudioClients,
+} from '@/lib/api/clients';
 import { ApiError, parseTmfError } from '@/lib/api/errors';
 import { rolesOfGroups } from '@/lib/roles';
 import type { ReferenceDataEntry } from '@/features/reference-data/useReferenceData';
@@ -24,6 +30,8 @@ type ProcessFlow = OrchestrationComponents['schemas']['ProcessFlow'];
 type Job = OrchestrationComponents['schemas']['Job'];
 type OrderStatus = OrchestrationComponents['schemas']['OrderStatus'];
 type FalloutTask = OrchestrationComponents['schemas']['FalloutTask'];
+type DeadLetterMessage = EventHubComponents['schemas']['DeadLetterMessage'];
+type RedriveResult = EventHubComponents['schemas']['RedriveResult'];
 
 export interface FakeCall {
   method: 'GET' | 'POST' | 'PATCH';
@@ -167,21 +175,58 @@ export function fakeOrchestrationClient(
   return { client: client as unknown as GalaxyStudioClients['orchestration'], calls };
 }
 
-/** Both catalog scopes, the orchestration client and the identity-access client
- *  share the fake options and the call log (tests pin which scope a call went
- *  to via the calls log). */
+export interface FakeEventHubClient {
+  client: EventHubClient;
+  calls: FakeCall[];
+}
+
+/** An event-hub-client fake (GET/POST dispatch by path) sharing the given call
+ *  log. A handler's `{ error }` result throws an `ApiError`, mirroring the real
+ *  auth-fetch wrapper. */
+export function fakeEventHubClient(
+  opts: FakeClientOptions = {},
+  calls: FakeCall[] = [],
+): FakeEventHubClient {
+  const client = {
+    GET: vi.fn(async (path: string, request?: FakeRequest) => {
+      const query = request?.params?.query;
+      const pathParams = request?.params?.path;
+      calls.push({
+        method: 'GET',
+        path,
+        query,
+        pathParams,
+        headers: mergeHeaders(request?.params?.header, request?.headers),
+      });
+      return wrapFakeResult(opts.GET?.(path, query, pathParams) ?? { data: [] });
+    }),
+    POST: vi.fn(async (path: string, request?: FakeRequest) => {
+      const headers = mergeHeaders(request?.params?.header, request?.headers);
+      const pathParams = request?.params?.path;
+      calls.push({ method: 'POST', path, body: request?.body, headers, pathParams });
+      return wrapFakeResult(opts.POST?.(path, request?.body, headers, pathParams) ?? { data: {} });
+    }),
+  };
+  return { client: client as unknown as EventHubClient, calls };
+}
+
+/** Both catalog scopes, the orchestration client, the identity-access client
+ *  and the event-hub client share the fake options and the call log (tests pin
+ *  which scope a call went to via the calls log). */
 export function fakeStudioClients(opts: FakeClientOptions = {}): FakeClients {
   const calls: FakeCall[] = [];
   const product = fakeCatalogClient(opts, calls);
   const service = fakeCatalogClient(opts, calls);
   const orchestration = fakeOrchestrationClient(opts, calls);
   const identity = fakeCatalogClient(opts, calls);
+  const eventHub = fakeEventHubClient(opts, calls);
   return {
     clients: {
       productCatalog: product.client as unknown as GalaxyStudioClients['productCatalog'],
       serviceCatalog: service.client as unknown as GalaxyStudioClients['serviceCatalog'],
       orchestration: orchestration.client,
       identityAccess: identity.client as unknown as GalaxyStudioClients['identityAccess'],
+      eventHub: eventHub.client,
     },
     calls,
   };
@@ -448,4 +493,115 @@ export function liveEventFixture(input: LiveEventFixtureInput): LiveEvent {
   if (input.correlationId !== undefined) event.correlationId = input.correlationId;
   if (input.data !== undefined) event.data = input.data;
   return event;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Dead-letter fixtures (design › Test design hooks › Studio test doubles)    */
+/* -------------------------------------------------------------------------- */
+
+/** Seed dead-lettered messages keyed by id: dl-1 (walking-skeleton-demo,
+ *  receive count 5, product-ordering envelope), dl-2 (project-management,
+ *  orchestration fallout envelope), dl-3 (unparseable body `{"raw":"not-json"}`). */
+const DEAD_LETTER_SEEDS: Record<string, Partial<DeadLetterMessage>> = {
+  'dl-1': {
+    consumerId: 'walking-skeleton-demo',
+    approximateReceiveCount: 5,
+    approximateFirstReceiveTimestamp: '2026-12-18T09:50:00Z',
+    body: {
+      version: '0',
+      id: 'evt-dl-1',
+      'detail-type': 'galaxy.product-ordering.ProductOrderStateChangeEvent',
+      source: 'urn:galaxy:product-ordering',
+      detail: {
+        specversion: '1.0',
+        id: 'evt-dl-1',
+        source: 'urn:galaxy:product-ordering',
+        type: 'galaxy.product-ordering.ProductOrderStateChangeEvent',
+        subject: 'po-1',
+        correlationid: 'corr-1',
+        orderid: 'po-1',
+        data: {
+          eventId: 'evt-dl-1',
+          eventTime: '2026-12-18T09:50:00Z',
+          eventType: 'ProductOrderStateChangeEvent',
+          correlationId: 'corr-1',
+          event: { productOrder: { id: 'po-1', state: 'inProgress' } },
+        },
+      },
+    },
+  },
+  'dl-2': {
+    consumerId: 'project-management',
+    approximateReceiveCount: 2,
+    approximateFirstReceiveTimestamp: '2026-12-18T09:55:00Z',
+    body: {
+      version: '0',
+      id: 'evt-dl-2',
+      'detail-type': 'galaxy.orchestration.PlanItemFalloutEvent',
+      source: 'urn:galaxy:orchestration',
+      detail: {
+        specversion: '1.0',
+        id: 'evt-dl-2',
+        source: 'urn:galaxy:orchestration',
+        type: 'galaxy.orchestration.PlanItemFalloutEvent',
+        subject: 'pi-2',
+        correlationid: 'corr-2',
+        data: {
+          eventId: 'evt-dl-2',
+          eventTime: '2026-12-18T09:55:00Z',
+          eventType: 'PlanItemFalloutEvent',
+          correlationId: 'corr-2',
+          event: { job: { id: 'pi-2', state: 'fallout' } },
+        },
+      },
+    },
+  },
+  'dl-3': {
+    consumerId: 'walking-skeleton-demo',
+    approximateReceiveCount: 1,
+    approximateFirstReceiveTimestamp: '2026-12-18T09:58:00Z',
+    body: { raw: 'not-json' },
+  },
+};
+
+/** Build a dead-lettered message (`DeadLetterMessage`) fixture; known ids carry the seeds. */
+export function deadLetterFixture(
+  overrides: Partial<DeadLetterMessage> & { id: string },
+): DeadLetterMessage {
+  const { id, ...rest } = overrides;
+  const seed = DEAD_LETTER_SEEDS[id] ?? {};
+  return {
+    id,
+    '@type': 'DeadLetterMessage',
+    messageId: id,
+    consumerId: 'walking-skeleton-demo',
+    approximateReceiveCount: 1,
+    body: {},
+    ...seed,
+    ...rest,
+  };
+}
+
+/** Build a redrive result (`RedriveResult`) fixture for message `dl-1`. */
+export function redriveResultFixture(overrides: Partial<RedriveResult> = {}): RedriveResult {
+  return {
+    messageId: 'dl-1',
+    consumerId: 'walking-skeleton-demo',
+    eventId: 'evt-1',
+    redrivenAt: '2026-12-18T10:05:00Z',
+    ...overrides,
+  };
+}
+
+/** The `{ error }` result a fake client returns for a TMF refusal (throws `ApiError`). */
+export function tmfError(
+  status: number,
+  reason: string,
+  message?: string,
+  correlationId: string | null = null,
+): { error: Record<string, unknown> } {
+  const error: Record<string, unknown> = { status, code: String(status), reason };
+  if (message !== undefined) error.message = message;
+  if (correlationId !== null) error.correlationId = correlationId;
+  return { error };
 }

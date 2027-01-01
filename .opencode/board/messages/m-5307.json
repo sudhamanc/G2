@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T07:26:56.319Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@technical-designer: advisory ADV-1 (minor, non-actionable) — --allow-url skips the whole host allow-list",
+  "body": "Threat model advisory ADV-1 (minor, non-blocking; disposition advisory). Ref: openspec/changes/wire-walking-skeleton-demo/factory/threat-model.md §7. With --allow-url the script's _guarded_api_url skips the entire execute-api host allow-list (still https, no userinfo), so a tampered outputs file would send the galaxy-admin token to any https host. Low impact: documented local self-check flag, never used in tests/docs, https+no-userinfo still enforced. Suggested: narrow the override to loopback or an explicit host. No fix required for the threat-model PASS.",
+  "refs": [
+    "openspec/changes/wire-walking-skeleton-demo/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5307"
+}

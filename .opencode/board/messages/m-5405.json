@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T09:25:30.046Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-5380",
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in re-review run 88bb86a1-6de6-4840-a22e-3f42b708979d: R-6 documented and spot-checked. I recomputed the collected-id set difference from the saved `--collect-only -p no:cacheprovider` outputs: with 1334 / without 1031, ids(without)-ids(with) = 0 lost, ids(with)-ids(without) = 303 gained (12+8+33+144+17+89 across the six same-basename modules), matching the new report section and its 20 pre-existing errors list (fpdf 15, jsonata 3, inventory_sync 1, durable SDK 1). Human decision to keep the general purge recorded. Advisory documented; no further action.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5405"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T08:22:33.079Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: docs PASS from tech-writer",
+  "body": "Tasks 3.1 and 3.2 done: docs/demo/wire-walking-skeleton-demo.md (697 lines) and docs/runbooks/walking-skeleton-demo.md (336 lines); only those two files created. Demo guide: purpose, Act 3 two-leg reconciliation per HLD D9 (retry leg on the main three-site order completes; separate single-site TMF622 compensation probe via compensate -> cancelled, probe plan partial, probe order inProgress, no cancelWork), preconditions, the one command and every flag, dry-run preview, act-by-act walkthrough with 129 documented PASS names cross-checked against the script, local Studio dead-letter moment (VITE_EVENT_HUB_API_BASE_URL=/, GALAXY_EVENT_HUB_PROXY_TARGET, port 5174, galaxy-admin or eventOperator, inspect, confirm redrive, --hold-dead-letter), Portal no-live leg (stale banner from first load, re-read at most every 30 s), and the explicit statement that the hosted Studio shows the not-configured notice with no list, no redrive and no request until assign-projects-through-user-groups (row 33) merges (no hosted proof claimed); carry-forwards to row 19 add-studio-ops-cockpit, row 33 and row 24 refresh-architecture-brief. Runbook: preconditions, exact commands, budgets, leg 5/perf operator-gated and pending, operator IAM actions and describe-only callback-hmac (ADV-3 m-5309), run-suffixed artifacts and cleanup, recovery commands, hosted Studio notice, carry-forwards, recorded results table with live runs marked pending. No secret value documented (names only). Remaining risk: test stage, deploy stage and operator-gated live runs not yet run, docs claim no live pass; the probe leaves an open partial/inProgress probe order by design. Release notes for the row-24 owner are in this summary as reported to the director (Studio dead-letter view and dev proxy; demo script wiring, pattern, poll-driven jeopardy/fallout retry and compensation probe, DLQ leg, restore and exit codes; leg 5/perf unchanged; no new AWS resource, contract, service, simulator or infra change; docs/architecture and CHANGELOG not edited).",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "a0109f5d-c3a8-402f-8654-8ddc8f01ae47",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5344"
+}

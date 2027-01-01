@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T07:45:24.332Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 2.1: scripts/demo-walking-skeleton.py foundation ready for review",
+  "body": "scripts/demo-walking-skeleton.py foundation implemented (task 2.1, stdlib only; boto3 and cognito_auth imported lazily in AwsAdapter.sign_in, so --help and --dry-run work offline). Surface for your tasks 4.3/4.4: Config (frozen) with integration_hub_url, integration_hub_management_url, event_hub_url, product_catalog_url, service_catalog_url, product_ordering_url, service_ordering_url, orchestration_url, project_management_url, product_ordering_api_url, cosmos_sim_url/oso_sim_url/cpq_sim_url, studio_url, portal_url, cpq_state_table, cognito_domain/pool_id/web_client_id; Runtime(http, aws, sleep, monotonic, now_utc) where http(method, url, *, headers=None, data=None) -> (status:int, headers:dict, body:bytes) and runtime.aws exposes describe_secret(name)->dict|None, get_secret_value(name)->str|None, create_secret(name, value)->dict, sign_in(username, password, client_id)->dict, get_item(table, key)->dict|None, update_item(table, key, update_expression, expression_attribute_values)->dict, get_queue_url(queue_name)->str, send_message(queue_url, message_body)->dict; main(argv=None, *, runtime=None, config=None) returns exit code 0/1/2; exceptions DemoFailed (exit 1) and DemoBlocked (exit 2); helpers load_outputs(path), _guarded_api_url(url, allow_url), load_config(outputs, allow_url), check(name, ok, detail, ref), expect(condition, name, detail, ref), _safe_body(body), wait_until(rt, fetch, predicate, timeout_s, interval_s=3, label, ref), remaining_seconds(rt, state), ensure_budget(rt, state), restore_all(rt, cfg, state) placeholder returning 0, STAGES list (empty in this foundation; main wraps it in try/finally with the restore hook), planned_bodies(cfg, args) returning {} for --dry-run. Risky spots to pin: --allow-url accepts ONLY loopback hosts (localhost/127.0.0.1/[::1]) over https without userinfo and refuses every non-loopback host including execute-api; --dry-run prints the JSON document on stdout and the readable summary on stderr (stdout is pure JSON); main catches argparse SystemExit and returns the code so main([\"--help\"]) == 0 in-process; relative --outputs paths resolve against the repo root; StudioUrl/PortalUrl link check allows http(s) without userinfo (loopback dev Studio is valid). Import via importlib with sys.modules[name] = module before exec_module (dataclasses on python 3.9 need the module registered). Checks: external out-of-repo harness 17/17 PASS on python3 3.9.6 and python3.13; python3 -m py_compile PASS; uv run ruff check PASS; --help exit 0 with no boto3/cognito_auth in sys.modules; dry-run exits 0 with valid JSON and zero http/aws calls; http:// and userinfo API URLs exit 2; allow-url matrix (https loopback only with flag, http/userinfo/non-loopback exit 2).",
+  "refs": [
+    "scripts/demo-walking-skeleton.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5321",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T08:43:27.455Z"
+}

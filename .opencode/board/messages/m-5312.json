@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T07:33:54.212Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: plan PASS from delivery-planner",
+  "body": "Wrote openspec/changes/wire-walking-skeleton-demo/tasks.md: 18 tasks in 5 groups — frontend-developer 5 (1.1–1.5 Studio dead-letter view, env/client wiring, route/nav/RoleGate, dev Vite proxy, component tests), devops-engineer 6 (2.1–2.5 scripts/demo-walking-skeleton.py because scripts/** is devops-engineer's configured write scope and backend-developer cannot write scripts/**, plus 5.1 deploy), tech-writer 2 (3.1 demo guide, 3.2 runbook), test-engineer 5 (4.1 e2e, 4.2 contract, 4.3 integration against the event-hub WSGI harness, 4.4 security V-1..V-9/ADV-1/ADV-3, 4.5 17-scenario traceability report); no backend-developer or agent-developer task (no services/packages/simulators write). Groups: 1 and 2 both (parallel), disjoint folders; ready together are 1.1, 1.5, 2.1 ([after: -]); Studio chain 1.1→1.2→1.3→1.4; script chain 2.1→2.2→2.3→2.4→2.5 (longest dependent chain, 5 tasks); docs group 3 before test group 4 (review runs after test per docs/factory.md), deploy group 5 is one task (pre-approved node scripts/release.mjs apply --target=dev + node scripts/smoke-test.mjs + factory/deploy-report.md, operator-gated live demo and leg 5/perf recorded as pending unless run; skip criterion stated). Review-focus items pinned: (1) no event-hub address / invalid proxy target → 1.5, 1.3 (S16/S17), 4.1, 3.1/3.2; (2) unparseable or markup body → 1.3 (S2/S4), 4.4; (3) repeated/raced redrive → 1.3 (S10–S15), 4.3 (WSGI duplicate key, 404 on a different key); (4) timing drift / re-run / killed run → 4.3, 2.4, 2.5, 3.2; (5) hostile ?messageId= → 1.3 (m-5308), 4.4. Threat-model V-1..V-10 and ADV-1..ADV-3 (m-5307 --allow-url narrowed to loopback-only https/no-userinfo in 2.1, m-5308 hostile messageId test in 1.3, m-5309 callback-hmac describe-only assertion in 2.2 and 4.4) folded in. Global constraints pin row 9 writes, hosted Studio notice until row 33, AppSync/ADV-2 carry-forwards to rows 19/33, no contracts/services/packages/infra/lib writes, DP values PT18S/PT5S/PT30M, budgets, 80% coverage, 17 scenarios and secret handling. Remaining risk: script tasks are single-file sequential edits whose behaviour is proven by the test-engineer's integration test (4.3) rather than a developer-owned test file inside the write scope; live demo and leg 5/perf evidence stay operator-gated at deploy.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "bd5c1c27-dff4-4c8e-8b3c-7d0ef62696c9",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5312"
+}

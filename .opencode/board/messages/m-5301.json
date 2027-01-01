@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T07:23:07.498Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-5293",
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fresh-session re-verification complete; HLD amendment m-5296 verified against the Detailed design and delivered code. Checked: (a) Context L48-106, D9(a) L246-259 and D9(b) L260-281, D10 L284-305, Flow 2 L595-652 (callSystem-only pattern, 4 items per site, 12 for 3 sites, service-live named ponr depending on oso-activate, cosmos-activate leaf), Flow 3 L654-723 (jeopardy leg; fallout retry leg cosmos partial-failure + callbackUrl null + seed demo-seed-1 -> wait timeout PT18S -> raise-jeopardy -> poll PT5S -> fallout -> retry attempt 2 <itemId>-a2-r1 -> 12 completed; probe rejection-after-accept + callbackUrl null -> compensate -> empty saga -> compensate-finalize cancelled -> probe plan partial, probe order inProgress), Integration L835-836, Failure recovery L929-930, NFRs L945-946, Test criteria L1019-1020, Q6-Q8 L1078-1111 and Q12 L1124-1128. (b) No residual contradicting wording in the amendment scope: no '409 settled' (only 'never the claimed 409'), no signed-failure-callback-to-fallout (data-only + suppressed callbacks + timeout->poll path everywhere), no fanOut join item (Q7 now 'no fanOut/waitForEvent/manualTask/approval/timer/compensation step'; per-site fan-out via decomposition multiplicity perSite), PT12S only as rejected alternative in D10. (c) Delivered code spot-checked: receiver.py:286-294 + delivery.py:150 + item_execution.py:775-778 (callback result data only, error null), poll.py:169-185 (failed -> failed), item_execution.py:736-739 (CallbackTimeoutError -> raise-jeopardy -> _run_polling), item_execution.py:489-492 (wait = jeopardyAfter else timeout; pollInterval default 60 s), item_execution.py:2529-2564 (compensate-finalize compensated if ran else cancelled), domain.py:142/298-324/364-397 (dependency states, ready items, rollup partial), scenario.py:97-105 (site-c 0.0371 fails, site-a/site-b completed), expand.py fanOut/compensation expand to plan items. (d) Detailed design answers amended Q6-Q8/Q12 (12 mappings incl. cancelWork declared but not invoked; callSystem-only step documents with PT18S/PT5S/PT30M and PT5S/2.0/PT10S retry; scenario plan with callbackUrl null and finally re-set; restore list includes callbackUrl and restore_all). (e) Alignment tweaks applied ONLY inside ## Detailed design (design.md): L1143-1149 cycle-2 status and I-1..I-4 (was I-1..I-5); L1156-1161 table header 'HLD text amended in loop cycle 2', C-2 cell drops D10, C-4 cell 'adopted in HLD D9(b)'; L1281-1287 probe variant fixed to the architect-adopted cancelled/partial variant, alternative recorded as rejected, no variant switch; 'needed' typo in jeopardy leg L1299; L1933 Q12 answer row adds restore_all. (f) npx openspec validate wire-walking-skeleton-demo --strict -> valid; all 14 contracts listed in proposal Impact exist (11 openapi incl. 3 simulators + 3 asyncapi). One residual outside the amendment scope and outside LLD writes: HLD L591 and L1017 say 400 InvalidReference for the draft refusal while delivered code raises 400 InvalidInput (product-ordering domain.py:500-508) and the Detailed design pins InvalidInput (L1323/1798/1864) -> raised as minor challenge m-5299 to solution-architect (advisory, not blocking). Verifying and closing m-5293.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5301"
+}

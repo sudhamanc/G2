@@ -1,8 +1,9 @@
 /**
  * Route tree (TanStack Router, code-based). The Studio shell contains the
  * reference-data route, the three order-operations routes, the umbrella-order
- * cockpit, the Users and groups route, the index redirect and the 404 route
- * (design › UI › Routes and screens, Route and navigation).
+ * cockpit, the dead-letter route, the Users and groups route, the index
+ * redirect and the 404 route (design › UI › Routes and screens, Route and
+ * navigation).
  */
 import { createRootRoute, createRoute, createRouter, Navigate } from '@tanstack/react-router';
 import { RootLayout } from './routes/RootLayout';
@@ -11,6 +12,7 @@ import { ReferenceDataScreen } from '@/features/reference-data/ReferenceDataScre
 import { OrdersScreen } from '@/features/order-operations/OrdersScreen';
 import { OrderDetailScreen } from '@/features/order-operations/OrderDetailScreen';
 import { FalloutQueueScreen } from '@/features/order-operations/FalloutQueueScreen';
+import { DeadLetterScreen } from '@/features/order-operations/DeadLetterScreen';
 import { UmbrellaCockpitScreen } from '@/features/umbrella-cockpit/UmbrellaCockpitScreen';
 import { UsersAndGroupsScreen } from '@/features/users-and-groups/UsersAndGroupsScreen';
 
@@ -48,6 +50,21 @@ const falloutRoute = createRoute({
   component: FalloutQueueScreen,
 });
 
+// Dead-letter view (design › UI › Routes and screens, task 1.4). The screen
+// itself carries the fail-closed role gate (EVENT_OPERATOR_ROLES, zero reads on
+// a miss); the optional `messageId` search value is trimmed here and returned
+// only when non-empty, and reaches the event-hub client only as
+// `params.path.id`.
+const deadLetterRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/operations/dead-letter',
+  validateSearch: (search: Record<string, unknown>): { messageId?: string } => {
+    const messageId = typeof search.messageId === 'string' ? search.messageId.trim() : '';
+    return messageId.length > 0 ? { messageId } : {};
+  },
+  component: DeadLetterScreen,
+});
+
 const umbrellaOrdersRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/operations/umbrella-orders',
@@ -83,6 +100,7 @@ const routeTree = rootRoute.addChildren([
   ordersRoute,
   orderDetailRoute,
   falloutRoute,
+  deadLetterRoute,
   umbrellaOrdersRoute,
   usersAndGroupsRoute,
   notFoundRoute,

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T09:22:21.020Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: test PASS from test-engineer",
+  "body": "Final frozen-tree test run: PASS. Only openspec/changes/wire-walking-skeleton-demo/factory/test-report.md changed in this run (line 5: stale hard-coded digest replaced with a sentence that the accepted receipt digest is recorded by the factory handoff); the edit was made before the checks and no file was touched after the final check started. Fresh results: uv run pytest tests/integration/test_walking_skeleton_demo.py tests/contract/test_walking_skeleton_demo.py tests/security/test_walking_skeleton_demo.py -q => 136 passed; Studio lint clean, typecheck clean, test 467 passed (20 files), build exit 0; coverage on changed apps/studio files 83.3-100% lines (aggregate 94.6%), measured with ephemeral vitest v8 without touching package.json/lock; gated Playwright 19 skipped cleanly; openspec validate --strict valid; secret-scan gate 19 passed; npm audit --omit=dev 0 vulnerabilities; pip-audit no known vulnerabilities; ruff check on the test files all checks passed. Final implementation digest: cb4b43e54ef294bf623e72967d85f6b9ed2dc2aab90f6d396372309ac8aa89e9 (identical before the suite, after the suite and on two reads 5 s apart after all checks). Validation receipt 189c06b8-4668-460f-8fb1-4f6fec870c32:1 current. Board inbox for this run empty; the ten forwarded build review-request threads remain acked/answered awaiting their raisers.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "76e2644e-b374-456b-9258-6779c76c1c71",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5394"
+}

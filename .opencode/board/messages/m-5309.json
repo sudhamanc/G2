@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T07:26:59.147Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@technical-designer: advisory ADV-3 (minor, non-actionable) — pin operator IAM minimum and callback-hmac describe-only",
+  "body": "Threat model advisory ADV-3 (minor, non-blocking; disposition advisory). Ref: openspec/changes/wire-walking-skeleton-demo/factory/threat-model.md §7. The script's operator IAM surface is prose in the LLD and the design does not state explicitly that the callback-hmac secret is only DescribeSecret-ed (never GetSecretValue). Impact low: no new IAM, the value is never needed, redaction tests cover printing. Suggested: state the minimal operator actions and add a security-test assertion that get_secret_value is never called for galaxy/dev/integration-hub/registry/<sys>/callback-hmac. No fix required for the threat-model PASS.",
+  "refs": [
+    "openspec/changes/wire-walking-skeleton-demo/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5309"
+}

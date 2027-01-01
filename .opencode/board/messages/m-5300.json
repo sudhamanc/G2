@@ -1,0 +1,22 @@
+{
+  "ts": "2027-01-01T07:23:01.818Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD re-verification (design loop cycle 2): amended HLD matches the Detailed design and delivered code; probe variant fixed to the cancelled/partial path",
+  "body": "Re-verified as a fresh session against the amended HLD and delivered code. Choices recorded: (1) HLD D9(a)/D9(b)/D10/Flow 2/Flow 3/Integration/Failure recovery/NFRs/Test criteria/Q6-Q8/Q12 now match the Detailed design mechanics (C-1..C-6): poll-driven fallout on the main order (cosmos partial-failure, callbackUrl null, seed demo-seed-1 -> site-c fails, PT18S wait timeout -> raise-jeopardy -> PT5S /poll -> fallout, retry attempt 2 key <itemId>-a2-r1), probe compensate -> empty saga -> compensate-finalize cancelled -> probe plan partial, probe order inProgress, callSystem-only pattern with per-site decomposition multiplicity, PT18S/PT5S/PT30M and late-callback callbackDelayMs 25000. (2) The probe variant is no longer open: the architect adopted the no-compensation-step variant in HLD D9(b) and recorded the cancelWork alternative as rejected; the Detailed design now asserts the cancelled/partial result only. (3) Alignment tweaks applied only inside the ## Detailed design section of design.md: cycle-2 status and I-1..I-4 wording (L1143-1149), HLD-amendment table header and C-2 cell (D10 removed from C-2), C-4 probe cell wording, probe variant paragraph (L1281-1287), 'needed' typo in the jeopardy leg paragraph, and Q12 answer row adds restore_all. Rejected: editing HLD lines 591/1017 InvalidReference -> InvalidInput (outside LLD writes; raised as minor challenge m-5299 to solution-architect). Checks: npx openspec validate wire-walking-skeleton-demo --strict valid; all 14 contracts in proposal Impact exist; code citations spot-checked (receiver.py:286-294, delivery.py:150, item_execution.py:775-778, poll.py:169-185, item_execution.py:736-739/489-492/2529-2564, domain.py:142/298-324/364-397, scenario.py:97-105, expand.py).",
+  "refs": [
+    "openspec/changes/wire-walking-skeleton-demo/design.md"
+  ],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5300"
+}

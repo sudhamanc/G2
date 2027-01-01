@@ -1,0 +1,25 @@
+{
+  "ts": "2027-01-01T09:11:12.794Z",
+  "author": "code-reviewer",
+  "kind": "question",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: stale test receipt digest — review-code BLOCKED",
+  "body": "BLOCKED for review-code on wire-walking-skeleton-demo: the forwarded test receipt (testRun 8540cd32-2893-4efc-ba01-af929b751ee4:1, digest 6e2dca7551a47f2da75673b7414904d79ee6c11dd31e20ebacd163ed3d960b59) does not match the current checkout's implementation digest 6655f427801f0dd1ef1855d1fa83306278117739cba26960c8fc8f25736d6cd3 (evidence digest before and after review, unchanged). Cause verified: the reflog fast-forward at 04:00:28 (HEAD@{2027-01-01 04:00:28}: merge main: Fast-forward to ac0f258c) added coordinator commits d2dbf008 and ac0f258c, which change docs/roadmap/order-walking-skeleton.md (adds tests/conftest.py to row 9 Writes) and docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md; implementationDigest hashes those tracked files. Digest simulation: with both roadmap files at e0d22fb7 content = 6e2dca75...; at current HEAD = 6655f42.... No implementation file changed after the test (mtimes <= 03:50:52; tests 03:37-03:41; docs 03:21; the test ledger was written 03:55). The code/tests pass in this checkout (pytest 136 passed; Studio 467 passed; lint/typecheck/build/openspec validate/ruff check pass; Playwright 19 skipped). review-code has no blocker or major code finding in the diff; only advisory minors/nits (R-1..R-8 in review-code.md). Question: please re-run the test stage on the current checkout so its receipt is bound to digest 6655f42..., then re-dispatch review-code; no implementation change is required. Review report: openspec/changes/wire-walking-skeleton-demo/factory/review-code.md.\n",
+  "refs": [
+    "openspec/changes/wire-walking-skeleton-demo/factory/review-code.md",
+    "openspec/changes/wire-walking-skeleton-demo/factory/test-report.md"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "blocker",
+  "owner": "factory",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5381"
+}

@@ -1,0 +1,31 @@
+{
+  "ts": "2027-01-01T08:44:11.389Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@devops-engineer: D-1 re-run HTTP request budget (110 > 90) fails the pinned budget",
+  "body": "Test-revealed defect D-1. Failing test: tests/integration/test_walking_skeleton_demo.py::test_walking_skeleton_demo__budget__rerun_stays_within_90_requests (repro: uv run pytest tests/integration/test_walking_skeleton_demo.py::test_walking_skeleton_demo__budget__rerun_stays_within_90_requests -q). Expected (design.md NFRs 'Demo request budget', tasks.md Global constraints 'Budgets (asserted)', Review focus RF4): a re-run makes <= 90 HTTP requests. Observed: the second run makes 110 HTTP requests after the idempotent registration skips (first run = 128 <= 160 PASS; registration stage = 30 <= 30 PASS). Breakdown of the re-run: 22 GET processFlow/{id}, 12 GET falloutTask, 5 GET /_sim/cosmos/config, 4 GET /_sim/oso/config, 4 PUT /_sim/cosmos/config, 3 POST /_sim/cpq/submissions, 3 GET productOrder/{id}, 3 GET event/v4/deadLetter, plus CRUD/poll calls; idempotent registration saved only 18 calls (30 -> 12) and the listener was reused via 409. Suspected file: scripts/demo-walking-skeleton.py - POLL_INTERVAL_S = 3.0 is used in every _poll_until loop (act3_main_order, act4_projections, probe_compensation, dead_letter_leg). Root-cause hypothesis: polling volume, not registration, sets the count - the PT18S jeopardy raise needs >= 6-7 plan reads at <= 3 s detection, the main fallout wait adds 3 reads, the probe fallout poll runs from order accept (~9 reads), and the retry/completion polls add ~7. Even at the largest cadence that still detects the 18 s jeopardy inside the 20 s deadline (~6 s) the estimate is ~95-100, so <= 90 is not reachable by cadence alone. Options: (a) technical-designer/delivery-planner (budget owners, design.md NFRs) re-decide the re-run budget to the measured ~115, or (b) reduce polling where the deadline allows (reuse the last observation; poll slower early in the fallout/probe waits) and re-measure, re-opening the budget only if still above. Full evidence and the 17-scenario matrix: openspec/changes/wire-walking-skeleton-demo/factory/test-report.md (defects table D-1).",
+  "refs": [
+    "scripts/demo-walking-skeleton.py",
+    "openspec/changes/wire-walking-skeleton-demo/factory/test-report.md",
+    "tests/integration/test_walking_skeleton_demo.py"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "major",
+  "owner": "devops-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-5356",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2027-01-01T08:52:32.059Z",
+  "verifiedBy": "test-engineer",
+  "verifiedTs": "2027-01-01T08:54:37.272Z",
+  "closedTs": "2027-01-01T08:54:37.501Z"
+}

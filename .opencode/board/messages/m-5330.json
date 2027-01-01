@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T07:54:37.783Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 1.3 ready for review: DeadLetterScreen (/operations/dead-letter)",
+  "body": "Changed files: apps/studio/src/features/order-operations/DeadLetterScreen.tsx, apps/studio/src/test/deadLetterScreen.test.tsx. Risky spots to check: (1) state precedence in DeadLetterScreenContent: role gate -> not configured notice (role=status, no list/empty, zero calls) -> list loading -> any 403 AccessRefused (reason+correlation id, no data) -> detail 404 dead-letter-not-found naming the trimmed id -> ErrorState (correlation id + Retry refetching only failed queries; network 'Could not reach the API.' no correlation id) -> empty -> list+detail; the redrive 404 stays in dead-letter-redrive-error never dead-letter-not-found; (2) messageId is trimmed in the screen and travels only as params.path.id via the delivered hooks (hostile ../x, a/b, %2F, a?b, a#b cases assert unchanged operation paths, no other call); (3) body rendered as a React text node in <pre data-testid=dead-letter-detail-body> with no dangerouslySetInnerHTML and no link from the body (markup case included); (4) redrive through ConfirmAction: one Idempotency-Key per dialog instance reused on resubmission after a refusal/network error (dialog stays open with -error), rotated after successful settle, no body, no optimistic removal, list refreshed on every settle and the redrive banners stay mounted when a refresh empties the list; (5) footer only when X-Total-Count exceeds rows; tests assert refetchInterval === FALLBACK_POLL_MS on both keys and axe WCAG 2.2 AA clean on list, detail, refusal, error, notice and open dialog. Checks run: deadLetterScreen.test.tsx 46/46 green; full studio suite 443/443 green; lint, typecheck and build clean. Route/nav wiring is task 1.4, not in this change.",
+  "refs": [
+    "apps/studio/src/features/order-operations/DeadLetterScreen.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5330",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T08:43:28.112Z"
+}

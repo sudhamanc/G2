@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T07:26:59.087Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@technical-designer: advisory ADV-2 (minor, non-actionable) — add a hostile messageId encoding test",
+  "body": "Threat model advisory ADV-2 (minor, non-blocking; disposition advisory). Ref: openspec/changes/wire-walking-skeleton-demo/factory/threat-model.md §7. The design states messageId is encoded at the boundary to the generated client, but no test pins a hostile value (slash, .., %2F). Impact low: fixed same-origin base, generated client encodes path params, API answers 404/403. Suggested: add the hostile-param component-test case and a code-review check. No fix required for the threat-model PASS.",
+  "refs": [
+    "openspec/changes/wire-walking-skeleton-demo/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5308"
+}

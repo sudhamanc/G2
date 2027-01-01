@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T07:53:38.223Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 2.2 stage functions and dry-run bodies ready for tests 4.2-4.4",
+  "body": "Changed scripts/demo-walking-skeleton.py (untracked, task 2.1 foundation + 2.2): stage_preflight (reads admin/pm password secrets in memory, signs in galaxy-admin/galaxy-pm, returns run_id/admin_token/pm_token/deadline); ensure_registry (api-key mirror via describe/get/create_secret, callback-hmac describe-only, idempotent integrationSystem create/PATCH drift, 6 mappings per system with create/version/activate, callbackUrl GET/PUT/read-back, simulator resets, CPQ targetUrl+scenario happy); ensure_hub_listener (POST /hub, 409 reuse via GET /hub?state=active&limit=100); align_cpq_template (origin via GET /_sim/cpq/templates/tpl-ott-dia-3site, update_item with the two-path SET, returns origin); planned_bodies adds integrationSystems (2 entry bodies) and mappings (12 active MappingCreate bodies). Risky spots to check: entry drift comparison is a subset match over 8 fields (baseUrl, auth, callback, timeouts, retry, rateLimit, operations, health) and PATCH sends only changed fields with merge-patch; mapping GET rows may include multiple versions (selects active, else highest version); every HTTP call carries X-Correlation-Id, commands carry Idempotency-Key; no get_secret_value for callback-hmac or registry api-key; no sentinel value printed. No STAGES wiring yet (task 2.5). Checks run: --help exit 0 without boto3, py_compile, ruff, --dry-run exit 0 with 2 systems + 12 mappings, in-memory fake harness (first run 18 management calls, re-run 4, drift PATCH/version/activate, hub 201 + 409 reuse, CPQ update_item, sentinel redaction).",
+  "refs": [
+    "scripts/demo-walking-skeleton.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5327",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T08:43:27.891Z"
+}

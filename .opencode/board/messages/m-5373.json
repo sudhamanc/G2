@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T09:10:57.234Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory (minor, R-1): test-report documented PASS-name count is 139, not 129",
+  "body": "Advisory (minor, non-actionable): factory/test-report.md says \"all 129 unique documented PASS names\" (128 default + hold) but docs/demo/wire-walking-skeleton-demo.md has 146 PASS lines / 139 unique names. Measured in this checkout: default run records 138 of them (all except `dead-letter message left the list (Studio redrive)`); the hold test adds the 139th. Entry counts (169 default / 168 re-run, 0 FAIL) and request counts (105 first / 87 re-run) are confirmed. Fix the number to 139 unique (138 default + hold). See openspec/changes/wire-walking-skeleton-demo/factory/review-code.md R-1.\n",
+  "refs": [
+    "openspec/changes/wire-walking-skeleton-demo/factory/test-report.md",
+    "docs/demo/wire-walking-skeleton-demo.md"
+  ],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5373"
+}

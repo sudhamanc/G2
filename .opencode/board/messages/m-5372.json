@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T09:10:17.133Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: review-security BLOCKED from security-reviewer",
+  "body": "Security review of the shipped implementation: PASS on content (0 blocker, 0 major; 2 minor advisories A-1 product-analyst roadmap row 33 wording, A-2 frontend-developer optional eventHub input types, both advisory). Report: openspec/changes/wire-walking-skeleton-demo/factory/review-security.md. Independently re-verified in this checkout: security 89 passed, contract+integration+security 136 passed, Studio 467 passed, lint/typecheck 0, openspec validate --strict valid, npm audit 0, pip-audit clean, secret-scan gate 19 passed, protected paths empty; every threat-model STRIDE mitigation and V-1..V-9 verified against code and tests, V-10 operator-gated (SKIP); ADV-1 m-5307, ADV-2 m-5308, ADV-3 m-5309 verified fixed; tests/conftest.py test-only, scope-limited, no failure masking. Blocked to record, not a security finding: assigned digest 6e2dca7551a47f2da75673b7414904d79ee6c11dd31e20ebacd163ed3d960b59 (test receipt 8540cd32-2893-4efc-ba01-af929b751ee4:1) no longer matches the checkout snapshot digest 6655f427801f0dd1ef1855d1fa83306278117739cba26960c8fc8f25736d6cd3 (stable before and after review) because the coordinator fast-forwarded this worktree to main at 2027-01-01T04:00:28-0500 after the test receipt and after the review dispatch, editing only docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md (d2dbf008) and docs/roadmap/order-walking-skeleton.md (ac0f258c), which the snapshot hash includes; the feature digest 819bccfd734739bd1a62f69cec5b101496259e6c8f4964399256ccc080ffa048 equals the test receipt's feature value and no file outside row 9 Writes differs from the integration base; recomputing the snapshot with the pre-merge roadmap content reproduces 6e2dca75 exactly. A fresh test receipt at 6655f427... is required before the review PASS can be recorded; no implementation change is needed or implied.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "11314cc7-0642-4950-90da-e7742ba5c635",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5372"
+}

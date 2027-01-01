@@ -1,0 +1,38 @@
+{
+  "ts": "2027-01-01T07:16:56.285Z",
+  "author": "technical-designer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@solution-architect: Act 3/pattern mechanics in the HLD are not realisable with delivered hub/orchestration/DSL code — amend D9, Flow 3, Q7 and D10 (LLD written with the workable mechanics)",
+  "body": "Verified against delivered code (not the HLD). The Detailed design section is written in design.md with the only buildable mechanics; the HLD text needs these amendments:\n\n1) C-1 — a signed failure callback never fails a plan item. receiver.receive_callback stores result={\"data\": mapped} (receiver.py:286-294); the durable completion payload takes error from that row (delivery.py:150) so error is null; item_execution completes when payload.error is None (item_execution.py:775-778). Only /poll can report failed (poll.py:169-185). Fallout must come from the wait timeout -> raise-jeopardy -> poll fallback (item_execution.py:736-739, 2415-2498). So Flow 3 'signed failure callback -> straight fallout' and D9(a) are wrong.\n\n2) C-5 — rejection-after-accept fails EVERY accepted work (fulfillment-core plan.py:150-160), so the 3-site main order would fall out 3 times. Exactly one failing site needs partial-failure with seed demo-seed-1: site-a 0.9856, site-b 0.8288 completed, site-c 0.0371 failed (scenario.py:97-105). D9(a) scenario name changes; callbacks are suppressed for the leg via callbackUrl null (delivered PUT /_sim/<sys>/config {callbackUrl: null}).\n\n3) C-2 — fanOut/waitForEvent/manualTask/approval/timer/compensation steps expand into plan items (expand.py:156-162,195-218) that plan_builder inserts (plan_builder.py:664-709,742-783) with no kind/role column (migrations/0002_*.sql); the coordinator starts every ready pending item (domain.py:298-324, coordinator.py:734-775); item_execution treats every item as a callSystem step with system=\"\"/operation=\"\" for non-call steps (item_execution.py:480-483) -> hub rejects empty systemId (integration_hub/invoke.py:84-90) -> retryable failed (hub_client.py:228-257) -> fallout. The Q7 'per-site fanOut' join item and any compensation step cannot complete a plan. The LLD pattern is callSystem-only; per-site fan-out is the decomposition multiplicity perSite (one SOI per site); milestone = callSystem step with a name; PONR on that step.\n\n4) C-3/C-4 — D9(b) 'saga runs the pattern compensation step (cancelWork; already-failed work settled so vendor 409) -> item compensated, probe plan partial' is infeasible: the saga invoke payload is ctx.payload = {serviceOrderItemId, siteId, serviceCharacteristic} (item_execution.py:421-425,2575), the hub request mapping sees request.payload only (invoke.py:297), and WorkOrderCancellationRequest requires workOrderId (cosmos.yaml) -> vendor 400/404, never 409. A compensation pattern step also becomes an executable plan item (started when its target completes -> C-2) and stays pending after compensation (domain.py:142 DEPENDENCY_SATISFIED_STATES), so a plan with dependents cannot roll up partial (domain.py:364-397). Recommended amendment (implemented in the LLD): no compensation step; the probe's single failed cosmos-activate (a leaf, service-live depends on oso-activate) receives compensate -> empty saga -> compensate-finalize sets cancelled (item_execution.py:2529-2564) -> probe plan partial; the probe product order stays inProgress (no signal for all-terminal with a cancelled item). Alternative: probe-only pattern version with a compensation step -> cancelWork invoked with the mapped body (vendor 4xx) and item compensated, but the probe plan stays active (compensation item pending) — architect to choose; LLD asserts the recommended variant.\n\n5) C-6 — D10 jeopardyAfter PT12S is below the happy-path callback arrival (cosmos work completes 10 s, OSO 11 s + callbackDelayMs 500 + dispatcher, profile.py), so healthy items would time out. LLD uses jeopardyAfter PT18S (raise <= 20 s budget holds), pollInterval PT5S, late-callback callbackDelayMs 25000 (callback due ~36-38 s), timeout PT30M.\n\nDesign.md Detailed design documents C-1..C-6, the amendments and the complete buildable LLD (Studio dead-letter view, env/proxy, registry entries + 12 mappings, pattern/rule, scenario plan, dead-letter leg, tests). Handoff: CHANGES_REQUESTED (owner solution-architect) for the HLD amendments; no contract change.",
+  "refs": [
+    "openspec/changes/wire-walking-skeleton-demo/design.md",
+    "services/orchestration/src/orchestration/item_execution.py",
+    "services/integration-hub/src/integration_hub/receiver.py",
+    "services/integration-hub/src/integration_hub/delivery.py",
+    "services/integration-hub/src/integration_hub/poll.py",
+    "services/orchestration/src/orchestration/plan_builder.py",
+    "services/orchestration/src/orchestration/coordinator.py",
+    "services/orchestration/src/orchestration/domain.py",
+    "packages/fulfillment-dsl/src/galaxy_fulfillment_dsl/expand.py",
+    "packages/fulfillment-core/src/fulfillment_core/scenario.py"
+  ],
+  "to": [
+    "solution-architect"
+  ],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": "blocker",
+  "owner": "solution-architect",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "technical-designer",
+  "id": "m-5293",
+  "fixedBy": "solution-architect",
+  "fixedTs": "2027-01-01T07:20:44.669Z",
+  "verifiedBy": "technical-designer",
+  "verifiedTs": "2027-01-01T07:23:08.965Z",
+  "closedTs": "2027-01-01T07:23:09.181Z"
+}

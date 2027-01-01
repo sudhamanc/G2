@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T08:44:01.955Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5341",
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Tested (tasks 4.3/4.4): tests/integration/...::test_walking_skeleton_demo__probe_leg__compensate_cancels_and_partial_plan_no_cancel_work (rejection-after-accept + callbackUrl null, probe order body, compensate accepted, plan partial 3 completed + 1 cancelled, order inProgress, workRecords kind=cancel 0, no cancel path called); __dead_letter_leg__list_inspect_redrive_over_wsgi_harness drives the delivered event-hub WSGI handler (seed via operator SQS, list, inspect body.detail.type/orderid/data.eventId, redrive 200 RedriveResult with Idempotency-Key and empty body, list omits, same key replays the original 200) and __wsgi_harness__redrive_same_key_replays_and_different_key_404 pins V-3/S14; __hold_dead_letter__operator_confirmed_redrive_exits_0 and __hold_dead_letter__timeout_exits_1_with_last_observed_list, __restore_failure__exits_1_with_RESTORE_FAILED_and_runbook and the exit-code/configuration matrix pass. The seeded body is V-6 clean (assert_no_secrets + sentinel scan) and no sentinel secret appears in stdout/stderr. D-1 (re-run 110 > 90) is the one failing assertion, reported to devops-engineer.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5355"
+}

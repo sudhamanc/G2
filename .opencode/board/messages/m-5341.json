@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T08:16:28.390Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 2.5 probe, dead-letter leg, restore_all and main wiring in scripts/demo-walking-skeleton.py",
+  "body": "Task 2.5 implemented in scripts/demo-walking-skeleton.py only (also STAGES now wires the 10 stage wrappers in order preflight -> registry -> listener -> act1 -> template alignment -> act2 -> act3 -> act4 -> probe -> dead-letter; _print_summary now prints only id/link allow-list keys. Risky spots for tests 4.2-4.4: (1) probe_compensation sets cosmos PUT /_sim/cosmos/config {scenario: rejection-after-accept, callbackUrl: null} (explicit null because the Act 3 retry leg set the hub URL), OSO {scenario: happy-path, callbackDelayMs: 500}; POST /productOrder body carries externalId wsk-probe-<run>, one item, productCharacteristic bandwidthMbps 500, place site-probe, relatedParty customer-a, requestedCompletionDate 2027-01-20T00:00:00Z with Idempotency-Key + X-Correlation-Id; waits a 4-item plan on site-probe, oso-activate + service-live completed, one open fallout task for the probe item (planId, productOrderId, failureReason polling reported failure), POST /falloutTask/{id}/actions {action: compensate} with Idempotency-Key, polls plan partial (3 completed, 1 cancelled) within 30 s of the action, probe order inProgress, and GET /_sim/{cosmos,oso}/workRecords?kind=cancel count 0 for no cancelWork. (2) dead_letter_leg calls ensure_hub_listener again (so a full run has POST /hub 201 in the listener stage then POST /hub 409 + GET active in the leg; account for those extra requests in the 4.3 budgets), seeds one EventBridge/CloudEvents message via rt.aws.get_queue_url('galaxy-eventhub-walking-skeleton-demo-dlq')/send_message (detail.type galaxy.orchestration.PlanItemFalloutEvent, subject = site_c_item_id, orderid = main order, detail.id == detail.data.eventId), keeps MessageId; list GET /deadLetter?limit=100 is polled up to 30 s, detail asserts body.detail.type/orderid/data.eventId, default redrive POST carries Idempotency-Key and no body (data None, no Content-Type), asserts RedriveResult then list omission, then re-submits the same key (same messageId/consumerId/eventId 200) and list still omits; --hold-dead-letter prints the local Studio URL with ?messageId=<seeded_id>, polls the list every 3 s up to --hold-timeout with no redrive POST, and FAILs on timeout with the last observed list (exit 1). (3) restore_all resets cpq/cosmos/oso, PUT+GET read-back callbackUrl for cosmos/oso, restores the template row from state['cpq_template_origin'] via one update_item; each attempt catches failures, returns the count and records state['restore_failures'] entries {call, detail, runbook}; main's finally prints RESTORE FAILED naming the failing calls, their runbook commands and docs/runbooks/walking-skeleton-demo.md and forces exit 1; a missing admin_token returns 0 (preflight never finished, nothing changed); missing origin is a no-op PASS. (4) main now prints the summary after the finally restore (not for --dry-run or cfg None); --dry-run adds probeProductOrder and seededEvent. Checks run: python3 -m py_compile, --help exit 0, --dry-run exit 0 with the two new keys, uv run ruff check clean, and an out-of-repo Runtime-seam harness green 10/10 (probe, dead-letter auto + hold confirm/timeout, restore ok/failure, main exit 0/1/2, RESTORE FAILED naming, dry-run zero network).",
+  "refs": [
+    "scripts/demo-walking-skeleton.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5341",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T08:43:29.033Z"
+}

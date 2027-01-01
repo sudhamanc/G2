@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T07:27:17.155Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: threat-model PASS from security-reviewer",
+  "body": "Threat model written for the walking-skeleton demo wiring and Studio dead-letter view. Every required mitigation is covered by the design and grounded in delivered code: fail-closed Cedar gate (eventOperator/admin, no read on miss) with delivered dead-letter actions; text-node rendering of untrusted bodies; idempotent confirmed redrive (Idempotency-Key, no body, server audit, 30 s visibility race → 404); guarded dev-only Vite proxy (loopback, https execute-api target, no CORS, no credential forwarding); script URL guard and in-memory-only secrets with redaction tests; delivered HMAC callback path exercised without a new endpoint; delivered SSRF guard on registry/simulator URLs; PM Act 4 read still row-scoped; replay-safe DLQ redrive; the one direct DynamoDB write scoped to two paths and restored in finally. No agent/MCP surface (prompt injection N/A). Residual accepted risks: cross-consumer dead-letter visibility for eventOperator, delivered live-receive cost of the dead-letter list, the consumer-less demo listener queue and 4-day redriven copy, and galaxy-admin use by the operator-run harness with a request-counted call set. Hosted Studio forwarding, live channels, ADV-2 and brief/CHANGELOG are carried to rows 33, 19 and 24. Three minor advisories recorded and posted (m-5307..m-5309).",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "72c8cdd3-cc95-4f32-82e4-32bcdbe739c0",
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5310"
+}

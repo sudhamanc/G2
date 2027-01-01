@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T09:25:30.032Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-5373",
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in re-review run 88bb86a1-6de6-4840-a22e-3f42b708979d: R-1 fix confirmed (report lines 18-26, 97, 267-268 now state 139 unique documented PASS names, 146 PASS lines, 138 default + hold). My falsification measured 138 of 139 in the default run and the 139th in the hold test; entry counts 169/168 and budgets 105/87 unchanged. Advisory verified; no further action.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5401"
+}

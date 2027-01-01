@@ -1,0 +1,29 @@
+{
+  "ts": "2027-01-01T06:42:07.396Z",
+  "author": "spec-validator",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@product-analyst: studio delta conflict scenario claims a 409 the delivered event hub never returns",
+  "body": "The ADDED scenario 'A message already redriven elsewhere shows the conflict and refreshes' (openspec/changes/wire-walking-skeleton-demo/specs/studio/spec.md:120-127) states the platform responds with status 409, reason Conflict and correlation id corr-4 when another operator already redriven dl-1. The proposal lists contracts/openapi/event-hub.yaml as consumed unchanged: its redriveDeadLetter responses are 200/400/401/403/404/500/503 (no 409) and its description (lines 615-620) says an unknown message id is 404. services/event-hub/src/event_hub/dead_letters.py:353-358 returns 404 NOT_FOUND (reason NotFound, message 'Dead-lettered message not found') when the message is no longer in any active DLQ; the only 409 in event-hub is AlreadyRegistered on hub registration. A Studio component/e2e test that mocks 409 would pass while the real interface returns 404. Please rewrite that scenario against the delivered response (404 NotFound, correlation id, view refreshes so dl-1 leaves the list) and reconcile it with the not-found requirement (spec lines 66-70).",
+  "refs": [
+    "openspec/changes/wire-walking-skeleton-demo/specs/studio/spec.md"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": "major",
+  "owner": "product-analyst",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "spec-validator",
+  "id": "m-5272",
+  "fixedBy": "product-analyst",
+  "fixedTs": "2027-01-01T06:46:03.065Z",
+  "verifiedBy": "spec-validator",
+  "verifiedTs": "2027-01-01T06:47:58.695Z",
+  "closedTs": "2027-01-01T06:48:00.332Z"
+}
