@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-31T04:22:49.160Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: add-user-groups task 2.3 identity-access fake DB and group policy fake",
+  "body": "Task 2.3 done. Changed only services/identity-access/tests/identity_access_fakedb.py and services/identity-access/tests/identity_access_principals.py. FakeDSQL now supports UNION ALL + JOIN (effective coverage), = ANY(%s) on uuid/text lists, lower(col) LIKE %s ESCAPE with literal %, _, backslash, WHERE string literals, multi-column ORDER BY, LIMIT literal/param, rollback on failed transactions, the four identity_user_group* tables with seeding helpers and migration timestamp defaults, and OCC (sqlstate 40001) / unique (23505) fault injection. identity_access_principals.py adds GROUP_ADMIN, USER callers and GroupPolicyClient (Cedar-like evaluation of the five additive permits accepting administeredGroups/targetGroup context; scripted decision, outage and raises). Risky spots to check: the branch/alias regex parsing of new handler SQL (see design Handlers step 2-9) and the LIKE escape translation; self-tests for the fakes live in the two modules and run explicitly via uv run --directory services/identity-access pytest tests/identity_access_fakedb.py tests/identity_access_principals.py -q (15 passed); package suite 147 passed; ruff check/format and mypy --strict src clean.",
+  "refs": [
+    "services/identity-access/tests/identity_access_fakedb.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": "2.3",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5072",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-31T05:59:45.016Z"
+}

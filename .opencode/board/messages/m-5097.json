@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-31T04:40:42.629Z",
+  "author": "backend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: party-account program-manager party-data scenario needs a Cedar readPartyData permit that the plan forbids changing",
+  "body": "Task 4.1 switched party-account row filters and Cedar context to the shared effective coverage, so a program manager's collection query context.assignedCustomers now includes the supervised union (evidence: services/party-account/tests/test_reads.py::test_program_manager_collection_includes_supervised_group_coverage, with a test-local policy stand-in). But the delivered party-account Cedar permits in infra/lib/party-account-stack.ts (PartyReadCollection / PartyReadAssignedRecord, ~lines 180-189) require principal.roles.contains(\"customerProjectManager\") and grant nothing for programManager; adminFullAccess is admin only. The party-account spec delta scenario 'Group coverage extends a program manager's supervised union for party data' (pgm-1 holds only programManager, queries the customer collection -> 200 customer-b references) therefore gets a Cedar 403 before the row filter is reached. tasks.md Global constraints say no delivered permit is changed and task 5.4 pins that party-account keeps no Cedar policy of its own for group coverage. Please decide: add a programManager readPartyData permit (collection + PartyRecord via assignedCustomers.contains(targetCustomer)) in party-account-stack.ts, or adjust the scenario/requirement. Also affects tests/security/test_party_account_security.py DeployedCedarSemantics and task 8.3.",
+  "refs": [
+    "openspec/changes/add-user-groups/specs/party-account/spec.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "backend-developer",
+  "id": "m-5097",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-31T04:48:42.086Z",
+  "verifiedBy": "backend-developer",
+  "verifiedTs": "2026-12-31T04:55:16.964Z",
+  "closedTs": "2026-12-31T04:55:17.165Z"
+}

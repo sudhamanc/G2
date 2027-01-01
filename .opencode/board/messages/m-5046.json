@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:08:43.164Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from frontend-developer",
+  "body": "Implemented task 6.1 SearchablePicker in packages/ui-kit (search-only combobox input, client/server modes, listbox with aria-selected, chips with aria-label remove, ArrowUp/ArrowDown/Enter keyboard, loading/error/empty states, test ids, axe clean) and exported it from index.ts. Only the three declared files changed; exports.test.tsx left untouched per allowed writes (root export asserted in searchablePicker.test.tsx).",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "43becf17-0c9c-4c2b-a1fc-8f531df9b065",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5046"
+}

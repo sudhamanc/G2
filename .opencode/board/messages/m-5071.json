@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-31T04:22:20.300Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: Task 2.4 test fakes aligned with group coverage",
+  "body": "Task 2.4 done: project-management tests/fakedb.py + conftest.py, product-ordering tests/product_ordering_fakedb.py, service-ordering tests/fakedb.py now answer the galaxy_common.directory effective-coverage UNION ALL/JOIN/ANY(%s) and covers_customer queries from identity_user_group_member x identity_user_group_customer, and expose seed_user_group / seed_user_group_admin / seed_user_group_member / seed_user_group_customer / remove_user_group_member helpers. Risky spots: the fake special-cases the exact directory query shapes (regex) before the generic SELECT parser; conftest _assert_fake_resolves_group_coverage runs on a detached FakeDSQL in the dsql fixture. Check: group member resolves direct+group coverage and removal revokes; covers_customer true/false; administered_group_ids; group admin gains no coverage. Suites green: pm 1203, po 1167, so 529; ruff/format clean; mypy strict changed lines clean (pre-existing test-file errors remain).",
+  "refs": [
+    "services/project-management/tests/fakedb.py",
+    "services/project-management/tests/conftest.py",
+    "services/product-ordering/tests/product_ordering_fakedb.py",
+    "services/service-ordering/tests/fakedb.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5071",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-31T05:59:44.589Z"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T05:59:41.397Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5039",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Bundle copies verified: infra/lambda/migrations tests 13 passed including byte-identical parity; local Postgres integration applies migrations 0015-0021 (test_user_groups.py 8 passed). Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5140"
+}

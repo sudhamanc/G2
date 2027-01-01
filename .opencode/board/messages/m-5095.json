@@ -1,0 +1,33 @@
+{
+  "ts": "2026-12-31T04:40:10.274Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "task 6.2 ready: Studio identity-access client and VITE_IDENTITY_ACCESS_API_BASE_URL wiring",
+  "body": "Task 6.2 done in the eight amended files. clients.tsx: IDENTITY_ACCESS_TMF_BASE='/tmf-api/identityAccessManagement/v1', IdentityAccessClient alias, required identityAccess member on GalaxyStudioClients, optional identityAccessApiBaseUrl factory option, client built through the shared authFetch wrapper (in-memory Bearer, X-Correlation-Id, ApiError with TMF reason + response correlation id on non-2xx). config.ts: StudioEnv.identityAccessApiBaseUrl from VITE_IDENTITY_ACCESS_API_BASE_URL ?? ''. App.tsx passes identityAccessApiBaseUrl into createGalaxyStudioClients. Test fakes updated: helpers.tsx fakeStudioClients and auth.test.tsx fakeClients supply identityAccess (no TS2741). Tests added: runtimeConfig.test.ts (default '' + runtime-config override '/'), studioFoundation.test.tsx (env default/value, client URL/Authorization/X-Correlation-Id on GET /userGroupAuthority, default base same-origin client defined, POST /userGroup keeps Idempotency-Key + body, 503 -> ApiError reason/correlationId corr-9), studioShell.test.tsx (StudioEnv fixture, App wiring sends identityAccessApiBaseUrl to /tmf-api/identityAccessManagement/v1/userGroupAuthority). Risky spots: identityAccess stays required (no optional workaround); App memo deps include env.identityAccessApiBaseUrl; relative same-origin base cannot be exercised through Node Request in jsdom so the URL test uses an absolute base while the default '' is asserted via readStudioEnv and client construction. Checks: npm --prefix apps/studio run lint clean; typecheck tsc --noEmit clean (no TS2741); test 282 passed in 14 files (focused 36 passed in 3 files, red before green). Only the eight declared files changed.",
+  "refs": [
+    "apps/studio/src/lib/api/clients.tsx",
+    "apps/studio/src/lib/auth/config.ts",
+    "apps/studio/src/App.tsx",
+    "apps/studio/src/test/studioFoundation.test.tsx",
+    "apps/studio/src/test/runtimeConfig.test.ts",
+    "apps/studio/src/test/studioShell.test.tsx",
+    "apps/studio/src/test/helpers.tsx",
+    "apps/studio/src/test/auth.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": "6.2",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5095",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-31T05:59:46.293Z"
+}

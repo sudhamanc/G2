@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T05:59:40.976Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5035",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": "2.1",
+  "subject": null,
+  "body": "Migrations 0015-0021 verified: identity-access suite 294 passed (93% lines; migrations tests included), infra/lambda/migrations bundle parity suite 13 passed (88% lines), and local Postgres DSQL-subset integration (tests/integration/test_user_groups.py) applies 0015-0021 and exercises the name CHECK and async indexes. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5139"
+}

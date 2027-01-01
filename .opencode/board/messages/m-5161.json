@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T05:59:50.339Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5123",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Router dispatch verified: identity-access 294 passed (router.py 97%), test_router.py dispatch tests green, contract test_user_groups.py 20 passed. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5161"
+}

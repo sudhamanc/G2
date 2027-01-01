@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-31T06:12:31.592Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: advisory — malformed member id returns 404 before any Cedar decision",
+  "body": "advisory minor (review-security, non-blocking). services/identity-access/src/identity_access/group_members.py delete_user_group_member calls uuid_or_404(path_id(...)) before _authorize_group, so DELETE /userGroupMember/not-a-uuid returns 404 to any authenticated caller (including a plain user) with no Cedar decision and no request.denied audit row. No data is exposed and the answer is uniform for malformed ids (not an existence oracle); it is inconsistent with the decide-before-load order used by get_user_group and with the threat-model's deny-audit expectation. Optional: move the Cedar decision before uuid_or_404 (pass the raw path id as targetGroup as the GET handler does), or accept as the delivered malformed-id pattern.",
+  "refs": [
+    "services/identity-access/src/identity_access/group_members.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5170"
+}

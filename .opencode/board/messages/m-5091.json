@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:38:50.542Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from backend-developer",
+  "body": "Task 3.1 done: group_auth._authorize_group (one Cedar decision helper; non-admin resolves directory.resolve_scope with administered groups, admin twice-at-most one VP call with no administered-groups read, Client 403; directory failure fails closed 503 PolicyServiceUnavailable + request.unavailable audit, contained 500 on audit failure), tmf_helpers route segments and required-field maps for UserGroup/UserGroupMember/UserGroupAuthority, and GET /userGroupAuthority probe returning 200 with only platformAdmin/groupAdmin booleans (field selection, Client 403, policy outage 503). Router dispatch for userGroupAuthority belongs to task 3.5. Remaining risk: probe route wiring and Cedar policy deployment belong to 3.5 and 5.x.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "8a5ee7a3-a743-47ff-b0c5-44f3a72b3a9d",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5091"
+}

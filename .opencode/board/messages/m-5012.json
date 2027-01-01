@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T03:39:10.918Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: lld PASS from technical-designer",
+  "body": "Extended contracts/openapi/identity-access.yaml to 1.3.0 (userGroup, userGroup/{id}, userGroupMember, userGroupMember/{id}, userGroupAuthority, additive /user search; TMF630 fields, paging, merge-patch, Idempotency-Key, TMF Error 400/401/403/404/409/500/503; UserGroup.members entries carry membership id + user ref) and documented the coverage basis in party-account.yaml (1.0.1, docs-only). Appended Detailed design to design.md answering all 12 For-detailed-design questions: DSQL migrations 0015-0021 (four identity_user_group* tables, three CREATE INDEX ASYNC; UNION ALL only with Python dedupe; per-group OCC serialization through the group row), shared directory/resolve_scope + opt-in policy helper group authority (reserved keys administeredGroups/targetGroup), five additive Cedar actions/permits with the isEmpty predicate and a verified fallback, handler sequencing/validation order/audit actions, seed protocol additions for galaxy-pm's customerProjectManager role record, routes/IAM (no new grant, no new secret/resource; Studio CloudFront path for identityAccess), Studio screen/picker/gate/states, error model, and test hooks. Remaining risk: deployed Verified Permissions support for isEmpty() and DSQL LIKE ESCAPE/length CHECK are verified at build per ADR-0050 pattern with documented fallbacks; HLD Decision 10 status-mapping wording is challenged on the board (m-5011), non-blocking, LLD follows the specs.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "46ba1bf3-d40c-447e-9a4c-725fae0dc350",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5012"
+}

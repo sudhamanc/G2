@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T05:45:40.617Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups archived to openspec/changes/archive/2027-01-01-add-user-groups",
+  "body": "Archived add-user-groups; capabilities identity-access, party-account and studio synced to main specs; tests 80/80 scenarios, both reviews PASS, deploy PASS (live smoke 30/30).",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "archive",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5224"
+}

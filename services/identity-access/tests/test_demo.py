@@ -12,16 +12,17 @@ data, an admin sees all, and a ``customer=`` filter on an unassigned customer
 from __future__ import annotations
 
 import uuid
+from pathlib import Path
 from typing import Any
 
 import pytest
-from galaxy_common.auth import use_caller
+from galaxy_common.auth import Caller, use_caller
 from galaxy_common.handler import TmfRequest, parse_request
 from galaxy_common.policy import IsAuthorizedResult
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 from identity_access_fakedb import FakeDSQL
-from identity_access_principals import ADMIN, M2M, PM
+from identity_access_principals import ADMIN, GROUP_ADMIN, M2M, PM
 
 from identity_access import deps
 from identity_access.demo import (
@@ -294,3 +295,189 @@ def test_m2m_sees_all_collection(
         "customer-a",
         "customer-b",
     }
+
+
+# ---------------------------------------------------------------------------
+# add-user-groups task 3.6: effective coverage (direct ∪ group-covered; PGM
+# supervised union) resolved through galaxy_common.directory.customer_scope
+# ---------------------------------------------------------------------------
+
+#: pm-2 holds customerProjectManager with NO direct assignment.
+GROUP_MEMBER = Caller(kind="user", subject="pm-2", roles=("customerProjectManager",))
+#: pgm-1 holds only the programManager role.
+PROGRAM_MANAGER = Caller(kind="user", subject="pgm-1", roles=("programManager",))
+
+
+def _seed_group_coverage(dsql: FakeDSQL) -> uuid.UUID:
+    """Seed group ``g-1`` covering ``customer-b`` with ``pm-2`` as member."""
+    return dsql.seed_user_group(
+        "Connectivity PMs",
+        admins=["pm-1"],
+        members=["pm-2"],
+        covered_customers=["customer-b"],
+    )
+
+
+def test_group_member_sees_only_covered_customers_in_collection(
+    dsql: FakeDSQL, cedar_vp: CedarLikePolicyClient
+) -> None:
+    """Spec: Group coverage applies to the customer-scoped demonstration
+    collection — pm-2 (member of g-1 covering customer-b, no direct
+    assignment) sees only customer-b's records and is 403 on customer-a's."""
+    rec_a, rec_b = _seed_demo(dsql)
+    _seed_group_coverage(dsql)
+    with use_caller(GROUP_MEMBER):
+        resp = list_demo_customer_record(_request("GET", "/demoCustomerRecord"))
+    assert [item["customer"]["id"] for item in resp.body] == ["customer-b"]
+    assert resp.headers["X-Total-Count"] == "1"
+    assert resp.headers["X-Result-Count"] == "1"
+    # The covered record is readable per-item.
+    with use_caller(GROUP_MEMBER):
+        record = get_demo_customer_record(
+            _request("GET", f"/demoCustomerRecord/{rec_b}")
+        )
+    assert record.status == 200
+    assert record.body["id"] == str(rec_b)
+    # The uncovered record is 403 with no item data (targetCustomer customer-a).
+    with use_caller(GROUP_MEMBER), pytest.raises(TmfApiError) as exc_info:
+        get_demo_customer_record(_request("GET", f"/demoCustomerRecord/{rec_a}"))
+    assert exc_info.value.kind is TmfErrorKind.AUTHORIZATION
+    assert cedar_vp.calls[-1]["context"]["targetCustomer"] == {"string": "customer-a"}
+
+
+def test_member_of_two_groups_sees_the_union(
+    dsql: FakeDSQL, cedar_vp: CedarLikePolicyClient
+) -> None:
+    _seed_demo(dsql)
+    dsql.seed_user_group(
+        "Connectivity PMs", members=["pm-2"], covered_customers=["customer-b"]
+    )
+    dsql.seed_user_group(
+        "Security PMs", members=["pm-2"], covered_customers=["customer-a"]
+    )
+    with use_caller(GROUP_MEMBER):
+        resp = list_demo_customer_record(_request("GET", "/demoCustomerRecord"))
+    assert {item["customer"]["id"] for item in resp.body} == {
+        "customer-a",
+        "customer-b",
+    }
+    assert resp.headers["X-Total-Count"] == "2"
+
+
+def test_group_removal_revokes_coverage_on_next_call(
+    dsql: FakeDSQL, cedar_vp: CedarLikePolicyClient
+) -> None:
+    """Removing the membership revokes the group's customers on the next
+    request (no cache)."""
+    _rec_a, rec_b = _seed_demo(dsql)
+    group_id = _seed_group_coverage(dsql)
+    with use_caller(GROUP_MEMBER):
+        before = list_demo_customer_record(_request("GET", "/demoCustomerRecord"))
+    assert [item["customer"]["id"] for item in before.body] == ["customer-b"]
+    dsql.execute(
+        "DELETE FROM identity_user_group_member WHERE group_id = %s AND user_id = %s",
+        (group_id, "pm-2"),
+    )
+    with use_caller(GROUP_MEMBER):
+        after = list_demo_customer_record(_request("GET", "/demoCustomerRecord"))
+    assert after.body == []
+    assert after.headers["X-Total-Count"] == "0"
+    with use_caller(GROUP_MEMBER), pytest.raises(TmfApiError) as exc_info:
+        get_demo_customer_record(_request("GET", f"/demoCustomerRecord/{rec_b}"))
+    assert exc_info.value.kind is TmfErrorKind.AUTHORIZATION
+
+
+def test_group_admin_without_membership_gets_no_coverage(
+    dsql: FakeDSQL, cedar_vp: CedarLikePolicyClient
+) -> None:
+    """Being a group admin alone gives no coverage (ADR-0051)."""
+    _rec_a, rec_b = _seed_demo(dsql)
+    dsql.seed_user_group(
+        "Connectivity PMs",
+        admins=["group-admin-sub"],
+        covered_customers=["customer-b"],
+    )
+    with use_caller(GROUP_ADMIN):
+        resp = list_demo_customer_record(_request("GET", "/demoCustomerRecord"))
+    assert resp.body == []
+    assert resp.headers["X-Total-Count"] == "0"
+    with use_caller(GROUP_ADMIN), pytest.raises(TmfApiError) as exc_info:
+        get_demo_customer_record(_request("GET", f"/demoCustomerRecord/{rec_b}"))
+    assert exc_info.value.kind is TmfErrorKind.AUTHORIZATION
+
+
+def test_program_manager_sees_supervised_group_members_coverage(
+    dsql: FakeDSQL, cedar_vp: CedarLikePolicyClient
+) -> None:
+    """A program manager's supervised union includes a supervised group
+    member's group-covered customers."""
+    _rec_a, rec_b = _seed_demo(dsql)
+    _seed_group_coverage(dsql)  # pm-2 member of g-1 covering customer-b
+    dsql.seed(
+        "identity_program_assignment",
+        [
+            {
+                "id": uuid.uuid4(),
+                "program_manager_user_id": "pgm-1",
+                "project_manager_user_id": "pm-2",
+            }
+        ],
+    )
+    with use_caller(PROGRAM_MANAGER):
+        resp = list_demo_customer_record(_request("GET", "/demoCustomerRecord"))
+    assert [item["customer"]["id"] for item in resp.body] == ["customer-b"]
+    assert resp.headers["X-Total-Count"] == "1"
+    last = cedar_vp.calls[-1]
+    assert last["context"]["assignedCustomers"] == {"set": [{"string": "customer-b"}]}
+    assert last["context"]["supervisedPMs"] == {"set": [{"string": "pm-2"}]}
+    with use_caller(PROGRAM_MANAGER):
+        record = get_demo_customer_record(
+            _request("GET", f"/demoCustomerRecord/{rec_b}")
+        )
+    assert record.status == 200
+    assert record.body["id"] == str(rec_b)
+
+
+def test_list_demo_customer_record_resolves_coverage_once(
+    dsql: FakeDSQL, cedar_vp: CedarLikePolicyClient
+) -> None:
+    """The Cedar context and the row filter share ONE directory read: the
+    scope resolved for the row filter is passed to authorize as
+    ``directory_scope``."""
+    _seed_demo(dsql)
+    _seed_group_coverage(dsql)
+    with use_caller(GROUP_MEMBER):
+        list_demo_customer_record(_request("GET", "/demoCustomerRecord"))
+    coverage_reads = [
+        sql for sql, _params in dsql.executed if "identity_user_group_member" in sql
+    ]
+    assert len(coverage_reads) == 1
+
+
+def test_list_demo_customer_record_directory_failure_fails_closed(
+    dsql: FakeDSQL, cedar_vp: CedarLikePolicyClient
+) -> None:
+    """A directory failure on the effective-coverage read fails closed: 503
+    PolicyServiceUnavailable with a request.unavailable audit row, no data."""
+    _seed_demo(dsql)
+    _seed_group_coverage(dsql)
+    dsql._fail_on = "identity_user_group_member"
+    with use_caller(GROUP_MEMBER), pytest.raises(TmfApiError) as exc_info:
+        list_demo_customer_record(_request("GET", "/demoCustomerRecord"))
+    assert exc_info.value.kind is TmfErrorKind.DOWNSTREAM_UNAVAILABLE
+    assert exc_info.value.reason == "PolicyServiceUnavailable"
+    audit_rows = dsql.tables.get("identity_audit_entry", [])
+    assert any(
+        row["action"] == "request.unavailable" and row["outcome"] == "failed"
+        for row in audit_rows
+    )
+
+
+def test_demo_uses_shared_effective_coverage_no_local_assignment_sql() -> None:
+    """No local direct-assignment SQL remains in demo.py — coverage resolves
+    through the one shared helper galaxy_common.directory.customer_scope."""
+    source = (
+        Path(__file__).resolve().parents[1] / "src" / "identity_access" / "demo.py"
+    ).read_text()
+    assert "identity_customer_assignment" not in source
+    assert "from galaxy_common.directory import customer_scope" in source

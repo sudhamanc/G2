@@ -38,6 +38,108 @@ spec folders (AGENTS.md §2.1).
   requirement status reads its independent inputs in one transaction, and the
   delivered-specification read-forward issues up to 4 order reads concurrently
   with one shared M2M token refresh.
+## add-user-groups (2026-12-31)
+
+### Added
+
+- **identity-access:** user groups and group-admin membership administration
+  under `/tmf-api/identityAccessManagement/v1`: `userGroup` (`GET`/`POST`
+  collection, `GET`/`PATCH`/`DELETE` item, PATCH is
+  `application/merge-patch+json`), `userGroupMember` (`POST {group, user}` →
+  201 + `Location`; `DELETE /{id}` → 204), the read-only authority probe
+  `userGroupAuthority` (`GET /userGroupAuthority` → `{platformAdmin,
+  groupAdmin}` booleans only, no group or user data) and the extended
+  `GET /user?search=` (trimmed, case-insensitive substring of the email only,
+  ≤ 100 characters, active users only for group admins, `User` fields only).
+  Commands require `Idempotency-Key` (24 h principal-scoped replay); every
+  change and its audit entry commit in one DSQL transaction with the actions
+  `userGroup.create`, `userGroup.rename`, `userGroup.admins.update`,
+  `userGroup.members.update`, `userGroup.customers.update`,
+  `userGroup.delete`, `userGroup.member.add`, `userGroup.member.remove`
+  (all targeting the group id); Cedar denials write `request.denied` and
+  outages `request.unavailable`; audit reads stay admin-only. Contract
+  `contracts/openapi/identity-access.yaml` 1.2.0 → **1.3.0**.
+- **identity-access, data:** four DSQL tables (`identity_user_group`,
+  `identity_user_group_admin`, `identity_user_group_member`,
+  `identity_user_group_customer`) and migrations **0015–0021** (the four
+  tables plus three `CREATE INDEX ASYNC` indexes), copied byte-identically
+  into `infra/lambda/migrations`.
+- **py-common, coverage:** one decision-time effective-customer-coverage
+  resolution in `galaxy_common.directory` — direct assignments ∪
+  group-covered customers, and for a `programManager` the supervised union
+  over that coverage — with `covers_customer` and `customers_for_users` on
+  the same rule. `galaxy_common.policy.authorize` gains the opt-in group
+  authority: `administeredGroups` and `targetGroup` join the reserved context
+  keys, resolved only by the identity-access group call sites; other callers
+  keep an identical context and zero extra queries. The three local
+  direct-assignment filters switch to the shared resolution:
+  `party-account` (`reads.py`, `resolution.py`), `identity-access`
+  (`demo.py`) and `portal-events-authorizer` (live `/projects/{projectId}`
+  subscriptions, `ttlOverride: 0`). `project-management`,
+  `product-ordering`, `service-ordering`, `notifications`,
+  `integration-hub`, `service-catalog` and the Project Portal keep their
+  product code and inherit coverage. Changes take effect on the next
+  request: no cache, no projection, no redeploy.
+- **Cedar:** five additive actions, five entity types and five policies in
+  `infra/lib/identity-stack.ts` for group administration, own-group read,
+  membership, directory search and the authority probe (policies 18 → **23**,
+  `action ==` statements 12 → 17, role-keyed 15 unchanged, schema actions
+  54 → 59; policy validation stays `OFF`; `manageUserGroup` has no explicit
+  permit — admin via the unchanged `adminFullAccess`; every new permit is
+  `principal is User`, so M2M client tokens get 403 on every new route and
+  the probe). Two additive `programManager` `readPartyData` permits in
+  `infra/lib/party-account-stack.ts` (`partyReadCollectionProgramManager`,
+  `partyReadAssignedRecordProgramManager`; policies 7 → **9**; the delivered
+  seven statements stay byte-identical; no new action, resource type, schema
+  entry, IAM grant, environment variable or AWS resource).
+- **identity-access, seed:** the deployed seed get-or-creates the
+  `customerProjectManager` role row (`is_system = true`) and `galaxy-pm`'s
+  `identity_user_role` row idempotently (the `galaxy-pm` seed role record),
+  so `galaxy-pm` is an active project manager and a valid claim/assign
+  target; a re-run adds nothing and `galaxy-admin` does not get the role.
+- **studio, ui-kit:** the separate **Users and groups** screen at
+  `/admin/users-and-groups` with a nav entry visible to every signed-in user,
+  a server-side booleans-only authority probe as its first request, an admin
+  view (every group and user; create/rename/delete groups; admins, members,
+  covered customers; assign and remove roles and direct customers) and a
+  group-admin view (administered groups only, member add/remove, no user
+  roles or direct customers), the `GroupEditorDialog`, `UserEditorDialog`
+  and `GroupMembersDialog`, and the reusable `SearchablePicker` in
+  `packages/ui-kit` (the text input is search-only; a selection is always an
+  option id). Refusals render the TMF reason and correlation id (400/409
+  inline, 403 access refused, 503 error state with retry on the same
+  `Idempotency-Key`). The CloudFront Studio distribution forwards
+  `/tmf-api/identityAccessManagement/*` same-origin and the Studio runtime
+  config carries `VITE_IDENTITY_ACCESS_API_BASE_URL` (`/` in dev).
+- **contracts and clients:** `contracts/openapi/party-account.yaml`
+  1.0.0 → **1.0.1** documents the coverage basis only (no path, parameter,
+  schema or error change); `packages/api-clients` regenerated from both
+  updated contracts.
+
+### Changed
+
+- **identity-access, party-account:** the delivered customer-scoped reads
+  (`party-account` customer, party-role and account collections and items,
+  `resolvePartyContext`; `identity-access` `demoCustomerRecord`) and the
+  project claim/assign target check now use the shared coverage: a member
+  covers the customers of every group they belong to, being a group admin
+  alone gives no coverage, a group admin who is not a member covers nothing,
+  and removal revokes on the next request. Callers with no group membership
+  and no `programManager` role keep identical results.
+
+### Notes
+
+- Commands are sync-only per ADR-0052 (deliberate §8.2 exception); group
+  administration and program-manager supervision are two orthogonal
+  decision-time authorities per ADR-0051. No events, queues, DLQ, workflows,
+  simulators, connectors, mappings, agents, MCP tools, secrets, SSM
+  parameters, feature flags or new AWS resources; idle cost stays near zero.
+- **Dev status:** not yet deployed. The dev release
+  (`node scripts/release.mjs apply --target=dev`, order Identity →
+  IdentityAccess → WebHosting) and the live smoke
+  (`scripts/smoke_user_groups.py`) are pending the deploy stage gate. Local
+  suites, contract lint and the smoke `--self-check` (47 checks) pass on
+  2026-12-31.
 
 ## Factory upgrade to `9b48189` (2026-12-30)
 

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T03:46:24.169Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: threat-model PASS from security-reviewer",
+  "body": "Wrote openspec/changes/add-user-groups/factory/threat-model.md with PASS verdict. The STRIDE analysis covers assets/data classification, trust boundaries and data flows, attacker capabilities, and every new or changed entry point: userGroup CRUD, userGroupMember add/remove, userGroupAuthority probe, extended GET /user?search=, shared decision-time coverage consumers (party-account, demo.py, project-management, order reads), portal-events-authorizer, Studio screen gate, and seed. Design controls cover every identified threat; no required mitigation is missing and no issue is assigned to technical-designer or solution-architect. Residual accepted risks are recorded: group-admin self/any-user add (ADR-0051 owner model; audit + admin visibility/revocation; assessed as accepted, not blocking), policy validation OFF with build-stage Verified Permissions verification and documented fallback, admin token-claim staleness, append-only audit/shared DSQL role limitation, audit target group-only detail, low WAF sampled-query residual, delivered DbConnectAdmin grant, live-subscription re-decision on next subscribe, idempotency replay semantics, and uncapped group cardinality at showcase volume. Verified against current docs: Cedar .isEmpty()/.containsAny() and short-circuit guards are documented Cedar operators and AVP supports Cedar 4.5; API Gateway jsonWithStandardFields access logs exclude the query string and CloudFront standard logs are disabled. No secrets in the file; only the allowed artifact was written.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "02cdf577-ad6a-452b-a3b3-7ae9454520ea",
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5017"
+}

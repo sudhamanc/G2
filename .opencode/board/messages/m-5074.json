@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:28:52.426Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from backend-developer",
+  "body": "Task 2.3 done on the two declared files only: FakeDSQL gains four identity_user_group* tables, seeding helpers, timestamp defaults, rollback, OCC(40001)/unique(23505) fault injection and SQL support for UNION ALL+JOIN, ANY(%s), lower/LIKE ESCAPE, literals, multi-column ORDER BY and COUNT with search WHERE; principals adds GROUP_ADMIN/USER and GroupPolicyClient accepting administeredGroups/targetGroup with ALLOW/deny/outage. Self-tests embedded in the two modules (filenames not collected by default; run explicitly: 15 passed); package suite 147 passed. Review-request posted to test-engineer.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "acdccec0-54c9-489d-a2e8-95a251133030",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5074"
+}

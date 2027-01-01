@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-31T03:29:43.045Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Decision: effective customer coverage resolved at decision time by one shared helper (direct plus group; PGM union over it)",
+  "body": "HLD Dec 3. galaxy_common.directory becomes the single resolution of effective coverage (identity_customer_assignment UNION group-covered customers via identity_user_group_member join identity_user_group_customer); customer_scope returns it and, only for programManager, the union with the supervised PMs effective coverage; covers_customer checks the same effective coverage so the delivered project claim/assign target check inherits group coverage without product-code changes; customers_for_users unions effective coverage. party-account reads/resolution, identity-access demo.py and portal-events-authorizer switch to this resolution (party-account gains the PGM union too). No cache and no projection: changes take effect on the next request. Alternatives rejected: HTTP read-forward API from components (hop, audience, 503 coupling), per-component SQL (SV-1 drift), materialized coverage projection (staleness/invalidation).",
+  "refs": [
+    "openspec/changes/add-user-groups/design.md",
+    "packages/py-common/src/galaxy_common/directory.py",
+    "packages/py-common/src/galaxy_common/policy.py"
+  ],
+  "to": [],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5001"
+}

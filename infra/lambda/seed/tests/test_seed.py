@@ -146,6 +146,16 @@ class FakeStore:
         self.records: dict[tuple[str, str], dict[str, Any]] = {}
         self.assignments: dict[tuple[str, str], bool] = {}
         self.users: dict[str, dict[str, str]] = {}
+        #: role name → {description, is_system} (the identity_role row).
+        self.roles: dict[str, dict[str, Any]] = {}
+        #: (user_id, role_id) → present (the identity_user_role row).
+        self.user_roles: dict[tuple[str, str], bool] = {}
+        #: INSERT-only records: a get-or-create re-run must add nothing here.
+        self.role_inserts: list[dict[str, Any]] = []
+        self.user_role_inserts: list[tuple[str, str]] = []
+        #: Every get-or-create call (proves the re-run re-checks, not skips).
+        self.get_role_calls: list[str] = []
+        self.get_user_role_calls: list[tuple[str, str]] = []
 
     def get_or_create_customer(self, customer_key: str, name: str) -> None:
         self.customers.setdefault(customer_key, name)
@@ -160,6 +170,24 @@ class FakeStore:
 
     def mirror_user_status(self, user_id: str, email: str | None, status: str) -> None:
         self.users[user_id] = {"email": email, "status": status}
+
+    def get_or_create_role(
+        self, name: str, description: str | None, is_system: bool
+    ) -> str:
+        self.get_role_calls.append(name)
+        if name not in self.roles:
+            self.roles[name] = {"description": description, "is_system": is_system}
+            self.role_inserts.append(
+                {"name": name, "description": description, "is_system": is_system}
+            )
+        # Stable fake id per role name (the real store returns the row's uuid).
+        return f"role-{name}"
+
+    def get_or_create_user_role(self, user_id: str, role_id: str) -> None:
+        self.get_user_role_calls.append((user_id, role_id))
+        if (user_id, role_id) not in self.user_roles:
+            self.user_roles[(user_id, role_id)] = True
+            self.user_role_inserts.append((user_id, role_id))
 
 
 def _seed(
@@ -416,6 +444,52 @@ def test_rerun_fixture_users_no_duplicates() -> None:
     for username, email, _ in FIXTURE_USERS:
         sub = cognito.users[username]["sub"]
         assert store.users[sub] == {"email": email, "status": "active"}
+
+
+# ------------------------------- seeded project-manager role record (add-user-groups 2.6)
+
+
+def test_seed_gives_pm_the_project_manager_role_record() -> None:
+    """The seed writes the customerProjectManager role row and galaxy-pm's membership.
+
+    Without the ``identity_role`` / ``identity_user_role`` row
+    ``directory.is_active_project_manager`` is false and ``galaxy-pm`` cannot
+    claim or own a project (spec: The seeded project manager holds the
+    project-manager role record).
+    """
+    cognito, sm, store = FakeCognito(), FakeSecretsManager(), FakeStore()
+    _seed(cognito, sm, store)
+
+    assert store.roles == {
+        "customerProjectManager": {
+            "description": "Customer project manager — sees only assigned customers' data.",
+            "is_system": True,
+        }
+    }
+    pm_sub = cognito.users[PM_USERNAME]["sub"]
+    admin_sub = cognito.users[ADMIN_USERNAME]["sub"]
+    assert store.user_roles == {(pm_sub, "role-customerProjectManager"): True}
+    # galaxy-admin (and the fixture users) do not get the role record.
+    assert (admin_sub, "role-customerProjectManager") not in store.user_roles
+
+
+def test_rerun_adds_no_second_role_or_membership() -> None:
+    """Seeding the role record is idempotent: a re-run inserts nothing twice."""
+    cognito, sm, store = FakeCognito(), FakeSecretsManager(), FakeStore()
+    _seed(cognito, sm, store)
+    _seed(cognito, sm, store)  # second run — role and membership already exist
+
+    assert len(store.role_inserts) == 1
+    assert len(store.user_role_inserts) == 1
+    assert len(store.roles) == 1
+    assert len(store.user_roles) == 1
+    # The re-run re-checks the existing rows (get-or-create), never skips.
+    assert store.get_role_calls == ["customerProjectManager", "customerProjectManager"]
+    pm_sub = cognito.users[PM_USERNAME]["sub"]
+    assert store.get_user_role_calls == [
+        (pm_sub, "role-customerProjectManager"),
+        (pm_sub, "role-customerProjectManager"),
+    ]
 
 
 # ------------------------------------------------------------- secret hygiene

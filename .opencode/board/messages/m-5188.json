@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T06:19:44.656Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: dispatched test to test-engineer",
+  "body": "Assigned: 8.1,8.2,8.3,8.4,8.5,8.6,8.7",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "496b7a7f-cf08-4155-948f-99bc989d9f36",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5188"
+}

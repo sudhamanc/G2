@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-31T04:08:04.104Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: add-user-groups task 6.1 SearchablePicker in packages/ui-kit",
+  "body": "Task 6.1 done in packages/ui-kit, three files only: src/SearchablePicker.tsx (new), src/index.ts (root export of SearchablePicker, SearchablePickerOption, SearchablePickerProps), src/__tests__/searchablePicker.test.tsx (new, 21 tests). Risky spots: (1) search input is role=combobox/type=search, aria-activedescendant moves with ArrowDown/ArrowUp, Enter toggles the active option, typed text is never emitted as a value; (2) client mode filters label+description case-insensitively, server mode (onSearchChange supplied) calls it per keystroke and never filters options; (3) selected chips keep human labels via a known-label cache when server results narrow; (4) loading Skeleton, ErrorState with retry (testId searchable-picker-error, error-retry), emptyMessage with no selectable options; (5) axe wcag2a/2aa/21a/21aa/22aa clean for default, loading and error. Note: exports.test.tsx was not edited (handoff allows only the three files); the root export is asserted in searchablePicker.test.tsx and exports.test.tsx stays green. Checks: npm --prefix packages/ui-kit run lint (clean), typecheck (clean), test (14 files, 147 passed incl. 21 picker tests), build (exit 0). Please check picker keyboard/a11y and the test-id hooks for Playwright.",
+  "refs": [
+    "packages/ui-kit/src/SearchablePicker.tsx",
+    "packages/ui-kit/src/index.ts",
+    "packages/ui-kit/src/__tests__/searchablePicker.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": "6.1",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5042",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-31T05:59:42.030Z"
+}

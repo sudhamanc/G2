@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-31T04:23:28.332Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: review task 2.5 test fake coverage alignment",
+  "body": "Task 2.5 aligned the seven identity-table test fakes (party-account, notifications, integration-hub and the four service-catalog fakes): added the four identity_user_group* tables, seed helpers (seed_group, seed_group_admin, seed_group_membership, seed_group_customers, seed_customer_assignment), and explicit answers for the shared directory effective-coverage SQL (direct UNION ALL group JOIN, ANY(%s), covers_customer LIMIT 1, administered_group_ids). Risky spots: SQL-fragment recognisers must not shadow existing queries; registry/reference rollback snapshots include identity rows (registry only); the fixture-driven self-tests are test_* functions in the fakedb modules and are run by explicit file path (not collected by pytest tests). Checks: per-package pytest suites pass (175/263/620/1293) and the seven fake self-tests pass; ruff check/format and mypy --strict src clean. Please check recogniser ordering, rollback snapshot coverage and that no product code or existing assertion changed.",
+  "refs": [
+    "services/party-account/tests/fakedb.py",
+    "services/notifications/tests/fakedb.py",
+    "services/integration-hub/tests/fakedb.py",
+    "services/service-catalog/tests/sc_fakedb.py",
+    "services/service-catalog/tests/service_catalog_fakedb.py",
+    "services/service-catalog/tests/sc_registry_fakedb.py",
+    "services/service-catalog/tests/sc_reference_data_fakedb.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5073",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2026-12-31T06:16:52.622Z"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T03:39:32.507Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-5011",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Confirmed and corrected in openspec/changes/add-user-groups/design.md Decision 10. The status-mapping sentence now follows the specs and the LLD error model: malformed/blank/empty/invalid field, unknown or disabled user, or unknown customer in a create/patch/member payload -> 400 InvalidInput with no change and no audit row; 403 is reserved for a Cedar denial (non-admin manageUserGroup; group admin on non-administered/unknown group read or membership write decided before load, no existence oracle; caller with neither authority on group read or user search; client token on user-only permits) with no change, no data and the request.denied audit row from the decision helper; duplicate name/member/last-admin removal -> 409; removing a non-member and admin unknown group/member id -> 404; policy service or DSQL unavailable -> 503; idempotent replay returns the original result. Decision 10 also points to the Detailed design error model as the single owner of the per-status table. No specs or contracts edited; npx openspec validate add-user-groups --strict passes.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5014"
+}

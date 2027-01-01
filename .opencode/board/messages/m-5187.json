@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T06:19:44.360Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from backend-developer",
+  "body": "F-1 fixed in services/party-account/src/party_account/reads.py plus regression test in tests/test_reads.py: _collection_scope() returns (applies, scope) so None only means no row filter applies (admins/M2M); a non-admin coverage-read exception maps to _fail_closed() writing one request.unavailable/failed identity_audit_entry row (target PartyCollection) and raising TMF 503 PolicyServiceUnavailable (audit-write failure contained 500 while staying denied). All three list handlers resolve once, pass directory_scope to authorize, fail closed if applies and scope is None, and never pass row_filter=None for a row-filtered caller. Regression test covers one-shot failure across all three collections (503, zero rows, no collection SQL, no VP call, audit row). Threads m-5169/m-5173 answered and marked fixed. Advisory F-2/F-3 not addressed per scope.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "1b825514-236c-49b2-afa7-266ea5e82e9e",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5187"
+}

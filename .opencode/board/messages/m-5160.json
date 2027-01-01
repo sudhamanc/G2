@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T05:59:49.917Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5122",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Editor dialogs verified: apps/studio 338 passed (usersAndGroupsEditors tests, >=84.87% lines package), mocked Playwright spec 23 passed covers create/rename/delete/roles/customers/409/503/retry. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5160"
+}

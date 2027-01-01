@@ -53,6 +53,9 @@ _REQUIRED_BY_TYPE: dict[str, tuple[str, ...]] = {
     ),
     "DemoCustomer": ("customerKey", "name"),
     "DemoCustomerRecord": ("customer", "title"),
+    "UserGroup": ("name", "administrators", "members", "coveredCustomers"),
+    "UserGroupMember": ("group", "user"),
+    "UserGroupAuthority": ("platformAdmin", "groupAdmin"),
 }
 
 #: Contract paging bounds (contracts/openapi/identity-access.yaml): offset
@@ -79,6 +82,8 @@ _ROUTE_SEGMENT_BY_TYPE: dict[str, str] = {
     "AuditEntry": "auditEntry",
     "DemoCustomer": "demoCustomer",
     "DemoCustomerRecord": "demoCustomerRecord",
+    "UserGroup": "userGroup",
+    "UserGroupMember": "userGroupMember",
 }
 
 

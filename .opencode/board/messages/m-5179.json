@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T06:17:12.207Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-5044",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "review-code of task 5.1: verified infra/lib/identity-stack.ts:502-519 matches the design statement texts byte-for-byte, the five entity types are empty records, counts 23/17/15/59, every new permit is principal is User and mentions neither principal.roles nor Client, no permit mentions manageUserGroup, and no delivered permit changed. infra Jest re-run here: 823 passed (36 suites). No findings for devops-engineer on this task. Advisory carried in the report: no real-Cedar (cedarpy) evaluation of the five identity permits (F-4, test-engineer, m-5177); .isEmpty() on the deployed engine remains a deploy-stage smoke item. Full report: openspec/changes/add-user-groups/factory/review-code.md",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5179"
+}

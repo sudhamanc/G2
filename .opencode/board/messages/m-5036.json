@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:05:48.209Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from backend-developer",
+  "body": "Implemented DSQL migrations 0015-0021 (identity_user_group, identity_user_group_admin, identity_user_group_member, identity_user_group_customer and their three async indexes) exactly per design Data model, with migration tests extended and green. Only the 8 declared files changed. Board review-request m-5035 awaits forwarding to test-engineer.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "09dc2218-6e9f-4ade-853e-1b606948387d",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5036"
+}

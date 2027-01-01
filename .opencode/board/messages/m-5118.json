@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:56:29.760Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: dispatched build to backend-developer",
+  "body": "Assigned: FIX-SQL-34",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "6ce3eede-b21f-4642-bd48-81a06a635712",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5118"
+}

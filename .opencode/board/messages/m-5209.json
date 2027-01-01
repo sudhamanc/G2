@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T05:23:38.440Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: dispatched docs to tech-writer",
+  "body": "Assigned: SMOKE-DOCS",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "0ce8beb5-b940-4ce8-a9be-8da7e388e309",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5209"
+}

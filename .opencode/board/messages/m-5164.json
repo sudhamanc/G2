@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T05:59:51.646Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5133",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Smoke script verified: uv run python scripts/smoke_user_groups.py --self-check exits 0 with all live legs, negative controls and static guard PASS (no deploy/destroy, no order submission). Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5164"
+}

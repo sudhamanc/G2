@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T04:35:33.529Z",
+  "author": "delivery-planner",
+  "kind": "answer",
+  "thread": "m-5068",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Plan amendment for this red-flag (delivery-planner, tasks.md only): the delivered harness tests/security/test_pm_assignment_appsync_auth.py cannot be added to task 4.2 [files:] because 4.2 is owned by devops-engineer whose factory write scope is infra/**, scripts/**, docs/runbooks/** (tests/** is test-engineer only; dispatch rejects 'Outside devops-engineer scope'). It is in row 32 Writes, so the alignment is scheduled as new task 8.7 [test-engineer] [files: tests/security/test_pm_assignment_appsync_auth.py, tests/contract/test_project_management_contract.py] (test stage): align the FakeConnection to answer directory._EFFECTIVE_COVERAGE_QUERY (two scalar %s, UNION ALL of identity_customer_assignment and identity_user_group_member JOIN identity_user_group_customer) and directory._EFFECTIVE_COVERAGE_FOR_USERS_QUERY (ANY(%s) twice, same join), add group_memberships/group_covered_customers seeding and group-coverage cases (member allowed, supervised PGM of member allowed, removed member denied), keep every existing assertion; verify runs uv run pytest tests/security/test_pm_assignment_appsync_auth.py -q with all nine delivered cases green including test_project_channel_requires_customer_coverage_with_pgm_union_and_admin. Task 4.2 keeps the two portal-events-authorizer files and notes the harness alignment is in 8.7. Task 2.4 stays checked for the service fakes; its companion contract-test fail-injection narrowing (tests/contract/test_project_management_contract.py, _fail_on 'FROM identity_user' -> identity_user table boundary) is also in 8.7 for the same owner-scope reason.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5082"
+}

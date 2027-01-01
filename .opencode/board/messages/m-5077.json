@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:28:58.502Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build CHANGES_REQUESTED from frontend-developer",
+  "body": "Task 6.2 cannot complete within its six declared files: a required identityAccess member on GalaxyStudioClients (matching existing required members and task 2.1's precedent) makes typecheck fail with TS2741 in apps/studio/src/test/auth.test.tsx:29 and apps/studio/src/test/helpers.tsx:178, outside assigned files. No files changed; baseline lint/typecheck/test (276) pass. Challenge m-5070 posted to delivery-planner requesting both test files be added to task 6.2 [files:] line.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "70af9cd9-e24b-4298-89f9-e1e034cd22ed",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5077"
+}

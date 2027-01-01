@@ -23,8 +23,9 @@ from galaxy_common.testing import FakeExecutor
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 
-#: The eight tables the design's data model defines (design §Data model;
-#: add-pm-assignment-and-checklists adds ``identity_program_assignment``).
+#: Every table the migrations create (design §Data model; add-pm-assignment-and-checklists
+#: adds ``identity_program_assignment``; add-user-groups adds the four
+#: ``identity_user_group*`` tables).
 EXPECTED_TABLES = {
     "identity_role",
     "identity_user_role",
@@ -34,6 +35,10 @@ EXPECTED_TABLES = {
     "identity_demo_customer",
     "identity_demo_customer_record",
     "identity_program_assignment",
+    "identity_user_group",
+    "identity_user_group_admin",
+    "identity_user_group_member",
+    "identity_user_group_customer",
 }
 
 
@@ -180,17 +185,17 @@ def test_uuid_primary_keys_use_gen_random_uuid() -> None:
 
 
 def test_migrate_applies_all_migrations_exactly_once() -> None:
-    conn = FakeExecutor(index_job_ids=[f"job-{i}" for i in range(6)])
+    conn = FakeExecutor(index_job_ids=[f"job-{i}" for i in range(9)])
     applied = migrate(conn, MIGRATIONS_DIR)
     assert len(applied) == len(_migration_files())
     # Every async index job was waited on (the runner blocks on sys.wait_for_job).
-    assert len(conn.waited_jobs) == 6
+    assert len(conn.waited_jobs) == 9
     # Nothing was rolled back: every statement committed.
     assert conn.rolled_back == []
 
 
 def test_migrate_rerun_is_a_noop() -> None:
-    conn = FakeExecutor(index_job_ids=[f"job-{i}" for i in range(6)])
+    conn = FakeExecutor(index_job_ids=[f"job-{i}" for i in range(9)])
     migrate(conn, MIGRATIONS_DIR)
     executed_after_first = len(conn.executed)
     applied = migrate(conn, MIGRATIONS_DIR)
@@ -207,7 +212,7 @@ def test_migrate_rerun_is_a_noop() -> None:
 
 
 def test_migrations_are_applied_in_version_order() -> None:
-    conn = FakeExecutor(index_job_ids=[f"job-{i}" for i in range(6)])
+    conn = FakeExecutor(index_job_ids=[f"job-{i}" for i in range(9)])
     migrate(conn, MIGRATIONS_DIR)
     inserts = [
         params[0]
@@ -219,7 +224,7 @@ def test_migrations_are_applied_in_version_order() -> None:
 
 
 def test_every_statement_is_committed_in_its_own_transaction() -> None:
-    conn = FakeExecutor(index_job_ids=[f"job-{i}" for i in range(6)])
+    conn = FakeExecutor(index_job_ids=[f"job-{i}" for i in range(9)])
     migrate(conn, MIGRATIONS_DIR)
     # The runner's contract: one transaction per statement; nothing pending
     # is left uncommitted and nothing is rolled back.
@@ -306,3 +311,128 @@ def test_unique_supervision_pair_rejects_a_duplicate() -> None:
     guard.insert("pgm-2", "pm-1")  # the same PM under a different PGM — ok
     with pytest.raises(psycopg.errors.UniqueViolation):
         guard.insert("pgm-1", "pm-1")  # the duplicate supervision row
+
+
+# ---------------------------------------------------------------------------
+# add-user-groups (task 2.1): identity_user_group* tables (0015–0018) and
+# their three async indexes (0019–0021).
+# ---------------------------------------------------------------------------
+
+USER_GROUP_MIGRATIONS = {
+    "0015_identity_user_group.sql",
+    "0016_identity_user_group_admin.sql",
+    "0017_identity_user_group_member.sql",
+    "0018_identity_user_group_customer.sql",
+    "0019_idx_identity_user_group_admin_user.sql",
+    "0020_idx_identity_user_group_member_user.sql",
+    "0021_idx_identity_user_group_customer_customer.sql",
+}
+
+
+def test_user_group_migration_files_exist_and_are_ordered() -> None:
+    names = [path.name for path in _migration_files()]
+    assert USER_GROUP_MIGRATIONS <= set(names)
+    # Applied in version order: 0015–0021 are present and sort ascending.
+    positions = [names.index(name) for name in sorted(USER_GROUP_MIGRATIONS)]
+    assert positions == sorted(positions)
+
+
+def test_user_group_table_guarantees_exist() -> None:
+    """Design › Data model › 0015: UUID PK, trimmed display name plus the
+    case-folded unique key, timestamps, length-bounded CHECK constraints and
+    the UNIQUE name_normalized key (duplicate → 409 through 23505)."""
+    stmt = " ".join(_table_statement("identity_user_group").lower().split())
+    assert "id uuid primary key default gen_random_uuid()" in stmt
+    assert "name text not null" in stmt
+    assert "name_normalized text not null" in stmt
+    assert "created_at timestamptz not null default now()" in stmt
+    assert "updated_at timestamptz not null default now()" in stmt
+    assert (
+        "constraint ck_identity_user_group_name check "
+        "(length(name) between 1 and 200)" in stmt
+    )
+    assert (
+        "constraint ck_identity_user_group_name_norm check "
+        "(length(name_normalized) between 1 and 200)" in stmt
+    )
+    assert (
+        "constraint uq_identity_user_group_name_normalized "
+        "unique (name_normalized)" in stmt
+    )
+
+
+def test_user_group_admin_table_guarantees_exist() -> None:
+    stmt = " ".join(_table_statement("identity_user_group_admin").lower().split())
+    assert "id uuid primary key default gen_random_uuid()" in stmt
+    assert "group_id uuid not null references identity_user_group(id)" in stmt
+    assert "user_id text not null" in stmt
+    assert "created_at timestamptz not null default now()" in stmt
+    assert "constraint uq_identity_user_group_admin unique (group_id, user_id)" in stmt
+
+
+def test_user_group_member_table_guarantees_exist() -> None:
+    stmt = " ".join(_table_statement("identity_user_group_member").lower().split())
+    assert "id uuid primary key default gen_random_uuid()" in stmt
+    assert "group_id uuid not null references identity_user_group(id)" in stmt
+    assert "user_id text not null" in stmt
+    assert "added_at timestamptz not null default now()" in stmt
+    assert "constraint uq_identity_user_group_member unique (group_id, user_id)" in stmt
+
+
+def test_user_group_customer_table_guarantees_exist() -> None:
+    stmt = " ".join(_table_statement("identity_user_group_customer").lower().split())
+    assert "id uuid primary key default gen_random_uuid()" in stmt
+    assert "group_id uuid not null references identity_user_group(id)" in stmt
+    assert (
+        "customer_key text not null references "
+        "identity_demo_customer(customer_key)" in stmt
+    )
+    assert "added_at timestamptz not null default now()" in stmt
+    assert (
+        "constraint uq_identity_user_group_customer "
+        "unique (group_id, customer_key)" in stmt
+    )
+
+
+def test_user_group_tables_have_no_delete_cascade_or_jsonb() -> None:
+    """Design › Data model: children are deleted before the group row by the
+    handler (FK violations are non-retryable, so no ON DELETE CASCADE); no
+    jsonb columns (every filter/unique key is a typed column)."""
+    all_sql = " ".join(_statements()).lower()
+    assert "on delete cascade" not in all_sql
+    for table in (
+        "identity_user_group",
+        "identity_user_group_admin",
+        "identity_user_group_member",
+        "identity_user_group_customer",
+    ):
+        stmt = _table_statement(table).lower()
+        assert "jsonb" not in stmt, f"{table}: jsonb must not be used"
+        assert "json" not in stmt, f"{table}: json must not be used"
+
+
+def test_user_group_indexes_are_async() -> None:
+    """Design › Data model › 0019–0021: three CREATE INDEX ASYNC indexes
+    serving the administered-groups read, the effective-coverage join and the
+    customer reverse lookup."""
+    indexes = [
+        " ".join(s.lower().split())
+        for s in _statements()
+        if s.lower().startswith("create index async")
+        and "identity_user_group" in s.lower()
+    ]
+    assert len(indexes) == 3
+    assert any(
+        "idx_identity_user_group_admin_user on identity_user_group_admin (user_id)" in s
+        for s in indexes
+    )
+    assert any(
+        "idx_identity_user_group_member_user "
+        "on identity_user_group_member (user_id, group_id)" in s
+        for s in indexes
+    )
+    assert any(
+        "idx_identity_user_group_customer_customer "
+        "on identity_user_group_customer (customer_key)" in s
+        for s in indexes
+    )

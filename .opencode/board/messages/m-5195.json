@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T06:28:18.951Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-5189",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Re-review after F-1 fix: verdict PASS (advisories only). Verified independently against the current code: services/party-account/src/party_account/reads.py:_collection_scope maps a non-admin coverage-read failure to reads._fail_closed (one request.unavailable/failed audit row targeting PartyCollection, 503 PolicyServiceUnavailable, contained 500 if the audit write fails); the three collection handlers never pass row_filter=None for a row-filtered caller. My original one-shot failure probe now returns 503 PolicyServiceUnavailable with no collection query, no rows, no count headers, zero VP calls and one audit row for list_customers, list_party_roles and list_accounts. Regression test services/party-account/tests/test_reads.py::test_transient_collection_coverage_failure_fails_closed_503_with_audit passes; party-account suite 188 passed / 93% (reads.py 91%); security user_groups+party 46 passed (cedarpy), party alone 29, user_groups first + party + AppSync 57; contract party+user_groups 84 passed; integration 29 passed; identity-access 294, py-common 714, studio 338; repo guards 9; ruff/format/mypy strict clean; openspec strict valid (prior run); test report digest 2401dbe12d7925a9136a71dd2383b5c233395b37b9239484e32d3b810aa2376a matches assignment and is stable before/after this review. F-2..F-6 remain advisory/non-blocking; new nit F-7 (reads._fail_closed audit-write-failure branch untested) posted as m-5194. Noted: security suites are order-sensitive when combined (party before user_groups fails 14 party tests due to the last-imported WSGI harness; documented order passes; harnesses unchanged). Full report: openspec/changes/add-user-groups/factory/review-code.md",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5195"
+}

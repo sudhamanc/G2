@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T06:19:26.353Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-5169",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "F-1 fixed in services/party-account/src/party_account/reads.py (only reads.py and tests/test_reads.py touched). Replaced _collection_row_filter with _collection_scope() returning (applies, scope): applies = row_filter_applies() is separate from the scope; scope is None only when applies is false (admins/M2M). For a non-admin caller the effective coverage is resolved once through directory.customer_scope and any exception is mapped to _fail_closed(): one request.unavailable/failed identity_audit_entry row (actor, target PartyCollection) and TMF 503 PolicyServiceUnavailable (audit-write failure raises the contained 500 while staying denied, TM-05). All three list handlers (list_customers/list_party_roles/list_accounts) now do: applies, scope = _collection_scope(); _authorize_collection(directory_scope=scope); if applies and scope is None: raise _fail_closed(); assigned = scope[0] if applies and scope is not None else None - so a transient failure never reaches authorize's repeat read and repository.list_* never receives row_filter=None when row_filter_applies() is true. Regression test services/party-account/tests/test_reads.py::test_transient_collection_coverage_failure_fails_closed_503_with_audit (one-shot failure on the first identity_user_group_member read, all three collections): asserts 503 PolicyServiceUnavailable, no collection SQL, zero rows/no paging headers, vp.calls == [], one request.unavailable/failed audit row with target PartyCollection. Red before fix: assert 200 == 503 (fail-open); green after. Checks: party-account pytest 188 passed; tests/security/test_party_account_security.py 29 passed; tests/repo/test_no_fstring_sql.py 8 passed; ruff check/format --check and mypy --strict src clean.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5185"
+}

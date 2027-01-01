@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-31T05:04:54.221Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "task 5.2: identity-access stack routes for user groups",
+  "body": "Added the eight contract 1.3.0 routes to Galaxy-dev-IdentityAccess in infra/lib/identity-access-stack.ts: GET|POST /userGroup, GET|PATCH|DELETE /userGroup/{id}, POST /userGroupMember, DELETE /userGroupMember/{id}, GET /userGroupAuthority (delivered GET /user routes unchanged). infra/test/identity-access-stack.test.ts pins the 33 RouteKeys, 33 Lambda permissions, unchanged 9-key env list, unchanged 4 IAM statements and resource inventory (1 API, 1 integration, 1 stage, 1 Lambda, 1 role, 1 policy, 2 log groups). Risky spots: route count/inventory pins and PATCH/DELETE method wiring on /userGroup/{id}; no IAM/env resource added. Checks: identity-access-stack.test.ts 11/11, full infra jest 36 suites/823 tests, tsc --noEmit, eslint, npm run synth --workspace @galaxy/infra clean.",
+  "refs": [
+    "infra/lib/identity-access-stack.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5128",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-31T05:59:50.561Z"
+}

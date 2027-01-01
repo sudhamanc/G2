@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-31T04:47:48.226Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review userGroupMember handler (task 3.3)",
+  "body": "Task 3.3 complete: identity_access/group_members.py (POST/DELETE userGroupMember) + tests/test_group_members.py. Risky spots: (1) POST extracts target group from raw JSON body and calls _authorize_group('manageGroupMembership','UserGroupMember', target_group=...) before parse, so a malformed body without group.id is 403 for non-admins and 400 for admins; (2) DELETE reads the membership row to resolve targetGroup then authorises — absent/other-group rows give identical 403 for non-admins with request.denied audit targeted UserGroupMember:<id>, admin gets 404; (3) transaction touches identity_user_group updated_at first (per-group serialization), validates group exists (404 admin), active user (400), duplicate (409 Conflict), inserts membership + audit userGroup.member.add/remove target group id, no audit on 400/404/409; (4) same-key replay via delivered tmf_handler gateway returns original 201/204 with current x-correlation-id and one write. Verify: uv run --directory services/identity-access pytest tests/test_group_members.py -q (24 passed); ruff check/format, mypy --strict src, full identity-access suite 219 passed.",
+  "refs": [
+    "services/identity-access/src/identity_access/group_members.py",
+    "services/identity-access/tests/test_group_members.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": "3.3",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5104",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-31T05:59:47.575Z"
+}

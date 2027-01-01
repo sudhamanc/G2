@@ -162,6 +162,7 @@ const projectManagement = (): Template => {
 test('each app forwards only the API paths it calls', () => {
   const paths = (app: string) => distribution(app).CacheBehaviors.map((b) => b.PathPattern!).sort();
   expect(paths('Studio')).toEqual([
+    '/tmf-api/identityAccessManagement/*',
     '/tmf-api/processFlowManagement/*',
     '/tmf-api/productCatalogManagement/*',
     '/tmf-api/productOrderingManagement/*',
@@ -347,13 +348,24 @@ test('upload is refused from another site: the documents bucket accepts browser 
   ]);
 }, 300_000);
 
-test.each(APPS)('sign-in returns to the app: %s runtime config carries only public settings and is refreshed on release', (app) => {
-  expect(runtimeConfig(app)).toEqual({
+const PUBLIC_RUNTIME_CONFIG: Record<(typeof APPS)[number], Record<string, string>> = {
+  // Studio calls identity-access same-origin through the Studio distribution.
+  Studio: {
     VITE_COGNITO_DOMAIN: SIGN_IN,
     VITE_COGNITO_CLIENT_ID: WEB_CLIENT_ID,
     VITE_PRODUCT_ORDERING_API_BASE_URL: '/',
-  });
-  // The file must hold no secret — exactly the three public identifiers above.
+    VITE_IDENTITY_ACCESS_API_BASE_URL: '/',
+  },
+  Portal: {
+    VITE_COGNITO_DOMAIN: SIGN_IN,
+    VITE_COGNITO_CLIENT_ID: WEB_CLIENT_ID,
+    VITE_PRODUCT_ORDERING_API_BASE_URL: '/',
+  },
+};
+
+test.each(APPS)('sign-in returns to the app: %s runtime config carries only public settings and is refreshed on release', (app) => {
+  expect(runtimeConfig(app)).toEqual(PUBLIC_RUNTIME_CONFIG[app]);
+  // The file must hold no secret — only the public identifiers above.
   expect(JSON.stringify(runtimeConfig(app))).not.toMatch(/secret|password|api[_-]?key|token/i);
   const pages = deployment(app, 'Pages');
   expect(pages.SystemMetadata?.['cache-control']).toBe('no-cache');

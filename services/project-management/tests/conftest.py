@@ -462,6 +462,56 @@ def vp() -> FakePolicyClient:
     return client
 
 
+def _assert_fake_resolves_group_coverage() -> None:
+    """Fixture-driven self-check of the fake's effective-coverage resolution
+    (add-user-groups task 2.4): a group member resolves the group's covered
+    customers (direct assignments ∪ group-covered customers) through the
+    fake, and removing the membership revokes coverage on the next resolution
+    (design › Shared resolution and policy helper; ADR-0051). Runs on a
+    detached connection so the fixture connection's tables and executed log
+    stay clean for the test."""
+    from galaxy_common.directory import (
+        administered_group_ids,
+        covers_customer,
+        customer_scope,
+    )
+
+    check = FakeDSQL()
+    check.seed(
+        "identity_customer_assignment",
+        [{"user_id": "self-check-pm", "customer_key": "self-check-direct"}],
+    )
+    check.seed_user_group("g-self-check", "Self check group")
+    check.seed_user_group_member("g-self-check", "self-check-pm")
+    check.seed_user_group_customer("g-self-check", "self-check-group")
+    check.seed_user_group_admin("g-self-check", "self-check-admin")
+    provider: Any = FakeDSQLProvider(check)
+    roles = ("customerProjectManager",)
+
+    scope, supervised = customer_scope("self-check-pm", roles, provider=provider)
+    assert scope == ["self-check-direct", "self-check-group"], (
+        f"effective coverage missing the group-covered customer: {scope!r}"
+    )
+    assert supervised == []
+    assert covers_customer("self-check-pm", "self-check-group", provider=provider)
+    assert not covers_customer("self-check-pm", "self-check-other", provider=provider)
+
+    # Group administration alone grants no coverage (ADR-0051).
+    assert administered_group_ids("self-check-admin", provider=provider) == [
+        "g-self-check"
+    ]
+    admin_scope, _ = customer_scope("self-check-admin", roles, provider=provider)
+    assert admin_scope == []
+
+    # Removal revokes coverage on the very next resolution (no cache).
+    check.remove_user_group_member("g-self-check", "self-check-pm")
+    scope_after, _ = customer_scope("self-check-pm", roles, provider=provider)
+    assert scope_after == ["self-check-direct"], (
+        f"group membership removal did not revoke coverage: {scope_after!r}"
+    )
+    assert not covers_customer("self-check-pm", "self-check-group", provider=provider)
+
+
 @pytest.fixture
 def dsql() -> FakeDSQL:
     conn = FakeDSQL()
@@ -475,6 +525,7 @@ def dsql() -> FakeDSQL:
         ],
     )
     deps.set_provider(FakeDSQLProvider(conn))
+    _assert_fake_resolves_group_coverage()
     return conn
 
 

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T00:23:36.443Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: deploy BLOCKED from devops-engineer",
+  "body": "Secret scan recorded FAILED WITH ACCEPTED FINDINGS per human decision (no live scan run). Ran `node scripts/release.mjs apply --target=dev` once: exit 3 STOPPED — uncommitted change files must be committed first by the factory. No stack deployed, dev untouched; smoke, VP and DSQL live checks not run; tasks 10.1/10.2 open.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "2961e6b2-9793-441b-ae0f-9d9cae0485a6",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5201"
+}

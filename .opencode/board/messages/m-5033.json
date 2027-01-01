@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-31T04:03:50.885Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 5.3: Studio forwards /tmf-api/identityAccessManagement/* and runtime config",
+  "body": "Changed infra/lib/web-hosting-stack.ts: Studio apis pick now includes identityAccess, Studio runtime config gains VITE_IDENTITY_ACCESS_API_BASE_URL='/' (Portal runtime config unchanged), CSP connect-src unchanged, no new distribution/WAF/origin. Changed infra/test/web-hosting-stack.test.ts: Studio expected path list gains /tmf-api/identityAccessManagement/*, per-app expected runtime config (Studio 4 keys, Portal 3). Risky spots: (1) runtime config is now built per app via a helper so only Studio carries the new key; (2) Portal path list and CSP unchanged. Checks: npm --prefix infra test -- --runInBand test/web-hosting-stack.test.ts (22 passed), full infra test 810 passed, typecheck/lint clean, npm --prefix infra run synth cdk-nag clean. Please review path list and runtime config assertions.",
+  "refs": [
+    "infra/lib/web-hosting-stack.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5033",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-31T05:59:28.890Z"
+}

@@ -15,11 +15,12 @@ import { PartyAccountStack } from '../lib/party-account-stack';
  * Coverage (task 8.3's verify clause):
  *  - the per-function env split: the consumer RETAINS IDEMPOTENCY_TABLE_NAME
  *    (TM-PA-03) and drops ONLY the JWT/Cedar vars; the sync env mirrors it;
- *  - the seven Cedar policies — the five named ones (readPartyData collection +
+ *  - the nine Cedar policies — the seven delivered ones (readPartyData collection +
  *    per-item, recordPartyInteraction, triggerReferenceSync, the
- *    named-Client partyResolveReferenceClient pin — TM-PA-01), the lld-2
+ *    named-Client partyResolveReferenceClient pin — TM-PA-01, the lld-2
  *    named-Client projectManagementResolveReferenceClient pin (D12) plus the D9
- *    publish binding;
+ *    publish binding) and the two additive programManager readPartyData permits
+ *    of add-user-groups task 5.5 (m-5097);
  *  - the scoped queue posture (T-12): NO sqs:SendMessage grant anywhere,
  *    SSL-only deny on the commands queue, consume grants on queue + DLQ;
  *  - the least-privilege IAM grant lists per function (design › §9): API
@@ -29,7 +30,12 @@ import { PartyAccountStack } from '../lib/party-account-stack';
  *    VP/DynamoDB), migration (DSQL only);
  *  - the queue + DLQ (maxReceiveCount 5), the ESM (batch 10,
  *    ReportBatchItemFailures), the sweep schedule, the migration custom
- *    resource and the outputs.
+ *    resource and the outputs;
+ *  - add-user-groups task 5.4: the four execution roles' DSQL grants stay on the
+ *    shared Foundation cluster hosting `identity_user_group*`, the execution-role
+ *    statement/action set, the four function environment key sets and the API
+ *    audience are unchanged, the component keeps no Cedar policy for group
+ *    coverage, and the stack resource inventory stays as delivered.
  */
 
 // Synth once and reuse: the stack bundles four Python Lambdas (uv), so
@@ -40,6 +46,13 @@ const HUB_PUBLISH_URL = 'https://hub-api.example.com/tmf-api/event/v4/publish';
 const AUTH_TOKEN_ENDPOINT =
   'https://galaxy-dev-users.auth.us-east-2.amazoncognito.com/oauth2/token';
 const PARTY_SIMULATOR_API_URL = 'https://party-simulator-api.example.com';
+
+// add-user-groups task 5.4: the shared Foundation DSQL cluster consumed by the
+// party-account stack (the cluster hosting the identity_user_group* tables) and
+// the delivered policy store the stack's Cedar policies attach to.
+const SHARED_DSQL_CLUSTER_ARN = 'arn:aws:dsql:us-east-2:123456789012:cluster/abc123';
+const SHARED_DSQL_ENDPOINT = 'cluster-endpoint.example';
+const POLICY_STORE_ID = 'policy-store-id-1234';
 
 function synthPartyAccount(): Template {
   if (cachedTemplate) {
@@ -131,6 +144,33 @@ function iamPolicyDocuments(): string[] {
   const policies = synthPartyAccount().findResources('AWS::IAM::Policy');
   return Object.values(policies).map((p) =>
     JSON.stringify((p.Properties as { PolicyDocument?: unknown }).PolicyDocument),
+  );
+}
+
+/** The statement list of the IAM policy on the role whose logical ID contains the fragment. */
+function rolePolicyStatements(
+  logicalIdFragment: string,
+): Array<{ Action?: unknown; Effect?: string; Resource?: unknown }> {
+  const policies = synthPartyAccount().findResources('AWS::IAM::Policy');
+  const entry = Object.entries(policies).find(([pid]) => pid.includes(logicalIdFragment));
+  expect(entry).toBeDefined();
+  const doc =
+    (entry![1].Properties as { PolicyDocument?: { Statement?: unknown } }).PolicyDocument ?? {};
+  const raw = doc.Statement;
+  return (Array.isArray(raw) ? raw : [raw]) as Array<{
+    Action?: unknown;
+    Effect?: string;
+    Resource?: unknown;
+  }>;
+}
+
+/** Every Lambda function's environment variables in the synthesized template. */
+function allLambdaEnvs(): Array<Record<string, unknown>> {
+  const functions = synthPartyAccount().findResources('AWS::Lambda::Function');
+  return Object.values(functions).map(
+    (f) =>
+      (f.Properties as { Environment?: { Variables?: Record<string, unknown> } }).Environment
+        ?.Variables ?? {},
   );
 }
 
@@ -238,11 +278,124 @@ describe('PartyAccountStack — Cedar policies (8.3, design §6, TM-PA-01)', () 
     expect(policy!.statementJson).not.toContain('principal is Client');
   });
 
-  test('all seven policy names carry the name/ prefix (the delivered ICA fix)', () => {
+  test('all nine policy names carry the name/ prefix (the delivered ICA fix)', () => {
     const names = cedarPolicies().map((p) => p.name);
-    expect(names).toHaveLength(7);
+    expect(names).toHaveLength(9);
     for (const name of names) {
       expect(name).toMatch(/^name\//);
+    }
+  });
+});
+
+describe('PartyAccountStack — add-user-groups task 5.5: programManager readPartyData permits (m-5097)', () => {
+  // Design › Security and IAM › party-account Cedar (m-5097): two additive
+  // permits so a `programManager`-only caller can read the customer, party-role
+  // and account collections and the records inside its supervised/group-covered
+  // union. Same GalaxyIdentity policy store, same `readPartyData` action, same
+  // delivered statement shape (resource variable + bare type name in `when`).
+
+  test('partyReadCollectionProgramManager grants the programManager collection decision', () => {
+    const policy = cedarPolicies().find((p) => p.name === 'name/partyReadCollectionProgramManager');
+    expect(policy).toBeDefined();
+    expect(policy!.statementJson).toContain('readPartyData');
+    expect(policy!.statementJson).toContain('principal is User');
+    expect(policy!.statementJson).toContain('resource is PartyCollection');
+    expect(policy!.statementJson).toContain('principal.roles.contains(\\"programManager\\")');
+    // Additive only: never a blanket Client grant and no group-coverage keyword.
+    expect(policy!.statementJson).not.toContain('principal is Client');
+    expect(policy!.statementJson).not.toContain('context.administeredGroups');
+    expect(policy!.statementJson).not.toContain('context.targetGroup');
+    expect(policy!.statementJson).toBe(
+      JSON.stringify(
+        'permit(principal, action == GalaxyIdentity::Action::"readPartyData", resource) ' +
+          'when { principal is User && resource is PartyCollection ' +
+          '&& principal.roles.contains("programManager") };',
+      ),
+    );
+  });
+
+  test('partyReadAssignedRecordProgramManager grants per-item reads only for covered customers', () => {
+    const policy = cedarPolicies().find((p) => p.name === 'name/partyReadAssignedRecordProgramManager');
+    expect(policy).toBeDefined();
+    expect(policy!.statementJson).toContain('readPartyData');
+    expect(policy!.statementJson).toContain('principal is User');
+    expect(policy!.statementJson).toContain('resource is PartyRecord');
+    expect(policy!.statementJson).toContain('principal.roles.contains(\\"programManager\\")');
+    expect(policy!.statementJson).toContain(
+      'context.assignedCustomers.contains(context.targetCustomer)',
+    );
+    // Additive only: never a blanket Client grant and no group-coverage keyword.
+    expect(policy!.statementJson).not.toContain('principal is Client');
+    expect(policy!.statementJson).not.toContain('context.administeredGroups');
+    expect(policy!.statementJson).not.toContain('context.targetGroup');
+    expect(policy!.statementJson).toBe(
+      JSON.stringify(
+        'permit(principal, action == GalaxyIdentity::Action::"readPartyData", resource) ' +
+          'when { principal is User && resource is PartyRecord ' +
+          '&& principal.roles.contains("programManager") ' +
+          '&& context.assignedCustomers.contains(context.targetCustomer) };',
+      ),
+    );
+  });
+
+  test('the seven delivered policy statements stay byte-identical', () => {
+    const byName = new Map(cedarPolicies().map((p) => [p.name, p.statementJson]));
+    const expected: Record<string, string> = {
+      'name/partyReadCollection':
+        'permit(principal, action == GalaxyIdentity::Action::"readPartyData", resource) ' +
+        'when { principal is User && resource is PartyCollection ' +
+        '&& principal.roles.contains("customerProjectManager") };',
+      'name/partyReadAssignedRecord':
+        'permit(principal, action == GalaxyIdentity::Action::"readPartyData", resource) ' +
+        'when { principal is User && resource is PartyRecord ' +
+        '&& principal.roles.contains("customerProjectManager") ' +
+        '&& context.assignedCustomers.contains(context.targetCustomer) };',
+      'name/partyRecordInteraction':
+        'permit(principal, action == GalaxyIdentity::Action::"recordPartyInteraction", resource) ' +
+        'when { principal is User && principal.roles.contains("orderOperations") };',
+      'name/partyTriggerReferenceSync':
+        'permit(principal, action == GalaxyIdentity::Action::"triggerReferenceSync", resource) ' +
+        'when { principal is User && principal.roles.contains("admin") };',
+      'name/partyResolveReferenceClient':
+        'permit(principal == Client::"product-ordering-m2m-id-5678", ' +
+        'action == GalaxyIdentity::Action::"readPartyData", resource);',
+      'name/projectManagementResolveReferenceClient':
+        'permit(principal == Client::"project-management-m2m-id-9012", ' +
+        'action == GalaxyIdentity::Action::"readPartyData", resource);',
+      'name/partyAccountPublishBinding':
+        'permit(principal == Client::"party-account-m2m-id-1234", ' +
+        'action == GalaxyIdentity::Action::"publishEvent", resource) ' +
+        'when { context.sourceComponent == "party-account" };',
+    };
+    for (const [name, statement] of Object.entries(expected)) {
+      expect(byName.get(name)).toBe(JSON.stringify(statement));
+    }
+  });
+
+  test('the two new permits are the only ProgramManager permits and carry no group-administration keyword', () => {
+    const policies = cedarPolicies();
+    const newNames = policies
+      .map((p) => p.name)
+      .filter((n) => n.endsWith('ProgramManager'))
+      .sort();
+    expect(newNames).toEqual([
+      'name/partyReadAssignedRecordProgramManager',
+      'name/partyReadCollectionProgramManager',
+    ]);
+    const statements = policies.map((p) => p.statementJson).join('\n');
+    // Neither new permit is a group-administration or group-coverage permit.
+    for (const needle of [
+      'manageUserGroup',
+      'manageGroupMembership',
+      'readUserGroup',
+      'searchDirectoryUsers',
+      'readUserGroupAuthority',
+      'UserGroup',
+      'UserDirectory',
+      'administeredGroups',
+      'targetGroup',
+    ]) {
+      expect(statements).not.toContain(needle);
     }
   });
 });
@@ -493,5 +646,263 @@ describe('PartyAccountStack — sweep schedule + custom resources + outputs (8.3
     expect(keys).toContain('ApiEndpoint');
     expect(keys).toContain('CommandsQueueUrl');
     expect(keys).toContain('CommandsQueueArn');
+  });
+});
+
+describe('PartyAccountStack — add-user-groups task 5.4: shared-cluster DSQL access unchanged', () => {
+  // Design › Stack wiring and Security and IAM › Least-privilege permissions per
+  // function: the party-account stack file needs no IAM, env or audience change.
+  // The new `identity_user_group*` tables live on the same shared Foundation
+  // DSQL cluster, so the delivered dsql:DbConnect/dsql:DbConnectAdmin grants
+  // already cover the shared `galaxy_common.directory` read. These assertions
+  // pin that posture so a regression cannot silently add a grant, statement,
+  // environment variable, Cedar policy or resource.
+
+  const DSQL_ROLE_FRAGMENTS = [
+    'PartyAccountApiFunctionExecutionRole',
+    'PartyAccountConsumerFunctionExecutionRole',
+    'PartyAccountSyncFunctionExecutionRole',
+    'MigrationFunctionExecutionRole',
+  ];
+
+  test('all four function roles grant dsql:DbConnect/dsql:DbConnectAdmin ONLY on the shared Foundation cluster', () => {
+    // Exactly the four function roles carry a DSQL grant — no other DSQL policy exists.
+    const iamPolicies = synthPartyAccount().findResources('AWS::IAM::Policy');
+    const dsqlDocs = Object.entries(iamPolicies).filter(([, p]) =>
+      JSON.stringify((p.Properties as { PolicyDocument?: unknown }).PolicyDocument ?? {}).includes(
+        'dsql:',
+      ),
+    );
+    expect(dsqlDocs).toHaveLength(4);
+    for (const fragment of DSQL_ROLE_FRAGMENTS) {
+      const statements = rolePolicyStatements(fragment);
+      const dsqlStatements = statements.filter((s) =>
+        JSON.stringify(s.Action ?? '').includes('dsql:'),
+      );
+      expect(dsqlStatements).toHaveLength(1);
+      const statement = dsqlStatements[0];
+      expect(statement.Effect).toBe('Allow');
+      expect(statement.Action).toEqual(['dsql:DbConnect', 'dsql:DbConnectAdmin']);
+      // The shared Foundation cluster ARN — the cluster hosting parity-mirrored
+      // identity migrations, including the new identity_user_group* tables.
+      expect(statement.Resource).toBe(SHARED_DSQL_CLUSTER_ARN);
+    }
+    // No wildcard action and no other cluster target anywhere in the DSQL grants.
+    for (const [, p] of dsqlDocs) {
+      const json = JSON.stringify((p.Properties as { PolicyDocument?: unknown }).PolicyDocument);
+      expect(json).not.toContain('dsql:*');
+      expect(json).not.toContain('"*"');
+      const arns = json.match(/arn:aws:dsql:[^"]+/g) ?? [];
+      expect(arns).toHaveLength(1);
+      expect(arns[0]).toBe(SHARED_DSQL_CLUSTER_ARN);
+    }
+  });
+
+  test('the four execution roles carry exactly the delivered statements and actions (no new grant)', () => {
+    const expectedStatementCounts: Record<string, number> = {
+      PartyAccountApiFunctionExecutionRole: 4,
+      PartyAccountConsumerFunctionExecutionRole: 5,
+      PartyAccountSyncFunctionExecutionRole: 2,
+      MigrationFunctionExecutionRole: 1,
+    };
+    const actions = new Set<string>();
+    for (const [fragment, expected] of Object.entries(expectedStatementCounts)) {
+      const statements = rolePolicyStatements(fragment);
+      expect(statements).toHaveLength(expected);
+      for (const statement of statements) {
+        const raw = Array.isArray(statement.Action) ? statement.Action : [statement.Action];
+        for (const action of raw) actions.add(String(action));
+      }
+    }
+    expect([...actions].sort()).toEqual(
+      [
+        // DSQL on the shared Foundation cluster.
+        'dsql:DbConnect',
+        'dsql:DbConnectAdmin',
+        // Cedar decisions on the existing GalaxyIdentity policy store.
+        'verifiedpermissions:IsAuthorized',
+        // Powertools idempotency on the shared galaxy-idempotency table.
+        'dynamodb:GetItem',
+        'dynamodb:PutItem',
+        'dynamodb:UpdateItem',
+        'dynamodb:ConditionCheckItem',
+        'dynamodb:DeleteItem',
+        // The dedicated party-account M2M client secret.
+        'secretsmanager:GetSecretValue',
+        // SQS consume on the commands queue + DLQ (consumer ESM only).
+        'sqs:ReceiveMessage',
+        'sqs:ChangeMessageVisibility',
+        'sqs:GetQueueUrl',
+        'sqs:DeleteMessage',
+        'sqs:GetQueueAttributes',
+      ].sort(),
+    );
+  });
+
+  test('the four Lambda environment key sets and the API audience are unchanged (no new env var)', () => {
+    // Exhaustive key pinning: any added or removed env var must be a deliberate edit.
+    expect(Object.keys(envOfHandler('party_account.router.handler')).sort()).toEqual(
+      [
+        'GALAXY_DSQL_HOST',
+        'GALAXY_DSQL_REGION',
+        'GALAXY_DSQL_USER',
+        'GALAXY_VP_POLICY_STORE_ID',
+        'GALAXY_AUTH_ISSUER',
+        'GALAXY_AUTH_JWKS_URL',
+        'GALAXY_AUTH_AUDIENCE',
+        'IDEMPOTENCY_TABLE_NAME',
+        'GALAXY_HUB_PUBLISH_URL',
+        'PARTY_SYSTEM_BASE_URL',
+        'GALAXY_M2M_CLIENT_ID',
+        'GALAXY_AUTH_TOKEN_ENDPOINT',
+        'POWERTOOLS_METRICS_NAMESPACE',
+      ].sort(),
+    );
+    const queueEnvKeys = [
+      'GALAXY_DSQL_HOST',
+      'GALAXY_DSQL_REGION',
+      'GALAXY_DSQL_USER',
+      'IDEMPOTENCY_TABLE_NAME',
+      'GALAXY_HUB_PUBLISH_URL',
+      'PARTY_SYSTEM_BASE_URL',
+      'GALAXY_M2M_CLIENT_ID',
+      'GALAXY_AUTH_TOKEN_ENDPOINT',
+      'POWERTOOLS_METRICS_NAMESPACE',
+    ];
+    expect(Object.keys(envOfHandler('party_account.consumer.handler')).sort()).toEqual(
+      queueEnvKeys.slice().sort(),
+    );
+    expect(Object.keys(envOfHandler('party_account.sync_entry.handler')).sort()).toEqual(
+      queueEnvKeys.slice().sort(),
+    );
+    expect(
+      Object.keys(envOfHandler('galaxy_party_account_migrations.handler.lambda_handler')).sort(),
+    ).toEqual(
+      ['GALAXY_DSQL_HOST', 'GALAXY_DSQL_REGION', 'GALAXY_DSQL_USER', 'POWERTOOLS_METRICS_NAMESPACE'].sort(),
+    );
+
+    // The API audience is the exact delivered three-client list (web + product-ordering +
+    // project-management M2M); the queue/sync/migration paths keep no audience.
+    expect(envOfHandler('party_account.router.handler').GALAXY_AUTH_AUDIENCE).toBe(
+      'web-client-id-1234,product-ordering-m2m-id-5678,project-management-m2m-id-9012',
+    );
+    for (const handler of [
+      'party_account.consumer.handler',
+      'party_account.sync_entry.handler',
+      'galaxy_party_account_migrations.handler.lambda_handler',
+    ]) {
+      expect(envOfHandler(handler).GALAXY_AUTH_AUDIENCE).toBeUndefined();
+    }
+
+    // All four functions connect to the shared Foundation cluster (the same DSQL host).
+    for (const handler of [
+      'party_account.router.handler',
+      'party_account.consumer.handler',
+      'party_account.sync_entry.handler',
+      'galaxy_party_account_migrations.handler.lambda_handler',
+    ]) {
+      const env = envOfHandler(handler);
+      expect(env.GALAXY_DSQL_HOST).toBe(SHARED_DSQL_ENDPOINT);
+      expect(env.GALAXY_DSQL_REGION).toBe('us-east-2');
+      expect(env.GALAXY_DSQL_USER).toBe('admin');
+      expect(env.GALAXY_POLICY_FORCE_FAIL).toBeUndefined();
+    }
+
+    // The fail-closed test toggle is set in no Lambda environment or template text.
+    for (const env of allLambdaEnvs()) {
+      expect(env.GALAXY_POLICY_FORCE_FAIL).toBeUndefined();
+    }
+    expect(JSON.stringify(synthPartyAccount().toJSON())).not.toContain('GALAXY_POLICY_FORCE_FAIL');
+  });
+
+  test('the component keeps no Cedar policy for group administration or group-coverage context keys, plus the two additive programManager permits', () => {
+    const policies = cedarPolicies();
+    expect(policies.map((p) => p.name).sort()).toEqual([
+      'name/partyAccountPublishBinding',
+      'name/partyReadAssignedRecord',
+      'name/partyReadAssignedRecordProgramManager',
+      'name/partyReadCollection',
+      'name/partyReadCollectionProgramManager',
+      'name/partyRecordInteraction',
+      'name/partyResolveReferenceClient',
+      'name/partyTriggerReferenceSync',
+      'name/projectManagementResolveReferenceClient',
+    ]);
+    const statements = policies.map((p) => p.statementJson).join('\n');
+    // Group administration and group coverage are decided in identity-stack.ts;
+    // party-account keeps the delivered readPartyData / interaction / sync /
+    // publish permits plus only the two additive programManager readPartyData
+    // permits of task 5.5, and adds nothing for user groups.
+    for (const needle of [
+      'manageUserGroup',
+      'manageGroupMembership',
+      'readUserGroup',
+      'searchDirectoryUsers',
+      'readUserGroupAuthority',
+      'UserGroup',
+      'UserDirectory',
+      'administeredGroups',
+      'targetGroup',
+    ]) {
+      expect(statements).not.toContain(needle);
+    }
+    // Every policy still attaches to the existing GalaxyIdentity policy store.
+    const vpPolicies = synthPartyAccount().findResources('AWS::VerifiedPermissions::Policy');
+    for (const policy of Object.values(vpPolicies)) {
+      expect((policy.Properties as { PolicyStoreId?: string }).PolicyStoreId).toBe(POLICY_STORE_ID);
+    }
+  });
+
+  test('no new resource appears: the stack resource inventory is pinned to the delivered resources', () => {
+    const template = synthPartyAccount().toJSON();
+    const resources = (template.Resources ?? {}) as Record<string, { Type: string }>;
+    const counts: Record<string, number> = {};
+    for (const resource of Object.values(resources)) {
+      // CDK adds its metadata resource to every stack; not a Galaxy resource.
+      if (resource.Type === 'AWS::CDK::Metadata') continue;
+      counts[resource.Type] = (counts[resource.Type] ?? 0) + 1;
+    }
+    expect(counts).toEqual({
+      'AWS::ApiGatewayV2::Api': 1,
+      'AWS::ApiGatewayV2::Integration': 1,
+      'AWS::ApiGatewayV2::Route': 1,
+      'AWS::ApiGatewayV2::Stage': 1,
+      'AWS::IAM::Policy': 6,
+      'AWS::IAM::Role': 6,
+      'AWS::Lambda::EventSourceMapping': 1,
+      'AWS::Lambda::Function': 5,
+      'AWS::Lambda::Permission': 1,
+      'AWS::Logs::LogGroup': 5,
+      'AWS::Scheduler::Schedule': 1,
+      'AWS::SQS::Queue': 2,
+      'AWS::SQS::QueuePolicy': 1,
+      'AWS::VerifiedPermissions::Policy': 9,
+      'Custom::GalaxyPartyAccountMigrations': 1,
+    });
+    // Absent resource families: no new secret, table, parameter, function URL, IAM user,
+    // event rule/bus or state machine.
+    for (const type of [
+      'AWS::SecretsManager::Secret',
+      'AWS::DynamoDB::Table',
+      'AWS::SSM::Parameter',
+      'AWS::Lambda::Url',
+      'AWS::IAM::User',
+      'AWS::Events::Rule',
+      'AWS::Events::EventBus',
+      'AWS::StepFunctions::StateMachine',
+    ]) {
+      expect(synthPartyAccount().findResources(type)).toEqual({});
+    }
+    // The only Lambda handlers are the four Galaxy handlers plus the CDK Provider framework.
+    const handlers = Object.values(synthPartyAccount().findResources('AWS::Lambda::Function'))
+      .map((f) => (f.Properties as { Handler?: string }).Handler ?? '')
+      .sort();
+    expect(handlers).toEqual([
+      'framework.onEvent',
+      'galaxy_party_account_migrations.handler.lambda_handler',
+      'party_account.consumer.handler',
+      'party_account.router.handler',
+      'party_account.sync_entry.handler',
+    ]);
   });
 });

@@ -29,6 +29,7 @@ The harness always runs a *healthy admin* configuration:
 from __future__ import annotations
 
 import base64
+import contextlib
 import http
 import io
 import os
@@ -100,20 +101,125 @@ AUDIT_ID = uuid.UUID("d5a1b2c3-0000-4000-8000-000000000001")
 SEED_TS = datetime(2026, 12, 4, 10, 0, 0, tzinfo=UTC)
 
 
+#: The five additive Cedar actions of add-user-groups (task 5.1 / design ›
+#: Security and IAM). The store-independent stand-in below evaluates their
+#: permits exactly as the deployed statements read: principal is User only,
+#: admin via adminFullAccess, group admin only when the administered set
+#: contains the target group (item/membership) or is non-empty (collection /
+#: directory search), and any User for the authority probe.
+_GROUP_ACTIONS = frozenset(
+    {
+        "manageUserGroup",
+        "manageGroupMembership",
+        "readUserGroup",
+        "searchDirectoryUsers",
+        "readUserGroupAuthority",
+    }
+)
+
+
+def _roles_of(record: dict[str, Any]) -> list[str]:
+    """The principal's roles as the inline Cedar entity carries them."""
+    entities = record.get("entities") or []
+    principal = record.get("principal") or {}
+    for entity in entities:
+        identifier = entity.get("identifier") or {}
+        if (
+            identifier.get("entityType") == "User"
+            and identifier.get("entityId") == principal.get("entityId")
+        ):
+            roles = (entity.get("attributes") or {}).get("roles") or {}
+            return [
+                str(item.get("string"))
+                for item in roles.get("set") or []
+                if isinstance(item, dict) and "string" in item
+            ]
+    return []
+
+
+def _cedar_set(record: dict[str, Any], key: str) -> list[str]:
+    value = (record.get("context") or {}).get(key) or {}
+    return [
+        str(item.get("string"))
+        for item in value.get("set") or []
+        if isinstance(item, dict) and "string" in item
+    ]
+
+
 class _ScriptedPolicyClient:
     """Policy client with a scriptable decision (healthy harness: ALLOW).
 
     ``set_policy(decision="EXPLICIT_DENY")`` scripts a 403; ``set_policy(
     raises=...)`` scripts an unavailable policy service (503 fail closed). The
-    default is an explicit ALLOW (the deny/unavailable paths otherwise live in
-    ``packages/py-common/tests/test_policy.py`` and the handler unit tests;
-    the explicit contract shape tests script this fake).
+    default is an explicit ALLOW for the delivered actions.
+
+    For the five additive add-user-groups actions the default ALLOW is
+    replaced by a **store-independent stand-in for the deployed Cedar permits**
+    (task 8.1): admin allow (``adminFullAccess``), group admin allow only when
+    ``context.administeredGroups`` contains ``context.targetGroup`` (item /
+    membership) or is non-empty (collection / user search), caller with
+    neither authority deny, and any Client deny (``principal is User``). The
+    stand-in also accepts ``set_policy(decision="ALLOW")`` to force an allow
+    and never evaluates any delivered permit: those stay ALLOW as before.
+
+    ``set_policy(on_call=callback)`` installs a per-call hook invoked with the
+    recorded call and the 1-based call number before the decision is produced:
+    it can count calls, raise (policy outage → 503) or return a decision
+    string (``"ALLOW"``/``"EXPLICIT_DENY"``).
     """
 
     def __init__(self) -> None:
         self.decision = "ALLOW"
         self.raises: Exception | None = None
+        self.on_call: Callable[[dict[str, Any], int], Any] | None = None
         self.calls: list[dict[str, Any]] = []
+
+    def _evaluate_group_permit(self, record: dict[str, Any]) -> str:
+        """The store-independent stand-in for the five new Cedar permits."""
+        principal = record.get("principal") or {}
+        if principal.get("entityType") != "User":
+            return "IMPLICIT_DENY"
+        if "admin" in _roles_of(record):
+            # adminFullAccess (principal is User && roles contains "admin").
+            return "ALLOW"
+        action = (record.get("action") or {}).get("actionId")
+        resource = (record.get("resource") or {}).get("entityType")
+        administered = _cedar_set(record, "administeredGroups")
+        target = ((record.get("context") or {}).get("targetGroup") or {}).get(
+            "string"
+        )
+        if action == "manageUserGroup":
+            # No explicit permit: only the admin blanket (checked above).
+            return "IMPLICIT_DENY"
+        if action == "manageGroupMembership":
+            return (
+                "ALLOW"
+                if target is not None and target in administered
+                else "IMPLICIT_DENY"
+            )
+        if action == "readUserGroup":
+            if resource == "UserGroupCollection":
+                return "ALLOW" if administered else "IMPLICIT_DENY"
+            if resource == "UserGroup":
+                return (
+                    "ALLOW"
+                    if target is not None and target in administered
+                    else "IMPLICIT_DENY"
+                )
+            return "IMPLICIT_DENY"
+        if action == "searchDirectoryUsers":
+            return (
+                "ALLOW"
+                if resource == "UserDirectory" and administered
+                else "IMPLICIT_DENY"
+            )
+        if action == "readUserGroupAuthority":
+            return (
+                "ALLOW"
+                if resource == "UserGroupAuthority"
+                else "IMPLICIT_DENY"
+            )
+        return "IMPLICIT_DENY"
 
     def is_authorized(
         self,
@@ -125,17 +231,30 @@ class _ScriptedPolicyClient:
         context: dict[str, Any],
         entities: list[dict[str, Any]] | None,
     ) -> IsAuthorizedResult:
-        self.calls.append(
-            {
-                "principal": principal,
-                "action": action,
-                "resource": resource,
-                "context": context,
-                "entities": entities,
-            }
-        )
+        record = {
+            "policy_store_id": policy_store_id,
+            "principal": principal,
+            "action": action,
+            "resource": resource,
+            "context": context,
+            "entities": entities,
+        }
+        self.calls.append(record)
+        if self.on_call is not None:
+            outcome = self.on_call(record, len(self.calls))
+            if isinstance(outcome, str):
+                return IsAuthorizedResult(decision=outcome)
         if self.raises is not None:
             raise self.raises
+        action_id = (action or {}).get("actionId")
+        if self.decision == "ALLOW" and action_id in _GROUP_ACTIONS:
+            return IsAuthorizedResult(decision=self._evaluate_group_permit(record))
+        if self.decision == "ALLOW" and action_id in {"manageIdentity", "readAudit"}:
+            # Delivered admin-only permits: adminFullAccess (User + admin).
+            principal = record.get("principal") or {}
+            if principal.get("entityType") == "User" and "admin" in _roles_of(record):
+                return IsAuthorizedResult(decision="ALLOW")
+            return IsAuthorizedResult(decision="IMPLICIT_DENY")
         return IsAuthorizedResult(decision=self.decision)
 
 
@@ -285,6 +404,41 @@ def _seed(conn: FakeDSQL) -> None:
                 "created_at": SEED_TS,
                 "updated_at": SEED_TS,
             },
+            # add-user-groups (task 8.1): group-admin, member-to-add, no-email
+            # and disabled users for the group / search / security contract
+            # cases.
+            {
+                "id": uuid.UUID("11111111-0000-4000-8000-000000000004"),
+                "user_id": "group-admin-contract-sub",
+                "email": "group-admin@example.com",
+                "status": "active",
+                "created_at": SEED_TS,
+                "updated_at": SEED_TS,
+            },
+            {
+                "id": uuid.UUID("11111111-0000-4000-8000-000000000005"),
+                "user_id": "pm-two-contract-sub",
+                "email": "pm-two@example.com",
+                "status": "active",
+                "created_at": SEED_TS,
+                "updated_at": SEED_TS,
+            },
+            {
+                "id": uuid.UUID("11111111-0000-4000-8000-000000000006"),
+                "user_id": "noemail-contract-sub",
+                "email": None,
+                "status": "active",
+                "created_at": SEED_TS,
+                "updated_at": SEED_TS,
+            },
+            {
+                "id": uuid.UUID("11111111-0000-4000-8000-000000000007"),
+                "user_id": "disabled-contract-sub",
+                "email": "disabled@example.com",
+                "status": "disabled",
+                "created_at": SEED_TS,
+                "updated_at": SEED_TS,
+            },
         ],
     )
     conn.seed(
@@ -328,11 +482,25 @@ def _seed(conn: FakeDSQL) -> None:
 
 _policy: _ScriptedPolicyClient | None = None
 _conn: Any = None
+_caller: Caller = ADMIN_CALLER
+
+#: add-user-groups fixtures (task 8.1 / 8.2 / 8.3): a group admin with no
+#: admin role, a plain active user to add as a member, a user with no email
+#: mirror row value (email NULL), and a disabled user.
+GROUP_ADMIN_CALLER = Caller(
+    kind="user", subject="group-admin-contract-sub", roles=()
+)
+PLAIN_USER_CALLER = Caller(
+    kind="user", subject="pm-two-contract-sub", roles=("customerProjectManager",)
+)
+M2M_CLIENT_CALLER = Caller(
+    kind="client", subject="client-contract-m2m", roles=()
+)
 
 
 def _install_fakes() -> None:
     """Wire the in-memory DSQL, policy client and Cognito into the seams."""
-    global _policy, _conn
+    global _policy, _conn, _caller
     conn = ContractDSQL()
     _seed(conn)
     deps.set_provider(FakeDSQLProvider(conn))
@@ -342,8 +510,13 @@ def _install_fakes() -> None:
     cognito.register_user("admin-contract-sub", "admin-contract")
     cognito.register_user("pm-contract-sub", "pm-contract")
     cognito.register_user("pgm-contract-sub", "pgm-contract")
+    cognito.register_user("group-admin-contract-sub", "group-admin-contract")
+    cognito.register_user("pm-two-contract-sub", "pm-two-contract")
+    cognito.register_user("noemail-contract-sub", "noemail-contract")
+    cognito.register_user("disabled-contract-sub", "disabled-contract")
     deps.set_cognito(cognito)
     _conn = conn
+    _caller = ADMIN_CALLER
 
 
 def dsql() -> Any:
@@ -358,17 +531,55 @@ def table_rows(table: str) -> list[dict[str, Any]]:
     return [dict(row) for row in _conn.tables.get(table, [])]
 
 
-def set_policy(decision: str | None = None, raises: Exception | None = None) -> None:
+def set_policy(
+    decision: str | None = None,
+    raises: Exception | None = None,
+    on_call: Callable[[dict[str, Any], int], Any] | None = None,
+) -> None:
     """Script the policy fake's next decisions (contract shape tests).
 
     ``decision="EXPLICIT_DENY"`` → TMF 403; ``raises=<exception>`` → TMF 503
-    (fail closed). ``reset_harness()`` restores the default ALLOW.
+    (fail closed). ``on_call`` installs a per-call hook (call counting, outage
+    injection or per-call decision override). ``reset_harness()`` restores the
+    default ALLOW and clears the hook.
     """
     assert _policy is not None
     if decision is not None:
         _policy.decision = decision
     if raises is not None:
         _policy.raises = raises
+    if on_call is not None:
+        _policy.on_call = on_call
+
+
+def policy_calls() -> list[dict[str, Any]]:
+    """The decisions the fake policy client received (Cedar-request shape)."""
+    assert _policy is not None
+    return _policy.calls
+
+
+def set_caller(caller: Caller) -> None:
+    """Switch the injected verified caller (the group-admin / non-admin /
+    M2M legs)."""
+    global _caller
+    _caller = caller
+
+
+def seed_group(
+    name: str,
+    *,
+    admins: Iterable[str] = (),
+    members: Iterable[str] = (),
+    covered_customers: Iterable[str] = (),
+) -> uuid.UUID:
+    """Seed one user group with its admins, members and covered customers."""
+    assert _conn is not None
+    return _conn.seed_user_group(
+        name,
+        admins=list(admins),
+        members=list(members),
+        covered_customers=list(covered_customers),
+    )
 
 
 def reset_harness() -> None:
@@ -378,14 +589,14 @@ def reset_harness() -> None:
     Per-operation isolation (test-4): without this, one operation's writes
     (created roles/assignments, Cognito groups, idempotency records) leak into
     the next operation's generated cases and the suite's result depends on the
-    run order. The policy client is stateless and the admin-caller injection is
-    a one-time module patch, so neither needs resetting here.
+    run order. The policy client is stateless and the caller injection is a
+    one-time module patch, so neither needs resetting here.
     """
     _install_fakes()
 
 
-def _inject_admin_caller() -> None:
-    """Replace JWT verification with a fixed verified admin caller.
+def _inject_caller() -> None:
+    """Replace JWT verification with the fixed verified caller.
 
     ``tmf_handler`` calls ``galaxy_common.handler.authenticate`` after parsing;
     the fake stages the caller in the verified-caller contextvar exactly like
@@ -410,15 +621,38 @@ def _inject_admin_caller() -> None:
         scheme, _, token = authorization.partition(" ")
         if scheme.lower() != "bearer" or not token.strip():
             raise TmfApiError(TmfErrorKind.AUTHENTICATION, reason="MissingToken")
-        auth_module._current_caller.set(ADMIN_CALLER)
-        return ADMIN_CALLER
+        auth_module._current_caller.set(_caller)
+        return _caller
 
     auth_module_handler = sys.modules["galaxy_common.handler"]
     auth_module_handler.authenticate = fake_authenticate  # type: ignore[attr-defined]
 
 
+#: Kept as an alias for the historical private name.
+_inject_admin_caller = _inject_caller
+
+
+@contextlib.contextmanager
+def caller_injection() -> Iterable[None]:
+    """Make the identity-access caller injection the active one for the block.
+
+    Every contract harness replaces ``galaxy_common.handler.authenticate`` with
+    its own fake and the last-imported harness wins process-wide; this
+    re-applies the identity-access injection for the wrapped block and restores
+    the previous ``authenticate`` afterwards (the m-0200 lesson, the same
+    pattern as ``party_account_wsgi.caller_injection``).
+    """
+    handler_module = sys.modules["galaxy_common.handler"]
+    previous = handler_module.authenticate
+    _inject_caller()
+    try:
+        yield
+    finally:
+        handler_module.authenticate = previous  # type: ignore[attr-defined]
+
+
 _install_fakes()
-_inject_admin_caller()
+_inject_caller()
 
 # The contract document, served by the harness at /openapi.json so
 # Schemathesis can load the spec through the same app (from_wsgi).

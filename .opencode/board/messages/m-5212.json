@@ -1,0 +1,27 @@
+{
+  "ts": "2027-01-01T05:38:55.206Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Re-test after SMOKE-FIX-1/SMOKE-DOCS: add-user-groups report refreshed",
+  "body": "Re-ran the add-user-groups test stage after the SMOKE-FIX-1 smoke-script and SMOKE-DOCS updates. Only openspec/changes/add-user-groups/factory/test-report.md was edited in this retest; no test or product code changed. Fresh evidence: uv run python scripts/smoke_user_groups.py --self-check exits 0 with 56 PASS / 0 FAIL (pm-3 coverage legs, temporary pm-3-admin group no-coverage proof, finally cleanup, opt-in --claim-project, negative controls); ruff check/format clean on the smoke script and new test files; all suites re-run green (party-account 188/93% incl. F-1 regression, py-common 714/95%, identity-access 294/93%, authorizer 39/96%, seed 23 combined/92%, migrations 13/88%, contract 8.2 124, contract combined four 632, PM 316, service-catalog 212, security 45 + 1 cloud skip with cedarpy 29, AppSync 11, scope+PM 165, integration 29, infra 823, ui-kit 147/98.7%, api-clients 15, studio 338/90.87%, Playwright mocked 23 and clean skip 23 skipped, openspec strict valid). Digest stable before/after: 52b0a6df723ce30fc4f036ce6eb325912eb7028dfe085630475c2d11bb0c622a. 80/80 scenario matrix unchanged, 0 unmapped, 0 failing; advisory F-2..F-6 non-blocking; live smoke is deploy-stage gate; secret scan recorded FAILED WITH ACCEPTED FINDINGS in deploy-report (not rerun). Verdict PASS.",
+  "refs": [
+    "openspec/changes/add-user-groups/factory/test-report.md",
+    "scripts/smoke_user_groups.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5212",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2027-01-01T05:41:36.679Z"
+}

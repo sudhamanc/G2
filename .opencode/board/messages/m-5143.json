@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T05:59:42.663Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5045",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Directory effective coverage verified: py-common 714 passed (95% lines; directory.py 100%), contract/security/integration coverage legs pass over fakes and local Postgres (test_user_groups.py 8 passed). Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5143"
+}

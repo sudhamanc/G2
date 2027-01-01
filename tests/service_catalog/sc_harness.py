@@ -98,6 +98,41 @@ class Cluster:
             c.execute(
                 "CREATE TABLE identity_customer_assignment (user_id text, customer_key text)"
             )
+            # add-user-groups task 8.1: the four identity_user_group* tables the
+            # shared effective-coverage resolution (galaxy_common.directory)
+            # reads (direct assignments UNION ALL group-covered customers).
+            c.execute(
+                "CREATE TABLE identity_user_group ("
+                "id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "
+                "name text NOT NULL, "
+                "name_normalized text NOT NULL, "
+                "created_at timestamptz NOT NULL DEFAULT now(), "
+                "updated_at timestamptz NOT NULL DEFAULT now())"
+            )
+            c.execute(
+                "CREATE TABLE identity_user_group_admin ("
+                "id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "
+                "group_id uuid NOT NULL REFERENCES identity_user_group(id), "
+                "user_id text NOT NULL, "
+                "created_at timestamptz NOT NULL DEFAULT now(), "
+                "UNIQUE (group_id, user_id))"
+            )
+            c.execute(
+                "CREATE TABLE identity_user_group_member ("
+                "id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "
+                "group_id uuid NOT NULL REFERENCES identity_user_group(id), "
+                "user_id text NOT NULL, "
+                "added_at timestamptz NOT NULL DEFAULT now(), "
+                "UNIQUE (group_id, user_id))"
+            )
+            c.execute(
+                "CREATE TABLE identity_user_group_customer ("
+                "id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "
+                "group_id uuid NOT NULL REFERENCES identity_user_group(id), "
+                "customer_key text NOT NULL, "
+                "added_at timestamptz NOT NULL DEFAULT now(), "
+                "UNIQUE (group_id, customer_key))"
+            )
             for f in files:
                 sql = f.read_text()
                 if re.search(r"ALTER\s+TABLE\s+ASYNC", sql, re.I):

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T05:21:52.648Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: docs PASS from tech-writer",
+  "body": "Wrote docs/runbooks/user-groups.md (all required sections: changed behaviour, group model, four tables and migrations 0015-0021 with inspection queries, next-request effect and admin-token staleness, deploy order Identity -> IdentityAccess -> WebHosting and additive rollback, Cedar actions/entities/policies with counts 18->23 and party-account 7->9 incl. two additive programManager readPartyData permits, .isEmpty()/containsAny fallback note, 403/404/409/503/500 reasons, all audit action strings and correlation-id lookup, smoke and dev rules, R-1-R-10, evidence commands with measured counts, configuration). Wrote docs/demo/add-user-groups.md mapping every demo-story beat 1:1 plus reset steps, gate/error table, accepted limitations (R-1 self-add accepted and audited, R-5 group-id-only audit target, row 33 excluded, no user provisioning). Added exactly one CHANGELOG entry for add-user-groups covering identity-access 1.3.0, party-account 1.0.1, migrations 0015-0021, four DSQL tables, shared resolution and switches, Cedar counts, seed role record, Studio screen and SearchablePicker, api-clients regenerated, CloudFront forwarding, ADR-0051/0052, no events/queues/simulators/agents/MCP/secrets, dev deploy/smoke marked pending. Remaining risk: dev release/live smoke (10.1/10.2) and test-stage suites 8.1-8.7 pending. Advisory: services/identity-access/README.md still states contract 1.2.0 / 25 operations (outside declared writes).",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "fc9c239d-fbf1-4a3f-b040-1a4d9e182d03",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5136"
+}

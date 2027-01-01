@@ -24,6 +24,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+import uuid
 from datetime import UTC, datetime
 from types import TracebackType
 from typing import Any
@@ -87,6 +88,35 @@ _WHERE_COND_RE = re.compile(
     r"(?:ANY\s*\(\s*%s\s*\)|%s|'(?P<literal>[^']*)'))"
     r"|IS\s+(?P<not>NOT\s+)?NULL)",
     re.IGNORECASE,
+)
+#: Effective customer coverage (add-user-groups, ``galaxy_common.directory``):
+#: direct ``identity_customer_assignment`` rows UNION ALL the customers covered
+#: by the user groups the user is a member of
+#: (``identity_user_group_member`` ⋈ ``identity_user_group_customer``). DSQL
+#: allows only ``UNION ALL``; the directory helper deduplicates in Python.
+#: Both sides bind the same form — ``%s`` (scalar) or ``ANY(%s)`` (list).
+_EFFECTIVE_COVERAGE_RE = re.compile(
+    r"SELECT\s+customer_key\s+FROM\s+identity_customer_assignment\s+"
+    r"WHERE\s+user_id\s*=\s*(?P<lhs>ANY\s*\(\s*%s\s*\)|%s)\s+"
+    r"UNION\s+ALL\s+"
+    r"SELECT\s+c\.customer_key\s+FROM\s+identity_user_group_member\s+m\s+"
+    r"JOIN\s+identity_user_group_customer\s+c\s+"
+    r"ON\s+c\.group_id\s*=\s*m\.group_id\s+"
+    r"WHERE\s+m\.user_id\s*=\s*(?P<rhs>ANY\s*\(\s*%s\s*\)|%s)\s*$",
+    re.IGNORECASE | re.DOTALL,
+)
+#: ``directory.covers_customer``: the direct-union-group EXISTS check with
+#: ``LIMIT 1`` (the fake answers whether any row matches).
+_COVERAGE_EXISTS_RE = re.compile(
+    r"SELECT\s+1\s+FROM\s+identity_customer_assignment\s+"
+    r"WHERE\s+user_id\s*=\s*%s\s+AND\s+customer_key\s*=\s*%s\s+"
+    r"UNION\s+ALL\s+"
+    r"SELECT\s+1\s+FROM\s+identity_user_group_member\s+m\s+"
+    r"JOIN\s+identity_user_group_customer\s+c\s+"
+    r"ON\s+c\.group_id\s*=\s*m\.group_id\s+"
+    r"WHERE\s+m\.user_id\s*=\s*%s\s+AND\s+c\.customer_key\s*=\s*%s\s+"
+    r"LIMIT\s+1\s*$",
+    re.IGNORECASE | re.DOTALL,
 )
 
 
@@ -308,6 +338,14 @@ class FakeDSQL:
         if delete:
             return self._delete(delete, params)
 
+        effective = _EFFECTIVE_COVERAGE_RE.match(body)
+        if effective:
+            return self._effective_coverage(effective, params)
+
+        coverage_exists = _COVERAGE_EXISTS_RE.match(body)
+        if coverage_exists:
+            return self._coverage_exists(params)
+
         select = _SELECT_RE.match(body)
         if select:
             return self._select(select, params)
@@ -315,6 +353,80 @@ class FakeDSQL:
         raise AssertionError(f"FakeDSQL: unrecognised SQL: {sql!r}")
 
     # -- operations -------------------------------------------------------
+    def _effective_coverage(
+        self, match: re.Match[str], params: tuple[Any, ...]
+    ) -> _Result:
+        """Answer the direct ∪ group effective-coverage ``UNION ALL`` query.
+
+        ``identity_customer_assignment`` rows for the user, followed by the
+        ``identity_user_group_customer`` keys of every group the user is a
+        member of (``identity_user_group_member`` ⋈
+        ``identity_user_group_customer``). Order and duplicates match the real
+        ``UNION ALL`` — ``galaxy_common.directory`` deduplicates in Python."""
+        r_hs = (match.group("lhs"), match.group("rhs"))
+        if ("any" in r_hs[0].lower()) != ("any" in r_hs[1].lower()):
+            raise AssertionError(
+                "FakeDSQL: effective-coverage query mixes %s and ANY(%s)"
+            )
+        if "any" in r_hs[0].lower():
+            direct_allowed = {str(item) for item in params[0]}
+            group_allowed = {str(item) for item in params[1]}
+
+            def matches_direct(user_id: Any) -> bool:
+                return str(user_id) in direct_allowed
+
+            def matches_group(user_id: Any) -> bool:
+                return str(user_id) in group_allowed
+        else:
+            direct_expected = str(params[0])
+            group_expected = str(params[1])
+
+            def matches_direct(user_id: Any) -> bool:
+                return str(user_id) == direct_expected
+
+            def matches_group(user_id: Any) -> bool:
+                return str(user_id) == group_expected
+
+        rows = [
+            (row.get("customer_key"),)
+            for row in self.tables.get("identity_customer_assignment", [])
+            if matches_direct(row.get("user_id"))
+        ]
+        customers_by_group: dict[str, list[Any]] = {}
+        for customer in self.tables.get("identity_user_group_customer", []):
+            customers_by_group.setdefault(str(customer.get("group_id")), []).append(
+                customer.get("customer_key")
+            )
+        for member in self.tables.get("identity_user_group_member", []):
+            if matches_group(member.get("user_id")):
+                rows.extend(
+                    (key,)
+                    for key in customers_by_group.get(str(member.get("group_id")), [])
+                )
+        return _Result(rows)
+
+    def _coverage_exists(self, params: tuple[Any, ...]) -> _Result:
+        """Answer ``directory.covers_customer``: direct assignment OR a group
+        the user is a member of covering the customer key (``LIMIT 1``)."""
+        user_id, customer_key, group_user_id, group_customer_key = (
+            str(value) for value in params
+        )
+        direct = any(
+            str(row.get("user_id")) == user_id
+            and str(row.get("customer_key")) == customer_key
+            for row in self.tables.get("identity_customer_assignment", [])
+        )
+        if direct:
+            return _Result([(1,)])
+        covered = any(
+            str(member.get("user_id")) == group_user_id
+            and str(member.get("group_id")) == str(customer.get("group_id"))
+            and str(customer.get("customer_key")) == group_customer_key
+            for member in self.tables.get("identity_user_group_member", [])
+            for customer in self.tables.get("identity_user_group_customer", [])
+        )
+        return _Result([(1,)] if covered else [])
+
     def _insert(self, match: re.Match[str], params: tuple[Any, ...]) -> _Result:
         table = match.group("table")
         cols = _split_cols(match.group("cols"))
@@ -428,6 +540,75 @@ class FakeDSQL:
     # -- test helpers -----------------------------------------------------
     def seed(self, table: str, rows: list[dict[str, Any]]) -> None:
         self.tables.setdefault(table, []).extend(rows)
+
+    def seed_user_group(self, group_id: str, name: str = "group") -> None:
+        """Seed an ``identity_user_group`` row (add-user-groups)."""
+        now = datetime.now(UTC)
+        self.seed(
+            "identity_user_group",
+            [
+                {
+                    "id": group_id,
+                    "name": name,
+                    "name_normalized": name.strip().casefold(),
+                    "created_at": now,
+                    "updated_at": now,
+                }
+            ],
+        )
+
+    def seed_user_group_admin(self, group_id: str, user_id: str) -> None:
+        """Seed an ``identity_user_group_admin`` row (group-admin authority)."""
+        self.seed(
+            "identity_user_group_admin",
+            [
+                {
+                    "id": str(uuid.uuid4()),
+                    "group_id": group_id,
+                    "user_id": user_id,
+                    "created_at": datetime.now(UTC),
+                }
+            ],
+        )
+
+    def seed_user_group_member(self, group_id: str, user_id: str) -> None:
+        """Seed an ``identity_user_group_member`` row (group membership)."""
+        self.seed(
+            "identity_user_group_member",
+            [
+                {
+                    "id": str(uuid.uuid4()),
+                    "group_id": group_id,
+                    "user_id": user_id,
+                    "added_at": datetime.now(UTC),
+                }
+            ],
+        )
+
+    def seed_user_group_customer(self, group_id: str, customer_key: str) -> None:
+        """Seed an ``identity_user_group_customer`` row (covered customer)."""
+        self.seed(
+            "identity_user_group_customer",
+            [
+                {
+                    "id": str(uuid.uuid4()),
+                    "group_id": group_id,
+                    "customer_key": customer_key,
+                    "added_at": datetime.now(UTC),
+                }
+            ],
+        )
+
+    def remove_user_group_member(self, group_id: str, user_id: str) -> None:
+        """Remove the membership rows of ``user_id`` in ``group_id``."""
+        self.tables["identity_user_group_member"] = [
+            row
+            for row in self.tables.get("identity_user_group_member", [])
+            if not (
+                str(row.get("group_id")) == str(group_id)
+                and str(row.get("user_id")) == str(user_id)
+            )
+        ]
 
     def sql_for(self, fragment: str) -> list[tuple[str, tuple[Any, ...] | None]]:
         return [entry for entry in self.executed if fragment in entry[0]]

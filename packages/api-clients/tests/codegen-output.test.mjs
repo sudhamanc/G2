@@ -1,12 +1,15 @@
 // Smoke test for the codegen output (add-project-reporting-and-appointments task
-// 1.2; revised-spec regeneration add-pm-assignment-and-checklists task 10.7).
+// 1.2; revised-spec regeneration add-pm-assignment-and-checklists task 10.7;
+// add-user-groups task 1.3).
 // Guards that the generated clients track the contract: the new appointment /
 // jeopardy-summary / status-report schemas and operations must be present in
 // the generated types, the revised project-management 1.5.0 and identity-access
 // 1.2.0 shapes must be reflected (summary-only queue entries, follow-ups
 // without checklist items, closure gate 409 reasons and closure-template
-// invariant, explicit-template selection, camelCase role identifiers), and
-// every contract must have a client factory.
+// invariant, explicit-template selection, camelCase role identifiers), the
+// identity-access 1.3.0 user-group operations/schemas and `GET /user` search
+// parameter and the party-account 1.0.1 coverage-basis JSDoc refresh must be
+// reflected, and every contract must have a client factory.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -17,6 +20,7 @@ const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const GENERATED = path.join(PKG_ROOT, 'src', 'generated');
 const pm = readFileSync(path.join(GENERATED, 'project-management.ts'), 'utf8');
 const identity = readFileSync(path.join(GENERATED, 'identity-access.ts'), 'utf8');
+const partyAccount = readFileSync(path.join(GENERATED, 'party-account.ts'), 'utf8');
 const productOrdering = readFileSync(path.join(GENERATED, 'product-ordering.ts'), 'utf8');
 const serviceOrdering = readFileSync(path.join(GENERATED, 'service-ordering.ts'), 'utf8');
 const clients = readFileSync(path.join(PKG_ROOT, 'src', 'clients.ts'), 'utf8');
@@ -162,6 +166,187 @@ test('generated identity-access role identifiers are camelCase', () => {
   assert.ok(
     !identity.includes('project-manager role'),
     'expected no legacy hyphenated project-manager role identifier in generated identity-access types',
+  );
+});
+
+test('generated identity-access types include the user-group schemas', () => {
+  for (const schema of [
+    'UserGroup:',
+    'UserGroupCreate:',
+    'UserGroupUpdate:',
+    'UserGroupCollection:',
+    'UserGroupMember:',
+    'UserGroupMemberCreate:',
+    'UserGroupMemberRef:',
+    'UserGroupAuthority:',
+  ]) {
+    assert.ok(
+      identity.includes(schema),
+      `expected schema ${schema.replace(/:$/, '')} in generated identity-access types`,
+    );
+  }
+  const userGroup = schemaBlock(identity, 'UserGroup');
+  assert.ok(
+    userGroup.includes('administrators: components["schemas"]["Reference"][]'),
+    'expected UserGroup.administrators to be an array of Reference',
+  );
+  assert.ok(
+    userGroup.includes('members: components["schemas"]["UserGroupMemberRef"][]'),
+    'expected UserGroup.members to be an array of UserGroupMemberRef',
+  );
+  assert.ok(
+    userGroup.includes('coveredCustomers: components["schemas"]["Reference"][]'),
+    'expected UserGroup.coveredCustomers to be an array of Reference',
+  );
+  const authority = schemaBlock(identity, 'UserGroupAuthority');
+  assert.ok(
+    authority.includes('platformAdmin: boolean;'),
+    'expected UserGroupAuthority.platformAdmin boolean',
+  );
+  assert.ok(authority.includes('groupAdmin: boolean;'), 'expected UserGroupAuthority.groupAdmin boolean');
+});
+
+test('generated identity-access types include the user-group operations', () => {
+  for (const op of [
+    'listUserGroup',
+    'createUserGroup',
+    'getUserGroup',
+    'patchUserGroup',
+    'deleteUserGroup',
+    'createUserGroupMember',
+    'deleteUserGroupMember',
+    'getUserGroupAuthority',
+  ]) {
+    assert.ok(identity.includes(`    ${op}: {`), `expected operation ${op} in generated identity-access types`);
+  }
+  const listGroups = operationBlock(identity, 'listUserGroup');
+  assert.ok(
+    listGroups.includes('components["schemas"]["UserGroupCollection"]'),
+    'expected listUserGroup to return UserGroupCollection',
+  );
+  assert.ok(
+    listGroups.includes('403: components["responses"]["Forbidden"]'),
+    'expected listUserGroup to declare the 403 Forbidden response',
+  );
+  const createGroup = operationBlock(identity, 'createUserGroup');
+  assert.ok(
+    createGroup.includes('"application/json": components["schemas"]["UserGroupCreate"]'),
+    'expected createUserGroup to accept UserGroupCreate',
+  );
+  assert.ok(
+    createGroup.includes('components["schemas"]["UserGroup"]'),
+    'expected createUserGroup to return UserGroup',
+  );
+  assert.ok(
+    createGroup.includes('409: components["responses"]["Conflict"]'),
+    'expected createUserGroup to declare the 409 Conflict response',
+  );
+  const getGroup = operationBlock(identity, 'getUserGroup');
+  assert.ok(
+    getGroup.includes('components["parameters"]["UserGroupId"]'),
+    'expected getUserGroup to take the UserGroupId path parameter',
+  );
+  const patchGroup = operationBlock(identity, 'patchUserGroup');
+  assert.ok(
+    patchGroup.includes('"application/merge-patch+json": components["schemas"]["UserGroupUpdate"]'),
+    'expected patchUserGroup to accept a UserGroupUpdate merge patch',
+  );
+  assert.ok(
+    patchGroup.includes('409: components["responses"]["Conflict"]'),
+    'expected patchUserGroup to declare the 409 Conflict response',
+  );
+  const deleteGroup = operationBlock(identity, 'deleteUserGroup');
+  assert.ok(deleteGroup.includes('204: {'), 'expected deleteUserGroup to return 204');
+  const createMember = operationBlock(identity, 'createUserGroupMember');
+  assert.ok(
+    createMember.includes('"application/json": components["schemas"]["UserGroupMemberCreate"]'),
+    'expected createUserGroupMember to accept UserGroupMemberCreate',
+  );
+  assert.ok(
+    createMember.includes('components["schemas"]["UserGroupMember"]'),
+    'expected createUserGroupMember to return UserGroupMember',
+  );
+  assert.ok(
+    createMember.includes('409: components["responses"]["Conflict"]'),
+    'expected createUserGroupMember to declare the 409 Conflict response',
+  );
+  const deleteMember = operationBlock(identity, 'deleteUserGroupMember');
+  assert.ok(
+    deleteMember.includes('components["parameters"]["UserGroupMemberId"]'),
+    'expected deleteUserGroupMember to take the UserGroupMemberId path parameter',
+  );
+  assert.ok(deleteMember.includes('204: {'), 'expected deleteUserGroupMember to return 204');
+  const authority = operationBlock(identity, 'getUserGroupAuthority');
+  assert.ok(
+    authority.includes('components["schemas"]["UserGroupAuthority"]'),
+    'expected getUserGroupAuthority to return UserGroupAuthority',
+  );
+});
+
+test('generated identity-access listUser exposes the search query parameter', () => {
+  const listUser = operationBlock(identity, 'listUser');
+  assert.ok(listUser.includes('search?: string;'), 'expected the search query parameter on listUser');
+  assert.ok(
+    listUser.includes('status?: "active" | "disabled";'),
+    'expected the status query parameter to remain on listUser',
+  );
+  assert.ok(
+    listUser.includes("Case-insensitive substring of the user's email"),
+    'expected search to document the email substring matching rule',
+  );
+});
+
+test('generated party-account client reflects the 1.0.1 coverage-basis descriptions without losing its surface', () => {
+  for (const op of [
+    'listCustomer',
+    'getCustomer',
+    'listPartyRole',
+    'getPartyRole',
+    'listAccount',
+    'getAccount',
+    'resolveReferenceByExternalId',
+    'resolvePartyContext',
+    'listPartyInteraction',
+    'createPartyInteraction',
+    'listSyncRun',
+    'triggerSyncRun',
+    'getSyncRun',
+  ]) {
+    assert.ok(partyAccount.includes(`    ${op}: {`), `expected operation ${op} in generated party-account types`);
+  }
+  for (const schema of [
+    'Error:',
+    'Customer:',
+    'PartyRole:',
+    'Account:',
+    'PartyContextResolutionResult:',
+    'PartyInteractionCreate:',
+    'SyncRun:',
+  ]) {
+    assert.ok(
+      partyAccount.includes(`        ${schema}`),
+      `expected schema ${schema.replace(/:$/, '')} in generated party-account types`,
+    );
+  }
+  assert.ok(
+    operationDescription(partyAccount, 'listCustomer').includes('**PM scoping (coverage basis):**'),
+    'expected listCustomer to describe coverage-basis PM scoping',
+  );
+  assert.ok(
+    operationDescription(partyAccount, 'listCustomer').includes('user group the caller is a member of'),
+    'expected listCustomer to describe user-group-covered customers',
+  );
+  assert.ok(
+    !operationDescription(partyAccount, 'listCustomer').includes('references of assigned customers'),
+    'expected the stale 1.0.0 assigned-customers wording to be gone from listCustomer',
+  );
+  assert.ok(
+    operationDescription(partyAccount, 'resolveReferenceByExternalId').includes('effective coverage'),
+    'expected resolveReferenceByExternalId to describe effective coverage',
+  );
+  assert.ok(
+    operationDescription(partyAccount, 'resolvePartyContext').includes('covered customers'),
+    'expected resolvePartyContext to describe covered customers',
   );
 });
 

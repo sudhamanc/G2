@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T05:59:43.089Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5060",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": "5.4",
+  "subject": null,
+  "body": "Party-account stack pin verified in full infra Jest suite 823 passed (36 suites) including party-account-stack.test.ts; party-account suite 187 passed (93% lines), security 29 passed with cedarpy, contract 124 combined pass. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5144"
+}

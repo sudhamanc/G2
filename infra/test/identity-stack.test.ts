@@ -123,14 +123,15 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
     });
   });
 
-  test('the eighteen Cedar policies are created', () => {
+  test('the twenty-three Cedar policies are created', () => {
     const template = synthIdentity();
     const policies = template.findResources('AWS::VerifiedPermissions::Policy');
     // Ten delivered policies plus the two additive integrationEngineer
     // capability-routing policies (add-capability-registry task 1.7),
-    // setProductOrderCommitmentDateAccess (add-four-date-model 5.1) and the
-    // five order-read permits (scope-order-reads-to-assigned-customers 5.1).
-    expect(Object.keys(policies)).toHaveLength(18);
+    // setProductOrderCommitmentDateAccess (add-four-date-model 5.1), the
+    // five order-read permits (scope-order-reads-to-assigned-customers 5.1)
+    // and the five additive user-group permits (add-user-groups 5.1).
+    expect(Object.keys(policies)).toHaveLength(23);
     const statements = Object.values(policies).map(
       (p) =>
         (p.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition?.Static
@@ -148,6 +149,8 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
     // capabilityRoutingRead (add-capability-registry task 1.7),
     // setProductOrderCommitmentDateAccess (add-four-date-model 5.1) and the
     // four new role-keyed order-read permits (orderReadClient has no roles).
+    // The five additive user-group permits (add-user-groups 5.1) carry no
+    // principal.roles check, so the role-keyed count is unchanged.
     expect(roleKeyed.length).toBe(15);
     for (const statement of roleKeyed) {
       expect(statement).toContain('principal is User');
@@ -163,9 +166,10 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
     const actionStatements = statements.filter((s) => s.includes('action =='));
     // Eight delivered plus capabilityRoutingManage (capabilityRoutingRead uses
     // `action in [...]`, add-capability-registry task 1.7),
-    // setProductOrderCommitmentDateAccess (add-four-date-model 5.1) and the two
-    // scoped record permits (the other three order-read permits use `action in`).
-    expect(actionStatements.length).toBe(12);
+    // setProductOrderCommitmentDateAccess (add-four-date-model 5.1), the two
+    // scoped record permits (the other three order-read permits use `action in`)
+    // and the five additive user-group permits (add-user-groups 5.1).
+    expect(actionStatements.length).toBe(17);
     for (const statement of actionStatements) {
       expect(statement).toMatch(/GalaxyIdentity::Action::"[a-zA-Z]+"/);
       expect(statement).not.toMatch(/GalaxyIdentity::Action::[a-zA-Z]/);
@@ -1150,8 +1154,9 @@ describe('IdentityStack — capability-routing Cedar schema and grants (add-capa
     for (const [name, text] of Object.entries(delivered)) {
       expect(statements[`name/${name}`]).toBe(text);
     }
-    // Beyond the delivered ten: the new pair plus the committed-date grant plus
-    // the five additive order-read permits (scope-order-reads-to-assigned-customers 5.1).
+    // Beyond the delivered ten: the new pair plus the committed-date grant, the
+    // five additive order-read permits (scope-order-reads-to-assigned-customers
+    // 5.1) and the five additive user-group permits (add-user-groups 5.1).
     const names = Object.keys(statements).sort();
     expect(names).toEqual(
       [
@@ -1173,6 +1178,11 @@ describe('IdentityStack — capability-routing Cedar schema and grants (add-capa
         'orderReadScopedProductOrderRecord',
         'orderReadScopedServiceOrderRecord',
         'orderReadClient',
+        'groupAdminManageMembership',
+        'groupAdminReadUserGroupCollection',
+        'groupAdminReadUserGroup',
+        'groupAdminSearchDirectoryUsers',
+        'userGroupAuthorityRead',
       ]
         .map((n) => `name/${n}`)
         .sort(),
@@ -1300,9 +1310,10 @@ describe('IdentityStack — hierarchy Cedar schema (add-project-hierarchy-model 
     // The schema action list carries the three new actions alongside the
     // delivered ones (48 delivered + 3, plus one from
     // add-pm-assignment-and-checklists = 52; plus the two order-read actions
-    // from scope-order-reads-to-assigned-customers 5.1 = 54).
+    // from scope-order-reads-to-assigned-customers 5.1 = 54; plus the five
+    // user-group actions from add-user-groups 5.1 = 59).
     const actionNames = Object.keys(schema.GalaxyIdentity.actions);
-    expect(actionNames).toHaveLength(54);
+    expect(actionNames).toHaveLength(59);
     for (const [name] of expected) {
       expect(actionNames).toContain(name);
     }
@@ -1486,5 +1497,128 @@ describe('IdentityStack — order-read Cedar schema and five additive permits (s
       'permit(principal, action, resource) when { principal is User && ' +
         'principal.roles.contains("admin") };',
     );
+  });
+});
+
+describe('IdentityStack — user-group Cedar actions and policies (add-user-groups 5.1)', () => {
+  function cedarSchema(): {
+    GalaxyIdentity: {
+      actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+      entityTypes: Record<string, unknown>;
+    };
+  } {
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as { Schema?: { CedarJson?: string } };
+    return JSON.parse(store.Schema?.CedarJson ?? '{}');
+  }
+
+  function policyStatements(): Record<string, string> {
+    const policies = synthIdentity().findResources('AWS::VerifiedPermissions::Policy');
+    const out: Record<string, string> = {};
+    for (const policy of Object.values(policies)) {
+      const name = (policy.Properties as { Name?: string }).Name ?? '';
+      out[name] =
+        (policy.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition
+          ?.Static?.Statement ?? '';
+    }
+    return out;
+  }
+
+  test('registers the five user-group actions (User principals only, design › Security and IAM)', () => {
+    // design › Security and IAM › Cedar schema and policies (Q5): every new
+    // action applies to User principals only — a Client (M2M) token holds no
+    // permit for any new group action (implicit deny → 403, fail closed).
+    const schema = cedarSchema();
+    const expected: Record<string, { principals: string[]; resources: string[] }> = {
+      manageUserGroup: { principals: ['User'], resources: ['UserGroup'] },
+      manageGroupMembership: { principals: ['User'], resources: ['UserGroupMember'] },
+      readUserGroup: { principals: ['User'], resources: ['UserGroup', 'UserGroupCollection'] },
+      searchDirectoryUsers: { principals: ['User'], resources: ['UserDirectory'] },
+      readUserGroupAuthority: { principals: ['User'], resources: ['UserGroupAuthority'] },
+    };
+    for (const [name, spec] of Object.entries(expected)) {
+      const action = schema.GalaxyIdentity.actions[name];
+      expect(action).toBeDefined();
+      expect(action.appliesTo.principalTypes).toEqual(spec.principals);
+      expect(action.appliesTo.resourceTypes).toEqual(spec.resources);
+      for (const r of spec.resources) {
+        expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
+      }
+    }
+  });
+
+  test('the five user-group entity types are empty attribute records (reference-only)', () => {
+    // design › Security and IAM: the five new entity types are empty attribute
+    // records, reference-only like the delivered decision resources.
+    const schema = cedarSchema();
+    for (const entity of [
+      'UserGroup',
+      'UserGroupCollection',
+      'UserGroupMember',
+      'UserDirectory',
+      'UserGroupAuthority',
+    ]) {
+      const declaration = schema.GalaxyIdentity.entityTypes[entity] as
+        | { shape?: { type?: string; attributes?: Record<string, unknown> } }
+        | undefined;
+      expect(declaration).toBeDefined();
+      expect(declaration?.shape?.type).toBe('Record');
+      expect(Object.keys(declaration?.shape?.attributes ?? {})).toHaveLength(0);
+    }
+  });
+
+  test('the five user-group permits match the design statement texts byte-identically', () => {
+    // design › Security and IAM › Cedar schema and policies: exact statements.
+    // `manageUserGroup` has NO explicit permit (admin passes the unchanged
+    // adminFullAccess blanket; a non-admin or client gets implicit deny).
+    const statements = policyStatements();
+    const expected: Record<string, string> = {
+      groupAdminManageMembership:
+        'permit(principal is User, action == GalaxyIdentity::Action::"manageGroupMembership", resource)\n' +
+        '  when { context has targetGroup && context has administeredGroups &&\n' +
+        '         context.administeredGroups.contains(context.targetGroup) };',
+      groupAdminReadUserGroupCollection:
+        'permit(principal is User, action == GalaxyIdentity::Action::"readUserGroup", resource)\n' +
+        '  when { resource is UserGroupCollection && context has administeredGroups &&\n' +
+        '         !context.administeredGroups.isEmpty() };',
+      groupAdminReadUserGroup:
+        'permit(principal is User, action == GalaxyIdentity::Action::"readUserGroup", resource)\n' +
+        '  when { resource is UserGroup && context has targetGroup && context has administeredGroups &&\n' +
+        '         context.administeredGroups.contains(context.targetGroup) };',
+      groupAdminSearchDirectoryUsers:
+        'permit(principal is User, action == GalaxyIdentity::Action::"searchDirectoryUsers", resource)\n' +
+        '  when { resource is UserDirectory && context has administeredGroups &&\n' +
+        '         !context.administeredGroups.isEmpty() };',
+      userGroupAuthorityRead:
+        'permit(principal is User, action == GalaxyIdentity::Action::"readUserGroupAuthority", resource);',
+    };
+    for (const [name, text] of Object.entries(expected)) {
+      expect(statements[`name/${name}`]).toBe(text);
+    }
+  });
+
+  test('the five new permits guard principal is User and never mention principal.roles or Client', () => {
+    // design › Security and IAM: every new permit carries the ICA-08
+    // `principal is User` guard; none mentions `principal.roles` (so the
+    // role-keyed count stays 15) and no Client permit is added (threat-model
+    // S-2/E-7: an M2M token has no permit for any new group action).
+    const statements = policyStatements();
+    for (const name of [
+      'groupAdminManageMembership',
+      'groupAdminReadUserGroupCollection',
+      'groupAdminReadUserGroup',
+      'groupAdminSearchDirectoryUsers',
+      'userGroupAuthorityRead',
+    ]) {
+      const statement = statements[`name/${name}`];
+      expect(statement).toContain('principal is User');
+      expect(statement).not.toContain('principal.roles');
+      expect(statement).not.toContain('Client');
+    }
+    // No explicit permit for manageUserGroup: platform admin passes only via
+    // the unchanged adminFullAccess blanket; no policy mentions the action.
+    for (const [, statement] of Object.entries(statements)) {
+      expect(statement).not.toContain('manageUserGroup');
+    }
   });
 });

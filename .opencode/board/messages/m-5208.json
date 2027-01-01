@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T05:23:38.173Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from devops-engineer",
+  "body": "SMOKE-FIX-1: scripts/smoke_user_groups.py only change. Coverage assertions use pm-3 (seeded without assignments) with clear precondition leg; temporary pm-3-admin group proves admin designation grants no coverage; temp groups always deleted in finally; claim leg opt-in --claim-project off by default. --self-check exit 0, 56 PASS / 0 FAIL incl. dev-shape pm-1/pm-2 coverage and new negative controls; ruff/format/py_compile clean. Live rerun is the deploy-stage gate; no live calls or claims made.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "7f68b537-8af9-4699-b2c7-ac14629f1c03",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5208"
+}

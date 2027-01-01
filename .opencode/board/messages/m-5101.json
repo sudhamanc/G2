@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:42:13.889Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: dispatched lld to technical-designer",
+  "body": "Assigned: m-5097",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "97537536-cb7a-4366-bc9f-093f95564129",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5101"
+}

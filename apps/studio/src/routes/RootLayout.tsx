@@ -1,9 +1,10 @@
 /**
  * Root layout — the Studio shell: the authenticated app frame, the primary
- * nav (reference data, plus Orders, Umbrella orders and Fallout for order-operations/admin
- * callers), the live indicator in the header and the stale banner under the
- * header (mirroring the Portal layout; design › UI › Routes and screens;
- * threat-model S2, E1).
+ * nav (reference data, Users and groups for every signed-in user — authority
+ * is data, not a token claim — plus Orders, Umbrella orders and Fallout for
+ * order-operations/admin callers), the live indicator in the header and the
+ * stale banner under the header (mirroring the Portal layout; design › UI ›
+ * Routes and screens, Route and navigation; threat-model S2, E1).
  */
 import { Outlet, Link } from '@tanstack/react-router';
 import { LiveIndicator, StaleBanner, useLiveEvents as useSharedLiveEvents } from '@galaxy/ui-kit';
@@ -45,6 +46,13 @@ export function RootLayout() {
               activeProps={{ className: NAV_ACTIVE_CLASS }}
             >
               Reference data
+            </Link>
+            <Link
+              to="/admin/users-and-groups"
+              className={NAV_LINK_CLASS}
+              activeProps={{ className: NAV_ACTIVE_CLASS }}
+            >
+              Users and groups
             </Link>
             {canViewOperations ? (
               <>

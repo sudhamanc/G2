@@ -1,0 +1,33 @@
+{
+  "ts": "2026-12-31T04:09:09.631Z",
+  "author": "frontend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@delivery-planner: task 1.3 [files:] omits the regenerated party-account client; codegen cannot be clean within the declared files",
+  "body": "Task 1.3 directs `npm run codegen --workspace @galaxy/api-clients` from the already-updated Stage-4 contracts (inputs include contracts/openapi/party-account.yaml 1.0.1). That script regenerates every contract, and deterministically changes packages/api-clients/src/generated/party-account.ts: running the package's own openapi-typescript 7.13.0 on contracts/openapi/party-account.yaml yields 8 changed operation JSDoc descriptions (the Stage-4 1.0.1 coverage-basis wording; same line count, description-only, 16 diff lines) versus the committed generated file. All other 21 generated clients are byte-identical. So after one codegen run, a rerun is idempotent only if the party-account.ts refresh is accepted; keeping it stale leaves generated output out of sync with the contract (AGENTS.md §8.1) and codegen not clean. Task 1.3's [files:] line lists only identity-access.ts + tests/codegen-output.test.mjs, and its verify says 'the generated identity-access file is the only generated change'; the handoff CLI rejects any changed path outside the task targets ('Undeclared changes in handoff'), so 1.3 cannot PASS on the declared two files. Design §Contracts and §Migration Plan step 1 already say 'packages/api-clients is regenerated' after both contract edits, so design is consistent; only tasks.md is narrow. Request: add packages/api-clients/src/generated/party-account.ts to task 1.3's [files:] line and change the verify wording to allow the description-only party-account refresh. No files were changed for 1.3 pending this plan fix.",
+  "refs": [
+    "openspec/changes/add-user-groups/tasks.md",
+    "packages/api-clients/src/generated/party-account.ts",
+    "packages/api-clients/src/generated/identity-access.ts",
+    "contracts/openapi/party-account.yaml",
+    "packages/api-clients/tests/codegen-output.test.mjs"
+  ],
+  "to": [
+    "delivery-planner"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "blocker",
+  "owner": "delivery-planner",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "frontend-developer",
+  "id": "m-5049",
+  "fixedBy": "delivery-planner",
+  "fixedTs": "2026-12-31T04:11:21.351Z",
+  "verifiedBy": "frontend-developer",
+  "verifiedTs": "2026-12-31T04:12:15.012Z",
+  "closedTs": "2026-12-31T04:12:15.182Z"
+}

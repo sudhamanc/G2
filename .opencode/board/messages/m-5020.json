@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T03:54:10.756Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: plan CHANGES_REQUESTED from delivery-planner",
+  "body": "Wrote openspec/changes/add-user-groups/tasks.md: 38 tasks (backend-developer 13, frontend-developer 6, devops-engineer 10, test-engineer 6, tech-writer 3) in 10 dependency-ordered groups. Parallel: groups 1 and 4 on disjoint folders; all other build tasks name real predecessors. Review focus pins included. Blocker: design.md requires four files outside row 32 Writes (infra/lib/web-hosting-stack.ts, infra/test/web-hosting-stack.test.ts, infra/test/capability-routing-stack.test.ts, infra/test/pm-assignment-config.test.ts); dispatch fails 'Outside feature scope for 5.1', so row 32 Writes must add them before build. With those four paths added all 38 tasks validate and the first ready batch is 1.1, 1.3, 2.1, 2.6, 5.1, 5.3, 6.1. openspec strict validation passes and status shows tasks done. No file other than tasks.md was edited.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "80be8388-7b24-4d48-ba86-c5ba188995c6",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5020"
+}

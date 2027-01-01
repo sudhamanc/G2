@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:08:58.290Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from backend-developer",
+  "body": "Task 1.1 implemented per design Shared resolution and policy helper: effective coverage direct UNION ALL group-covered with params (user_id, user_id) and Python dict.fromkeys ordered dedupe; covers_customer direct+group EXISTS LIMIT 1 (no supervision union); customers_for_users effective ANY(%s) twice with empty-input no-query guard; administered_group_ids; frozen DirectoryScope; resolve_scope in one transaction (non-PGM 1 query, PGM +supervised ids +effective ANY union, include_administered_groups opt-in read, zero extra queries when false); customer_scope delegates to resolve_scope; supervised_pm_ids unchanged. Failures propagate. Bare mypy --strict . shows 41 pre-existing errors in unrelated test files; none in changed files. Workspace mypy --strict src clean.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "c9732486-316a-4bde-bae6-89901a708eb2",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5047"
+}

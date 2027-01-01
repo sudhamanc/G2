@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-31T03:38:44.108Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD: Studio /admin/users-and-groups, probe-first gate, SearchablePicker; same-origin identity-access path on Studio",
+  "body": "Studio: route /admin/users-and-groups (router.tsx), 'Users and groups' nav entry in RootLayout (not RoleGate-wrapped; group-admin authority is data not a token claim, so the nav item shows for signed-in users and the screen gates). First and only request for a no-authority caller is GET /userGroupAuthority (booleans only); probe is uncached (staleTime 0, refetchOnMount always, gcTime 0) so access changes apply on next load. Admin view (platformAdmin) loads /userGroup, /user, /role, /userRole, /customerAssignment, /demoCustomer and offers create/rename/delete group, admins/members/covered customers and user roles/direct customers via searchable pickers; group-admin view loads only /userGroup (server row-filtered), offers member add/remove via POST/DELETE /userGroupMember with a member picker fed by GET /user?search=, renders admins/covered customers read-only and has no role/direct-customer values or controls (absent). New shared packages/ui-kit SearchablePicker (search-only input, option selection by id, listbox keyboard/aria, chips, loading/error/no-match). Refusals render reason+correlation id (AccessRefused / inline save error); 503 renders ErrorState with retry keeping form values and reusing the same Idempotency-Key (failed commands do not consume it). No live-updates channel for this screen; saves invalidate query keys. Infra: add identityAccess to the Studio APIs pick in web-hosting-stack.ts so /tmf-api/identityAccessManagement/* is same-origin for Studio (Portal already has it); update web-hosting-stack.test.ts expected Studio paths; new optional VITE_IDENTITY_ACCESS_API_BASE_URL (default same-origin); generated identity-access client regenerated. Refs: openspec/changes/add-user-groups/design.md (Detailed design > UI), contracts/openapi/identity-access.yaml.",
+  "refs": [
+    "openspec/changes/add-user-groups/design.md",
+    "contracts/openapi/identity-access.yaml"
+  ],
+  "to": [],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5010"
+}

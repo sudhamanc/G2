@@ -1,4 +1,6 @@
-"""``user`` handler (task 4.3) — directory status mirror + deactivation.
+"""``user`` handler (task 4.3) — directory status mirror + deactivation, and
+the group-admin user directory search extension of ``GET /user``
+(add-user-groups task 3.4).
 
 Operations (contract › /user): ``listUser``, ``getUser``, ``deactivateUser``.
 Deactivation calls the directory's ``AdminDisableUser`` (which blocks sign-in
@@ -6,6 +8,15 @@ and invalidates refresh-token sessions) and mirrors the ``disabled`` status in
 ``identity_user``, with the audit entry in the same DSQL transaction. The
 ``User`` resource's ``id`` is the Cognito ``sub`` (contract). Commands are
 idempotent; every operation is decided by the policy service (``manageIdentity``).
+
+``listUser`` with ``search`` present is decided by ``searchDirectoryUsers``
+through the shared ``_authorize_group`` helper (design › Handlers step 9):
+platform admins see every matching user, a group admin sees matching **active**
+users only; matching is a case-insensitive substring of ``email`` only (never
+the user id, roles or assignments), ``email IS NULL`` never matches, LIKE
+wildcards are escaped, and the term combines with ``status`` by AND (a
+non-admin's effective status is ``active``). Without ``search`` the delivered
+admin-only list is unchanged.
 
 The API ``id`` is the Cognito ``sub`` (``identity_user.user_id``); the table's
 uuid ``id`` is internal.
@@ -32,6 +43,7 @@ from galaxy_common.policy import authorize
 from identity_access import deps
 from identity_access.audit import write_audit_entry
 from identity_access.config import auth_config
+from identity_access.group_auth import _authorize_group
 from identity_access.tmf_helpers import (
     apply_fields,
     apply_fields_one,
@@ -43,10 +55,16 @@ from identity_access.tmf_helpers import (
     validate_enum_param,
 )
 
-__all__ = ["handler", "user_business"]
+__all__ = ["escape_like", "handler", "user_business"]
 
 _MANAGE_IDENTITY = "manageIdentity"
 _IDENTITY_RESOURCE = "IdentityResource"
+_SEARCH_ACTION = "searchDirectoryUsers"
+_SEARCH_RESOURCE = "UserDirectory"
+
+#: Contract ``search`` bounds (minLength 1 after trimming; maxLength 100).
+_SEARCH_MIN_LENGTH = 1
+_SEARCH_MAX_LENGTH = 100
 
 _SELECT_USER = (
     "SELECT id, user_id, email, status, created_at, updated_at FROM identity_user"
@@ -60,6 +78,31 @@ _UPDATE_USER_STATUS = (
 _INSERT_USER = (
     "INSERT INTO identity_user (id, user_id, email, status) "
     "VALUES (%s, %s, %s, 'disabled')"
+)
+
+#: Search SQL vocabulary (parameterized only; fixed constant suffixes). The
+#: LIKE escape character is a literal backslash (`ESCAPE '\'`), matching
+#: PostgreSQL's core string semantics on Aurora DSQL. Every search statement
+#: is a statically constant module literal — no SQL is composed at runtime
+#: (AGENTS.md §8.4, ADR-0033, `tests/repo/test_no_fstring_sql.py`).
+_SEARCH_WHERE = " WHERE lower(email) LIKE %s ESCAPE '\\'"
+_SEARCH_STATUS_PARAM = " AND status = %s"
+_SEARCH_ACTIVE = " AND status = 'active'"
+_SEARCH_ORDER_PAGE = " ORDER BY user_id LIMIT %s OFFSET %s"
+_COUNT_USER_SELECT = "SELECT COUNT(*) FROM identity_user"
+
+#: Admin, no status filter.
+_COUNT_SEARCH_ADMIN = _COUNT_USER_SELECT + _SEARCH_WHERE
+_SELECT_SEARCH_ADMIN = _SELECT_USER + _SEARCH_WHERE + _SEARCH_ORDER_PAGE
+#: Admin with an explicit ``status`` filter (``AND status = %s``).
+_COUNT_SEARCH_ADMIN_STATUS = _COUNT_USER_SELECT + _SEARCH_WHERE + _SEARCH_STATUS_PARAM
+_SELECT_SEARCH_ADMIN_STATUS = (
+    _SELECT_USER + _SEARCH_WHERE + _SEARCH_STATUS_PARAM + _SEARCH_ORDER_PAGE
+)
+#: Non-admin: the effective status is always ``active``.
+_COUNT_SEARCH_ACTIVE = _COUNT_USER_SELECT + _SEARCH_WHERE + _SEARCH_ACTIVE
+_SELECT_SEARCH_ACTIVE = (
+    _SELECT_USER + _SEARCH_WHERE + _SEARCH_ACTIVE + _SEARCH_ORDER_PAGE
 )
 
 
@@ -92,6 +135,17 @@ def _authorize() -> None:
     )
 
 
+def escape_like(value: str) -> str:
+    """Escape the LIKE metacharacters ``\\``, ``%`` and ``_`` for a
+    ``lower(email) LIKE %s ESCAPE '\\'`` predicate.
+
+    The user-supplied search term is never interpolated into SQL — it becomes
+    the bound parameter, with every wildcard made literal so the term matches
+    only the substring the user typed (no pattern injection).
+    """
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def _email_from_cognito_response(response: dict[str, Any]) -> str | None:
     for attribute in response.get("Attributes", []) or []:
         if isinstance(attribute, dict) and attribute.get("Name") == "email":
@@ -100,7 +154,66 @@ def _email_from_cognito_response(response: dict[str, Any]) -> str | None:
     return None
 
 
+def _search_users(request: TmfRequest, search_raw: str) -> TmfResponse:
+    """``GET /user?search=…`` — the group-admin member-picker directory search.
+
+    Validation (trim, 1–100 characters, ``status`` enum) runs before the Cedar
+    decision; ``searchDirectoryUsers`` on ``UserDirectory`` is decided through
+    the shared ``_authorize_group`` helper before any directory query. A
+    non-admin's effective status is ``active``, so a requested disabled filter
+    matches nothing and returns 200 empty without querying. The response items
+    are ``User`` resources only (never roles or direct-customer joins).
+    """
+    search = search_raw.strip()
+    if len(search) < _SEARCH_MIN_LENGTH or len(search) > _SEARCH_MAX_LENGTH:
+        raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput")
+    # The contract declares `status` as an enum (active/disabled); an invalid
+    # or empty value is a schema violation → 400.
+    validate_enum_param(request.query, "status", ("active", "disabled"))
+    status_filter = request.query.get("status")
+
+    scope = _authorize_group(_SEARCH_ACTION, _SEARCH_RESOURCE)
+    offset, limit = parse_paging(request)
+
+    is_admin = scope is None
+    if not is_admin and (status_filter or "active") != "active":
+        # A non-admin's effective status is `active`; a requested disabled
+        # filter is a valid combination that matches nothing (no query).
+        return TmfResponse(200, apply_fields([], request), headers=page_headers(0, 0))
+
+    pattern = "%" + escape_like(search.casefold()) + "%"
+    if is_admin and status_filter:
+        count_sql = _COUNT_SEARCH_ADMIN_STATUS
+        page_sql = _SELECT_SEARCH_ADMIN_STATUS
+        where_params: tuple[Any, ...] = (pattern, status_filter)
+    elif is_admin:
+        count_sql = _COUNT_SEARCH_ADMIN
+        page_sql = _SELECT_SEARCH_ADMIN
+        where_params = (pattern,)
+    else:
+        count_sql = _COUNT_SEARCH_ACTIVE
+        page_sql = _SELECT_SEARCH_ACTIVE
+        where_params = (pattern,)
+
+    page_params = where_params + (limit, offset)
+
+    def work(conn: Any) -> tuple[int, list[tuple[Any, ...]]]:
+        count_rows = _rows_of(conn.execute(count_sql, where_params))
+        total = int(count_rows[0][0]) if count_rows else 0
+        rows = _rows_of(conn.execute(page_sql, page_params))
+        return total, rows
+
+    total, rows = db.transaction(work, provider=deps.get_provider())
+    items = [_row_to_user(row) for row in rows]
+    return TmfResponse(
+        200, apply_fields(items, request), headers=page_headers(total, len(items))
+    )
+
+
 def list_user(request: TmfRequest) -> TmfResponse:
+    search = request.query.get("search")
+    if search is not None:
+        return _search_users(request, search)
     _authorize()
     offset, limit = parse_paging(request)
     # The contract declares `status` as an enum (active/disabled); an invalid

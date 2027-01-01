@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-31T04:44:50.602Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "task 3.4: GET /user?search= directory search for group admins",
+  "body": "Implemented task 3.4 in services/identity-access/src/identity_access/users.py (escape_like + _search_users + list_user search branch) and tests/test_users.py (15 new tests, 20 pass). Check: search absent keeps delivered manageIdentity list; search present trims and rejects blank/>100 (400 before any VP call), validates status enum, decides searchDirectoryUsers via _authorize_group before any query; admin sees all matching, group admin effective status active (status=disabled -> 200 empty no query), email-only LIKE with escaped wildcards, email NULL never matches, paging/fields/headers; 403 for neither authority/Client, 503 fail-closed with request.unavailable target UserDirectory; refusal logs carry no term/email. Risky spots: retest focused first (tests/test_users.py -q); contract tests use/contract/identity_wsgi.py and identity_access_fakedb.py LIKE ESCAPE support.",
+  "refs": [
+    "services/identity-access/src/identity_access/users.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5102",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-31T05:59:47.150Z"
+}

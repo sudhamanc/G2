@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T06:17:12.649Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-5073",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "review-code of task 2.5: verified the seven fakes add the four identity_user_group* tables and answer the shared directory UNION ALL/JOIN/ANY coverage SQL, no product code in party-account, notifications, integration-hub or service-catalog changed (diff shows tests only), and the per-package suites are green (party-account 187 re-run here). No findings. Full report: openspec/changes/add-user-groups/factory/review-code.md",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5181"
+}

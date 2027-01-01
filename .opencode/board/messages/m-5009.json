@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-31T03:38:38.222Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD: DSQL 0015-0021 (four identity_user_group* tables, three async indexes) and UNION ALL coverage",
+  "body": "Migrations 0015-0018 create identity_user_group (name, name_normalized UNIQUE, length CHECKs), identity_user_group_admin (UNIQUE(group_id,user_id), FK group_id), identity_user_group_member (UNIQUE(group_id,user_id), FK), identity_user_group_customer (UNIQUE(group_id,customer_key), FK group_id, FK customer_key -> identity_demo_customer.customer_key); 0019-0021 add CREATE INDEX ASYNC on admin(user_id), member(user_id,group_id), customer(customer_key); unique-constraint indexes already serve group_id-leading lookups. One DDL statement per file, byte-identical copies in infra/lambda/migrations. Verified against current Aurora DSQL docs: plain UNION (distinct) is NOT supported (only UNION ALL), so all effective-coverage queries use UNION ALL and dedupe in Python with dict.fromkeys; FK constraints supported (NO ACTION/RESTRICT, handler deletes children before the group row; 3000-row tx mutation limit is far above the 200-reference payload bound); gen_random_uuid, ANY(%s), JOIN..ON, LIKE..ESCAPE on PostgreSQL 16 expressions (LIKE/length verified on local DSQL-subset Postgres and dev cluster at build, fallback noted). Every group mutation first updates the group row (updated_at) inside the OCC-retried transaction (per-group serialization, <=5 jittered retries, exhaustion -> 503), unique constraints as 409 backstop. No outbox (no events, ADR-0052), no new DynamoDB table/TTL (existing galaxy-idempotency only), no callback-correlation table. Alternatives rejected: jsonb arrays (not indexable), materialized coverage table (violates next-request), global guard row (unnecessarily hot). Refs: openspec/changes/add-user-groups/design.md (Detailed design > Data model), services/identity-access/migrations/.",
+  "refs": [
+    "openspec/changes/add-user-groups/design.md",
+    "services/identity-access/migrations"
+  ],
+  "to": [],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5009"
+}

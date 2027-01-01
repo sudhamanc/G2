@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-31T04:41:11.008Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "task 4.1 ready: party-account reads/resolution switched to shared effective coverage",
+  "body": "Task 4.1 done in the four declared files. reads.py: assigned_customers(user_sub, roles) delegates to galaxy_common.directory.customer_scope(...)[0] (no local identity_customer_assignment SQL); _collection_row_filter resolves the scope once and each list handler passes directory_scope=(assigned, supervised) into _authorize_collection, catching a resolution failure so authorize repeats it on its audited fail-closed 503 path; authorize_item and row_filter_applies unchanged. resolution.py: _resolution_row_filter calls reads.assigned_customers(caller.subject, caller.roles) (PGM supervised union now included) and maps a directory failure to 503 PolicyServiceUnavailable (logged, no customer keys). Tests added in test_reads.py/test_resolution.py: group member collections (customer/partyRole/account only customer-b), direct read outside coverage 403 no data, leaving a group revokes next request, member of two groups union, one coverage read per request, PGM supervised union (handler-level via a test-local policy stand-in that allows programManager on readPartyData - see challenge m-5097), directory failure 503 + request.unavailable audit, no local assignment SQL, resolution group coverage + revocation + PGM union + 503. Risky spots: the shared directory_scope path depends on policy.authorize's directory_scope parameter (task 1.2); the delivered Cedar party-account permits lack programManager (m-5097); task 8.3's security suite should add the group-coverage party-account cases against its deployed-cedar semantics. Checks: ruff check clean, ruff format --check clean, mypy --strict src clean, pytest tests 187 passed (coverage 93%).",
+  "refs": [
+    "services/party-account/src/party_account/reads.py"
+  ],
+  "to": [],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": "4.1",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5099",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-31T05:59:46.721Z"
+}

@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-31T04:07:40.435Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review seed customerProjectManager role-record change (task 2.6)",
+  "body": "Task 2.6 implemented in infra/lambda/seed: SeedStore protocol and DsqlSeedStore gain get_or_create_role(name, description, is_system) -> str and get_or_create_user_role(user_id, role_id); run_seed after mirroring users get-or-creates role customerProjectManager (description per design, is_system=True) and galaxy-pm's identity_user_role (galaxy-admin and fixture users do not get it). Files changed: infra/lambda/seed/src/galaxy_seed/store.py, infra/lambda/seed/src/galaxy_seed/seed.py, infra/lambda/seed/tests/test_seed.py. Risky spots to check: (1) get_or_create_user_role converts role_id str to uuid.UUID before the parameterized SELECT/INSERT because identity_user_role.role_id is uuid (psycopg text vs uuid comparison on DSQL); (2) get_or_create_role re-reads the id after INSERT and raises if unreadable; (3) seed order: role write is after mirroring users, before customers; (4) description string carries the em dash exactly as design dictates. Checks run in this checkout: uv run --directory infra/lambda/seed pytest tests -q -> 15 passed (2 new: role row created once for galaxy-pm and not galaxy-admin; re-run inserts no second role/membership); ruff check + ruff format --check clean; mypy --strict src clean; npm --prefix infra run synth -- Galaxy-dev-Identity exit 0 (seed asset bundle carries new store.py). Please verify scenario traceability for identity-access spec 'The seeded project manager holds the project-manager role record' (3 scenarios) and whether the local DSQL-subset/dev cluster run exercises the uuid parameter path.",
+  "refs": [
+    "infra/lambda/seed/src/galaxy_seed/store.py",
+    "infra/lambda/seed/src/galaxy_seed/seed.py",
+    "infra/lambda/seed/tests/test_seed.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5040",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-31T05:59:41.615Z"
+}

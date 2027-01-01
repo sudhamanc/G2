@@ -14,3 +14,12 @@ it('takes its sign-in settings from the hosting stack and returns people to its 
     redirectUri: `${window.location.origin}/`,
   });
 });
+
+it('defaults the identity-access API base to same-origin and reads the runtime-config override', () => {
+  expect(readStudioEnv({}).identityAccessApiBaseUrl).toBe('');
+  expect(readStudioEnv({ VITE_IDENTITY_ACCESS_API_BASE_URL: 'https://identity.example.test' }).identityAccessApiBaseUrl).toBe(
+    'https://identity.example.test',
+  );
+  window.__GALAXY_CONFIG__ = { VITE_IDENTITY_ACCESS_API_BASE_URL: '/' };
+  expect(readStudioEnv().identityAccessApiBaseUrl).toBe('/');
+});

@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-31T04:18:23.293Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: task 4.2 portal-events-authorizer shared coverage switch",
+  "body": "Changed infra/lambda/portal-events-authorizer/src/galaxy_portal_events_authorizer/handler.py and tests/test_handler.py for task 4.2. _customer_covered now calls galaxy_common.directory.customer_scope(caller.subject, caller.roles, provider=provider) and returns customer in assigned; the local customers_for_users/supervised_pm_ids imports and supervised branch are removed, _PROGRAM_MANAGER_ROLE dropped, docstring updated. Admin pass, deny reasons, fail-closed wrapper and ttlOverride: 0 unchanged. Tests: FakeConnection now answers the shared effective-coverage UNION ALL queries (single-user scalar params and ANY(%s) twice) with group_memberships/group_covered_customers; new cases cover group-member allow, non-member deny, removal revoking next decision, only-covered-customers, two-group union, group-admin-not-member deny with no identity_user_group_admin read, PGM union over a group-covered member, admin no directory read, shared-sql/params assertion. Risky spots to check: the fake's SQL prefix matching must mirror directory._EFFECTIVE_COVERAGE_QUERY/_EFFECTIVE_COVERAGE_FOR_USERS_QUERY exactly; confirm no second coverage implementation remains in the handler. Checks passed in the authorizer package: pytest 39 passed, ruff check, ruff format --check, mypy --strict src. Note: delivered tests/security/test_pm_assignment_appsync_auth.py (out of my write scope) has its own FakeConnection that only answers the old query and now fails; raised separately as a red-flag for test-engineer.",
+  "refs": [
+    "infra/lambda/portal-events-authorizer/src/galaxy_portal_events_authorizer/handler.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "code-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5067",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2026-12-31T06:16:52.420Z"
+}

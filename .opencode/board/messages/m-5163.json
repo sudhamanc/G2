@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T05:59:51.198Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5131",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "UsersAndGroups screen verified: apps/studio 338 passed (usersAndGroupsScreen tests; screen 94.39% lines), mocked Playwright users-and-groups spec 23 passed covering all 22 studio scenarios; clean skip without GALAXY_STUDIO_BASE_URL. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5163"
+}

@@ -115,7 +115,7 @@ export interface paths {
         };
         /**
          * List users
-         * @description Returns a paginated list of users mirrored from the user directory, with their status (`active` / `disabled`). Supports `offset` / `limit` paging and `fields=` attribute selection. Admin-readable.
+         * @description Returns a paginated list of users mirrored from the user directory, with their status (`active` / `disabled`). Supports `offset` / `limit` paging and `fields=` attribute selection. Without `search` the operation is the delivered admin-only list (decided by `manageIdentity`; a non-admin caller is rejected with a TMF `403`). With `search` the request is decided by `searchDirectoryUsers`: platform admins see all matching users, a group admin sees matching **active** users only. Every returned item is a `User` resource (`id`, `email`, `status` and timestamps only — never role assignments or direct customer assignments).
          */
         get: operations["listUser"];
         put?: never;
@@ -166,6 +166,124 @@ export interface paths {
          * @description Deactivates a user: calls the directory's admin-disable operation (which blocks sign-in and invalidates refresh-token sessions) and mirrors the `disabled` status in the domain store, recorded as an audit entry. Requires an `Idempotency-Key`. Admin-only. Existing access tokens stay valid until expiry (bounded by the short access-token lifetime) — recorded for the security reviewer.
          */
         post: operations["deactivateUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/userGroup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List user groups
+         * @description Returns a paginated list of user groups (name, administrators, members, covered customers). Supports `offset` / `limit` paging and `fields=` attribute selection. A platform admin sees every group; a group admin sees only the groups they administer (the handler row-filters the page to the administered groups); a caller who is neither a platform admin nor an administrator of any group is rejected with a TMF `403` and no group data is returned.
+         */
+        get: operations["listUserGroup"];
+        put?: never;
+        /**
+         * Create a user group
+         * @description Creates a user group with its administrators, members and covered customers. Platform-admin only (`manageUserGroup`; a non-admin is rejected with a TMF `403` before any read and no group is created). Requires an `Idempotency-Key`; a repeat with the same key returns the original status and body and creates exactly one group. The name is trimmed, must be non-blank, at most 200 characters, and unique case-insensitively (duplicate → `409`). At least one existing active user must be named as an administrator (`administrators` `minItems: 1` → otherwise `400`); members must be existing active users and covered customers existing `demoCustomer` keys (unknown reference → `400`, no group created). Returns `201` with a `Location` header.
+         */
+        post: operations["createUserGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/userGroup/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The user-group id. */
+                id: components["parameters"]["UserGroupId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read a user group
+         * @description Returns the user group with the given id (name, administrators, members, covered customers). A platform admin may read any group (an unknown id is a TMF `404`). A group admin may read only the groups they administer: the policy decision runs before any group load, so another group — or an unknown id — is rejected with a TMF `403` and no group data (no existence oracle). A caller who is neither platform admin nor administrator of that group is rejected with a TMF `403`.
+         */
+        get: operations["getUserGroup"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a user group
+         * @description Deletes a user group and every membership, administrator link and covered-customer link of the group in one transaction, with its audit entry; the group's coverage is revoked on the next request. Platform-admin only (`manageUserGroup`; a non-admin is rejected with a TMF `403` before any load). Requires an `Idempotency-Key`. Returns `204` with no body; an unknown group is a TMF `404` for an admin.
+         */
+        delete: operations["deleteUserGroup"];
+        options?: never;
+        head?: never;
+        /**
+         * Update a user group
+         * @description Applies a JSON merge patch to a user group: `name`, `administrators`, `members` and `coveredCustomers`. Absent fields stay unchanged; a present array replaces that whole set (`members: []` / `coveredCustomers: []` clears it; a `null` value is rejected with `400`). Platform-admin only (`manageUserGroup`): a group admin attempting to rename a group or change its administrators or covered customers is rejected with a TMF `403` before any load and nothing changes. Requires an `Idempotency-Key`. A duplicate name (case-insensitive) and an `administrators` array that leaves the group without an administrator (removing the last admin) are refused with `409` and no change; an unknown user or customer is a `400`. The change and its audit entry commit in one transaction (concurrent writes to the same group serialize and re-validate on retry). Returns `200` with the updated group.
+         */
+        patch: operations["patchUserGroup"];
+        trace?: never;
+    };
+    "/userGroupMember": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a user as a member of a user group
+         * @description Adds an existing active user to a user group. Allowed for platform admins and for an administrator of the target group (`manageGroupMembership`, decided before any group or user load: an unadministered or unknown group is a TMF `403` with no existence oracle; a platform admin gets `404` for an unknown group). Requires an `Idempotency-Key`; a repeat with the same key returns the original status and body and creates exactly one membership. An unknown user is a `400`; an existing membership (new key) is a `409` with no change. The membership and its audit entry commit in one transaction. Returns `201` with a `Location` header and the `UserGroupMember` resource.
+         */
+        post: operations["createUserGroupMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/userGroupMember/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The user-group membership id (the `UserGroupMember` resource id). */
+                id: components["parameters"]["UserGroupMemberId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a member from a user group
+         * @description Removes the membership with the given id. Allowed for platform admins and for an administrator of the membership's group (`manageGroupMembership`, decided with the target group resolved from the membership row — an unadministered or unknown membership is a TMF `403` for a non-admin caller, no existence oracle; a platform admin gets `404` for an unknown or already-removed membership). Requires an `Idempotency-Key`. The membership and its audit entry are deleted in one transaction (the group row is updated in the same transaction); the removed user loses the group's covered customers on the next request. Returns `204` with no body.
+         */
+        delete: operations["deleteUserGroupMember"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/userGroupAuthority": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the caller's user-group authority
+         * @description Read-only singleton probe returning only the caller's two authority booleans (`platformAdmin`, `groupAdmin`) and no group or user data. It is the Studio Users and groups screen's first and only request for a caller without authority. Any authenticated user (`User` principal) is permitted (`readUserGroupAuthority`); an M2M client token has no permit and is rejected with a TMF `403`. A policy-service or directory outage fails closed with a TMF `503`.
+         */
+        get: operations["getUserGroupAuthority"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -540,6 +658,123 @@ export interface components {
         };
         /** @description A page of users. */
         UserCollection: components["schemas"]["User"][];
+        /** @description A Galaxy user group (an application-level group of users and covered customers; it is **not** a Cognito user-pool group). A member covers the group's covered customers on the member's next request; being an administrator does not make a user a member and gives no customer coverage. */
+        UserGroup: {
+            /** @description Unique identifier of the user group. */
+            id: string;
+            /** @description Unique URI used to access the user-group resource. */
+            href: string;
+            /** @description The resource type, `UserGroup`. */
+            "@type": string;
+            /** @description When sub-classing, the super-class. */
+            "@baseType"?: string;
+            /** @description A URI to a JSON-Schema file defining additional attributes. */
+            "@schemaLocation"?: string;
+            /** @description The unique (case-insensitive) group name, trimmed. */
+            name: string;
+            /** @description The users who administer the group's membership (Cognito `sub` references; at least one). */
+            administrators: components["schemas"]["Reference"][];
+            /** @description The group's memberships. Each entry is a `UserGroupMemberRef`: its `id` is the `UserGroupMember` resource id used with `DELETE /userGroupMember/{id}`, and its `user` identifies the member. */
+            members: components["schemas"]["UserGroupMemberRef"][];
+            /** @description The customers the group covers (`demoCustomer` key references). */
+            coveredCustomers: components["schemas"]["Reference"][];
+            /**
+             * Format: date-time
+             * @description Creation timestamp.
+             */
+            createdAt?: string;
+            /**
+             * Format: date-time
+             * @description Last-update timestamp.
+             */
+            updatedAt?: string;
+        };
+        /** @description Payload to create a user group. */
+        UserGroupCreate: {
+            /** @description The group name; trimmed and required to be non-blank (whitespace-only is refused with `400`); unique case-insensitively (duplicate → `409`). */
+            name: string;
+            /** @description Existing active users (Cognito `sub`) who administer the group. */
+            administrators: components["schemas"]["Reference"][];
+            /** @description Optional initial members (existing active users, Cognito `sub`). */
+            members?: components["schemas"]["Reference"][];
+            /** @description Optional covered customers (existing `demoCustomer` keys). */
+            coveredCustomers?: components["schemas"]["Reference"][];
+        };
+        /** @description Merge-patch payload for an admin update of a user group. An absent field leaves the current value unchanged; a present array **replaces** the whole current set (`members: []` or `coveredCustomers: []` clears it). A `null` value (and a blank `name`) is rejected with `400`. The name, when present, is trimmed and must stay unique case-insensitively (duplicate → `409`). An `administrators` array that leaves the group with no administrator (removing the last admin) is refused with `409` and no change. Every reference must be an existing active user or an existing customer (unknown → `400`). Admin-only (`manageUserGroup`). */
+        UserGroupUpdate: {
+            /** @description New group name (trimmed). */
+            name?: string;
+            /** @description Replacement set of administrators (Cognito `sub`). Must contain at least one element; an empty array (removing the last admin) is refused with `409` (`Conflict`) and no change. */
+            administrators?: components["schemas"]["Reference"][];
+            /** @description Replacement set of members (existing active users by Cognito `sub`); an empty array clears the group's members. */
+            members?: components["schemas"]["Reference"][];
+            /** @description Replacement set of covered customers (existing `demoCustomer` keys); an empty array clears the group's covered customers. */
+            coveredCustomers?: components["schemas"]["Reference"][];
+        };
+        /** @description A page of user groups. */
+        UserGroupCollection: components["schemas"]["UserGroup"][];
+        /** @description A membership entry of a user group as returned inside `UserGroup.members`: `id` is the `UserGroupMember` resource id (pass it to `DELETE /userGroupMember/{id}`), `href` addresses the membership resource and `user` identifies the member. */
+        UserGroupMemberRef: {
+            /** @description The `UserGroupMember` resource id. */
+            id: string;
+            /** @description URI of the `UserGroupMember` resource. */
+            href: string;
+            /** @description The resource type, `UserGroupMember`. */
+            "@type": string;
+            /** @description The member user (by Cognito `sub`). */
+            user: components["schemas"]["Reference"];
+            /**
+             * Format: date-time
+             * @description Timestamp the membership was added.
+             */
+            addedAt?: string;
+        };
+        /** @description A membership of a user in a user group. Membership gives the user the group's covered customers on the next request. Created by `POST /userGroupMember` (platform admin or administrator of the target group) and removed by `DELETE /userGroupMember/{id}`. */
+        UserGroupMember: {
+            /** @description Unique identifier of the membership. */
+            id: string;
+            /** @description Unique URI used to access the membership resource. */
+            href: string;
+            /** @description The resource type, `UserGroupMember`. */
+            "@type": string;
+            /** @description When sub-classing, the super-class. */
+            "@baseType"?: string;
+            /** @description A URI to a JSON-Schema file defining additional attributes. */
+            "@schemaLocation"?: string;
+            /** @description The user group (by group id). */
+            group: components["schemas"]["Reference"];
+            /** @description The member user (by Cognito `sub`). */
+            user: components["schemas"]["Reference"];
+            /**
+             * Format: date-time
+             * @description Timestamp the membership was added.
+             */
+            addedAt?: string;
+        };
+        /** @description Payload to add a user as a member of a user group. */
+        UserGroupMemberCreate: {
+            /** @description The target user group (by group id). */
+            group: components["schemas"]["Reference"];
+            /** @description The existing active user to add as a member (by Cognito `sub`). */
+            user: components["schemas"]["Reference"];
+        };
+        /** @description The caller's user-group authority probe (a singleton). It carries only two booleans and **no group or user data**; it is the Studio Users and groups screen's access gate. `id` is the constant `authority` and `href` is the singleton path (the resource has no `{id}` address). */
+        UserGroupAuthority: {
+            /** @description The constant singleton id, `authority`. */
+            id: string;
+            /** @description The singleton path `/tmf-api/identityAccessManagement/v1/userGroupAuthority`. */
+            href: string;
+            /** @description The resource type, `UserGroupAuthority`. */
+            "@type": string;
+            /** @description When sub-classing, the super-class. */
+            "@baseType"?: string;
+            /** @description A URI to a JSON-Schema file defining additional attributes. */
+            "@schemaLocation"?: string;
+            /** @description True when the caller holds the `admin` role. */
+            platformAdmin: boolean;
+            /** @description True when the caller is an administrator of at least one user group. */
+            groupAdmin: boolean;
+        };
         /** @description A PM-to-customer assignment (Galaxy extension). The single source of truth the policy helper reads at decision time; changes take effect for the very next policy decision. */
         CustomerAssignment: {
             /** @description Unique identifier of the assignment. */
@@ -770,6 +1005,10 @@ export interface components {
         UserRoleId: string;
         /** @description The user identifier (Cognito `sub`). */
         UserId: string;
+        /** @description The user-group id. */
+        UserGroupId: string;
+        /** @description The user-group membership id (the `UserGroupMember` resource id). */
+        UserGroupMemberId: string;
         /** @description The assignment id. */
         CustomerAssignmentId: string;
         /** @description The supervision assignment id. */
@@ -1098,8 +1337,10 @@ export interface operations {
                 limit?: components["parameters"]["Limit"];
                 /** @description Comma-separated list of attributes to include in each item (TMF630 attribute selection), for example `name,description`. */
                 fields?: components["parameters"]["Fields"];
-                /** @description Filter by user status. */
+                /** @description Filter by user status (combines with `search` by AND). */
                 status?: "active" | "disabled";
+                /** @description Case-insensitive substring of the user's email, used to search the directory for users to pick as group members or admins. A present empty or whitespace-only value, or a value longer than 100 characters, is rejected with a TMF `400` (`InvalidInput`). Combines with `status` (AND); for a non-admin (group-admin) caller the effective status filter is `active`, so `search=…&status=disabled` returns an empty page. Users without an email match only when `search` is absent. */
+                search?: string;
             };
             header?: {
                 /** @description Correlation id for the request. When absent the handler generates one; the same value is returned in the `X-Correlation-Id` response header and carried through logs, audit entries and policy decisions. */
@@ -1194,6 +1435,288 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listUserGroup: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Comma-separated list of attributes to include in each item (TMF630 attribute selection), for example `name,description`. */
+                fields?: components["parameters"]["Fields"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent the handler generates one; the same value is returned in the `X-Correlation-Id` response header and carried through logs, audit entries and policy decisions. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of user groups. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserGroupCollection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    createUserGroup: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent the handler generates one; the same value is returned in the `X-Correlation-Id` response header and carried through logs, audit entries and policy decisions. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserGroupCreate"];
+            };
+        };
+        responses: {
+            /** @description The created user group. */
+            201: {
+                headers: {
+                    /** @description URI of the created user group. */
+                    Location?: string;
+                    "X-Correlation-Id": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserGroup"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getUserGroup: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated list of attributes to include in each item (TMF630 attribute selection), for example `name,description`. */
+                fields?: components["parameters"]["Fields"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent the handler generates one; the same value is returned in the `X-Correlation-Id` response header and carried through logs, audit entries and policy decisions. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The user-group id. */
+                id: components["parameters"]["UserGroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user group. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserGroup"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    deleteUserGroup: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent the handler generates one; the same value is returned in the `X-Correlation-Id` response header and carried through logs, audit entries and policy decisions. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The user-group id. */
+                id: components["parameters"]["UserGroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The group was deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    patchUserGroup: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent the handler generates one; the same value is returned in the `X-Correlation-Id` response header and carried through logs, audit entries and policy decisions. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The user-group id. */
+                id: components["parameters"]["UserGroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/merge-patch+json": components["schemas"]["UserGroupUpdate"];
+            };
+        };
+        responses: {
+            /** @description The updated user group. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserGroup"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    createUserGroupMember: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent the handler generates one; the same value is returned in the `X-Correlation-Id` response header and carried through logs, audit entries and policy decisions. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserGroupMemberCreate"];
+            };
+        };
+        responses: {
+            /** @description The created membership. */
+            201: {
+                headers: {
+                    /** @description URI of the created membership. */
+                    Location?: string;
+                    "X-Correlation-Id": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserGroupMember"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    deleteUserGroupMember: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent the handler generates one; the same value is returned in the `X-Correlation-Id` response header and carried through logs, audit entries and policy decisions. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The user-group membership id (the `UserGroupMember` resource id). */
+                id: components["parameters"]["UserGroupMemberId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The membership was removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getUserGroupAuthority: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated list of attributes to include in each item (TMF630 attribute selection), for example `name,description`. */
+                fields?: components["parameters"]["Fields"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent the handler generates one; the same value is returned in the `X-Correlation-Id` response header and carried through logs, audit entries and policy decisions. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's authority booleans (no group or user data). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserGroupAuthority"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };

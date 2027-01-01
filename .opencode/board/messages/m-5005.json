@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T03:30:10.346Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: hld PASS from solution-architect",
+  "body": "High-level design written at openspec/changes/add-user-groups/design.md (template sections plus High-level design: Mermaid component view, responsibilities/TMF mapping, sync, next-request/live and failure-path sequence diagrams, events produced/consumed = none, data ownership, integration, agents/MCP = none, security trust boundaries and Cedar actions, NFRs with measurable latency/volume budgets and idle-cost near zero, AWS platform fit in us-east-2 with no VPC/new charge, failure recovery, test criteria and detailed-design questions). Two ADRs written: docs/adr/0051-group-administration-and-program-manager-oversight.md and docs/adr/0052-user-group-commands-sync-only.md. Advisory SV-4 resolved without editing specs: the Studio screen gates on GET /userGroupAuthority, a Cedar-decided booleans-only authority check returning no group or user data. Design fixes userGroup/userGroupMember/userGroupAuthority resources, four identity_user_group* DSQL tables, one shared decision-time effective-coverage resolution in galaxy_common.directory switched into party-account, demo.py and portal-events-authorizer, additive Cedar actions/permits in identity-stack, and the idempotent seed of galaxy-pm's customerProjectManager role record. No Detailed design section written; no specs, proposal, roadmap or code edited. Remaining risk for the security reviewer: a group admin can add any active user (including themselves) to a group they administer, gaining coverage of that group's admin-set customers (inherent in the owner model; audited; recorded in ADR-0051 and design risks).",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "38e9bfd8-c928-4137-8ae9-f27f9b10e267",
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5005"
+}

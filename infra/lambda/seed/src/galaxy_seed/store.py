@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import uuid
 from collections.abc import Sequence
 from typing import Any, Protocol
 
@@ -32,6 +33,12 @@ class SeedStore(Protocol):
     ) -> None: ...
 
     def get_or_create_assignment(self, user_id: str, customer_key: str) -> None: ...
+
+    def get_or_create_role(
+        self, name: str, description: str | None, is_system: bool
+    ) -> str: ...
+
+    def get_or_create_user_role(self, user_id: str, role_id: str) -> None: ...
 
     def mirror_user_status(
         self, user_id: str, email: str | None, status: str
@@ -125,6 +132,43 @@ class DsqlSeedStore:
                 "INSERT INTO identity_customer_assignment (user_id, customer_key) "
                 "VALUES (%s, %s)",
                 (user_id, customer_key),
+            )
+
+    def get_or_create_role(
+        self, name: str, description: str | None, is_system: bool
+    ) -> str:
+        """Get-or-create the ``identity_role`` row by name; return its id."""
+        row = self._fetchone(
+            "SELECT id FROM identity_role WHERE name = %s",
+            (name,),
+        )
+        if row is None:
+            self._execute(
+                "INSERT INTO identity_role (name, description, is_system) "
+                "VALUES (%s, %s, %s)",
+                (name, description, is_system),
+            )
+            row = self._fetchone(
+                "SELECT id FROM identity_role WHERE name = %s",
+                (name,),
+            )
+        if row is None:
+            raise RuntimeError("identity_role row could not be read after insert")
+        return str(row[0])
+
+    def get_or_create_user_role(self, user_id: str, role_id: str) -> None:
+        # The identity_user_role.role_id column is uuid: pass a uuid.UUID
+        # (psycopg adapts it to the uuid type) rather than a text parameter,
+        # so the equality/insert never compares uuid with text on DSQL.
+        role_uuid = uuid.UUID(role_id)
+        row = self._fetchone(
+            "SELECT id FROM identity_user_role WHERE user_id = %s AND role_id = %s",
+            (user_id, role_uuid),
+        )
+        if row is None:
+            self._execute(
+                "INSERT INTO identity_user_role (user_id, role_id) VALUES (%s, %s)",
+                (user_id, role_uuid),
             )
 
     def mirror_user_status(self, user_id: str, email: str | None, status: str) -> None:

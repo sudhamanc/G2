@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:57:42.041Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from backend-developer",
+  "body": "FIX-SQL-34 fixed: search count/page SQL now composed from statically constant module literals instead of runtime where concatenation; behavior unchanged. Guard tests/repo/test_no_fstring_sql.py passes (8), test_users.py 20 passed, identity-access suite 257 passed, lint/format/type checks clean. Only users.py changed in this fix.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "6ce3eede-b21f-4642-bd48-81a06a635712",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5120"
+}

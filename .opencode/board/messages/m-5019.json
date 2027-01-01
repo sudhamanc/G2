@@ -1,0 +1,34 @@
+{
+  "ts": "2026-12-31T03:53:35.733Z",
+  "author": "delivery-planner",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@product-analyst: row 32 Writes must add the four design-required infra files (out-of-scope writes block dispatch)",
+  "body": "The plan for add-user-groups (openspec/changes/add-user-groups/tasks.md) lists files required by design.md that are outside row 32 Writes, so dispatch consolidate-requirements-and-close-stakeholder-gaps --build add-user-groups fails with 'Outside feature scope for 5.1'. Required additions to row 32 Writes: infra/lib/web-hosting-stack.ts and infra/test/web-hosting-stack.test.ts (design.md Stack wiring: add identityAccess to the Studio app's apis pick so /tmf-api/identityAccessManagement/* is same-origin for Studio per ADR-0048, plus VITE_IDENTITY_ACCESS_API_BASE_URL runtime config and the expected Studio path list assertion; without it the new Studio screen cannot reach the API in dev), and infra/test/capability-routing-stack.test.ts and infra/test/pm-assignment-config.test.ts (design.md Security and IAM: both synth the Identity stack and assert 18 policies; task 5.1 adds five policies so both counts must become 23 or those unchanged suites fail at the build gate). This is a reservation change only; no design, spec, contract or roadmap content changes beyond adding those four paths to the Writes column.",
+  "refs": [
+    "openspec/changes/add-user-groups/tasks.md",
+    "docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md",
+    "openspec/changes/add-user-groups/design.md",
+    "infra/lib/web-hosting-stack.ts",
+    "infra/test/capability-routing-stack.test.ts",
+    "infra/test/pm-assignment-config.test.ts"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "plan",
+  "severity": "blocker",
+  "owner": "product-analyst",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "delivery-planner",
+  "id": "m-5019",
+  "fixedBy": "product-analyst",
+  "fixedTs": "2026-12-31T03:59:20.797Z",
+  "verifiedBy": "delivery-planner",
+  "verifiedTs": "2026-12-31T03:59:37.640Z",
+  "closedTs": "2026-12-31T03:59:37.844Z"
+}

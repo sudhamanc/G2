@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:48:09.426Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from backend-developer",
+  "body": "Implemented userGroupMember add/remove handlers (POST /userGroupMember 201+Location, DELETE /userGroupMember/{id} 204) with group-admin constrained Cedar authority before loads, active-user/duplicate/group validation in one OCC-retried transaction serialized on the group row, same-transaction audit userGroup.member.add/remove targeting the group id, delivered idempotency replay. Only two declared files changed; router dispatch 3.5 and groups.py 3.2 remain with owners. Risk: DELETE resolves targetGroup from membership row by design (non-admin 403 identical for unknown/other-group rows; admin 404).",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "ee517dab-f5da-4ee4-a792-183701fd8291",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5105"
+}

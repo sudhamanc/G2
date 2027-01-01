@@ -1,8 +1,8 @@
 /**
  * Route tree (TanStack Router, code-based). The Studio shell contains the
  * reference-data route, the three order-operations routes, the umbrella-order
- * cockpit, the index redirect and the 404 route (design › UI › Routes and
- * screens).
+ * cockpit, the Users and groups route, the index redirect and the 404 route
+ * (design › UI › Routes and screens, Route and navigation).
  */
 import { createRootRoute, createRoute, createRouter, Navigate } from '@tanstack/react-router';
 import { RootLayout } from './routes/RootLayout';
@@ -12,6 +12,7 @@ import { OrdersScreen } from '@/features/order-operations/OrdersScreen';
 import { OrderDetailScreen } from '@/features/order-operations/OrderDetailScreen';
 import { FalloutQueueScreen } from '@/features/order-operations/FalloutQueueScreen';
 import { UmbrellaCockpitScreen } from '@/features/umbrella-cockpit/UmbrellaCockpitScreen';
+import { UsersAndGroupsScreen } from '@/features/users-and-groups/UsersAndGroupsScreen';
 
 const rootRoute = createRootRoute({
   component: RootLayout,
@@ -53,6 +54,20 @@ const umbrellaOrdersRoute = createRoute({
   component: () => <UmbrellaCockpitScreen />,
 });
 
+// Users and groups — gated by the server-side authority probe, never by a
+// token-claim RoleGate (design › UI › Route and navigation, Decision 7). The
+// optional `group` search parameter addresses one group (design › studio spec
+// "Group admin view is limited to members of administered groups").
+const usersAndGroupsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/users-and-groups',
+  validateSearch: (search: Record<string, unknown>): { group?: string } => {
+    const group = typeof search.group === 'string' ? search.group.trim() : '';
+    return group.length > 0 ? { group } : {};
+  },
+  component: UsersAndGroupsScreen,
+});
+
 // Catch-all 404 route. NOTE: TanStack Router 1.171 parses the splat segment
 // as `$` (a literal `*` would only ever match the path "/*") — verified
 // against the installed version per AGENTS.md §8.9.
@@ -69,6 +84,7 @@ const routeTree = rootRoute.addChildren([
   orderDetailRoute,
   falloutRoute,
   umbrellaOrdersRoute,
+  usersAndGroupsRoute,
   notFoundRoute,
 ]);
 

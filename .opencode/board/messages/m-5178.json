@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-31T06:17:04.505Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@technical-designer: advisory F-5 nit - typo in party-account contract",
+  "body": "Advisory nit from review-code. contracts/openapi/party-account.yaml:67: the callers's effective customer coverage (double possessive). Documentation only; suggested the caller's effective customer coverage. Report: openspec/changes/add-user-groups/factory/review-code.md",
+  "refs": [
+    "contracts/openapi/party-account.yaml"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5178"
+}

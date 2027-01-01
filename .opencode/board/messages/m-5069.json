@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:19:39.741Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build CHANGES_REQUESTED from devops-engineer",
+  "body": "Task 4.2 implemented in the two declared files: _customer_covered now uses galaxy_common.directory.customer_scope(caller.subject, caller.roles, provider=provider); local customers_for_users/supervised_pm_ids branch removed; admin pass, deny reasons, fail-closed wrapper and ttlOverride 0 unchanged; test fake extended with group tables and effective-coverage UNION ALL queries plus group, removal, union, group-admin-not-member, PGM-union, admin and SQL/params cases. Authorizer checks pass (pytest 39 passed, ruff check, ruff format --check, mypy --strict src). Remaining risk/blocker outside my write scope: delivered tests/security/test_pm_assignment_appsync_auth.py drives the handler with a FakeConnection that only answers the old customers_for_users query (no UNION ALL, no group tables), so its project-coverage test now fails; the fake must be aligned by test-engineer (thread m-5068). No deploy, commit or push performed.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "e6239a24-be39-4e1c-9020-a78263e63eae",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5069"
+}

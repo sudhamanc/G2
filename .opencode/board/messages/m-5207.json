@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T05:23:20.396Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review SMOKE-FIX-1 scripts/smoke_user_groups.py (pm-3 coverage legs, opt-in claim, finally cleanup)",
+  "body": "SMOKE-FIX-1 in scripts/smoke_user_groups.py (only changed file). Fixed the 6 live failures caused by dev's pre-existing direct assignments: every coverage assertion now uses pm-3 (seeded without direct assignments) and pm-1/pm-2 keep their seeded/legacy assignments untouched. Changes: (1) precondition leg asserts pm-3 has no coverage (200 empty collection + 403 TMF Error on the customer-b record) and stops with a clear message if false; (2) pm-3 neither-authority probe before a second temporary group 'Smoke PM-3 admin group' administered by pm-3 covering customer-b with no members, proving admin designation gives no coverage (pm-3 probe groupAdmin true, list only that group, still 403 on customer-b record and empty collection), then that group is deleted and pm-3 returns to {false,false}; (3) main group 'Smoke Connectivity PMs' administered by pm-1: admin adds pm-2 201+Location with no coverage assertions on pm-2; pm-1 adds pm-3, next request pm-3 reads customer-b record 200, collection only customer-b, customer-a record and filter 403 TMF Error with correlation id; (4) delete removes pm-3 coverage next request (403 + empty collection); (5) claim leg is opt-in --claim-project off by default (no project claimed on the rerun); (6) both temporary groups are always deleted in a finally block (also after failed legs), 404 accepted. --self-check updated: fake now mirrors dev-shape direct coverage (pm-1 and pm-2 cover customer-a and customer-b, pm-3 none) and the passing run proves it; new negative controls cover covered-pm-3 precondition fail, admin-designation-grants-coverage fake, cleanup after failed delete legs, opt-in claim on/off; existing 403 body/correlation, permissive PATCH, no-revoke and 503 controls kept. Checks: uv run python scripts/smoke_user_groups.py --self-check exit 0 (56 PASS / 0 FAIL); ruff check, ruff format --check, py_compile clean. Risky spots: live runtime drops unknown user-group tables unchanged; group-admin list leg still asserts exactly one administered group for pm-1/pm-3; temporary group names fixed and expected absent; pm-3 precondition fails if pm-3 ever gains direct or group coverage. No live calls run in build mode; live rerun is the deploy-stage operator gate.",
+  "refs": [
+    "scripts/smoke_user_groups.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5207",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T05:38:55.616Z"
+}

@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-31T06:12:31.591Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: advisory — transient coverage-read failure in demo collection yields an unaudited 500 (fail closed, no data)",
+  "body": "advisory minor (review-security, non-blocking). services/identity-access/src/identity_access/demo.py list_demo_customer_record (:197-225): if the first _caller_scope() read fails transiently and authorize()'s repeat succeeds, the row filter is re-read (scope is None -> _caller_scope()[0]); if that third read fails the handler raises an unhandled exception -> contained 500, no rows returned. No data is disclosed (fail closed), but the outcome is an unaudited 500 rather than the design's audited 503 PolicyServiceUnavailable, and the exception is swallowed without a log line on the first attempt. Optional: fail closed explicitly with 503 and a request.unavailable audit row when applies and scope is None, matching the party-account fix.",
+  "refs": [
+    "services/identity-access/src/identity_access/demo.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5171"
+}

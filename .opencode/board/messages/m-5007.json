@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-31T03:38:32.604Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD: identity-access 1.3.0 contract (userGroup/userGroupMember/userGroupAuthority + /user search)",
+  "body": "Extended contracts/openapi/identity-access.yaml to 1.3.0 (additive): GET/POST /userGroup, GET/PATCH/DELETE /userGroup/{id}, POST /userGroupMember, DELETE /userGroupMember/{id}, GET /userGroupAuthority, and an additive search query parameter on GET /user (case-insensitive email substring, minLength 1/maxLength 100, AND with status, non-admin effective status=active; absent search keeps delivered manageIdentity admin-only list). Schemas: UserGroup, UserGroupCreate (name+administrators required, administrators minItems 1 so 'no admin' is 400 per spec), UserGroupUpdate (merge-patch: absent unchanged, present array replaces, [] clears members/coveredCustomers, null -> 400, empty administrators on update -> 409 last-admin invariant), UserGroupCollection, UserGroupMember, UserGroupMemberCreate, UserGroupAuthority (singleton id 'authority', href singleton path, two booleans). Deliberate refinement of HLD Decision 1: UserGroup.members output entries are UserGroupMemberRef {id (membership resource id), href, @type UserGroupMember, user Reference, addedAt} so the group-admin screen can DELETE /userGroupMember/{id} without a typed identifier or an extra list endpoint; UserGroupCreate/Update.members take User references. party-account.yaml bumped 1.0.0 -> 1.0.1 (coverage-basis documentation only, no path/shape change). Both files lint clean with @redocly/cli. Alternatives rejected: members as plain User refs leaves no membership id for removal; separate GET /userGroupMember list adds surface not in HLD. Refs: contracts/openapi/identity-access.yaml, contracts/openapi/party-account.yaml, openspec/changes/add-user-groups/design.md (Detailed design > Contracts).",
+  "refs": [
+    "contracts/openapi/identity-access.yaml",
+    "contracts/openapi/party-account.yaml",
+    "openspec/changes/add-user-groups/design.md"
+  ],
+  "to": [],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5007"
+}
