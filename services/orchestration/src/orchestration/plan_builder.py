@@ -61,7 +61,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -88,6 +88,8 @@ _DEPENDENCY_RELATIONSHIP_TYPES = frozenset({"reliesOn", "dependsOn"})
 
 __all__ = [
     "PlanBuildResult",
+    "bind_item_site",
+    "bound_site",
     "build_plan_for_service_order",
     "input_fingerprint",
     "input_values",
@@ -215,6 +217,31 @@ def sites_of(soi: dict[str, Any]) -> list[str]:
         if site and str(site) not in sites:
             sites.append(str(site))
     return sites
+
+
+def bound_site(branch_site: str | None, soi: dict[str, Any]) -> str | None:
+    """The site a plan item for ``soi`` records (ADR-0053 rule D1): the
+    per-site fan-out branch site when the expanded item is a member of a
+    branch (``branch_site is not None``), else the sole de-duplicated site of
+    its service order item, else ``None`` — no site chosen among several and
+    nothing invented.
+
+    The caller MUST have expanded the item with ``Sample.of(sites_of(soi))``
+    so ``validate_sample`` ran on the same site list (threat-model ADV-2);
+    this helper trusts the validated sample and re-validates nothing."""
+    if branch_site is not None:
+        return branch_site
+    sites = sites_of(soi)
+    if len(sites) == 1:
+        return sites[0]
+    return None
+
+
+def bind_item_site(item: PlanItem, soi: dict[str, Any]) -> PlanItem:
+    """The frozen ``PlanItem`` with its site bound by :func:`bound_site`
+    (``dataclasses.replace`` — returns a copy; never mutates the expander's
+    item). Every field other than ``site_id`` is carried unchanged."""
+    return replace(item, site_id=bound_site(item.site_id, soi))
 
 
 def input_values(soi: dict[str, Any]) -> dict[str, Any]:
@@ -585,6 +612,7 @@ def build_plan_for_service_order(
             )
         resolved = deps.get_catalog_client().resolve_published_pattern(str(spec_id))
         preview_items, step_names = _expand_item(soi, resolved)
+        preview_items = [bind_item_site(item, soi) for item in preview_items]
         soi_key = str(soi["id"])
         product_order_item_id = _product_order_item_id(soi)
         product_key = _product_key(soi_key, product_order_item_id)

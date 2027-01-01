@@ -3196,3 +3196,437 @@ def test_complete_item_replay_returns_recorded_result_and_writes_nothing_twice(
     ]
     assert completed_item["state"] == "completed"
     assert _as_utc(completed_item["actual_date"]) == _COMPLETION_INSTANT
+
+
+# ==========================================================================
+# bind-plan-items-to-their-site task 1.4 — the recorded site on the durable
+# item-execution path (R3.7, R3.8, rollover, V-9; no production change)
+# ==========================================================================
+
+
+def _no_site_failed_invoke() -> HubInvokeResult:
+    """The hub's refusal of a work request without a usable site: the vendor's
+    400 ``siteRef is required`` returned as the non-retryable ``target-4xx``."""
+    return HubInvokeResult(
+        status="failed",
+        external_ref=None,
+        data=None,
+        error=HubError(
+            retryable=False, code="target-4xx", message="siteRef is required"
+        ),
+    )
+
+
+def _control_result(command: str) -> bytes:
+    """A ``{kind:"control", command}`` durable control-callback payload."""
+    return json.dumps({"kind": "control", "command": command}).encode()
+
+
+def test_orchestration__work_request_carries_the_site__item_recording_site_a_sends_site_id_and_completes(
+    durable_env: FakeHub, dsql: Any, upstream: Any
+) -> None:
+    """R3.7: an item recording ``site-a`` reads that stored site in
+    ``load-context`` (``site_id`` ``site-a``) and ``invoke-system`` sends the
+    hub payload with ``serviceOrderItemId``, ``siteId`` ``site-a`` and
+    ``serviceCharacteristic`` (key present) under the idempotency key
+    ``<planItemId>-a<attempt>``; the hub accepts with an external ref and the
+    wait completes."""
+    _set_item(dsql, site_id="site-a")
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[
+            service_order_item(
+                spec_id=SPEC_ID,
+                sites=["site-a"],
+                characteristics={"bandwidthMbps": 100},
+            )
+        ]
+    )
+    durable_env.queue_invoke(
+        HubInvokeResult(status="accepted", external_ref="ext-1", data=None, error=None)
+    )
+    runner = _new_runner()
+    with runner:
+        arn = runner.run_async(input=_payload(), execution_timeout=15)
+        callback_id = _wait_callback(runner, arn, "wait-for-completion", timeout=10)
+        assert len(durable_env.invokes) == 1
+        invoke = durable_env.invokes[0]
+        assert invoke["systemId"] == "oso"
+        assert invoke["operation"] == "createDesign"
+        assert invoke["idempotencyKey"] == f"{ITEM_ID}-a1"
+        assert invoke["callbackId"] == callback_id
+        payload = invoke["payload"]
+        assert set(payload) == {
+            "serviceOrderItemId",
+            "siteId",
+            "serviceCharacteristic",
+        }
+        assert payload["serviceOrderItemId"] == SERVICE_ORDER_ITEM_ID
+        assert payload["siteId"] == "site-a"
+        assert payload["serviceCharacteristic"] == [
+            {"name": "bandwidthMbps", "value": 100}
+        ]
+        assert "siteId" in payload  # the key is always present
+        # The hub accepted with an external ref; it is persisted on the item.
+        assert _load_item(dsql)["external_refs"].get("externalRef") == "ext-1"
+        runner.send_callback_success(callback_id, result=_result_payload())
+        result = _wait_result(runner, arn)
+        assert result.status.name == "SUCCEEDED"
+    load_ctx = _recorded_step_result(result, "load-context")
+    assert load_ctx["site_id"] == "site-a"
+    assert load_ctx["payload"]["siteId"] == "site-a"
+    final = _load_item(dsql)
+    assert final["state"] == "completed"
+    assert final["site_id"] == "site-a"
+
+
+def test_orchestration__work_request_carries_the_site__no_site_item_sends_null_and_falls_out(
+    durable_env: FakeHub, dsql: Any
+) -> None:
+    """R3.8 / V-8: an item stored without a site sends ``siteId`` ``null`` (the
+    key present — the stored column is the source, not the service order,
+    which names ``site-a`` here), the hub answers ``failed`` with the
+    non-retryable ``target-4xx`` ``siteRef is required``: the durable step
+    does not retry, and the one fallout transaction writes the item
+    ``fallout``, exactly one open fallout task (redacted reason, nil
+    ``failureCode``, ``attempts`` 1, ``payload`` ``{"stepId", "reason"}``),
+    one ``PlanItemFalloutEvent`` with no ``siteId`` and one ``stateChange``
+    audit, then waits on the operator control callback."""
+    from galaxy_common.secrets import assert_no_secrets
+
+    deps.get_catalog_client().patterns[PATTERN_ID] = _pattern(
+        [_single_step(completion_mode="callback", jeopardy_after=None)]
+    )
+    durable_env.queue_invoke(_no_site_failed_invoke())
+    runner = _new_runner()
+    with runner:
+        arn = runner.run_async(input=_payload(), execution_timeout=20)
+        op_callback = _wait_callback(runner, arn, "wait-for-operator", timeout=15)
+
+        # One invoke: the non-retryable code did not retry the step; the payload
+        # carries the siteId key with the null value.
+        assert len(durable_env.invokes) == 1
+        invoke = durable_env.invokes[0]
+        assert invoke["idempotencyKey"] == f"{ITEM_ID}-a1"
+        payload = invoke["payload"]
+        assert "siteId" in payload
+        assert payload["siteId"] is None
+        assert payload["serviceOrderItemId"] == SERVICE_ORDER_ITEM_ID
+        assert "serviceCharacteristic" in payload
+
+        item = _load_item(dsql)
+        assert item["state"] == "fallout"
+        assert item["site_id"] is None
+        assert item["last_error"] == "siteRef is required"
+
+        # Exactly one open fallout task from the one fallout transaction.
+        tasks = dsql.tables.get("orchestration_fallout_task", [])
+        open_tasks = [task for task in tasks if task["state"] == "open"]
+        assert len(open_tasks) == 1
+        task = open_tasks[0]
+        assert task["item_id"] == ITEM_ID
+        assert task["plan_id"] == PLAN_ID
+        assert task["product_order_id"] == PRODUCT_ORDER_ID
+        assert task["service_order_id"] == SERVICE_ORDER_ID
+        assert task["failure_reason"] == "siteRef is required"
+        assert len(task["failure_reason"]) <= 500
+        assert_no_secrets(
+            {"failureReason": task["failure_reason"]}, context="fallout failure reason"
+        )
+        assert task["failure_code"] is None
+        assert task["attempts"] == 1
+        assert task["payload"] == {
+            "stepId": "design-connectivity",
+            "reason": "siteRef is required",
+        }
+
+        # One PlanItemFalloutEvent outbox row, carrying no siteId.
+        fallout_events = _outbox_of_type(dsql, "PlanItemFalloutEvent")
+        assert len(fallout_events) == 1
+        envelope = fallout_events[0]["payload"]
+        assert envelope["subject"] == ITEM_ID
+        assert envelope["orderid"] == PRODUCT_ORDER_ID
+        assert envelope["correlationid"] == f"orch-{ITEM_ID}-g1-a1"
+        assert "siteId" not in json.dumps(envelope)
+        assert envelope["data"]["event"]["planItem"]["state"] == "fallout"
+        assert envelope["data"]["event"]["falloutTask"]["id"] == task["id"]
+
+        # One planItem stateChange audit row (running -> fallout).
+        audits = [
+            row
+            for row in _audit_rows(dsql, entity_type="planItem", action="stateChange")
+            if row["new_values"].get("state") == "fallout"
+        ]
+        assert len(audits) == 1
+        assert audits[0]["old_values"] == {"state": "running"}
+        assert audits[0]["new_values"] == {"state": "fallout"}
+        assert audits[0]["actor_type"] == "system"
+
+        # One set of fallout writes (the fallout step's one transaction).
+        assert len(dsql.sql_for("INSERT INTO orchestration_fallout_task")) == 1
+        state_updates = [
+            sql
+            for sql, _params in dsql.executed
+            if sql.lstrip().upper().startswith("UPDATE ORCHESTRATION_PLAN_ITEM")
+            and "state = %s" in sql
+        ]
+        assert len(state_updates) == 1
+
+        # Waiting on the operator control callback; the item stays fallout.
+        assert op_callback
+        assert _load_item(dsql)["state"] == "fallout"
+        runner.send_callback_success(op_callback, result=_control_result("skip"))
+        result = _wait_result(runner, arn)
+        assert result.status.name == "SUCCEEDED"
+    # The fallout writes ran as the one named ``fallout`` step (one transaction).
+    assert result.get_step("fallout") is not None
+    assert _load_item(dsql)["state"] == "skipped"
+
+
+def test_orchestration__work_request_carries_the_site__operator_retry_reruns_with_new_attempt_and_key(
+    durable_env: FakeHub, dsql: Any
+) -> None:
+    """R3.8: the operator ``retry`` from the fallout wait resumes with
+    ``attempt + 1`` and a new idempotency key; the still-non-retryable refusal
+    repeats once, the item returns to fallout once and no further invoke runs
+    (no retry loop)."""
+    deps.get_catalog_client().patterns[PATTERN_ID] = _pattern(
+        [_single_step(completion_mode="callback", jeopardy_after=None)]
+    )
+    durable_env.queue_invoke(_no_site_failed_invoke())
+    durable_env.queue_invoke(_no_site_failed_invoke())
+    runner = _new_runner()
+    with runner:
+        arn = runner.run_async(input=_payload(), execution_timeout=20)
+        op_callback = _wait_callback(runner, arn, "wait-for-operator", timeout=15)
+        assert _load_item(dsql)["state"] == "fallout"
+
+        runner.send_callback_success(op_callback, result=_control_result("retry"))
+        # The re-run falls out again and waits for the operator once more.
+        op_callback2 = _wait_callback(runner, arn, "wait-for-operator-r1", timeout=15)
+
+        item = _load_item(dsql)
+        assert item["state"] == "fallout"
+        assert item["attempt"] == 2
+        assert item["site_id"] is None
+        # Exactly one repeat (attempt 2) under a new idempotency key; no loop.
+        assert len(durable_env.invokes) == 2
+        first, second = durable_env.invokes
+        assert first["idempotencyKey"] == f"{ITEM_ID}-a1"
+        assert second["idempotencyKey"] == f"{ITEM_ID}-a2-r1"
+        assert second["idempotencyKey"] != first["idempotencyKey"]
+        assert second["payload"]["siteId"] is None
+        newest_task = dsql.tables["orchestration_fallout_task"][-1]
+        assert newest_task["failure_reason"] == "siteRef is required"
+        assert newest_task["failure_code"] is None
+
+        assert op_callback2
+        runner.send_callback_success(op_callback2, result=_control_result("skip"))
+        result = _wait_result(runner, arn)
+        assert result.status.name == "SUCCEEDED"
+    assert _load_item(dsql)["state"] == "skipped"
+
+
+def test_orchestration__work_request_carries_the_site__pre_ponr_compensate_runs_named_saga_steps_in_reverse(
+    durable_env: FakeHub, dsql: Any
+) -> None:
+    """R3.8: ``compensate`` before PONR from the operator wait runs the named
+    compensation steps (``compensate-<stepId>``) in reverse order and ends the
+    item ``compensated``."""
+    comp_a = {
+        "id": "comp-a",
+        "kind": "compensation",
+        "compensates": "design-connectivity",
+        "operation": "cancelA",
+    }
+    comp_b = {
+        "id": "comp-b",
+        "kind": "compensation",
+        "compensates": "design-connectivity",
+        "operation": "cancelB",
+    }
+    deps.get_catalog_client().patterns[PATTERN_ID] = _pattern(
+        [
+            _single_step(completion_mode="callback", ponr=False, jeopardy_after=None),
+            comp_a,
+            comp_b,
+        ]
+    )
+    durable_env.queue_invoke(_no_site_failed_invoke())
+    runner = _new_runner()
+    with runner:
+        arn = runner.run_async(input=_payload(), execution_timeout=20)
+        op_callback = _wait_callback(runner, arn, "wait-for-operator", timeout=15)
+        assert _load_item(dsql)["state"] == "fallout"
+        runner.send_callback_success(op_callback, result=_control_result("compensate"))
+        result = _wait_result(runner, arn)
+        assert result.status.name == "SUCCEEDED"
+    item = _load_item(dsql)
+    assert item["state"] == "compensated"
+    assert item["past_ponr"] is False
+    assert result.get_step("compensate-comp-b") is not None
+    assert result.get_step("compensate-comp-a") is not None
+    assert result.get_step("compensate-finalize") is not None
+    # The saga runs the compensation steps in reverse document order.
+    assert [inv["operation"] for inv in durable_env.invokes] == [
+        "createDesign",
+        "cancelB",
+        "cancelA",
+    ]
+    assert durable_env.invokes[1]["idempotencyKey"] == f"{ITEM_ID}-a1-comp-comp-b"
+    assert durable_env.invokes[2]["idempotencyKey"] == f"{ITEM_ID}-a1-comp-comp-a"
+    compensated = [
+        env
+        for env in _outbox_of_type(dsql, "PlanItemStateChangeEvent")
+        if env["payload"]["data"]["event"]["planItem"]["state"] == "compensated"
+    ]
+    assert len(compensated) == 1
+    assert compensated[0]["payload"]["subject"] == ITEM_ID
+
+
+def test_orchestration__work_request_carries_the_site__empty_saga_compensate_ends_cancelled(
+    durable_env: FakeHub, dsql: Any
+) -> None:
+    """R3.8 (design Flow 4): ``compensate`` before PONR with no compensation
+    steps on the pattern runs the empty saga (``compensate-finalize``) and ends
+    the item ``cancelled``."""
+    deps.get_catalog_client().patterns[PATTERN_ID] = _pattern(
+        [_single_step(completion_mode="callback", ponr=False, jeopardy_after=None)]
+    )
+    durable_env.queue_invoke(_no_site_failed_invoke())
+    runner = _new_runner()
+    with runner:
+        arn = runner.run_async(input=_payload(), execution_timeout=20)
+        op_callback = _wait_callback(runner, arn, "wait-for-operator", timeout=15)
+        runner.send_callback_success(op_callback, result=_control_result("compensate"))
+        result = _wait_result(runner, arn)
+        assert result.status.name == "SUCCEEDED"
+    item = _load_item(dsql)
+    assert item["state"] == "cancelled"
+    assert result.get_step("compensate-finalize") is not None
+    assert [inv["operation"] for inv in durable_env.invokes] == ["createDesign"]
+    cancelled = [
+        env
+        for env in _outbox_of_type(dsql, "PlanItemStateChangeEvent")
+        if env["payload"]["data"]["event"]["planItem"]["state"] == "cancelled"
+    ]
+    assert len(cancelled) == 1
+
+
+def test_orchestration__work_request_carries_the_site__rollover_continuation_re_reads_the_stored_site_id(
+    durable_env: FakeHub, dsql: Any, lambda_client: Any
+) -> None:
+    """R3.8 (design §4): the recorded site survives the 1-year rollover guard —
+    the ``g`` execution rolls over with ``site_id`` unchanged, and the ``g+1``
+    execution's ``load-context`` re-reads the stored ``site_id`` (its invoke
+    payload carries the same site)."""
+    _seed_old_item(dsql, site_id="site-a")
+    result = _run(_payload())
+    assert result.status.name == "SUCCEEDED"
+    rolled = _load_item(dsql)
+    assert rolled["state"] == "rolled_over"
+    assert rolled["site_id"] == "site-a"
+    assert rolled["execution_generation"] == 2
+    assert any(
+        inv["DurableExecutionName"] == f"{ITEM_ID}-g2-a1"
+        for inv in lambda_client.invokes
+    )
+
+    # The g+1 execution resumes from the committed rolled_over row.
+    _seed_old_item(
+        dsql,
+        state="rolled_over",
+        execution_generation=2,
+        resume_state={"phase": "wait-for-completion", "stepId": "design-connectivity"},
+        site_id="site-a",
+    )
+    runner = _new_runner()
+    with runner:
+        arn = runner.run_async(
+            input=_payload(executionGeneration=2),
+            execution_name=f"{ITEM_ID}-g2-a1",
+            execution_timeout=15,
+        )
+        callback_id = _wait_callback(runner, arn, "wait-for-completion", timeout=10)
+        resumed = _load_item(dsql)
+        assert resumed["state"] == "running"
+        assert resumed["site_id"] == "site-a"
+        assert len(durable_env.invokes) == 1
+        assert durable_env.invokes[0]["payload"]["siteId"] == "site-a"
+        runner.send_callback_success(callback_id, result=_result_payload())
+        result_g1 = _wait_result(runner, arn)
+        assert result_g1.status.name == "SUCCEEDED"
+    load_ctx = _recorded_step_result(result_g1, "load-context")
+    assert load_ctx["site_id"] == "site-a"
+    assert load_ctx["payload"]["siteId"] == "site-a"
+    final = _load_item(dsql)
+    assert final["state"] == "completed"
+    assert final["site_id"] == "site-a"
+
+
+def test_orchestration__stored_plans_not_rewritten__refresh_input_fingerprint_writes_only_build_inputs(
+    durable_env: FakeHub, dsql: Any, upstream: Any
+) -> None:
+    """R3.8 / V-9: the amend leg's ``refresh-input-fingerprint`` writes only
+    ``input_fingerprint`` and ``input_values`` (never ``site_id``) and no
+    ``UPDATE`` executed by the execution names ``site_id``. A revision that
+    changes the service order item's place keeps the item's recorded site,
+    while the refreshed build inputs carry the new value."""
+    from orchestration import plan_builder
+
+    original_soi = service_order_item(
+        spec_id=SPEC_ID, sites=["site-a"], characteristics={"bandwidthMbps": 100}
+    )
+    upstream.orders[SERVICE_ORDER_ID] = service_order(items=[original_soi])
+    dsql.tables["orchestration_plan_item"] = []
+    seed_item(
+        dsql,
+        item_id=ITEM_ID,
+        state="running",
+        step_id="design-connectivity",
+        service_order_item_id=SERVICE_ORDER_ITEM_ID,
+        site_id="site-a",
+        input_fingerprint=plan_builder.input_fingerprint(original_soi),
+    )
+    runner = _new_runner()
+    with runner:
+        arn = runner.run_async(input=_payload(), execution_timeout=15)
+        callback_id = _wait_callback(runner, arn, "wait-for-completion", timeout=10)
+
+        amended_soi = service_order_item(
+            spec_id=SPEC_ID, sites=["site-z"], characteristics={"bandwidthMbps": 900}
+        )
+        upstream.orders[SERVICE_ORDER_ID] = service_order(items=[amended_soi])
+        runner.send_callback_success(callback_id, result=_control_result("amend"))
+        callback_id2 = _wait_callback(runner, arn, "wait-for-completion-r1", timeout=10)
+        # The re-invoke reads the stored site (site-a), not the changed place.
+        assert durable_env.invokes[-1]["payload"]["siteId"] == "site-a"
+        runner.send_callback_success(callback_id2, result=_result_payload())
+        result = _wait_result(runner, arn)
+        assert result.status.name == "SUCCEEDED"
+
+    item = _load_item(dsql)
+    assert item["state"] == "completed"
+    assert item["site_id"] == "site-a"  # the recorded site is never rewritten
+    assert item["input_fingerprint"] == plan_builder.input_fingerprint(amended_soi)
+    assert item["input_values"]["siteId"] == "site-z"  # build input refreshed
+    assert result.get_step("refresh-input-fingerprint-r1") is not None
+    # The refresh writes only the build-input columns (and updated_at).
+    refresh_columns: list[set[str]] = []
+    for sql, _params in dsql.executed:
+        if not sql.lstrip().upper().startswith("UPDATE"):
+            continue
+        if "input_fingerprint" not in sql and "input_values" not in sql:
+            continue
+        set_clause = sql.split(" SET ", 1)[1].split(" WHERE ", 1)[0]
+        cols = {part.split("=", 1)[0].strip() for part in set_clause.split(",")}
+        refresh_columns.append(cols)
+    assert len(refresh_columns) == 2
+    for cols in refresh_columns:
+        assert cols <= {"input_fingerprint", "input_values", "updated_at"}
+    # V-9: no UPDATE text executed by the workflow names site_id.
+    updates_naming_site_id = [
+        sql
+        for sql, _params in dsql.executed
+        if sql.lstrip().upper().startswith("UPDATE") and "site_id" in sql.lower()
+    ]
+    assert updates_naming_site_id == []
