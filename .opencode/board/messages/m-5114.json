@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-31T04:54:29.375Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 5.5 — two additive programManager readPartyData Cedar permits in party-account stack",
+  "body": "Task 5.5 implemented in infra/lib/party-account-stack.ts (cedarPolicies map entries PartyReadCollectionProgramManager and PartyReadAssignedRecordProgramManager; statements exactly per design › Security and IAM › party-account Cedar (m-5097); seven delivered statements byte-identical; no IAM/env/audience/resource change) and infra/test/party-account-stack.test.ts (9-name pin, AWS::VerifiedPermissions::Policy 9 in inventory, exact statement text for both new permits and byte-identical pin of the seven delivered statements, 5.4 group-coverage pin reworded to nine names with no group-administration/group-coverage keyword in any statement). Checks: npm --prefix infra test -- --runInBand test/party-account-stack.test.ts 42 passed (red first: 6 failed before the stack change); full infra suite 36 suites / 823 tests passed; typecheck and lint clean; npm run synth --workspace @galaxy/infra exit 0, synthesized template has 9 VerifiedPermissions policies, no nag findings, no new suppressions. Risky spots: (1) deployed VP engine semantics for the two statements are covered by task 8.3's real-Cedar tests — check the statements match design text exactly and the resource variable/bare type shape; (2) the record permit relies on context.assignedCustomers/context.targetCustomer always present from the shared policy helper (no context has guard); (3) task 5.4's policy test is now nine names — task 8.3's _DEPLOYED_POLICY_TEXT must mirror these two statements.",
+  "refs": [
+    "infra/lib/party-account-stack.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": "5.5",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5114",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-31T05:59:48.430Z"
+}

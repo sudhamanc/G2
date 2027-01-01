@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-31T03:29:43.044Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Decision: userGroup resources and four identity_user_group* tables; admin PATCH for configuration, userGroupMember for membership",
+  "body": "HLD Dec 1/2. User groups are TMF672-shaped Galaxy extension resources under the existing identity-access base path: userGroup (POST/GET/PATCH/DELETE), userGroupMember (POST 201+Location, DELETE 204) and userGroupAuthority (booleans-only probe). PATCH userGroup is admin-only (manageUserGroup) and carries name, administrators, members, coveredCustomers; group admins change membership only via userGroupMember. Storage is four additive DSQL tables (identity_user_group, identity_user_group_admin, identity_user_group_member, identity_user_group_customer) with typed columns, unique constraints and async indexes; every group mutation updates the group row first in the OCC-retried transaction (per-group serialization) and writes its audit row in the same transaction. Alternatives rejected: per-field authorization inside one PATCH (handler-side partial auth), separate userGroupAdmin/userGroupCustomer resources, jsonb arrays (not indexable in DSQL), global guard row.",
+  "refs": [
+    "openspec/changes/add-user-groups/design.md",
+    "docs/adr/0051-group-administration-and-program-manager-oversight.md"
+  ],
+  "to": [],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5000"
+}

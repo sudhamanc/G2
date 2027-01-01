@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T03:19:47.190Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: dispatched validate-spec to spec-validator",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "d00e6352-f365-4f4c-bf8f-0f256a887ca9",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4997"
+}

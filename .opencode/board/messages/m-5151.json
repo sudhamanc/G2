@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T05:59:46.075Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5089",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "group_auth/authority probe verified: identity-access 294 passed (group_auth 100%, group_authority 97%), contract test_group_authority_probe_shapes passes, security probes 17 passed and router tests green. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5151"
+}

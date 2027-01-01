@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T03:59:29.405Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: requirements PASS from product-analyst",
+  "body": "Verified roadmap row 32 Writes on branch change/add-user-groups (commit 34c208b5, merged from main) now lists infra/lib/web-hosting-stack.ts, infra/test/web-hosting-stack.test.ts, infra/test/capability-routing-stack.test.ts and infra/test/pm-assignment-config.test.ts, matching design.md and tasks.md. Replied in thread m-5019 (answer m-5023) and marked m-5019 fixed. No design, spec, proposal, tasks or roadmap file was edited by this assignment.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "49a551bb-b1aa-42e4-9a6a-3557144a4a9d",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5024"
+}

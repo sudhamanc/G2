@@ -104,7 +104,7 @@ Every request to a protected endpoint MUST be decided by the policy service eval
 
 ### Requirement: A customer project manager sees only assigned customers' data
 
-A caller holding the `customerProjectManager` role SHALL be authorized only for the customers assigned to that user. Queries against a customer-scoped collection MUST return only items belonging to assigned customers, and a direct request for an item of an unassigned customer MUST be rejected with a TMF-shaped 403. A caller holding the `admin` role SHALL see all customers' data. The shared unassigned queue read is the sole exception.
+A caller holding the `customerProjectManager` role SHALL be authorized only for the customers assigned to that user directly or through a user group the user is a member of. Queries against a customer-scoped collection MUST return only items belonging to those customers, and a direct request for an item outside that coverage MUST be rejected with a TMF-shaped 403. A caller holding the `admin` role SHALL see all customers' data. The shared unassigned queue read is the sole exception.
 
 #### Scenario: PM collection query returns only assigned customers
 
@@ -331,7 +331,7 @@ Every read of a product order or service order — collection, single order and 
 
 ### Requirement: Customer project managers read only orders of assigned customers
 
-A user caller is customer-scoped for order reads when the caller holds `customerProjectManager` or `programManager` and does not hold `admin`, `orderOperations`, `integrationEngineer` or `internalReadOnly`; product-ordering and service-ordering use this definition. A customer-scoped caller SHALL read only product orders and service orders whose customer is assigned to that caller (for a program manager, the supervised union); orders with no customer reference MUST NOT be readable.
+A user caller is customer-scoped for order reads when the caller holds `customerProjectManager` or `programManager` and does not hold `admin`, `orderOperations`, `integrationEngineer` or `internalReadOnly`; product-ordering and service-ordering use this definition. A customer-scoped caller SHALL read only product orders and service orders whose customer the caller covers (for a program manager, its supervised union); orders with no customer reference MUST NOT be readable.
 
 #### Scenario: A project manager's order list contains only assigned customers' orders
 
@@ -410,3 +410,285 @@ Administrators, order operations, integration engineering, internal read-only us
 - **GIVEN** `cat-1` holds only the `catalogManager` role, and the 384 product orders and 100 service orders exist
 - **WHEN** `cat-1` requests `GET /tmf-api/productOrderingManagement/v5/productOrder` and `GET /tmf-api/serviceOrderingManagement/v5/serviceOrder`
 - **THEN** the product-order collection returns 200 with `X-Total-Count` 384 and the service-order collection returns 200 with `X-Total-Count` 100
+
+### Requirement: Platform admins configure user groups
+
+Platform admins SHALL create, rename and delete user groups and set each group's admins and covered customers through TMF630-conformant resources. A group MUST have a non-empty unique name and at least one admin, covers zero or more customers, and holds only existing users and existing customers. Commands MUST accept an `Idempotency-Key` and a repeat MUST return the original result. Invalid payloads MUST be refused with a TMF-shaped 400 or 409 and non-admin callers with 403, with no change.
+
+#### Scenario: Admin creates a user group
+
+- **GIVEN** `galaxy-admin` holds the `admin` role
+- **WHEN** `galaxy-admin` creates a user group named "Connectivity PMs" with admins `pm-1` and covered customers `customer-b` using an `Idempotency-Key`
+- **THEN** the response is 201 with a `Location` header and a TMF resource body with non-empty `id`, `href` and `@type`
+- **AND WHEN** `galaxy-admin` reads the created group
+- **THEN** the group shows name "Connectivity PMs", admins `pm-1`, zero members and covered customers `customer-b`
+
+#### Scenario: Admin renames a group and changes its admins and customers
+
+- **GIVEN** user group `g-1` has admins `pm-1` and covered customers `customer-a`
+- **WHEN** `galaxy-admin` updates `g-1` to name "Connectivity PMs EU", admins `pm-1` and `pm-2`, and covered customers `customer-a` and `customer-b`
+- **THEN** the response is 200 and reading `g-1` shows the new name, both admins and both covered customers
+
+#### Scenario: Admin deletes a user group
+
+- **GIVEN** user group `g-1` covers `customer-b` and has member `pm-2`
+- **WHEN** `galaxy-admin` deletes `g-1` with an `Idempotency-Key`
+- **THEN** the response is 204, the group no longer appears in the group list, and `pm-2` no longer covers `customer-b` on its next request
+
+#### Scenario: Group collection pages with TMF630 headers
+
+- **GIVEN** three user groups exist
+- **WHEN** `galaxy-admin` requests `GET` on the group collection with `limit=2`
+- **THEN** the response is 200 with `X-Total-Count` 3 and `X-Result-Count` 2
+
+#### Scenario: Duplicate group creation is idempotent
+
+- **GIVEN** `galaxy-admin` has created group `g-1` with `Idempotency-Key: key-group-1`
+- **WHEN** the same creation request is submitted again with `key-group-1`
+- **THEN** the second submission receives the same status and body as the first, and exactly one group named `g-1` exists
+
+#### Scenario: Invalid group payload is refused
+
+- **GIVEN** `galaxy-admin` holds the `admin` role
+- **WHEN** `galaxy-admin` attempts to create a group with no admin, with an empty name, with an unknown user as admin, or with an unknown customer as covered customer
+- **THEN** each submission is refused with status 400 and a TMF `Error` body with non-empty `code` and `reason`, and no group is created
+- **AND WHEN** `galaxy-admin` attempts to create a second group with an existing group name
+- **THEN** the response is 409 with a TMF `Error` body, and no second group is created
+
+#### Scenario: Non-admin cannot manage groups
+
+- **GIVEN** an authenticated caller without the `admin` role
+- **WHEN** the caller attempts to create, rename or delete a user group or change its admins or customers
+- **THEN** each attempt is refused with status 403 and a TMF `Error` body, and no group changes
+
+### Requirement: Group admins manage membership of the groups they administer
+
+A user listed as an admin of a user group SHALL be able to add and remove existing users as members of that group, without any additional role assignment. A group admin MUST NOT change the group's name, admins or covered customers, and MUST NOT add or remove members of a group they do not administer; each attempt MUST be refused with a TMF-shaped 403 and no change. Commands MUST accept an `Idempotency-Key` and a repeat MUST return the original result.
+
+#### Scenario: Group admin adds an existing user as a member
+
+- **GIVEN** user group `g-1` covers `customer-b` and has admin `pm-1` and no members, and user `pm-2` exists
+- **WHEN** `pm-1` adds `pm-2` as a member of `g-1` with an `Idempotency-Key`
+- **THEN** the response is 201 with a `Location` header and a TMF resource body, and reading `g-1` lists `pm-2` among its members
+
+#### Scenario: Group admin removes a member
+
+- **GIVEN** user group `g-1` has admin `pm-1` and member `pm-2`
+- **WHEN** `pm-1` removes `pm-2` from `g-1` with an `Idempotency-Key`
+- **THEN** the response is 204, and reading `g-1` no longer lists `pm-2` among its members
+
+#### Scenario: Group admin cannot change covered customers
+
+- **GIVEN** user group `g-1` has admin `pm-1` and covers `customer-b` only
+- **WHEN** `pm-1` submits an update to `g-1` that adds `customer-a` as a covered customer
+- **THEN** the response is 403 with a TMF `Error` body, and `g-1` still covers `customer-b` only
+
+#### Scenario: Group admin cannot change admins or the name
+
+- **GIVEN** user group `g-1` has admin `pm-1` and name "Connectivity PMs"
+- **WHEN** `pm-1` attempts to make `pm-2` an admin of `g-1` or to rename `g-1`
+- **THEN** each attempt is refused with status 403 and a TMF `Error` body, and `g-1`'s admins and name are unchanged
+
+#### Scenario: Group admin cannot manage another group
+
+- **GIVEN** user group `g-1` has admin `pm-1`, user group `g-2` has admin `pm-3`, and user `pm-2` exists
+- **WHEN** `pm-1` attempts to add `pm-2` to `g-2`
+- **THEN** the response is 403 with a TMF `Error` body, and `g-2`'s members are unchanged
+
+#### Scenario: A caller with neither admin nor group-admin authority is refused
+
+- **GIVEN** user `pm-4` holds no admin role and is not an admin of user group `g-1`
+- **WHEN** `pm-4` attempts to add `pm-2` to `g-1`
+- **THEN** the response is 403 with a TMF `Error` body, and `g-1`'s members are unchanged
+
+#### Scenario: Group admin adds an unknown user or an existing member
+
+- **GIVEN** user group `g-1` has admin `pm-1` and member `pm-2`
+- **WHEN** `pm-1` attempts to add user `ghost`, who does not exist
+- **THEN** the response is 400 with a TMF `Error` body, and `g-1`'s members are unchanged
+- **AND WHEN** `pm-1` attempts to add `pm-2` again with a new `Idempotency-Key`
+- **THEN** the response is 409 with a TMF `Error` body, and only one membership for `pm-2` exists
+
+#### Scenario: Duplicate member addition is idempotent
+
+- **GIVEN** `pm-1` has added `pm-2` to group `g-1` with `Idempotency-Key: key-member-1`
+- **WHEN** the same request is submitted again with `key-member-1`
+- **THEN** the second submission receives the same status and body as the first, and exactly one membership exists
+
+#### Scenario: Policy-service outage fails closed on a membership change
+
+- **GIVEN** the policy service cannot produce a decision
+- **WHEN** `pm-1` attempts to add `pm-2` to group `g-1`
+- **THEN** the response is 503 with a TMF `Error` body, `g-1`'s members are unchanged, and the failure is logged with the request's correlation id
+
+### Requirement: Group admins read only their administered groups
+
+A group admin SHALL read the groups they administer — name, admins, members and covered customers. Groups they do not administer MUST NOT appear in their group list, and a direct read of them MUST be refused with a TMF-shaped 403. A caller who is neither a platform admin nor a group admin of any group MUST NOT read groups (403). Platform admins SHALL read every group.
+
+#### Scenario: Group admin lists only administered groups
+
+- **GIVEN** user group `g-1` has admin `pm-1`, user group `g-2` has admin `pm-3`, and `pm-1` is not an admin of `g-2`
+- **WHEN** `pm-1` lists user groups
+- **THEN** the response is 200 with `X-Total-Count` 1 naming only `g-1` with its admins, members and covered customers; `g-2` does not appear
+
+#### Scenario: Group admin direct read of another group is refused
+
+- **GIVEN** user group `g-2` has admin `pm-3` and `pm-1` is not an admin of `g-2`
+- **WHEN** `pm-1` requests `g-2` by its identifier
+- **THEN** the response is 403 with a TMF `Error` body and no group data is returned
+
+#### Scenario: A caller with neither admin nor group-admin authority cannot read groups
+
+- **GIVEN** an authenticated caller without the `admin` role who administers no user group
+- **WHEN** the caller lists user groups
+- **THEN** the response is 403 with a TMF `Error` body, and no group data is returned
+
+#### Scenario: Admin reads every group
+
+- **GIVEN** user groups `g-1` and `g-2` exist and `galaxy-admin` holds the `admin` role
+- **WHEN** `galaxy-admin` lists user groups
+- **THEN** both `g-1` and `g-2` are returned with their names, admins, members and covered customers
+
+### Requirement: Group admins search users to add members
+
+A group admin SHALL search the user directory for existing users to add as members and SHALL see each matching active user's email. The search MUST NOT disclose other users' roles or direct customer assignments. A caller who is neither a platform admin nor a group admin of any group MUST NOT search users (403); platform admins SHALL search every user.
+
+#### Scenario: Group admin searches users to pick members
+
+- **GIVEN** users `pm-1`, `pm-2` and `pm-3` are active with email addresses, and `pm-1` administers `g-1`
+- **WHEN** `pm-1` searches the user directory for "pm-"
+- **THEN** the response lists the matching active users with their email addresses, and carries no role assignments or direct customer assignments for those users
+
+#### Scenario: A caller with neither admin nor group-admin authority cannot search users
+
+- **GIVEN** an authenticated caller without the `admin` role who administers no user group
+- **WHEN** the caller searches the user directory
+- **THEN** the response is 403 with a TMF `Error` body, and no user data is returned
+
+#### Scenario: Admin searches every user
+
+- **GIVEN** `galaxy-admin` holds the `admin` role and users `galaxy-pm`, `pm-1`, `pm-2` and `pm-3` exist
+- **WHEN** `galaxy-admin` searches the user directory
+- **THEN** the response lists all four users with their email addresses
+
+### Requirement: User group membership expands customer coverage
+
+A user SHALL cover a customer assigned directly to the user or covered by any user group the user belongs to; membership in several groups gives the union. A membership or group-customer change MUST take effect on the next request without redeployment, and removal MUST revoke the group's customers on the next request. Being a group admin MUST NOT by itself give the group's customers. Coverage SHALL govern every customer-scoped authorization decision and target-coverage validation.
+
+#### Scenario: Joining a group grants the group's customers on the next request
+
+- **GIVEN** `pm-2` holds `customerProjectManager` with no direct customer assignment, and product order `po-b` belongs to `customer-b`
+- **WHEN** `pm-2` requests `GET /tmf-api/productOrderingManagement/v5/productOrder/po-b`
+- **THEN** the response is 403 with a TMF `Error` body and no order data
+- **AND WHEN** an administrator adds `pm-2` as a member of user group `g-1` that covers `customer-b` and `pm-2` requests the same order again
+- **THEN** the response is 200 with the order data
+
+#### Scenario: Leaving a group revokes the group's customers on the next request
+
+- **GIVEN** `pm-2` is member of group `g-1` covering `customer-b`, is assigned directly to `customer-a`, and product orders `po-a` and `po-b` belong to `customer-a` and `customer-b`
+- **WHEN** an administrator removes `pm-2` from `g-1` with an `Idempotency-Key` and `pm-2` requests `po-b` and `po-a`
+- **THEN** the request for `po-b` returns 403 with a TMF `Error` body and no order data, and the request for `po-a` returns 200 with the order data
+
+#### Scenario: Changing a group's customers changes member coverage on the next request
+
+- **GIVEN** `pm-2` is member of group `g-1` covering `customer-b` only, with no direct assignment, product order `po-b` belongs to `customer-b`, and product order `po-c` belongs to `customer-c`
+- **WHEN** an administrator adds `customer-c` as a covered customer of `g-1` and `pm-2` requests `po-c`
+- **THEN** the response is 200 with the order data
+- **AND WHEN** the same administrator updates `g-1` to cover `customer-c` only and `pm-2` requests `po-b`
+- **THEN** the response for `po-b` is 403 with a TMF `Error` body and no order data
+
+#### Scenario: A member of several groups covers the union
+
+- **GIVEN** `pm-2` has no direct assignment, is member of group `g-1` covering `customer-a` and of group `g-2` covering `customer-b`, and product orders `po-a` and `po-b` belong to those customers
+- **WHEN** `pm-2` requests `po-a` and `po-b`
+- **THEN** both responses are 200 with the order data, and `pm-2`'s order collection includes both customers' orders
+
+#### Scenario: A group admin who is not a member does not cover the group's customers
+
+- **GIVEN** `pm-1` holds `customerProjectManager`, is admin of group `g-1` covering `customer-b`, is not a member of `g-1` and has no direct assignment, and product order `po-b` belongs to `customer-b`
+- **WHEN** `pm-1` requests `po-b`
+- **THEN** the response is 403 with a TMF `Error` body and no order data
+- **AND WHEN** an administrator adds `pm-1` as a member of `g-1` and `pm-1` requests `po-b`
+- **THEN** the response is 200 with the order data
+
+#### Scenario: Group coverage applies to the customer-scoped demonstration collection
+
+- **GIVEN** `pm-2` holds `customerProjectManager` with no direct assignment, is member of group `g-1` covering `customer-b`, and the customer-scoped demonstration collection holds records of `customer-a` and `customer-b`
+- **WHEN** `pm-2` queries the customer-scoped demonstration collection
+- **THEN** the response contains only `customer-b`'s records
+
+#### Scenario: Group coverage satisfies the claim and assignment target check
+
+- **GIVEN** `pm-2` holds `customerProjectManager` with no direct assignment, is member of group `g-1` covering `customer-b`, and unassigned project `proj-b` belongs to `customer-b`
+- **WHEN** `pm-2` claims `proj-b` with an `Idempotency-Key`
+- **THEN** the claim succeeds and `proj-b` shows `pm-2` as its owner
+
+#### Scenario: Group coverage extends a program manager's supervised union
+
+- **GIVEN** `pgm-1` holds only the `programManager` role, oversees `pm-2` who has no direct assignment and is member of group `g-1` covering `customer-b`, and product order `po-b` belongs to `customer-b`
+- **WHEN** `pgm-1` requests `GET /tmf-api/productOrderingManagement/v5/productOrder/po-b`
+- **THEN** the response is 200 with the order data
+
+#### Scenario: Live project channel subscription follows group coverage
+
+- **GIVEN** `pm-2` holds `customerProjectManager` with no direct assignment, is member of group `g-1` covering `customer-b`, and project `proj-b` of `customer-b` exists
+- **WHEN** `pm-2` requests a live subscription to the Project Portal project channel for `proj-b`
+- **THEN** the subscription is authorized
+- **AND WHEN** an administrator removes `pm-2` from `g-1` and `pm-2` requests the same subscription again
+- **THEN** the subscription is refused
+
+#### Scenario: Group coverage extends a program manager's live channel access
+
+- **GIVEN** `pgm-1` holds only the `programManager` role, oversees `pm-2` who has no direct assignment and is member of group `g-1` covering `customer-b`, and project `proj-b` of `customer-b` exists
+- **WHEN** `pgm-1` requests a live subscription to the Project Portal project channel for `proj-b`
+- **THEN** the subscription is authorized
+
+### Requirement: User group changes are audited
+
+Every user group creation, rename, deletion, admin change, covered-customer change and membership change MUST record an audit entry carrying the actor, the action, the target group, the outcome, a timestamp and the request's correlation id. Refused group administration MUST be recorded as denied. Group changes emit no event. Audit entries MUST be readable by platform admins only; other callers MUST be refused with a TMF-shaped 403.
+
+#### Scenario: Admin group creation produces an audit entry
+
+- **GIVEN** `galaxy-admin` holds the `admin` role and creates user group `g-1` with correlation id `corr-1`
+- **WHEN** `galaxy-admin` queries the audit collection afterwards
+- **THEN** an entry exists whose actor is `galaxy-admin`, whose action identifies a group creation, whose target is `g-1`, whose outcome is success, and whose timestamp is non-empty and correlation id is `corr-1`
+
+#### Scenario: Group admin membership change produces an audit entry
+
+- **GIVEN** `pm-1` administers user group `g-1` and adds `pm-2` as a member with correlation id `corr-2`
+- **WHEN** `galaxy-admin` queries the audit collection afterwards
+- **THEN** an entry exists whose actor is `pm-1`, whose action identifies a membership addition, whose target is `g-1`, whose outcome is success, and whose correlation id is `corr-2`
+
+#### Scenario: Refused group change produces a denied audit entry
+
+- **GIVEN** `pm-1` administers user group `g-1` and attempts to add a covered customer with correlation id `corr-3`
+- **WHEN** an administrator queries the audit collection afterwards
+- **THEN** the attempt is refused with 403, and an entry exists recording the denied request with actor `pm-1`, target `g-1`, outcome denied and correlation id `corr-3`
+
+#### Scenario: Non-admin cannot read group audit entries
+
+- **GIVEN** an authenticated caller without the `admin` role
+- **WHEN** the caller queries the audit collection
+- **THEN** the response is 403 with a TMF `Error` body, and no audit entries are returned
+
+### Requirement: The seeded project manager holds the project-manager role record
+
+The deployed seed SHALL give the seeded user `galaxy-pm` the `customerProjectManager` role record, idempotently, so the platform treats it as an active holder of the project-manager role. Re-running the seed MUST NOT duplicate the role record or the membership. Without the record `galaxy-pm` cannot claim or own a project; with it, `galaxy-pm` is listed with the role and is a valid claim and assignment target.
+
+#### Scenario: Seeded project manager holds the project-manager role
+
+- **GIVEN** the deployed seed has run
+- **WHEN** an administrator lists the role assignments of `galaxy-pm` or opens the Users and groups screen
+- **THEN** `galaxy-pm` holds the `customerProjectManager` role
+
+#### Scenario: Seeding the role record is idempotent
+
+- **GIVEN** the deployed seed has run
+- **WHEN** the seed runs again
+- **THEN** exactly one `customerProjectManager` role record exists for `galaxy-pm`, and no duplicate role or role assignment is created
+
+#### Scenario: Seeded project manager claims a project it covers
+
+- **GIVEN** the deployed seed has run, `galaxy-pm` covers `customer-a`, and project `proj-a` of `customer-a` is unassigned
+- **WHEN** `galaxy-pm` claims `proj-a` with an `Idempotency-Key`
+- **THEN** the claim succeeds and `proj-a` shows `galaxy-pm` as its owner

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T03:19:47.138Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: requirements PASS from product-analyst",
+  "body": "Applied all three findings. SV-1: added the party-account capability delta (modified delivered requirement 'Customer project managers see only assigned customers' party data' to scope customer/party-role/account collections, item reads and party-context resolution by group-inclusive coverage and the program-manager supervised union, with scenarios for group grants, revocation, program-manager union and resolution); proposal What Changes/Capabilities/Impact now name services/party-account (reads.py, resolution.py), services/identity-access/src/identity_access/demo.py and infra/lambda/portal-events-authorizer plus the revised row-32 Writes and test fakes/harnesses; identity-access coverage requirement gained scenarios for the demo collection and live project channel subscriptions. SV-2: studio requirement and scenarios now state user roles and direct customers are absent from the group-admin view (not read-only), while group admins/covered customers remain read-only or absent. SV-3: proposal Assumptions and Impact state the sync-only command entry is an AGENTS.md §8.2 deviation to be recorded by the HLD design in a docs/adr ADR following ADR-0021, ADR-0029 and ADR-0034; no ADR written here. Remaining risk: design must decide the group-admin/program-manager oversight relation and record both ADRs; product code in project-management, product-ordering, service-ordering, notifications, integration-hub and service-catalog remains out of scope as decided.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "8a3f480d-dbce-49f3-af48-ee557401a407",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4996"
+}

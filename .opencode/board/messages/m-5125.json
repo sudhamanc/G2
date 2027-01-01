@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T05:03:18.317Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from frontend-developer",
+  "body": "Implemented task 6.4: GroupEditorDialog, UserEditorDialog and GroupMembersDialog with SearchablePicker-only choices, validation, 409/400 inline refusal, 503 ErrorState retry with same Idempotency-Key, 403 AccessRefused, and 23 axe-clean tests. 319 studio tests pass; lint/typecheck/build pass. Remaining risk is integration with the 6.5 screen (dialog props/callbacks and list refresh rely on shared query invalidation).",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "c5864616-0256-4e0f-bc4a-d43ec6c635c8",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5125"
+}

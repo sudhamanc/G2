@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T06:07:10.695Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: test PASS from test-engineer",
+  "body": "Tasks 8.1-8.7 complete. Wrote/extended identity-access, party-account and project-management contract harnesses and service-catalog DDL; added tests/contract/test_user_groups.py, tests/security/test_user_groups.py, tests/integration/test_user_groups.py and tests/e2e/users-and-groups.spec.ts; extended contract, security, integration and Playwright suites; fixed the two delivered harness failures covered by 8.7 (AppSync FakeConnection now answers shared UNION ALL coverage queries and seeds four identity_user_group* tables with group-member/removal and supervised-PGM cases; PM contract fail-injection narrowed to FROM identity_user WHERE preserving 503 ServiceUnavailable and every existing assertion); kept the 80/80 scenario traceability matrix with 0 unmapped and 0 failing in openspec/changes/add-user-groups/factory/test-report.md. Verdict PASS, coverage >=80% on every changed package. Implementation digest stable before/after suites b3a9906bdccb30bb5d7c36511d7733fbee980777b18083bc19dadeced64bd065. No product defects found. Remaining environment limitations: dev deploy has not run so live/cloud suites not run; secret_scan_gate exits 2 with LoginRefreshRequired (no AWS/Langfuse credential); directory-wide security/integration collection blocked by missing optional packages, so named relevant suites run individually and pass. All board threads addressed to test-engineer acknowledged/replied; m-5068 marked fixed.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "d74cc033-a5b4-44ff-8a6b-0af75ac9e50b",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5166"
+}

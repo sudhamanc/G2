@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T05:59:46.500Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5095",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": "6.2",
+  "subject": null,
+  "body": "Studio client/config verified: apps/studio suite 338 passed (90.87% lines), packages/ui-kit 147 passed (98.7%), api-clients 15 passed, mocked Playwright users-and-groups spec 23 passed (authority probe and same-origin calls). Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5152"
+}

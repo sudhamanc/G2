@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-31T03:38:38.223Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD: Cedar actions/permits (5 additive) and opt-in group authority in policy.authorize",
+  "body": "Five additive actions in GalaxyIdentity: manageUserGroup (User/UserGroup, admin via unchanged adminFullAccess, no explicit permit), manageGroupMembership (User/UserGroupMember, permit when context.administeredGroups.contains(context.targetGroup)), readUserGroup (User/UserGroup+UserGroupCollection, item permit targetGroup in administeredGroups, collection permit !context.administeredGroups.isEmpty() and row-filtered in handler), searchDirectoryUsers (User/UserDirectory, permit !isEmpty()), readUserGroupAuthority (User/UserGroupAuthority, any authenticated User, booleans only). Five new permits: groupAdminManageMembership, groupAdminReadUserGroup, groupAdminReadUserGroupCollection, groupAdminSearchDirectoryUsers, userGroupAuthorityRead; all principal is User guarded; no delivered permit changed. 'Administers at least one group' uses Cedar .isEmpty() (verified in Cedar reference; build-stage verification on deployed Verified Permissions per ADR-0050; fallback context.administeredGroups.containsAny(context.administeredGroups), semantically identical). policy.authorize gains group_authority=False, target_group=None, group_authority_scope=None; administeredGroups and targetGroup join _RESERVED_CONTEXT_KEYS; opt-in only (defaults -> byte-identical context, zero extra queries; directory failure -> existing fail-closed 503 + request.unavailable audit). directory.resolve_scope returns one combined read passed via directory_scope+group_authority_scope. Policy-count tests to update: identity-stack.test.ts (18->23 policies, action == 12->17, schema actions 54->59, name list), capability-routing-stack.test.ts (18->23), pm-assignment-config.test.ts (18->23). Refs: openspec/changes/add-user-groups/design.md (Detailed design > Security and IAM, Shared resolution and policy helper).",
+  "refs": [
+    "openspec/changes/add-user-groups/design.md",
+    "infra/lib/identity-stack.ts"
+  ],
+  "to": [],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5008"
+}

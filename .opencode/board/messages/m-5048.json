@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:09:05.662Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from devops-engineer",
+  "body": "Implemented task 5.1: five additive Cedar user-group actions, five empty-record entity types and five permits in infra/lib/identity-stack.ts per design Security and IAM, validation still OFF, delivered permits unchanged, manageUserGroup has no explicit permit. Updated policy counts (23 policies, 17 action ==, 15 role-keyed, 59 schema actions) in the three test files. Remaining risk: deployed Verified Permissions verification of .isEmpty() and dev smoke assertions belong to the deploy stage; the containsAny fallback is documented in a comment only.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "67c47878-74c3-4992-a60b-a9916b887655",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5048"
+}

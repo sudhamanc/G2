@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T05:59:44.793Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5071",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Aligned test fakes verified: project-management/product-ordering/service-ordering integration suites pass (test_pm_assignment_target_coverage.py 13 passed, test_pm_assignment_local.py 8 passed, test_user_groups.py 8 passed); contract suites pass. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5148"
+}

@@ -846,6 +846,32 @@ def seed_rows(table: str, rows: list[dict[str, Any]]) -> None:
     _conn.seed(table, rows)
 
 
+def seed_group_coverage(
+    group_id: str,
+    *,
+    members: Iterable[str] = (),
+    covered_customers: Iterable[str] = (),
+) -> None:
+    """Seed a user group's members and covered customers (add-user-groups).
+
+    The project-management fake resolves the shared effective-coverage
+    ``UNION ALL`` query (direct assignments ∪ group-covered customers) from
+    the four ``identity_user_group*`` tables.
+    """
+    assert _conn is not None
+    _conn.seed_user_group(group_id)
+    for user_id in members:
+        _conn.seed_user_group_member(group_id, user_id)
+    for customer_key in covered_customers:
+        _conn.seed_user_group_customer(group_id, customer_key)
+
+
+def remove_group_member(group_id: str, user_id: str) -> None:
+    """Remove one membership row (the revocation leg, add-user-groups)."""
+    assert _conn is not None
+    _conn.remove_user_group_member(group_id, user_id)
+
+
 def table_rows(table: str) -> list[dict[str, Any]]:
     """A snapshot of the rows in one fake table (audit/outbox/acceptance
     assertions)."""

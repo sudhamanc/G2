@@ -1,0 +1,30 @@
+{
+  "ts": "2026-12-31T04:38:16.606Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 3.1 ready: group_auth helper, tmf_helpers group maps, GET /userGroupAuthority probe",
+  "body": "Changed: services/identity-access/src/identity_access/group_auth.py (new _authorize_group single Cedar decision helper), group_authority.py (new GET /userGroupAuthority probe), tmf_helpers.py (UserGroup/UserGroupMember route segments + required-field maps), tests/test_group_authority.py (new), tests/test_tmf_helpers.py (+5). Risky spots: fail-closed path when directory.resolve_scope fails (request.unavailable audit + 503 PolicyServiceUnavailable; contained 500 if audit write also fails), admin path must make one VP call with no identity_user_group_admin read, probe booleans-only body (no group/user data), Client token 403, probe directory read failure 503. Checks: pytest tests/test_group_authority.py tests/test_tmf_helpers.py 50 passed; full identity-access tests 180 passed; ruff check/format and mypy --strict src clean; new modules 100%/97% line coverage. Router dispatch for userGroupAuthority is task 3.5 (not in this assignment).",
+  "refs": [
+    "services/identity-access/src/identity_access/group_auth.py",
+    "services/identity-access/src/identity_access/group_authority.py",
+    "services/identity-access/src/identity_access/tmf_helpers.py",
+    "services/identity-access/tests/test_group_authority.py",
+    "services/identity-access/tests/test_tmf_helpers.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5089",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-31T05:59:45.871Z"
+}

@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-31T05:02:51.986Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 6.4 editor dialogs ready for test",
+  "body": "Implemented GroupEditorDialog.tsx, UserEditorDialog.tsx, GroupMembersDialog.tsx and tests in apps/studio/src/test/usersAndGroupsEditors.test.tsx. Risky spots: (1) 503 Retry reuses the same Idempotency-Key and stored body/plan (UserEditor/GroupMembers plan keys per operation); (2) GroupEditor edit sends a minimal merge-patch (only changed fields), unchanged edit closes without PATCH; (3) 403 renders AccessRefused (data-testid access-refused, form hidden) and calls optional onAccessRefused; 409/400 inline alert data-testid users-and-groups-save-error; 503 ErrorState (error-state / error-correlation-id / error-retry) keeps values; (4) GroupMembers member picker is server-mode GET /user?search=, options exclude current members and disabled users, add uses explicit Save members button (group-members-save), remove buttons call DELETE /userGroupMember/{id}; (5) dialogs share query cache with the screen hooks and rely on onSettled invalidation to reload lists. Please check: refusal/error states, idempotency reuse on retry, no typed-identifier inputs, admin vs group-admin controls (GroupMembers has no name/admins/customers/roles/customers controls), picker filter/no-match and axe. Checks: npm --prefix apps/studio run lint (0 warnings), typecheck, test (23 new + 319 suite tests), build all PASS.",
+  "refs": [
+    "apps/studio/src/features/users-and-groups/GroupEditorDialog.tsx",
+    "apps/studio/src/features/users-and-groups/UserEditorDialog.tsx",
+    "apps/studio/src/features/users-and-groups/GroupMembersDialog.tsx",
+    "apps/studio/src/test/usersAndGroupsEditors.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5122",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-31T05:59:49.712Z"
+}

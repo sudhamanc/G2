@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T05:59:50.768Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5128",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Identity-access routes verified: full infra Jest suite 823 passed (36 suites) including identity-access-stack.test.ts (33 routes/permissions), contract test_user_groups.py 20 passed. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5162"
+}

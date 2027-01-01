@@ -26,6 +26,7 @@ The suite skips cleanly when ``initdb``/``pg_ctl`` are unavailable.
 from __future__ import annotations
 
 import contextlib
+import importlib.util
 import json
 import os
 import re
@@ -34,9 +35,11 @@ import subprocess
 import sys
 import tempfile
 import threading
+import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, Self
+from unittest.mock import patch
 
 import psycopg
 import pytest
@@ -999,3 +1002,219 @@ def test_second_acceptance_capture_different_key_is_409_immutable_record(
     )
     assert len(rows_after) == 1
     assert rows_after[0] == rows[0], "the acceptance row is unchanged"
+
+
+# ===========================================================================
+# 7. Group coverage: claim and assignment target coverage on local Postgres
+# ===========================================================================
+
+
+def _seed_demo_customers(cluster: Cluster) -> None:
+    cluster.execute(
+        "INSERT INTO identity_demo_customer (customer_key, name) VALUES "
+        "('c-1', 'Customer one'), ('c-2', 'Customer two')"
+    )
+
+
+def _seed_user_group(
+    cluster: Cluster,
+    group_id: str,
+    *,
+    admins: tuple[str, ...] = (),
+    members: tuple[str, ...] = (),
+    covered_customers: tuple[str, ...] = (),
+) -> None:
+    """Seed the four identity_user_group* tables (migrations 0015–0018)."""
+    cluster.execute(
+        "INSERT INTO identity_user_group (id, name, name_normalized) VALUES (%s, %s, %s)",
+        (uuid.UUID(group_id), f"Group {group_id[-4:]}", f"group-{group_id[-4:]}"),
+    )
+    for user_id in admins:
+        cluster.execute(
+            "INSERT INTO identity_user_group_admin (group_id, user_id) VALUES (%s, %s)",
+            (uuid.UUID(group_id), user_id),
+        )
+    for user_id in members:
+        cluster.execute(
+            "INSERT INTO identity_user_group_member (group_id, user_id) VALUES (%s, %s)",
+            (uuid.UUID(group_id), user_id),
+        )
+    for customer_key in covered_customers:
+        cluster.execute(
+            "INSERT INTO identity_user_group_customer (group_id, customer_key) "
+            "VALUES (%s, %s)",
+            (uuid.UUID(group_id), customer_key),
+        )
+
+
+def test_group_membership_grants_claim_and_assign_target_coverage_local(
+    cluster: Cluster,
+) -> None:
+    """Spec (identity-access): 'Group coverage satisfies the claim and
+    assignment target check' — over the real DSQL-subset Postgres schema
+    (migrations 0015–0021 applied): pm-1 covers c-2 only through a group
+    membership and claims a c-2 project; a group-covered PM is a valid assign
+    target; removal revokes both on the next request; a group admin who is not
+    a member is not a valid target."""
+    _seed_identity(cluster)
+    _seed_demo_customers(cluster)
+    # A PM with no direct assignment (the group-covered / group-admin target).
+    cluster.execute(
+        "INSERT INTO identity_user (user_id, status) VALUES ('pm-grp', 'active')"
+    )
+    cluster.execute(
+        "INSERT INTO identity_user_role (user_id, role_id) "
+        "SELECT 'pm-grp', id FROM identity_role WHERE name = 'customerProjectManager'"
+    )
+
+    claim_one = "b1c2d3e4-0000-4000-8000-000000000031"
+    claim_two = "b1c2d3e4-0000-4000-8000-000000000032"
+    assign_one = "b1c2d3e4-0000-4000-8000-000000000033"
+    assign_two = "b1c2d3e4-0000-4000-8000-000000000034"
+    admin_target_project = "b1c2d3e4-0000-4000-8000-000000000035"
+    for project_id in (claim_one, claim_two, assign_one, assign_two, admin_target_project):
+        _insert_project(cluster, project_id, customer="c-2", owner=None)
+
+    group_one = "b1c2d3e4-0000-4000-8000-000000000101"
+    group_two = "b1c2d3e4-0000-4000-8000-000000000102"
+
+    # Before group membership: pm-1 (direct c-1 only) cannot claim c-2.
+    set_caller(PM_1)
+    denied = call(
+        "POST",
+        f"{BASE}/customerProject/{claim_one}/claim",
+        headers=_idem("key-local-group-claim-before"),
+    )
+    assert denied.status == 400, denied.body
+    assert denied.body["reason"] == "InvalidTarget"
+
+    # Group membership grants the group's covered customer on the next request.
+    _seed_user_group(
+        cluster,
+        group_one,
+        admins=("pm-1",),
+        members=("pm-1",),
+        covered_customers=("c-2",),
+    )
+    claimed = call(
+        "POST",
+        f"{BASE}/customerProject/{claim_one}/claim",
+        headers=_idem("key-local-group-claim-after"),
+    )
+    assert claimed.status == 200, claimed.body
+    assert claimed.body["ownerUserId"] == PM_1.subject
+    history = _history_rows(cluster, claim_one)
+    assert len(history) == 1 and history[0]["mode"] == "claim"
+
+    # Removal revokes claim coverage on the next request.
+    cluster.execute(
+        "DELETE FROM identity_user_group_member WHERE group_id = %s AND user_id = %s",
+        (uuid.UUID(group_one), PM_1.subject),
+    )
+    revoked = call(
+        "POST",
+        f"{BASE}/customerProject/{claim_two}/claim",
+        headers=_idem("key-local-group-claim-revoked"),
+    )
+    assert revoked.status == 400, revoked.body
+    assert revoked.body["reason"] == "InvalidTarget"
+
+    # Assignment target: pm-grp has no direct assignment; group membership
+    # makes it a valid c-2 target.
+    _seed_user_group(
+        cluster,
+        group_two,
+        admins=("pm-grp",),
+        members=("pm-grp",),
+        covered_customers=("c-2",),
+    )
+    set_caller(ADMIN_CALLER)
+    assigned = call(
+        "POST",
+        f"{BASE}/customerProject/{assign_one}/assign",
+        headers=_idem("key-local-group-assign"),
+        json_body={"targetOwner": "pm-grp"},
+    )
+    assert assigned.status == 200, assigned.body
+    assert assigned.body["ownerUserId"] == "pm-grp"
+
+    # Removal revokes target coverage on the next assignment; the admin of
+    # group-two (not a member afterwards) is also refused — a group admin who
+    # is not a member covers nothing.
+    cluster.execute(
+        "DELETE FROM identity_user_group_member WHERE group_id = %s AND user_id = %s",
+        (uuid.UUID(group_two), "pm-grp"),
+    )
+    revoked_target = call(
+        "POST",
+        f"{BASE}/customerProject/{assign_two}/assign",
+        headers=_idem("key-local-group-assign-revoked"),
+        json_body={"targetOwner": "pm-grp"},
+    )
+    assert revoked_target.status == 400, revoked_target.body
+    assert revoked_target.body["reason"] == "InvalidTarget"
+
+    admin_only_target = call(
+        "POST",
+        f"{BASE}/customerProject/{admin_target_project}/assign",
+        headers=_idem("key-local-group-admin-target"),
+        json_body={"targetOwner": "pm-grp"},
+    )
+    assert admin_only_target.status == 400, admin_only_target.body
+    assert admin_only_target.body["reason"] == "InvalidTarget"
+    assert _history_rows(cluster, admin_target_project) == []
+    assert cluster.query(
+        "SELECT COUNT(*) FROM identity_user_group_member WHERE group_id = %s",
+        (uuid.UUID(group_two),),
+    ) == [(0,)]
+
+
+def test_seeded_galaxy_pm_role_record_permits_claim_local(
+    cluster: Cluster, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec (identity-access): 'Seeded project manager holds the project-manager
+    role record' / 'Seeded project manager claims a project it covers' — the
+    deployed seed code writes galaxy-pm's ``customerProjectManager`` role record
+    and customer-a assignment against the real schema; galaxy-pm then claims an
+    unassigned customer-a project with an Idempotency-Key and becomes its
+    owner."""
+    seed_path = ROOT / "infra" / "lambda" / "seed" / "tests" / "test_seed.py"
+    sys.path.insert(0, str(ROOT / "infra" / "lambda" / "seed" / "src"))
+    spec = importlib.util.spec_from_file_location("seed_test_helpers_pm", seed_path)
+    assert spec is not None and spec.loader is not None
+    seed_helpers = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = seed_helpers
+    spec.loader.exec_module(seed_helpers)
+
+    import psycopg
+    from galaxy_seed.store import DsqlSeedStore
+
+    monkeypatch.setenv("GALAXY_DSQL_HOST", "localhost")
+    monkeypatch.setenv("GALAXY_DSQL_USER", "galaxy")
+    conn = psycopg.connect(cluster.dsn(), autocommit=True)
+    store = DsqlSeedStore()
+    cognito = seed_helpers.FakeCognito()
+    with patch.object(DsqlSeedStore, "_connect", lambda self: conn):
+        seed_helpers._seed(cognito, seed_helpers.FakeSecretsManager(), store)
+    pm_sub = cognito.users[seed_helpers.PM_USERNAME]["sub"]
+
+    # The seed created identity_demo_customer customer-a and the assignment.
+    project_id = "b1c2d3e4-0000-4000-8000-000000000041"
+    _insert_project(cluster, project_id, customer="customer-a", owner=None)
+    set_caller(
+        Caller(
+            kind="user",
+            subject=pm_sub,
+            roles=("customerProjectManager",),
+        )
+    )
+    claimed = call(
+        "POST",
+        f"{BASE}/customerProject/{project_id}/claim",
+        headers=_idem("key-seeded-pm-claim"),
+    )
+    assert claimed.status == 200, claimed.body
+    assert claimed.body["ownerUserId"] == pm_sub
+    history = _history_rows(cluster, project_id)
+    assert len(history) == 1 and history[0]["mode"] == "claim"
+    assert history[0]["owner_user_id"] == pm_sub

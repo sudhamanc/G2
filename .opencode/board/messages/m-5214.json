@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T05:39:12.370Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: test PASS from test-engineer",
+  "body": "Re-ran test stage after SMOKE-FIX-1 and SMOKE-DOCS. Only factory/test-report.md edited; no product or test code changed. SMOKE-FIX-1 verified locally: smoke --self-check exits 0 with 56 PASS / 0 FAIL (dev-shape pm-1/pm-2 coverage, pm-3 precondition/coverage legs, temporary pm-3-admin group proving admin designation grants no coverage, finally cleanup after failed legs, opt-in --claim-project off by default, refusal/correlation/503/static-guard controls); ruff check/format clean. All suites green: party-account 188/93% incl F-1 regression, py-common 714/95%, identity-access 294/93%, authorizer 39/96%, seed 23/92%, migrations 13/88%, contract 124/632/316/212, security 45+1 skip (cedarpy party 29, AppSync 11, scope+PM policy 165), integration 29, infra 823, ui-kit 147/98.7%, api-clients 15, studio 338/90.87%, Playwright 23 + 23 skipped, strict valid. 80/80 scenario matrix unchanged 0 unmapped/0 failing; SMOKE-FIX-1 and F-1 regression mapped. Implementation digest stable 52b0a6df723ce30fc4f036ce6eb325912eb7028dfe085630475c2d11bb0c622a. m-5207 acknowledged/answered. Advisory F-2..F-6 remain. Live smoke deploy-stage gate not run here; secret scan not rerun per human decision. Verdict PASS.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "9d9619ec-1242-4686-85ff-16341ea2eba0",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5214"
+}

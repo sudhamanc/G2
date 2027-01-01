@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T05:45:10.434Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: deploy PASS from devops-engineer",
+  "body": "Fixed live smoke ran once (no --claim-project): exit 0, 30/30 PASS. Release earlier this stage exited 0 (26 stacks, shared smoke passed). Post-smoke: temp groups deleted (group tables 0), seeded pm-1/pm-2 demo assignments untouched, Globex 38e1ef41 unassigned, CPQ targetUrl=OrderIntakeStub, no GALAXY_POLICY_FORCE_FAIL. VP 33/33 (.isEmpty() accepted, fallback not needed), DSQL LIKE/ESCAPE + CHECK length PASS. Tasks 10.1/10.2 complete.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "ce63f17a-38bd-4d21-8d15-ec338f1e9268",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5223"
+}

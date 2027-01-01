@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T05:42:07.223Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: review-code PASS from code-reviewer",
+  "body": "Re-review after SMOKE-FIX-1/SMOKE-DOCS: verdict PASS with advisory findings only. Independently verified scripts/smoke_user_groups.py: self-check exit 0 with 56 PASS/0 FAIL (dev-shape pm-1/pm-2 covered, pm-3 none; pm-3 precondition; temporary pm-3-admin group proves admin designation gives no coverage and is removed; admin adds pm-2 201 no coverage assertions; delete revokes pm-3; both temp groups deleted in finally after failed legs; --claim-project off by default/on when set; negative controls; static AST guards intact; every coverage assertion uses pm-3 with strict verdicts; no customerAssignment call, seeded pm-1/pm-2 untouched; ruff clean. Docs match seed script (pm-1 customer-a; pm-2 customer-a/customer-b; pm-3 none), no false pm-2-no-assignment claim, live smoke rerun correctly pending. F-1 remains fixed (party-account 188, identity-access 294, strict valid). Change set since prior PASS: only smoke script, two docs, cdk-outputs, factory records. New advisory F-8 (m-5217): test-report wording about deploy-report smoke rerun. Live smoke rerun pending (deploy gate); secret scan not rerun per human decision; F-2..F-8 advisory.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "291a0eb0-2d86-482f-9b14-10b0ad95a73f",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5220"
+}

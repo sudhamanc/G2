@@ -167,18 +167,21 @@ export function fakeOrchestrationClient(
   return { client: client as unknown as GalaxyStudioClients['orchestration'], calls };
 }
 
-/** Both catalog scopes and the orchestration client share the fake options and
- *  the call log (tests pin which scope a call went to via the calls log). */
+/** Both catalog scopes, the orchestration client and the identity-access client
+ *  share the fake options and the call log (tests pin which scope a call went
+ *  to via the calls log). */
 export function fakeStudioClients(opts: FakeClientOptions = {}): FakeClients {
   const calls: FakeCall[] = [];
   const product = fakeCatalogClient(opts, calls);
   const service = fakeCatalogClient(opts, calls);
   const orchestration = fakeOrchestrationClient(opts, calls);
+  const identity = fakeCatalogClient(opts, calls);
   return {
     clients: {
       productCatalog: product.client as unknown as GalaxyStudioClients['productCatalog'],
       serviceCatalog: service.client as unknown as GalaxyStudioClients['serviceCatalog'],
       orchestration: orchestration.client,
+      identityAccess: identity.client as unknown as GalaxyStudioClients['identityAccess'],
     },
     calls,
   };

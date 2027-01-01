@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:14:36.204Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from backend-developer",
+  "body": "Task 1.2 done in exactly the two declared files. authorize() gains keyword-only group_authority=False, target_group=None and group_authority_scope=None; administeredGroups and targetGroup joined _RESERVED_CONTEXT_KEYS so extra_context injection raises ValueError before VP/audit; user principals get context.administeredGroups (Cedar set present even when empty) from group_authority_scope when given else directory.administered_group_ids when group_authority=True (read failure takes existing directory_failed path: one request.unavailable audit + 503 PolicyServiceUnavailable, contained 500 if audit write fails), target_group adds context.targetGroup; Client principals get no group context; defaults leave the context byte-identical with zero extra reads. Added 14 tests (56 in test_policy.py, 714 in py-common). Peer review requested from test-engineer in m-5062.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "f3c44312-6036-4f8d-b071-1d23fe44ee6d",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5063"
+}

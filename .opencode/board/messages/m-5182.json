@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T06:17:12.870Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-5165",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "review-code of the test stage and test report: verified all 115 test functions named in the matrix exist and the 80/80 mapping is credible; re-ran the suites here and they match the report (identity-access 294, party-account 187, py-common 714, authorizer 39, seed 15, migrations 13, contract 60+64, integration 29, security 57 with cedarpy, PM-policy 165, infra 823, studio 338, ui-kit 147, api-clients 15, repo guards 9, openspec strict valid, redocly clean); coverage reproduces (93/93/95); e2e skips cleanly without base URL (23 skipped). The two test-stage harness fixes (AppSync FakeConnection answering both coverage SQL shapes; PM contract fail-injection narrowed to FROM identity_user WHERE) keep every assertion and are sound. No findings in the test-stage files. Advisory: F-4 real-Cedar coverage for the five identity-stack permits (m-5177). Overall verdict is CHANGES_REQUESTED for major F-1 in product code services/party-account/src/party_account/reads.py (m-5173), which the test changes do not touch. Full report: openspec/changes/add-user-groups/factory/review-code.md",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5182"
+}

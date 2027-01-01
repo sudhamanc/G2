@@ -58,6 +58,7 @@ against the deployed endpoint::
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
 
 import pytest
 
@@ -68,11 +69,17 @@ schemathesis = pytest.importorskip(
 
 from hypothesis import settings as _hypothesis_settings
 from party_account_wsgi import (
+    GROUP_PM_CALLER,
     IDEMPOTENCY_TABLE,
+    PGM_CALLER,
     app,
     call,
+    caller_injection,
     idempotency_table_env,
+    remove_group_member,
     reset_harness,
+    seed_group_coverage,
+    seed_program_assignment,
     set_caller,
     set_policy,
     set_source,
@@ -175,6 +182,21 @@ def _isolate_operation_state() -> None:
     """
     reset_harness()
     _clear_idempotency_table()
+
+
+@pytest.fixture(autouse=True)
+def _party_caller_injection() -> Iterator[None]:
+    """Keep the party-account caller injection active for every test.
+
+    Other contract harnesses (identity/product-ordering/project-management)
+    replace ``galaxy_common.handler.authenticate`` process-wide at import; the
+    last-imported harness wins, so a combined contract run would otherwise
+    inject another component's caller and break the PM-scoping legs. The
+    harness context manager re-applies the party-account fake and restores
+    the previous one afterwards (m-0200 pattern).
+    """
+    with caller_injection():
+        yield
 
 
 #: True only while this module's moto-backed idempotency table is active. The
@@ -832,3 +854,156 @@ def test_unresolved_references_reported_not_guessed() -> None:
     # No partial context: the projection is unchanged (no rows invented).
     customers = call("GET", CUSTOMERS)
     assert customers.headers["x-total-count"] == "2"
+
+
+# ---------------------------------------------------------------------------
+# Coverage basis (add-user-groups party-account 1.0.1 / task 8.2)
+# ---------------------------------------------------------------------------
+
+
+def _customer_id(external_id: str) -> str:
+    """The internal id of a seeded customer reference (admin read)."""
+    listed = call("GET", CUSTOMERS)
+    assert listed.status == 200
+    for item in listed.body:
+        identifiers = item.get("externalId") or []
+        if any(identifier.get("id") == external_id for identifier in identifiers):
+            return str(item["id"])
+    raise AssertionError(f"customer {external_id} not seeded")
+
+
+def test_group_membership_grants_customer_party_role_and_account_on_next_request() -> None:
+    """Spec: 'Group membership grants customer and party data on the next
+    request' — pm-2 with no direct assignment is a member of g-1 covering
+    customer-b; each collection returns only customer-b's references."""
+    with caller_injection():
+        seed_group_coverage(
+            "g-1",
+            members=["pm-two-contract-sub"],
+            covered_customers=["customer-b"],
+        )
+        set_caller(GROUP_PM_CALLER)
+        expected = {
+            CUSTOMERS: "Globex Corporation",
+            PARTY_ROLES: "Site Contact — Globex HQ",
+            ACCOUNTS: "Globex Corporation — Billing",
+        }
+        for path, name in expected.items():
+            result = call("GET", path)
+            assert result.status == 200, result.body
+            assert [item["name"] for item in result.body] == [name]
+            assert result.headers["x-total-count"] == "1"
+            assert "Acme" not in str(result.body)
+            assert "customer-a" not in str(result.body)
+
+
+def test_direct_party_read_outside_group_coverage_is_403() -> None:
+    """Spec: 'Direct party read outside group coverage is forbidden' — a
+    customer reference outside the group coverage (customer-a) is refused 403
+    with no item data; the covered customer-b read is 200."""
+    with caller_injection():
+        customer_a_id = _customer_id("customer-a")
+        customer_b_id = _customer_id("customer-b")
+        seed_group_coverage(
+            "g-1",
+            members=["pm-two-contract-sub"],
+            covered_customers=["customer-b"],
+        )
+        set_caller(GROUP_PM_CALLER)
+        forbidden = call("GET", f"{CUSTOMERS}/{customer_a_id}")
+        _assert_tmf_error(forbidden, 403)
+        assert "Acme" not in str(forbidden.body)
+        assert "customer-a" not in str(forbidden.body)
+        allowed = call("GET", f"{CUSTOMERS}/{customer_b_id}")
+        assert allowed.status == 200, allowed.body
+        assert allowed.body["name"] == "Globex Corporation"
+
+
+def test_leaving_a_group_revokes_party_data_on_the_next_request() -> None:
+    """Spec: 'Leaving a group revokes party data on the next request' — after
+    the membership is removed the collection returns no customer-b reference
+    and the direct read is 403."""
+    with caller_injection():
+        customer_b_id = _customer_id("customer-b")
+        seed_group_coverage(
+            "g-1",
+            members=["pm-two-contract-sub"],
+            covered_customers=["customer-b"],
+        )
+        set_caller(GROUP_PM_CALLER)
+        before = call("GET", CUSTOMERS)
+        assert before.status == 200
+        assert before.headers["x-total-count"] == "1"
+
+        remove_group_member("g-1", "pm-two-contract-sub")
+        after = call("GET", CUSTOMERS)
+        assert after.status == 200
+        assert after.body == []
+        assert after.headers["x-total-count"] == "0"
+        direct = call("GET", f"{CUSTOMERS}/{customer_b_id}")
+        _assert_tmf_error(direct, 403)
+        assert "Globex" not in str(direct.body)
+
+
+def test_group_coverage_extends_program_manager_supervised_union_for_party_data() -> None:
+    """Spec: 'Group coverage extends a program manager's supervised union for
+    party data' — pgm-1 (programManager only) oversees pm-two, a group member
+    with no direct assignment covering customer-b; the customer collection
+    returns customer-b's reference only."""
+    with caller_injection():
+        seed_group_coverage(
+            "g-1",
+            members=["pm-two-contract-sub"],
+            covered_customers=["customer-b"],
+        )
+        seed_program_assignment("pgm-contract-sub", "pm-two-contract-sub")
+        set_caller(PGM_CALLER)
+        result = call("GET", CUSTOMERS)
+        assert result.status == 200, result.body
+        assert [item["name"] for item in result.body] == ["Globex Corporation"]
+        assert result.headers["x-total-count"] == "1"
+
+
+def test_order_party_context_resolution_follows_group_coverage() -> None:
+    """Spec: 'Order party-context resolution follows group coverage' — pm-2
+    (group-covered customer-b) resolves ext-party-8 (customer-b) and reports
+    ext-party-3 (customer-a) unresolvable."""
+    with caller_injection():
+        seed_group_coverage(
+            "g-1",
+            members=["pm-two-contract-sub"],
+            covered_customers=["customer-b"],
+        )
+        set_caller(GROUP_PM_CALLER)
+        result = call(
+            "POST",
+            RESOLVE_CONTEXT,
+            headers={"Idempotency-Key": "key-resolve-group-coverage"},
+            json_body={
+                "relatedParty": [
+                    {"role": "siteContact", "externalId": "ext-party-8"},
+                    {"role": "siteContact", "externalId": "ext-party-3"},
+                ]
+            },
+        )
+        assert result.status == 200, result.body
+        resolved = result.body["resolved"]
+        assert [item["externalId"] for item in resolved] == ["ext-party-8"]
+        unresolvable = result.body["unresolvable"]
+        assert len(unresolvable) == 1
+        assert unresolvable[0]["reference"]["externalId"] == "ext-party-3"
+        assert "ext-party-3" in str(unresolvable)
+
+        account_result = call(
+            "POST",
+            RESOLVE_CONTEXT,
+            headers={"Idempotency-Key": "key-resolve-group-coverage-account"},
+            json_body={
+                "billingAccount": {"externalId": "ba-88"},
+                "relatedParty": [],
+            },
+        )
+        assert account_result.status == 200, account_result.body
+        assert [item["externalId"] for item in account_result.body["resolved"]] == [
+            "ba-88"
+        ]

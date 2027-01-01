@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-31T04:08:29.216Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 1.1 effective coverage in galaxy_common.directory",
+  "body": "Task 1.1 done. Changed: packages/py-common/src/galaxy_common/directory.py and packages/py-common/tests/test_directory.py. DirectoryScope (frozen, assigned_customers/supervised_pm_ids/administered_groups), resolve_scope (one transaction; non-PGM 1 query; PGM adds supervised ids + effective ANY union; include_administered_groups adds one read and zero queries when false), customer_scope delegates to resolve_scope, covers_customer direct+group UNION ALL LIMIT 1 (no supervision union), customers_for_users effective union deduped via dict.fromkeys, administered_group_ids. Risky spots: exact UNION ALL SQL shapes/params, Python ordered dedupe, PGM union over supervised members' group coverage, group-admin designation never granting coverage, fail-closed propagation. Please check against design Shared resolution and policy helper and add fake alignment in tasks 2.3-2.5 for the new UNION ALL/JOIN/ANY SQL. Checks: uv run --directory packages/py-common pytest tests/test_directory.py tests -q (700 passed); ruff check/format clean; mypy --strict src clean.",
+  "refs": [
+    "packages/py-common/src/galaxy_common/directory.py",
+    "packages/py-common/tests/test_directory.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5045",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-31T05:59:42.456Z"
+}

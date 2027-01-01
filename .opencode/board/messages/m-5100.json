@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:42:13.591Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from backend-developer",
+  "body": "Task 4.1 done in the four declared files: reads.py assigned_customers(user_sub, roles) delegates to directory.customer_scope(...)[0]; _collection_row_filter resolves the scope once and the three list handlers pass directory_scope into _authorize_collection (directory failure left to authorize's audited 503 path); resolution.py _resolution_row_filter uses reads.assigned_customers(caller.subject, caller.roles) (PGM supervised union included) and maps a directory failure to 503 PolicyServiceUnavailable. 187 party-account tests pass (12 new), 93% coverage. Remaining risk outside this task: delivered party-account Cedar readPartyData permits lack a programManager grant (challenge m-5097 to technical-designer).",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "95522ed7-0573-4f78-a57e-d05eb0a5d5d9",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5100"
+}

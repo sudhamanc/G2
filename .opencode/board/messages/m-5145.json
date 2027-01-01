@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T05:59:43.518Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5062",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Policy opt-in group authority verified: py-common 714 passed (policy.py 90% lines, reserved keys tests), identity-access 294 passed, security test_user_groups.py 17 passed (reserved-key rejection, outage 503, deny audit). Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5145"
+}

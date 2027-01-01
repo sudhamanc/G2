@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T05:14:59.481Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: dispatched docs to tech-writer",
+  "body": "Assigned: 9.1,9.2,9.3",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "fc9c239d-fbf1-4a3f-b040-1a4d9e182d03",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5135"
+}

@@ -6,7 +6,9 @@ user and a PM user (generated passwords → Secrets Manager, **group membership*
 so tokens carry the ``cognito:groups`` claim, **activated for direct sign-in**,
 status mirrored in DSQL), the five notification-suite fixture users
 (add-notification-service; board m-1876 / m-1903 / m-2705 — see FIXTURE_USERS),
-customers A and B, demo records for both, and the PM→customer-A assignment.
+customers A and B, demo records for both, the PM→customer-A assignment, and
+the seeded project manager's ``customerProjectManager`` role record
+(identity_role + identity_user_role, get-or-create; add-user-groups task 2.6).
 
 Review fix ICA-01: without group membership the access tokens carry no
 ``cognito:groups`` claim and every role-keyed Cedar policy denies; without
@@ -116,6 +118,15 @@ CUSTOMERS = (("customer-a", "Customer A"), ("customer-b", "Customer B"))
 
 #: The customer the PM is assigned to at seed time (the demo flips it to B).
 ASSIGNED_CUSTOMER_KEY = "customer-a"
+
+#: The TMF672 role record the seeded project manager holds (add-user-groups
+#: task 2.6). The role name matches the Cognito group of the same name; the
+#: identity_role / identity_user_role rows make
+#: ``directory.is_active_project_manager`` true for galaxy-pm.
+PROJECT_MANAGER_ROLE = "customerProjectManager"
+PROJECT_MANAGER_ROLE_DESCRIPTION = (
+    "Customer project manager — sees only assigned customers' data."
+)
 
 
 class SeedError(Exception):
@@ -256,6 +267,18 @@ def run_seed(
             user=user,
         )
         store.mirror_user_status(user.sub, email, "active")
+
+    # The seeded project manager's role record (add-user-groups task 2.6):
+    # get-or-create the customerProjectManager identity_role row (is_system)
+    # and galaxy-pm's identity_user_role membership — re-running inserts
+    # nothing twice. No new Cognito group, no new user, galaxy-admin does not
+    # get the role.
+    role_id = store.get_or_create_role(
+        PROJECT_MANAGER_ROLE,
+        PROJECT_MANAGER_ROLE_DESCRIPTION,
+        is_system=True,
+    )
+    store.get_or_create_user_role(pm.sub, role_id)
 
     for customer_key, name in CUSTOMERS:
         store.get_or_create_customer(customer_key, name)

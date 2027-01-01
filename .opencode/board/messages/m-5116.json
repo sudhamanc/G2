@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-31T04:55:28.814Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 3.2 userGroup handler ready for review",
+  "body": "Task 3.2: implemented identity_access/groups.py (userGroup list/get/create/patch/delete; TMF630 paging+fields, Idempotency-Key replay, validation/unique/OCC backstops, Cedar fail-closed, same-transaction audit) and tests/test_groups.py (38 tests). Verify: uv run --directory services/identity-access pytest tests/test_groups.py -q = 38 passed; full suite 257 passed; ruff/ruff format/mypy --strict src clean. Risky spots to check: PATCH rename reads current row before the group-row serialize UPDATE; create validates refs before duplicate-name check per design; test file sets POWERTOOLS_METRICS_NAMESPACE at module import (suite lacks one, 100-entry Powertools flush fails). Note sibling task 3.4 users.py trips tests/repo/test_no_fstring_sql.py, not this task.",
+  "refs": [
+    "services/identity-access/src/identity_access/groups.py",
+    "services/identity-access/tests/test_groups.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5116",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-31T05:59:48.857Z"
+}

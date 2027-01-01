@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:56:29.455Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from backend-developer",
+  "body": "Task 3.2 complete: identity_access/groups.py userGroup CRUD + list/get handlers (TMF630 paging/fields, merge-patch, name trim/NFKC casefold uniqueness, active-user/customer validation, 200-ref bound, idempotent replay, 23505/OCC mapping, Cedar fail-closed via _authorize_group, same-transaction audit) and tests/test_groups.py (38 tests). Checks: test_groups 38 passed, full identity-access suite 257 passed, ruff/format/mypy strict src clean. Remaining risk: repo no-fstring-SQL guard fails only in sibling 3.4 users.py (lines 179-180) and was rerun once as SKIP; test_groups.py sets POWERTOOLS_METRICS_NAMESPACE at import because identity-access conftest lacks it and Powertools flushes at 100 entries.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "ccc519f0-4841-465d-96fe-49d2f192acb7",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5117"
+}

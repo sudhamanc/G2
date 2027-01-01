@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-31T06:17:00.074Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: F-1 major - party-account collection handlers fail open on a transient coverage-resolution failure",
+  "body": "review-code verdict CHANGES_REQUESTED. services/party-account/src/party_account/reads.py:346-353 (list_customers), 408-414 (list_party_roles), 466-472 (list_accounts): the handler swallows a coverage-resolution exception and passes directory_scope=None to authorize(). If authorize re-resolves and succeeds (transient DSQL error cleared), assigned stays None, which repository.list_* treats as the admin/M2M no-filter sentinel, so a non-admin PM receives every customer row. Reproduced with the party-account FakeDSQL: PM with no direct assignment and a one-shot failure on the first identity_user_group_member query -> GET /customer returned 200 with both seeded customers (X-Total-Count 2). This breaks the fail-closed coverage invariant (directory.py, design Error model, spec User group membership expands customer coverage). Required fix: do not use None for both no-filter-applies and resolution-failed; resolve coverage once for non-admin callers and map any failure to 503 PolicyServiceUnavailable + request.unavailable audit (never pass row_filter=None for a PM); add a one-shot-failure regression test covering all three collections. Full report: openspec/changes/add-user-groups/factory/review-code.md",
+  "refs": [
+    "services/party-account/src/party_account/reads.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-5173",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-31T06:19:29.578Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-31T06:28:12.833Z",
+  "closedTs": "2026-12-31T06:28:13.041Z"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T05:18:58.899Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: dispatched build to devops-engineer",
+  "body": "Assigned: SMOKE-FIX-1",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "7f68b537-8af9-4699-b2c7-ac14629f1c03",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5206"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:36:46.675Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: plan PASS from delivery-planner",
+  "body": "Amended tasks.md only. D1: task 6.2 [files:] now includes apps/studio/src/test/helpers.tsx and auth.test.tsx; identityAccess is a required GalaxyStudioClients member and fake factories gain it. D2/D3: tests/security/test_pm_assignment_appsync_auth.py and tests/contract/test_project_management_contract.py are in row 32 Writes but backend-developer/devops-engineer cannot own tests/**, so both are new task 8.7 [test-engineer] with FakeConnection/UNION ALL alignment, group seeding and cases, existing assertions kept, and _fail_on narrowed to the identity_user table boundary. 4.2 keeps its two authorizer files and 2.4 remains checked for the service fakes, both pointing to 8.7. Strict validation passes; dispatch exits 0 with ready 3.1, 3.6, 4.1, 4.2, 6.2; 6.2 shows eight targets. Board m-5070 answered/fixed (m-5083), m-5068 answered (m-5082). Plan totals 39 tasks (13 checked, 26 open).",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "b66a98be-9001-4cb0-a3ec-0a163839b367",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5086"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T06:28:39.132Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: review-code PASS from code-reviewer",
+  "body": "Re-review after the F-1 fix: verdict PASS with advisory findings only. Independently verified party-account reads.py: _collection_scope() returns (applies, scope) with scope None only for admin/M2M, maps a non-admin coverage-read failure to _fail_closed (one request.unavailable/failed audit row targeting PartyCollection, 503 PolicyServiceUnavailable, contained 500 if audit write fails), and the three collection handlers never pass row_filter=None for a row-filtered caller. Re-ran one-shot transient-failure probe: 503 PolicyServiceUnavailable, no collection query, no rows, no count headers, zero VP calls and one audit row for each collection. Regression test passes; party-account 188 passed/93% (reads.py 91%), security 46/29, contracts 84, integration 29, identity-access 294, py-common 714, studio 338, repo guards 9, ruff/format/mypy clean, test-report digest 2401dbe1... matches and stable. Advisory F-2..F-6 remain non-blocking; new nit F-7. Deploy-stage verifications pending; secret_scan_gate skipped (expired AWS/Langfuse credentials); security suites order-sensitive when combined (pre-existing, documented order passes).",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "0bfbafa2-e42b-4203-a819-c20c3522ffae",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5196"
+}

@@ -6,9 +6,11 @@
   reference → 400 naming the offending reference, no result); ONE read
   transaction (``party_role``/``party_account`` ``= ANY(<refs>)`` reads);
   on the sync REST path a **User principal's** resolution query is
-  **row-filtered** to the assigned customer keys (TM-PA-02 — an out-of-scope
-  reference is reported ``notFound``, indistinguishable from unknown, so no
-  name/existence leak); admins and the async/M2M path are not row-filtered.
+  **row-filtered** to the caller's effective customer coverage (direct
+  assignments ∪ group-covered customers; a program manager's supervised union)
+  (TM-PA-02 — an out-of-scope reference is reported ``notFound``,
+  indistinguishable from unknown, so no name/existence leak); admins and the
+  async/M2M path are not row-filtered.
   The sync REST entry is wrapped in the delivered ``IdempotencyGateway``
   (principal-scoped key; missing key → 400 ``MissingIdempotencyKey``; a failed
   command does not consume its key).
@@ -23,6 +25,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from galaxy_common import (
@@ -32,6 +35,8 @@ from galaxy_common import (
     TmfRequest,
     TmfResponse,
     db,
+    get_correlation,
+    new_correlation_id,
     tmf_handler,
 )
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -43,6 +48,8 @@ from party_account.config import (
     PARTY_ROLE_BASE_PATH,
     auth_config,
 )
+
+_logger = logging.getLogger(__name__)
 
 __all__ = [
     "PartyContextReference",
@@ -96,14 +103,44 @@ def _validation_error(exc: ValidationError) -> TmfApiError:
 
 def _resolution_row_filter() -> list[str] | None:
     """The row-filter for a User principal's resolution query on the sync REST
-    path (TM-PA-02): the assigned customer keys. Admins and the async/M2M
-    path (no verified caller) are not row-filtered."""
+    path (TM-PA-02): the caller's **effective customer coverage** — direct
+    assignments ∪ group-covered customers, plus the program manager's supervised
+    union — through the same shared resolution (``reads.assigned_customers`` →
+    ``galaxy_common.directory.customer_scope``, add-user-groups design ›
+    Call-site switches). Admins and the async/M2M path (no verified caller) are
+    not row-filtered.
+
+    Fail closed (TM-02): a directory read failure is logged once as a warning
+    with the correlation id and no customer keys, and raised as TMF 503
+    ``PolicyServiceUnavailable`` (no reference data returned)."""
     if not reads.row_filter_applies():
         return None
     from galaxy_common.auth import current_caller
 
     caller = current_caller()
-    return reads.assigned_customers(caller.subject if caller else "")
+    try:
+        return reads.assigned_customers(
+            caller.subject if caller else "",
+            caller.roles if caller else (),
+        )
+    except TmfApiError:
+        raise
+    except Exception as exc:
+        correlation = get_correlation()
+        correlation_id = (
+            correlation.correlation_id if correlation else new_correlation_id()
+        )
+        _logger.warning(
+            "party-context coverage lookup failed; failing closed",
+            exc_info=exc,
+            extra={
+                "correlation_id": correlation_id,
+                "action": "resolution_row_filter",
+            },
+        )
+        raise TmfApiError(
+            TmfErrorKind.DOWNSTREAM_UNAVAILABLE, reason="PolicyServiceUnavailable"
+        ) from exc
 
 
 def resolve_party_context(request: TmfRequest) -> TmfResponse:

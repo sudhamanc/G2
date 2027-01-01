@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T05:59:48.636Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5114",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": "5.5",
+  "subject": null,
+  "body": "Party-account programManager permits verified: security test_party_account_security.py 29 passed with cedarpy (PGM collection allow, record allow/deny incl unsorted assignedCustomers, non-PGM/Client deny, drift guard), without cedarpy 45 passed + 1 cloud skip across user groups/party security. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5157"
+}

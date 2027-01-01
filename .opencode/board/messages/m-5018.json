@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T03:46:24.209Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: dispatched plan to delivery-planner",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "80be8388-7b24-4d48-ba86-c5ba188995c6",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5018"
+}

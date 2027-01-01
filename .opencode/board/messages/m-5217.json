@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T05:41:36.716Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@test-engineer: advisory F-8 - test-report says the live smoke rerun is recorded; it is pending",
+  "body": "Advisory minor from the re-review (non-blocking, no code/test change). openspec/changes/add-user-groups/factory/test-report.md lines 7, 87 and 211 say factory/deploy-report.md records the single live dev release and smoke rerun, but the deploy report records the release (exit 0) and the FIRST live smoke run which failed 20 PASS / 6 FAIL on stale pm-1/pm-2 assignments (Not retried) and states the fixed script's rerun is pending; line 212 of the same report also says no live smoke numbers exist in this stage. The runbook, demo and deploy report wording is accurate. Suggested reword: the deploy report records the single live dev release (exit 0) and the first live smoke run of the original script (failed on stale dev assignments); the fixed script's live rerun is pending. Full review: openspec/changes/add-user-groups/factory/review-code.md",
+  "refs": [
+    "openspec/changes/add-user-groups/factory/test-report.md"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5217"
+}

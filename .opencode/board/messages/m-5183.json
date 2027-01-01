@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T06:17:41.252Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: review-code CHANGES_REQUESTED from code-reviewer",
+  "body": "Reviewed the whole add-user-groups diff against specs, design, ADRs, contracts, threat model and standards. Specs, handlers, migrations, Cedar (additive, text-exact), seed, Studio screen, contracts and tests largely match the design and re-run green (identity-access 294, party-account 187, py-common 714, authorizer 39, seed 15, migrations 13, contracts 60+64, integration 29, security 57, PM-policy 165, infra 823, studio 338, ui-kit 147, api-clients 15; coverage reproduces 93/93/95; openspec strict and redocly clean). One major defect blocks PASS: party-account reads.py collection handlers swallow a coverage-resolution exception and pass directory_scope=None to authorize(); when authorize's repeated read succeeds (transient DSQL error), assigned stays None and the handler passes row_filter=None (admin/M2M sentinel), returning every customer's rows to a non-admin PM (reproduced). Advisory: demo.py same double-swallow (minor, backend-developer); Studio dialog primary Save bypasses preserved 503 attempt keys (minor, frontend-developer); no real-Cedar coverage for five identity-stack permits (minor, test-engineer); contract typo (nit, technical-designer); casefold vs SQL lower on user search (nit, backend-developer). Deploy-stage verifications pending; secret_scan_gate skipped (expired AWS/Langfuse credentials).",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "8851bac9-058f-41e6-86d9-ee5f15d55fc7",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5183"
+}

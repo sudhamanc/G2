@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:28:52.424Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from backend-developer",
+  "body": "Aligned the project-management, product-ordering and service-ordering test fakes with the group tables and effective-coverage resolution: fakes answer the galaxy_common.directory UNION ALL/JOIN/ANY(%s) scope query and covers_customer EXISTS query from identity_user_group_member x identity_user_group_customer, expose seed helpers. Fixture-driven self-check in project-management conftest proves add membership -> group coverage appears and remove -> revoked. Only four declared files changed; product code untouched. Residual: pre-existing mypy strict errors in untouched service test files and FakeDSQL._in_transaction; changed lines add none.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "9f21852a-cf4d-40e7-b24a-d3fa8e5bfdb1",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5076"
+}

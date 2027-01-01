@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-31T04:48:32.001Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: Review task 6.3 Users and groups query hooks",
+  "body": "Task 6.3 implemented. Files: apps/studio/src/features/users-and-groups/usersAndGroupsQueries.ts and apps/studio/src/test/usersAndGroupsQueries.test.tsx. Hooks cover authority probe (uncached: staleTime 0, refetchOnMount always, gcTime 0), groups list, group create/patch/delete, member add/remove, users list, server-mode user search via GET /user?search=, roles, user roles, customer assignments and customers (GET /demoCustomer). Commands use a fresh idempotencyKey() with optional explicit key for same-key 503 retry, PATCH sends Content-Type application/merge-patch+json, and saves invalidate groups/users/userRoles/customerAssignments on settle; no polling. Tests use the real generated identity-access client through recording fetch and assert TMF base path /tmf-api/identityAccessManagement/v1, headers, bodies, query keys, cache options, invalidation keys, 409 and 503 ApiError propagation. Checks: npm --prefix apps/studio run lint, typecheck, build pass; test 15 files / 296 tests pass (usersAndGroupsQueries 14 tests). Risky spots: onSettled invalidation (also runs on refusal so the list reloads after 409), trimmed user-search term in query and key, and hook input shapes for 6.4 dialogs (body/patch/idempotencyKey variables, groupId/userId, memberId, userId/roleId, userId/customerId).",
+  "refs": [
+    "apps/studio/src/features/users-and-groups/usersAndGroupsQueries.ts",
+    "apps/studio/src/test/usersAndGroupsQueries.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5106",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-31T05:59:48.003Z"
+}

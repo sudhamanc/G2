@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T05:41:44.255Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-5212",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Re-review after SMOKE-FIX-1/SMOKE-DOCS: verdict PASS (advisories only). Independently verified: uv run python scripts/smoke_user_groups.py --self-check exits 0 with 56 PASS / 0 FAIL (dev-shape fake pm-1/pm-2 covered, pm-3 none; pm-3 precondition stop before any group; temporary pm-3-admin group proves admin designation grants no coverage and is removed; admin adds pm-2 201 with no coverage assertions on pm-2; delete revokes pm-3; finally cleanup after failed legs; --claim-project off by default and on when set; negative controls incl. covered pm-3, admin-designation-grants, permissive PATCH, no-revoke delete, delete-fails-once cleanup); static AST guards intact and self-check clean; every coverage assertion uses pm-3 and refusal/collection verdicts remain strict (exact status/reason/code, TMF key allowlist, exact correlation echo, no count headers on refusals, exact coverage sets); no customerAssignment call in the script (seeded pm-1/pm-2 assignments untouched); ruff check/format clean. Docs (runbook + demo) match the seed script (pm-1 -> customer-a, pm-2 -> customer-a/customer-b, pm-3 none) and correctly state the live smoke rerun is pending with no claim of live smoke/deploy pass; deploy report records release exit 0, first smoke failed 20 PASS / 6 FAIL, rerun pending. F-1 markers intact and regression test passes (party-account 188, identity-access 294, openspec strict valid). One advisory F-8 (m-5217): test-report lines 7/87/211 say the smoke rerun is recorded in the deploy report when the rerun is pending (wording only; no code/test change). Digest 52b0a6df723ce30fc4f036ce6eb325912eb7028dfe085630475c2d11bb0c622a matches and is stable before/after. Full report: openspec/changes/add-user-groups/factory/review-code.md",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5218"
+}

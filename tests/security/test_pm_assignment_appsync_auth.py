@@ -142,6 +142,15 @@ class FakeResult:
 class FakeConnection:
     """In-memory DSQL executor answering the authorizer's parameterized reads.
 
+    The shared effective-coverage resolution (``galaxy_common.directory``,
+    add-user-groups task 4.2/8.7) reads direct assignments UNION ALL the
+    customers covered by the user groups the user is a member of. The fake
+    seeds the four ``identity_user_group*`` tables from the
+    ``group_memberships`` (user -> group ids) and ``group_covered_customers``
+    (group -> customer keys) maps and answers both effective-coverage query
+    shapes: the scalar two-parameter query (``_EFFECTIVE_COVERAGE_QUERY``) and
+    the ``ANY(%s)`` twice query (``_EFFECTIVE_COVERAGE_FOR_USERS_QUERY``).
+
     ``fail=True`` simulates a directory outage. Every SQL statement is
     recorded so the tests can assert parameterization and no writes.
     """
@@ -152,13 +161,59 @@ class FakeConnection:
         customer_assignments: dict[str, list[str]] | None = None,
         program_assignments: dict[str, list[str]] | None = None,
         project_customers: dict[str, str | None] | None = None,
+        group_memberships: dict[str, list[str]] | None = None,
+        group_covered_customers: dict[str, list[str]] | None = None,
         fail: bool = False,
     ) -> None:
         self.customer_assignments = customer_assignments or {}
         self.program_assignments = program_assignments or {}
         self.project_customers = project_customers or {}
+        self.group_memberships = group_memberships or {}
+        self.group_covered_customers = group_covered_customers or {}
         self.fail = fail
         self.executed: list[tuple[str, tuple[Any, ...] | None]] = []
+        # The four identity_user_group* tables (one row per seeded group,
+        # member and covered customer; the authorizer's reads join them).
+        self.tables: dict[str, list[dict[str, Any]]] = {
+            "identity_user_group": [],
+            "identity_user_group_admin": [],
+            "identity_user_group_member": [],
+            "identity_user_group_customer": [],
+        }
+        for group_id, customers in self.group_covered_customers.items():
+            self.tables["identity_user_group"].append(
+                {
+                    "id": group_id,
+                    "name": group_id,
+                    "name_normalized": group_id.casefold(),
+                }
+            )
+            for customer_key in customers:
+                self.tables["identity_user_group_customer"].append(
+                    {
+                        "id": f"{group_id}:{customer_key}",
+                        "group_id": group_id,
+                        "customer_key": customer_key,
+                    }
+                )
+        for user_id, group_ids in self.group_memberships.items():
+            for group_id in group_ids:
+                self.tables["identity_user_group_member"].append(
+                    {
+                        "id": f"{group_id}:{user_id}",
+                        "group_id": group_id,
+                        "user_id": user_id,
+                    }
+                )
+
+    def _effective_coverage_for_users(self, user_ids: Sequence[Any]) -> list[str]:
+        out: list[str] = []
+        for raw_user_id in user_ids:
+            user_id = str(raw_user_id)
+            out.extend(self.customer_assignments.get(user_id, []))
+            for group_id in self.group_memberships.get(user_id, []):
+                out.extend(self.group_covered_customers.get(group_id, []))
+        return list(dict.fromkeys(out))
 
     def execute(self, sql: str, params: Sequence[Any] | None = None) -> FakeResult:
         bound = tuple(params) if params is not None else ()
@@ -168,11 +223,21 @@ class FakeConnection:
         flat = " ".join(sql.split())
         if flat.startswith(
             "SELECT customer_key FROM identity_customer_assignment "
-            "WHERE user_id = ANY(%s)"
+            "WHERE user_id = %s UNION ALL "
+            "SELECT c.customer_key FROM identity_user_group_member m "
+            "JOIN identity_user_group_customer c ON c.group_id = m.group_id "
+            "WHERE m.user_id = %s"
         ):
-            out: list[str] = []
-            for user_id in bound[0]:
-                out.extend(self.customer_assignments.get(str(user_id), []))
+            out = self._effective_coverage_for_users([bound[0]])
+            return FakeResult([(customer,) for customer in out])
+        if flat.startswith(
+            "SELECT customer_key FROM identity_customer_assignment "
+            "WHERE user_id = ANY(%s) UNION ALL "
+            "SELECT c.customer_key FROM identity_user_group_member m "
+            "JOIN identity_user_group_customer c ON c.group_id = m.group_id "
+            "WHERE m.user_id = ANY(%s)"
+        ):
+            out = self._effective_coverage_for_users(list(bound[0]))
             return FakeResult([(customer,) for customer in out])
         if flat.startswith(
             "SELECT project_manager_user_id FROM identity_program_assignment "
@@ -451,9 +516,15 @@ def test_project_channel_requires_customer_coverage_with_pgm_union_and_admin(
             None,
         )
     )
-    assert "identity_program_assignment" in " ".join(
-        sql for sql, _ in provider.connection.executed
-    ), "the PGM decision read the supervision rows at decision time"
+    executed = " ".join(sql for sql, _ in provider.connection.executed)
+    assert "identity_program_assignment" in executed, (
+        "the PGM decision read the supervision rows at decision time"
+    )
+    assert (
+        "SELECT customer_key FROM identity_customer_assignment WHERE user_id = %s "
+        "UNION ALL " in executed
+    ), "the coverage decision uses the shared UNION ALL effective-coverage query"
+    assert "JOIN identity_user_group_customer" in executed
 
     # Admin passes the project coverage gate (still a canonical project UUID).
     admin_token = sign(user_claims("admin-1", ("admin",)), keys)
@@ -467,6 +538,103 @@ def test_project_channel_requires_customer_coverage_with_pgm_union_and_admin(
             None,
         )
     )
+
+
+def test_project_channel_group_member_is_allowed_and_removed_member_denied(
+    keys: Keys,
+) -> None:
+    """Spec (identity-access): 'Live project channel subscription follows group
+    coverage' — a member of a group covering the project's customer is allowed
+    on the next subscribe decision; removing the membership revokes it."""
+    connection = FakeConnection(
+        customer_assignments={},
+        program_assignments={},
+        project_customers={PROJECT_A: "c-1", PROJECT_B: "c-2"},
+        group_memberships={"pm-2": ["g-1"]},
+        group_covered_customers={"g-1": ["c-2"]},
+    )
+    set_provider(FakeProvider(connection))
+    pm_token = sign(user_claims("pm-2", ("customerProjectManager",)), keys)
+
+    assert_allowed(
+        lambda_handler(
+            authorizer_event(
+                pm_token,
+                operation="EVENT_SUBSCRIBE",
+                channel=f"/projects/{PROJECT_B}",
+            ),
+            None,
+        )
+    )
+    assert_denied(
+        lambda_handler(
+            authorizer_event(
+                pm_token,
+                operation="EVENT_SUBSCRIBE",
+                channel=f"/projects/{PROJECT_A}",
+            ),
+            None,
+        )
+    )
+
+    # Removal takes effect on the very next decision (ttlOverride: 0).
+    connection.tables["identity_user_group_member"] = []
+    connection.group_memberships["pm-2"] = []
+    assert_denied(
+        lambda_handler(
+            authorizer_event(
+                pm_token,
+                operation="EVENT_SUBSCRIBE",
+                channel=f"/projects/{PROJECT_B}",
+            ),
+            None,
+        )
+    )
+    executed = " ".join(sql for sql, _ in connection.executed)
+    assert "UNION ALL" in executed
+    assert "JOIN identity_user_group_customer c ON c.group_id = m.group_id" in executed
+
+
+def test_program_manager_supervising_a_group_member_is_allowed(keys: Keys) -> None:
+    """Spec (identity-access): 'Group coverage extends a program manager's live
+    channel access' — a PGM overseeing a group member without a direct
+    assignment inherits the member's group-covered customers."""
+    connection = FakeConnection(
+        customer_assignments={},
+        program_assignments={"pgm-2": ["pm-3"]},
+        project_customers={PROJECT_A: "c-1", PROJECT_B: "c-2"},
+        group_memberships={"pm-3": ["g-2"]},
+        group_covered_customers={"g-2": ["c-2"]},
+    )
+    set_provider(FakeProvider(connection))
+    pgm_token = sign(user_claims("pgm-2", ("programManager",)), keys)
+
+    assert_allowed(
+        lambda_handler(
+            authorizer_event(
+                pgm_token,
+                operation="EVENT_SUBSCRIBE",
+                channel=f"/projects/{PROJECT_B}",
+            ),
+            None,
+        )
+    )
+    assert_denied(
+        lambda_handler(
+            authorizer_event(
+                pgm_token,
+                operation="EVENT_SUBSCRIBE",
+                channel=f"/projects/{PROJECT_A}",
+            ),
+            None,
+        )
+    )
+    executed = " ".join(sql for sql, _ in connection.executed)
+    assert (
+        "SELECT customer_key FROM identity_customer_assignment WHERE user_id = ANY(%s) "
+        "UNION ALL " in executed
+    )
+    assert "JOIN identity_user_group_customer" in executed
 
 
 def test_wildcards_publish_and_unknown_operations_are_refused(keys: Keys) -> None:

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:36:25.141Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from backend-developer",
+  "body": "Task 3.6 implemented: demo collection uses shared effective coverage via directory.customer_scope (direct union group-covered, PGM supervised union), one scope read shared with authorize via directory_scope, fail-closed 503 on directory failure; no local identity_customer_assignment SQL remains. Tests: test_demo.py 17 passed, identity-access suite 160 passed; ruff, ruff format, mypy --strict src clean. Remaining risk: rare transient where pre-read fails but authorize's repeat succeeds triggers a second scope read; no behavioral regression.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "8f2a248d-c506-4ebb-8691-692c58cef8c7",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5085"
+}

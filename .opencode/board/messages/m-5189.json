@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-31T06:25:47.694Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Re-test after F-1: add-user-groups suites green and report refreshed",
+  "body": "Re-ran the add-user-groups test stage after review fix F-1 (party-account fail-closed coverage resolution). Only openspec/changes/add-user-groups/factory/test-report.md changed in this run; no test or product code was edited. Fresh verification: party-account suite 188 passed / 93% lines including services/party-account/tests/test_reads.py::test_transient_collection_coverage_failure_fails_closed_503_with_audit (F-1 regression mapped); py-common 714/95%, identity-access 294/93%, authorizer 39/96%, seed 23 combined/92%, migrations 13/88%, contract 8.2 124 passed, contract 8.1 combined four 632 passed, 8.7 PM 316 passed, service-catalog 212 passed, security user-groups+party 45 passed (1 cloud skip), cedarpy party 29 passed, AppSync 11 passed, scope+PM policy 165 passed, integration 29 passed, infra Jest 823 passed, ui-kit 147 passed/98.7%, api-clients 15 passed, studio 338 passed/90.87%, Playwright mocked 23 passed and clean skip 23 skipped, smoke self-check exit 0, openspec strict valid. Digest stable before/after: 2401dbe12d7925a9136a71dd2383b5c233395b37b9239484e32d3b810aa2376a. Advisory F-2..F-6 recorded for follow-up per reviews (non-blocking); secret_scan_gate remains unavailable (LoginRefreshRequired); live dev/cloud suites not run (deploy not run). Verdict PASS.",
+  "refs": [
+    "openspec/changes/add-user-groups/factory/test-report.md",
+    "services/party-account/tests/test_reads.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5189",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2026-12-31T06:28:12.626Z"
+}

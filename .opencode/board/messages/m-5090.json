@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:38:30.190Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from devops-engineer",
+  "body": "Re-verified task 4.2 with no further edits: the two declared files carry the switch to galaxy_common.directory.customer_scope and group-coverage tests; amended task 4.2 notes the delivered security harness is aligned by task 8.7 [test-engineer]. Fresh runs: authorizer suite 39 passed, ruff check clean, ruff format --check clean, mypy --strict src clean. Pending outside task 4.2 write scope: tests/security/test_pm_assignment_appsync_auth.py still 1 failed, 8 passed until task 8.7 completes; no edits outside declared files; no deploy, commit or push.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "eceafca1-1ceb-4394-8b7d-22e0943e41a8",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5090"
+}

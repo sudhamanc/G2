@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T05:59:46.928Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5099",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": "4.1",
+  "subject": null,
+  "body": "party-account reads/resolution verified: party-account suite 187 passed (93% lines; reads.py 91%, resolution.py 93%), contract 124 combined pass + parity tests, security 29 passed with cedarpy (group membership, revocation, PGM union), integration test_user_groups.py 8 passed. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5153"
+}

@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-31T05:02:59.610Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 3.5 router dispatch: review new userGroup/userGroupMember/userGroupAuthority routes",
+  "body": "Added router._DISPATCH keys userGroup -> groups.handler, userGroupMember -> group_members.handler, userGroupAuthority -> group_authority.handler (exact first-segment match; user vs userGroup* does not misroute). New test file services/identity-access/tests/test_router.py: 37 tests covering dispatch per method/path, no-misroute matrix, unknown-prefix 404, real-handler end to end (POST/GET userGroup, authority probe), Client 403 on every new route, and policy outage 503 on every new route. Risky spots: test_router.py is a new file alongside the delivered test_identity_access_router.py (task text/verify named tests/test_router.py; delivered router tests left unchanged); exact-segment matching relies on _match_resource scanning segments in _DISPATCH. Checks: pytest tests/test_router.py -q (37 passed), pytest -q (294 passed), ruff check/format clean, mypy --strict src clean.",
+  "refs": [
+    "services/identity-access/src/identity_access/router.py",
+    "services/identity-access/tests/test_router.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5123",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-31T05:59:50.137Z"
+}

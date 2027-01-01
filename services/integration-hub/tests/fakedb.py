@@ -87,6 +87,11 @@ _PK: dict[str, tuple[str, ...]] = {
     # management routes authorize through galaxy_common.policy.
     "identity_audit_entry": ("actor", "action", "target", "outcome", "correlation_id"),
     "identity_customer_assignment": ("user_id", "customer_key"),
+    # add-user-groups (task 2.5): the four identity user-group tables.
+    "identity_user_group": ("id",),
+    "identity_user_group_admin": ("id",),
+    "identity_user_group_member": ("id",),
+    "identity_user_group_customer": ("id",),
     # add-capability-registry (design §3.1): capability routing tables.
     "hub_capability": ("id",),
     "hub_capability_adapter": ("id",),
@@ -109,6 +114,11 @@ _UNIQUE_23505: dict[str, tuple[tuple[str, ...], ...]] = {
     "hub_notification": (("system_id", "external_ref", "notification_id"),),
     "hub_capability": (("name",),),
     "hub_capability_route": (("capability_name", "priority"),),
+    # add-user-groups (task 2.5): the four identity user-group tables.
+    "identity_user_group": (("name_normalized",),),
+    "identity_user_group_admin": (("group_id", "user_id"),),
+    "identity_user_group_member": (("group_id", "user_id"),),
+    "identity_user_group_customer": (("group_id", "customer_key"),),
 }
 
 #: The jsonb columns (the repository binds ``json.dumps`` strings; the fake
@@ -172,6 +182,23 @@ _DEFAULTS: dict[str, dict[str, Any]] = {
     "hub_capability_route_version": {
         "changed_fields": list,
         "created_at": _now,
+    },
+    # add-user-groups (task 2.5): the four identity user-group tables.
+    "identity_user_group": {
+        "created_at": _now,
+        "updated_at": _now,
+    },
+    "identity_user_group_admin": {
+        "id": lambda: str(uuid.uuid4()),
+        "created_at": _now,
+    },
+    "identity_user_group_member": {
+        "id": lambda: str(uuid.uuid4()),
+        "added_at": _now,
+    },
+    "identity_user_group_customer": {
+        "id": lambda: str(uuid.uuid4()),
+        "added_at": _now,
     },
 }
 
@@ -306,6 +333,54 @@ class FakeDSQL:
             table, decoded
         )
 
+    def seed_group(self, group_id: str, *, name: str | None = None) -> None:
+        """Seed an ``identity_user_group`` parent row (test setup)."""
+        display = name or f"Group {group_id}"
+        self.seed(
+            "identity_user_group",
+            {
+                "id": group_id,
+                "name": display,
+                "name_normalized": display.casefold(),
+            },
+        )
+
+    def seed_group_admin(self, group_id: str, user_id: str) -> None:
+        """Seed an ``identity_user_group_admin`` row (group-admin authority)."""
+        self.seed_group(group_id)
+        self.seed(
+            "identity_user_group_admin",
+            {"id": str(uuid.uuid4()), "group_id": group_id, "user_id": user_id},
+        )
+
+    def seed_group_membership(self, group_id: str, user_id: str) -> None:
+        """Seed an ``identity_user_group_member`` row (the user joins group)."""
+        self.seed_group(group_id)
+        self.seed(
+            "identity_user_group_member",
+            {"id": str(uuid.uuid4()), "group_id": group_id, "user_id": user_id},
+        )
+
+    def seed_group_customers(self, group_id: str, customer_keys: Sequence[str]) -> None:
+        """Seed the group's ``identity_user_group_customer`` rows."""
+        self.seed_group(group_id)
+        for customer_key in customer_keys:
+            self.seed(
+                "identity_user_group_customer",
+                {
+                    "id": str(uuid.uuid4()),
+                    "group_id": group_id,
+                    "customer_key": customer_key,
+                },
+            )
+
+    def seed_customer_assignment(self, user_id: str, customer_key: str) -> None:
+        """Seed a direct ``identity_customer_assignment`` row."""
+        self.seed(
+            "identity_customer_assignment",
+            {"user_id": user_id, "customer_key": customer_key},
+        )
+
     # -- Executor protocol ------------------------------------------------------
     def execute(self, sql: str, params: Sequence[Any] | None = None) -> Result:
         p = tuple(params) if params is not None else ()
@@ -394,6 +469,9 @@ class FakeDSQL:
 
     # -- statement dispatch ------------------------------------------------------
     def _dispatch(self, sql: str, p: tuple[Any, ...], tx: _Tx) -> Result:
+        coverage = self._identity_coverage(sql, p, tx)
+        if coverage is not None:
+            return coverage
         effective = _EFFECTIVE_ROUTES_RE.match(sql)
         if effective:
             return self._effective_routes(effective, p, tx)
@@ -416,6 +494,79 @@ class FakeDSQL:
         if select:
             return self._select(select, p, tx)
         raise AssertionError(f"FakeDSQL: unsupported SQL {sql!r}")
+
+    # -- identity-directory reads (add-user-groups, task 2.5) ---------------
+    def _identity_coverage(
+        self, sql: str, p: tuple[Any, ...], tx: _Tx
+    ) -> Result | None:
+        """Answer the effective-coverage reads ``galaxy_common.directory``
+        issues: direct assignments ∪ group-covered customers (``UNION ALL`` +
+        ``JOIN``), the ``ANY(%s)`` union for a program manager's supervised
+        PMs, ``covers_customer`` and the administered-group ids."""
+        if "identity_user_group_admin" in sql:
+            user_id = str(p[0])
+            admin_rows = tx.visible_table("identity_user_group_admin").values()
+            return Result(
+                [
+                    (row.get("group_id"),)
+                    for row in admin_rows
+                    if str(row.get("user_id")) == user_id
+                ]
+            )
+        if (
+            "identity_user_group_member" not in sql
+            or "identity_user_group_customer" not in sql
+        ):
+            return None
+        assignments = list(tx.visible_table("identity_customer_assignment").values())
+        members = list(tx.visible_table("identity_user_group_member").values())
+        customers = list(tx.visible_table("identity_user_group_customer").values())
+        if "LIMIT 1" in sql:
+            # covers_customer: (user, customer, user, customer).
+            user_id, customer_key, user_id_2, customer_key_2 = p
+            direct = any(
+                str(row.get("user_id")) == str(user_id)
+                and str(row.get("customer_key")) == str(customer_key)
+                for row in assignments
+            )
+            covered = self._group_covers(
+                members, customers, str(user_id_2), str(customer_key_2)
+            )
+            return Result([(1,)] if direct or covered else [])
+        if "ANY(%s)" in sql:
+            user_ids = {str(value) for value in p[0]}
+        else:
+            user_ids = {str(p[0])}
+        rows: list[tuple[Any, ...]] = [
+            (row.get("customer_key"),)
+            for row in assignments
+            if str(row.get("user_id")) in user_ids
+        ]
+        group_ids = [
+            str(member.get("group_id"))
+            for member in members
+            if str(member.get("user_id")) in user_ids
+        ]
+        for group_id in group_ids:
+            for customer in customers:
+                if str(customer.get("group_id")) == group_id:
+                    rows.append((customer.get("customer_key"),))
+        return Result(rows)
+
+    @staticmethod
+    def _group_covers(
+        members: list[dict[str, Any]],
+        customers: list[dict[str, Any]],
+        user_id: str,
+        customer_key: str,
+    ) -> bool:
+        return any(
+            str(member.get("user_id")) == user_id
+            and str(member.get("group_id")) == str(customer.get("group_id"))
+            and str(customer.get("customer_key")) == customer_key
+            for member in members
+            for customer in customers
+        )
 
     # -- helpers -----------------------------------------------------------
     def _conditions(
@@ -643,3 +794,33 @@ class FakeProvider:
 
     def invalidate(self, conn: FakeDSQL) -> None:  # pragma: no cover
         pass
+
+
+def test_fakedb_group_coverage_resolves_through_shared_directory() -> None:
+    """Self-test (add-user-groups, task 2.5): the hub fake answers the shared
+    effective-coverage resolution (direct assignments ∪ group-covered
+    customers) as ``galaxy_common.directory`` issues it."""
+    from galaxy_common import directory
+
+    conn = FakeDSQL()
+    conn.seed(
+        "identity_customer_assignment",
+        {"user_id": "pm-1", "customer_key": "customer-a"},
+    )
+    conn.seed_group_membership("g-1", "pm-1")
+    conn.seed_group_customers("g-1", ["customer-b"])
+    provider = FakeProvider(conn)
+
+    assigned, supervised = directory.customer_scope(
+        "pm-1", ("customerProjectManager",), provider=provider
+    )
+    assert assigned == ["customer-a", "customer-b"]
+    assert supervised == []
+    assert directory.covers_customer("pm-1", "customer-b", provider=provider)
+    assert not directory.covers_customer("pm-2", "customer-b", provider=provider)
+    assert directory.customers_for_users(["pm-1", "pm-2"], provider=provider) == [
+        "customer-a",
+        "customer-b",
+    ]
+    conn.seed_group_admin("g-1", "admin-1")
+    assert directory.administered_group_ids("admin-1", provider=provider) == ["g-1"]

@@ -63,11 +63,21 @@ import type { Construct } from 'constructs';
  * `CfnPolicy`s, but D9 / §10 / the HLD component view require the
  * `sourceComponent == "party-account"` publish binding — without it the hub
  * denies `publishEvent` for this component's publisher and the party-role
- * event leg fails. This stack therefore ships SEVEN policies: the five named
- * ones, the lld-2 `name/projectManagementResolveReferenceClient` named-Client
- * permit plus `name/partyAccountPublishBinding` (the delivered
+ * event leg fails. This stack therefore ships SEVEN delivered policies: the
+ * five named ones, the lld-2 `name/projectManagementResolveReferenceClient`
+ * named-Client permit plus `name/partyAccountPublishBinding` (the delivered
  * productOrderingPublishBinding pattern). Flagged on the board for
  * technical-designer.
+ *
+ * **add-user-groups task 5.5 (m-5097):** two additive `programManager`
+ * `readPartyData` permits (`name/partyReadCollectionProgramManager`,
+ * `name/partyReadAssignedRecordProgramManager`) so a program-manager-only
+ * caller can read collections and records inside its supervised/group-covered
+ * union (`context.assignedCustomers`). Same statement shape as the delivered
+ * PM permits (resource variable + bare type name in `when`, `principal is
+ * User`, no `context has` guard); the seven delivered statements are
+ * byte-identical; no new action, resource type, schema entry, IAM grant, env
+ * var or AWS resource.
  */
 export interface PartyAccountStackProps extends cdk.StackProps {
   /** DSQL cluster endpoint (Foundation) — `GALAXY_DSQL_HOST`. */
@@ -188,6 +198,24 @@ export class PartyAccountStack extends cdk.Stack {
       '&& principal.roles.contains("customerProjectManager") ' +
       '&& context.assignedCustomers.contains(context.targetCustomer) };';
 
+    // add-user-groups task 5.5 (m-5097): the two additive `programManager`
+    // `readPartyData` permits. Same delivered shape as the PM permits above —
+    // only the role predicate differs (`programManager` instead of
+    // `customerProjectManager`). Both require `principal is User`; no Client is
+    // granted (the named-Client pins above stay unchanged). No `context has`
+    // guard: the policy helper always passes `assignedCustomers` and passes
+    // `targetCustomer` on every `PartyRecord` decision.
+    const readCollectionProgramManagerStatement =
+      'permit(principal, action == GalaxyIdentity::Action::"readPartyData", resource) ' +
+      'when { principal is User && resource is PartyCollection ' +
+      '&& principal.roles.contains("programManager") };';
+
+    const readAssignedRecordProgramManagerStatement =
+      'permit(principal, action == GalaxyIdentity::Action::"readPartyData", resource) ' +
+      'when { principal is User && resource is PartyRecord ' +
+      '&& principal.roles.contains("programManager") ' +
+      '&& context.assignedCustomers.contains(context.targetCustomer) };';
+
     const recordInteractionStatement =
       'permit(principal, action == GalaxyIdentity::Action::"recordPartyInteraction", resource) ' +
       'when { principal is User && principal.roles.contains("orderOperations") };';
@@ -234,6 +262,10 @@ export class PartyAccountStack extends cdk.Stack {
       // order's customer with its own M2M token).
       ProjectManagementResolveReferenceClient: projectManagementResolveReferenceClientStatement,
       PartyAccountPublishBinding: publishBindingStatement,
+      // add-user-groups task 5.5 (m-5097): additive programManager readPartyData
+      // permits (collections + assigned/covered records).
+      PartyReadCollectionProgramManager: readCollectionProgramManagerStatement,
+      PartyReadAssignedRecordProgramManager: readAssignedRecordProgramManagerStatement,
     };
     for (const [name, statement] of Object.entries(cedarPolicies)) {
       new verifiedpermissions.CfnPolicy(this, name, {

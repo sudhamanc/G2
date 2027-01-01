@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-31T04:07:29.114Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: Task 2.2 migration bundle copies 0015-0021 ready for review",
+  "body": "Added byte-identical copies of migrations 0015-0021 (7 files) to infra/lambda/migrations/src/galaxy_migrations/sql/ from services/identity-access/migrations/. No runner or test code changed. Risky spots: parity is enforced by infra/lambda/migrations/tests/test_migrations.py::test_bundled_sql_is_byte_identical_to_service_migrations (directory-wide set equality + byte equality); the custom resource bundledContentHash re-triggers on bundled sql changes. Check: run uv run --directory infra/lambda/migrations pytest tests -q and confirm the 7 files match sources with cmp.",
+  "refs": [
+    "infra/lambda/migrations/src/galaxy_migrations/sql/0015_identity_user_group.sql",
+    "infra/lambda/migrations/src/galaxy_migrations/sql/0016_identity_user_group_admin.sql",
+    "infra/lambda/migrations/src/galaxy_migrations/sql/0017_identity_user_group_member.sql",
+    "infra/lambda/migrations/src/galaxy_migrations/sql/0018_identity_user_group_customer.sql",
+    "infra/lambda/migrations/src/galaxy_migrations/sql/0019_idx_identity_user_group_admin_user.sql",
+    "infra/lambda/migrations/src/galaxy_migrations/sql/0020_idx_identity_user_group_member_user.sql",
+    "infra/lambda/migrations/src/galaxy_migrations/sql/0021_idx_identity_user_group_customer_customer.sql"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5039",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-31T05:59:41.196Z"
+}

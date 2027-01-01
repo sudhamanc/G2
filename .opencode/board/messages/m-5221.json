@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T05:43:19.477Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: review-security PASS from security-reviewer",
+  "body": "Round 3 security review after SMOKE-FIX-1 and SMOKE-DOCS. No product, contract, test or infra file changed since round-2 PASS; threat-model control verification and F-1 fix stand. F-1 re-verified: party-account 188 incl transient-failure regression, cedarpy party security 29, independent one-shot probe returns 503 PolicyServiceUnavailable with 0 VP calls, one request.unavailable/failed audit row (target PartyCollection), no customer key; m-5169 closed. Smoke script: coverage assertions pm-3 only; no /customerAssignment or user deactivate; only created temp groups deleted; cleanup in finally incl failed legs; --claim-project store_true off by default; static AST guards reject deploy/destroy/shell/order submission and self-check makes no network/AWS call; URL validation https execute-api us-east-2 unless --allow-url; self-check 56 PASS/0 FAIL with no token/email. Docs: no secrets/tokens/emails/ARNs/account ids/policy-store id, no destructive SQL; seeded pm-1/pm-2 assignments deliberate and not to be deleted; live rerun pending; real-VP 33/33, DSQL and force-fail checks in deploy report. Secret scan not rerun per human; recorded as FAILED WITH ACCEPTED FINDINGS over 13955 offline observations, no real secret, nothing from this change; repo secret-scan tests 15 passed. Advisory only: F-2, F-3 and new F-5 (combined-cedarpy invocation is not a documented check and fails by harness isolation; documented invocations green). Deploy-report still pending live smoke rerun. Remaining risk: accepted R-1, residuals R-2..R10, pending live smoke rerun, recorded secret-scan disposition.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "e9a0f137-9286-44a5-aecc-0ffefc9e440a",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5221"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T05:05:07.886Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from devops-engineer",
+  "body": "Wired eight contract 1.3.0 user-group routes (GET|POST /userGroup, GET|PATCH|DELETE /userGroup/{id}, POST /userGroupMember, DELETE /userGroupMember/{id}, GET /userGroupAuthority) to the existing router Lambda; routes 25->33 and Lambda permissions 25->33; IAM, env and resource inventory unchanged. Remaining risk: endpoint behavior verified by handler/contract/security tests owned downstream.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "9199b2f9-5fd4-4847-92a3-f497c0ede851",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5129"
+}

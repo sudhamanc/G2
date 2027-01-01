@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-31T03:29:48.260Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Decision: identity-access user-group commands are sync-only (AGENTS 8.2 deviation, ADR-0052)",
+  "body": "HLD Dec 6, ADR-0052. userGroup, userGroupMember and userGroupAuthority plus the extended user search are sync REST only under TMF630 conventions: no SQS command queue, no DLQ, no consumer, no EventBridge rule, no events emitted or consumed. The 8.2 invariants hold in full: Idempotency-Key required on every command, replay returns the original result, single idempotent handler behind tmf_handler, TMF Error model, fail-closed Cedar before work, same-transaction audit, X-Correlation-Id. Seam preserved for a later queue in front of the same domain handlers. Follows ADR-0021 decision 6, ADR-0029 and ADR-0034. Alternatives rejected: add a queue now (no async producer or consumer; idle-shaped surface), async-only (screen needs immediate 4xx/2xx), emit group events (identity-access emits none; coverage is decision-time).",
+  "refs": [
+    "docs/adr/0052-user-group-commands-sync-only.md",
+    "openspec/changes/add-user-groups/design.md"
+  ],
+  "to": [],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5002"
+}

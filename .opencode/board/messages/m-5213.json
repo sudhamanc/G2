@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T05:38:55.984Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5207",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "SMOKE-FIX-1 reviewed and verified locally: uv run python scripts/smoke_user_groups.py --self-check exits 0 with 56 PASS / 0 FAIL (dev-shape pm-1/pm-2 coverage, pm-3 precondition, temporary pm-3-admin group proves admin designation grants no coverage and is deleted, finally cleanup after failed legs, --claim-project opt-in off by default, 403 body/correlation/permissive PATCH/no-revoke/503/static-guard controls all PASS); ruff check and ruff format --check clean. The smoke-script mapping and SMOKE-FIX-1 self-check evidence are recorded in openspec/changes/add-user-groups/factory/test-report.md (Verdict PASS, digest 52b0a6df723ce30fc4f036ce6eb325912eb7028dfe085630475c2d11bb0c622a). All suites re-run fresh after the smoke/docs updates remain green: party-account 188/93%, py-common 714/95%, identity-access 294/93%, authorizer 39/96%, seed 23 combined/92%, migrations 13/88%, contract 8.2 124, contract combined four 632, 8.7 PM 316, service catalog 212, security 45 + 1 cloud skip (cedarpy 29, AppSync 11, scope+PM policy 165), integration 29, infra 823, ui-kit 147/98.7%, api-clients 15, studio 338/90.87%, Playwright mocked 23 and clean skip 23 skipped, openspec strict valid. No live smoke or secret scan run in this test stage (deploy-stage gate per instructions).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5213"
+}

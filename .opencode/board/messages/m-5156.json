@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-31T05:59:48.207Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5106",
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Studio query hooks verified: apps/studio 338 passed (usersAndGroupsQueries tests included; queries.ts 84.87% lines), mocked Playwright spec 23 passed. Report: factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5156"
+}

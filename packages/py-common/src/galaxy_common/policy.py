@@ -22,15 +22,27 @@ Flow (design › ``galaxy_common.policy``):
    → ``denied`` audit + TMF 403; VP timeout/throttling/error → ``failed``
    audit + TMF 503.
 
+**Group authority context (add-user-groups task 1.2; ADR-0051):** opt-in. A
+call site that passes ``group_authority=True`` (or ``group_authority_scope``)
+gets ``context["administeredGroups"]`` — a Cedar set present even when empty —
+and ``target_group`` adds ``context["targetGroup"]`` (string). The ids come
+from ``group_authority_scope`` when supplied (already resolved by
+``directory.resolve_scope`` — one read per request), otherwise for a
+``group_authority=True`` user principal from
+``directory.administered_group_ids``. A client principal gets no group context.
+With the new parameters at their defaults the context is byte-identical to the
+delivered helper and zero extra queries run.
+
 **Directory provider (board m-2674; ADR-0034):** a component that owns a
 **dedicated** DSQL cluster passes ``directory_provider`` (a provider for the
 shared Foundation cluster that holds the identity-access directory tables).
-When set, the three identity-directory interactions — the ``assignedCustomers``
-fetch, the programManager supervision resolution and the deny/503 audit write —
-run through it, while the component's domain data keeps its own ``provider``.
-The default ``None`` routes everything through ``provider`` — byte-identical
-behaviour for every shared-cluster component. Cedar stays fail closed either
-way: a directory outage fails the decision closed (503), never open.
+When set, the identity-directory interactions — the ``assignedCustomers``
+fetch, the programManager supervision resolution, the opt-in administered-groups
+read and the deny/503 audit write — run through it, while the component's
+domain data keeps its own ``provider``. The default ``None`` routes everything
+through ``provider`` — byte-identical behaviour for every shared-cluster
+component. Cedar stays fail closed either way: a directory outage fails the
+decision closed (503), never open.
 
 **TM-05:** if the deny/503 audit write itself fails, the failure propagates as
 a contained TMF 500 — the request **stays denied** (the helper never returns
@@ -46,13 +58,13 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
 from galaxy_common.auth import Caller, current_caller
 from galaxy_common.db import ConnectionProvider, transaction
-from galaxy_common.directory import customer_scope
+from galaxy_common.directory import administered_group_ids, customer_scope
 from galaxy_common.observability import get_correlation, new_correlation_id
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 
@@ -84,10 +96,19 @@ _ACTION_ENTITY_TYPE = "GalaxyIdentity::Action"
 _COLLECTION_RESOURCE_ID = "collection"
 
 #: Decision-context keys owned by the helper (TM-03, scope-order-reads-to-
-#: assigned-customers): a call site may not supply them through ``extra_context``
-#: — the dedicated parameters are authoritative.
+#: assigned-customers; add-user-groups task 1.2): a call site may not supply
+#: them through ``extra_context`` — the dedicated parameters are authoritative.
+#: ``administeredGroups`` and ``targetGroup`` are the opt-in group-authority
+#: keys (ADR-0051).
 _RESERVED_CONTEXT_KEYS = frozenset(
-    {"assignedCustomers", "supervisedPMs", "targetCustomer", "targetCustomers"}
+    {
+        "assignedCustomers",
+        "supervisedPMs",
+        "targetCustomer",
+        "targetCustomers",
+        "administeredGroups",
+        "targetGroup",
+    }
 )
 
 #: Verified Permissions call timeout (seconds) — one attempt, no retry.
@@ -280,6 +301,9 @@ def authorize(
     provider: ConnectionProvider | None = None,
     directory_provider: ConnectionProvider | None = None,
     directory_scope: tuple[list[str], list[str]] | None = None,
+    group_authority: bool = False,
+    target_group: str | None = None,
+    group_authority_scope: Sequence[str] | None = None,
 ) -> None:
     """Decide one request; return only on an explicit ALLOW, else raise.
 
@@ -326,6 +350,17 @@ def authorize(
     authorization and row-filtering share **one** directory read instead of
     resolving the identical scope twice. User principals only; ignored for
     client callers (no assignments context).
+
+    Group authority (add-user-groups task 1.2; ADR-0051) — opt-in, user
+    principals only: ``group_authority=True`` adds
+    ``context["administeredGroups"]`` (a Cedar set, present even when empty)
+    from ``directory.administered_group_ids(caller.subject,
+    provider=dir_provider)``; ``group_authority_scope`` supplies the ids
+    already resolved by ``directory.resolve_scope`` (one read per request) and
+    skips the directory read; ``target_group`` adds the string key
+    ``context["targetGroup"]``. ``administeredGroups`` and ``targetGroup`` are
+    reserved keys like the delivered ones. A client principal gets no group
+    context. Defaults leave the context byte-identical with zero extra queries.
     """
     # 1. The verified caller (the handler authenticated first).
     caller = current_caller()
@@ -379,6 +414,7 @@ def authorize(
     dir_provider = directory_provider if directory_provider is not None else provider
     assigned_customers: list[str] = []
     supervised_pms: list[str] = []
+    administered_groups: list[str] = []
     directory_failed = False
     if caller.kind == "user":
         # ADR-0024 decision 3 (add-pm-assignment-and-checklists): decision-time
@@ -409,6 +445,26 @@ def authorize(
                     extra={"action": action, "target": target},
                 )
                 directory_failed = True
+        # Opt-in group authority (add-user-groups task 1.2; ADR-0051): the
+        # administered ids come from the caller's already-resolved scope when
+        # given (one read per request), else from the directory only when the
+        # call site opts in. Zero extra queries at the defaults.
+        if group_authority_scope is not None:
+            administered_groups = list(group_authority_scope)
+        elif group_authority and not directory_failed:
+            try:
+                administered_groups = administered_group_ids(
+                    caller.subject, provider=dir_provider
+                )
+            except Exception as exc:
+                # Same fail-closed path as the coverage read (TM-02): the
+                # group-authority read is part of the decision context.
+                _logger.warning(
+                    "identity directory read failed; failing closed",
+                    exc_info=exc,
+                    extra={"action": action, "target": target},
+                )
+                directory_failed = True
 
     # 4. Context (CedarValue-typed for contextMap). Build from extra_context
     #    first, then overlay the dedicated keys so the decision-time scope and
@@ -431,6 +487,13 @@ def authorize(
         context["targetCustomer"] = _to_cedar_value(target_customer)
     if target_customers is not None:
         context["targetCustomers"] = _to_cedar_value(sorted(set(target_customers)))
+    # Opt-in group authority (add-user-groups task 1.2; ADR-0051): user
+    # principals only (a Client gets no group context). administeredGroups is
+    # present even when empty — the permits test !isEmpty()/contains.
+    if caller.kind == "user" and (group_authority or group_authority_scope is not None):
+        context["administeredGroups"] = _to_cedar_value(administered_groups)
+    if caller.kind == "user" and target_group is not None:
+        context["targetGroup"] = _to_cedar_value(target_group)
 
     # TM-01 defense-in-depth (add-catalog-effective-dates-and-promotion): an
     # authoring evaluation must carry the environment key. A call site that

@@ -69,16 +69,22 @@ sys.path.insert(0, str(ROOT / "tests" / "contract"))
 # block is deliberately NOT isort-ordered (I001 suppressed).
 from party_account_wsgi import (  # noqa: I001
     ADMIN_CALLER,
+    CUSTOMER_A_ID,
     CUSTOMER_B_ID,
+    GROUP_PM_CALLER,
     IDEMPOTENCY_TABLE,
     ORDER_OPERATIONS_CALLER,
     OTHER_CLIENT_CALLER,
+    PGM_CALLER,
     PM_CALLER,
     PRODUCT_ORDERING_M2M_CALLER,
     call,
     dsql,
     idempotency_table_env,
+    remove_group_member,
     reset_harness,
+    seed_group_coverage,
+    seed_program_assignment,
     set_caller,
 )
 from party_account import deps
@@ -153,16 +159,24 @@ class DeployedCedarSemantics:
             # is a wildcard). NEVER a blanket `principal is Client`.
             if kind == "Client" and entity_id == PRODUCT_ORDERING_M2M_CLIENT_ID:
                 return IsAuthorizedResult(decision="ALLOW")
-            if kind == "User" and "customerProjectManager" in roles:
+            # The delivered PM permits + the two additive programManager
+            # readPartyData permits (add-user-groups task 5.5): the role
+            # admits the collection, and the per-item permit requires the
+            # target customer in context.assignedCustomers (the supervised
+            # union for a program manager).
+            if kind == "User" and (
+                "customerProjectManager" in roles or "programManager" in roles
+            ):
                 if resource_type == "PartyCollection":
-                    # PM may read the collections — the handler row-filters.
+                    # The role admits the collection — the handler row-filters.
                     return IsAuthorizedResult(decision="ALLOW")
                 if resource_type == "PartyRecord":
-                    # PM may read a record only for an ASSIGNED customer.
+                    # The record is allowed only for a covered customer.
                     if target is not None and target in assigned:
                         return IsAuthorizedResult(decision="ALLOW")
                     return IsAuthorizedResult(decision="IMPLICIT_DENY")
-            # Any other principal (another Client, a non-PM user) is denied.
+            # Any other principal (another Client, a user holding neither
+            # customerProjectManager, programManager nor admin) is denied.
             return IsAuthorizedResult(decision="IMPLICIT_DENY")
 
         if action_id == "recordPartyInteraction":
@@ -474,6 +488,155 @@ def test_c_pm_party_role_collection_row_filtered(
     assert result.status == 200
     for item in result.body:
         assert item["customerExternalId"] == "customer-a"
+
+
+# ===========================================================================
+# (g) group coverage (add-user-groups task 8.3) — the coverage basis
+# ===========================================================================
+
+
+def test_g_group_membership_grants_customer_party_role_and_account_plus_resolution(
+    deployed_cedar: DeployedCedarSemantics,
+) -> None:
+    """Spec: 'Group membership grants customer and party data on the next
+    request' — pm-2 (group member of g-1 covering customer-b, no direct
+    assignment) reads only customer-b references from the customer, party-role
+    and account collections, reads customer-b's item, and resolves customer-b's
+    party role through resolvePartyContext."""
+    seed_group_coverage(
+        "g-1",
+        members=["pm-two-contract-sub"],
+        covered_customers=["customer-b"],
+    )
+    set_caller(GROUP_PM_CALLER)
+
+    customers = call("GET", "/tmf-api/customerManagement/v5/customer")
+    assert customers.status == 200, customers.body
+    assert {item["name"] for item in customers.body} == {"Globex Corporation"}
+    assert "Acme" not in str(customers.body)
+
+    roles = call("GET", "/tmf-api/partyManagement/v5/partyRole")
+    assert roles.status == 200, roles.body
+    assert {item["customerExternalId"] for item in roles.body} == {"customer-b"}
+
+    accounts = call("GET", "/tmf-api/accountManagement/v5/account")
+    assert accounts.status == 200, accounts.body
+    assert {item["customerExternalId"] for item in accounts.body} == {"customer-b"}
+
+    item = call("GET", f"/tmf-api/customerManagement/v5/customer/{CUSTOMER_B_ID}")
+    assert item.status == 200, item.body
+    assert item.body["name"] == "Globex Corporation"
+    reference = call("GET", "/galaxy/party-account/v1/reference/customer/customer-b")
+    assert reference.status == 200, reference.body
+    assert reference.body["name"] == "Globex Corporation"
+
+    resolved = call(
+        "POST",
+        "/galaxy/party-account/v1/resolvePartyContext",
+        headers={"Idempotency-Key": "key-grp-resolve"},
+        json_body={
+            "relatedParty": [{"role": "siteContact", "externalId": "ext-party-8"}]
+        },
+    )
+    assert resolved.status == 200, resolved.body
+    assert [entry["externalId"] for entry in resolved.body["resolved"]] == [
+        "ext-party-8"
+    ]
+    assert resolved.body["unresolvable"] == []
+
+
+def test_g_direct_read_outside_group_coverage_is_403_no_item_data(
+    deployed_cedar: DeployedCedarSemantics,
+) -> None:
+    """Spec: 'Direct party read outside group coverage is forbidden' — a
+    customer reference of customer-a (outside the group's coverage) is 403
+    with no item data, for both the direct item and the reference lookup."""
+    seed_group_coverage(
+        "g-1",
+        members=["pm-two-contract-sub"],
+        covered_customers=["customer-b"],
+    )
+    set_caller(GROUP_PM_CALLER)
+
+    denied = call("GET", f"/tmf-api/customerManagement/v5/customer/{CUSTOMER_A_ID}")
+    _assert_tmf_error(denied, 403)
+    assert "Acme" not in str(denied.body)
+    assert "customer-a" not in str(denied.body)
+
+    reference = call("GET", "/galaxy/party-account/v1/reference/customer/customer-a")
+    _assert_tmf_error(reference, 403)
+    assert "Acme" not in str(reference.body)
+    assert "customer-a" not in str(reference.body)
+
+
+def test_g_leaving_a_group_revokes_party_data_on_next_request(
+    deployed_cedar: DeployedCedarSemantics,
+) -> None:
+    """Spec: 'Leaving a group revokes party data on the next request' — after
+    the membership is removed, the collection is empty and the direct read is
+    403 with no item data."""
+    seed_group_coverage(
+        "g-1",
+        members=["pm-two-contract-sub"],
+        covered_customers=["customer-b"],
+    )
+    set_caller(GROUP_PM_CALLER)
+    before = call("GET", "/tmf-api/customerManagement/v5/customer")
+    assert before.status == 200
+    assert {item["name"] for item in before.body} == {"Globex Corporation"}
+
+    remove_group_member("g-1", "pm-two-contract-sub")
+    after = call("GET", "/tmf-api/customerManagement/v5/customer")
+    assert after.status == 200
+    assert after.body == []
+    assert after.headers["x-total-count"] == "0"
+    denied = call("GET", f"/tmf-api/customerManagement/v5/customer/{CUSTOMER_B_ID}")
+    _assert_tmf_error(denied, 403)
+    assert "Globex" not in str(denied.body)
+    reference = call("GET", "/galaxy/party-account/v1/reference/customer/customer-b")
+    _assert_tmf_error(reference, 403)
+    assert "Globex" not in str(reference.body)
+
+
+def test_g_pgm_supervised_union_includes_group_coverage(
+    deployed_cedar: DeployedCedarSemantics,
+) -> None:
+    """Spec: 'Group coverage extends a program manager's supervised union for
+    party data' — pgm-1 (programManager only) oversees pm-two (group member
+    covering customer-b, no direct assignment); the customer collection returns
+    customer-b's reference, the item is allowed and resolution resolves
+    customer-b's party role; customer-a remains denied."""
+    seed_group_coverage(
+        "g-1",
+        members=["pm-two-contract-sub"],
+        covered_customers=["customer-b"],
+    )
+    seed_program_assignment("pgm-contract-sub", "pm-two-contract-sub")
+    set_caller(PGM_CALLER)
+
+    customers = call("GET", "/tmf-api/customerManagement/v5/customer")
+    assert customers.status == 200, customers.body
+    assert {item["name"] for item in customers.body} == {"Globex Corporation"}
+    assert customers.headers["x-total-count"] == "1"
+
+    allowed = call("GET", f"/tmf-api/customerManagement/v5/customer/{CUSTOMER_B_ID}")
+    assert allowed.status == 200, allowed.body
+    denied = call("GET", f"/tmf-api/customerManagement/v5/customer/{CUSTOMER_A_ID}")
+    _assert_tmf_error(denied, 403)
+    assert "Acme" not in str(denied.body)
+
+    resolved = call(
+        "POST",
+        "/galaxy/party-account/v1/resolvePartyContext",
+        headers={"Idempotency-Key": "key-pgm-grp-resolve"},
+        json_body={
+            "relatedParty": [{"role": "siteContact", "externalId": "ext-party-8"}]
+        },
+    )
+    assert resolved.status == 200, resolved.body
+    assert [entry["externalId"] for entry in resolved.body["resolved"]] == [
+        "ext-party-8"
+    ]
 
 
 # ===========================================================================
@@ -799,6 +962,11 @@ permit(principal, action == GalaxyIdentity::Action::"readPartyData", GalaxyIdent
 permit(principal, action == GalaxyIdentity::Action::"readPartyData", GalaxyIdentity::PartyRecord)
   when { principal is User && principal.roles.contains("customerProjectManager")
     && context.assignedCustomers.contains(context.targetCustomer) };
+permit(principal, action == GalaxyIdentity::Action::"readPartyData", GalaxyIdentity::PartyCollection)
+  when { principal is User && principal.roles.contains("programManager") };
+permit(principal, action == GalaxyIdentity::Action::"readPartyData", GalaxyIdentity::PartyRecord)
+  when { principal is User && principal.roles.contains("programManager")
+    && context.assignedCustomers.contains(context.targetCustomer) };
 permit(principal, action == GalaxyIdentity::Action::"recordPartyInteraction", resource)
   when { principal is User && principal.roles.contains("orderOperations") };
 permit(principal, action == GalaxyIdentity::Action::"triggerReferenceSync", resource)
@@ -931,6 +1099,16 @@ def _build_cedar_engine():
             "parents": [],
         },
         {
+            "uid": {"__entity": {"type": "GalaxyIdentity::User", "id": "pgm-1"}},
+            "attrs": {"roles": ["programManager"]},
+            "parents": [],
+        },
+        {
+            "uid": {"__entity": {"type": "GalaxyIdentity::User", "id": "plain-1"}},
+            "attrs": {"roles": []},
+            "parents": [],
+        },
+        {
             "uid": {
                 "__entity": {
                     "type": "GalaxyIdentity::Client",
@@ -1049,6 +1227,105 @@ def test_real_cedar_named_client_permit_and_pm_scoping() -> None:
     assert assigned == "Allow"
     assert unassigned == "Deny"
 
+    # add-user-groups task 5.5 / 8.3 — the two additive programManager
+    # readPartyData permits: the collection is allowed for programManager;
+    # the record is allowed only when the target customer is in
+    # context.assignedCustomers (the supervised union), regardless of set
+    # order.
+    assert (
+        _cedar_decide(
+            policy_set,
+            schema,
+            entities,
+            principal_type="User",
+            principal_id="pgm-1",
+            action="readPartyData",
+            resource_type="PartyCollection",
+            context={"assignedCustomers": ["customer-b"]},
+        )
+        == "Allow"
+    )
+    assert (
+        _cedar_decide(
+            policy_set,
+            schema,
+            entities,
+            principal_type="User",
+            principal_id="pgm-1",
+            action="readPartyData",
+            resource_type="PartyRecord",
+            resource_id="record-b",
+            context={
+                "assignedCustomers": ["customer-b", "customer-a"],
+                "targetCustomer": "customer-b",
+            },
+        )
+        == "Allow"
+    )
+    assert (
+        _cedar_decide(
+            policy_set,
+            schema,
+            entities,
+            principal_type="User",
+            principal_id="pgm-1",
+            action="readPartyData",
+            resource_type="PartyRecord",
+            resource_id="record-c",
+            context={
+                "assignedCustomers": ["customer-b", "customer-a"],
+                "targetCustomer": "customer-c",
+            },
+        )
+        == "Deny"
+    )
+
+    # A user holding neither customerProjectManager, programManager nor admin
+    # is denied on both collection and record; a Client other than the named
+    # pin stays denied (unchanged).
+    assert (
+        _cedar_decide(
+            policy_set,
+            schema,
+            entities,
+            principal_type="User",
+            principal_id="plain-1",
+            action="readPartyData",
+            resource_type="PartyCollection",
+            context={"assignedCustomers": ["customer-b"]},
+        )
+        == "Deny"
+    )
+    assert (
+        _cedar_decide(
+            policy_set,
+            schema,
+            entities,
+            principal_type="User",
+            principal_id="plain-1",
+            action="readPartyData",
+            resource_type="PartyRecord",
+            resource_id="record-b",
+            context={
+                "assignedCustomers": ["customer-b"],
+                "targetCustomer": "customer-b",
+            },
+        )
+        == "Deny"
+    )
+    assert (
+        _cedar_decide(
+            policy_set,
+            schema,
+            entities,
+            principal_type="Client",
+            principal_id="client-someone-else-m2m",
+            action="readPartyData",
+            resource_type="PartyCollection",
+        )
+        == "Deny"
+    )
+
     # The admin permit covers everything.
     assert (
         _cedar_decide(
@@ -1073,10 +1350,13 @@ def test_cedar_policy_text_matches_the_stack() -> None:
     # stack source (the mirror is a faithful copy, modulo whitespace).
     fragments = [
         'principal.roles.contains("customerProjectManager")',
+        'principal.roles.contains("programManager")',
         "context.assignedCustomers.contains(context.targetCustomer)",
         'principal.roles.contains("orderOperations")',
         'principal.roles.contains("admin")',
         'principal == Client::"${props.productOrderingM2mClientId}"',
+        "partyReadCollectionProgramManager",
+        "partyReadAssignedRecordProgramManager",
     ]
     for fragment in fragments:
         assert fragment in stack, (

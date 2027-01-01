@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:52:02.647Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: plan PASS from delivery-planner",
+  "body": "Amended tasks.md only for the m-5097 decision. New build task 5.5 [devops-engineer] adds the two additive programManager readPartyData permits (partyReadCollectionProgramManager, partyReadAssignedRecordProgramManager) in infra/lib/party-account-stack.ts with nine-policy/statement pins in infra/test/party-account-stack.test.ts, delivered seven statements byte-identical. Task 5.4 reworded keeping its checked state and DSQL/env pin. 8.1 adds PGM_CALLER fixture; 8.3 adds deployed-Cedar and real-Cedar PGM obligations. Global constraints updated. Strict validation passes; dispatch exits 0 with ready 5.5; role-scope sweep 0 violations; plan 40 tasks (19 open, 21 checked).",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "4664fe71-8255-480a-a460-29473a46be0f",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5112"
+}

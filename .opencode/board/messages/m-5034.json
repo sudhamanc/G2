@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:04:42.463Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from devops-engineer",
+  "body": "Task 5.3 done: Studio CloudFront behavior forwards /tmf-api/identityAccessManagement/* and Studio runtime config carries VITE_IDENTITY_ACCESS_API_BASE_URL='/'(Portal runtime config and path list unchanged; CSP/WAF/origins unchanged). Test-first red then green; full infra suite 810 tests, typecheck, lint and cdk-nag-clean synth pass. Only the two declared files modified by this task. Remaining risk: apps/studio was not built during synth (placeholder page used), so Studio runtime-config test (6.2) will read the key; no deploy performed.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "7bd46d76-2438-44e0-adf9-41e86bd8f35d",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5034"
+}

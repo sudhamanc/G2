@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-31T04:45:11.129Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-user-groups: build PASS from backend-developer",
+  "body": "Task 3.4 implemented: GET /user?search= directory search (admin all matching, group admin active only, email-only LIKE with escaped wildcards, email NULL never matches, status combined by AND with non-admin effective active, 400 before any VP call, 403/503 fail-closed, paging/fields). Only users.py and test_users.py changed; all five package checks pass. Remaining risk: contract WSGI harness (task 8.1) still needs the search path exercised.",
+  "refs": [],
+  "to": [],
+  "change": "add-user-groups",
+  "run": "4d5cb095-ae3b-4ba5-bc11-d7888e2bce5d",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5103"
+}

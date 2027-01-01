@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-31T06:12:28.165Z",
+  "author": "security-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: party-account collection row filter fails open on a transient coverage-read failure",
+  "body": "sev major (review-security). services/party-account/src/party_account/reads.py list_customers/list_party_roles/list_accounts (:346-353, :408-415, :466-473) swallow a coverage-read failure and then run the collection query unfiltered.\n\nPattern: try: scope = _collection_row_filter() except Exception: scope = None; _authorize_collection(directory_scope=scope); assigned = scope[0] if scope is not None else None. None is overloaded: it means both 'row filter not applicable (admin/M2M)' and 'coverage read failed'. If the first read fails transiently and authorize()'s own repeat read succeeds (two separate DSQL transactions), authorize returns ALLOW and assigned is None, so repository.list_*(row_filter=None) returns every customer's rows to a non-admin PM/programManager. Reproduced on the in-memory harness: caller user-pm2 (covered only for customer-b via group g-1) gets HTTP 200 listing customer-a, customer-b and customer-c. The shipped test test_collection_directory_failure_fails_closed_503_policy_unavailable only injects a persistent failure (dsql._fail_on), so both reads fail -> 503.\n\nViolates threat-model I-6 / E-12 / D-3 (directory failure must fail closed; row filter and Cedar context use the same resolved scope).\n\nFix: compute applies = row_filter_applies() once; after _authorize_collection, if applies and scope is None raise TMF 503 PolicyServiceUnavailable and write a request.unavailable audit row, returning no rows. Never call repository.list_*(row_filter=None) when row_filter_applies() is True. Add a flaky-once coverage-read test asserting 503, zero rows and the audit row. services/identity-access/src/identity_access/demo.py:225 shows the safe shape (re-read / let the failure propagate).",
+  "refs": [
+    "services/party-account/src/party_account/reads.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "security-reviewer",
+  "id": "m-5169",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-31T06:19:26.590Z",
+  "verifiedBy": "security-reviewer",
+  "verifiedTs": "2026-12-31T06:27:32.613Z",
+  "closedTs": "2026-12-31T06:27:32.817Z"
+}

@@ -59,9 +59,13 @@ schemathesis = pytest.importorskip(
 
 from hypothesis import settings as _hypothesis_settings
 from identity_wsgi import (
+    GROUP_ADMIN_CALLER,
+    PLAIN_USER_CALLER,
     app,
     call,
+    caller_injection,
     reset_harness,
+    set_caller,
     set_policy,
     table_rows,
 )
@@ -127,6 +131,21 @@ def _isolate_operation_state() -> None:
     """
     reset_harness()
     _clear_idempotency_table()
+
+
+@pytest.fixture(autouse=True)
+def _identity_caller_injection() -> object:
+    """Keep the identity-access caller injection active for every test.
+
+    Other contract harnesses replace ``galaxy_common.handler.authenticate``
+    process-wide at import (the last-imported harness wins), so a combined
+    contract run would otherwise inject another component's caller and turn
+    the explicit admin shape tests into 403s. The harness context manager
+    re-applies the identity-access fake and restores the previous one
+    afterwards (m-0200 pattern).
+    """
+    with caller_injection():
+        yield
 
 
 #: True only while this module's moto-backed idempotency table is active. The
@@ -235,6 +254,13 @@ def test_identity_access_api_conforms_to_contract(case) -> None:
         "/userRole",
         "/customerAssignment",
         "/programAssignment",
+        # add-user-groups: create bodies reference existing active users and
+        # known demo customers; the handler correctly answers 400 for
+        # references absent from the seeded inventory (spec 'Invalid group
+        # payload is refused' / 'Group admin adds an unknown user or an
+        # existing member').
+        "/userGroup",
+        "/userGroupMember",
     }:
         excluded_checks.append(positive_data_acceptance)
     case.call_and_validate(excluded_checks=excluded_checks)
@@ -464,3 +490,77 @@ def test_program_assignment_unknown_and_malformed_ids_404() -> None:
         headers={"Idempotency-Key": "key-pgm-del-unknown"},
     )
     _assert_tmf_error(delete_unknown, 404)
+
+
+# ===========================================================================
+# Explicit shape tests — GET /user?search= (add-user-groups identity-access
+# 1.3.0, task 8.2)
+# ===========================================================================
+
+
+def test_user_search_validation_and_status_interaction() -> None:
+    """Spec scenarios: 'Group admin searches users to pick members' /
+    'A caller with neither admin nor group-admin authority cannot search users'
+    / 'Admin searches every user' — contract 1.3.0 GET /user?search=:
+    blank, whitespace and >100-character terms are 400 InvalidInput; the admin
+    matches active and disabled users by email substring; search combines with
+    status by AND; a non-admin sees active users only (status=disabled is 200
+    empty); a caller with neither authority is 403; search absent keeps the
+    delivered admin-only list unchanged."""
+    users = "/user"
+    with caller_injection():
+        # Validation before any policy call.
+        for term in ("", "   ", "x" * 101):
+            bad = call("GET", f"{users}?search={term}")
+            _assert_tmf_error(bad, 400)
+            assert bad.body["reason"] == "InvalidInput"
+
+        # Admin search by email substring: disabled users are included.
+        disabled = call("GET", f"{users}?search=disabled@")
+        assert disabled.status == 200, disabled.body
+        assert [item["id"] for item in disabled.body] == ["disabled-contract-sub"]
+        assert disabled.headers["x-total-count"] == "1"
+        assert disabled.headers["x-result-count"] == "1"
+
+        # search + status combines by AND for an admin.
+        active = call("GET", f"{users}?search=@example.com&status=active")
+        assert active.status == 200
+        assert "disabled-contract-sub" not in [item["id"] for item in active.body]
+        assert active.headers["x-total-count"] == str(len(active.body))
+        disabled_only = call("GET", f"{users}?search=@example.com&status=disabled")
+        assert [item["id"] for item in disabled_only.body] == ["disabled-contract-sub"]
+
+        # Group admin: active users only; status=disabled → 200 empty.
+        call(
+            "POST",
+            "/userGroup",
+            headers={"Idempotency-Key": "key-search-group"},
+            json_body={
+                "name": "Connectivity PMs",
+                "administrators": [{"id": "group-admin-contract-sub"}],
+            },
+        )
+        set_caller(GROUP_ADMIN_CALLER)
+        group_admin = call("GET", f"{users}?search=pm")
+        assert group_admin.status == 200, group_admin.body
+        assert {item["id"] for item in group_admin.body} == {
+            "pm-contract-sub",
+            "pm-two-contract-sub",
+        }
+        assert all("roles" not in item for item in group_admin.body)
+        empty_disabled = call("GET", f"{users}?search=pm&status=disabled")
+        assert empty_disabled.status == 200
+        assert empty_disabled.body == []
+
+        # Neither authority → 403.
+        set_caller(PLAIN_USER_CALLER)
+        _assert_tmf_error(call("GET", f"{users}?search=pm"), 403)
+
+        # search absent keeps the delivered admin-only list (non-admin 403).
+        reset_harness()
+        set_caller(PLAIN_USER_CALLER)
+        _assert_tmf_error(call("GET", users), 403)
+        reset_harness()
+        delivered = call("GET", users)
+        assert delivered.status == 200
+        assert delivered.headers["x-total-count"] == "7"

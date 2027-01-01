@@ -45,7 +45,9 @@ from project_management_wsgi import (  # noqa: I001
     caller_injection,
     dsql,
     idempotency_table_env,
+    remove_group_member,
     reset_harness,
+    seed_group_coverage,
     set_caller,
     table_rows,
 )
@@ -307,7 +309,10 @@ def test_manual_assignment_fails_closed_503_when_directory_unreachable_no_owner_
     with the owner unchanged, no history row and no event (never assigns
     unvalidated)."""
     _seed_extra_users()
-    dsql()._fail_on = "FROM identity_user"
+    # Match only the identity_user status read (directory._SELECT_USER_STATUS),
+    # not the shared effective-coverage query over identity_user_group* (which
+    # would fail earlier inside authorize as 503 PolicyServiceUnavailable).
+    dsql()._fail_on = "FROM identity_user WHERE"
     for method_path, body in (
         (
             f"{BASE}/customerProject/{PROJ_A_ID}/assign",
@@ -408,7 +413,9 @@ def test_rule_directory_outage_fails_safe_emits_targetLookupFailed(
     503, never blocks creation): creation succeeds, the project is in the
     queue, and the skip metric carries ``targetLookupFailed``."""
     _seed_rule(priority=1, customer="c-1", target=PM_CALLER.subject)
-    dsql()._fail_on = "FROM identity_user"
+    # Boundary-specific fail injection: the identity_user status read only (the
+    # shared coverage query over identity_user_group* must not fire here).
+    dsql()._fail_on = "FROM identity_user WHERE"
     created = _create_project("c-1", "Directory outage", key="key-rule-outage")
     assert created.status == 201, created.body
     assert created.body["ownerUserId"] is None
@@ -469,6 +476,111 @@ def test_rule_with_valid_covering_target_assigns_owner_removes_queue_and_records
 # ===========================================================================
 # 3. The queue stays summary-only and lists only owner-less projects
 # ===========================================================================
+
+
+def test_group_coverage_grants_claim_and_assign_target_coverage() -> None:
+    """Spec (identity-access): 'Group coverage satisfies the claim and
+    assignment target check' — a PM who covers c-2 only through group
+    membership claims a c-2 project; a group-covered PM is a valid assign
+    target; removal revokes both on the next request and a group admin who is
+    not a member is not a valid target."""
+    # Claim: pm-contract-sub has no direct c-2 assignment; g-1 covers c-2.
+    seed_group_coverage(
+        "g-1",
+        members=[PM_CALLER.subject],
+        covered_customers=["c-2"],
+    )
+    set_caller(PM_CALLER)
+    claimed = call(
+        "POST",
+        f"{BASE}/customerProject/{PROJ_B_ID}/claim",
+        headers=_idem("key-group-claim"),
+    )
+    assert claimed.status == 200, claimed.body
+    assert claimed.body["ownerUserId"] == PM_CALLER.subject
+    assert len(_history_rows()) == 1
+    assert _history_rows()[0]["mode"] == "claim"
+
+    # Revocation: a second c-2 project cannot be claimed after removal.
+    fresh_after_claim = "b1c2d3e4-0000-4000-8000-000000000021"
+    _seed_project(fresh_after_claim, "c-2")
+    remove_group_member("g-1", PM_CALLER.subject)
+    revoked = call(
+        "POST",
+        f"{BASE}/customerProject/{fresh_after_claim}/claim",
+        headers=_idem("key-group-claim-revoked"),
+    )
+    _assert_error(revoked, 400, "InvalidTarget")
+    assert call("GET", f"{BASE}/customerProject/{fresh_after_claim}").body[
+        "ownerUserId"
+    ] is None
+
+    # Assign target: a group-covered PM is a valid target for a c-2 project.
+    group_target = "pm-group-target"
+    admin_only = "pm-group-admin-only"
+    dsql().seed(
+        "identity_user",
+        [
+            {"user_id": group_target, "status": "active"},
+            {"user_id": admin_only, "status": "active"},
+        ],
+    )
+    dsql().seed(
+        "identity_user_role",
+        [
+            {"user_id": group_target, "role_id": "role-pm"},
+            {"user_id": admin_only, "role_id": "role-pm"},
+        ],
+    )
+    seed_group_coverage("g-2", members=[group_target], covered_customers=["c-2"])
+    # admin_only administers g-3 covering c-2 but is not a member — being a
+    # group admin grants no coverage.
+    seed_group_coverage("g-3", covered_customers=["c-2"])
+    dsql().seed(
+        "identity_user_group_admin",
+        [
+            {
+                "id": "a0000000-0000-4000-8000-000000000011",
+                "group_id": "g-3",
+                "user_id": admin_only,
+                "created_at": "2026-12-06T18:00:00+00:00",
+            }
+        ],
+    )
+
+    assign_project = "b1c2d3e4-0000-4000-8000-000000000022"
+    _seed_project(assign_project, "c-2")
+    assigned = call(
+        "POST",
+        f"{BASE}/customerProject/{assign_project}/assign",
+        headers=_idem("key-group-assign"),
+        json_body={"targetOwner": group_target},
+    )
+    assert assigned.status == 200, assigned.body
+    assert assigned.body["ownerUserId"] == group_target
+
+    # Group admin designation alone is not target coverage.
+    admin_project = "b1c2d3e4-0000-4000-8000-000000000023"
+    _seed_project(admin_project, "c-2")
+    rejected = call(
+        "POST",
+        f"{BASE}/customerProject/{admin_project}/assign",
+        headers=_idem("key-group-admin-assign"),
+        json_body={"targetOwner": admin_only},
+    )
+    _assert_error(rejected, 400, "InvalidTarget")
+
+    # Removal revokes target coverage on the next assignment.
+    revoke_project = "b1c2d3e4-0000-4000-8000-000000000024"
+    _seed_project(revoke_project, "c-2")
+    remove_group_member("g-2", group_target)
+    revoked_target = call(
+        "POST",
+        f"{BASE}/customerProject/{revoke_project}/assign",
+        headers=_idem("key-group-assign-revoked"),
+        json_body={"targetOwner": group_target},
+    )
+    _assert_error(revoked_target, 400, "InvalidTarget")
 
 
 def test_queue_lists_only_ownerless_projects_and_carries_only_summary_fields() -> None:

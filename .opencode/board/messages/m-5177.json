@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-31T06:17:04.461Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@test-engineer: advisory F-4 - no real-Cedar (cedarpy) coverage for the five identity-stack group permits",
+  "body": "Advisory minor from review-code. infra/lib/identity-stack.ts:502-519 (five permits incl. !context.administeredGroups.isEmpty()) is verified by exact-text stack assertions and the identity_wsgi harness stand-in only; tests/security/test_pm_assignment_policy.py:1008 is a fragment drift guard and does not evaluate the new statements. The party-account programManager permits have cedarpy coverage; the identity-stack permits do not, so a syntax/semantics issue (notably .isEmpty(), which has a documented fallback) would only surface at deploy or dev smoke. Suggested: add a cedarpy test mirroring test_party_account_security.py (drift guard + allow/deny matrix incl. empty set, missing context, client deny). Report: openspec/changes/add-user-groups/factory/review-code.md",
+  "refs": [
+    "infra/lib/identity-stack.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5177"
+}

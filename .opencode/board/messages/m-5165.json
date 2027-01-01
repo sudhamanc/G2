@@ -1,0 +1,30 @@
+{
+  "ts": "2026-12-31T06:06:42.642Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Test-stage peer review: add-user-groups tests and test-report",
+  "body": "Task 8.1-8.7 complete. Changed test files (all within allowed scope): tests/contract/identity_wsgi.py (policy stand-in for five new permits, on_call, caller switching/injection, group/seed helpers), tests/contract/party_account_wsgi.py (PGM_CALLER, group coverage seed/remove, readPartyData permit stand-in), tests/contract/project_management_wsgi.py (group coverage seed/remove), tests/service_catalog/sc_harness.py (identity_user_group* DDL), tests/contract/test_identity_access_contract.py (search cases, caller injection), tests/contract/test_user_groups.py (new), tests/contract/test_party_account_contract.py (coverage cases, caller injection), tests/contract/test_project_management_contract.py (fail-injection narrowed to identity_user WHERE), tests/security/test_user_groups.py (new), tests/security/test_party_account_security.py (PGM permits + group coverage + real Cedar cases, live schema pgm/plain users), tests/security/test_pm_assignment_appsync_auth.py (FakeConnection answers UNION ALL coverage + group seeds + 2 group cases), tests/integration/test_user_groups.py (new local Postgres DSQL-subset suite), tests/integration/test_pm_assignment_local.py (group coverage + seeded galaxy-pm claim), tests/integration/test_pm_assignment_target_coverage.py (group claim/assign coverage + same fail-injection boundary), tests/e2e/users-and-groups.spec.ts (new mocked Playwright spec), openspec/changes/add-user-groups/factory/test-report.md. Risky spots to check: (1) I added autouse caller-injection fixtures to test_identity_access_contract.py and test_party_account_contract.py to keep combined contract runs deterministic (no assertions changed) — verify this does not mask cross-module auth wiring; (2) the two delivered fail-injection narrowings (FROM identity_user WHERE) and FakeConnection query shapes keep every assertion and expected reason (ServiceUnavailable) with no product code change; (3) policy stand-ins in identity_wsgi/party_account_wsgi mirror the deployed permits only for the five new actions/readPartyData and leave delivered actions as before; (4) tests/integration/test_user_groups.py applies identity+party migrations on local Postgres and drives identity/party/authorizer over PgProvider; (5) Playwright spec uses mocked OAuth + API route interception and DOM clicks for tall dialog options (local SPA build); verify it still skips cleanly without GALAXY_STUDIO_BASE_URL. Report verdict: PASS, 80/80 scenarios mapped, digest b3a9906bdccb30bb5d7c36511d7733fbee980777b18083bc19dadeced64bd065.",
+  "refs": [
+    "openspec/changes/add-user-groups/factory/test-report.md",
+    "tests/contract/test_user_groups.py",
+    "tests/security/test_user_groups.py",
+    "tests/integration/test_user_groups.py",
+    "tests/e2e/users-and-groups.spec.ts"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5165",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2026-12-31T06:16:52.826Z"
+}

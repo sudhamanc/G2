@@ -79,6 +79,7 @@ function studioEnv(overrides: Partial<StudioEnv> = {}): StudioEnv {
     productCatalogApiBaseUrl: '',
     serviceCatalogApiBaseUrl: '',
     orchestrationApiBaseUrl: '',
+    identityAccessApiBaseUrl: '',
     appsyncEventsUrl: null,
     ...overrides,
   };
@@ -254,6 +255,15 @@ function OrchestrationProbe() {
   return <div data-testid="orchestration-probe" />;
 }
 
+function IdentityAccessProbe() {
+  const api = useApi();
+  const hasClient = Boolean(api.identityAccess);
+  useEffect(() => {
+    if (hasClient) void api.identityAccess.GET('/userGroupAuthority');
+  }, [api, hasClient]);
+  return <div data-testid="identity-access-probe" data-has-client={String(hasClient)} />;
+}
+
 describe('studio__shell__app_provider_wiring', () => {
   it('mounts the Studio LiveEventsProvider above its children and shows the stale banner when no endpoint is configured', () => {
     render(
@@ -293,6 +303,35 @@ describe('studio__shell__app_provider_wiring', () => {
     await waitFor(() => expect(seen.length).toBeGreaterThan(0));
     expect(seen[0]).toBe(
       'https://orchestration.example.test/tmf-api/processFlowManagement/v4/processFlow?limit=100',
+    );
+  });
+
+  it('passes identityAccessApiBaseUrl to the generated identity-access client', async () => {
+    const seen: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        seen.push(request.url);
+        return new Response(JSON.stringify({ platformAdmin: false, groupAdmin: false }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    );
+
+    render(
+      <AppProviders
+        env={studioEnv({ identityAccessApiBaseUrl: 'https://identity.example.test' })}
+      >
+        <IdentityAccessProbe />
+      </AppProviders>,
+    );
+
+    expect(screen.getByTestId('identity-access-probe')).toHaveAttribute('data-has-client', 'true');
+    await waitFor(() => expect(seen.length).toBeGreaterThan(0));
+    expect(seen[0]).toBe(
+      'https://identity.example.test/tmf-api/identityAccessManagement/v1/userGroupAuthority',
     );
   });
 });

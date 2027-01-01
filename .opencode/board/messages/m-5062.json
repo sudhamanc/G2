@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-31T04:14:15.577Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: add-user-groups task 1.2 opt-in group authority context in policy.authorize",
+  "body": "Task 1.2 done. Changed only packages/py-common/src/galaxy_common/policy.py and packages/py-common/tests/test_policy.py. authorize() gains keyword-only group_authority=False, target_group=None, group_authority_scope=None; administeredGroups and targetGroup joined _RESERVED_CONTEXT_KEYS (extra_context injection raises ValueError before VP/audit); user principals get context.administeredGroups (Cedar set present even when empty) from group_authority_scope when given else directory.administered_group_ids when group_authority=True (failure sets directory_failed -> one request.unavailable audit + 503 PolicyServiceUnavailable, contained 500 if audit write fails), target_group adds context.targetGroup; Client principals get no group keys; defaults byte-identical with zero group reads. Risky spots to check: the elif group_authority and not directory_failed guard skips the group read when coverage resolution already failed; directory_scope + group_authority_scope together run zero directory reads; the condition for administeredGroups is group_authority or group_authority_scope is not None. Checks in this checkout: uv run --directory packages/py-common pytest tests/test_policy.py tests -q (714 passed); ruff check . clean; ruff format --check . clean; mypy --strict src clean. Please confirm against design Shared resolution and policy helper (Q4) and threat-model S-3/E-7/E-12.",
+  "refs": [
+    "packages/py-common/src/galaxy_common/policy.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5062",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-31T05:59:43.312Z"
+}

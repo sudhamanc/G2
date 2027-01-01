@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-31T06:17:00.139Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: advisory F-6 nit - search pattern casefold vs SQL lower",
+  "body": "Advisory nit from review-code. services/identity-access/src/identity_access/users.py:184 builds the LIKE pattern with search.casefold() while the predicate uses lower(email); for non-ASCII input they differ (false negative only, wildcards still escaped). Suggested: use search.lower() or fold both sides the same way. Report: openspec/changes/add-user-groups/factory/review-code.md",
+  "refs": [
+    "services/identity-access/src/identity_access/users.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5175"
+}

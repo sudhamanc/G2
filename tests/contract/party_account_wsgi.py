@@ -134,6 +134,16 @@ ORDER_OPERATIONS_CALLER = Caller(
     kind="user", subject="ops-contract-sub", roles=("orderOperations",)
 )
 
+#: A user holding only the programManager role (add-user-groups task 8.1:
+#: the PGM supervised-union coverage cases).
+PGM_CALLER = Caller(kind="user", subject="pgm-contract-sub", roles=("programManager",))
+
+#: A group-covered project manager: no direct assignment; the tests seed a
+#: group membership and covered customers for it.
+GROUP_PM_CALLER = Caller(
+    kind="user", subject="pm-two-contract-sub", roles=("customerProjectManager",)
+)
+
 #: The product-ordering M2M client (the named-Client readPartyData permit —
 #: TM-PA-01).
 PRODUCT_ORDERING_M2M_CALLER = Caller(
@@ -158,19 +168,74 @@ SEED_TS = datetime(2026, 12, 6, 18, 0, 0, tzinfo=UTC)
 SYSTEM_OF_RECORD = "party-simulator"
 
 
+def _roles_of(record: dict[str, Any]) -> list[str]:
+    """The principal's roles as the inline Cedar entity carries them."""
+    entities = record.get("entities") or []
+    principal = record.get("principal") or {}
+    for entity in entities:
+        identifier = entity.get("identifier") or {}
+        if (
+            identifier.get("entityType") == "User"
+            and identifier.get("entityId") == principal.get("entityId")
+        ):
+            roles = (entity.get("attributes") or {}).get("roles") or {}
+            return [
+                str(item.get("string"))
+                for item in roles.get("set") or []
+                if isinstance(item, dict) and "string" in item
+            ]
+    return []
+
+
+def _cedar_set(record: dict[str, Any], key: str) -> list[str]:
+    value = (record.get("context") or {}).get(key) or {}
+    return [
+        str(item.get("string"))
+        for item in value.get("set") or []
+        if isinstance(item, dict) and "string" in item
+    ]
+
+
 class _ScriptedPolicyClient:
     """Policy client with a scriptable decision (healthy harness: ALLOW).
 
     ``set_policy(decision=...)`` scripts an ``EXPLICIT_DENY`` (→ 403) and
     ``set_policy(raises=...)`` scripts an unavailable policy service (→ 503
-    fail closed). The default is an explicit ALLOW. The real-Cedar evaluation
-    of the deployed policy set lives in the security suite, not here.
+    fail closed). The default is an explicit ALLOW for the admin caller.
+
+    For a non-admin user caller the default ALLOW is replaced by a
+    store-independent stand-in for the delivered ``readPartyData`` permits
+    (add-user-groups task 8.2 coverage-basis cases): the collection permits
+    admit ``customerProjectManager`` / ``programManager``; the per-item permit
+    (``PartyRecord``) allows only when ``context.assignedCustomers`` contains
+    ``context.targetCustomer``. Admins pass via ``adminFullAccess``. The
+    real-Cedar verification stays in tests/security/test_party_account_security.py.
     """
 
     def __init__(self) -> None:
         self.decision = "ALLOW"
         self.raises: Exception | None = None
         self.calls: list[dict[str, Any]] = []
+
+    def _evaluate_read_party_data(self, record: dict[str, Any]) -> str:
+        principal = record.get("principal") or {}
+        if principal.get("entityType") != "User":
+            return "ALLOW"
+        roles = _roles_of(record)
+        if "admin" in roles:
+            return "ALLOW"
+        if not (
+            "customerProjectManager" in roles or "programManager" in roles
+        ):
+            return "IMPLICIT_DENY"
+        resource = (record.get("resource") or {}).get("entityType")
+        if resource == "PartyRecord":
+            target = ((record.get("context") or {}).get("targetCustomer") or {}).get(
+                "string"
+            )
+            assigned = _cedar_set(record, "assignedCustomers")
+            return "ALLOW" if target is not None and target in assigned else "IMPLICIT_DENY"
+        return "ALLOW"
 
     def is_authorized(
         self,
@@ -182,18 +247,20 @@ class _ScriptedPolicyClient:
         context: dict[str, Any],
         entities: list[dict[str, Any]] | None,
     ) -> IsAuthorizedResult:
-        self.calls.append(
-            {
-                "policy_store_id": policy_store_id,
-                "principal": principal,
-                "action": action,
-                "resource": resource,
-                "context": context,
-                "entities": entities,
-            }
-        )
+        record = {
+            "policy_store_id": policy_store_id,
+            "principal": principal,
+            "action": action,
+            "resource": resource,
+            "context": context,
+            "entities": entities,
+        }
+        self.calls.append(record)
         if self.raises is not None:
             raise self.raises
+        action_id = (action or {}).get("actionId")
+        if self.decision == "ALLOW" and action_id == "readPartyData":
+            return IsAuthorizedResult(decision=self._evaluate_read_party_data(record))
         return IsAuthorizedResult(decision=self.decision)
 
 
@@ -496,6 +563,56 @@ def set_caller(caller: Caller) -> None:
     """Switch the injected verified caller (the scoping / machine legs)."""
     global _caller
     _caller = caller
+
+
+def seed_group_coverage(
+    group_id: str,
+    *,
+    members: Iterable[str] = (),
+    covered_customers: Iterable[str] = (),
+) -> None:
+    """Seed a user group's members and covered customers (effective coverage).
+
+    The in-memory DSQL fake resolves the shared ``UNION ALL`` coverage query
+    from the four ``identity_user_group*`` tables, so a seeded membership
+    grants and a removed one revokes on the next request.
+    """
+    assert _conn is not None
+    _conn.seed_group(group_id)
+    for user_id in members:
+        _conn.seed_group_membership(group_id, user_id)
+    _conn.seed_group_customers(group_id, list(covered_customers))
+
+
+def remove_group_member(group_id: str, user_id: str) -> None:
+    """Remove one membership row (the revocation leg)."""
+    assert _conn is not None
+    _conn.tables["identity_user_group_member"] = [
+        row
+        for row in _conn.tables.get("identity_user_group_member", [])
+        if not (
+            str(row.get("group_id")) == str(group_id)
+            and str(row.get("user_id")) == str(user_id)
+        )
+    ]
+
+
+def seed_program_assignment(
+    program_manager_user_id: str, project_manager_user_id: str
+) -> None:
+    """Seed an ``identity_program_assignment`` row (program-manager union)."""
+    assert _conn is not None
+    _conn.seed(
+        "identity_program_assignment",
+        [
+            {
+                "id": str(uuid.uuid4()),
+                "program_manager_user_id": program_manager_user_id,
+                "project_manager_user_id": project_manager_user_id,
+                "assigned_at": SEED_TS,
+            }
+        ],
+    )
 
 
 def published_envelopes() -> list[dict[str, Any]]:

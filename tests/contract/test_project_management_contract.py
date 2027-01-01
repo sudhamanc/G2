@@ -3029,7 +3029,12 @@ def test_assignment_to_invalid_or_uncovered_target_is_400_invalid_target(
 def test_assignment_fails_closed_503_when_identity_directory_unreachable() -> None:
     """Spec: 'Assignment fails closed when the identity directory is
     unreachable' — 503 ``ServiceUnavailable`` and the owner is unchanged."""
-    dsql()._fail_on = "FROM identity_user"
+    # Task 8.7: match only the identity_user status read
+    # (directory._SELECT_USER_STATUS = "SELECT status FROM identity_user WHERE
+    # user_id = %s"), not the shared coverage query that also reads
+    # identity_user_group_member / identity_user_group_customer (which returns
+    # 503 PolicyServiceUnavailable earlier inside authorize()).
+    dsql()._fail_on = "FROM identity_user WHERE"
     result = call(
         "POST",
         f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}/assign",

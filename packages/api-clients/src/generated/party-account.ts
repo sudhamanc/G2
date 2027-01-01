@@ -14,7 +14,7 @@ export interface paths {
         /**
          * List customer references
          * @description Returns the projected customer references (TMF629 v5 `customer`), read-only. Every reference identifies its system of record through `externalId` (`owner` = the system-of-record identifier, `id` = the external id) and reports its `lastSyncedAt` timestamp. Supports `offset` / `limit` paging with `X-Total-Count` / `X-Result-Count` headers, `fields=` attribute selection, and filtering by `externalId` and `name`.
-         *     **PM scoping:** a customer-project-manager caller receives only the references of assigned customers (the handler row-filters on the assigned customer keys); an admin sees all. A PM filtering by an **unassigned** customer's `externalId` is rejected with a TMF `403`.
+         *     **PM scoping (coverage basis):** a customer-project-manager caller receives only references of **covered** customers — customers assigned directly to the caller plus every customer covered by a user group the caller is a member of (for a program manager, the supervised union over its supervised project managers' effective coverage), resolved at decision time from the shared identity directory; the handler row-filters on the covered customer keys. An admin sees all. A PM filtering by an **uncovered** customer's `externalId` is rejected with a TMF `403`.
          */
         get: operations["listCustomer"];
         put?: never;
@@ -34,7 +34,7 @@ export interface paths {
         };
         /**
          * Read one customer reference
-         * @description Returns the customer reference with the given platform id, read-only. An unknown id is a TMF `404`. **PM scoping:** a direct request for an unassigned customer's reference is rejected with a TMF `403` carrying no item data (the per-item policy decision names the item's customer).
+         * @description Returns the customer reference with the given platform id, read-only. An unknown id is a TMF `404`. **PM scoping (coverage basis):** a direct request for an **uncovered** customer's reference — outside the caller's effective coverage (direct assignments plus user-group-covered customers; for a program manager the supervised union) — is rejected with a TMF `403` carrying no item data (the per-item policy decision names the item's customer).
          */
         get: operations["getCustomer"];
         put?: never;
@@ -55,7 +55,7 @@ export interface paths {
         /**
          * List party-role references
          * @description Returns the projected party-role references (TMF632 v5 `partyRole`), read-only. Every reference identifies its system of record through `externalId` and reports its `lastSyncedAt` timestamp and the customer it belongs to (`customerExternalId`). Supports `offset` / `limit` paging with totals headers, `fields=` selection, and filtering by `externalId`, `name` and `customerExternalId`.
-         *     **PM scoping:** a customer-project-manager caller receives only the references whose `customerExternalId` is an assigned customer (the handler row-filters); an admin sees all. A PM filtering by an **unassigned** `customerExternalId` is rejected with a TMF `403`.
+         *     **PM scoping (coverage basis):** a customer-project-manager caller receives only the references whose `customerExternalId` is a **covered** customer — assigned directly or covered by a user group the caller is a member of (for a program manager, the supervised union over its supervised project managers' effective coverage), resolved at decision time from the shared identity directory; the handler row-filters. An admin sees all. A PM filtering by an **uncovered** `customerExternalId` is rejected with a TMF `403`.
          */
         get: operations["listPartyRole"];
         put?: never;
@@ -75,7 +75,7 @@ export interface paths {
         };
         /**
          * Read one party-role reference
-         * @description Returns the party-role reference with the given platform id, read-only. An unknown id is a TMF `404`. **PM scoping:** a direct request for an unassigned customer's party role is rejected with a TMF `403` carrying no item data.
+         * @description Returns the party-role reference with the given platform id, read-only. An unknown id is a TMF `404`. **PM scoping (coverage basis):** a direct request for an **uncovered** customer's party role — outside the caller's effective coverage (direct assignments plus user-group-covered customers; for a program manager the supervised union) — is rejected with a TMF `403` carrying no item data.
          */
         get: operations["getPartyRole"];
         put?: never;
@@ -96,7 +96,7 @@ export interface paths {
         /**
          * List account (billing-account) references
          * @description Returns the projected account references (TMF666 v5 `account`, used for billing accounts), read-only. Every reference identifies its system of record through `externalId` and reports its `lastSyncedAt` timestamp and the customer it belongs to (`customerExternalId`). Supports `offset` / `limit` paging with totals headers, `fields=` selection, and filtering by `externalId`, `name` and `customerExternalId`.
-         *     **PM scoping:** a customer-project-manager caller receives only the references whose `customerExternalId` is an assigned customer (the handler row-filters); an admin sees all. A PM filtering by an **unassigned** `customerExternalId` is rejected with a TMF `403`.
+         *     **PM scoping (coverage basis):** a customer-project-manager caller receives only the references whose `customerExternalId` is a **covered** customer — assigned directly or covered by a user group the caller is a member of (for a program manager, the supervised union over its supervised project managers' effective coverage), resolved at decision time from the shared identity directory; the handler row-filters. An admin sees all. A PM filtering by an **uncovered** `customerExternalId` is rejected with a TMF `403`.
          */
         get: operations["listAccount"];
         put?: never;
@@ -116,7 +116,7 @@ export interface paths {
         };
         /**
          * Read one account reference
-         * @description Returns the account reference with the given platform id, read-only. An unknown id is a TMF `404`. **PM scoping:** a direct request for an unassigned customer's account is rejected with a TMF `403` carrying no item data.
+         * @description Returns the account reference with the given platform id, read-only. An unknown id is a TMF `404`. **PM scoping (coverage basis):** a direct request for an **uncovered** customer's account — outside the caller's effective coverage (direct assignments plus user-group-covered customers; for a program manager the supervised union) — is rejected with a TMF `403` carrying no item data.
          */
         get: operations["getAccount"];
         put?: never;
@@ -137,7 +137,7 @@ export interface paths {
         /**
          * Resolve one reference by its system-of-record external id
          * @description **Galaxy extension.** Resolves a single reference by the external id it carries in its system of record — the "resolve a customer / party role / account by external identifier" operation. Returns the reference (including its id, name and the identifier of the system of record) or a TMF `404` **naming the id** when the external id exists in no registered system of record. If the same external id is projected under more than one system of record — a state the design allows, the projection's unique key being `(system_of_record, external_id)` — the reference is **ambiguous** and the operation returns a TMF `409` (`reason: StateConflict`); no row is ever picked arbitrarily. **No reference is ever invented.**
-         *     **Authorization:** this returns the **full** resource (including a party role's `characteristic[]`), so it is **not** authentication-only — it makes the same per-item `readPartyData` decision as the direct-item `getCustomer` / `getPartyRole` / `getAccount` reads (the item's customer is named in the policy context). A customer-project-manager caller is scoped to assigned customers: a request for an unassigned customer's reference is rejected with a TMF `403` carrying **no item data**. Admins and the order-intake M2M client pass.
+         *     **Authorization:** this returns the **full** resource (including a party role's `characteristic[]`), so it is **not** authentication-only — it makes the same per-item `readPartyData` decision as the direct-item `getCustomer` / `getPartyRole` / `getAccount` reads (the item's customer is named in the policy context). A customer-project-manager caller is scoped to its **effective coverage** (customers assigned directly plus customers covered by a user group the caller is a member of; for a program manager the supervised union over its supervised project managers' effective coverage, resolved at decision time from the shared identity directory): a request for an **uncovered** customer's reference is rejected with a TMF `403` carrying **no item data**. Admins and the order-intake M2M client pass.
          */
         get: operations["resolveReferenceByExternalId"];
         put?: never;
@@ -160,7 +160,7 @@ export interface paths {
         /**
          * Resolve an order's party context
          * @description **Galaxy extension.** Resolves an order's party context: given the order's `relatedParty` entries and `billingAccount` reference, returns the resolved references plus an explicit list of unresolvable references with a reason each. **It is a pure read** — it writes nothing, so no partial context is ever left behind, and **no reference is ever invented**. Enforcement at order acceptance (rejecting an order with an unresolvable billing account) is `product-ordering`' obligation, not this component's.
-         *     Available over sync REST and the async SQS channel sharing one idempotent handler; the `Idempotency-Key` header is **required** — a duplicate submission with the same key returns the original result and performs no second resolution. Authentication-only (no customer-scoping decision), but on the sync REST path a **user principal** (customer project manager) has its resolution **row-filtered to the assigned customers**: a reference outside the caller's assigned scope is reported `unresolvable` (`reason: notFound`), indistinguishable from an unknown id, so no cross-customer name or existence is disclosed. Admins and the order-intake M2M path are not row-filtered. A malformed reference fails validation with a TMF `400` naming the offending reference and produces no result.
+         *     Available over sync REST and the async SQS channel sharing one idempotent handler; the `Idempotency-Key` header is **required** — a duplicate submission with the same key returns the original result and performs no second resolution. Authentication-only (no customer-scoping decision), but on the sync REST path a **user principal** (customer project manager) has its resolution **row-filtered to the caller's covered customers** — customers assigned directly plus customers covered by a user group the caller is a member of (for a program manager the supervised union), resolved at decision time from the shared identity directory: a reference outside the caller's coverage is reported `unresolvable` (`reason: notFound`), indistinguishable from an unknown id, so no cross-customer name or existence is disclosed. Admins and the order-intake M2M path are not row-filtered. A malformed reference fails validation with a TMF `400` naming the offending reference and produces no result.
          */
         post: operations["resolvePartyContext"];
         delete?: never;

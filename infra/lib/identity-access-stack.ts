@@ -195,6 +195,17 @@ export class IdentityAccessStack extends cdk.Stack {
       { path: `${base}/user`, methods: [HttpMethod.GET] },
       { path: `${base}/user/{id}`, methods: [HttpMethod.GET] },
       { path: `${base}/user/{id}/deactivate`, methods: [HttpMethod.POST] },
+      // add-user-groups (task 5.2): user group resources (contract 1.3.0).
+      // Routes only — the router's existing VP/DSQL/idempotency/Cognito grants
+      // and environment variables already cover the four new DSQL tables.
+      { path: `${base}/userGroup`, methods: [HttpMethod.GET, HttpMethod.POST] },
+      {
+        path: `${base}/userGroup/{id}`,
+        methods: [HttpMethod.GET, HttpMethod.PATCH, HttpMethod.DELETE],
+      },
+      { path: `${base}/userGroupMember`, methods: [HttpMethod.POST] },
+      { path: `${base}/userGroupMember/{id}`, methods: [HttpMethod.DELETE] },
+      { path: `${base}/userGroupAuthority`, methods: [HttpMethod.GET] },
       { path: `${base}/customerAssignment`, methods: [HttpMethod.GET, HttpMethod.POST] },
       { path: `${base}/customerAssignment/{id}`, methods: [HttpMethod.GET, HttpMethod.DELETE] },
       { path: `${base}/programAssignment`, methods: [HttpMethod.GET, HttpMethod.POST] },

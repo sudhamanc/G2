@@ -1,8 +1,10 @@
 openapi: 3.1.0
 info:
   title: Galaxy Identity & Access Management API
-  summary: TMF672-shaped administration of users, roles and PM-to-customer assignments, plus the customer-scoped demonstration collection
-  version: 1.2.0
+  summary: >
+    TMF672-shaped administration of users, roles, user groups, group members and
+    PM-to-customer assignments, plus the customer-scoped demonstration collection
+  version: 1.3.0
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -26,6 +28,19 @@ info:
       exist upstream.
     - **Galaxy-extended resources** (`user`, `customerAssignment`,
       `auditEntry`, `demoCustomer`, `demoCustomerRecord`) in TMF630 style.
+    - **User groups (Galaxy extension, 1.3.0):** `userGroup` (name,
+      administrators, members and covered customers), `userGroupMember` (the
+      membership-change surface for platform admins and group admins) and the
+      read-only `userGroupAuthority` probe, plus a `search` filter on
+      `GET /user` for the member picker. A member of a group covers the group's
+      covered customers on the member's **next** request (effective coverage =
+      direct assignments ∪ group-covered customers); a group admin (a user
+      listed in a group's `administrators`) reads the groups they administer,
+      searches active users and adds or removes members of those groups only.
+      Group administration is decided by the policy service (fail closed),
+      each change is audited in the same transaction and takes effect on the
+      next decision (no cache, no redeploy). User-group commands are
+      synchronous REST only (ADR-0052) and emit **no event**.
     - The **security scheme** declared below (`cognitoBearer`) is the standard
       security scheme every Galaxy component contract references: a Cognito-issued
       JWT access token (RS256), from the authorization-code + PKCE flow for users
@@ -76,6 +91,21 @@ tags:
     description: Galaxy-extended seeded customer registry (validates assignment targets).
   - name: demoCustomerRecord
     description: Galaxy-extended customer-scoped demonstration collection.
+  - name: userGroup
+    description: >
+      Galaxy-extended user groups — a named group of users (members) that covers
+      customers for its members, with one or more administrators
+      (TMF672-shaped, TMF630 style). Platform admins manage groups; a group admin
+      reads the groups they administer.
+  - name: userGroupMember
+    description: >
+      Galaxy-extended membership of a user in a user group. Platform admins and
+      an administrator of the target group add and remove members; a membership
+      grants the group's covered customers on the next request.
+  - name: userGroupAuthority
+    description: >
+      Galaxy-extended read-only authority probe for the Studio Users and groups
+      screen — two booleans, no group or user data.
 paths:
   /role:
     get:
@@ -452,7 +482,13 @@ paths:
       description: >
         Returns a paginated list of users mirrored from the user directory, with
         their status (`active` / `disabled`). Supports `offset` / `limit` paging
-        and `fields=` attribute selection. Admin-readable.
+        and `fields=` attribute selection. Without `search` the operation is the
+        delivered admin-only list (decided by `manageIdentity`; a non-admin
+        caller is rejected with a TMF `403`). With `search` the request is
+        decided by `searchDirectoryUsers`: platform admins see all matching
+        users, a group admin sees matching **active** users only. Every returned
+        item is a `User` resource (`id`, `email`, `status` and timestamps only —
+        never role assignments or direct customer assignments).
       tags: [user]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -462,10 +498,26 @@ paths:
         - name: status
           in: query
           required: false
-          description: Filter by user status.
+          description: Filter by user status (combines with `search` by AND).
           schema:
             type: string
             enum: [active, disabled]
+        - name: search
+          in: query
+          required: false
+          description: >
+            Case-insensitive substring of the user's email, used to search the
+            directory for users to pick as group members or admins. A present
+            empty or whitespace-only value, or a value longer than 100
+            characters, is rejected with a TMF `400` (`InvalidInput`). Combines
+            with `status` (AND); for a non-admin (group-admin) caller the
+            effective status filter is `active`, so `search=…&status=disabled`
+            returns an empty page. Users without an email match only when
+            `search` is absent.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
       responses:
         "200":
           description: A page of users.
@@ -553,6 +605,500 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /userGroup:
+    get:
+      operationId: listUserGroup
+      summary: List user groups
+      description: >
+        Returns a paginated list of user groups (name, administrators, members,
+        covered customers). Supports `offset` / `limit` paging and `fields=`
+        attribute selection. A platform admin sees every group; a group admin
+        sees only the groups they administer (the handler row-filters the page
+        to the administered groups); a caller who is neither a platform admin
+        nor an administrator of any group is rejected with a TMF `403` and no
+        group data is returned.
+      tags: [userGroup]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Fields"
+      responses:
+        "200":
+          description: A page of user groups.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserGroupCollection"
+              examples:
+                list:
+                  summary: A group with an administrator, one member and one covered customer
+                  value:
+                    - id: "5f5b1f42-0000-4000-8000-000000000101"
+                      href: "/tmf-api/identityAccessManagement/v1/userGroup/5f5b1f42-0000-4000-8000-000000000101"
+                      "@type": "UserGroup"
+                      name: "Connectivity PMs"
+                      administrators:
+                        - id: "pm-1-sub"
+                          href: "/tmf-api/identityAccessManagement/v1/user/pm-1-sub"
+                          "@type": "User"
+                      members:
+                        - id: "9a7c2b1d-0000-4000-8000-000000000201"
+                          href: "/tmf-api/identityAccessManagement/v1/userGroupMember/9a7c2b1d-0000-4000-8000-000000000201"
+                          "@type": "UserGroupMember"
+                          user:
+                            id: "pm-2-sub"
+                            href: "/tmf-api/identityAccessManagement/v1/user/pm-2-sub"
+                            "@type": "User"
+                          addedAt: "2026-12-30T09:15:00Z"
+                      coveredCustomers:
+                        - id: "customer-b"
+                          href: "/tmf-api/identityAccessManagement/v1/demoCustomer/customer-b"
+                          "@type": "DemoCustomer"
+                      createdAt: "2026-12-30T09:00:00Z"
+                      updatedAt: "2026-12-30T09:15:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: createUserGroup
+      summary: Create a user group
+      description: >
+        Creates a user group with its administrators, members and covered
+        customers. Platform-admin only (`manageUserGroup`; a non-admin is
+        rejected with a TMF `403` before any read and no group is created).
+        Requires an `Idempotency-Key`; a repeat with the same key returns the
+        original status and body and creates exactly one group. The name is
+        trimmed, must be non-blank, at most 200 characters, and unique
+        case-insensitively (duplicate → `409`). At least one existing active
+        user must be named as an administrator (`administrators` `minItems: 1`
+        → otherwise `400`); members must be existing active users and covered
+        customers existing `demoCustomer` keys (unknown reference → `400`, no
+        group created). Returns `201` with a `Location` header.
+      tags: [userGroup]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserGroupCreate"
+            examples:
+              create:
+                summary: Create a group with one administrator and one covered customer
+                value:
+                  name: "Connectivity PMs"
+                  administrators:
+                    - id: "pm-1-sub"
+                  members: []
+                  coveredCustomers:
+                    - id: "customer-b"
+      responses:
+        "201":
+          description: The created user group.
+          headers:
+            Location:
+              description: URI of the created user group.
+              schema:
+                type: string
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserGroup"
+              examples:
+                created:
+                  summary: Created group
+                  value:
+                    id: "5f5b1f42-0000-4000-8000-000000000101"
+                    href: "/tmf-api/identityAccessManagement/v1/userGroup/5f5b1f42-0000-4000-8000-000000000101"
+                    "@type": "UserGroup"
+                    name: "Connectivity PMs"
+                    administrators:
+                      - id: "pm-1-sub"
+                        href: "/tmf-api/identityAccessManagement/v1/user/pm-1-sub"
+                        "@type": "User"
+                    members: []
+                    coveredCustomers:
+                      - id: "customer-b"
+                        href: "/tmf-api/identityAccessManagement/v1/demoCustomer/customer-b"
+                        "@type": "DemoCustomer"
+                    createdAt: "2026-12-30T09:00:00Z"
+                    updatedAt: "2026-12-30T09:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /userGroup/{id}:
+    parameters:
+      - $ref: "#/components/parameters/UserGroupId"
+    get:
+      operationId: getUserGroup
+      summary: Read a user group
+      description: >
+        Returns the user group with the given id (name, administrators,
+        members, covered customers). A platform admin may read any group (an
+        unknown id is a TMF `404`). A group admin may read only the groups they
+        administer: the policy decision runs before any group load, so another
+        group — or an unknown id — is rejected with a TMF `403` and no group
+        data (no existence oracle). A caller who is neither platform admin nor
+        administrator of that group is rejected with a TMF `403`.
+      tags: [userGroup]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Fields"
+      responses:
+        "200":
+          description: The user group.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserGroup"
+              examples:
+                group:
+                  summary: A group with an administrator, one member and one covered customer
+                  value:
+                    id: "5f5b1f42-0000-4000-8000-000000000101"
+                    href: "/tmf-api/identityAccessManagement/v1/userGroup/5f5b1f42-0000-4000-8000-000000000101"
+                    "@type": "UserGroup"
+                    name: "Connectivity PMs"
+                    administrators:
+                      - id: "pm-1-sub"
+                        href: "/tmf-api/identityAccessManagement/v1/user/pm-1-sub"
+                        "@type": "User"
+                    members:
+                      - id: "9a7c2b1d-0000-4000-8000-000000000201"
+                        href: "/tmf-api/identityAccessManagement/v1/userGroupMember/9a7c2b1d-0000-4000-8000-000000000201"
+                        "@type": "UserGroupMember"
+                        user:
+                          id: "pm-2-sub"
+                          href: "/tmf-api/identityAccessManagement/v1/user/pm-2-sub"
+                          "@type": "User"
+                        addedAt: "2026-12-30T09:15:00Z"
+                    coveredCustomers:
+                      - id: "customer-b"
+                        href: "/tmf-api/identityAccessManagement/v1/demoCustomer/customer-b"
+                        "@type": "DemoCustomer"
+                    createdAt: "2026-12-30T09:00:00Z"
+                    updatedAt: "2026-12-30T09:15:00Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    patch:
+      operationId: patchUserGroup
+      summary: Update a user group
+      description: >
+        Applies a JSON merge patch to a user group: `name`, `administrators`,
+        `members` and `coveredCustomers`. Absent fields stay unchanged; a
+        present array replaces that whole set (`members: []` /
+        `coveredCustomers: []` clears it; a `null` value is rejected with
+        `400`). Platform-admin only (`manageUserGroup`): a group admin attempting
+        to rename a group or change its administrators or covered customers is
+        rejected with a TMF `403` before any load and nothing changes. Requires
+        an `Idempotency-Key`. A duplicate name (case-insensitive) and an
+        `administrators` array that leaves the group without an administrator
+        (removing the last admin) are refused with `409` and no change; an
+        unknown user or customer is a `400`. The change and its audit entry
+        commit in one transaction (concurrent writes to the same group
+        serialize and re-validate on retry). Returns `200` with the updated
+        group.
+      tags: [userGroup]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/UserGroupUpdate"
+            examples:
+              renameAndCover:
+                summary: Rename, keep one administrator, add a covered customer
+                value:
+                  name: "Connectivity PMs EU"
+                  administrators:
+                    - id: "pm-1-sub"
+                  coveredCustomers:
+                    - id: "customer-a"
+                    - id: "customer-b"
+              clearMembers:
+                summary: Replace members with an empty set
+                value:
+                  members: []
+      responses:
+        "200":
+          description: The updated user group.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserGroup"
+              examples:
+                updated:
+                  summary: Updated group
+                  value:
+                    id: "5f5b1f42-0000-4000-8000-000000000101"
+                    href: "/tmf-api/identityAccessManagement/v1/userGroup/5f5b1f42-0000-4000-8000-000000000101"
+                    "@type": "UserGroup"
+                    name: "Connectivity PMs EU"
+                    administrators:
+                      - id: "pm-1-sub"
+                        href: "/tmf-api/identityAccessManagement/v1/user/pm-1-sub"
+                        "@type": "User"
+                    members: []
+                    coveredCustomers:
+                      - id: "customer-a"
+                        href: "/tmf-api/identityAccessManagement/v1/demoCustomer/customer-a"
+                        "@type": "DemoCustomer"
+                      - id: "customer-b"
+                        href: "/tmf-api/identityAccessManagement/v1/demoCustomer/customer-b"
+                        "@type": "DemoCustomer"
+                    createdAt: "2026-12-30T09:00:00Z"
+                    updatedAt: "2026-12-30T09:20:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      operationId: deleteUserGroup
+      summary: Delete a user group
+      description: >
+        Deletes a user group and every membership, administrator link and
+        covered-customer link of the group in one transaction, with its audit
+        entry; the group's coverage is revoked on the next request. Platform-admin
+        only (`manageUserGroup`; a non-admin is rejected with a TMF `403` before
+        any load). Requires an `Idempotency-Key`. Returns `204` with no body; an
+        unknown group is a TMF `404` for an admin.
+      tags: [userGroup]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "204":
+          description: The group was deleted.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /userGroupMember:
+    post:
+      operationId: createUserGroupMember
+      summary: Add a user as a member of a user group
+      description: >
+        Adds an existing active user to a user group. Allowed for platform
+        admins and for an administrator of the target group
+        (`manageGroupMembership`, decided before any group or user load: an
+        unadministered or unknown group is a TMF `403` with no existence oracle;
+        a platform admin gets `404` for an unknown group). Requires an
+        `Idempotency-Key`; a repeat with the same key returns the original
+        status and body and creates exactly one membership. An unknown user is a
+        `400`; an existing membership (new key) is a `409` with no change. The
+        membership and its audit entry commit in one transaction. Returns `201`
+        with a `Location` header and the `UserGroupMember` resource.
+      tags: [userGroupMember]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserGroupMemberCreate"
+            examples:
+              add:
+                summary: Group admin adds pm-2 to group g-1
+                value:
+                  group:
+                    id: "5f5b1f42-0000-4000-8000-000000000101"
+                  user:
+                    id: "pm-2-sub"
+      responses:
+        "201":
+          description: The created membership.
+          headers:
+            Location:
+              description: URI of the created membership.
+              schema:
+                type: string
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserGroupMember"
+              examples:
+                created:
+                  summary: Created membership
+                  value:
+                    id: "9a7c2b1d-0000-4000-8000-000000000201"
+                    href: "/tmf-api/identityAccessManagement/v1/userGroupMember/9a7c2b1d-0000-4000-8000-000000000201"
+                    "@type": "UserGroupMember"
+                    group:
+                      id: "5f5b1f42-0000-4000-8000-000000000101"
+                      href: "/tmf-api/identityAccessManagement/v1/userGroup/5f5b1f42-0000-4000-8000-000000000101"
+                      "@type": "UserGroup"
+                    user:
+                      id: "pm-2-sub"
+                      href: "/tmf-api/identityAccessManagement/v1/user/pm-2-sub"
+                      "@type": "User"
+                    addedAt: "2026-12-30T09:15:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /userGroupMember/{id}:
+    parameters:
+      - $ref: "#/components/parameters/UserGroupMemberId"
+    delete:
+      operationId: deleteUserGroupMember
+      summary: Remove a member from a user group
+      description: >
+        Removes the membership with the given id. Allowed for platform admins
+        and for an administrator of the membership's group
+        (`manageGroupMembership`, decided with the target group resolved from
+        the membership row — an unadministered or unknown membership is a TMF
+        `403` for a non-admin caller, no existence oracle; a platform admin gets
+        `404` for an unknown or already-removed membership). Requires an
+        `Idempotency-Key`. The membership and its audit entry are deleted in one
+        transaction (the group row is updated in the same transaction); the
+        removed user loses the group's covered customers on the next request.
+        Returns `204` with no body.
+      tags: [userGroupMember]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "204":
+          description: The membership was removed.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /userGroupAuthority:
+    get:
+      operationId: getUserGroupAuthority
+      summary: Read the caller's user-group authority
+      description: >
+        Read-only singleton probe returning only the caller's two authority
+        booleans (`platformAdmin`, `groupAdmin`) and no group or user data. It
+        is the Studio Users and groups screen's first and only request for a
+        caller without authority. Any authenticated user (`User` principal) is
+        permitted (`readUserGroupAuthority`); an M2M client token has no permit
+        and is rejected with a TMF `403`. A policy-service or directory outage
+        fails closed with a TMF `503`.
+      tags: [userGroupAuthority]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Fields"
+      responses:
+        "200":
+          description: The caller's authority booleans (no group or user data).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserGroupAuthority"
+              examples:
+                platformAdmin:
+                  summary: A platform admin
+                  value:
+                    id: "authority"
+                    href: "/tmf-api/identityAccessManagement/v1/userGroupAuthority"
+                    "@type": "UserGroupAuthority"
+                    platformAdmin: true
+                    groupAdmin: false
+                groupAdmin:
+                  summary: A group admin who is not a platform admin
+                  value:
+                    id: "authority"
+                    href: "/tmf-api/identityAccessManagement/v1/userGroupAuthority"
+                    "@type": "UserGroupAuthority"
+                    platformAdmin: false
+                    groupAdmin: true
+                none:
+                  summary: An authenticated user with neither authority
+                  value:
+                    id: "authority"
+                    href: "/tmf-api/identityAccessManagement/v1/userGroupAuthority"
+                    "@type": "UserGroupAuthority"
+                    platformAdmin: false
+                    groupAdmin: false
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "500":
           $ref: "#/components/responses/InternalServerError"
         "503":
@@ -1299,6 +1845,20 @@ components:
       description: The user identifier (Cognito `sub`).
       schema:
         type: string
+    UserGroupId:
+      name: id
+      in: path
+      required: true
+      description: The user-group id.
+      schema:
+        type: string
+    UserGroupMemberId:
+      name: id
+      in: path
+      required: true
+      description: The user-group membership id (the `UserGroupMember` resource id).
+      schema:
+        type: string
     CustomerAssignmentId:
       name: id
       in: path
@@ -1696,6 +2256,268 @@ components:
       description: A page of users.
       items:
         $ref: "#/components/schemas/User"
+    UserGroup:
+      type: object
+      description: >
+        A Galaxy user group (an application-level group of users and covered
+        customers; it is **not** a Cognito user-pool group). A member covers the
+        group's covered customers on the member's next request; being an
+        administrator does not make a user a member and gives no customer
+        coverage.
+      required:
+        - id
+        - href
+        - "@type"
+        - name
+        - administrators
+        - members
+        - coveredCustomers
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the user group.
+        href:
+          type: string
+          description: Unique URI used to access the user-group resource.
+        "@type":
+          type: string
+          description: The resource type, `UserGroup`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The unique (case-insensitive) group name, trimmed.
+        administrators:
+          type: array
+          minItems: 1
+          description: >
+            The users who administer the group's membership (Cognito `sub`
+            references; at least one).
+          items:
+            $ref: "#/components/schemas/Reference"
+        members:
+          type: array
+          description: >
+            The group's memberships. Each entry is a `UserGroupMemberRef`: its
+            `id` is the `UserGroupMember` resource id used with
+            `DELETE /userGroupMember/{id}`, and its `user` identifies the member.
+          items:
+            $ref: "#/components/schemas/UserGroupMemberRef"
+        coveredCustomers:
+          type: array
+          description: The customers the group covers (`demoCustomer` key references).
+          items:
+            $ref: "#/components/schemas/Reference"
+        createdAt:
+          type: string
+          format: date-time
+          description: Creation timestamp.
+        updatedAt:
+          type: string
+          format: date-time
+          description: Last-update timestamp.
+    UserGroupCreate:
+      type: object
+      description: Payload to create a user group.
+      required:
+        - name
+        - administrators
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: >
+            The group name; trimmed and required to be non-blank (whitespace-only
+            is refused with `400`); unique case-insensitively (duplicate → `409`).
+        administrators:
+          type: array
+          minItems: 1
+          description: Existing active users (Cognito `sub`) who administer the group.
+          items:
+            $ref: "#/components/schemas/Reference"
+        members:
+          type: array
+          description: Optional initial members (existing active users, Cognito `sub`).
+          items:
+            $ref: "#/components/schemas/Reference"
+        coveredCustomers:
+          type: array
+          description: Optional covered customers (existing `demoCustomer` keys).
+          items:
+            $ref: "#/components/schemas/Reference"
+    UserGroupUpdate:
+      type: object
+      description: >
+        Merge-patch payload for an admin update of a user group. An absent field
+        leaves the current value unchanged; a present array **replaces** the
+        whole current set (`members: []` or `coveredCustomers: []` clears it).
+        A `null` value (and a blank `name`) is rejected with `400`. The name, when
+        present, is trimmed and must stay unique case-insensitively (duplicate →
+        `409`). An `administrators` array that leaves the group with no
+        administrator (removing the last admin) is refused with `409` and no
+        change. Every reference must be an existing active user or an existing
+        customer (unknown → `400`). Admin-only (`manageUserGroup`).
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: New group name (trimmed).
+        administrators:
+          type: array
+          description: >
+            Replacement set of administrators (Cognito `sub`). Must contain at
+            least one element; an empty array (removing the last admin) is
+            refused with `409` (`Conflict`) and no change.
+          items:
+            $ref: "#/components/schemas/Reference"
+        members:
+          type: array
+          description: >
+            Replacement set of members (existing active users by Cognito `sub`);
+            an empty array clears the group's members.
+          items:
+            $ref: "#/components/schemas/Reference"
+        coveredCustomers:
+          type: array
+          description: >
+            Replacement set of covered customers (existing `demoCustomer` keys);
+            an empty array clears the group's covered customers.
+          items:
+            $ref: "#/components/schemas/Reference"
+    UserGroupCollection:
+      type: array
+      description: A page of user groups.
+      items:
+        $ref: "#/components/schemas/UserGroup"
+    UserGroupMemberRef:
+      type: object
+      description: >
+        A membership entry of a user group as returned inside
+        `UserGroup.members`: `id` is the `UserGroupMember` resource id (pass it
+        to `DELETE /userGroupMember/{id}`), `href` addresses the membership
+        resource and `user` identifies the member.
+      required:
+        - id
+        - href
+        - "@type"
+        - user
+      properties:
+        id:
+          type: string
+          description: The `UserGroupMember` resource id.
+        href:
+          type: string
+          description: URI of the `UserGroupMember` resource.
+        "@type":
+          type: string
+          description: The resource type, `UserGroupMember`.
+        user:
+          allOf:
+            - $ref: "#/components/schemas/Reference"
+          description: The member user (by Cognito `sub`).
+        addedAt:
+          type: string
+          format: date-time
+          description: Timestamp the membership was added.
+    UserGroupMember:
+      type: object
+      description: >
+        A membership of a user in a user group. Membership gives the user the
+        group's covered customers on the next request. Created by
+        `POST /userGroupMember` (platform admin or administrator of the target
+        group) and removed by `DELETE /userGroupMember/{id}`.
+      required:
+        - id
+        - href
+        - "@type"
+        - group
+        - user
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the membership.
+        href:
+          type: string
+          description: Unique URI used to access the membership resource.
+        "@type":
+          type: string
+          description: The resource type, `UserGroupMember`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        group:
+          allOf:
+            - $ref: "#/components/schemas/Reference"
+          description: The user group (by group id).
+        user:
+          allOf:
+            - $ref: "#/components/schemas/Reference"
+          description: The member user (by Cognito `sub`).
+        addedAt:
+          type: string
+          format: date-time
+          description: Timestamp the membership was added.
+    UserGroupMemberCreate:
+      type: object
+      description: Payload to add a user as a member of a user group.
+      required:
+        - group
+        - user
+      properties:
+        group:
+          allOf:
+            - $ref: "#/components/schemas/Reference"
+          description: The target user group (by group id).
+        user:
+          allOf:
+            - $ref: "#/components/schemas/Reference"
+          description: The existing active user to add as a member (by Cognito `sub`).
+    UserGroupAuthority:
+      type: object
+      description: >
+        The caller's user-group authority probe (a singleton). It carries only
+        two booleans and **no group or user data**; it is the Studio Users and
+        groups screen's access gate. `id` is the constant `authority` and `href`
+        is the singleton path (the resource has no `{id}` address).
+      required:
+        - id
+        - href
+        - "@type"
+        - platformAdmin
+        - groupAdmin
+      properties:
+        id:
+          type: string
+          description: The constant singleton id, `authority`.
+        href:
+          type: string
+          description: The singleton path `/tmf-api/identityAccessManagement/v1/userGroupAuthority`.
+        "@type":
+          type: string
+          description: The resource type, `UserGroupAuthority`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        platformAdmin:
+          type: boolean
+          description: True when the caller holds the `admin` role.
+        groupAdmin:
+          type: boolean
+          description: True when the caller is an administrator of at least one user group.
     CustomerAssignment:
       type: object
       description: >
