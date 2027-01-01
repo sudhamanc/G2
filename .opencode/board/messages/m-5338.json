@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T08:07:25.366Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 2.4 Act 3/4 in scripts/demo-walking-skeleton.py",
+  "body": "Task 2.4 implemented in scripts/demo-walking-skeleton.py only (additive: act3_main_order, act4_projections, _poll_until, _configure_simulator, _work_record_count, _pm_milestone_for_order/_poll_pm_milestone, _api_call_with_headers, _collection_rows, constants). Risky spots to cover in tests 4.3/4.4: (1) cosmos PUT /_sim/cosmos/config body includes scenario partial-failure, seed demo-seed-1, callbackUrl null, callbackDelayMs 500 (merge, closed; seed is an allowed key); OSO body is scenario late-callback + callbackDelayMs 25000; read-back asserts the fields; retry sets happy-path/callbackDelayMs 500/callbackUrl <hub>/callbacks/cosmos. (2) _poll_until checks ensure_budget every iteration (overall --timeout -> DemoBlocked exit 2) and a stage deadline expiry prints FAIL with last observed compact projection (DemoFailed exit 1); poll cadence 3 s via rt.sleep/rt.monotonic only; budgets 60/20/60/90/60/30 s. (3) retry POST /falloutTask/{taskId}/actions carries Idempotency-Key via _idempotency_key('fallout-retry') and body {action: retry, comment: Target recovered; retrying.}; (4) work-record count reads X-Total-Count via _api_call_with_headers (falls back to body rows when header absent); expected cosmos 4, OSO 3; (5) Act 4 uses only GETs on project-management with the galaxy-pm token (customerProject, milestone, projectSite) and prints the two deep links; _collection_rows accepts bare arrays or keyed mappings; (6) _poll_pm_milestone polls milestone until jeopardy true (Act 3, reason order item 1 in jeopardy) / achieved with achievedDate and jeopardy false (Act 4). Checks run: py_compile, --help, --dry-run exit 0 with unchanged keys, uv run ruff check clean, fake-seam harness Act3+Act4 main leg green plus jeopardy-timeout (DemoFailed, last observed) and overall-timeout (DemoBlocked) cases.",
+  "refs": [
+    "scripts/demo-walking-skeleton.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5338",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T08:43:28.814Z"
+}

@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T09:08:38.947Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory A-2 (owner frontend-developer): optional eventHub input types fail safe but are not forced",
+  "body": "Advisory, non-actionable (minor). apps/studio/src/lib/auth/config.ts:57 (StudioEnv.eventHubApiBaseUrl) and apps/studio/src/lib/api/clients.tsx:52 (GalaxyStudioClients.eventHub) are typed optional for pre-existing unassigned test literals. Behavior fails safe today: readStudioEnv always sets eventHubApiBaseUrl '', ClientsProvider resolves eventHub ?? null, useApi() returns the resolved non-optional shape, and an omitted/empty value renders the not-configured notice with zero reads. No security or behavior gap. Suggested fix when those test literals are next edited: make both fields required on the input types. Full context: openspec/changes/wire-walking-skeleton-demo/factory/review-security.md section 5.",
+  "refs": [
+    "apps/studio/src/lib/auth/config.ts",
+    "apps/studio/src/lib/api/clients.tsx",
+    "openspec/changes/wire-walking-skeleton-demo/factory/review-security.md"
+  ],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5369"
+}

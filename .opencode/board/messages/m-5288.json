@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T06:57:20.516Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD D8/D11: dead-letter leg by direct DLQ seed of listener walking-skeleton-demo; --hold-dead-letter for the Studio confirmation moment",
+  "body": "Register hub listener sqs:walking-skeleton-demo (query component=orchestration; 409 AlreadyRegistered reused) and place one well-formed EventBridge/CloudEvents message (an orchestration event) directly into galaxy-eventhub-walking-skeleton-demo-dlq via operator SQS SendMessage, then list/inspect/redrive (Idempotency-Key, no body), assert the message leaves the list and that the same key returns the original 200. Default one-command run redrives via the API so exit 0 covers every assertion; --hold-dead-letter stops after the listing assertion, prints the local Studio link, waits (bounded) for the operator to confirm in the UI, then asserts via the API that the message left the list. Alternatives rejected: poison-consumer path (deterministic but ~5-6 min of 5x60 s visibility, breaks the run-duration budget); always pausing (breaks unattended runs/tests).",
+  "refs": [
+    "openspec/changes/wire-walking-skeleton-demo/design.md",
+    "scripts/demo-event-hub.py",
+    "services/event-hub/src/event_hub/provisioning.py"
+  ],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5288"
+}

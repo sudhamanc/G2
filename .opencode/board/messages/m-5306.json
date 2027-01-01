@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T07:24:01.826Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: dispatched threat-model to security-reviewer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "72c8cdd3-cc95-4f32-82e4-32bcdbe739c0",
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5306"
+}

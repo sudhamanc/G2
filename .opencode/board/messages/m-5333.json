@@ -1,0 +1,29 @@
+{
+  "ts": "2027-01-01T07:59:27.005Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 1.4: Studio /operations/dead-letter route, nav link and shell/security tests ready",
+  "body": "Task 1.4 build complete. Changed: apps/studio/src/router.tsx (deadLetterRoute on rootRoute, path /operations/dead-letter, validateSearch trims string messageId and returns {messageId} only when non-empty, component DeadLetterScreen, added to routeTree); apps/studio/src/routes/RootLayout.tsx (Dead letter nav link to /operations/dead-letter only when hasAnyRole(user?.groups ?? [], EVENT_OPERATOR_ROLES); Orders/Umbrella orders/Fallout still ORDER_OPERATIONS_VIEW_ROLES); apps/studio/src/test/studioShell.test.tsx (nav visible for eventOperator/admin, hidden for orderOperations/legacy order-operations/catalogManager/integrationEngineer; route renders DeadLetterScreen for eventOperator; AccessRefused gate refusal with zero calls for orderOperations; trimmed messageId passes only as params.path.id; validateSearch cases); apps/studio/src/test/orderOperationsSecurity.test.tsx (DeadLetterScreen.tsx, deadLetterQueries.ts, deadLetterFormat.ts added to NO_DANGEROUS_HTML_FILES; no dangerouslySetInnerHTML, no localStorage/sessionStorage, no hand-written fetch, params.path.id only, no console logging, no VITE_*KEY*, no GALAXY_EVENT_HUB_PROXY_TARGET under apps/studio/src, FALLBACK_POLL_MS on deadLetterQueries.ts, route gated only by EVENT_OPERATOR_ROLES, non-role callers refused at the route with zero reads). Risky spots to check: TanStack Router match.search pre-merge leaves raw whitespace messageId in match.search (the screen and validateSearch trim/empty-filter; strict validated search is {}); security test asserts RoleGate only in the deadLetterRoute block because router.tsx already mentions RoleGate in the Users and groups comment; hostile messageId encoding is covered by params.path.id assertions. Checks run: npm --prefix apps/studio run test -- src/test/studioShell.test.tsx src/test/orderOperationsSecurity.test.tsx (86 passed), run lint, run typecheck, run test (20 files / 467 tests passed), run build (PASS).",
+  "refs": [
+    "apps/studio/src/router.tsx",
+    "apps/studio/src/routes/RootLayout.tsx",
+    "apps/studio/src/test/studioShell.test.tsx",
+    "apps/studio/src/test/orderOperationsSecurity.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5333",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T08:43:28.332Z"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T07:47:21.492Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: build PASS from frontend-developer",
+  "body": "Task 1.2 done: deadLetterFormat.ts (Body event type from body.detail.type only, unknown placeholder, body text) and deadLetterQueries.ts (list/detail/redrive hooks over generated event-hub client, 30 s poll, detail 404 to null, settle invalidation, zero calls when unconfigured or disabled) with 36 tests; studio lint/typecheck/test (397)/build pass. Peer review request posted as m-5324. Network failures propagate unchanged (non-ApiError) for the screen's 'Could not reach the API.' handling; 403/503 come as ApiError with reason and correlation id. Task 1.3 screen still pending.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "b492d130-5854-4341-868b-0bbc53366bd4",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5325"
+}

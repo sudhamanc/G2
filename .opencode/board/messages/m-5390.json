@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T09:19:54.983Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5380",
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "R-6 documented in openspec/changes/wire-walking-skeleton-demo/factory/test-report.md (new section 'Collection effect of tests/conftest.py (R-6)'). Measured in this checkout with uv run pytest tests/ --collect-only -q -p no:cacheprovider, with the conftest present and once with it renamed aside in the same directory and restored (never deleted): with tests/conftest.py 1334 tests / 20 errors; without 1031 tests / 26 errors. Id-set comparison (nodeids containing '::', compared as sets, not node counts): ids(without) - ids(with) = empty (0 test ids lost); with the conftest 303 ids are gained — tests/integration/test_walking_skeleton_demo.py 33, tests/security/test_walking_skeleton_demo.py 89, tests/integration/test_user_groups.py 8, tests/security/test_user_groups.py 17, tests/integration/test_scope_order_reads_to_assigned_customers.py 12, tests/security/test_scope_order_reads_to_assigned_customers.py 144; tests/contract/test_walking_skeleton_demo.py (14) collects in both. Recorded: the human decision to keep the general purge; the hook only purges same-basename test_* .py modules (helpers/conftest untouched); and the 20 remaining pre-existing collection errors as a follow-up outside this change, listed by file and missing module (fpdf 15, jsonata 3, inventory_sync 1, aws_durable_execution_sdk_python_testing 1; owner devops-engineer). No test id disappeared, so the purge is not narrowed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5390"
+}

@@ -1,0 +1,22 @@
+{
+  "ts": "2027-01-01T09:11:07.102Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory (nit, R-8): Powertools warning noise in the integration test output",
+  "body": "Advisory (nit, non-actionable): the integration suite emits 19 Powertools UserWarnings (\"Couldn't determine the remaining time left. Did you call register_lambda_context on IdempotencyConfig?\") from the delivered event-hub handler under the WSGI harness. Not a failure and not in the test-report suite table. Register a minimal Lambda context in the harness or note the warning as expected. Pre-existing jsdom noise in Studio tests (window.scrollTo in auth.test.tsx, canvas getContext in umbrellaCockpit.test.tsx) is unrelated to this change. See review-code.md R-8.\n",
+  "refs": [
+    "tests/integration/test_walking_skeleton_demo.py"
+  ],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5378"
+}

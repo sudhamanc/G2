@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T08:52:31.775Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-5356",
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "D-1 fixed in scripts/demo-walking-skeleton.py only (no test, design or task edits). Root cause: polling volume — every _poll_until re-read the projection immediately even when the caller already held a fresh observation from the same instant, and all waits shared the 3 s cadence. Fix: (1) _poll_until accepts an optional initial observation (evaluated first; a miss waits one interval before re-fetching) so the same projection is not read twice in a row; (2) per-wait cadences sized to the pinned deadlines — jeopardy 6 s (fetches +6/+12/+18 of the 20 s budget, deadline fetch at +20 as before), main fallout 6 s, retry 12 s (90 s budget), completion 6 s, probe OSO 6 s, probe fallout 12 s (60 s budget), probe partial 3 s (30 s budget), hold/list unchanged 3 s; (3) the plan read already made for the activate-wait/jeopardy observations is reused (initial), the pre-action plan read seeds the retry and probe-partial waits, the retry poll's plan summary seeds the completion wait, the probe plan-built summary seeds the OSO-completion wait, and the project id recorded by the Act 3 PM-token read is reused by the Act 4 milestone poll (a miss falls back to the customerProject list; the milestone is always read fresh). No check/expect assertion removed or changed (full run still records 169 checks, all 129 documented PASS names present; FAIL labels and budgets unchanged: 60/20/60/90/60/30 s, overall 480 s). Measured with the harness fakes: before re-run = 110 (22 GET processFlow/{id}, 12 GET falloutTask, 2 GET orderStatus, 2 GET customerProject, ...), after re-run = 87 (10 plan reads, 3 falloutTask reads, 1 orderStatus, 1 customerProject); first run 128 -> 105 (<= 160), registration stage unchanged at 30 calls. Simulated run span 69 s. Tests: repro test passed; uv run pytest tests/integration/test_walking_skeleton_demo.py tests/contract/test_walking_skeleton_demo.py tests/security/test_walking_skeleton_demo.py -q => 136 passed; py_compile, ruff check, --help, --dry-run green.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5361"
+}

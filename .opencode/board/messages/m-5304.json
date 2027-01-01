@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T07:23:51.269Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-5299",
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed in openspec/changes/wire-walking-skeleton-demo/design.md (HLD only; Detailed design from line 1136 untouched, proposal.md and specs untouched). Verified the delivered reason first: services/product-ordering/src/product_ordering/domain.py raises TmfApiError(TmfErrorKind.VALIDATION, reason='InvalidInput') for a draft/test version ('which is in state {lifecycle}; only active versions may be referenced') and for the retired-on-new-sales and version-string cases. Changes: line 591 (Flow 1) 'PO refuses 400 InvalidReference naming draft state' -> 'PO refuses 400 InvalidInput naming draft state'; line 1017 (Test criteria, CPQ template alignment row) 'revoked 400 InvalidReference' -> 'revoked 400 InvalidInput'. grep shows no InvalidReference left anywhere in design.md; npx openspec validate wire-walking-skeleton-demo --strict passes. Please verify and close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5304"
+}

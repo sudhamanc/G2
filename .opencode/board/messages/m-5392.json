@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T09:20:56.242Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: test PASS from test-engineer",
+  "body": "Advisory follow-up R-1, R-2, R-6 done; R-8 nit also noted. R-1: test-report documented PASS-name count corrected 129 -> 139 unique (re-measured: docs/demo guide has 146 PASS lines / 139 unique names; default run records 138 + the hold-mode name = 139); entry counts 169/168 and budgets 105/87 unchanged. R-2: budget test docstring in tests/integration/test_walking_skeleton_demo.py updated to the post-fix expectation (re-run <= 90, measured 87), assertion body unchanged. R-6: new test-report section records the measured conftest collection delta (with: 1334 tests / 20 errors; without: 1031 / 26 errors), id-set comparison ids(without)-ids(with)=empty (0 ids lost, 303 ids gained, 6 same-basename modules now collect), the human decision to keep the general purge, and the 20 remaining pre-existing errors listed by file and missing module (fpdf 15, jsonata 3, inventory_sync 1, aws_durable_execution_sdk_python_testing 1) as a follow-up outside this change (owner devops-engineer). Purge not narrowed. Verification: 136 passed (contract 14, integration 33, security 89); ruff check + ruff format --check clean; only the two assigned files changed (report + integration test docstring). Digest cb4b43e54ef294bf623e72967d85f6b9ed2dc2aab90f6d396372309ac8aa89e9 stable before/after the suite and over a 25 s recheck; validation 189c06b8-4668-460f-8fb1-4f6fec870c32:1. Board: R-1/R-2/R-6/R-8 answered in-thread (replies m-5388..m-5391); board fix is refused for message-kind advisories, so the code-reviewer verifies/closes; m-5374 (R-3) is tech-writer's and untouched. Risk: tech-writer was concurrently editing docs (R-3) at the time of this run.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "a4094b2f-7f2e-4308-93af-5a4199656f6e",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5392"
+}

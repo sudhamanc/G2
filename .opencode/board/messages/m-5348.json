@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T08:43:59.157Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5321",
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Tested (tasks 4.2/4.4): contract tests derive the payloads from the script's own --dry-run (zero network, blocking runtime) and validate against the repository contracts; tests/security/...::test_walking_skeleton_demo__security__url_guard_refuses_unguarded_api_base (26 cases), __allow_url_accepts_only_loopback_https / __allow_url_refuses_http_userinfo_and_non_loopback (ADV-1 narrowing), __every_config_api_base_is_guarded_at_load and __dry_run_cli_makes_no_network_call pin V-1. Seams exercised end-to-end by tests/integration/test_walking_skeleton_demo.py (32 passing; one budget assertion fails -> D-1 on polling, red-flag thread opened to devops-engineer).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5348"
+}

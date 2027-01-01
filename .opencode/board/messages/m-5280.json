@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T06:46:38.849Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: requirements PASS from product-analyst",
+  "body": "SV-1..SV-4 from the independent validator (m-5272) verified against the repository and fixed in proposal.md and specs/studio/spec.md. SV-1: event-hub redrive has no 409 (contracts/openapi/event-hub.yaml 604-652; DeadLetterNotFound 778-794; services/event-hub/src/event_hub/dead_letters.py 348-358 returns 404 NotFound 'Dead-lettered message not found'); the scenario now uses 404 NotFound/message/correlation id corr-4, shown in the refusal banner with the list refreshed so dl-1 leaves, reconciled with the not-found requirement scoped to opening a detail and the redrive requirement covering any refusal including a no-longer-dead-lettered message; proposal Impact records the delivered list fields and the absence of a 409 path. SV-2: OM-PM-81 verified as the notification categories requirement (docs/requirements/order-manager-requirements.md:541; openspec/specs/notifications/spec.md:66) — dropped from the OM-PM-96/97 row and given its own row with its real basis (delivered by add-notification-service; the demo asserts only MilestoneStateChangeEvent). SV-3: dead-letter Cedar actions verified eventOperator-only with admin via adminFullAccess (infra/lib/event-hub-stack.ts 100-111, 180-190; seed.py:87 puts ops-1 in orderOperations) — the delta role requirement now states explicitly that its eventOperator/admin gate governs the dead-letter view named in the planned-baseline 'Order-operations cockpit' requirement and that its dead-letter clause follows it; proposal Capabilities and new Assumption A13 record the qualification for the archive note; openspec/specs/studio/spec.md untouched. SV-4: GET /deadLetter lists every active registration's DLQ (dead_letters.py 89-93, 227-238, 321-332) and DeadLetterMessage has no eventType field (event-hub.yaml 1001-1039; _body_resource returns {\"raw\": body} for non-JSON) — list scenario GIVEN now states no other active registration holds a dead-lettered message, bodies are described via detail.type, the requirement says the event type is read from the returned body, and a new scenario covers a non-parseable body ({\"raw\": \"not-json\"}) with an explicit unknown placeholder, a successful request and no fabricated event type. Result: ADDED-only delta with 5 requirements and 17 scenarios; npx openspec validate wire-walking-skeleton-demo --strict passes; status proposal and specs done; board reply m-5279 posted and m-5272 marked fixed. No code, contract, design.md, tasks.md, roadmap or main-spec edits; hosted forwarding remains owned by assign-projects-through-user-groups. Residual risk: none new; hosted Studio dead-letter screen still waits on row 33, and the cockpit-clause qualification is recorded for the archive note.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "32ed0e8e-21a1-4947-ac08-d9a62f31c224",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5280"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T09:25:30.031Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-5378",
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in re-review run 88bb86a1-6de6-4840-a22e-3f42b708979d: R-8 acknowledged as documented. The test-report Suites notes now record the 19 Powertools UserWarnings as expected in the WSGI harness context (no Lambda context registered), not a failure, not suppressed; the integration re-run still shows 19 warnings and 0 failures. Advisory documented; no further action.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5402"
+}

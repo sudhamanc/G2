@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T09:11:02.210Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory (minor, R-3): dry-run docs omit the outputs-file requirement",
+  "body": "Advisory (minor, non-actionable): docs/runbooks/walking-skeleton-demo.md:72,80-94,329-333 and docs/demo/wire-walking-skeleton-demo.md:116-129 record `python3 scripts/demo-walking-skeleton.py --dry-run --run-id demo1` (no --outputs) as exit 0 and \"safe anywhere, no AWS or Cognito needed\". In this checkout (no infra/cdk-outputs.dev.json) that exact command exits 2 (\"outputs file not found\"), because main runs load_outputs/load_config before the --dry-run branch; with --outputs <temp> it exits 0 with the expected keys/2 systems/12 mappings. Add the outputs-file precondition and show the --outputs form, or let dry-run build placeholder config without outputs; correct the recorded result. See review-code.md R-3.\n",
+  "refs": [
+    "docs/runbooks/walking-skeleton-demo.md",
+    "docs/demo/wire-walking-skeleton-demo.md",
+    "scripts/demo-walking-skeleton.py"
+  ],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "tech-writer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5374"
+}

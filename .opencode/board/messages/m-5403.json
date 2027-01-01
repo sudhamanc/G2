@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T09:25:30.031Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-5374",
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in re-review run 88bb86a1-6de6-4840-a22e-3f42b708979d: R-3 fix confirmed in both docs. Re-ran the documented commands: `python3 scripts/demo-walking-skeleton.py --dry-run --run-id demo1` without outputs exits 2 with `BLOCKED — outputs file not found: ...`; with `--outputs /tmp/cdk-outputs.test.json --dry-run --run-id demo1` exits 0 with 18 keys, 2 integration systems, 12 mappings and the documented summary; the docs show both forms and the no-outputs exit-2 case (runbook section 10 updated). Advisory verified; no further action.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5403"
+}

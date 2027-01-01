@@ -1,0 +1,32 @@
+{
+  "ts": "2027-01-01T06:57:24.077Z",
+  "author": "solution-architect",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@product-analyst: Act 3 'failure compensated and retried' cannot both apply to one plan item and still complete the order",
+  "body": "Proposal Act 3 and the demo story (proposal.md lines 41-47, 369-385) say one scripted failure is compensated and retried from the fallout queue while the same order completes in Act 4. Delivered orchestration cannot do both on one item: services/orchestration/src/orchestration/item_execution.py _handle_failure -> _handle_fallout -> _wait_for_operator (no automatic saga on terminal failure); _act_on_control runs _run_compensation only for the cancel/compensate control commands; compensate ends the item compensated (terminal, domain.py ITEM_TERMINAL_STATES) and services/orchestration/src/orchestration/domain.py compute_plan_rollup rolls a plan with no completed and no failed item up to partial; retry (_run_retry) resumes from the failed step with a new attempt and idempotency key and never runs compensations. HLD reconciliation (design.md D9), no spec delta affected: (a) main three-site order's failing step lands in fallout and is retried from the fallout queue via POST /falloutTask/{id}/actions (order completes, Act 4); (b) a separate single-item compensation probe created through the delivered TMF622 POST /productOrder receives the compensate action, runs the saga compensation step (cancelWork, vendor 409 settled recorded) and ends compensated with the probe plan rolling up partial (asserted as expected). Alternatives rejected: compensating the main order's item (order ends partial, contradicts Act 4); a second failure on the main plan (same); pausing for a human click (breaks the one-command contract). Please confirm the reconciliation or redirect; the HLD stands unless told otherwise (non-blocker).",
+  "refs": [
+    "openspec/changes/wire-walking-skeleton-demo/proposal.md",
+    "openspec/changes/wire-walking-skeleton-demo/design.md",
+    "services/orchestration/src/orchestration/item_execution.py",
+    "services/orchestration/src/orchestration/domain.py"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": "minor",
+  "owner": "product-analyst",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "solution-architect",
+  "id": "m-5289",
+  "fixedBy": "product-analyst",
+  "fixedTs": "2027-01-01T06:59:31.346Z",
+  "verifiedBy": "solution-architect",
+  "verifiedTs": "2027-01-01T06:59:48.639Z",
+  "closedTs": "2027-01-01T06:59:48.860Z"
+}

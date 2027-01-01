@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T06:19:37.243Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: requirements PASS from product-analyst",
+  "body": "Requirements stage complete. Created openspec/changes/wire-walking-skeleton-demo (proposal.md + specs/studio/spec.md, ADDED-only: 5 requirements, 15 scenarios). Independent source: docs/requirements/order-manager-requirements.md (confirmed baseline) with roadmap row 9 as the delivery intent; traceability table added to the proposal. Every hypothesis was verified against the repository: (a) AppSync live channel NOT provisioned here - the delivered Galaxy-dev-PortalEvents stack (add-pm-assignment-and-checklists) covers only /projects/{projectId}, /users/{userId}/*, project-management bridge queue and Cognito-JWT authorizer; Studio channels (/orders/{orderId}, /ops/fallout), orchestration/product-ordering fan-out, the Cedar viewOrchestrationData authorizer extension and CSP connect-src need infra/lib/portal-events-stack.ts, infra/lambda/portal-events-bridge/**, infra/lambda/portal-events-authorizer/**, infra/lib/web-hosting-stack.ts and infra/bin/galaxy.ts, none in row 9 Writes; hosted Portal live is scheduled in consolidate row 33 (assign-projects-through-user-groups); row 9 demo uses the delivered no-live leg (stale banner from first load, <= 30 s refresh, VITE_APPSYNC_EVENTS_URL unset). (b) milestone-jeopardy reconciliation is ALREADY DELIVERED by add-four-date-model: project-management consumes component=orchestration on galaxy-eventhub-project-management-orch and applies PlanJeopardyRaised/Cleared, PlanItemAtRiskRaised/Cleared and PlanItemFallout (planItem.productOrderItemId/jeopardy/reason) to milestone jeopardy and emits MilestoneStateChangeEvent; the demo drives the real producer with a short jeopardyAfter; the seeded forward-seam is no longer needed. (c) ADV-2 carry-forwards (bridge channel-segment validation, read-only listMilestone orderId filter, authorizer cognito:groups role mapping + malformed-segment denial) belong to the unprovisioned live channel and are pinned to the dedicated live-channel change (need contracts/project-management.yaml + services/** + infra writes). (d) architecture-brief refresh: board m-0099 is superseded by full-platform row 24 refresh-architecture-brief (docs/architecture, docs/adr, CHANGELOG; depends on 2-9); row 9 Writes omit docs/architecture/** and CHANGELOG.md, so the proposal leaves the refresh to row 24 and supplies release notes via the handoff. (e) leg 5 + perf of scripts/smoke_capability_routing.py are included unchanged; the registered cosmos/oso entries (ids from the simulator stacks, operations activateWork/getWorkStatus/cancelWork/listWork per deploy-dev.md section 3r handover, api-key secret mirrored into the hub namespace, callback-hmac adopted, callbackUrl set to <IntegrationHub>/callbacks/<sys>) satisfy the smoke's operation selection and workRecords checks. Registration is configuration through the delivered management API; no services/contracts/py code change. Out-of-writes need to report to the director: one infra write is required for the row's 'DLQ redrive visible in Studio' - infra/lib/web-hosting-stack.ts (+ infra/bin/galaxy.ts, infra/test/web-hosting-stack.test.ts) must forward /tmf-api/event/* to the hosted Studio and set VITE_EVENT_HUB_API_BASE_URL (no CORS, ADR-0048); without that the hosted dead-letter view cannot exist. infra/lambda/order-operations-seed needs no change (orderOperations role row, ops-1, galaxy-admin, galaxy-pm->customer-a, eventOperator are already seeded). Residual risk: the DLQ screen depends on that reservation; delivered open advisories SEC-1/SEC-2 remain; the live showcase moment stays no-live until the dedicated change.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "b3ba1b36-db2f-44b3-af65-24db55ee6fd9",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5243"
+}

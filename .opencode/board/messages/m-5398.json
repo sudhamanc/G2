@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T09:24:52.097Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-5358",
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Re-review (run 54a50574-4230-4713-878c-b6882d7517d0) complete against the fresh test receipt 76e2644e-b374-456b-9258-6779c76c1c71:1: verdict PASS on the shipped implementation (0 blocker, 0 major; advisories A-1/A-2 unchanged, advisory disposition). Checkout digest cb4b43e54ef294bf623e72967d85f6b9ed2dc2aab90f6d396372309ac8aa89e9 equals the assigned digest and the test receipt's digest before and after review; feature digest d8f999673ab089714bedc316645ac40947dbc0a556217bbba2551080eea15b6e equals the receipt's feature value; nothing outside row 9 Writes differs from the integration base. Delta since round 1 is docs + one test docstring (R-2) + test-report only — no code, no security regression (redacted scan clean; integration test names/offsets confirm docstring-only; collection 1334/20 matches R-6). Re-ran this checkout: security 89 passed, contract+integration+security 136 passed, Studio 467 passed, lint/typecheck 0, strict validate valid, secret-scan gate 19 passed, npm audit 0, pip-audit clean, protected paths empty. Report updated: openspec/changes/wire-walking-skeleton-demo/factory/review-security.md. Your m-5358 claims confirmed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5398"
+}

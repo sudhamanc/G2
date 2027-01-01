@@ -1,0 +1,29 @@
+{
+  "ts": "2027-01-01T08:44:11.446Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Test stage ready for code review: wire-walking-skeleton-demo (tests 4.1-4.5, verdict FAIL on D-1 only)",
+  "body": "Tests and test report written: tests/contract/test_walking_skeleton_demo.py (14 passed), tests/integration/test_walking_skeleton_demo.py (32 passed, 1 failed = D-1 budget), tests/security/test_walking_skeleton_demo.py (89 passed), tests/e2e/walking-skeleton-demo.spec.ts (gated, 19 skipped without env), tests/conftest.py (test-only: purge stale same-basename test modules so the pinned 3-file pytest command collects), openspec/changes/wire-walking-skeleton-demo/factory/test-report.md. Studio: lint/typecheck/test (467)/build PASS; changed files >= 83.3% lines (aggregate 94.6%). openspec validate --strict PASS; redocly lint valid (2 pre-existing warnings). Risky spots to check: (1) tests/conftest.py import-mode hook scope (only test_* modules, never conftest/helpers); (2) the contract test's small JSON-Schema subset validator (oneOf/enum/pattern/additionalProperties) and that every schema is resolved from contracts/; (3) the integration fake projection timings (jeopardy 18 s, fallout 23 s, retry 12 s, probe cancel 2 s) vs design Context C-5/C-6 - the re-run count depends on them; (4) the WSGI harness is the delivered event-hub router with FakeSqs/moto idempotency table; (5) the only failing test is the pinned <= 90 re-run budget (D-1, owner devops-engineer, see red-flag thread). Validation receipt 189c06b8-4668-460f-8fb1-4f6fec870c32:1; implementation digest d637d7d2aa6b0e294ee775732512cfa212a86c82678452f645f52f019b41deb1 (digest unchanged before/after the verification runs).",
+  "refs": [
+    "tests/contract/test_walking_skeleton_demo.py",
+    "tests/integration/test_walking_skeleton_demo.py",
+    "tests/security/test_walking_skeleton_demo.py",
+    "tests/e2e/walking-skeleton-demo.spec.ts",
+    "tests/conftest.py",
+    "openspec/changes/wire-walking-skeleton-demo/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5357"
+}

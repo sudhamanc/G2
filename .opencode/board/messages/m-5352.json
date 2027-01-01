@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T08:44:00.637Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5333",
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Tested (task 4.1/4.4): studioShell.test.tsx covers nav visibility for eventOperator/admin vs orderOperations/catalogManager, the DeadLetterScreen route, the AccessRefused gate with zero calls, trimmed messageId as params.path.id and the validateSearch cases; orderOperationsSecurity.test.tsx (with the extended NO_DANGEROUS_HTML_FILES) and tests/security/...::test_walking_skeleton_demo__security__role_gate_is_fail_closed_for_event_operator_and_admin, __studio_has_no_dangerous_html_assignment, __dead_letter_modules_write_no_browser_storage, __dead_letter_modules_log_nothing pass. router.tsx 100% and RootLayout.tsx 98.9% lines; Studio suite 467/467 green.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5352"
+}

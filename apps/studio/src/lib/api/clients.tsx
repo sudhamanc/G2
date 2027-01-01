@@ -8,10 +8,12 @@
  * paths are fixed by the contracts' server URLs
  * (`/tmf-api/productCatalogManagement/v5`, `/tmf-api/serviceCatalogManagement/v5`,
  * `/tmf-api/processFlowManagement/v4`,
- * `/tmf-api/identityAccessManagement/v1`).
+ * `/tmf-api/identityAccessManagement/v1`,
+ * `/tmf-api/event/v4`).
  */
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import {
+  createEventHubClient,
   createIdentityAccessClient,
   createOrchestrationClient,
   createProductCatalogClient,
@@ -22,23 +24,38 @@ import type { paths as PcPaths } from '@galaxy/api-clients/generated/product-cat
 import type { paths as ScPaths } from '@galaxy/api-clients/generated/service-catalog';
 import type { paths as OrchestrationPaths } from '@galaxy/api-clients/generated/orchestration';
 import type { paths as IaPaths } from '@galaxy/api-clients/generated/identity-access';
+import type { paths as EventHubPaths } from '@galaxy/api-clients/generated/event-hub';
 import { ApiError, parseTmfError } from './errors';
 
 export const PRODUCT_CATALOG_TMF_BASE = '/tmf-api/productCatalogManagement/v5';
 export const SERVICE_CATALOG_TMF_BASE = '/tmf-api/serviceCatalogManagement/v5';
 export const ORCHESTRATION_TMF_BASE = '/tmf-api/processFlowManagement/v4';
 export const IDENTITY_ACCESS_TMF_BASE = '/tmf-api/identityAccessManagement/v1';
+export const EVENT_HUB_TMF_BASE = '/tmf-api/event/v4';
 
 export type ProductCatalogClient = Client<PcPaths>;
 export type ServiceCatalogClient = Client<ScPaths>;
 export type IdentityAccessClient = Client<IaPaths>;
+export type EventHubClient = Client<EventHubPaths>;
 
 export interface GalaxyStudioClients {
   productCatalog: ProductCatalogClient;
   serviceCatalog: ServiceCatalogClient;
   orchestration: Client<OrchestrationPaths>;
   identityAccess: IdentityAccessClient;
+  /**
+   * Event-hub client, or `null` when no event-hub address is configured (a
+   * null client cannot issue a request). Optional on hand-built test doubles
+   * only: `ClientsProvider` resolves an omitted value to `null`, and
+   * `useApi()` always returns the resolved (non-optional) shape.
+   */
+  eventHub?: EventHubClient | null;
 }
+
+/** The clients context value: `eventHub` is always present, null when unconfigured. */
+export type ResolvedGalaxyStudioClients = Omit<GalaxyStudioClients, 'eventHub'> & {
+  eventHub: EventHubClient | null;
+};
 
 export interface ClientFactoryOptions {
   productCatalogApiBaseUrl: string;
@@ -53,6 +70,11 @@ export interface ClientFactoryOptions {
    * or omitted ⇒ same-origin (CloudFront forwards `/tmf-api/identityAccessManagement/*`).
    */
   identityAccessApiBaseUrl?: string;
+  /**
+   * Event-hub API base URL (the TMF base path is appended). Empty string or
+   * omitted ⇒ not configured (`eventHub` is null); `'/'` ⇒ same-origin.
+   */
+  eventHubApiBaseUrl?: string;
   /** Returns the current in-memory access token (AuthProvider). */
   getAccessToken: () => string | null;
   fetchImpl?: typeof fetch;
@@ -65,15 +87,15 @@ function joinUrl(base: string, path: string): string {
 }
 
 /**
- * Build the catalog, orchestration and identity-access clients with an
- * auth+correlation fetch wrapper. The wrapper keeps the Request headers
- * openapi-fetch set (such as
- * `Content-Type` and a command's `Idempotency-Key`), adds `Authorization`
- * (in-memory token) and `X-Correlation-Id`; non-2xx responses throw an
- * `ApiError` carrying the TMF error body so the UI renders the server's
- * message verbatim.
+ * Build the catalog, orchestration, identity-access and event-hub clients with
+ * an auth+correlation fetch wrapper. The wrapper keeps the Request headers
+ * openapi-fetch set (such as `Content-Type` and a command's `Idempotency-Key`),
+ * adds `Authorization` (in-memory token) and `X-Correlation-Id`; non-2xx
+ * responses throw an `ApiError` carrying the TMF error body so the UI renders
+ * the server's message verbatim. An empty `eventHubApiBaseUrl` builds
+ * `eventHub: null` (not configured) rather than a same-origin client.
  */
-export function createGalaxyStudioClients(opts: ClientFactoryOptions): GalaxyStudioClients {
+export function createGalaxyStudioClients(opts: ClientFactoryOptions): ResolvedGalaxyStudioClients {
   const baseFetch = opts.fetchImpl ?? fetch;
   const authFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     // openapi-fetch passes the built Request as `input`; a new `init.headers`
@@ -108,16 +130,26 @@ export function createGalaxyStudioClients(opts: ClientFactoryOptions): GalaxyStu
       joinUrl(opts.identityAccessApiBaseUrl ?? '', IDENTITY_ACCESS_TMF_BASE),
       { fetch: authFetch },
     ),
+    eventHub:
+      (opts.eventHubApiBaseUrl ?? '') === ''
+        ? null
+        : createEventHubClient(joinUrl(opts.eventHubApiBaseUrl ?? '', EVENT_HUB_TMF_BASE), {
+            fetch: authFetch,
+          }),
   };
 }
 
-const ClientsContext = createContext<GalaxyStudioClients | null>(null);
+const ClientsContext = createContext<ResolvedGalaxyStudioClients | null>(null);
 
 export function ClientsProvider({ clients, children }: { clients: GalaxyStudioClients; children: ReactNode }) {
-  return <ClientsContext.Provider value={clients}>{children}</ClientsContext.Provider>;
+  const resolved = useMemo<ResolvedGalaxyStudioClients>(
+    () => ({ ...clients, eventHub: clients.eventHub ?? null }),
+    [clients],
+  );
+  return <ClientsContext.Provider value={resolved}>{children}</ClientsContext.Provider>;
 }
 
-export function useApi(): GalaxyStudioClients {
+export function useApi(): ResolvedGalaxyStudioClients {
   const ctx = useContext(ClientsContext);
   if (!ctx) throw new Error('useApi must be used inside <ClientsProvider>');
   return ctx;

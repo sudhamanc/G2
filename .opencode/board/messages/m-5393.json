@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T09:20:56.635Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: dispatched test to test-engineer",
+  "body": "Assigned: 4.1,4.2,4.3,4.4,4.5",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "76e2644e-b374-456b-9258-6779c76c1c71",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5393"
+}

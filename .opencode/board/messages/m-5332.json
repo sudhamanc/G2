@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T07:55:00.814Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: dispatched build to frontend-developer",
+  "body": "Assigned: 1.4",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "0721db9d-2204-4513-82c5-93c88248083b",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5332"
+}

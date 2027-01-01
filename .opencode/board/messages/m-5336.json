@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T08:01:37.901Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: build PASS from devops-engineer",
+  "body": "Task 2.3 implemented in scripts/demo-walking-skeleton.py: act1_catalog creates the run-suffixed pure-service product spec (draft->test->active), CFS (draft->test->active), callSystem-only pattern pilot-check/cosmos-activate/oso-activate/service-live (PT18S/PT5S/PT30M, retry policies, PONR only on service-live, depends on oso-activate), asserts the dry-run preview before publish, attaches the published pattern (fulfillable), activates the perSite decomposition rule, and leaves the draft refusal spec in draft; act2_intake sets CPQ happy, submits the main order, asserts the duplicate with the same target identity returns the original order id, re-points the CPQ template to the draft spec and asserts the refusal 400 InvalidInput naming in state 'draft' (no order created), then restores the recorded template origin. Dry-run adds productSpecification, productSpecificationDraft, serviceSpecification, fulfillmentPattern, patternDryRun, decompositionRule, cpqScenario, cpqSubmissions and cpqTemplateAlignment. Earlier-task code untouched; main stage wiring and restore_all remain task 2.5, and live leg evidence remains task 5.1.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "bde89361-be67-49e5-9c0e-923b3c680fbc",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5336"
+}

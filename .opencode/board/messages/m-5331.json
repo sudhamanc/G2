@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T07:54:58.081Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: build PASS from frontend-developer",
+  "body": "Task 1.3: DeadLetterScreen with RoleGate EVENT_OPERATOR_ROLES, not-configured notice (zero reads), list/detail states in pinned precedence, text-node body, ConfirmAction redrive with one key per dialog instance reused on resubmission and rotated after successful settle, refusal/status banners, footer, hostile messageId as params.path.id. 46 focused tests (S1-S17, hostile case, axe, 30s poll) and full studio suite 443 tests pass; lint, typecheck and build clean. Only the two assigned files added. Route/nav wiring is task 1.4 and still required for the route to exist.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "62b6c6de-9b3b-4a7b-991a-7cc49f4e39a3",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5331"
+}

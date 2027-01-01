@@ -13,6 +13,7 @@ import { useApi } from '@/lib/api/clients';
 import type { StudioEnv } from '@/lib/auth/config';
 import { useLiveEvents } from '@/lib/events/LiveEventsProvider';
 import {
+  deadLetterFixture,
   falloutTaskFixture,
   jobFixture,
   orderStatusFixture,
@@ -29,6 +30,8 @@ const OPS_USER = { sub: 'ops-1', groups: ['orderOperations'], email: 'ops@galaxy
 const ADMIN_USER = { sub: 'admin-1', groups: ['admin'], email: 'admin@galaxy.test' };
 const LEGACY_OPS_USER = { sub: 'ops-2', groups: ['order-operations'], email: 'legacy-ops@galaxy.test' };
 const CATALOG_USER = { sub: 'u-2', groups: ['catalogManager'], email: 'catalog@galaxy.test' };
+const EVENT_OPERATOR_USER = { sub: 'ev-1', groups: ['eventOperator'], email: 'ev@galaxy.test' };
+const INTEGRATION_USER = { sub: 'u-3', groups: ['integrationEngineer'], email: 'ie@galaxy.test' };
 
 const PO1_PLAN = processFlowFixture({ id: 'plan-po-1', productOrderId: 'po-1' });
 const PO2_PLAN = processFlowFixture({ id: 'plan-po-2', productOrderId: 'po-2' });
@@ -184,6 +187,152 @@ describe('studio__shell__operations_routes', () => {
 
     expect(await screen.findByTestId('fallout-queue-screen')).toBeInTheDocument();
     expect(await screen.findByTestId('fallout-row-ft-2')).toBeInTheDocument();
+    rendered.unmount();
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Dead-letter nav link and route (task 1.4; design › UI › Routes and screens) */
+/* -------------------------------------------------------------------------- */
+
+/** Event-hub fake serving the dead-letter list (`dl-1`, `dl-2`) and detail. */
+function deadLetterClient(): FakeClientOptions {
+  const dl1 = deadLetterFixture({ id: 'dl-1' });
+  const dl2 = deadLetterFixture({ id: 'dl-2' });
+  return {
+    GET: async (path, _query, pathParams) => {
+      if (path === '/deadLetter') return { data: [dl1, dl2] };
+      if (path === '/deadLetter/{id}') {
+        const id = String(pathParams?.id ?? '');
+        return { data: deadLetterFixture({ id }) };
+      }
+      return { data: [] };
+    },
+  };
+}
+
+describe('studio__shell__dead_letter_nav_link', () => {
+  it.each([
+    ['eventOperator', EVENT_OPERATOR_USER],
+    ['admin', ADMIN_USER],
+  ])('shows the Dead letter nav link for %s', async (_label, user) => {
+    await renderStudioRoute('/operations/reference-data', { user, endpoint: null });
+
+    const deadLetter = await screen.findByRole('link', { name: 'Dead letter' });
+    expect(deadLetter).toHaveAttribute('href', '/operations/dead-letter');
+  });
+
+  it.each([
+    ['orderOperations', OPS_USER],
+    ['legacy order-operations', LEGACY_OPS_USER],
+    ['catalogManager', CATALOG_USER],
+    ['integrationEngineer', INTEGRATION_USER],
+  ])('hides the Dead letter nav link for %s', async (_label, user) => {
+    await renderStudioRoute('/operations/reference-data', { user, endpoint: null });
+
+    expect(screen.getByRole('link', { name: 'Reference data' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Dead letter' })).not.toBeInTheDocument();
+  });
+
+  it('keeps Orders, Umbrella orders and Fallout gated by ORDER_OPERATIONS_VIEW_ROLES', async () => {
+    await renderStudioRoute('/operations/reference-data', {
+      user: EVENT_OPERATOR_USER,
+      endpoint: null,
+    });
+
+    const deadLetter = await screen.findByRole('link', { name: 'Dead letter' });
+    expect(deadLetter).toHaveAttribute('href', '/operations/dead-letter');
+    expect(screen.queryByRole('link', { name: 'Orders' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Umbrella orders' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Fallout' })).not.toBeInTheDocument();
+  });
+});
+
+describe('studio__shell__dead_letter_route', () => {
+  it('renders DeadLetterScreen at /operations/dead-letter for an eventOperator', async () => {
+    const rendered = await renderStudioRoute('/operations/dead-letter', {
+      user: EVENT_OPERATOR_USER,
+      clients: deadLetterClient(),
+      endpoint: null,
+    });
+
+    expect(await screen.findByTestId('dead-letter-screen')).toBeInTheDocument();
+    expect(await screen.findByTestId('dead-letter-row-dl-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('access-refused')).not.toBeInTheDocument();
+    rendered.unmount();
+  });
+
+  it('renders the AccessRefused gate refusal for an orderOperations user with zero reads', async () => {
+    const rendered = await renderStudioRoute('/operations/dead-letter', {
+      user: OPS_USER,
+      clients: deadLetterClient(),
+      endpoint: null,
+    });
+
+    const refused = await screen.findByTestId('access-refused');
+    expect(refused).toHaveAttribute('role', 'alert');
+    const message = screen.getByTestId('access-refused-message');
+    expect(message).toHaveTextContent(/eventOperator/);
+    expect(message).toHaveTextContent(/admin/);
+    expect(rendered.calls).toHaveLength(0);
+    expect(screen.queryByTestId('dead-letter-screen')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dead-letter-row-dl-1')).not.toBeInTheDocument();
+    rendered.unmount();
+  });
+
+  it('trims the optional messageId search parameter and passes it only as params.path.id', async () => {
+    const rendered = await renderStudioRoute('/operations/dead-letter?messageId=%20dl-1%20', {
+      user: EVENT_OPERATOR_USER,
+      clients: deadLetterClient(),
+      endpoint: null,
+    });
+
+    expect(await screen.findByTestId('dead-letter-detail')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        rendered.calls.some(
+          (call) => call.path === '/deadLetter/{id}' && call.pathParams?.id === 'dl-1',
+        ),
+      ).toBe(true),
+    );
+    const detailCall = rendered.calls.find((call) => call.path === '/deadLetter/{id}');
+    expect(detailCall?.path).toBe('/deadLetter/{id}');
+    expect(detailCall?.pathParams).toEqual({ id: 'dl-1' });
+    // The matched route's search carries the trimmed id.
+    const leafMatch = rendered.router.state.matches[rendered.router.state.matches.length - 1];
+    expect(leafMatch.routeId).toBe('/operations/dead-letter');
+    expect(leafMatch.search).toEqual({ messageId: 'dl-1' });
+    rendered.unmount();
+  });
+
+  it('validateSearch trims messageId and returns it only when non-empty', async () => {
+    const rendered = await renderStudioRoute('/operations/dead-letter', {
+      user: EVENT_OPERATOR_USER,
+      clients: deadLetterClient(),
+      endpoint: null,
+    });
+    const route = rendered.router.routesById['/operations/dead-letter'];
+    const validateSearch = route.options.validateSearch as (
+      search: Record<string, unknown>,
+    ) => Record<string, unknown>;
+    expect(validateSearch({ messageId: '  dl-1  ' })).toEqual({ messageId: 'dl-1' });
+    expect(validateSearch({ messageId: '   ' })).toEqual({});
+    expect(validateSearch({})).toEqual({});
+    expect(validateSearch({ messageId: 42 })).toEqual({});
+    rendered.unmount();
+  });
+
+  it('drops a whitespace-only messageId search parameter (no detail read)', async () => {
+    const rendered = await renderStudioRoute('/operations/dead-letter?messageId=%20%20', {
+      user: EVENT_OPERATOR_USER,
+      clients: deadLetterClient(),
+      endpoint: null,
+    });
+
+    expect(await screen.findByTestId('dead-letter-screen')).toBeInTheDocument();
+    expect(await screen.findByTestId('dead-letter-row-dl-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('dead-letter-detail')).not.toBeInTheDocument();
+    expect(rendered.calls.some((call) => call.path === '/deadLetter/{id}')).toBe(false);
     rendered.unmount();
   });
 });

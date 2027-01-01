@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T09:17:15.590Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: review-code BLOCKED from code-reviewer",
+  "body": "Substantive review of the whole changed diff found no blocker or major code finding: pytest (136 passed), Studio (467 passed), lint, typecheck, build, openspec validate --strict and ruff check all pass in this checkout; Playwright spec skips cleanly (19); S1-S17 traceability, coverage (all changed Studio files >= 83.33% lines), D-1 fix (re-run 87 / first run 105, 169/168 check entries, budget assertion unchanged), scope and protected paths verified. BLOCKED on evidence: the current checkout implementation digest is 6655f427801f0dd1ef1855d1fa83306278117739cba26960c8fc8f25736d6cd3 (unchanged before and after review), while the forwarded test receipt 8540cd32-2893-4efc-ba01-af929b751ee4:1 is bound to 6e2dca7551a47f2da75673b7414904d79ee6c11dd31e20ebacd163ed3d960b59. Cause: the 04:00:28 fast-forward to ac0f258c changed docs/roadmap/order-walking-skeleton.md and docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md, which evidence digest hashes; no implementation/test/doc file changed after the test. Advisory minors/nits R-1..R-8 are in the report and on the board; none needs a code fix before PASS once the test receipt is re-bound.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "439b7b57-d153-4158-abcf-62eeec266e19",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5383"
+}

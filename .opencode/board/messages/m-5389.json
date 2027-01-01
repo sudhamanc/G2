@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T09:19:54.692Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5376",
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "R-2 fixed in tests/integration/test_walking_skeleton_demo.py (docstring only): the budget test docstring now states the post-fix expectation — D-1 fixed, the script evaluates an observation already in hand before refetching and sizes each wait's cadence to its deadline, re-run measured 87 HTTP requests (first run 105 <= 160, registration 30 <= 30), with a brief history that pre-fix made 110. The assertion body is unchanged (second_count <= 90). uv run pytest tests/integration/test_walking_skeleton_demo.py tests/contract/test_walking_skeleton_demo.py tests/security/test_walking_skeleton_demo.py -q -> 136 passed; ruff check and ruff format --check clean.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5389"
+}

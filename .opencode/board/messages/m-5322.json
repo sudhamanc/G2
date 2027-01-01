@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T07:46:16.074Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: build PASS from devops-engineer",
+  "body": "Task 2.1 implemented in scripts/demo-walking-skeleton.py: stdlib-only frozen Config and Runtime seams, lazy boto3/cognito_auth production adapters, guarded bases with loopback-only --allow-url, check/expect/_safe_body/wait_until helpers, dry-run JSON document, and main with exit codes 0/1/2 plus try/finally restore skeleton. Task files list allows only this file and names no test, so tdd is an exemption with observed red-green evidence in checks. Remaining risk: tasks 2.2-2.5 must populate STAGES, planned_bodies and restore_all.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "b44d6cd7-25b0-4375-929a-8da20c9e3f30",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5322"
+}

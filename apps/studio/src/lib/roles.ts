@@ -14,6 +14,8 @@
 export const ROLES = {
   /** Order operations — monitors orders, handles fallout, maintains reference data. */
   orderOperations: 'orderOperations',
+  /** Event operator — inspects and redrives dead-lettered messages (event-hub). */
+  eventOperator: 'eventOperator',
   /** Platform admin — unscoped. */
   admin: 'admin',
 } as const;
@@ -37,6 +39,13 @@ export const REFERENCE_DATA_MANAGE_ROLES: Role[] = [ROLES.orderOperations, ROLES
  * `orderOperations` by `rolesOfGroups`.
  */
 export const ORDER_OPERATIONS_VIEW_ROLES: Role[] = [ROLES.orderOperations, ROLES.admin];
+
+/**
+ * Roles that may use the Studio dead-letter view (design › D5: `eventOperator`
+ * or `admin`; the event-hub's Cedar policy for `listDeadLetter`,
+ * `retrieveDeadLetter` and `redriveDeadLetter` remains the enforcement).
+ */
+export const EVENT_OPERATOR_ROLES: Role[] = [ROLES.eventOperator, ROLES.admin];
 
 export function groupsOf(claims: Record<string, unknown> | null | undefined): string[] {
   const groups = claims?.['cognito:groups'];
