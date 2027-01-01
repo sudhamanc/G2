@@ -3,6 +3,27 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## Faster builds, releases and reads (2026-12-31)
+
+### Changed
+
+- **build:** TypeScript typechecks reuse an incremental build cache in
+  `node_modules/.cache/galaxy-ts` (repeat typechecks are faster in both apps,
+  the shared packages and infra). Both SPAs emit stable vendor and Radix
+  chunks, so app-only releases keep the third-party code cached in the browser.
+- **releases:** the plan fetches live stack metadata in one `describe-stacks`
+  call and the templates with 12 parallel `get-template` calls (parsing either
+  the JSON string or object CloudFormation returns). Changed stacks deploy in
+  dependency waves (up to 4 at once; override with `GALAXY_DEPLOY_CONCURRENCY`),
+  and stack completion is polled every 1–8 seconds instead of `aws
+  cloudformation wait`'s 30-second cadence. The post-deploy smoke test runs
+  agreement and web-hosting checks concurrently.
+- **project-management:** the milestone collection loads the page's orders and
+  items in two batched queries in the same transaction, the document
+  requirement status reads its independent inputs in one transaction, and the
+  delivered-specification read-forward issues up to 4 order reads concurrently
+  with one shared M2M token refresh.
+
 ## Factory upgrade to `9b48189` (2026-12-30)
 
 ### Changed

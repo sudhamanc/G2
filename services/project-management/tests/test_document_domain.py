@@ -5,6 +5,7 @@ read-forward, and the note delete gate. No I/O, no clock.
 
 from __future__ import annotations
 
+import threading
 from datetime import UTC, datetime
 from typing import Any
 
@@ -294,6 +295,23 @@ def test_read_forward_extracts_spec_refs() -> None:
         order_rows=[{"order_id": "o-1"}, {"order_id": "o-2"}],
     )
     assert refs == {"ps-1", "ps-2"}
+
+
+def test_read_forward_fetches_orders_concurrently() -> None:
+    """The per-order reads are issued in parallel (a barrier would time out on
+    a serial loop); the returned set is still the union of the order refs."""
+    barrier = threading.Barrier(2, timeout=5)
+
+    class BarrierClient:
+        def get_order(self, order_id: str) -> dict:
+            barrier.wait()
+            return _order_with_specs(f"ps-{order_id}")
+
+    refs = documents.fetch_delivered_spec_refs(
+        order_client=BarrierClient(),
+        order_rows=[{"order_id": "o-1"}, {"order_id": "o-2"}],
+    )
+    assert refs == {"ps-o-1", "ps-o-2"}
 
 
 def test_read_forward_outage_is_503_upstream_unavailable() -> None:

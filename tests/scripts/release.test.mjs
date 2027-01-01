@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { compareStack, dirtyFiles, isEmptyChangeSet, ordered, parseArgs, pruneAssets, unsafeChanges } from '../../scripts/release.mjs';
+import { Stop, compareStack, deployWaves, dirtyFiles, isEmptyChangeSet, ordered, parseArgs, parseTemplateBody, pruneAssets, stackOutcome, unsafeChanges, worstFailure } from '../../scripts/release.mjs';
 
 const T = (Resources) => ({ Resources });
 const fn = (key) => ({ Type: 'AWS::Lambda::Function', Properties: { Code: key } });
@@ -63,6 +63,47 @@ test('stacks are released after the stacks they depend on', () => {
   const s = (dependencies) => ({ type: 'aws:cloudformation:stack', properties: {}, dependencies });
   const manifest = { artifacts: { C: s(['B', 'C.assets']), B: s(['A']), A: s([]), 'C.assets': { type: 'cdk:asset-manifest' } } };
   assert.deepEqual(ordered(manifest, new Set(['C', 'A'])), ['A', 'C']);
+});
+
+test('changed stacks are grouped into dependency waves of independent stacks', () => {
+  const s = (dependencies) => ({ type: 'aws:cloudformation:stack', properties: {}, dependencies });
+  const manifest = {
+    artifacts: {
+      E: s(['C', 'D']),
+      C: s(['B']),
+      D: s([]),
+      B: s(['A']),
+      A: s([]),
+      'A.assets': { type: 'cdk:asset-manifest' },
+    },
+  };
+  assert.deepEqual(deployWaves(manifest, new Set(['E', 'D', 'C', 'B', 'A'])), [['D', 'A'], ['B'], ['C'], ['E']]);
+  // C needs A through B, so it still waits for A when B itself is unchanged.
+  assert.deepEqual(deployWaves(manifest, new Set(['C', 'A'])), [['A'], ['C']]);
+  assert.deepEqual(deployWaves(manifest, new Set(['C', 'D'])), [['C', 'D']]);
+});
+
+test('a safety stop is reported even when another stack failed first', () => {
+  const stop = new Stop('S.Table: would be replaced');
+  const main = worstFailure([Error('T: UPDATE_FAILED'), stop]);
+  assert.equal(main, stop);
+  assert.match(main.message, /would be replaced[^]*T: UPDATE_FAILED/);
+});
+
+test('a template body from describe-stacks or get-template is parsed from its JSON string', () => {
+  const live = { Resources: { A: fn('v1') } };
+  assert.deepEqual(parseTemplateBody(JSON.stringify(live)), live);
+  assert.deepEqual(parseTemplateBody(live), live);
+  assert.equal(compareStack('S', parseTemplateBody(JSON.stringify(live)), live).changed, false);
+});
+
+test('stack polling treats rollback completion as a failure and cleanup as pending', () => {
+  assert.equal(stackOutcome(true, 'CREATE_COMPLETE'), 'done');
+  assert.equal(stackOutcome(true, 'ROLLBACK_COMPLETE'), 'failed');
+  assert.equal(stackOutcome(false, 'UPDATE_COMPLETE'), 'done');
+  assert.equal(stackOutcome(false, 'UPDATE_COMPLETE_CLEANUP_IN_PROGRESS'), 'wait');
+  assert.equal(stackOutcome(false, 'UPDATE_ROLLBACK_COMPLETE'), 'failed');
+  assert.equal(stackOutcome(false, 'UPDATE_IN_PROGRESS'), 'wait');
 });
 
 test('only an empty change set counts as nothing to change', () => {

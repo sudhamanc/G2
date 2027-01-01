@@ -19,7 +19,9 @@
     "inlineSources": true,
     "experimentalDecorators": true,
     "skipLibCheck": true,
-    "isolatedModules": true
+    "isolatedModules": true,
+    "incremental": true,
+    "tsBuildInfoFile": "./node_modules/.cache/galaxy-ts/tsconfig.tsbuildinfo"
   },
   "include": ["bin/**/*.ts", "lib/**/*.ts", "test/**/*.ts"]
 }

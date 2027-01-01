@@ -888,10 +888,10 @@ def _load_order_for_row(
     conn: Any, order_project_id: str
 ) -> tuple[str | None, dict[str, Any] | None]:
     """The TMF order id and order row of a ``project_order`` link row."""
-    order_id = repository.get_order_id_by_row(conn, order_project_id)
-    if order_id is None:
+    order = repository.get_order_by_row_id(conn, order_project_id)
+    if order is None:
         return None, None
-    return order_id, repository.get_order_by_order_id(conn, order_id)
+    return str(order["order_id"]), order
 
 
 # --------------------------------------------------------------------------
@@ -1437,25 +1437,23 @@ def get_order_project_release_view(request: TmfRequest) -> TmfResponse:
 # --------------------------------------------------------------------------
 
 
-def _milestone_resource(
-    conn: Any,
+def _milestone_resource_from_parts(
     row: dict[str, Any],
     *,
+    order_id: str | None,
+    order: dict[str, Any] | None,
+    items: list[dict[str, Any]],
     now: datetime,
     at_risk_window_days: int,
     default_lead_time_days: int,
     base_path: str,
 ) -> dict[str, Any]:
-    """The ``Milestone`` read model: the delivered resource plus the four
-    dates, SLA basis + source, effective/computed forecast, override flag and
-    object, and the derived status recomputed at read time."""
-    order_project_id = str(row["order_project_id"])
-    order_id, order = _load_order_for_row(conn, order_project_id)
+    """The ``Milestone`` read model from its already-loaded order and items:
+    the delivered resource plus the four dates, SLA basis + source,
+    effective/computed forecast, override flag and object, and the derived
+    status recomputed at read time."""
     order_acceptance, order_lead, order_committed, order_state = _order_snapshot(
         order, default_lead_time_days
-    )
-    items = (
-        repository.get_order_items(conn, order_project_id) if order is not None else []
     )
     if items:
         dependency_map = _dependency_map((order or {}).get("product_dependencies"))
@@ -1529,6 +1527,33 @@ def _milestone_resource(
     return resource
 
 
+def _milestone_resource(
+    conn: Any,
+    row: dict[str, Any],
+    *,
+    now: datetime,
+    at_risk_window_days: int,
+    default_lead_time_days: int,
+    base_path: str,
+) -> dict[str, Any]:
+    """The single-item ``Milestone`` read model (loads its own order/items)."""
+    order_project_id = str(row["order_project_id"])
+    order_id, order = _load_order_for_row(conn, order_project_id)
+    items = (
+        repository.get_order_items(conn, order_project_id) if order is not None else []
+    )
+    return _milestone_resource_from_parts(
+        row,
+        order_id=order_id,
+        order=order,
+        items=items,
+        now=now,
+        at_risk_window_days=at_risk_window_days,
+        default_lead_time_days=default_lead_time_days,
+        base_path=base_path,
+    )
+
+
 def list_milestones(request: TmfRequest) -> TmfResponse:
     """``GET /tmf-api/projectManagement/v5/milestone``."""
     offset, limit = parse_paging(request)
@@ -1551,6 +1576,8 @@ def list_milestones(request: TmfRequest) -> TmfResponse:
     project_filter, project_ids = _subresource_project_ids(
         customer_project_filter=project_filter, scope=scope
     )
+    defaults = get_scheduling_defaults()
+    clock = _now()
 
     def work(conn: Any) -> tuple[int, list[dict[str, Any]]]:
         total, rows = repository.list_milestones(
@@ -1563,30 +1590,36 @@ def list_milestones(request: TmfRequest) -> TmfResponse:
             derived_status=derived_status,
             project_ids=project_ids,
         )
-        return total, rows
-
-    total, rows = db.transaction(work, provider=deps.get_provider())
-    defaults = get_scheduling_defaults()
-    clock = _now()
-
-    def with_resources(conn: Any) -> list[dict[str, Any]]:
-        return [
-            _milestone_resource(
-                conn,
-                row,
-                now=clock,
-                at_risk_window_days=defaults.at_risk_window_days,
-                default_lead_time_days=defaults.default_lead_time_days,
-                base_path=BASE_PATH,
+        # One batched order read and one batched item read for the whole page
+        # (instead of two order reads + one item read per milestone), all in
+        # the same transaction as the page query.
+        order_project_ids = sorted({str(row["order_project_id"]) for row in rows})
+        orders = repository.get_orders_by_row_ids(conn, order_project_ids)
+        items_by_order = repository.get_order_items_for_orders(conn, order_project_ids)
+        resources: list[dict[str, Any]] = []
+        for row in rows:
+            order_project_id = str(row["order_project_id"])
+            order = orders.get(order_project_id)
+            resources.append(
+                _milestone_resource_from_parts(
+                    row,
+                    order_id=str(order["order_id"]) if order is not None else None,
+                    order=order,
+                    items=(
+                        items_by_order.get(order_project_id, [])
+                        if order is not None
+                        else []
+                    ),
+                    now=clock,
+                    at_risk_window_days=defaults.at_risk_window_days,
+                    default_lead_time_days=defaults.default_lead_time_days,
+                    base_path=BASE_PATH,
+                )
             )
-            for row in rows
-        ]
+        return total, resources
 
-    items = apply_fields(
-        db.transaction(with_resources, provider=deps.get_provider()),
-        fields,
-        domain.MILESTONE_REQUIRED,
-    )
+    total, items = db.transaction(work, provider=deps.get_provider())
+    items = apply_fields(items, fields, domain.MILESTONE_REQUIRED)
     return TmfResponse(200, items, headers=page_headers(total, len(items)))
 
 

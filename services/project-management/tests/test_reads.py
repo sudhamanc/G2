@@ -414,6 +414,60 @@ def test_milestone_read(
     assert "orderId" in milestone  # the TMF622 order id
 
 
+def test_milestone_list_batches_order_reads(
+    as_caller: Any, vp: Any, dsql: Any, seeded: Any, publisher: Any
+) -> None:
+    """The milestone collection loads every page row's order and items in two
+    batched queries, not two order reads + one item read per milestone."""
+    as_caller(ADMIN)
+    project_id = str(seeded["project"]["id"])
+
+    def add_milestones(conn: Any) -> None:
+        due = datetime(2027, 3, 31, tzinfo=UTC)
+        for name in ("Second milestone", "Third milestone"):
+            order, _ = repository.find_or_create_order(
+                conn,
+                project_id=project_id,
+                order_id=str(uuid.uuid4()),
+                order_state="inProgress",
+                requested_completion_date=due,
+            )
+            repository.find_or_create_milestone(
+                conn,
+                project_id=project_id,
+                order_project_id=str(order["id"]),
+                name=name,
+                due_date=due,
+            )
+
+    db.transaction(add_milestones, provider=deps.get_provider())
+    dsql.executed.clear()
+    response = _get(
+        reads.list_milestone_handler,
+        f"{BASE_PATH}/milestone",
+        f"customerProjectId={project_id}",
+    )
+    assert response["statusCode"] == 200
+    assert len(json.loads(response["body"])) == 3
+    sqls = [sql for sql, _params in dsql.executed]
+    assert (
+        sum(
+            1
+            for sql in sqls
+            if sql.startswith("SELECT id, customer_project_id, order_id")
+        )
+        == 1
+    )
+    assert (
+        sum(
+            1
+            for sql in sqls
+            if sql.startswith("SELECT id, order_project_id, order_item_id")
+        )
+        == 1
+    )
+
+
 def test_milestone_jeopardy_filter(
     as_caller: Any, vp: Any, dsql: Any, seeded: Any, publisher: Any
 ) -> None:

@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import unicodedata
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -279,6 +280,29 @@ def _get_policy() -> DocumentPolicy:
 # --------------------------------------------------------------------------
 
 
+def _delivered_spec_refs_for_order(order_client: Any, order_id: str) -> set[str]:
+    """The product-spec refs of one order; any read failure is a 503."""
+    try:
+        resource = order_client.get_order(order_id)
+    except Exception as exc:
+        # fail-closed 503 (the response carries no upstream detail).
+        raise domain.upstream_unavailable() from exc
+    refs: set[str] = set()
+    for item in resource.get("productOrderItem") or []:
+        if not isinstance(item, dict):
+            continue
+        product = item.get("product")
+        if not isinstance(product, dict):
+            continue
+        spec = product.get("productSpecification")
+        if not isinstance(spec, dict):
+            continue
+        ref = spec.get("id")
+        if ref:
+            refs.add(str(ref))
+    return refs
+
+
 def fetch_delivered_spec_refs(
     *, order_client: Any, order_rows: list[dict[str, Any]]
 ) -> set[str]:
@@ -288,27 +312,24 @@ def fetch_delivered_spec_refs(
     on a linked order) is a 503 ``UpstreamUnavailable`` — a gate that cannot be
     computed is **never** reported as satisfied (the fail-closed gate; #15
     m-1526). The delivered ``OrderClient`` has no batch endpoint, so this is one
-    read per active order (bounded by the project's order count)."""
+    read per active order (bounded by the project's order count), issued
+    concurrently with a bounded pool so the wall time does not grow with the
+    order count."""
+    order_ids = [str(order["order_id"]) for order in order_rows]
+    if not order_ids:
+        return set()
+    if len(order_ids) == 1:
+        return _delivered_spec_refs_for_order(order_client, order_ids[0])
     refs: set[str] = set()
-    for order in order_rows:
-        order_id = str(order["order_id"])
-        try:
-            resource = order_client.get_order(order_id)
-        except Exception as exc:
-            # fail-closed 503 (the response carries no upstream detail).
-            raise domain.upstream_unavailable() from exc
-        for item in resource.get("productOrderItem") or []:
-            if not isinstance(item, dict):
-                continue
-            product = item.get("product")
-            if not isinstance(product, dict):
-                continue
-            spec = product.get("productSpecification")
-            if not isinstance(spec, dict):
-                continue
-            ref = spec.get("id")
-            if ref:
-                refs.add(str(ref))
+    # Each read runs a product-ordering Lambda; dev allows 10 at once in total,
+    # and a throttled read fails the whole gate.
+    with ThreadPoolExecutor(max_workers=min(4, len(order_ids))) as pool:
+        results = pool.map(
+            lambda order_id: _delivered_spec_refs_for_order(order_client, order_id),
+            order_ids,
+        )
+        for result in results:
+            refs.update(result)
     return refs
 
 
@@ -968,10 +989,27 @@ def get_document_requirement_status(request: TmfRequest) -> TmfResponse:
     # readProjectData per item via the project's customer (fail closed).
     reads.authorize_item(project_id, str(project["customer_external_id"]))
 
-    # The read-forward (non-cancelled orders only — the pinned default).
-    order_rows = db.transaction(
-        lambda conn: repository.list_orders_for_project(conn, project_id),
-        provider=deps.get_provider(),
+    # The read-forward (non-cancelled orders only — the pinned default) and the
+    # current-version document headers (project scope; + site scope for a site
+    # query) are independent reads — one transaction for all three, then the
+    # concurrent per-order HTTP reads, then the config rows that depend on the
+    # delivered specifications.
+    def read_inputs(
+        conn: Any,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+        order_rows = repository.list_orders_for_project(conn, project_id)
+        project_docs = repository.list_project_scope_documents(conn, project_id)
+        site_docs = (
+            repository.list_site_scope_documents(
+                conn, customer_project_id=project_id, site_id=site_uuid
+            )
+            if site_uuid is not None
+            else []
+        )
+        return order_rows, project_docs, site_docs
+
+    order_rows, project_docs, site_docs = db.transaction(
+        read_inputs, provider=deps.get_provider()
     )
     active_orders = [
         order for order in order_rows if str(order.get("order_state")) != "cancelled"
@@ -987,22 +1025,6 @@ def get_document_requirement_status(request: TmfRequest) -> TmfResponse:
             conn, sorted(spec_refs)
         ),
         provider=deps.get_provider(),
-    )
-    # The current-version document headers (project scope; + site scope for a
-    # site query) — two indexed selects.
-    project_docs = db.transaction(
-        lambda conn: repository.list_project_scope_documents(conn, project_id),
-        provider=deps.get_provider(),
-    )
-    site_docs = (
-        db.transaction(
-            lambda conn: repository.list_site_scope_documents(
-                conn, customer_project_id=project_id, site_id=site_uuid
-            ),
-            provider=deps.get_provider(),
-        )
-        if site_uuid is not None
-        else []
     )
 
     status = compute_requirement_status(

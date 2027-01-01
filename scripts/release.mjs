@@ -34,6 +34,12 @@ const PROFILE = 'aws-toolkit';
 const REGION = 'us-east-2';
 const PREFIX = 'Galaxy-dev-';
 const ENV = { ...process.env, AWS_PROFILE: PROFILE, AWS_REGION: REGION, AWS_DEFAULT_REGION: REGION, AWS_PAGER: '' };
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Stacks in one dependency wave that deploy at once (override: GALAXY_DEPLOY_CONCURRENCY). */
+const DEPLOY_CONCURRENCY = (() => {
+  const parsed = Number.parseInt(process.env.GALAXY_DEPLOY_CONCURRENCY ?? '', 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 4;
+})();
 
 /** A safety check refused the release. */
 export class Stop extends Error {}
@@ -81,6 +87,19 @@ function same(a, b) {
     ...t, Resources: Object.fromEntries(Object.entries(t.Resources ?? {}).filter(([, r]) => r.Type !== 'AWS::CDK::Metadata')),
   });
   return JSON.stringify(canonical(strip(a))) === JSON.stringify(canonical(strip(b)));
+}
+
+/** Classify a CloudFormation stack status while waiting for a release deploy. */
+export function stackOutcome(isNew, status) {
+  if (isNew) {
+    if (status === 'CREATE_COMPLETE') return 'done';
+    if (status === 'CREATE_FAILED' || status === 'ROLLBACK_COMPLETE' || status === 'ROLLBACK_FAILED') return 'failed';
+    return 'wait';
+  }
+  if (status === 'UPDATE_COMPLETE') return 'done';
+  if (status === 'UPDATE_FAILED' || status === 'UPDATE_ROLLBACK_COMPLETE' || status === 'UPDATE_ROLLBACK_FAILED'
+    || status === 'ROLLBACK_COMPLETE' || status === 'ROLLBACK_FAILED') return 'failed';
+  return 'wait';
 }
 
 /** Live resources a CloudFormation change set would delete or replace. */
@@ -176,6 +195,11 @@ async function checkSource() {
   return problems;
 }
 
+/** Parse a template body as CloudFormation returns it (a JSON string or an object). */
+export function parseTemplateBody(body) {
+  return typeof body === 'string' ? JSON.parse(body) : body;
+}
+
 async function plan(out) {
   console.log('Building the web apps...');
   // The two SPAs are independent; build them concurrently to halve the
@@ -194,13 +218,19 @@ async function plan(out) {
     const file = a.properties.templateFile;
     next.set(a.properties.stackName ?? file.replace(/\.template\.json$/, ''), JSON.parse(readFileSync(path.join(out, file), 'utf8')));
   }
-  const live = (await aws('cloudformation', 'describe-stacks')).Stacks.filter((s) => s.StackName.startsWith(PREFIX));
-  const names = new Set(live.map((s) => s.StackName));
+  // One metadata call lists the live stacks; the template bodies are fetched
+  // in parallel (get-template is the only API that returns them).
+  const described = await aws('cloudformation', 'describe-stacks',
+    '--query', 'Stacks[*].{StackName:StackName,StackStatus:StackStatus}');
+  const live = (described ?? []).filter((s) => s.StackName.startsWith(PREFIX));
+  const liveByName = new Map(live.map((s) => [s.StackName, s]));
+  const names = new Set(liveByName.keys());
   const busy = live.filter((s) => !/^(CREATE|UPDATE|IMPORT)_COMPLETE$|^UPDATE_ROLLBACK_COMPLETE$/.test(s.StackStatus));
-  const stacks = await pool([...next], 8, async ([name, template]) =>
-    compareStack(name, names.has(name)
-      ? (await aws('cloudformation', 'get-template', '--stack-name', name, '--template-stage', 'Original')).TemplateBody
-      : null, template));
+  const stacks = await pool([...next], 12, async ([name, template]) => {
+    if (!liveByName.has(name)) return compareStack(name, null, template);
+    const liveBody = (await aws('cloudformation', 'get-template', '--stack-name', name, '--template-stage', 'Original')).TemplateBody;
+    return compareStack(name, parseTemplateBody(liveBody), template);
+  });
   const missing = [...names].filter((n) => !next.has(n));
   const problems = [
     ...busy.map((s) => `${s.StackName} is ${s.StackStatus}`),
@@ -211,8 +241,26 @@ async function plan(out) {
   return { changed: stacks.filter((s) => s.changed), problems };
 }
 
+/** Poll a stack status directly; `aws cloudformation wait` sleeps 30 s per check. */
+async function waitForStack(stack, isNew) {
+  const deadline = Date.now() + 60 * 60 * 1000;
+  let delay = 1000;
+  for (;;) {
+    // Wait first: right after the change set starts, the stack can still
+    // report the status of its previous deployment.
+    await sleep(delay);
+    const [status, reason] = await aws('cloudformation', 'describe-stacks', '--stack-name', stack,
+      '--query', 'Stacks[0].[StackStatus,StackStatusReason]');
+    const outcome = stackOutcome(isNew, status);
+    if (outcome === 'done') return;
+    if (outcome === 'failed') throw Error(`${stack}: ${status}${reason ? ` (${reason})` : ''}`);
+    if (Date.now() > deadline) throw Error(`${stack}: still ${status} after 60 minutes`);
+    delay = Math.min(8000, Math.ceil(delay * 1.5));
+  }
+}
+
 async function deploy(stack, isNew, out) {
-  const changeSet = `galaxy-release-${Date.now()}`;
+  const changeSet = `galaxy-release-${stack}-${Date.now()}`;
   console.log(`\n${stack}: preparing the change set`);
   await run(CDK, ['deploy', stack, '--exclusively', '--app', out, '--profile', PROFILE, '--require-approval', 'never',
     '--method', 'prepare-change-set', '--change-set-name', changeSet, '--ci'], INFRA);
@@ -237,7 +285,7 @@ async function deploy(stack, isNew, out) {
   }
   console.log(`${stack}: applying ${set.Changes.length} changes`);
   await aws('cloudformation', 'execute-change-set', ...id);
-  await aws('cloudformation', 'wait', isNew ? 'stack-create-complete' : 'stack-update-complete', '--stack-name', stack);
+  await waitForStack(stack, isNew);
   console.log(`${stack}: done`);
 }
 
@@ -260,6 +308,44 @@ export function ordered(manifest, wanted) {
   };
   for (const id of byName.keys()) visit(id);
   return out;
+}
+
+/**
+ * Changed stacks grouped into dependency waves; stacks within a wave are
+ * independent. Dependencies count through unchanged stacks too, as in `ordered`.
+ */
+export function deployWaves(manifest, wanted) {
+  const byName = new Map(Object.entries(manifest.artifacts).filter(([, a]) => a.type === 'aws:cloudformation:stack')
+    .map(([id, a]) => [id, a.properties.stackName ?? id]));
+  const levels = new Map();
+  const visiting = new Set();
+  const level = (id) => {
+    if (levels.has(id)) return levels.get(id);
+    if (visiting.has(id)) throw Error(`stack dependency cycle at ${byName.get(id) ?? id}`);
+    visiting.add(id);
+    let value = 0;
+    for (const dep of manifest.artifacts[id]?.dependencies ?? []) {
+      if (byName.has(dep)) value = Math.max(value, level(dep) + (wanted.has(byName.get(dep)) ? 1 : 0));
+    }
+    visiting.delete(id);
+    levels.set(id, value);
+    return value;
+  };
+  const waves = [];
+  for (const [id, name] of byName) {
+    if (!wanted.has(name)) continue;
+    const index = level(id);
+    (waves[index] ??= []).push(name);
+  }
+  return waves.filter(Boolean);
+}
+
+/** Stacks deploy in parallel, so several can fail: report all, and never hide a safety stop. */
+export function worstFailure(failures) {
+  const main = failures.find((e) => e instanceof Stop) ?? failures[0];
+  const others = failures.filter((e) => e !== main);
+  if (others.length) main.message += `\nAlso failed:\n${others.map((e) => e.message).join('\n')}`;
+  return main;
 }
 
 async function lock() {
@@ -320,7 +406,19 @@ async function release(action) {
     // Recorded before the first change: a partial release must also be built upon.
     if (stacks.size) writeFileSync(await stateFile('galaxy-dev-release.json'),
       JSON.stringify({ commit, branch: await git('branch', '--show-current') || 'detached', at: new Date().toISOString(), stacks: [...stacks.keys()] }, null, 2) + '\n');
-    for (const name of ordered(manifest, new Set(stacks.keys()))) await deploy(name, stacks.get(name).isNew, out);
+    // Deploy independent stacks in parallel, one dependency wave at a time.
+    for (const wave of deployWaves(manifest, new Set(stacks.keys()))) {
+      const failures = [];
+      await pool(wave, DEPLOY_CONCURRENCY, async (name) => {
+        if (failures.length) return;
+        try {
+          await deploy(name, stacks.get(name).isNew, out);
+        } catch (e) {
+          failures.push(e);
+        }
+      });
+      if (failures.length) throw worstFailure(failures);
+    }
 
     console.log('\nRefreshing outputs and running the smoke test');
     // Always every stack: an interrupted release may have left stale outputs,

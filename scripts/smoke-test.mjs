@@ -793,7 +793,9 @@ async function runAgreementChecks() {
 }
 
 // These drive the deployed simulator, so a local stub run must not start them.
-if (!allowUrl) await runAgreementChecks();
+// The agreement and web-hosting checks touch different endpoints and run
+// concurrently to shorten the post-deploy check.
+if (!allowUrl) await Promise.all([runAgreementChecks(), runWebHostingChecks()]);
 
 /**
  * The hosted web apps (add-web-hosting): each serves its page, its own settings
@@ -839,5 +841,4 @@ async function runWebHostingChecks() {
   }
 }
 
-if (!allowUrl) await runWebHostingChecks();
 process.exit(0);

@@ -90,9 +90,12 @@ __all__ = [
     "get_milestone_by_order",
     "get_note_by_id",
     "get_order_by_order_id",
+    "get_order_by_row_id",
     "get_order_id_by_row",
     "get_order_item",
     "get_order_items",
+    "get_order_items_for_orders",
+    "get_orders_by_row_ids",
     "get_project_by_id",
     "get_project_ids_by_customer",
     "get_project_ids_by_customers",
@@ -877,6 +880,15 @@ def get_order_id_by_row(conn: Executor, order_project_id: str) -> str | None:
     return str(_order_from_row(rows[0])["order_id"])
 
 
+def get_order_by_row_id(conn: Executor, order_project_id: str) -> dict[str, Any] | None:
+    """The order link row by its primary key (one read — the milestone
+    resource needs both the row and its ``order_id``)."""
+    rows = _rows_of(conn.execute(_SELECT_ORDER_BY_ROW_ID, (order_project_id,)))
+    if not rows:
+        return None
+    return _order_from_row(rows[0])
+
+
 def order_rows_for_site(conn: Executor, site_id: str) -> list[dict[str, Any]]:
     """The order rows of the orders covering the site (the per-site
     ``services[]`` view — two parameterized reads, no join)."""
@@ -1014,6 +1026,43 @@ def get_order_items(conn: Executor, order_project_id: str) -> list[dict[str, Any
         )
     )
     return [_row_to_dict(_ORDER_ITEM_COLUMNS, row) for row in rows]
+
+
+def get_orders_by_row_ids(
+    conn: Executor, order_project_ids: Sequence[str]
+) -> dict[str, dict[str, Any]]:
+    """The order rows for a set of ``project_order.id`` keys, one query.
+
+    The batched read for collection handlers (milestones) that need each row's
+    order snapshot: one ``ANY(%s)`` read instead of two per row. An empty
+    input issues no query."""
+    if not order_project_ids:
+        return {}
+    rows = _rows_of(
+        conn.execute(_SELECT_ORDER + " WHERE id = ANY(%s)", (list(order_project_ids),))
+    )
+    return {str(row[0]): _order_from_row(row) for row in rows}
+
+
+def get_order_items_for_orders(
+    conn: Executor, order_project_ids: Sequence[str]
+) -> dict[str, list[dict[str, Any]]]:
+    """The order items of a set of ``project_order.id`` keys, grouped by row
+    id, in one query (the batched milestone read). An empty input issues no
+    query."""
+    if not order_project_ids:
+        return {}
+    rows = _rows_of(
+        conn.execute(
+            _SELECT_ORDER_ITEM + " WHERE order_project_id = ANY(%s)",
+            (list(order_project_ids),),
+        )
+    )
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        item = _row_to_dict(_ORDER_ITEM_COLUMNS, row)
+        grouped.setdefault(str(item["order_project_id"]), []).append(item)
+    return grouped
 
 
 _UPDATE_ORDER_ITEM_STATES = (
