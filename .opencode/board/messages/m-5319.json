@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T07:42:42.490Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: build PASS from frontend-developer",
+  "body": "Task 1.1 done: StudioEnv.eventHubApiBaseUrl from VITE_EVENT_HUB_API_BASE_URL (unset/'' = not configured, '/' = same-origin via appEnv runtime-config override), EVENT_HUB_TMF_BASE, EventHubClient, generated createEventHubClient wired through the shared authFetch (null when empty), AppInner passes it and lists it in useMemo deps, ROLES.eventOperator + EVENT_OPERATOR_ROLES, and test doubles/fixtures (fakeEventHubClient, eventHub in fakeStudioClients, deadLetterFixture dl-1/dl-2/dl-3, redriveResultFixture, tmfError). Advisory remaining risk: StudioEnv.eventHubApiBaseUrl and GalaxyStudioClients.eventHub are typed optional on the input interfaces because unassigned existing test literals (studioShell.test.tsx studioEnv(), auth.test.tsx, usersAndGroupsEditors.test.tsx, usersAndGroupsScreen.test.tsx) omit the new field; readStudioEnv sets '' always and ClientsProvider normalizes eventHub ?? null so the factory and useApi() return required eventHub: EventHubClient | null. No behavior gap; those input fields can become required when those unassigned tests are next edited. Sibling task 1.5 files are present and the full suite including deadLetterProxy.test.ts passes.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "83b2c059-f821-494d-8cfc-b5c8df94ce77",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5319"
+}

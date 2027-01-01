@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T09:50:45.616Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: deploy PASS from devops-engineer",
+  "body": "Final deploy report written (PASS): dev released 5779f54c by node scripts/release.mjs apply --target=dev (exit 0, 'Released 5779f54c to dev. Smoke test passed.'), all 29 Galaxy-dev stacks UPDATE_COMPLETE, outputs refreshed (30 stacks). node scripts/smoke-test.mjs re-run this run: exit 0, 27 checks OK. Hosted Studio HTTP 200 with the new bundle; dead-letter notice expected until row 33. Operator-gated live demo and leg 5/perf remain PENDING. No secrets in the report.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "09ea5605-a83b-4fcc-93d5-32fe38e80ad5",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5413"
+}

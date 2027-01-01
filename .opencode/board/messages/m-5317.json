@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T07:38:22.939Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: build PASS from frontend-developer",
+  "body": "Task 1.5 done: dev-only Vite proxy guard (apps/studio/vite.proxy.ts) and config wiring (apps/studio/vite.config.ts) with 13 tests in deadLetterProxy.test.ts. Guard fails fast on non-https, wrong host/lookalike, userinfo, path/query/hash; unset target means no proxy; loopback 127.0.0.1:5174 strictPort, changeOrigin true, secure true, no rewrite/configure, build free of proxy. Lint, typecheck, 351 studio tests and build pass.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "38158b0e-dafb-48da-ae1d-7e85760056d1",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5317"
+}

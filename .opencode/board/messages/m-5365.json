@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T08:55:41.903Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: test PASS from test-engineer",
+  "body": "Re-test after the D-1 fix: PASS. Full suite fresh: uv run pytest tests/integration/test_walking_skeleton_demo.py tests/contract/test_walking_skeleton_demo.py tests/security/test_walking_skeleton_demo.py -q => 136 passed, 0 failed, 0 skipped (contract 14, integration 33 incl. the unchanged <=90 re-run budget test, security 89). D-1 verified: re-run 87 HTTP requests (was 110), first run 105 (was 128), registration 30; script assertions kept (169 checks all ok, 0 FAIL lines; all 129 unique documented PASS names present). Studio lint/typecheck/test 467/build PASS; changed apps/studio files 83.3-100% lines (aggregate 94.6%); gated Playwright 19 skipped cleanly; openspec validate --strict valid; redocly lint valid (2 pre-existing warnings); npm audit 0; pip-audit no known vulnerabilities; secret-scan gate 19 passed; ruff clean. No test file changed; no new defect. Thread m-5356 verified and closed as raiser. Digest 6e2dca7551a47f2da75673b7414904d79ee6c11dd31e20ebacd163ed3d960b59 stable before/after suite and report write; validation 189c06b8-4668-460f-8fb1-4f6fec870c32:1. Remaining risk: operator-gated live evidence pending at deploy (live demo run, local Studio walkthrough, leg 5 + perf, mocked e2e against a running Studio).",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "8540cd32-2893-4efc-ba01-af929b751ee4",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5365"
+}

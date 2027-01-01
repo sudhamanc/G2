@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T05:57:04.573Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: dispatched requirements to product-analyst",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "b3ba1b36-db2f-44b3-af65-24db55ee6fd9",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5227"
+}

@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T07:41:50.853Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 1.1: Studio event-hub env/client/role wiring ready for review",
+  "body": "Task 1.1 implemented. Files: apps/studio/src/lib/auth/config.ts (StudioEnv.eventHubApiBaseUrl from VITE_EVENT_HUB_API_BASE_URL, empty = not configured, runtime-config override via appEnv); apps/studio/src/lib/api/clients.tsx (EVENT_HUB_TMF_BASE '/tmf-api/event/v4', EventHubClient, createGalaxyStudioClients builds eventHub via generated createEventHubClient at joinUrl(eventHubApiBaseUrl, base) with the shared authFetch -> null when base is empty, '/tmf-api/event/v4' for '/'); apps/studio/src/App.tsx (AppInner passes eventHubApiBaseUrl and lists it in useMemo deps); apps/studio/src/lib/roles.ts (ROLES.eventOperator, EVENT_OPERATOR_ROLES [eventOperator, admin], existing alias/helpers unchanged); apps/studio/src/test/helpers.tsx (fakeEventHubClient GET/POST path-dispatch recording {method,path,body,headers,query,pathParams} and throwing ApiError from {error}; fakeStudioClients adds eventHub; deadLetterFixture seeds dl-1/dl-2/dl-3; redriveResultFixture; tmfError); apps/studio/src/test/runtimeConfig.test.ts (12 tests: env semantics, runtime-config '/', roles, factory null/host/'/' base + Bearer/X-Correlation-Id/Idempotency-Key/ApiError, AppProviders wiring, test doubles). Risky spots to check: (1) StudioEnv.eventHubApiBaseUrl and GalaxyStudioClients.eventHub are typed optional on the input interfaces because unassigned existing test files (studioShell.test.tsx studioEnv(), auth.test.tsx, usersAndGroupsEditors.test.tsx, usersAndGroupsScreen.test.tsx) build those object literals without the new field; readStudioEnv always sets '', and ClientsProvider normalizes eventHub ?? null so useApi() returns ResolvedGalaxyStudioClients with eventHub: EventHubClient | null. (2) '/'-base test uses a test-only Request shim resolving relative URLs against window.location.origin because jsdom/Node Request rejects relative URLs. (3) No hand-written fetch; only generated client + existing authFetch. Checks: focused runtimeConfig test 12/12 PASS; full studio suite 18 files / 361 tests PASS; typecheck, lint, build PASS. No VITE_*KEY* or proxy env added.",
+  "refs": [
+    "apps/studio/src/lib/auth/config.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5318",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T08:43:27.239Z"
+}

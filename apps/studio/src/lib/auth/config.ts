@@ -18,6 +18,11 @@
  *                                   is appended by the client factory; empty
  *                                   string ⇒ same-origin, the runtime config
  *                                   may set `/`)
+ *   VITE_EVENT_HUB_API_BASE_URL     optional event-hub API host (the TMF base
+ *                                   path /tmf-api/event/v4 is appended by the
+ *                                   client factory); unset/empty ⇒ not
+ *                                   configured, `/` ⇒ same-origin (the local
+ *                                   dev proxy path)
  *   VITE_APPSYNC_EVENTS_URL         optional AppSync Events real-time endpoint;
  *                                   unset/empty ⇒ no live socket (≤ 30 s poll)
  */
@@ -43,11 +48,21 @@ export interface StudioEnv {
   orchestrationApiBaseUrl: string;
   /** Identity-access API base URL; empty string means same-origin. */
   identityAccessApiBaseUrl: string;
+  /**
+   * Event-hub API base URL. Empty string means not configured (the dead-letter
+   * view shows its notice and issues no request); `'/'` means same-origin
+   * (local dev proxy). Optional on hand-built test envs only: `readStudioEnv`
+   * always sets it.
+   */
+  eventHubApiBaseUrl?: string;
   /** AppSync Events real-time endpoint (`wss://…/event/realtime`) or null. */
   appsyncEventsUrl: string | null;
 }
 
-export function readStudioEnv(env: Record<string, string | undefined> = appEnv()): StudioEnv {
+/** The resolved environment: `readStudioEnv` always supplies `eventHubApiBaseUrl`. */
+export type ResolvedStudioEnv = StudioEnv & { eventHubApiBaseUrl: string };
+
+export function readStudioEnv(env: Record<string, string | undefined> = appEnv()): ResolvedStudioEnv {
   const domain = env.VITE_COGNITO_DOMAIN;
   const clientId = env.VITE_COGNITO_CLIENT_ID;
   const redirectUri = env.VITE_COGNITO_REDIRECT_URI ?? `${window.location.origin}/`;
@@ -65,6 +80,7 @@ export function readStudioEnv(env: Record<string, string | undefined> = appEnv()
     serviceCatalogApiBaseUrl: env.VITE_SERVICE_CATALOG_API_BASE_URL ?? '',
     orchestrationApiBaseUrl: env.VITE_ORCHESTRATION_API_BASE_URL ?? '',
     identityAccessApiBaseUrl: env.VITE_IDENTITY_ACCESS_API_BASE_URL ?? '',
+    eventHubApiBaseUrl: env.VITE_EVENT_HUB_API_BASE_URL ?? '',
     appsyncEventsUrl: env.VITE_APPSYNC_EVENTS_URL || null,
   };
 }

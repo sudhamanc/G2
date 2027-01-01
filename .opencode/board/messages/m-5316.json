@@ -1,0 +1,28 @@
+{
+  "ts": "2027-01-01T07:38:01.826Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 1.5: dev-only Vite proxy /tmf-api/event ready for review",
+  "body": "Task 1.5 implemented: apps/studio/vite.proxy.ts exports resolveEventHubProxyTarget (https only, no userinfo, / path only, no query/hash, host execute-api.us-east-2.amazonaws.com or subdomain; throws otherwise) and EVENT_HUB_PROXY_TARGET_ENV; apps/studio/vite.config.ts reads process.env GALAXY_EVENT_HUB_PROXY_TARGET (non-VITE_) and sets server {port 5174, host 127.0.0.1, strictPort true, proxy /tmf-api/event {target origin, changeOrigin true, secure true}} with no rewrite/configure/header logging; proxy undefined when unset. Test apps/studio/src/test/deadLetterProxy.test.ts (node vitest environment): 13 tests covering guard cases and config load/refusal. Risky spots: env var literal intentionally absent from src (assembled in test to keep the grep/source guard exact); config import asserts proxy undefined when unset and throws at load on invalid target. Checks: focused test 13/13 PASS; lint, typecheck, full test 351/351, build PASS; grep GALAXY_EVENT_HUB_PROXY_TARGET matches only vite.config.ts and vite.proxy.ts; dist contains no proxy env name.",
+  "refs": [
+    "apps/studio/vite.proxy.ts",
+    "apps/studio/vite.config.ts",
+    "apps/studio/src/test/deadLetterProxy.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5316",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T08:43:27.022Z"
+}

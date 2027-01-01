@@ -2,14 +2,15 @@
  * Root layout — the Studio shell: the authenticated app frame, the primary
  * nav (reference data, Users and groups for every signed-in user — authority
  * is data, not a token claim — plus Orders, Umbrella orders and Fallout for
- * order-operations/admin callers), the live indicator in the header and the
- * stale banner under the header (mirroring the Portal layout; design › UI ›
- * Routes and screens, Route and navigation; threat-model S2, E1).
+ * order-operations/admin callers, and Dead letter for eventOperator/admin
+ * callers), the live indicator in the header and the stale banner under the
+ * header (mirroring the Portal layout; design › UI › Routes and screens, Route
+ * and navigation; threat-model S2, E1).
  */
 import { Outlet, Link } from '@tanstack/react-router';
 import { LiveIndicator, StaleBanner, useLiveEvents as useSharedLiveEvents } from '@galaxy/ui-kit';
 import { useAuth } from '@/lib/auth/AuthProvider';
-import { hasAnyRole, ORDER_OPERATIONS_VIEW_ROLES } from '@/lib/roles';
+import { hasAnyRole, EVENT_OPERATOR_ROLES, ORDER_OPERATIONS_VIEW_ROLES } from '@/lib/roles';
 
 const NAV_LINK_CLASS = 'rounded-md px-3 py-1.5 text-sm text-foreground hover:bg-muted';
 const NAV_ACTIVE_CLASS = 'rounded-md bg-muted px-3 py-1.5 text-sm font-semibold';
@@ -32,6 +33,7 @@ function useLiveStatusAvailable(): boolean {
 export function RootLayout() {
   const { user, signOut } = useAuth();
   const canViewOperations = hasAnyRole(user?.groups ?? [], ORDER_OPERATIONS_VIEW_ROLES);
+  const canViewDeadLetter = hasAnyRole(user?.groups ?? [], EVENT_OPERATOR_ROLES);
   const liveAvailable = useLiveStatusAvailable();
 
   return (
@@ -78,6 +80,15 @@ export function RootLayout() {
                   Fallout
                 </Link>
               </>
+            ) : null}
+            {canViewDeadLetter ? (
+              <Link
+                to="/operations/dead-letter"
+                className={NAV_LINK_CLASS}
+                activeProps={{ className: NAV_ACTIVE_CLASS }}
+              >
+                Dead letter
+              </Link>
             ) : null}
           </nav>
         </div>

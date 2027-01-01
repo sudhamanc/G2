@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T07:17:58.755Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: lld CHANGES_REQUESTED from technical-designer",
+  "body": "Detailed design written in design.md answering every HLD 'For detailed design' question with concrete files, function/module names, data-testids, env vars, JSONata mapping bodies (verified against jsonata-python 0.7.2), DSQL/DynamoDB/SQS keys, exact API calls/status codes, exit codes, error mapping, IAM/secrets, configuration and the S1-S17 + integration/contract/security/e2e/test-hook mapping. No contract change; all consumed contracts lint clean; openspec validate --strict passes. Verified delivered-code constraints C-1..C-6 make HLD D9(a), D9(b), Flow 3/Context, Q7's per-site fanOut/compensation pattern and D10's PT12S unrealisable as written; the LLD adopts the only buildable mechanics (callSystem-only pattern with per-site decomposition multiplicity, failure via wait timeout -> jeopardy -> poll fallback on partial-failure site-c with cosmos callbackUrl null, probe compensate -> cancelled -> probe plan partial, jeopardyAfter PT18S). CHANGES_REQUESTED: HLD amendments owned by solution-architect (I-1..I-4; board challenge m-5293). Remaining risk: if the architect chooses the alternative probe variant (probe-only pattern version with a compensation step: cancelWork invoked with an unmappable workOrderId -> vendor 4xx, item compensated, probe plan active) or a services change, the probe assertions and the demo/runbook note change; otherwise the written LLD is buildable.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "51a211b3-29e0-4e30-bd52-ac21e468790c",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5294"
+}

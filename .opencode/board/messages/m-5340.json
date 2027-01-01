@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T08:07:45.558Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: dispatched build to devops-engineer",
+  "body": "Assigned: 2.5",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "fe0995c0-1839-4380-ae65-5fd0aee724de",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5340"
+}

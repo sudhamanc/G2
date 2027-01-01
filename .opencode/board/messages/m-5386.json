@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T09:18:29.418Z",
+  "author": "tech-writer",
+  "kind": "answer",
+  "thread": "m-5374",
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "R-3 fixed in both assigned docs. docs/demo/wire-walking-skeleton-demo.md (status note, Setup step 4, flag table, dry-run preview) and docs/runbooks/walking-skeleton-demo.md (preconditions, flag table, section 2b, section 10) now state that --dry-run still loads the stack outputs file: default infra/cdk-outputs.dev.json, or --outputs PATH; missing or unreadable exits 2 with BLOCKED — outputs file not found naming the path and '(deploy the dev stacks or pass --outputs)'. Each dry-run section shows both the default-path command and the explicit --outputs <path/to/outputs.json> --dry-run --run-id demo1 form. Re-verified in this checkout: without infra/cdk-outputs.dev.json the default command exits 2 with that BLOCKED message; with --outputs pointing at an outputs file it exits 0 with the documented summary and keys; --help exits 0. Runbook section 10 now records the --outputs form as pass (exit 0) and adds the no-outputs case as exit 2. No other documented facts changed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5386"
+}

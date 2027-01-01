@@ -1,0 +1,22 @@
+{
+  "ts": "2027-01-01T09:11:07.104Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory (nit, R-7): script not ruff-format clean (matches pre-existing scripts)",
+  "body": "Advisory (nit, non-actionable): `uv run ruff format --check` reports scripts/demo-walking-skeleton.py would be reformatted; `ruff check` passes. There is no ruff-format config and pre-existing scripts/smoke_capability_routing.py is also unformatted, so this matches the existing scripts/ convention. Consistency only; not a configured gate. See review-code.md R-7.\n",
+  "refs": [
+    "scripts/demo-walking-skeleton.py"
+  ],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5379"
+}

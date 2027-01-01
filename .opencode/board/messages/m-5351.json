@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T08:44:00.238Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5330",
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Tested (tasks 4.1/4.4): deadLetterScreen.test.tsx (46 tests) maps every studio scenario S1-S17 plus the hostile messageId case and axe WCAG 2.2 AA on list/detail/refusal/error/notice/open dialog; deadLetterQueries.test.tsx and runtimeConfig.test.ts cover S5/S16 supporting behaviour. e2e tests/e2e/walking-skeleton-demo.spec.ts covers S1-S7, S10-S13, S15, S16, S17 (mocked route + runtime-config override), S8/S9 (non-role creds) and the Portal no-live leg, gated; 19 skipped cleanly without env. DeadLetterScreen.tsx coverage 99.7% lines; tests/security/...::test_walking_skeleton_demo__security__studio_has_no_dangerous_html_assignment passes.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5351"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T09:25:23.159Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: review-security PASS from security-reviewer",
+  "body": "Re-review against the fresh test receipt: PASS, recordable. Checkout snapshot digest cb4b43e54ef294bf623e72967d85f6b9ed2dc2aab90f6d396372309ac8aa89e9 equals the assigned digest and the latest PASS test receipt 76e2644e-b374-456b-9258-6779c76c1c71:1 (validationRun 189c06b8-4668-460f-8fb1-4f6fec870c32:1) both before and after review; feature digest d8f999673ab089714bedc316645ac40947dbc0a556217bbba2551080eea15b6e equals the receipt's feature value and nothing outside row 9 Writes differs from the integration base. Implementation unchanged since round 1: delta is docs/demo/wire-walking-skeleton-demo.md, docs/runbooks/walking-skeleton-demo.md, the R-2 docstring of the budget test in tests/integration/test_walking_skeleton_demo.py and factory/test-report.md only; 26 test functions/names and offsets confirm docstring-only (assertion second_count <= 90 untouched), redacted scan of changed docs and report is clean (secret names only), whole-tree collection 1334 tests / 20 pre-existing errors matches the R-6 record, protected paths empty. Re-ran in this checkout: security 89 passed, contract+integration+security 136 passed, Studio 467 passed, lint/typecheck exit 0, openspec validate --strict valid, secret-scan gate 19 passed, npm audit 0, pip-audit clean. Threat-model STRIDE mitigations and V-1..V-9 re-confirmed against the unchanged code; V-10 operator-gated (SKIP, nothing claimed). No blocker, no major; advisory minors A-1 and A-2 remain recorded. Round-1 digest mismatch resolved. m-5358 answered (m-5398), status posted (m-5397); no open threads addressed to security-reviewer. Remaining risk: operator-gated live evidence at deploy.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "54a50574-4230-4713-878c-b6882d7517d0",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5400"
+}

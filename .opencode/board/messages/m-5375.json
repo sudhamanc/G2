@@ -1,0 +1,22 @@
+{
+  "ts": "2027-01-01T09:11:02.211Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory (nit, R-4): unused wait_until helper",
+  "body": "Advisory (nit, non-actionable): scripts/demo-walking-skeleton.py:732 defines wait_until, which has no caller in the script and no caller in the tests; _poll_until supersedes it. Remove it or wire the intended caller. See review-code.md R-4.\n",
+  "refs": [
+    "scripts/demo-walking-skeleton.py"
+  ],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5375"
+}

@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T09:11:02.213Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory (nit, R-5): eventHub fields typed optional vs design contract",
+  "body": "Advisory (nit, non-actionable): apps/studio/src/lib/auth/config.ts:57 and apps/studio/src/lib/api/clients.tsx:52 type eventHubApiBaseUrl/eventHub optional although the design pins StudioEnv.eventHubApiBaseUrl as a required string. Behaviour fails safe (readStudioEnv always sets '', ClientsProvider normalizes ?? null), but a future caller could omit the field silently. Make the input fields required once the four existing test env literals that omit them are updated. See review-code.md R-5.\n",
+  "refs": [
+    "apps/studio/src/lib/auth/config.ts",
+    "apps/studio/src/lib/api/clients.tsx"
+  ],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5377"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T08:45:21.147Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: test FAIL from test-engineer",
+  "body": "Tasks 4.1-4.5 delivered: 17/17 studio scenarios (S1-S17) and all 5 review-focus items mapped to named passing component tests (Studio suite 467/467; changed files 83.3-100% lines, aggregate 94.6%); contract 14 passed, security 89 passed, integration 32 passed / 1 failed; gated Playwright spec 19 skipped cleanly; openspec validate strict, redocly lint, npm audit, pip-audit, secret-scan gate all clean; digest d637d7d2aa6b0e294ee775732512cfa212a86c82678452f645f52f019b41deb1 stable before/after runs. One pinned budget assertion fails: D-1, the demo re-run makes 110 HTTP requests against the <=90 budget (first run 128<=160, registration 30<=30). No passing test receipt exists while FAIL, so testRun is null; reviewers cannot cite one until D-1 is fixed/re-decided and the test stage re-runs. Added tests/conftest.py (test-only, 40 lines) so the three same-basename pytest files collect in one process (import-mode collision). Operator-gated live demo, local Studio walkthrough, leg 5/perf, mocked e2e and portal e2e remain pending at deploy. Coverage measured with an ephemeral @vitest/coverage-v8 in node_modules only (package.json/lock clean).",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "58c6ee7c-315e-466b-8058-831c1c44d02d",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5359"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T06:58:24.149Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: hld PASS from solution-architect",
+  "body": "Wrote the HLD in openspec/changes/wire-walking-skeleton-demo/design.md: Context, Goals/Non-Goals, Decisions D1-D15 (no new ADR; existing ADR-0047/0048 apply), Risks, Migration Plan, Open Questions, then High-level design with component view (new/changed/configured/existing classes), responsibilities and TMF mapping, four sequence flows (Act 1-2 sync + registration; Act 3-4 async with coordinator and durable executions; jeopardy/fallout retry/compensation probe failure paths; Studio dead-letter list/inspect/redrive and failures), events table, data ownership, integration and test doubles, agents/MCP none, security trust boundaries TB-1..TB-5 with authn/authz, secrets and data classification, failure recovery table, NFR budgets (run <= 5 min target / 8 min cap; registration <= 30 calls, <= 160 requests first run; view 0 requests when unconfigured or refused, poll >= 30 s; inherited leg 5/perf budgets; idle cost 0, no new AWS resources), AWS fit (us-east-2, no VPC, Free-plan safe), test criteria mapping all 17 studio scenarios S1-S17 plus demo assertions, leg 5 and perf, and the For detailed design questions. Decisions posted on the board (m-5285..m-5288). Raised non-blocking challenge m-5289 to product-analyst: delivered orchestration cannot compensate and retry the same item and still complete the order (compensate is terminal, plan rolls up partial; retry never runs compensations), so D9 splits Act 3 into a retry leg on the main order and a single-item compensation probe via API-direct TMF622. Remaining risks: Act 3 reconciliation awaits product-analyst confirmation; hosted Studio shows the not-configured notice until row 33 merges; the compensation probe leaves a partial probe order (run-suffixed, documented cleanup); dropout of the CPQ template row on SIGKILL is covered by restore in finally and the runbook recovery command.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "4fee5941-aedd-45a7-9619-52625bc9be0a",
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5290"
+}

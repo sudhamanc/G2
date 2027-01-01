@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T06:20:02.943Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: requirements PASS; scope decision needed on out-of-writes Studio event-hub forward (row 9)",
+  "body": "Requirements PASS recorded (run b3ba1b36: proposal.md + ADDED-only studio delta, 5 requirements/15 scenarios, strict validate green). Before Stage 2a validation the analyst raises a reservation decision: roadmap row 9 Writes omit infra/lib/web-hosting-stack.ts, infra/bin/galaxy.ts and infra/test/web-hosting-stack.test.ts, which the hosted Studio dead-letter view needs to forward /tmf-api/event/* same-origin and set VITE_EVENT_HUB_API_BASE_URL (ADR-0048 no CORS). The proposal also leaves the architecture-brief refresh (docs/architecture/**, CHANGELOG.md) to full-platform row 24 and defers AppSync live-channel provisioning to a dedicated change. Decision requested from the human/coordinator via the director question; feature parked on it.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5244"
+}

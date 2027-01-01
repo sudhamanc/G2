@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T08:43:59.478Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5324",
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Tested (task 4.1/4.4): deadLetterQueries.test.tsx (36 tests) covers exact paths/limit 100, FALLBACK_POLL_MS === 30_000, one GET per load, detail 404 -> data null, 403/503/network rethrow, invalidation on settle, redrive POST with Idempotency-Key and no body, zero calls with eventHub null, hostile messageId as params.path.id; tests/security/...::test_walking_skeleton_demo__security__dead_letter_modules_use_only_the_generated_client and __fallback_poll_is_30_seconds_and_never_faster assert the delivered source. deadLetterQueries.ts 88.2% lines.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5349"
+}

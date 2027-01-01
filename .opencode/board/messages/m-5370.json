@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T09:08:38.952Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory A-1 (owner coordinator): roadmap row 33 does not name the carried listMilestone orderId filter",
+  "body": "Advisory, non-actionable (minor). threat-model section 6, design.md:1052 and docs/runbooks/walking-skeleton-demo.md section 9 carry the read-only orderId filter on listMilestone to row 33 assign-projects-through-user-groups, but docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md:23 (row 33 description) does not name it. Row 33 Writes already include services/project-management and its contract, so the future change can implement it; only the description is silent. No security impact in this change (no contract or project-management change; protected paths clean). Suggested fix: add 'and the read-only orderId filter on listMilestone' to the row 33 description. Full context: openspec/changes/wire-walking-skeleton-demo/factory/review-security.md section 5.",
+  "refs": [
+    "docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md",
+    "openspec/changes/wire-walking-skeleton-demo/factory/review-security.md"
+  ],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "coordinator",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5370"
+}

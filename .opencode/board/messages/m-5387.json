@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T09:19:07.817Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: docs PASS from tech-writer",
+  "body": "R-3 fixed in both assigned docs, only those two files edited. docs/demo/wire-walking-skeleton-demo.md: status note, Setup step 4, the --dry-run flag-table row and the dry-run preview section now state that --dry-run still loads the stack outputs file (default infra/cdk-outputs.dev.json, or --outputs PATH): missing or unreadable exits 2 with 'BLOCKED — outputs file not found: <path> (deploy the dev stacks or pass --outputs)', and a refused guarded URL exits 2 with 'BLOCKED — URL guard: …'; the preview shows both the default-path command and the explicit '--outputs <path/to/outputs.json> --dry-run --run-id demo1' form, and the Expected exit 0 is qualified with 'outputs file present and guarded'. docs/runbooks/walking-skeleton-demo.md: preconditions bullet, the --dry-run flag-table row (no longer 'safe anywhere'), section 2b (outputs-file requirement, missing-outputs exit 2, both command forms) and section 10 recorded results are corrected. Re-verified in this checkout: --dry-run without outputs exits 2; with --outputs temp file exits 0; --help exits 0; http:// outputs value exits 2; strict validate passes. No other documented facts changed. Board reply m-5386 posted in thread m-5374; board fix refused because the R-3 advisory was posted as kind message (non-actionable); no open actionable thread remains for tech-writer.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "73c4ee14-a222-43aa-be2e-7fb1d0b81b5b",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5387"
+}

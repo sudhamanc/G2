@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T06:43:12.009Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: validate-spec CHANGES_REQUESTED from spec-validator",
+  "body": "Source and spec digests verified before and after (unchanged, intake confirmed). Proposal's premise and deliverable list match roadmap row 9 and row 33, and the Studio delta mirrors delivered patterns (RoleGate, ConfirmAction idempotency, ApiError correlation id, event-hub list/detail/redrive, evidence: apps/studio/src/features/order-operations/FalloutQueue.tsx, apps/studio/src/lib/roles.ts, contracts/openapi/event-hub.yaml). One contradiction: the scenario 'A message already redriven elsewhere shows the conflict and refreshes' (specs/studio/spec.md:120-127) specifies a 409 Conflict platform response, but the unchanged event-hub interface returns 404 NotFound for a message no longer in any active dead-letter (contracts/openapi/event-hub.yaml:604-652, 778-794; services/event-hub/src/event_hub/dead_letters.py:353-358); no 409 exists for redrive. Remaining risk: minor traceability and coherence issues in the proposal/spec text (OM-PM-81 mapping; planned 'Order-operations cockpit' dead-letter clause vs the eventOperator/admin gate; list scenario precondition and event-type derivation).",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "7983cd4b-2665-430a-a39c-e8dc00a5e953",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5273"
+}

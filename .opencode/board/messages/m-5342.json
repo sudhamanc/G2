@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T08:17:03.338Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: build PASS from devops-engineer",
+  "body": "Task 2.5 in scripts/demo-walking-skeleton.py: probe_compensation, dead_letter_leg (SQS DLQ seed, list/inspect, keyed no-body redrive + replay, hold poll), restore_all in finally with RESTORE FAILED, 10-stage STAGES, id/link-only summary, dry-run probeProductOrder/seededEvent. Probe sets cosmos callbackUrl null after the retry set the hub URL; dead_letter_leg re-ensures the listener (409 reuse). Earlier-task logic unchanged.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "fe0995c0-1839-4380-ae65-5fd0aee724de",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5342"
+}

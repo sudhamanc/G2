@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T07:23:34.599Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: lld PASS from technical-designer",
+  "body": "Fresh-session re-verification of the Detailed design against the amended HLD (m-5296, C-1..C-6) and delivered code. HLD D9(a)/D9(b)/D10/Flow 2/Flow 3/Integration/Failure recovery/NFRs/Test criteria/Q6-Q8/Q12 now match the Detailed design mechanics (poll-driven fallout on the main order: cosmos partial-failure + callbackUrl null + seed demo-seed-1, PT18S wait timeout -> raise-jeopardy -> PT5S poll -> fallout -> retry attempt 2 <itemId>-a2-r1; probe: rejection-after-accept + callbackUrl null -> compensate -> empty saga -> compensate-finalize cancelled -> probe plan partial, probe order inProgress; callSystem-only pattern with decomposition multiplicity perSite; PT18S/PT5S/PT30M; late-callback callbackDelayMs 25000); no residual '409 settled', signed-failure-callback-to-fallout, fanOut join item or PT12S remains in the amendment scope. Detailed design answers amended Q6-Q8/Q12. Alignment tweaks applied only inside the Detailed design section: cycle-2 status and I-1..I-4, amendment-table header/C-2 cell (D10 dropped)/C-4 cell, probe variant fixed to the adopted cancelled/partial path (no variant switch), 'needed' typo fixed, Q12 row adds restore_all. m-5293 verified and closed as raiser; reply m-5301 posted; decision m-5300 posted. No contract changed; all 14 contracts in proposal Impact exist; npx openspec validate --strict passes. Remaining risk: HLD lines 591 and 1017 still name 400 InvalidReference for the draft refusal while delivered code and the Detailed design use 400 InvalidInput; raised as minor challenge m-5299 to solution-architect (advisory, non-blocking; Detailed design is unambiguous).",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "c5eaf35d-fd78-43fa-9719-1894a2678bc8",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5302"
+}
