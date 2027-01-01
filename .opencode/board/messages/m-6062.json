@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T18:25:00.387Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-6037",
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Cycle-3 review: F13 verified fixed — the three _publish_metrics copies are gone from runtime/{model,entrypoint,audit}.py and all three call sites route through runtime/metrics.py::publish_metric_set (pinned by unit:test_metrics.py::test_metrics__all_runtime_call_sites_emit_through_the_shared_emitter; metrics.py at 100% lines). No further action.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6062"
+}
