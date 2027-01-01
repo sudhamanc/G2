@@ -46,6 +46,7 @@ Run (from the repository root)::
 from __future__ import annotations
 
 import contextlib
+import inspect
 import io
 import json
 import re
@@ -1056,6 +1057,138 @@ def test_walking_skeleton_demo__security__event_hub_redrive_requires_idempotency
     assert "IdempotencySpec" in handler
     # Redrive does not accept a body: the handler reads no request body payload.
     assert "request.body" not in handler
+
+
+# ===========================================================================
+# bind-plan-items-to-their-site — corrected plan check is read-only, site-only
+# ===========================================================================
+
+#: The retired plan attribute the corrected plan check must not assert (built
+#: by concatenation so the corrected test files carry no occurrence of it).
+_RETIRED_PLAN_FIELD = "processFlow" + "Specification"
+
+#: The delivered plan-item state vocabulary (the 11 states of
+#: ``orchestration.domain.ITEM_STATES``).
+_PLAN_ITEM_STATE_VOCABULARY = {
+    "pending",
+    "running",
+    "waiting",
+    "completed",
+    "failed",
+    "fallout",
+    "skipped",
+    "compensating",
+    "compensated",
+    "cancelled",
+    "rolled_over",
+}
+
+_PLAN_CHECK_START = "plan = _read_plan(rt, cfg, admin, plan_id)"
+_PLAN_CHECK_END = "failing_job = _job_at("
+
+
+def _plan_check_segment() -> str:
+    """The Act 3 plan-check block of the delivered script (source text)."""
+    source = inspect.getsource(DEMO.act3_main_order)
+    start = source.index(_PLAN_CHECK_START)
+    end = source.index(_PLAN_CHECK_END, start)
+    return source[start:end]
+
+
+def test_walking_skeleton_demo__security__plan_check_is_read_only_on_the_existing_plan_read() -> (
+    None
+):
+    """The corrected plan check reads only the existing plan read's embedded
+    ``job[]`` (``_read_plan`` → ``_plan_jobs(plan)``): no new API call (no
+    ``/job`` collection call), no direct DSQL, and it asserts nothing about the
+    retired plan attribute. Its vocabulary is the delivered 11-state item
+    vocabulary."""
+    segment = _plan_check_segment()
+    assert "_read_plan(rt, cfg, admin, plan_id)" in segment
+    assert "_plan_jobs(plan)" in segment
+    assert "_api_call(" not in segment, "the plan check added an API call"
+    assert "/job" not in segment
+    assert _RETIRED_PLAN_FIELD not in segment
+    assert "dsql" not in segment.lower()
+    assert "psycopg" not in segment.lower()
+
+    # The added assertions are on the same embedded job[] already fetched.
+    assert "orchestration plan active" in segment
+    assert "plan item count 12" in segment
+    assert "plan decomposition per site" in segment
+    assert "plan jobs carry patternId and patternVersion 1" in segment
+    assert "plan job states in the item-state vocabulary" in segment
+    assert set(DEMO.PLAN_ITEM_STATE_VOCABULARY) == _PLAN_ITEM_STATE_VOCABULARY
+
+    source = inspect.getsource(DEMO.act3_main_order)
+    assert _RETIRED_PLAN_FIELD not in source
+    assert '"/job' not in source and "/job?" not in source and "/job/" not in source
+
+
+def test_walking_skeleton_demo__security__plan_check_adds_no_credential_or_host() -> (
+    None
+):
+    """The plan check adds no credential read and no host: no
+    ``get_secret_value``/``create_secret``, no literal ``http(s)://`` host, no
+    secret/token handling beyond the existing injected ``admin`` token."""
+    segment = _plan_check_segment()
+    assert "get_secret_value" not in segment
+    assert "create_secret" not in segment
+    assert "describe_secret" not in segment
+    assert "secret" not in segment.lower()
+    assert "password" not in segment.lower()
+    assert "http://" not in segment and "https://" not in segment
+    assert "urlopen" not in segment and "requests." not in segment
+    assert "url=" not in segment and "host=" not in segment
+
+
+def test_walking_skeleton_demo__security__plan_view_carries_sites_but_no_secret_shaped_value() -> (
+    None
+):
+    """The plan view carries the sites; the compact summary the script builds
+    from it (``_plan_summary``) whitelists ids/states only and carries no
+    secret-shaped value even when a job row carries an unexpected secret-shaped
+    field."""
+    plan = {
+        "id": "plan-main",
+        "state": "active",
+        "jeopardy": False,
+        "job": [
+            {
+                "id": f"job-{site}-{step}",
+                "siteId": site,
+                "stepId": step,
+                "state": "waiting",
+                "jeopardy": False,
+                "attempt": 1,
+                # An unexpected field a hostile projection could carry; the
+                # summary must whitelist it away.
+                "unexpected": SENTINEL_ADMIN_PASSWORD,
+            }
+            for site in ("site-a", "site-b", "site-c")
+            for step in ("pilot-check", "cosmos-activate", "oso-activate", "service-live")
+        ],
+    }
+    summary = DEMO._plan_summary(plan)
+    assert summary["planId"] == "plan-main"
+    assert len(summary["jobs"]) == 12
+    assert {job["siteId"] for job in summary["jobs"]} == {
+        "site-a",
+        "site-b",
+        "site-c",
+    }
+    assert set(summary["jobs"][0]) == {
+        "id",
+        "siteId",
+        "stepId",
+        "state",
+        "jeopardy",
+        "attempt",
+    }
+    rendered = json.dumps(summary)
+    assert "site-a" in rendered
+    assert SENTINEL_ADMIN_PASSWORD not in rendered
+    assert SECRET_SHAPE_RE.search(rendered) is None
 
 
 # ===========================================================================
