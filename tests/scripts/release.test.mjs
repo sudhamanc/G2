@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { Stop, compareStack, deployWaves, dirtyFiles, isEmptyChangeSet, ordered, parseArgs, parseTemplateBody, pruneAssets, stackOutcome, unsafeChanges, worstFailure } from '../../scripts/release.mjs';
+import { Stop, compareStack, deployWaves, dirtyFiles, isEmptyChangeSet, ordered, parseArgs, parseTemplateBody, pruneAssets, stackOutcome, unlockedPackages, unsafeChanges, worstFailure } from '../../scripts/release.mjs';
 
 const T = (Resources) => ({ Resources });
 const fn = (key) => ({ Type: 'AWS::Lambda::Function', Properties: { Code: key } });
@@ -57,6 +57,13 @@ test('uncommitted product files are found and factory records are ignored', () =
   assert.deepEqual(dirtyFiles(' M services/a.py\0?? openspec/changes/x/log.md\0R  infra/new.ts\0docs/old.ts\0 M .opencode/board/messages/m-1.json\0'),
     ['services/a.py', 'infra/new.ts']);
   assert.deepEqual(dirtyFiles(''), []);
+});
+
+test('installed packages that differ from the lock file are found', () => {
+  const locked = { 'node_modules/aws-cdk-lib': { version: '2.278.0' }, 'node_modules/a/node_modules/b': { version: '1.0.0' }, 'apps/studio': {} };
+  // A package the lock file does not know, such as a test tool, changes nothing that is released.
+  const installed = { 'node_modules/aws-cdk-lib': { version: '2.280.1' }, 'node_modules/a/node_modules/b': { version: '1.0.0' }, 'node_modules/extra': { version: '3.0.0' } };
+  assert.deepEqual(unlockedPackages(locked, installed), ['aws-cdk-lib 2.280.1 (locked 2.278.0)']);
 });
 
 test('stacks are released after the stacks they depend on', () => {

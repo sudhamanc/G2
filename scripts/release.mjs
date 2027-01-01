@@ -180,12 +180,26 @@ async function stateFile(name) {
   return path.join(path.resolve(ROOT, await git('rev-parse', '--git-common-dir')), name);
 }
 
+/**
+ * Installed packages whose version is not the locked one. Both arguments are the
+ * `packages` of a lock file: the project's, and npm's record in node_modules.
+ */
+export function unlockedPackages(locked, installed) {
+  return Object.entries(installed)
+    .filter(([name, p]) => p.version && locked[name]?.version && locked[name].version !== p.version)
+    .map(([name, p]) => `${name.replace(/^.*node_modules\//, '')} ${p.version} (locked ${locked[name].version})`);
+}
+
 async function checkSource() {
   await git('fetch', '--quiet', 'origin', 'main');
   const problems = [];
   const dirty = dirtyFiles(await capture('git', ['status', '--porcelain', '-z', '--untracked-files=all']));
   if (dirty.length) problems.push(`Commit these first, so the release can be traced: ${dirty.slice(0, 10).join(', ')}${dirty.length > 10 ? ` and ${dirty.length - 10} more` : ''}`);
   if (!(await contains('origin/main'))) problems.push('This branch is behind origin/main. Merge main first, or the release undoes merged work.');
+  const packages = (name) => JSON.parse(readFileSync(path.join(ROOT, name), 'utf8')).packages;
+  const installed = 'node_modules/.package-lock.json';
+  const drift = existsSync(path.join(ROOT, installed)) ? unlockedPackages(packages('package-lock.json'), packages(installed)) : ['nothing is installed'];
+  if (drift.length) problems.push(`Installed packages differ from package-lock.json: ${drift.slice(0, 5).join(', ')}${drift.length > 5 ? ` and ${drift.length - 5} more` : ''}. Run \`npm ci --ignore-scripts\`, then test again.`);
   const file = await stateFile('galaxy-dev-release.json');
   if (existsSync(file)) {
     const last = JSON.parse(readFileSync(file, 'utf8'));

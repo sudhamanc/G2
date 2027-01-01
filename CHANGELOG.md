@@ -11,6 +11,9 @@ spec folders (AGENTS.md §2.1).
   tracing connection was registered first in the same OpenCode server. The
   plugin now uses its own, sends after every subagent, and reports "off" on the
   dashboard when Langfuse refuses the traces.
+- **release:** stops at the start when the installed packages differ from
+  `package-lock.json`. A newer AWS CDK, installed by a test tool, had stopped a
+  release near its end.
 - **secret scan:** text that masking already redacted is no longer reported
   again, a real value beside it still fails, and the scan waits when Langfuse
   limits its requests.
