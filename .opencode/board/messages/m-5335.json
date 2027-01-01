@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T08:01:15.589Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: wire-walking-skeleton-demo task 2.3 (Act 1 catalog, Act 2 intake)",
+  "body": "Files: scripts/demo-walking-skeleton.py — act1_catalog, act2_intake, body builders (_product_specification_body, _cfs_specification_body, _pattern_steps, _fulfillment_pattern_body, _pattern_dry_run_body, _decomposition_rule_body, _cpq_submission_body), planned_bodies. Risky spots for tasks 4.2/4.3: (1) --dry-run now emits productSpecification, productSpecificationDraft, serviceSpecification, fulfillmentPattern, patternDryRun, decompositionRule, cpqScenario, cpqSubmissions, cpqTemplateAlignment; placeholder ids are deterministic uuid5 values; dslVersion is the string \"1.0\". (2) act1_catalog order: product spec create/PATCH test/PATCH active, CFS create/test/active, pattern create/test, POST dryRun (asserts itemCount 4, ipsative step order pilot-check/cosmos-activate/oso-activate/service-live, siteId null, dependsOn edges, ponr only service-live, kind callSystem, completionMode sync/callback/sync), PATCH published asserts dryRunValidated true, PUT fulfillmentPatternRef asserts fulfillable true and ref id, rule create/active, draft spec created and left in draft. (3) act2_intake calls align_cpq_template only when state has no cpq_template_origin (main wiring in 2.5 calls it first); submissions carry explicit externalId/idempotencyKey (wsk-<run>-<leg>), channel sync; duplicate uses the same identity with a new control Idempotency-Key and asserts the same orderId; refusal leg re-points the template row to the draft spec, asserts CPQ record status rejected / responseStatus 400 / responseBody code 400 / reason InvalidInput / message contains \"in state 'draft'\" / orderId empty, and restores the recorded origin in finally. Fake responses must match delivered shapes: catalog creates return lifecycleStatus draft, pattern publish returns dryRunValidated true, attach returns fulfillmentable+fulfillmentPatternRef.id, CPQ submission record carries id/status/responseStatus/responseBody/orderId. Check: X-Correlation-Id on every request, Idempotency-Key on every POST/PATCH/PUT, no spaces in keys; 20 calls in the temp harness (41 checks ok).",
+  "refs": [
+    "scripts/demo-walking-skeleton.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5335",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T08:43:28.577Z"
+}

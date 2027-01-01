@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T08:43:58.534Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5316",
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Tested (task 4.1/4.4): tests/security/test_walking_skeleton_demo.py::test_walking_skeleton_demo__security__vite_proxy_is_dev_only_loopback_and_target_guarded asserts the delivered source (non-VITE process.env read, https/userinfo/path-query-hash/host guard, loopback host, secure TLS, no rewrite/configure/console, env var absent from apps/studio/src) and that deadLetterProxy.test.ts carries the guard cases; the proxy suite (13 tests) and the full Studio suite (467) are green; vite.proxy.ts 100% lines. Report: openspec/changes/wire-walking-skeleton-demo/factory/test-report.md V-7/V-9 row. e2e tests/e2e/walking-skeleton-demo.spec.ts S16/S17 gated (skips cleanly without env).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5346"
+}

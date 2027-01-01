@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T08:43:59.849Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5327",
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Tested (tasks 4.2-4.4): contract tests validate the two IntegrationSystemCreate bodies and 12 MappingCreate bodies (pinned ids, active, directions, status mapping completed/failed/pending) against contracts/openapi/integration-hub.yaml and the dry-run document; integration tests drive stage_preflight/ensure_registry/ensure_hub_listener: entry-before-mapping, 30 registration calls <= 30, drift merge-patch + mapping version/activate, 409 AlreadyRegistered listener reuse, X-Correlation-Id on every request, Idempotency-Key on hub registration. No get_secret_value on callback-hmac and create_secret only for the registry api-key (V-5/ADV-3, AST + fake-AWS assertions).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5350"
+}

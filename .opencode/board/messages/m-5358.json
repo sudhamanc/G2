@@ -1,0 +1,25 @@
+{
+  "ts": "2027-01-01T08:44:11.504Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Security assertions ready for security review: wire-walking-skeleton-demo (V-1..V-10)",
+  "body": "tests/security/test_walking_skeleton_demo.py (89 passed) asserts V-1 URL guard (26 unguarded bases refused; --allow-url narrowed to https loopback without userinfo; config load guard; dry-run zero network), V-5 secret redaction (sentinel secrets never in stdout/stderr/message; _safe_body only code/reason/message or key names; api-key mirror prints names), ADV-3 m-5309 (AST: callback-hmac never read with get_secret_value; create_secret only registry api-key), V-6 seeded DLQ body clean (assert_no_secrets + planted-secret mutation), V-7/V-9 Studio source assertions (no dangerouslySetInnerHTML assignment, no storage, no hand-written fetch, params.path.id only, no console, no VITE_*KEY*, fallback poll 30 000, fail-closed RoleGate, dev-only guarded proxy), no secret value in docs/tests, and protected paths unchanged (git status/diff empty for contracts/services/packages/infra/lib/infra/bin/docs/adr/docs/architecture/CHANGELOG.md). Report: openspec/changes/wire-walking-skeleton-demo/factory/test-report.md (threat-model §5 V-1..V-10 rows). Validation receipt 189c06b8-4668-460f-8fb1-4f6fec870c32:1; implementation digest d637d7d2aa6b0e294ee775732512cfa212a86c82678452f645f52f019b41deb1.",
+  "refs": [
+    "tests/security/test_walking_skeleton_demo.py",
+    "openspec/changes/wire-walking-skeleton-demo/factory/test-report.md"
+  ],
+  "to": [
+    "security-reviewer"
+  ],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5358"
+}

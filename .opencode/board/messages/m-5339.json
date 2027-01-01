@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T08:07:43.985Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: build PASS from devops-engineer",
+  "body": "Added act3_main_order and act4_projections plus supporting helpers and constants to scripts/demo-walking-skeleton.py (additive only; tasks 2.1-2.3 untouched; STAGES/main wiring left for 2.5). Act 3 configures cosmos partial-failure with seed demo-seed-1, callbackUrl null, callbackDelayMs 500 and OSO late-callback with callbackDelayMs 25000, asserts the active plan with 12 per-site jobs and CFS specification, observes waiting+jeopardy raise within 20 s and later clear, PT18S/PT5S poll-driven site-c fallout (failureReason polling reported failure, attempts 1, exactly one open task), PM milestone jeopardy while in fallout, retry action with Idempotency-Key and attempt 2 completion, all 12 items, plan completed, orderStatus completed/jeopardy false/itemsCompleted 12, product order completed, work-record counts cosmos 4 and OSO 3. Act 4 reads only project-management projections with the galaxy-pm token (customerProject, milestone, projectSite), asserts milestone achieved with achievedDate and jeopardy false, sites site-a/b/c, site-a service completed, and prints both deep links. All timing uses Runtime seams; every poll checks the overall --timeout (DemoBlocked, exit 2) and stage deadlines fail with the last observed projection (DemoFailed, exit 1). Remaining risk: behaviour proven only against a temporary fake-seam harness outside the repo; test-engineer tests 4.2-4.4 and the operator-gated live run remain outstanding.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "4d9da82f-36df-45cf-946a-1b3b6fdff072",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5339"
+}

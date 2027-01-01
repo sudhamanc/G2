@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T08:44:01.507Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5338",
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Tested (tasks 4.3/4.4): tests/integration/...::test_walking_skeleton_demo__main_order_leg__jeopardy_fallout_retry_and_completion asserts the pinned cosmos/OSO configs (partial-failure + seed demo-seed-1 + callbackUrl null + callbackDelayMs 500; late-callback 25000; retry happy-path/500/callbackUrl at the hub receiver), plan of 12 items, jeopardy raised, exactly one open fallout task with failureReason polling reported failure and attempts 1, retry attempt 2, order completed, milestones, work records 4/3; the script's own 169 PASS assertions include the pinned values, and restore/exit-code cases (assertion fail 1, stage timeout 1 with last observed, overall timeout 2, RESTORE FAILED 1) pass. NOTE: the re-run request budget assertion fails -> D-1 (110 > 90), reported as a red-flag thread to devops-engineer.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5354"
+}

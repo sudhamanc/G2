@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T06:57:20.518Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD D1-D2: wiring is configuration through delivered management APIs; only CPQ template row is a data write",
+  "body": "Cosmos/OSO registration, JSONata mappings, simulator callback URLs, catalog/pattern/rule artifacts and the hub listener are created via delivered management/control APIs (save-time validation and immutable versions preserved); no direct DSQL write. The one data-only write is the CPQ tpl-ott-dia-3site template row in the simulator state table via operator DynamoDB update, because the CPQ control API is read-only for templates (contracts/openapi/simulators/cpq.yaml, board m-0281); the script restores it in finally. Alternatives rejected: direct DSQL seed (bypasses SSRF guard/secret-namespace check/hub_system_version audit), a new seeding Lambda (infra write out of scope), adding a CPQ template write route (contracts/simulators out of writes).",
+  "refs": [
+    "openspec/changes/wire-walking-skeleton-demo/design.md",
+    "docs/runbooks/deploy-dev.md",
+    "contracts/openapi/simulators/cpq.yaml"
+  ],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5286"
+}

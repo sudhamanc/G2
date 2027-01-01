@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T07:21:02.543Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: hld PASS from solution-architect",
+  "body": "Amended the HLD to the delivered mechanics verified by technical-designer findings I-1..I-4 / m-5293 C-1..C-6, keeping the Detailed design (from line 1136), proposal.md and specs/studio/spec.md untouched. Context now states: a signed failure callback is data only and never fails a plan item (fallout only via wait timeout -> raise-jeopardy -> /poll fallback with callbacks suppressed by callbackUrl null); every pattern step expands into an executable plan item and the durable execution treats every item as a callSystem call, so the published pattern is callSystem-only (pilot-check -> cosmos-activate/oso-activate -> named service-live with ponr), per-site fan-out comes from decomposition multiplicity perSite, and no compensation step is declared; the saga payload carries no external ref so cancelWork can never name the failed work (vendor 400/404, never 409) and a compensation step would stay pending as a plan item; with no compensation step, compensate runs an empty saga and compensate-finalize sets the item cancelled (compensated only when a compensation ran); retry resumes with <planItemId>-a<new_attempt>-r<reentry>; partial roll-up rule; rejection-after-accept fails every accept while partial-failure with seed demo-seed-1 fails exactly site-c; happy-path callbacks land ~11-13 s so jeopardyAfter is PT18S. D9(a) is now the poll-driven fallout/retry leg on the main order (cosmos partial-failure + callbackUrl null, site-c fails, PT18S wait timeout -> PT5S poll -> fallout, hour restore happy-path/500/callbackUrl and retry -> attempt 2 <itemId>-a2-r1 -> 12 completed, order completed); D9(b) is the no-compensation-step probe (rejection-after-accept, API-direct TMF622 single-site order, failed cosmos-activate leaf -> fallout -> compensate -> empty saga -> cancelled -> probe plan partial, probe order inProgress) with the rejected probe-only cancelWork pattern alternative recorded. D10 uses PT18S/PT5S/PT30M and late-callback callbackDelayMs 25000 (callback due ~36-38 s, poll confirms ~23 s, late callback duplicate no-op), rejecting PT12S. Flows 2 and 3 rewritten; responsibilities, Risks, Migration Plan step 2, Open Questions, Integration rows, Failure recovery rows, NFR timing rows (jeopardy <=20 s at PT18S, cleared <=60 s at PT5S, fallout readable <=60 s, probe partial <=30 s, 12 mappings), Test criteria Act 3 rows and For detailed design Q6-Q8/Q12 aligned. m-5293 replied (m-5296) and marked fixed; technical-designer verifies and closes. Remaining risk: the amendment is pending that verification; the probe leaves an inProgress probe order and a partial probe plan (documented).",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "19b4d0a5-aa51-478b-bf9d-ca6c56e83159",
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5297"
+}

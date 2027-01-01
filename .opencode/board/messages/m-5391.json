@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T09:19:55.278Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5378",
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "R-8 addressed by documenting it in openspec/changes/wire-walking-skeleton-demo/factory/test-report.md (Suites notes): the 19 Powertools UserWarnings ('Couldn't determine the remaining time left. Did you call register_lambda_context on IdempotencyConfig?') come from the delivered event-hub handler running under the WSGI harness with no Lambda context registered; they are expected in the harness context and are not a failure. Not suppressed; recorded as expected. No change to the integration harness code in this follow-up (the only test-file change is the R-2 docstring).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5391"
+}

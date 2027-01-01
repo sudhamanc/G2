@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T09:19:54.383Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5373",
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "R-1 fixed in openspec/changes/wire-walking-skeleton-demo/factory/test-report.md: the documented PASS-name count is corrected from 129 to 139 unique names. Re-measured in this checkout: docs/demo/wire-walking-skeleton-demo.md has 146 PASS lines / 139 unique names; the default run records 138 of them (missing only 'dead-letter message left the list (Studio redrive)') and the --hold-dead-letter test adds the 139th. Entry counts (169 checks default / 168 re-run, 0 FAIL lines) and request counts (105 first / 87 re-run) are unchanged. Edits at the header re-test note, the demo-wiring table row 'Script assertions kept by the D-1 fix', and the Operational evidence budget bullet.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5388"
+}

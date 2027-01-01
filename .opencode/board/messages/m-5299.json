@@ -1,0 +1,30 @@
+{
+  "ts": "2027-01-01T07:22:57.747Z",
+  "author": "technical-designer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@solution-architect: HLD Flow 1 and Test criteria still name 400 InvalidReference for the draft refusal; delivered code and Detailed design use 400 InvalidInput",
+  "body": "Residual HLD wording outside the cycle-2 amendment scope contradicts the delivered code and the Detailed design. HLD design.md:591 (Flow 1) says 'PO refuses 400 InvalidReference naming draft state' and design.md:1017 (Test criteria) says 'revoked `400 InvalidReference`'. The delivered product-ordering draft refusal raises reason=`InvalidInput` (services/product-ordering/src/product_ordering/domain.py:500-508: '... which is in state \\'{lifecycle}\\'; only \\'active\\' versions may be referenced', TmfApiError VALIDATION -> 400). The Detailed design pins `InvalidInput` (design.md L1323 act2_intake, L1798 error model, L1864 integration test), and the contract test/demo assert it. A test or developer reading the HLD Flow 1 or Test criteria would assert the wrong reason string. Requested fix (HLD section only, ~2 words): change 'InvalidReference' to 'InvalidInput' at design.md:591 and :1017. No Detailed design change needed (it is already `InvalidInput`); verified in loop cycle 2. This is minor and does not block the LLD (Detailed design is unambiguous); advisory in the LLD handoff.",
+  "refs": [
+    "openspec/changes/wire-walking-skeleton-demo/design.md",
+    "services/product-ordering/src/product_ordering/domain.py"
+  ],
+  "to": [
+    "solution-architect"
+  ],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": "minor",
+  "owner": "solution-architect",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "technical-designer",
+  "id": "m-5299",
+  "fixedBy": "solution-architect",
+  "fixedTs": "2027-01-01T07:23:51.519Z",
+  "verifiedBy": "technical-designer",
+  "verifiedTs": "2027-01-01T07:24:16.908Z",
+  "closedTs": "2027-01-01T07:24:17.129Z"
+}

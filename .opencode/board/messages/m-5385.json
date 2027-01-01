@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T09:17:18.513Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: dispatched docs to tech-writer",
+  "body": "Assigned: R-3",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "73c4ee14-a222-43aa-be2e-7fb1d0b81b5b",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5385"
+}

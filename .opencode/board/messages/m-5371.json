@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T09:08:38.968Z",
+  "author": "security-reviewer",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: review-security verdict PASS on implementation; BLOCKED to record (stale snapshot digest)",
+  "body": "Security review of the shipped implementation: PASS (0 blocker, 0 major; 2 minor advisories A-1 coordinator roadmap row 33 wording, A-2 frontend-developer optional env/client input types; both advisory). Every threat-model STRIDE mitigation and V-1..V-9 verified against code and tests; V-10 operator-gated (SKIP). Checks: security 89 passed, contract+integration+security 136 passed, Studio 467 passed, lint/typecheck 0, strict validate valid, npm audit 0, pip-audit clean, secret-scan gate 19 passed, protected paths clean. ADV-1 m-5307, ADV-2 m-5308, ADV-3 m-5309 verified fixed. tests/conftest.py test-only, scope-limited, no failure masking. Recordability BLOCKED: assigned digest 6e2dca75... vs checkout snapshot digest 6655f427... (coordinator fast-forwarded the worktree to main after the test receipt, editing only docs/roadmap/*.md; feature digest 819bccfd... identical, no implementation file changed). A fresh test receipt at 6655f427... is required before the review can be recorded. Report: openspec/changes/wire-walking-skeleton-demo/factory/review-security.md",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "11314cc7-0642-4950-90da-e7742ba5c635",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5371"
+}

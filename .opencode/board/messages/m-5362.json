@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T08:53:13.282Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: build PASS from devops-engineer",
+  "body": "D-1 fixed in scripts/demo-walking-skeleton.py only: _poll_until evaluates an observation already in hand before re-fetching, and waits use deadline-sized cadences (6 s jeopardy/fallout/completion/OSO, 12 s retry/probe fallout, 3 s probe partial/hold); plan reads are reused and Act 3's PM project id by Act 4. Re-run 110 -> 87 (<= 90), first run 128 -> 105, registration 30; 169 checks and budgets kept. Repro test + 136 tests pass; repo-wide estate runner has pre-existing unrelated import errors.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "f60c23bc-65fb-4bb6-b36f-9e4e781ac1ed",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5362"
+}

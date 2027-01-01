@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T07:46:37.889Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 1.2 ready for review: dead-letter helpers and query hooks (apps/studio)",
+  "body": "Changed files: apps/studio/src/features/order-operations/deadLetterFormat.ts, apps/studio/src/features/order-operations/deadLetterQueries.ts, apps/studio/src/test/deadLetterQueries.test.tsx. Risky spots to check: (1) deadLetterEventType reads only body.detail.type (no detail-type/id fallback; null on unparseable bodies) and deadLetterBodyText serializes the body as plain text with try/catch fallback; (2) useDeadLetterList/useDeadLetterDetail stream message ids only through params.path.id (hostile ../x, a/b, %2F, a?b, a#b covered), poll at FALLBACK_POLL_MS (30_000) and are disabled on enabled=false, empty id or eventHub===null (zero calls); (3) useDeadLetterDetail maps 404 to data:null, other failures rethrow unchanged (403/503 as ApiError with reason+correlationId; network TypeError propagates unchanged for the screen's 'Could not reach the API.' handling); (4) useRedriveDeadLetter POSTs /deadLetter/{id}/redrive with Idempotency-Key header and no body, invalidates ['deadLetters'] and ['deadLetter', messageId] on every settle (success, 403, 404, 503, network), and fails without calling any client when eventHub is null. Checks run: deadLetterQueries.test.tsx 36/36 green; full studio suite 397/397 green; lint/typecheck/build clean. Task 1.3 (screen) still depends on these hooks.",
+  "refs": [
+    "apps/studio/src/features/order-operations/deadLetterFormat.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5324",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T08:43:27.673Z"
+}

@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T06:57:20.518Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD budgets and evidence: run <= 5 min target / 8 min cap, request budgets, zero idle cost, leg 5 and perf operator-recorded",
+  "body": "Measurable budgets fixed in the HLD: demo run wall clock <= 5 min target and 8 min hard cap (--timeout 480 s); <= 30 management calls for registration/listener/simulator config and <= 160 HTTP requests on a first run (re-run <= 90); dead-letter view: 1 list request per load/retry/refresh, 0 requests when unconfigured or role refused, poll >= 30 s; redrive 1 request per confirmation with Idempotency-Key and no body; zero new AWS resources and idle cost 0 (WAF ACL ~8 USD/month is pre-existing per ADR-0048); ACT 3 jeopardy raised <= 20 s and cleared <= 60 s. Inherited smoke perf budgets unchanged (resolution p95 <= 250 ms / p99 <= 500 ms; CRUD p95 <= 500 ms / p99 <= 1000 ms; manual-task read p95 <= 300 ms; completion p95 <= 700 ms / p99 <= 1500 ms; plan build p95 overhead <= 500 ms). Failure recovery: exit 0 only when all assertions held, 1 assertion failed, 2 config/prereq error; finally resets simulators and restores the CPQ template row; runbook carries recovery commands. Leg 5 and perf run unchanged, operator-gated, recorded in factory records and the runbook.",
+  "refs": [
+    "openspec/changes/wire-walking-skeleton-demo/design.md",
+    "scripts/smoke_capability_routing.py"
+  ],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5285"
+}

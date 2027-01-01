@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T06:57:20.516Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD D3-D7: Studio dead-letter view - VITE_EVENT_HUB_API_BASE_URL, local Vite proxy, RoleGate eventOperator/admin, ConfirmAction key, notice precedence",
+  "body": "Route /operations/dead-letter reads the event hub through the existing generated event-hub client at VITE_EVENT_HUB_API_BASE_URL (empty = not configured; '/' = same-origin), runtime-config overridable. Local proof: Vite dev proxy server.proxy['/tmf-api/event'] forwarding to the dev event hub (dev-only, non-VITE target env var, https execute-api guard, no CORS per ADR-0048). Hosted Studio keeps the not-configured notice until row 33 forwards /tmf-api/event/* and sets the address. Role gate: add eventOperator to Studio roles; RoleGate over eventOperator+admin issues no dead-letter read when refused (CEDAR remains the enforcement; orderOperations is not granted). Redrive uses ConfirmAction with one Idempotency-Key per confirmation, no body, no optimistic removal, list refresh after settle; state precedence role gate -> not configured -> loading -> 403 AccessRefused -> error+retry -> empty -> list; detail 404 -> not-found; event type from body.detail.type with unknown placeholder; body rendered as text. Alternatives rejected: hand-written fetch (contract-first), cross-origin/CORS, authority probe endpoint (would issue a read), optimistic row removal, key per attempt.",
+  "refs": [
+    "openspec/changes/wire-walking-skeleton-demo/design.md",
+    "openspec/changes/wire-walking-skeleton-demo/specs/studio/spec.md",
+    "docs/adr/0048-web-hosting-same-origin-cloudfront.md"
+  ],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5287"
+}

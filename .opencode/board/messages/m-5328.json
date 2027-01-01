@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T07:54:01.431Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: build PASS from devops-engineer",
+  "body": "Task 2.2 implemented in scripts/demo-walking-skeleton.py: stage_preflight, idempotent cosmos/oso registration (secrets mirror/adopt, entries, 12 active mappings, callbackUrl wiring, resets, CPQ target/scenario), hub listener ensure (409 reuse), CPQ template alignment, and dry-run integrationSystems/mappings bodies. Verified offline with --help, py_compile, ruff, --dry-run and an in-memory fake Runtime harness; callback-hmac is describe_secret-only and no secret value is printed. Remaining risk: STAGES wiring and live operator run belong to tasks 2.3-2.5 and deploy; no live AWS call was made.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "e6446320-da7f-4e13-8c99-577a31ebfc63",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5328"
+}

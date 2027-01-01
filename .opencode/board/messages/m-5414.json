@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T09:51:07.608Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo archived as 2027-01-01-wire-walking-skeleton-demo",
+  "body": "Archived with npx openspec archive wire-walking-skeleton-demo --yes: change moved to openspec/changes/archive/2027-01-01-wire-walking-skeleton-demo/ and the studio spec synced (+5 ADDED requirements: Studio dead-letter view list/inspect, refusals, eventOperator/admin gate, confirmed idempotent redrive, not-configured notice). Dev released 5779f54c with smoke 27/27; all stages PASS; operator-gated live demo and capability-routing leg 5/perf remain pending per the runbook. Carry-forwards stay with rows 19 (Studio live channels + ADV-2 bridge/authorizer), 33 (hosted Studio forwarding/address, Portal live, listMilestone orderId filter) and 24 (architecture brief); CHANGELOG held by another change.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": null,
+  "assignment": null,
+  "stage": "archive",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5414"
+}

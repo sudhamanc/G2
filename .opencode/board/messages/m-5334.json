@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T07:59:49.997Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: build PASS from frontend-developer",
+  "body": "Task 1.4 done: /operations/dead-letter route with trimmed optional messageId (validateSearch returning {messageId} only when non-empty) and Dead letter nav link gated to eventOperator/admin; role gate stays in DeadLetterScreen (fail-closed, zero reads). Extended studioShell and orderOperationsSecurity tests (source assertions for no dangerouslySetInnerHTML, no hand-written fetch, params.path.id only, no storage/console/key env, proxy target absent from src, EVENT_OPERATOR_ROLES gate, non-role refusal with zero reads). Focused tests red then green; lint, typecheck, full test (467 passed) and build pass. Remaining risk: none known; hostile messageId behavior is pinned by task 1.3 tests and the params.path.id assertions.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "0721db9d-2204-4513-82c5-93c88248083b",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5334"
+}
