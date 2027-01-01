@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T16:55:01.960Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: dispatched threat-model to security-reviewer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "fd39ae6e-e4e5-4296-b209-be4b8a2d799b",
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5964"
+}

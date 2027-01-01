@@ -457,7 +457,7 @@ def test_display_name_migration_is_one_plain_add_column_statement() -> None:
     ``ALTER TABLE identity_user ADD COLUMN display_name text;`` — one DDL
     statement, nullable, with no inline constraint (DSQL rejects NOT NULL,
     DEFAULT and inline constraints on ADD COLUMN with SQLSTATE 0A000). The
-    column has no writer in this change (ADR-0053 decision 6)."""
+    column has no writer in this change (ADR-0055 decision 6)."""
     stmt = _statement_for_file(DISPLAY_NAME_MIGRATION)
     normalized = " ".join(stmt.lower().split())
     assert normalized == "alter table identity_user add column display_name text;"

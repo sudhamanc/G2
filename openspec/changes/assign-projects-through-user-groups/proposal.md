@@ -52,7 +52,7 @@ None.
 - **Agents/MCP:** no MCP tool, agent, eval set or AgentCore Gateway target changes; no `ai-agents` capability change.
 - **Simulators:** none.
 - **Tests:** contract (`tests/contract/test_project_management_contract.py`, `tests/contract/test_identity_access_contract.py`, `tests/contract/test_assign_through_groups.py`, `tests/contract/project_management_wsgi.py`, `tests/contract/identity_wsgi.py`), integration (`tests/integration/test_assign_through_groups.py`), security (`tests/security/test_assign_through_groups.py`), browser end-to-end (`tests/e2e/project-assignment.spec.ts`, `tests/e2e/hosted-live-updates.spec.ts`, `tests/e2e/project-portal-pm-workspace.spec.ts`), service and stack unit tests, and the dev smoke script `scripts/smoke_assign_through_groups.py`; dev data is prepared by `scripts/seed_pm_assignment_and_checklists.py`.
-- **Docs:** `docs/adr/0053-project-assignment-to-user-groups.md` (the design decision for group ownership and the group-admin assignment authority), `docs/demo/assign-projects-through-user-groups.md`, `docs/runbooks/pm-assignment-and-checklists.md`, `docs/runbooks/deploy-dev.md`, `CHANGELOG.md`.
+- **Docs:** `docs/adr/0055-project-assignment-to-user-groups.md` (the design decision for group ownership and the group-admin assignment authority), `docs/demo/assign-projects-through-user-groups.md`, `docs/runbooks/pm-assignment-and-checklists.md`, `docs/runbooks/deploy-dev.md`, `CHANGELOG.md`.
 
 ## Out of scope
 

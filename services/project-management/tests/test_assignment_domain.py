@@ -763,7 +763,7 @@ def test_rule_first_match_wins_by_priority(conn: FakeDSQL, provider: Any) -> Non
     assert row["owner_group_id"] is None
     history = conn.tables["project_assignment_history"][0]
     assert history["mode"] == "rule"
-    # The rule id is the actor for both target kinds (ADR-0053 decision 7).
+    # The rule id is the actor for both target kinds (ADR-0055 decision 7).
     assert history["actor_user_id"] == "rule-10"
 
 

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T17:01:58.149Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: lld PASS from technical-designer",
+  "body": "Replaced every ADR-0053 reference this feature wrote (contracts/openapi/project-management.yaml line 249; contracts/openapi/identity-access.yaml lines 63, 962, 2306; contracts/asyncapi/project-management.yaml line 43; design.md lines 122-123, 135, 328, 483, 1530, 1921, 2112 and the ADR path at line 122) with ADR-0055 / docs/adr/0055-project-assignment-to-user-groups.md; grep -n '0053' over the four files returns nothing. Corrected the design.md rule-mode actor sentence: the bridge does not read actorUserId, the event contract's actorUserId description names both, and the delivered integration test tests/integration/test_pm_assignment_target_coverage.py asserts the old rule-mode actor at line 472 (PM_CALLER.subject) and is updated in this change (test-engineer) to assert the seeded rule id exactly (r0000000-0000-4000-8000-000000000001 for the priority-1 rule that test seeds). Checks: Redocly lint on both OpenAPI files valid with only the 2 pre-existing projectAcceptance warnings; AsyncAPI validate valid (0 errors/0 warnings/1 pre-existing info); npx openspec validate assign-projects-through-user-groups --strict valid. Only the four allowed files changed; no board threads for this run.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "50c266a8-6a05-4499-8b7c-f01e169ff71e",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5978"
+}

@@ -632,7 +632,7 @@ def test_directory_failure_propagates_for_every_helper() -> None:
 
 # --------------------------------------------------------------------------
 # Directory helper API (assign-projects-through-user-groups, task 1.1;
-# design › Shared helper API; ADR-0053). Additive; delivered helpers above.
+# design › Shared helper API; ADR-0055). Additive; delivered helpers above.
 # --------------------------------------------------------------------------
 
 #: The design's exact shared display-name expression (alias ``u``).

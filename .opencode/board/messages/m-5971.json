@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T16:58:12.524Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: requirements PASS from product-analyst",
+  "body": "Renumbered the one ADR reference in proposal.md: docs/adr/0053-project-assignment-to-user-groups.md became docs/adr/0055-project-assignment-to-user-groups.md (Docs bullet, line 55). Wording of requirements and assumptions unchanged; no other file edited. grep -n 0053 on proposal.md returns nothing (exit 1), git diff shows one line changed, and npx openspec validate --strict passes (exit 0). Outside this stage's allowed writes: openspec/changes/assign-projects-through-user-groups/design.md and tasks.md still cite ADR-0053 / docs/adr/0053-project-assignment-to-user-groups.md and need the same renumbering by their owners.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "b6657e41-1c17-43b8-87f2-46b46b62c3b8",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5971"
+}

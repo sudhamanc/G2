@@ -119,8 +119,8 @@ section records only the current state and constraints that shape the approach.
 
 The architectural decision for group ownership, the group queue, the group-admin
 assignment authority, display names, the rule target and the deletion guard is
-recorded in **ADR-0053** (`docs/adr/0053-project-assignment-to-user-groups.md`).
-The decisions below add the design-level choices that ADR-0053 does not carry,
+recorded in **ADR-0055** (`docs/adr/0055-project-assignment-to-user-groups.md`).
+The decisions below add the design-level choices that ADR-0055 does not carry,
 with their rationale and rejected alternatives.
 
 ### D1. Ownership storage: one nullable group column beside the delivered person column
@@ -132,7 +132,7 @@ owner_group_id IS NULL`; a partial index on `(owner_group_id, created_at) WHERE
 owner_group_id IS NOT NULL` for the group queue and the deletion-guard read.
 The conditional `UPDATE` matches the previous owner in either column. Detailed
 rationale and rejected alternatives (owner object in `jsonb`, separate ownership
-table, two owners) are in ADR-0053 decision 1.
+table, two owners) are in ADR-0055 decision 1.
 
 Alternatives: **owner kind + owner id columns** (`owner_kind text`, `owner_id
 text`) — one index, but it loses the typed, FK-able uuid of a group and forces a
@@ -325,7 +325,7 @@ Alternatives: reading the project tables directly — forbidden (never read anot
 component's tables); a new M2M client — outside this change's writes and
 unnecessary for a human read (ADR-0035); a projection of "group owns projects" in
 `identity-access` — a second copy to keep consistent with every assignment;
-rejected. Recorded in ADR-0053 decision 8; the sub-second concurrent-assignment
+rejected. Recorded in ADR-0055 decision 8; the sub-second concurrent-assignment
 race is accepted (Risks).
 
 ### D10. Task default: no change to the defaulting code, a restated rule
@@ -480,7 +480,7 @@ changes no owner.
 - **Cedar evaluation error instead of deny on an omitted context key** (a
   group-owned project has no `targetOwner`; a group-target rule has no
   `targetUserId`) → Mitigation: `context has <key>` guards on the delivered
-  permits that dereference optional keys (D4, D8, ADR-0053 decision 10) plus
+  permits that dereference optional keys (D4, D8, ADR-0055 decision 10) plus
   tests asserting 403 by absence.
 - **The `infra/bin/galaxy.ts` turn is unavailable when the rest is done** →
   Mitigation: the two props are optional and the whole change except the few
@@ -1527,7 +1527,7 @@ Notes and DSQL rules:
   on a group-owned project (owner `NULL`) has no owner with no code change
   (D10).
 - `identity_user.display_name` is nullable and has **no writer in this change**
-  (ADR-0053 decision 6): seeded users keep displaying by email, `pm-noemail` by
+  (ADR-0055 decision 6): seeded users keep displaying by email, `pm-noemail` by
   its identifier; tests write the column directly to exercise the precedence.
 
 #### DSQL migrations — identity-access (after `0021`)
@@ -1918,7 +1918,7 @@ target_user_groups: Sequence[str] | None = None,
 There is **no Lambda Durable Function, no durable execution, no callback,
 wait-for-condition, sagas, compensation, PONR, jeopardy timer or rollover guard
 in this change**: the four commands and the two reads stay synchronous REST
-(ADR-0052/ADR-0053 decision 11), and the rule path runs after the delivered
+(ADR-0052/ADR-0055 decision 11), and the rule path runs after the delivered
 creation commit. The flows below are the synchronous sequences; the state
 transition is the single ownership change `none|group|person → group|person`
 with the conditional `UPDATE` as the invariant.
@@ -2109,11 +2109,15 @@ ADV-7 message, which does not reveal the group's name or id (ADV-1).
   transaction 2 with an in-txn `group_exists_in` re-check — false → skip
   `targetGroupMissing` (rolls back).
 - Actor: **`actor_user_id = str(rule["id"])`** for both target kinds
-  (ADR-0053 decision 7 and HLD D8; the delivered person-rule path recorded the
-  target user id — this change records the rule id; the bridge does not read
-  `actorUserId`, no delivered test asserts it, and the event contract's
-  `actorUserId` description now names both). `mode = "rule"`; the event carries
-  the group or person owner pair.
+  (ADR-0055 decision 7 and HLD D8; the delivered person-rule path recorded the
+  target user id — this change records the rule id). The bridge does not read
+  `actorUserId`, and the event contract's `actorUserId` description now names
+  both. The delivered integration test
+  `tests/integration/test_pm_assignment_target_coverage.py` asserts the old
+  rule-mode actor at line 472 (`history[0]["actor_user_id"] == PM_CALLER.subject`)
+  and is updated **in this change** (test-engineer) to assert the seeded rule id
+  exactly — `r0000000-0000-4000-8000-000000000001` for the priority-1 rule that
+  test seeds. `mode = "rule"`; the event carries the group or person owner pair.
 - Conflict (rowcount 0, the project was claimed concurrently) → skip
   `assignmentConflict`; publish-after-commit wrapped so a publish error never
   fails creation.

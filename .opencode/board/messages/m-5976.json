@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T17:01:56.871Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: hld PASS from solution-architect",
+  "body": "Updated the renamed ADR file docs/adr/0055-project-assignment-to-user-groups.md so every self-reference says ADR-0055: the title line was the only occurrence of 0053 in the file and now reads '# ADR-0055: Project assignment to user groups ...'. grep -n '0053' on the file returns nothing; the body's remaining ADR mentions are external (0024, 0035, 0047, 0048, 0051, 0052) and unchanged. One-line diff, confined to the allowed file; no other file touched by this stage. Remaining risk: design.md and factory records still cite ADR-0053 - they are outside this stage's writes and handled by their own owners.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "04059ebd-c109-4f5e-bbe2-432d63087a78",
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5976"
+}

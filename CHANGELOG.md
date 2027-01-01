@@ -111,7 +111,7 @@ spec folders (AGENTS.md §2.1).
 
 ### Notes
 
-- ADR-0053 records group ownership, the group queue, group-admin authority,
+- ADR-0055 records group ownership, the group queue, group-admin authority,
   display names, the rule target and the deletion guard. No new event type,
   channel, queue, DLQ, secret, table, Lambda, agent, MCP tool, connector or
   simulator; idle cost stays ≈ $0.

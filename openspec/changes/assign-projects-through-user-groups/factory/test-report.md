@@ -1,21 +1,24 @@
 # Test report: assign-projects-through-user-groups
 
-Verdict: **FAIL** — two open defects (D-1 blocker, D-2 major) plus one minor tooling gap
-(D-3). Every other runnable suite is green, every one of the 136 scenarios across the four
-spec deltas maps to at least one automated test (0 unmapped), and the three changed Python
-packages exceed the 80% line threshold. The verdict is FAIL because a production defect in
-the group-ownership serialization path makes five integration legs return HTTP 500 (D-1)
-and a delivered integration test is stale against the new rule-mode actor (D-2).
+Verdict: **PASS** — the re-test cycle resolved every open defect: D-1 (backend fix verified),
+D-2 (delivered rule-mode actor assertion updated), D-3 (portal line coverage measured at
+89.3% overall with every changed source file ≥ 80%) and D-4 (four test-side assertions in the
+new integration suite corrected without weakening). All runnable suites are green, every one
+of the 136 scenarios across the four spec deltas maps to at least one automated test
+(0 unmapped), and the changed Python packages exceed the 80% line threshold (py-common 95%,
+identity-access 93%, project-management 92%). Remaining risk is limited to the pending
+task 10.1/11.1 hosted live-channel/Studio e2e and deploy-stage live evidence.
 
-Validation receipt: `61162952-8943-4d3d-9505-7e3dcdd4355e:1`
-Implementation digest: `00be79ef4def10bea4af0a08fcd1f27c83cd75c2d40e6a8d0763166aa8467172`
-Run: 2027-01-01T16:34:06Z · `9ec87ce1` (branch `change/assign-projects-through-user-groups`; working tree with the new tests)
+Validation receipt: `0d1e1b97-2242-48bf-8040-3c7df2758404:1`
+Implementation digest: `3772993a0c9a65da525ef42f3be4ffb8e308f2968d370953f52bb8739cdcca4e`
+Run: 2027-01-01T17:15:24Z · `9ec87ce1` (branch `change/assign-projects-through-user-groups`; working tree with the new tests and the D-1 fix)
 
 ## Scope and changes under test
 
 Tasks 8.1–8.3 (harness and delivered-test alignment) and 9.1–9.5 (contract, integration,
-security, e2e suites, traceability and this report). Changed files (all within the declared
-13-file scope):
+security, e2e suites, traceability and this report), plus the re-test fixes for D-2/D-4.
+Changed files (within the declared scope; the re-test cycle also updated
+`tests/integration/test_pm_assignment_target_coverage.py`, now reserved in row 33 `Writes`):
 
 - `tests/contract/identity_wsgi.py` — group-deletion guard wiring: healthy default (the
   `GALAXY_PM_API_ENDPOINT_PARAMETER` name, a validated API Gateway base URL and a
@@ -63,7 +66,11 @@ security, e2e suites, traceability and this report). Changed files (all within t
 - `tests/integration/test_assign_through_groups.py` (new, 9 tests) — real router over a local
   PostgreSQL 16 cluster built from the real migrations (`0160`–`0169`, `0022`), plus the
   deletion-guard end-to-end against the identity-access WSGI harness's scriptable double.
-  **5 legs fail on D-1**; 4 pass.
+  All 9 pass after the D-1 backend fix and the D-4 test-side assertion corrections.
+- `tests/integration/test_pm_assignment_target_coverage.py` (delivered, now in row 33
+  `Writes`) — only line 472 changed (D-2): the rule-mode history assertion now expects the
+  seeded rule id `r0000000-0000-4000-8000-000000000001`; every other delivered assertion is
+  unchanged and all 13 tests pass.
 - `tests/e2e/project-assignment.spec.ts` (new, 21 tests, mocked auth/API at the browser
   boundary; runs against a built portal preview) and
   `tests/e2e/project-portal-pm-workspace.spec.ts` (two additive picker/owner-by-name tests,
@@ -83,7 +90,9 @@ project-portal 38, studio 5 = 136 rows; scenario names verbatim). Module aliases
 - `PM-CONTRACT` = `tests/contract/test_project_management_contract.py` (updated);
   `ATG-CONTRACT` = `tests/contract/test_assign_through_groups.py` (new);
   `ATG-SEC` = `tests/security/test_assign_through_groups.py` (new);
-  `ATG-INT` = `tests/integration/test_assign_through_groups.py` (new).
+  `ATG-INT` = `tests/integration/test_assign_through_groups.py` (new);
+  `INT-TARGET` = `tests/integration/test_pm_assignment_target_coverage.py` (delivered,
+  line-472 rule-mode assertion updated for D-2).
 - `IA-UNIT-U` / `IA-UNIT-G` = `services/identity-access/tests/test_users.py` / `test_groups.py`;
   `IA-CONTRACT` = `tests/contract/test_identity_access_contract.py`;
   `UG-CONTRACT` = `tests/contract/test_user_groups.py`;
@@ -101,10 +110,12 @@ project-portal 38, studio 5 = 136 rows; scenario names verbatim). Module aliases
   task 10.1's `infra/bin/galaxy.ts` turn); these rows also carry existing infra/unit evidence
   where noted.
 
-Rows marked `PASS unit/contract; FAIL integration (D-1)` have passing unit/contract tests and
-an integration leg that fails on the open production defect D-1. Rows marked `PENDING
-(task 11.1)` map to tests not yet written by design (task 11.1); rows marked `PASS (partial);
-PENDING 11.1` have existing passing evidence plus a hosted leg due in 11.1.
+Rows marked `PENDING (task 11.1)` map to tests not yet written by design (task 11.1); rows
+marked `PASS (partial); PENDING 11.1` have existing passing evidence plus a hosted leg due in
+11.1. The integration legs that were marked `FAIL integration (D-1)` in the previous report
+are now PASS after the backend fix and the D-4 assertion corrections; the rule-mode scenario
+also maps to `INT-TARGET::test_rule_with_valid_covering_target_assigns_owner_removes_queue_and_records_rule_mode`
+(D-2).
 
 | Capability | Requirement | Scenario | Test(s) | Result |
 |---|---|---|---|---|
@@ -123,7 +134,7 @@ PENDING 11.1` have existing passing evidence plus a hosted leg due in 11.1.
 | project-management | Unassigned projects land in the unassigned queue | Assignment removes the project from the queue | `PM-UNIT::test_claim_success_and_race_one_200_one_409`; `ATG-CONTRACT::test_admin_assigns_unassigned_project_to_group_with_event_and_history`; `PM-CONTRACT::test_claim_by_covering_pm_succeeds_records_history_and_publishes_event` | PASS |
 | project-management | Unassigned projects land in the unassigned queue | Queue is refused for unauthorized readers | `PM-UNIT::test_queue_refused_for_unauthorized_role`; `PM-SEC::test_a_non_pm_non_ops_caller_write_denied` | PASS |
 | project-management | Unassigned projects land in the unassigned queue | Unauthenticated queue request is refused | `PM-CONTRACT::test_new_operations_require_authentication`; `PM-READS::test_unauthenticated_request_is_refused_tmf_shape` | PASS |
-| project-management | Unassigned projects land in the unassigned queue | A group assignment moves the project to the group's queue | `ATG-INT::test_admin_group_assignment_moves_project_from_unassigned_queue_to_group_queue`; `ATG-CONTRACT::test_admin_assigns_unassigned_project_to_group_with_event_and_history`; `PM-CONTRACT::test_group_queue_read_paging_fields_entries_and_validation` | PASS unit/contract; FAIL integration (D-1) |
+| project-management | Unassigned projects land in the unassigned queue | A group assignment moves the project to the group's queue | `ATG-INT::test_admin_group_assignment_moves_project_from_unassigned_queue_to_group_queue`; `ATG-CONTRACT::test_admin_assigns_unassigned_project_to_group_with_event_and_history`; `PM-CONTRACT::test_group_queue_read_paging_fields_entries_and_validation` | PASS |
 | project-management | Projects are claimed, assigned and transferred through authorized modes | Project manager claims an unassigned project | `PM-UNIT::test_claim_success_and_race_one_200_one_409`; `PM-CONTRACT::test_claim_by_covering_pm_succeeds_records_history_and_publishes_event` | PASS |
 | project-management | Projects are claimed, assigned and transferred through authorized modes | Concurrent claims resolve to one winner | `PM-DOMAIN::test_two_claim_race_yields_exactly_one_winner_and_one_history_row`; `PM-UNIT::test_claim_success_and_race_one_200_one_409`; `ATG-CONTRACT::test_claim_of_person_owned_project_is_409_already_claimed_and_unauthenticated_401` | PASS |
 | project-management | Projects are claimed, assigned and transferred through authorized modes | Claim by a project manager who does not cover the project's customer is rejected | `PM-UNIT::test_claim_uncovered_caller_is_400_invalid_target`; `PM-CONTRACT::test_claim_by_non_covering_pm_is_400_invalid_target_no_mutation_no_event`; `ATG-CONTRACT::test_claim_group_owned_project_member_200_non_member_403_without_group_name` | PASS |
@@ -134,10 +145,10 @@ PENDING 11.1` have existing passing evidence plus a hosted leg due in 11.1.
 | project-management | Projects are claimed, assigned and transferred through authorized modes | Assignment to a target outside the project's customer coverage is rejected | `ATG-CONTRACT::test_assign_and_transfer_target_validation_400_exact_messages`; `PM-CONTRACT::test_assignment_to_invalid_or_uncovered_target_is_400_invalid_target`; `PM-DOMAIN::test_coverage_guard_rejects_uncovered_target` | PASS |
 | project-management | Projects are claimed, assigned and transferred through authorized modes | Assignment fails closed when the identity directory is unreachable | `PM-CONTRACT::test_assignment_fails_closed_503_when_identity_directory_unreachable`; `PM-DOMAIN::test_coverage_guard_fails_closed_503_when_directory_unreachable`; `ATG-SEC::test_router__outages_fail_closed_503_and_refusals_publish_no_event` | PASS |
 | project-management | Projects are claimed, assigned and transferred through authorized modes | Duplicate assignment submission is idempotent | `PM-UNIT::test_idempotent_replay_returns_the_original_body_without_second_write`; `ATG-CONTRACT::test_command_idempotency_key_required_replay_and_refused_key_reusable`; `PM-CONTRACT::test_claim_by_covering_pm_succeeds_records_history_and_publishes_event` | PASS |
-| project-management | Projects are claimed, assigned and transferred through authorized modes | Admin assigns a project to a user group | `ATG-CONTRACT::test_admin_assigns_unassigned_project_to_group_with_event_and_history`; `ATG-INT::test_admin_group_assignment_moves_project_from_unassigned_queue_to_group_queue` | PASS unit/contract; FAIL integration (D-1) |
+| project-management | Projects are claimed, assigned and transferred through authorized modes | Admin assigns a project to a user group | `ATG-CONTRACT::test_admin_assigns_unassigned_project_to_group_with_event_and_history`; `ATG-INT::test_admin_group_assignment_moves_project_from_unassigned_queue_to_group_queue` | PASS |
 | project-management | Projects are claimed, assigned and transferred through authorized modes | Admin assigns a project to themselves when eligible | `PM-UNIT::test_admin_assigns_themselves_when_eligible_is_200`; `PM-UNIT::test_admin_assigning_themselves_without_pm_role_is_400_naming_condition` | PASS |
-| project-management | Projects are claimed, assigned and transferred through authorized modes | A project manager claims a project waiting in their group's queue | `ATG-INT::test_member_claims_from_group_queue_clears_group_owner`; `ATG-CONTRACT::test_claim_group_owned_project_member_200_non_member_403_without_group_name`; `ATG-SEC::test_router__claim_group_owned_member_allows_and_non_member_covering_pm_denies`; `PM-UNIT::test_member_claims_group_owned_project_is_200_and_clears_group` | PASS unit/contract; FAIL integration (D-1) |
-| project-management | Rule-based automatic assignment applies at project creation | Matching rule assigns the owner at creation | `PM-CREATE::test_rule_match_assigns_at_creation_not_in_queue`; `PM-DOMAIN::test_rule_first_match_wins_by_priority`; `PM-DOMAIN::test_rule_assignment_publishes_assignment_event_after_commit` | PASS |
+| project-management | Projects are claimed, assigned and transferred through authorized modes | A project manager claims a project waiting in their group's queue | `ATG-INT::test_member_claims_from_group_queue_clears_group_owner`; `ATG-CONTRACT::test_claim_group_owned_project_member_200_non_member_403_without_group_name`; `ATG-SEC::test_router__claim_group_owned_member_allows_and_non_member_covering_pm_denies`; `PM-UNIT::test_member_claims_group_owned_project_is_200_and_clears_group` | PASS |
+| project-management | Rule-based automatic assignment applies at project creation | Matching rule assigns the owner at creation | `PM-CREATE::test_rule_match_assigns_at_creation_not_in_queue`; `PM-DOMAIN::test_rule_first_match_wins_by_priority`; `PM-DOMAIN::test_rule_assignment_publishes_assignment_event_after_commit`; `INT-TARGET::test_rule_with_valid_covering_target_assigns_owner_removes_queue_and_records_rule_mode` | PASS |
 | project-management | Rule-based automatic assignment applies at project creation | No matching rule leaves the project unassigned | `PM-CREATE::test_no_rule_match_leaves_project_in_queue`; `PM-DOMAIN::test_rule_no_match_leaves_unassigned` | PASS |
 | project-management | Rule-based automatic assignment applies at project creation | Rule with an invalid target leaves the project unassigned | `PM-CREATE::test_deactivated_target_leaves_project_unassigned`; `PM-DOMAIN::test_rule_inactive_target_leaves_unassigned` | PASS |
 | project-management | Rule-based automatic assignment applies at project creation | Rule target not covering the project's customer leaves the project unassigned | `PM-CREATE::test_non_covering_target_leaves_project_unassigned`; `PM-DOMAIN::test_rule_target_not_covering_leaves_unassigned` | PASS |
@@ -145,8 +156,8 @@ PENDING 11.1` have existing passing evidence plus a hosted leg due in 11.1.
 | project-management | Rule-based automatic assignment applies at project creation | Unauthorized rule maintenance is refused | `PM-UNIT::test_rule_patch_out_of_pgm_scope_is_403_unchanged`; `ATG-SEC::test_router__rule_group_target_pgm_deny_admin_allow_and_task_owner_omitted_deny` | PASS |
 | project-management | Rule-based automatic assignment applies at project creation | Program manager maintains a rule within the oversight scope | `PM-UNIT::test_rule_create_audits_and_is_scoped`; `PM-UNIT::test_rule_patch_in_pgm_scope_is_200_audited`; `PM-POLICY::test_policy__pgm_oversight_read_assign_and_rule_scope_matrix` | PASS |
 | project-management | Rule-based automatic assignment applies at project creation | Program manager rule maintenance outside the oversight scope is refused | `PM-UNIT::test_rule_patch_out_of_pgm_scope_is_403_unchanged`; `PM-POLICY::test_policy__pgm_oversight_read_assign_and_rule_scope_matrix` | PASS |
-| project-management | Rule-based automatic assignment applies at project creation | A rule targeting a user group assigns the project to the group's queue | `PM-CREATE::test_rule_group_target_assigns_creation_to_group_queue`; `PM-DOMAIN::test_rule_group_target_assigns_project_to_group_queue`; `ATG-INT::test_group_target_rule_assigns_at_creation_and_deleted_group_leaves_unassigned` | PASS unit/contract; FAIL integration (D-1) |
-| project-management | Rule-based automatic assignment applies at project creation | A rule whose target group was deleted leaves the project unassigned | `PM-CREATE::test_rule_group_target_missing_leaves_project_unassigned`; `PM-DOMAIN::test_rule_group_target_missing_skips_target_group_missing`; `ATG-INT::test_group_target_rule_assigns_at_creation_and_deleted_group_leaves_unassigned` | PASS unit/contract; FAIL integration (D-1) |
+| project-management | Rule-based automatic assignment applies at project creation | A rule targeting a user group assigns the project to the group's queue | `PM-CREATE::test_rule_group_target_assigns_creation_to_group_queue`; `PM-DOMAIN::test_rule_group_target_assigns_project_to_group_queue`; `ATG-INT::test_group_target_rule_assigns_at_creation_and_deleted_group_leaves_unassigned` | PASS |
+| project-management | Rule-based automatic assignment applies at project creation | A rule whose target group was deleted leaves the project unassigned | `PM-CREATE::test_rule_group_target_missing_leaves_project_unassigned`; `PM-DOMAIN::test_rule_group_target_missing_skips_target_group_missing`; `ATG-INT::test_group_target_rule_assigns_at_creation_and_deleted_group_leaves_unassigned` | PASS |
 | project-management | Rule-based automatic assignment applies at project creation | A program manager cannot maintain a rule targeting a user group | `PM-UNIT::test_admin_creates_group_target_rule_and_pgm_is_403`; `PM-UNIT::test_pgm_cannot_patch_a_rule_to_a_group_target`; `ATG-SEC::test_router__rule_group_target_pgm_deny_admin_allow_and_task_owner_omitted_deny` | PASS |
 | project-management | Tasks default to the project's project manager and are reassignable | Task defaults to the project's project manager | `PM-WORKSPACE::test_follow_ups_contain_only_the_caller_entries`; `PM-WORKSPACE::test_task_transfer_to_active_user_shows_new_owner_by_name` | PASS |
 | project-management | Tasks default to the project's project manager and are reassignable | Task on an unassigned project has no owner | `PM-WORKSPACE::test_follow_ups_drop_completed_bypassed_and_unassigned_tasks` | PASS |
@@ -171,7 +182,7 @@ PENDING 11.1` have existing passing evidence plus a hosted leg due in 11.1.
 | project-management | Platform admins assign any project to any user group or eligible person | Admin cannot assign to a user who is not an active project manager | `PM-UNIT::test_admin_assign_invalid_person_target_is_400_naming_condition`; `ATG-CONTRACT::test_assign_and_transfer_target_validation_400_exact_messages` | PASS |
 | project-management | Platform admins assign any project to any user group or eligible person | Admin assignment of a closed project is refused | `PM-UNIT::test_closed_project_is_409_after_the_cedar_decision`; `ATG-CONTRACT::test_assign_between_groups_transfer_to_person_and_closed_project_409` | PASS |
 | project-management | Platform admins assign any project to any user group or eligible person | Duplicate admin assignment is idempotent | `ATG-CONTRACT::test_command_idempotency_key_required_replay_and_refused_key_reusable`; `PM-UNIT::test_idempotent_replay_returns_the_original_body_without_second_write` | PASS |
-| project-management | Group admins assign their groups' projects to group members | Group admin assigns a queued project to a member | `ATG-INT::test_group_admin_assigns_member_who_then_sees_project_in_my_follow_ups`; `ATG-CONTRACT::test_group_admin_assigns_member_and_refusals_name_the_failing_condition`; `ATG-SEC::test_router__claim_group_owned_member_allows_and_non_member_covering_pm_denies`; `PM-UNIT::test_group_admin_assigns_member_is_200_with_group_context` | PASS unit/contract; FAIL integration (D-1) |
+| project-management | Group admins assign their groups' projects to group members | Group admin assigns a queued project to a member | `ATG-INT::test_group_admin_assigns_member_who_then_sees_project_in_my_follow_ups`; `ATG-CONTRACT::test_group_admin_assigns_member_and_refusals_name_the_failing_condition`; `ATG-SEC::test_router__claim_group_owned_member_allows_and_non_member_covering_pm_denies`; `PM-UNIT::test_group_admin_assigns_member_is_200_with_group_context` | PASS |
 | project-management | Group admins assign their groups' projects to group members | A group admin who is a member assigns a queued project to themselves | `PM-UNIT::test_group_admin_who_is_member_assigns_themselves_is_200` | PASS |
 | project-management | Group admins assign their groups' projects to group members | Group admin cannot assign to a user who is not a member of the group | `ATG-CONTRACT::test_group_admin_assigns_member_and_refusals_name_the_failing_condition`; `ATG-SEC::test_router__group_admin_assign_matrix_and_removed_authority`; `PM-UNIT::test_group_admin_assigning_non_member_is_403_naming_group` | PASS |
 | project-management | Group admins assign their groups' projects to group members | Group admin cannot assign a project waiting in another group's queue | `ATG-CONTRACT::test_group_admin_assigns_member_and_refusals_name_the_failing_condition`; `ATG-SEC::test_router__group_admin_assign_matrix_and_removed_authority`; `PM-UNIT::test_group_admin_assigning_outside_groups_is_403_naming_condition` | PASS |
@@ -191,7 +202,7 @@ PENDING 11.1` have existing passing evidence plus a hosted leg due in 11.1.
 | project-management | Assignment targets are offered as searchable eligible lists | An unreadable directory refuses the list | `ATG-CONTRACT::test_assignment_target_404_unknown_scope_403_non_assigner_and_503_directory`; `PM-UNIT::test_assignment_target_directory_failure_is_503`; `PM-DOMAIN::test_eligible_target_unreadable_directory_is_503` | PASS |
 | project-management | Owners are reported by display name | A project read reports its owner's display name | `ATG-INT::test_display_names_on_every_owner_reporting_read`; `PM-CONTRACT::test_owner_display_name_precedence_on_project_reads`; `PM-READS::test_project_reads_report_owner_display_name_by_email_name_and_identifier` | PASS |
 | project-management | Owners are reported by display name | A person with neither a name nor an email address is reported by identifier | `ATG-INT::test_display_names_on_every_owner_reporting_read`; `PM-CONTRACT::test_owner_display_name_precedence_on_project_reads`; `PM-READS::test_project_reads_report_owner_display_name_by_email_name_and_identifier` | PASS |
-| project-management | Owners are reported by display name | A group-owned project reports the group's name | `ATG-INT::test_group_owned_project_absent_from_follow_ups_but_listed_for_oversight`; `PM-CONTRACT::test_owner_group_fields_on_project_read_and_owner_group_filter`; `PM-READS::test_group_owned_project_reports_group_name_and_missing_group_falls_back` | PASS unit/contract; FAIL integration (D-1) |
+| project-management | Owners are reported by display name | A group-owned project reports the group's name | `ATG-INT::test_group_owned_project_absent_from_follow_ups_but_listed_for_oversight`; `PM-CONTRACT::test_owner_group_fields_on_project_read_and_owner_group_filter`; `PM-READS::test_group_owned_project_reports_group_name_and_missing_group_falls_back` | PASS |
 | project-management | Owners are reported by display name | A task read reports its owner's display name | `ATG-INT::test_display_names_on_every_owner_reporting_read`; `PM-READS::test_task_reads_carry_owner_display_name_and_ownerless_task_has_none`; `PM-EVENTS::test_task_to_resource_carries_owner_display_name_when_given` | PASS |
 | project-management | Owners are reported by display name | Queue, follow-up and overdue entries carry owner display names | `ATG-INT::test_display_names_on_every_owner_reporting_read`; `PM-READS::test_project_reads_report_owner_display_name_by_email_name_and_identifier`; `PM-WORKSPACE::test_follow_ups_carry_owner_display_name`; `PM-WORKSPACE::test_overdue_task_carries_owner_display_name`; `PM-CONTRACT::test_owner_display_name_precedence_on_project_reads` | PASS |
 | project-management | Assignment refusals name the failing condition | An inactive target is named in the refusal | `ATG-CONTRACT::test_assign_and_transfer_target_validation_400_exact_messages`; `PM-UNIT::test_admin_assign_invalid_person_target_is_400_naming_condition` | PASS |
@@ -244,10 +255,11 @@ PENDING 11.1` have existing passing evidence plus a hosted leg due in 11.1.
 | studio | The hosted Studio serves the event hub interface on its own address | The Studio address does not open the event hub without a sign-in | `INFRA::the hosted Studio forwards the event hub interface on its own address, uncached and with the caller's token`; `PENDING-11.1::the Studio address does not open the event hub without a sign-in` | PASS (partial); PENDING 11.1 |
 | studio | The hosted Studio serves the event hub interface on its own address | The event hub is not reachable from the Studio by another origin | `INFRA::the hosted Portal does not forward the event hub, and hosting adds no distribution, policy or firewall`; `PENDING-11.1::the event hub is not reachable from the Studio by another origin` | PASS (partial); PENDING 11.1 |
 | studio | The hosted Studio serves the event hub interface on its own address | A redrive command submitted through the Studio address reaches the event hub | `PENDING-11.1::a redrive command submitted through the Studio address reaches the event hub` | PENDING (task 11.1) |
+
 ## Suites
 
-All commands run from the checkout root. Counts are the final observed values; a failing
-suite is listed with its failures (defects D-1/D-2).
+All commands run from the checkout root. Counts are the final observed values after the D-1
+backend fix and the D-2/D-4 test corrections; every runnable suite is green.
 
 | Suite | Passed | Failed | Skipped | Duration |
 |---|---|---|---|---|
@@ -255,16 +267,18 @@ suite is listed with its failures (defects D-1/D-2).
 | `uv run pytest services/identity-access/tests -q` | 433 | 0 | 0 | 3.8s |
 | `uv run pytest tests/contract/test_user_groups.py tests/security/test_user_groups.py -q` | 55 | 0 | 0 | 4.2s |
 | `uv run --with schemathesis pytest tests/contract/test_identity_access_contract.py -q` | 43 | 0 | 0 | 92.4s |
-| `uv run pytest services/project-management/tests -q` | 1418 | 0 | 0 | 47.8s |
-| `uv run --with schemathesis pytest tests/contract/test_project_management_contract.py -q` | 326 | 0 | 0 | 305.8s |
-| `uv run pytest tests/contract/test_assign_through_groups.py -q` | 15 | 0 | 0 | 0.9s |
+| `uv run pytest services/project-management/tests -q` | 1427 | 0 | 0 | 42.9s |
+| `uv run --with schemathesis pytest tests/contract/test_project_management_contract.py -q` (fresh re-run after the D-1 fix) | 326 | 0 | 0 | 308.8s |
+| `uv run pytest tests/contract/test_assign_through_groups.py -q` | 15 | 0 | 0 | 2.9s |
 | `uv run --with cedarpy pytest tests/security/test_pm_assignment_policy.py -q` | 21 | 0 | 0 | 5.9s |
-| `uv run --with cedarpy pytest tests/security/test_assign_through_groups.py -q` | 13 | 0 | 0 | 2.9s |
-| `uv run pytest tests/integration/test_assign_through_groups.py -q` | 4 | **5** | 0 | 3.2s |
+| `uv run --with cedarpy pytest tests/security/test_assign_through_groups.py -q` | 13 | 0 | 0 | 4.9s |
+| `uv run pytest tests/integration/test_assign_through_groups.py -q` | 9 | 0 | 0 | 7.3s |
 | `uv run pytest tests/integration/test_pm_assignment_local.py -q` | 8 | 0 | 0 | 9.2s |
-| `uv run pytest tests/integration/test_pm_assignment_target_coverage.py -q` | 12 | **1** | 0 | 2.8s |
+| `uv run pytest tests/integration/test_pm_assignment_target_coverage.py -q` | 13 | 0 | 0 | 2.9s |
 | `uv run --with cedarpy pytest tests/security/test_pm_assignment_gates.py tests/security/test_project_management_security.py tests/security/test_project_reporting_security.py tests/security/test_entity_audit_trail_security.py tests/security/test_four_date_model_security.py tests/integration/test_pm_assignment_bridge_routing.py tests/integration/test_user_groups.py tests/integration/test_pm_assignment_local.py -q` (other suites importing the extended PM/identity harnesses) | 152 | 0 | 0 | 96.2s |
+| `uv run pytest tests/integration/test_pm_assignment_local.py tests/integration/test_pm_assignment_bridge_routing.py tests/security/test_pm_assignment_gates.py tests/security/test_project_management_security.py tests/security/test_project_reporting_security.py -q` (fresh re-test after the D-1 fix) | 88 | 0 | 1 | 15.2s |
 | `npm --prefix apps/project-portal test` (Vitest) | 290 (21 files) | 0 | 0 | 21.7s |
+| `node ~/.npm/_npx/34237da36fc121f3/node_modules/vitest/vitest.mjs run --config <out-of-repo temp config> --coverage --maxWorkers=1` (ephemeral `@vitest/coverage-v8@3.2.7`; D-3) | 290 (21 files) | 0 | 0 | 49.2s |
 | `npm --prefix packages/api-clients test` (node --test codegen) | 22 | 0 | 0 | 0.2s |
 | `npm --prefix infra test -- --runInBand test/web-hosting-stack.test.ts test/portal-events-stack.test.ts test/identity-stack.test.ts test/project-management-stack.test.ts test/identity-access-stack.test.ts test/pm-assignment-config.test.ts` | 237 (6 suites) | 0 | 0 | 21.7s |
 | `GALAXY_PORTAL_BASE_URL=http://127.0.0.1:4173 npx playwright test tests/e2e/project-assignment.spec.ts tests/e2e/project-portal-pm-workspace.spec.ts` (built portal preview) | 21 | 0 | 10 | 16.2s |
@@ -286,7 +300,15 @@ Notes:
   no-publishing-key check is in `tests/security/test_assign_through_groups.py` and the infra
   hosting tests.
 - The delivered local PG harness `tests/integration/test_pm_assignment_local.py` stays green
-  (8 passed) because it never exercises a group owner (the new defect D-1 path).
+  (8 passed); the group-owner paths covered in this change are exercised by
+  `tests/integration/test_assign_through_groups.py`, now 9/9 green after the D-1 fix.
+- Portal coverage (D-3): the provider `@vitest/coverage-v8@3.2.7` was fetched ephemerally into
+  the npm exec cache (matching the installed vitest 3.2.7) and loaded through a temporary
+  out-of-repo Vitest config with a repo-`node_modules` symlink and a jsdom symlink in the npx
+  cache; no `package.json`, `package-lock.json`, app manifest or source file outside the
+  declared writes was touched (`git diff --stat -- package.json package-lock.json
+  apps/project-portal/package.json` is empty). The provider is still absent from the repo
+  lockfile, so a future tooling task should add it.
 - No test submitted a product order; no live dev suite or cloud-marked test was run; no AWS
   call was made from the local suites.
 
@@ -300,8 +322,8 @@ suites that exercise it.
 |---|---|---|
 | `packages/py-common` | **95%** | `directory.py` 100% (shared helper API, display-name precedence, zero-query empty, escape_like), `policy.py` 91% (opt-in `memberGroups`/`targetUserGroups`, reserved keys, fail-closed); 738 passed. |
 | `services/identity-access` | **93%** | `groups.py` 98% (409 guard, bounded message, warning log, metric), `project_management_client.py` 92% (SSM allowlist, bounded read, closed parsing), `config.py` 100%, `users.py` 89% (displayName/userGroups), `group_members.py` 96%, `group_authority.py` 97%; 433 unit + 68 contract/security tests. |
-| `services/project-management` | **92%** | `assignment.py` 89% (six ownership transitions, group queue/targets, refusal messages), `domain/assignment.py` 93% (claim/assign/transfer, rules, eligibility), `domain/__init__.py` 98%, `events.py` 100%, `reads.py` 93%, `repository.py` 93%, `workspace.py` 85%, `router.py` 82%, `writes.py` 87%; 1418 unit + 28 explicit contract/security/integration tests. |
-| `apps/project-portal` | **not measured** (D-3) | Vitest 290/290 passed; no coverage provider (`@vitest/coverage-v8`) is installed and the workspace has no coverage config, so line % could not be measured without adding a dependency (out of scope). |
+| `services/project-management` | **92%** | Re-measured after the D-1 fix over `services/project-management/tests` (1427 passed) + `tests/integration/test_assign_through_groups.py` (9 passed) + `tests/integration/test_pm_assignment_target_coverage.py` (13 passed): `assignment.py` 89%, `domain/assignment.py` 93%, `domain/__init__.py` 98%, `events.py` 100% (the D-1 fix is fully exercised), `reads.py` 93%, `repository.py` 93%, `workspace.py` 81%, `writes.py` 87%, `router.py` 77% on this subset (82% when the contract suite was included in the earlier combined run); package total 92% ≥ 80%. |
+| `apps/project-portal` | **89.3%** | Measured with the ephemeral `@vitest/coverage-v8@3.2.7` (v8, `--maxWorkers=1`; 290/290 tests). Changed source files (lines %): `components/EligibleTargetDialog.tsx` 99.3, `components/RefusalNotice.tsx` 100, `hooks/queries.ts` 94.2, `lib/api/errors.ts` 93.2, `lib/events/invalidation.ts` 99.09, `router.tsx` 100, `routes/FollowUpsView.tsx` 99.04, `routes/GroupQueueView.tsx` 99.06, `routes/OverdueView.tsx` 100, `routes/OversightView.tsx` 95.86, `routes/ProjectDetailView.tsx` 96.4, `routes/QueueView.tsx` 96.81, `routes/RootLayout.tsx` 98.41 — every changed file ≥ 80%; overall files 89.3% lines, 81.54% branches, 90.18% functions. No manifest or lockfile changed. |
 | `packages/api-clients` | **n/a** (generated type-only output) | 22 codegen assertions pass (`npm --prefix packages/api-clients test`); regenerated clients are declarations, no executable lines. |
 | `infra` | **n/a** (TypeScript stack tests) | 6 affected Jest suites, 237 tests pass (Cedar count 20 and exact statements, identity-access exact-ARN SSM grant and env var, Studio `/tmf-api/event/*` forwarding, portal runtime config/CSP/ADV-4, no publishing key). No Jest coverage threshold configured for stacks. |
 
@@ -400,19 +422,49 @@ audit row, key reusable); 503 → nothing deleted, key reusable; 409 emits exact
 (`PORTAL-E2E::A backend change appears without a reload through the configured live channel`)
 — no deployed-environment evidence was collected here.
 
+## Re-test cycle (D-1, D-2, D-3, D-4)
+
+- **D-1 (blocker, backend-developer, board m-5932 — fixed, verified and closed by the
+  raiser).** Backend stringified the group-owner ids at the resource/event boundaries
+  (`_id_text` in `events.py`, `domain/assignment.py`, `assignment.py`) and added unit tests
+  with `uuid.UUID` values (`services/project-management` 1427 passed). Verified here: the
+  five previously failing legs of `tests/integration/test_assign_through_groups.py` now pass
+  (9 passed, 0 failed; no 500/`TypeError: Object of type UUID is not JSON serializable` left);
+  ATG contract 15 passed; ATG security 13 passed; affected PM suites 88 passed / 1 skipped.
+- **D-2 (major, board m-5935 — fixed, verified and closed by the raiser).** The coordinator
+  extended row 33 `Writes`; only line 472 of
+  `tests/integration/test_pm_assignment_target_coverage.py` changed:
+  `history[0]["actor_user_id"] == "r0000000-0000-4000-8000-000000000001"` (the seeded
+  priority-1 rule id; `git diff` is one line). All 13 tests pass; every other delivered
+  assertion in the file is exact and unchanged.
+- **D-4 (minor, test-side, reported by backend-developer in board m-5939 — fixed and
+  verified).** Four assertions in `tests/integration/test_assign_through_groups.py` were
+  corrected without weakening: the seeded project writes no create event, so the assignment
+  outbox count is exactly 1 (line 599); psycopg returns `uuid.UUID` for uuid columns, so the
+  history group ids compare via `str(...)` at lines 633, 712 and 828. All 9 tests pass.
+- **D-3 (minor, coverage tooling — resolved).** Portal line coverage measured at **89.3%**
+  overall with every changed source file ≥ 80% (details in Coverage); 290/290 tests; the
+  ephemeral provider was fetched into the npm exec cache and no manifest or lockfile was
+  touched.
+
 ## Defects
 
-| Id | Severity | Scenario | Repro command | Expected | Observed | Suspected file | Root-cause hypothesis | Owner |
-|---|---|---|---|---|---|---|---|---|
-| D-1 | blocker | A group assignment moves the project to the group's queue; A project manager claims a project waiting in their group's queue; Group admin assigns a queued project to a member; A group-owned project reports the group's name; A rule targeting a user group assigns the project to the group's queue | `uv run pytest tests/integration/test_assign_through_groups.py -q` | 200 with `ownerGroupId`/`ownerGroupName`/`ownerDisplayName`, the group queue/read and one `CustomerProjectAssignmentChangeEvent`; 5 legs pass | 5 legs return `500 InternalServerError` with `TypeError: Object of type UUID is not JSON serializable` | `services/project-management/src/project_management/events.py:242` (`project_to_resource` puts raw `row["owner_group_id"]` into `ownerGroupId`), `events.py:511` (`project_assignment_change_spec` carries raw `previousOwnerGroupId`/`ownerGroupId`), `domain/assignment.py:505-528` and `:918` (rule/claim history and event pass `row.get("owner_group_id")`/rule group id unstringified), `assignment.py:787` (`_rule_resource` `targetGroupId`) | psycopg returns `uuid.UUID` for uuid columns; the group-owner ids are not coerced to `str` at the resource/event boundaries (the fakedb returns strings, so the service unit tests pass). `galaxy_common.handler` response serialization and `cloudevents` `json.dumps` both fail on the UUID. Fix: `str(...)` at those boundaries (or a text cast). | backend-developer (board m-5932) |
-| D-2 | major | Matching rule assigns the owner at creation / Rule change takes effect for the next project (delivered integration regression) | `uv run pytest tests/integration/test_pm_assignment_target_coverage.py -q` | 13 passed; a rule-assigned history row has `actor_user_id == str(rule["id"])` per this change's Global constraints (`mode = "rule"` and `actor_user_id = str(rule["id"])` for both target kinds) | 1 failed (`assert 'r0000000-0000-4000-8000-000000000001' == 'pm-contract-sub'` at line 472) | `tests/integration/test_pm_assignment_target_coverage.py:472` (expectation) vs `services/project-management/src/project_management/domain/assignment.py:905/918` (intended new behaviour) | The delivered test stubs the old rule-mode actor and is outside row 33's reserved `Writes` and this run's allowed 13 files; needs the reservation extended and the single assertion updated to the rule id (not a code revert) | delivery-planner (reservation, board m-5935) / test-engineer (assertion once allowed) |
-| D-3 | minor | Coverage of changed package `apps/project-portal` (process gap, not a behaviour defect) | `npm --prefix apps/project-portal test -- --coverage` | Line coverage ≥ 80% recorded under the Coverage section | `MISSING DEPENDENCY Cannot find dependency '@vitest/coverage-v8'`; Vitest 290/290 pass but line % is unmeasured | `apps/project-portal/package.json` / `vitest.config.ts` (no coverage provider/config) | No coverage provider is installed and adding a dependency is outside this run's scope; record the gap or add the provider in a tooling task | test-engineer / devops-engineer |
+All defects from the previous report and the re-test cycle are **fixed and verified**; none is
+open. Kept for the record:
 
-No other defects. All other runnable suites are green; the delivered 204 delete assertions
-in `tests/contract/test_user_groups.py::test_admin_deletes_user_group` and
+| Id | Severity | Scenario | Repro command | Expected | Observed | Suspected file | Root-cause hypothesis | Owner | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| D-1 | blocker | A group assignment moves the project to the group's queue; A project manager claims a project waiting in their group's queue; Group admin assigns a queued project to a member; A group-owned project reports the group's name; A rule targeting a user group assigns the project to the group's queue | `uv run pytest tests/integration/test_assign_through_groups.py -q` | 200 with `ownerGroupId`/`ownerGroupName`/`ownerDisplayName`, the group queue/read and one `CustomerProjectAssignmentChangeEvent`; all legs pass | 5 legs returned `500 InternalServerError` with `TypeError: Object of type UUID is not JSON serializable` | `services/project-management/src/project_management/events.py:242`, `events.py:511`, `domain/assignment.py:505-528`/`:918`, `assignment.py:787` | psycopg returns `uuid.UUID` for uuid columns; the group-owner ids were not coerced to `str` at the resource/event boundaries (the fakedb returns strings, so service unit tests passed). Fixed with `_id_text` at the resource/event boundaries plus UUID unit tests. | backend-developer | fixed & verified (board m-5932 closed; 9/9 integration, 1427 unit) |
+| D-2 | major | Matching rule assigns the owner at creation / Rule change takes effect for the next project (delivered integration regression) | `uv run pytest tests/integration/test_pm_assignment_target_coverage.py -q` | 13 passed; rule-mode `actor_user_id == str(rule["id"])` per design | 1 failed (`'r0000000-0000-4000-8000-000000000001' == 'pm-contract-sub'` at line 472) | `tests/integration/test_pm_assignment_target_coverage.py:472` vs intended behaviour `domain/assignment.py:905/918` | The delivered test asserted the old rule-mode actor; row 33 `Writes` now includes the file and line 472 asserts the seeded rule id exactly | delivery-planner (reservation) / test-engineer (assertion) | fixed & verified (board m-5935 closed; 13/13 passed, one-line diff) |
+| D-3 | minor | Coverage of changed package `apps/project-portal` (process gap) | `npm --prefix apps/project-portal test -- --coverage` (or the ephemeral run in Suites) | Line coverage ≥ 80% recorded under Coverage | `@vitest/coverage-v8` absent from the lockfile so the in-repo command reports `MISSING DEPENDENCY` | `apps/project-portal/package.json` / `vitest.config.ts` (no coverage provider) | Measured with the ephemeral npm-exec-cache provider and a temp out-of-repo config; 89.3% overall lines, every changed file ≥ 80%; manifests untouched | test-engineer | resolved by measurement |
+| D-4 | minor | A group assignment moves the project to the group's queue; A project manager claims a project waiting in their group's queue; Group admin assigns a queued project to a member; A rule targeting a user group assigns the project to the group's queue (test-side assertions) | `uv run pytest tests/integration/test_assign_through_groups.py -q` | 9 passed; outbox count exact and group ids compared correctly | 4 assertion failures after the D-1 fix: outbox count 2 vs 1 (line 599) and `UUID(...)` vs `str` at lines 633, 712, 828 | `tests/integration/test_assign_through_groups.py` | The seeded project is inserted directly (no create outbox event) so count is 1; psycopg returns `uuid.UUID` for uuid columns, so the history group ids are compared through `str(...)`; assertions kept exact | test-engineer | fixed & verified (9/9 passed) |
+
+No open defects. The delivered 204 delete assertions in
+`tests/contract/test_user_groups.py::test_admin_deletes_user_group` and
 `tests/security/test_user_groups.py::test_successful_group_changes_write_expected_audit_actions_and_targets`
-are unchanged (their bodies show no diff besides the additive `displayName`/`userGroups`
-field allow-list in the search assertion).
+remain unchanged (their bodies show no diff besides the additive `displayName`/`userGroups`
+field allow-list in the search assertion). The delivered integration file was changed only at
+line 472 as instructed.
 
 ## Threat-model evidence status
 
@@ -485,13 +537,11 @@ field allow-list in the search assertion).
 - **Deploy stage 13.1–13.2** — live dev release, real Verified Permissions `.isEmpty()` /
   `containsAny` result, DSQL two-column `CHECK` / `DROP INDEX` outcome, live deletion-guard
   probe and the live smoke legs; none ran in this test stage (no live calls).
-- **D-2 reservation** — extend row 33 `Writes` to include
-  `tests/integration/test_pm_assignment_target_coverage.py` and update its single rule-mode
-  actor assertion; after the backend fix for D-1, re-run
-  `tests/integration/test_assign_through_groups.py` plus the full affected suites and refresh
-  this report (the suite is currently FAIL).
-- **D-3 coverage tooling** — install/configure `@vitest/coverage-v8` (or record an exemption)
-  before the final report can evidence ≥ 80% line coverage on `apps/project-portal`.
+- **Coverage provider tooling (residual note, not a blocker)** — `@vitest/coverage-v8` is
+  still absent from the repo lockfile; D-3 was measured with the ephemeral npm-exec-cache
+  provider and a temp out-of-repo config. A follow-up tooling task should add the provider to
+  the workspace dev dependencies so the in-repo command works; manifests were intentionally
+  left unchanged in this run.
 
 ## Agent evals
 

@@ -60,7 +60,7 @@ info:
     an unavailable policy service yields a TMF-shaped `503`, never access.
 
     **Directory display name, group memberships and the group-deletion guard
-    (assign-projects-through-user-groups, ADR-0053).** Every user carries a
+    (assign-projects-through-user-groups, ADR-0055).** Every user carries a
     `displayName`: the name recorded for the user when one is recorded,
     otherwise the user's email address, otherwise the user identifier — the
     resolution is total (`pm-noemail` displays as its identifier; no email is
@@ -959,7 +959,7 @@ paths:
         entry; the group's coverage is revoked on the next request. Platform-admin
         only (`manageUserGroup`; a non-admin is rejected with a TMF `403` before
         any load). Requires an `Idempotency-Key`. **Group-deletion guard
-        (ADR-0053):** a user group that owns a project cannot be deleted — before
+        (ADR-0055):** a user group that owns a project cannot be deleted — before
         its delete transaction the handler reads
         `GET {project-management api endpoint}/customerProject?ownerGroupId=<id>`
         with the caller's forwarded bearer token (fixed base URL from the
@@ -2303,7 +2303,7 @@ components:
       description: >
         A user mirrored from the managed user directory, with status. Galaxy does
         not own credentials; it mirrors status for the admin surface. The
-        display name and the group nameships are additive (ADR-0053): the
+        display name and the group nameships are additive (ADR-0055): the
         display name is resolved at read time from the recorded name, otherwise
         the email address, otherwise the user identifier; the user-group
         memberships name the groups the user belongs to. Role assignments and

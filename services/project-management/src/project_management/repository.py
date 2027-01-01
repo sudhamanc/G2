@@ -3102,7 +3102,7 @@ def list_orders_for_project(
 # assign-projects-through-user-groups (task 4.1): the ownership data layer —
 # the conditional ownership updates, the assignment history and rule SQL, the
 # group queue, the eligible-target statements and the unassigned queue
-# (design › Data model › Repository and domain SQL; ADR-0053). Module-level
+# (design › Data model › Repository and domain SQL; ADR-0055). Module-level
 # constants only; every value is a bound parameter (%s).
 # --------------------------------------------------------------------------
 

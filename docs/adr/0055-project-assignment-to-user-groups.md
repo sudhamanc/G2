@@ -1,4 +1,4 @@
-# ADR-0053: Project assignment to user groups — one owner at a time, group queues, group-admin assignment authority, directory display names, deletion guard
+# ADR-0055: Project assignment to user groups — one owner at a time, group queues, group-admin assignment authority, directory display names, deletion guard
 
 - **Status:** Accepted
 - **Date:** 2027-01-01

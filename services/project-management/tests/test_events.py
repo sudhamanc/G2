@@ -957,7 +957,7 @@ def test_milestone_state_change_event_rejects_a_secret_payload(dsql: Any) -> Non
 # --------------------------------------------------------------------------
 # assign-projects-through-user-groups (task 4.1): the owner display fields on
 # the resource builders and the group-owner pair on the assignment event
-# (contracts/asyncapi/project-management.yaml 1.4.0; ADR-0053)
+# (contracts/asyncapi/project-management.yaml 1.4.0; ADR-0055)
 # --------------------------------------------------------------------------
 
 

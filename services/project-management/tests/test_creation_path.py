@@ -265,7 +265,7 @@ def test_rule_group_target_assigns_creation_to_group_queue(
     assert history[0]["previous_owner_group_id"] is None
     assert history[0]["owner_user_id"] is None
     assert history[0]["owner_group_id"] == "g-1"
-    # The rule is the actor (ADR-0053 decision 7 / D8).
+    # The rule is the actor (ADR-0055 decision 7 / D8).
     assert history[0]["actor_user_id"] == "rule-1"
 
     assignment_events = [

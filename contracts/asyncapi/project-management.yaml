@@ -40,7 +40,7 @@ info:
       mode and the actor. One owner at a time: a group assignment carries
       `ownerGroupId` with `ownerUserId: null`; a claim from a group's queue
       carries `ownerUserId` and `previousOwnerGroupId` (the group); a rule
-      assignment carries the rule id as `actorUserId` and mode `rule` (ADR-0053
+      assignment carries the rule id as `actorUserId` and mode `rule` (ADR-0055
       decision 2/7); a rejected command publishes nothing;
     - `ProjectTaskAssignmentChangeEvent` (PM-workspace change) — exactly one
       per task owner change (assign / reassign / transfer) **and** per task

@@ -1935,7 +1935,7 @@ def test_four_date_update_helpers_bind_every_value_as_parameter(
 # assign-projects-through-user-groups (task 4.1): the ownership data layer —
 # owner_group_id columns, the one-owner conditional updates, the history and
 # rule SQL, the group queue, the ownerGroupId filter and the eligible-target
-# SQL (design › Data model › Repository and domain SQL; ADR-0053)
+# SQL (design › Data model › Repository and domain SQL; ADR-0055)
 # --------------------------------------------------------------------------
 
 _CLAIM_UPDATE_GOLDEN = (

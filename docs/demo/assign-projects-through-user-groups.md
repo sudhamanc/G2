@@ -21,8 +21,8 @@ below done once beforehand. Every step names the API/UI action and its
 expected observable result and error reason. Full operations:
 [`docs/runbooks/pm-assignment-and-checklists.md`](../runbooks/pm-assignment-and-checklists.md)
 (§9–§15). Release gate:
-[`docs/runbooks/deploy-dev.md`](../runbooks/deploy-dev.md) › §3v. ADR-0053:
-[`docs/adr/0053-project-assignment-to-user-groups.md`](../adr/0053-project-assignment-to-user-groups.md).
+[`docs/runbooks/deploy-dev.md`](../runbooks/deploy-dev.md) › §3v. ADR-0055:
+[`docs/adr/0055-project-assignment-to-user-groups.md`](../adr/0055-project-assignment-to-user-groups.md).
 Demo of the delivered PM workspace that this builds on:
 [`docs/demo/add-pm-assignment-and-checklists.md`](add-pm-assignment-and-checklists.md).
 

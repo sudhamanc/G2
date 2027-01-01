@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T16:58:28.092Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "ADR-0055-infra: packaged migration 0022 comment ADR-0053 -> ADR-0055",
+  "body": "Changed only infra/lambda/migrations/src/galaxy_migrations/sql/0022_identity_user_display_name.sql (line 5 comment ADR-0053 -> ADR-0055). Byte-identical to services/identity-access/migrations/0022_identity_user_display_name.sql (cmp exit 0 after source edit landed). grep 0053 empty; uv run --directory infra/lambda/migrations pytest tests -q: 13 passed. Check: parity suite test_bundled_sql_is_byte_identical_to_service_migrations and that no source migration or bundle file outside this copy changed.",
+  "refs": [
+    "infra/lambda/migrations/src/galaxy_migrations/sql/0022_identity_user_display_name.sql"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5972"
+}

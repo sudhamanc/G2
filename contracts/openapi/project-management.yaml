@@ -246,7 +246,7 @@ info:
     (`contracts/asyncapi/project-management.yaml`).
 
     **Project assignment to user groups (assign-projects-through-user-groups,
-    ADR-0053).** A project is owned by **exactly one of: no one, a user group
+    ADR-0055).** A project is owned by **exactly one of: no one, a user group
     or a person** (`ownerUserId` xor `ownerGroupId`, enforced by the
     conditional ownership update). `assign` and `transfer` accept exactly one
     of `targetOwner` (a person) or `targetGroupId` (a user group); assigning to

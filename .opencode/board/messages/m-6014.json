@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T17:16:42.584Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5932",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "D-4 fixed test-side as described: tests/integration/test_assign_through_groups.py line 599 now expects outbox count 1 (the seeded project writes no create event; the assignment writes one), and lines 633, 712, 828 compare history group ids via str(...) (psycopg uuid.UUID vs str). Assertions kept exact, no weakening. Fresh run: uv run pytest tests/integration/test_assign_through_groups.py -q -> 9 passed, 0 failed; combined with tests/integration/test_pm_assignment_target_coverage.py -> 22 passed. D-1 closed as verified in m-5932.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6014"
+}

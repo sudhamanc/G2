@@ -31,7 +31,7 @@ deduplicate in Python preserving order (``dict.fromkeys``). A directory
 failure is never swallowed — it propagates so the caller fails closed.
 
 **Display names and group reads** (assign-projects-through-user-groups,
-design › D7, Shared helper API, ADR-0053) have one shared resolution here:
+design › D7, Shared helper API, ADR-0055) have one shared resolution here:
 the SQL expression :data:`DISPLAY_NAME_SQL` and its Python mirror
 :func:`display_name` (trimmed recorded name → trimmed email → identifier),
 the group membership and authority reads (:func:`member_group_ids`,
@@ -408,7 +408,7 @@ def supervised_pm_ids(
 # --------------------------------------------------------------------------
 # Group membership, group existence, display names and LIKE escaping
 # (assign-projects-through-user-groups, task 1.1; design › Shared helper API,
-# D7; ADR-0053). Additive: every helper is a small parameterized read in its
+# D7; ADR-0055). Additive: every helper is a small parameterized read in its
 # own transaction; a missing row is omitted (the caller falls back to the
 # identifier); an infrastructure error propagates so the caller fails closed.
 # --------------------------------------------------------------------------

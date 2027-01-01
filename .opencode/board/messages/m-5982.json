@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T17:02:16.906Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from devops-engineer",
+  "body": "Updated the packaged migration copy infra/lambda/migrations/src/galaxy_migrations/sql/0022_identity_user_display_name.sql: line 5 comment ADR-0053 -> ADR-0055. First parity check failed because the source migration still carried ADR-0053; after the backend-developer's parallel edit landed the two files are byte-identical and the 13-test migration bundle suite passes. Only that one file changed.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "29d805f2-520d-4959-a170-38c4a6482a60",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5982"
+}

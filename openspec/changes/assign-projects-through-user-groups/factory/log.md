@@ -316,3 +316,63 @@ D-1 fixed: uuid.UUID group-owner/target-group ids stringified at events.project_
 - Issues: none
 - Decision: Verified D-1 fix: UUID stringification in events.py/domain/assignment.py/assignment.py with uuid.UUID unit tests; PM suite 1427 passed; integration repro shows no 500/UUID TypeError (4 remaining test-side assertion failures reported in m-5939 for test-engineer).
 - Model: cmaclab/deepseek-v4.1-flash#high
+## 54. requirements · product-analyst · PASS · 2027-01-01T16:58:12Z
+Renumbered the one ADR reference in proposal.md: docs/adr/0053-project-assignment-to-user-groups.md became docs/adr/0055-project-assignment-to-user-groups.md (Docs bullet, line 55). Wording of requirements and assumptions unchanged; no other file edited. grep -n 0053 on proposal.md returns nothing (exit 1), git diff shows one line changed, and npx openspec validate --strict passes (exit 0). Outside this stage's allowed writes: openspec/changes/assign-projects-through-user-groups/design.md and tasks.md still cite ADR-0053 / docs/adr/0053-project-assignment-to-user-groups.md and need the same renumbering by their owners.
+- Artifacts: openspec/changes/assign-projects-through-user-groups/proposal.md
+- Issues: none
+- Decision: Verified: proposal.md ADR path 0053 -> 0055 only; validate strict passes.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 55. validate-spec · spec-validator · PASS · 2027-01-01T17:01:32Z
+PASS on re-validation after the one-line ADR path renumbering. Digests match the assignment before and after review (specDigest e42c50cd73225ed952710db9a15335b3f4292e02e4b5a30d02a767d628613b26, sourceDigest 9c1750dbd85f7c85b63fe9030b0c159ee837dfa2c64d9653ab8edaff7782a676); intake check confirmed=true (2026-12-25), stale=false. proposal.md line 55 is the only ADR path and now names docs/adr/0055-project-assignment-to-user-groups.md (file exists); no 0053 remains in the proposal; ADR-0048/0051/0052 refs resolve to existing ADRs. Every passage the predecessor PASS and threat-model cycle 2 cited in the four spec deltas is at the same line number with the same content, and the combined digest change from 5cad0eda is explained by the proposal edit; no requirement or scenario change is identifiable. Roadmap row 33 in this checkout now carries the hosted-Studio clause, names docs/adr/0055-project-assignment-to-user-groups.md and includes tests/integration/test_pm_assignment_target_coverage.py; the proposal quote matches the row. All five challenge axes are supported. Checks not run: npx openspec validate --strict and git diff/status SKIP (shell permission denied in this checkout), so the byte-level diff is not proven; stability rests on line-level content comparison against the predecessor record. Remaining risk: design-stage hosting wiring (event hub endpoint and live-channel address into WebHostingStack) and the delivered test/harness alignment already tracked in the plan.
+- Artifacts: none
+- Issues: none
+- Decision: Revalidation PASS: digests e42c50cd/9c1750db match, proposal ADR path only, all five axes supported.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 56. hld · solution-architect · PASS · 2027-01-01T17:01:56Z
+Updated the renamed ADR file docs/adr/0055-project-assignment-to-user-groups.md so every self-reference says ADR-0055: the title line was the only occurrence of 0053 in the file and now reads '# ADR-0055: Project assignment to user groups ...'. grep -n '0053' on the file returns nothing; the body's remaining ADR mentions are external (0024, 0035, 0047, 0048, 0051, 0052) and unchanged. One-line diff, confined to the allowed file; no other file touched by this stage. Remaining risk: design.md and factory records still cite ADR-0053 - they are outside this stage's writes and handled by their own owners.
+- Artifacts: docs/adr/0055-project-assignment-to-user-groups.md
+- Issues: none
+- Decision: Verified: ADR-0055 title updated, no 0053 in ADR file.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 57. threat-model · security-reviewer · PASS · 2027-01-01T17:01:57Z
+Renumbered every ADR-0053 reference to ADR-0055 in openspec/changes/assign-projects-through-user-groups/factory/threat-model.md: the inputs path now reads docs/adr/0055-project-assignment-to-user-groups.md (line 7) and the five mentions (command-surface line 17, T-1 line 146, RR-1 line 253, RR-4 line 256, RR-10 line 262) now read ADR-0055. grep -n "0053" on the file returns nothing; no finding, residual, hook or other content changed; no other file was written. Observation outside this assignment's write scope (not a finding, no action taken): design.md (8 occurrences), proposal.md (1) and factory/log.md (3) still cite ADR-0053 and belong to technical-designer, product-analyst and the director respectively.
+- Artifacts: openspec/changes/assign-projects-through-user-groups/factory/threat-model.md
+- Issues: none
+- Decision: Verified: threat-model.md ADR-0053 -> ADR-0055 only; grep clean.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 58. lld · technical-designer · PASS · 2027-01-01T17:01:58Z
+Replaced every ADR-0053 reference this feature wrote (contracts/openapi/project-management.yaml line 249; contracts/openapi/identity-access.yaml lines 63, 962, 2306; contracts/asyncapi/project-management.yaml line 43; design.md lines 122-123, 135, 328, 483, 1530, 1921, 2112 and the ADR path at line 122) with ADR-0055 / docs/adr/0055-project-assignment-to-user-groups.md; grep -n '0053' over the four files returns nothing. Corrected the design.md rule-mode actor sentence: the bridge does not read actorUserId, the event contract's actorUserId description names both, and the delivered integration test tests/integration/test_pm_assignment_target_coverage.py asserts the old rule-mode actor at line 472 (PM_CALLER.subject) and is updated in this change (test-engineer) to assert the seeded rule id exactly (r0000000-0000-4000-8000-000000000001 for the priority-1 rule that test seeds). Checks: Redocly lint on both OpenAPI files valid with only the 2 pre-existing projectAcceptance warnings; AsyncAPI validate valid (0 errors/0 warnings/1 pre-existing info); npx openspec validate assign-projects-through-user-groups --strict valid. Only the four allowed files changed; no board threads for this run.
+- Artifacts: contracts/openapi/project-management.yaml, contracts/openapi/identity-access.yaml, contracts/asyncapi/project-management.yaml, openspec/changes/assign-projects-through-user-groups/design.md
+- Issues: none
+- Decision: Verified: contracts and design.md ADR references to 0055, rule-mode actor sentence corrected; lint/validate green.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 59. plan · delivery-planner · PASS · 2027-01-01T17:02:13Z
+tasks.md updated: both ADR references now read ADR-0055 / docs/adr/0055-project-assignment-to-user-groups.md (line 5 and task 12.4); grep 0053 returns nothing. Task 9.2 now lists tests/integration/test_pm_assignment_target_coverage.py (inside updated row 33 Writes) and requires updating only its line-472 rule-mode history assertion to expect the seeded rule id r0000000-0000-4000-8000-000000000001 instead of PM_CALLER.subject, keeping every other delivered assertion exact; 9.2 verify also requires uv run pytest tests/integration/test_pm_assignment_target_coverage.py -q to pass. No other task, owner, target or constraint changed. The earlier spec-validation gate is resolved by the fresh validate-spec PASS (run 0d1e1b97-2242-48bf-8040-3c7df2758404). Checks: validate --strict valid; dispatch --build succeeds (ready [10.1], deferred []). No files edited after the accepted tasks.md update.
+- Artifacts: openspec/changes/assign-projects-through-user-groups/tasks.md
+- Issues: none
+- Decision: Verified: tasks.md ADR refs 0055, task 9.2 target includes test_pm_assignment_target_coverage.py with exact rule-id assertion; validate + dispatch --build green after revalidation.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 60. docs · tech-writer · PASS · 2027-01-01T17:02:14Z
+Renamed every ADR-0053 reference to ADR-0055 in the three assigned docs (9 references: CHANGELOG.md 1, docs/runbooks/pm-assignment-and-checklists.md 7 across 6 lines including the ADR link, docs/demo/assign-projects-through-user-groups.md 3 across 2 lines including the ADR link). The runbook and demo now link to docs/adr/0055-project-assignment-to-user-groups.md, which exists. No file outside the three assigned files was modified; factory records and board messages were left untouched. Remaining risk: none.
+- Artifacts: CHANGELOG.md, docs/runbooks/pm-assignment-and-checklists.md, docs/demo/assign-projects-through-user-groups.md
+- Issues: none
+- Decision: Verified: CHANGELOG, runbook and demo ADR references to 0055 with link resolving; grep clean.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 61. build · backend-developer · PASS · 2027-01-01T17:02:15Z
+Renamed every ADR-0053 reference written by this feature in the nine assigned files to ADR-0055 (10 occurrences across directory.py, test_directory.py, repository.py, test_repository.py, test_assignment_domain.py, test_creation_path.py, test_events.py, migration 0022 comments and test_identity_access_migrations.py). No behaviour change. grep for 0053 in the nine files returns nothing; py-common 738 passed, project-management 1427 passed, identity-access migration tests 27 passed; ruff check/format and mypy --strict src clean.
+- Artifacts: none
+- Issues: none
+- Decision: Verified: 9 files ADR refs to 0055, suites 738/1427/27 green, exempt tdd accepted (text-only change).
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 62. build · devops-engineer · PASS · 2027-01-01T17:02:16Z
+Updated the packaged migration copy infra/lambda/migrations/src/galaxy_migrations/sql/0022_identity_user_display_name.sql: line 5 comment ADR-0053 -> ADR-0055. First parity check failed because the source migration still carried ADR-0053; after the backend-developer's parallel edit landed the two files are byte-identical and the 13-test migration bundle suite passes. Only that one file changed.
+- Artifacts: infra/lambda/migrations/src/galaxy_migrations/sql/0022_identity_user_display_name.sql
+- Issues: none
+- Decision: Verified: packaged 0022 comment ADR-0055 only, byte-identical to source, 13 tests green.
+- Model: cmaclab/deepseek-v4.1-flash#high
+## 63. build · frontend-developer · PASS · 2027-01-01T17:05:31Z
+ADR-0055-client done: regenerated packages/api-clients from the updated contracts; only packages/api-clients/src/generated/identity-access.ts changed (2 JSDoc @description lines, ADR-0053 -> ADR-0055, no type or operation change). project-management.ts and codegen-output.test.mjs were unchanged (no 0053 text / no ADR assertion). Codegen is idempotent on a second run; grep 0053 returns nothing; api-clients lint, typecheck and 22/22 tests pass; no file outside the three targets changed.
+- Artifacts: none
+- Issues: none
+- Decision: Verified: only identity-access.ts generated descriptions changed (0055), codegen idempotent, api-clients tests 22 pass, exempt tdd accepted (generated text).
+- Model: cmaclab/deepseek-v4.1-flash#high

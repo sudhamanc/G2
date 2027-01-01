@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T16:55:07.103Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: dispatched docs to tech-writer",
+  "body": "Assigned: ADR-0055-docs",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "3876cff5-2c6a-49e7-88ec-eb91baee59a3",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5969"
+}

@@ -469,7 +469,7 @@ def test_rule_with_valid_covering_target_assigns_owner_removes_queue_and_records
     assert len(history) == 1
     assert history[0]["mode"] == "rule"
     assert history[0]["owner_user_id"] == PM_CALLER.subject
-    assert history[0]["actor_user_id"] == PM_CALLER.subject
+    assert history[0]["actor_user_id"] == "r0000000-0000-4000-8000-000000000001"
     assert metrics.reasons() == []
 
 

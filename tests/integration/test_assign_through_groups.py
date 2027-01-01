@@ -596,7 +596,9 @@ def test_admin_group_assignment_moves_project_from_unassigned_queue_to_group_que
     assert history[0][3] is None
     assert str(history[0][4]) == G1_ID
     assert history[0][5] == "admin-1"
-    assert _outbox_count(cluster, project_id) == 2  # create + assignment
+    # The project row was seeded directly (no create event); the assignment
+    # writes exactly one outbox row.
+    assert _outbox_count(cluster, project_id) == 1
     events = _assignment_events()
     assert len(events) == 1
     assert events[0]["data"]["event"]["assignment"]["ownerGroupId"] == G1_ID
@@ -630,7 +632,7 @@ def test_member_claims_from_group_queue_clears_group_owner(cluster: Cluster) -> 
     history = _history(cluster, project_id)
     assert len(history) == 1
     assert history[0][0] == "claim"
-    assert history[0][2] == G1_ID  # previous_owner_group_id
+    assert str(history[0][2]) == G1_ID  # previous_owner_group_id
     assert history[0][3] == "pm-2"
     assert history[0][4] is None
     assert history[0][5] == "pm-2"
@@ -709,7 +711,7 @@ def test_group_admin_assigns_member_who_then_sees_project_in_my_follow_ups(
     history = _history(cluster, project_id)
     assert len(history) == 1
     assert history[0][0] == "assign"
-    assert history[0][2] == G1_ID
+    assert str(history[0][2]) == G1_ID
     assert history[0][3] == "pm-2"
     assert history[0][5] == "group-admin-1"
 
@@ -825,7 +827,7 @@ def test_group_target_rule_assigns_at_creation_and_deleted_group_leaves_unassign
     history = _history(cluster, project_id)
     assert len(history) == 1
     assert history[0][0] == "rule"
-    assert history[0][4] == G1_ID
+    assert str(history[0][4]) == G1_ID
     assert history[0][5] == rule_id
     events = _assignment_events()
     assert len(events) == 1
