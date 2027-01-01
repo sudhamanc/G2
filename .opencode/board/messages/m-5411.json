@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T09:49:42.890Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: deploy BLOCKED from devops-engineer",
+  "body": "Release and smoke PASSED: preview exit 0, apply exit 0 'Released 5779f54c to dev. Smoke test passed.' (29 stacks UPDATE_COMPLETE, outputs refreshed to 30 stacks, shared release state 5779f54c), node scripts/smoke-test.mjs exit 0 (27 checks OK), hosted Studio HTTP 200 new bundle (notice expected until row 33). BLOCKED only on the report: write returned 'Permission denied: edit' - synced devops-engineer agent denies openspec/changes/* and the report allow is gone after neutral sync. No workaround; report unchanged (attempt-1 BLOCKED text).",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "16d312a7-f54c-4ff3-b035-d879bb7687ce",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5411"
+}

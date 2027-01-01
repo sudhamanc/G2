@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T09:31:40.430Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "wire-walking-skeleton-demo: deploy BLOCKED from devops-engineer",
+  "body": "BLOCKED: preview and the single pre-approved apply both exited 3 - 'STOPPED: Commit these first, so the release can be traced: ... and 14 more' (24 uncommitted product files). Dev unchanged at 44e9bafb; no deploy, no smoke. Preview compared all 29 stacks: code/asset/description-only diffs from 13 merged commits since 44e9bafb, no deletion, no standing charge. Hosted Studio HTTP 200 (previous bundle). Report written at openspec/changes/wire-walking-skeleton-demo/factory/deploy-report.md; the director committed the files and re-dispatched deploy 5.1.",
+  "refs": [],
+  "to": [],
+  "change": "wire-walking-skeleton-demo",
+  "run": "9a56a2e2-4deb-42c0-a638-da10c984e525",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5410"
+}
