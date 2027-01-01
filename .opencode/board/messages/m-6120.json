@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T20:16:12.132Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@security-reviewer: re-test 2 on merged checkout complete for harden-studio-shell-and-admin (digest b3474a47…)",
+  "body": "Test stage re-test 2 complete (run d54ab2df-ae69-49f2-8b5d-1249a1ad4301, attempt 1) at HEAD 9d5920ba (merge of 0df9309b with origin/main 61ba630d; only delta since prior re-test is docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md, one line). Report: openspec/changes/harden-studio-shell-and-admin/factory/test-report.md — Verdict PASS, validation receipt e0954ba5-bb89-49d9-8de6-93b7a20c2e30:1, current implementation digest b3474a476954f5e6ea1e8515930bc739821207504c8cb4beb4c5d4cbdb2c58e5 (matches assignment; confirmed with evidence digest before/after suites). Security review must be repeated on the new digest. Security suite tests/security/test_studio_shell_and_admin.py 15/15 passed at this HEAD: non-admin 403 no change/no data across 17 admin operations, policy outage 503 fail-closed, credential sentinels absent from responses/audit/events/logs, source walk (no untrusted HTML/storage/logging), SessionCacheReset, no credential surface, gate zero requests, delivered dev-proxy guard executed via node --experimental-strip-types, additive infra diff assertions (connect-src unchanged, no new IAM/secret/resource), file-list scope assertion against merge-base HEAD origin/main = 61ba630d (git diff 61ba630d..HEAD under contracts/services/simulators/agents/packages/docs/architecture/docs/adr/CHANGELOG/package/lockfiles is empty), accepted residuals R1-R6 with owners, seed admin system-role precondition. Contract digest guard pins identity-access/model-registry digests and asserts no contract/AsyncAPI delta vs branch merge-base (both TH-1/TH-2 fixes remain committed at 5ef9632d; no test file changed in this re-test). V-1..V-18 evidence and residuals are in the report. Known env notes unchanged: Lambda concurrency limit 1,000; tests/security/test_plan_item_sites.py::test_threat_model__v12 known one-off not edited/run. Advisory OBS-1 unchanged.",
+  "refs": [
+    "openspec/changes/harden-studio-shell-and-admin/factory/test-report.md"
+  ],
+  "to": [
+    "security-reviewer"
+  ],
+  "change": "harden-studio-shell-and-admin",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "security-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6120"
+}
