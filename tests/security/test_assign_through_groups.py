@@ -989,7 +989,13 @@ def _moto_idempotency_tables() -> Iterator[None]:
     import boto3
     from moto import mock_aws
 
-    with mock_aws():
+    # Hold IDEMPOTENCY_TABLE_NAME on the project-management table for this
+    # module (like every other module driving the harness): the shared
+    # IdempotencyGateway caches its persistence layer on first use, so
+    # binding it while another harness's env value is active (identity_wsgi's
+    # ``galaxy-idempotency-contract``, set at its import) would point the
+    # gateway at a table the next module's moto mock does not create.
+    with idempotency_table_env(), mock_aws():
         client = boto3.client("dynamodb", region_name="us-east-2")
         for table in (IDEMPOTENCY_TABLE, "galaxy-idempotency-contract"):
             client.create_table(

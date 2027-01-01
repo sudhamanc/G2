@@ -1,24 +1,29 @@
 # Test report: assign-projects-through-user-groups
 
-Verdict: **PASS** — the re-test cycle resolved every open defect: D-1 (backend fix verified),
-D-2 (delivered rule-mode actor assertion updated), D-3 (portal line coverage measured at
-89.3% overall with every changed source file ≥ 80%) and D-4 (four test-side assertions in the
-new integration suite corrected without weakening). All runnable suites are green, every one
-of the 136 scenarios across the four spec deltas maps to at least one automated test
-(0 unmapped), and the changed Python packages exceed the 80% line threshold (py-common 95%,
-identity-access 93%, project-management 92%). Remaining risk is limited to the pending
+Verdict: **PASS** — cycle-2 re-test on the final files (HEAD `f75c5d13`, ADR renumbered to
+0055): D-1 (backend fix verified), D-2 (delivered rule-mode actor assertion updated), D-3
+(portal line coverage measured at 89.3% overall with every changed source file ≥ 80%), D-4
+(four test-side assertions in the new integration suite corrected without weakening) and
+D-5 (the new security suite's module fixture bound the shared idempotency env to the right
+table, fixing an 8-test same-session isolation failure with `test_pm_assignment_policy.py`)
+are all fixed and verified. All runnable suites are green, every one of the 136 scenarios
+across the four spec deltas maps to at least one automated test (0 unmapped), and the
+changed Python packages exceed the 80% line threshold (py-common 95%, identity-access 93%,
+project-management 92%, project-portal 89.3%). Remaining risk is limited to the pending
 task 10.1/11.1 hosted live-channel/Studio e2e and deploy-stage live evidence.
 
 Validation receipt: `0d1e1b97-2242-48bf-8040-3c7df2758404:1`
-Implementation digest: `3772993a0c9a65da525ef42f3be4ffb8e308f2968d370953f52bb8739cdcca4e`
-Run: 2027-01-01T17:15:24Z · `9ec87ce1` (branch `change/assign-projects-through-user-groups`; working tree with the new tests and the D-1 fix)
+Implementation digest: `5b65bbd1e150ed7ef1ad2fb42af514c123a5144deeebc07e9eb196bebd1a5a32`
+Run: 2027-01-01T17:35:48Z · `f75c5d13` (branch `change/assign-projects-through-user-groups`; final checkout including the D-5 isolation fix)
 
 ## Scope and changes under test
 
 Tasks 8.1–8.3 (harness and delivered-test alignment) and 9.1–9.5 (contract, integration,
-security, e2e suites, traceability and this report), plus the re-test fixes for D-2/D-4.
-Changed files (within the declared scope; the re-test cycle also updated
-`tests/integration/test_pm_assignment_target_coverage.py`, now reserved in row 33 `Writes`):
+security, e2e suites, traceability and this report), plus the cycle-1 fixes for D-2/D-4 and
+the cycle-2 re-test on the final commit `f75c5d13` (ADR-0055 renumber, D-1 fix, D-2/D-4
+fixes) with the D-5 isolation fix. Changed files (within the declared scope; the re-test
+cycle also updated `tests/integration/test_pm_assignment_target_coverage.py`, reserved in
+row 33 `Writes`):
 
 - `tests/contract/identity_wsgi.py` — group-deletion guard wiring: healthy default (the
   `GALAXY_PM_API_ENDPOINT_PARAMETER` name, a validated API Gateway base URL and a
@@ -71,6 +76,11 @@ Changed files (within the declared scope; the re-test cycle also updated
   `Writes`) — only line 472 changed (D-2): the rule-mode history assertion now expects the
   seeded rule id `r0000000-0000-4000-8000-000000000001`; every other delivered assertion is
   unchanged and all 13 tests pass.
+- `tests/security/test_assign_through_groups.py` (cycle-2 D-5 fix) — the module-scoped moto
+  fixture now runs under `idempotency_table_env()` (previously the imported helper was
+  unused). This pins `IDEMPOTENCY_TABLE_NAME` to the shared project-management table for the
+  module so the process-wide `IdempotencyGateway` binds its persistence layer to a table the
+  next security module's moto mock creates; no test assertion changed.
 - `tests/e2e/project-assignment.spec.ts` (new, 21 tests, mocked auth/API at the browser
   boundary; runs against a built portal preview) and
   `tests/e2e/project-portal-pm-workspace.spec.ts` (two additive picker/owner-by-name tests,
@@ -258,31 +268,33 @@ also maps to `INT-TARGET::test_rule_with_valid_covering_target_assigns_owner_rem
 
 ## Suites
 
-All commands run from the checkout root. Counts are the final observed values after the D-1
-backend fix and the D-2/D-4 test corrections; every runnable suite is green.
+All commands run from the checkout root on the final files (HEAD `f75c5d13`) for the cycle-2
+re-test. Counts are the final observed values; every runnable suite is green.
 
 | Suite | Passed | Failed | Skipped | Duration |
 |---|---|---|---|---|
-| `uv run pytest packages/py-common/tests -q --cov=packages/py-common/src/galaxy_common` | 738 | 0 | 0 | 22.1s |
-| `uv run pytest services/identity-access/tests -q` | 433 | 0 | 0 | 3.8s |
-| `uv run pytest tests/contract/test_user_groups.py tests/security/test_user_groups.py -q` | 55 | 0 | 0 | 4.2s |
-| `uv run --with schemathesis pytest tests/contract/test_identity_access_contract.py -q` | 43 | 0 | 0 | 92.4s |
-| `uv run pytest services/project-management/tests -q` | 1427 | 0 | 0 | 42.9s |
-| `uv run --with schemathesis pytest tests/contract/test_project_management_contract.py -q` (fresh re-run after the D-1 fix) | 326 | 0 | 0 | 308.8s |
-| `uv run pytest tests/contract/test_assign_through_groups.py -q` | 15 | 0 | 0 | 2.9s |
-| `uv run --with cedarpy pytest tests/security/test_pm_assignment_policy.py -q` | 21 | 0 | 0 | 5.9s |
-| `uv run --with cedarpy pytest tests/security/test_assign_through_groups.py -q` | 13 | 0 | 0 | 4.9s |
-| `uv run pytest tests/integration/test_assign_through_groups.py -q` | 9 | 0 | 0 | 7.3s |
-| `uv run pytest tests/integration/test_pm_assignment_local.py -q` | 8 | 0 | 0 | 9.2s |
-| `uv run pytest tests/integration/test_pm_assignment_target_coverage.py -q` | 13 | 0 | 0 | 2.9s |
-| `uv run --with cedarpy pytest tests/security/test_pm_assignment_gates.py tests/security/test_project_management_security.py tests/security/test_project_reporting_security.py tests/security/test_entity_audit_trail_security.py tests/security/test_four_date_model_security.py tests/integration/test_pm_assignment_bridge_routing.py tests/integration/test_user_groups.py tests/integration/test_pm_assignment_local.py -q` (other suites importing the extended PM/identity harnesses) | 152 | 0 | 0 | 96.2s |
-| `uv run pytest tests/integration/test_pm_assignment_local.py tests/integration/test_pm_assignment_bridge_routing.py tests/security/test_pm_assignment_gates.py tests/security/test_project_management_security.py tests/security/test_project_reporting_security.py -q` (fresh re-test after the D-1 fix) | 88 | 0 | 1 | 15.2s |
-| `npm --prefix apps/project-portal test` (Vitest) | 290 (21 files) | 0 | 0 | 21.7s |
-| `node ~/.npm/_npx/34237da36fc121f3/node_modules/vitest/vitest.mjs run --config <out-of-repo temp config> --coverage --maxWorkers=1` (ephemeral `@vitest/coverage-v8@3.2.7`; D-3) | 290 (21 files) | 0 | 0 | 49.2s |
+| `uv run pytest packages/py-common/tests -q --cov=packages/py-common/src/galaxy_common` | 738 | 0 | 0 | 36.1s |
+| `uv run pytest services/identity-access/tests -q` | 433 | 0 | 0 | 3.7s |
+| `uv run pytest tests/contract/test_user_groups.py tests/security/test_user_groups.py tests/contract/test_assign_through_groups.py -q` | 70 | 0 | 0 | 6.3s |
+| `uv run --with schemathesis pytest tests/contract/test_identity_access_contract.py -q` | 43 | 0 | 0 | 110.8s |
+| `uv run pytest services/project-management/tests -q` | 1427 | 0 | 0 | 61.7s |
+| `uv run --with schemathesis pytest tests/contract/test_project_management_contract.py -q` | 326 | 0 | 0 | 382.5s |
+| `uv run --with cedarpy pytest tests/security/test_pm_assignment_policy.py -q` | 21 | 0 | 0 | 7.4s |
+| `uv run --with cedarpy pytest tests/security/test_assign_through_groups.py -q` | 13 | 0 | 0 | 4.0s |
+| `uv run --with cedarpy pytest tests/security/test_assign_through_groups.py tests/security/test_pm_assignment_policy.py -q` (same-session isolation, D-5) | 34 | 0 | 0 | 13.3s |
+| `uv run pytest tests/integration/test_assign_through_groups.py -q` | 9 | 0 | 0 | 14.1s |
+| `uv run pytest tests/integration/test_pm_assignment_target_coverage.py -q` | 13 | 0 | 0 | 4.6s |
+| `uv run pytest tests/integration/test_assign_through_groups.py tests/integration/test_pm_assignment_target_coverage.py -q` | 22 | 0 | 0 | 8.5s |
+| `uv run pytest tests/integration/test_pm_assignment_local.py tests/integration/test_pm_assignment_bridge_routing.py tests/security/test_pm_assignment_gates.py tests/security/test_project_management_security.py tests/security/test_project_reporting_security.py -q` (affected PM integration/security suites) | 88 | 0 | 1 | 30.1s |
+| `uv run --directory infra/lambda/migrations pytest tests -q` (migration parity, m-5972) | 13 | 0 | 0 | 0.1s |
+| `npm --prefix apps/project-portal test` (Vitest) | 290 (21 files) | 0 | 0 | 18.7s |
+| `node ~/.npm/_npx/34237da36fc121f3/node_modules/vitest/vitest.mjs run --config <out-of-repo temp config> --coverage --maxWorkers=1` (ephemeral `@vitest/coverage-v8@3.2.7`; D-3) | 290 (21 files) | 0 | 0 | 94.9s |
 | `npm --prefix packages/api-clients test` (node --test codegen) | 22 | 0 | 0 | 0.2s |
-| `npm --prefix infra test -- --runInBand test/web-hosting-stack.test.ts test/portal-events-stack.test.ts test/identity-stack.test.ts test/project-management-stack.test.ts test/identity-access-stack.test.ts test/pm-assignment-config.test.ts` | 237 (6 suites) | 0 | 0 | 21.7s |
-| `GALAXY_PORTAL_BASE_URL=http://127.0.0.1:4173 npx playwright test tests/e2e/project-assignment.spec.ts tests/e2e/project-portal-pm-workspace.spec.ts` (built portal preview) | 21 | 0 | 10 | 16.2s |
+| `npm --prefix packages/api-clients run codegen` then `git diff --stat -- packages/api-clients/src/generated packages/api-clients/tests` (m-5990) | empty diff (idempotent) | — | — | — |
+| `npm --prefix infra test -- --runInBand` (full stack suite) | 848 (36 suites) | 0 | 0 | 93.0s |
+| `GALAXY_PORTAL_BASE_URL=http://127.0.0.1:4173 npx playwright test tests/e2e/project-assignment.spec.ts tests/e2e/project-portal-pm-workspace.spec.ts` (built portal preview, `--host 127.0.0.1`) | 21 | 0 | 10 | 14.5s |
 | `npx playwright test tests/e2e/project-assignment.spec.ts tests/e2e/project-portal-pm-workspace.spec.ts` (no `GALAXY_PORTAL_BASE_URL`) | 0 | 0 | 31 | — |
+| `uv run python tests/security/secret_scan_gate.py` | SKIP | — | — | — |
 | `npx openspec validate assign-projects-through-user-groups --strict` | valid | — | — | — |
 
 Notes:
@@ -290,42 +302,56 @@ Notes:
   `tests/e2e/project-portal-pm-workspace.spec.ts` tests (suite-gated on `GALAXY_E2E_USERNAME`
   / `GALAXY_E2E_PASSWORD`, the deploy-stage operator gate; the two additive tests in that file
   are gated the same way). All 21 new `tests/e2e/project-assignment.spec.ts` tests pass against
-  a production build (`npm --prefix apps/project-portal run build` + `vite preview`), where
-  React's StrictMode double-effect does not break the mocked PKCE code exchange; on the Vite
-  dev server the delivered `AuthProvider` double-effect consumes the PKCE verifier twice and
-  the mocked sign-in never completes (an existing dev-mode artifact, not asserted here).
+  a production build (`npm --prefix apps/project-portal run build` + `vite preview --host
+  127.0.0.1`), where React's StrictMode double-effect does not break the mocked PKCE code
+  exchange; on the Vite dev server the delivered `AuthProvider` double-effect consumes the
+  PKCE verifier twice and the mocked sign-in never completes (an existing dev-mode artifact,
+  not asserted here). Plain `vite preview` binds `localhost` only on this machine and refuses
+  `127.0.0.1`; the `--host 127.0.0.1` binding was used for the run.
 - `uv run python tests/security/secret_scan_gate.py` exits **2** with
   `could not load the Langfuse secret: LoginRefreshRequired` (needs an active `aws-toolkit`
   session and Langfuse reachability). Recorded as **SKIP** per the dev rule; the local static
   no-publishing-key check is in `tests/security/test_assign_through_groups.py` and the infra
   hosting tests.
+- The cycle-2 re-test found and fixed D-5: running
+  `uv run --with cedarpy pytest tests/security/test_assign_through_groups.py
+  tests/security/test_pm_assignment_policy.py -q` failed 8 router tests in
+  `test_pm_assignment_policy.py` with `ResourceNotFoundException` (`PutItem` on a missing
+  table), while each file passed alone. Cause: `identity_wsgi` (imported at the bottom of the
+  new ATG file) sets `IDEMPOTENCY_TABLE_NAME=galaxy-idempotency-contract` via `setdefault` at
+  collection time, and the new module fixture entered `mock_aws()` without pinning the env;
+  the shared `IdempotencyGateway` cached its persistence layer on first use during ATG tests
+  against that table, then the next module's mock created only the project-management table.
+  Fix: the ATG module fixture now wraps `mock_aws()` with the already-imported
+  `idempotency_table_env()` (one fixture line); combined run 34/34 green.
 - The delivered local PG harness `tests/integration/test_pm_assignment_local.py` stays green
   (8 passed); the group-owner paths covered in this change are exercised by
-  `tests/integration/test_assign_through_groups.py`, now 9/9 green after the D-1 fix.
-- Portal coverage (D-3): the provider `@vitest/coverage-v8@3.2.7` was fetched ephemerally into
-  the npm exec cache (matching the installed vitest 3.2.7) and loaded through a temporary
-  out-of-repo Vitest config with a repo-`node_modules` symlink and a jsdom symlink in the npx
-  cache; no `package.json`, `package-lock.json`, app manifest or source file outside the
-  declared writes was touched (`git diff --stat -- package.json package-lock.json
-  apps/project-portal/package.json` is empty). The provider is still absent from the repo
-  lockfile, so a future tooling task should add it.
+  `tests/integration/test_assign_through_groups.py` (9/9 green).
+- Portal coverage (D-3): the provider `@vitest/coverage-v8@3.2.7` was loaded from the npm exec
+  cache (matching the installed vitest 3.2.7) through a temporary out-of-repo Vitest config
+  with a repo-`node_modules` symlink and a jsdom symlink in the npx cache; no `package.json`,
+  `package-lock.json`, app manifest or source file outside the declared writes was touched
+  (`git diff --stat -- package.json package-lock.json apps/project-portal/package.json` is
+  empty). The provider is still absent from the repo lockfile, so a future tooling task should
+  add it.
 - No test submitted a product order; no live dev suite or cloud-marked test was run; no AWS
-  call was made from the local suites.
+  call was made from the local suites. `uv run pytest tests/integration/test_project_management_dev.py`
+  was never run.
 
 ## Coverage
 
 Line coverage on changed packages (threshold ≥ 80% lines). Python figures are from
 `pytest --cov=<package>` over the package's unit suite plus the contract/security/integration
-suites that exercise it.
+suites that exercise it (measured on the final files in cycle 2).
 
 | Package | Lines % | Notes |
 |---|---|---|
-| `packages/py-common` | **95%** | `directory.py` 100% (shared helper API, display-name precedence, zero-query empty, escape_like), `policy.py` 91% (opt-in `memberGroups`/`targetUserGroups`, reserved keys, fail-closed); 738 passed. |
-| `services/identity-access` | **93%** | `groups.py` 98% (409 guard, bounded message, warning log, metric), `project_management_client.py` 92% (SSM allowlist, bounded read, closed parsing), `config.py` 100%, `users.py` 89% (displayName/userGroups), `group_members.py` 96%, `group_authority.py` 97%; 433 unit + 68 contract/security tests. |
-| `services/project-management` | **92%** | Re-measured after the D-1 fix over `services/project-management/tests` (1427 passed) + `tests/integration/test_assign_through_groups.py` (9 passed) + `tests/integration/test_pm_assignment_target_coverage.py` (13 passed): `assignment.py` 89%, `domain/assignment.py` 93%, `domain/__init__.py` 98%, `events.py` 100% (the D-1 fix is fully exercised), `reads.py` 93%, `repository.py` 93%, `workspace.py` 81%, `writes.py` 87%, `router.py` 77% on this subset (82% when the contract suite was included in the earlier combined run); package total 92% ≥ 80%. |
-| `apps/project-portal` | **89.3%** | Measured with the ephemeral `@vitest/coverage-v8@3.2.7` (v8, `--maxWorkers=1`; 290/290 tests). Changed source files (lines %): `components/EligibleTargetDialog.tsx` 99.3, `components/RefusalNotice.tsx` 100, `hooks/queries.ts` 94.2, `lib/api/errors.ts` 93.2, `lib/events/invalidation.ts` 99.09, `router.tsx` 100, `routes/FollowUpsView.tsx` 99.04, `routes/GroupQueueView.tsx` 99.06, `routes/OverdueView.tsx` 100, `routes/OversightView.tsx` 95.86, `routes/ProjectDetailView.tsx` 96.4, `routes/QueueView.tsx` 96.81, `routes/RootLayout.tsx` 98.41 — every changed file ≥ 80%; overall files 89.3% lines, 81.54% branches, 90.18% functions. No manifest or lockfile changed. |
-| `packages/api-clients` | **n/a** (generated type-only output) | 22 codegen assertions pass (`npm --prefix packages/api-clients test`); regenerated clients are declarations, no executable lines. |
-| `infra` | **n/a** (TypeScript stack tests) | 6 affected Jest suites, 237 tests pass (Cedar count 20 and exact statements, identity-access exact-ARN SSM grant and env var, Studio `/tmf-api/event/*` forwarding, portal runtime config/CSP/ADV-4, no publishing key). No Jest coverage threshold configured for stacks. |
+| `packages/py-common` | **95%** (2086 stmts, 104 miss) | `directory.py` 100% (shared helper API, display-name precedence, zero-query empty, escape_like), `policy.py` 91% (opt-in `memberGroups`/`targetUserGroups`, reserved keys, fail-closed); 738 passed. |
+| `services/identity-access` | **93%** (1963 stmts, 139 miss; 92% unit only) | 433 unit + 55 user-group contract/security tests: `groups.py` 97% (409 guard, bounded message, warning log, metric), `project_management_client.py` 92% (SSM allowlist, bounded read, closed parsing), `config.py` 100%, `users.py` 89% (displayName/userGroups), `group_members.py` 96%, `group_authority.py` 97%. |
+| `services/project-management` | **92%** (9051 stmts, 734 miss) | 1427 unit + 22 integration: `assignment.py` 89%, `domain/assignment.py` 93%, `domain/__init__.py` 98%, `events.py` 100% (the D-1 fix fully exercised), `reads.py` 93%, `repository.py` 93%, `workspace.py` 81%, `writes.py` 87%, `router.py` 77% on this subset (82% when the Schemathesis contract suite is included); package total 92% ≥ 80%. |
+| `apps/project-portal` | **89.3%** (lines; 81.54% branches, 90.18% functions) | Measured with the ephemeral `@vitest/coverage-v8@3.2.7` (v8, `--maxWorkers=1`; 290/290 tests). Changed source files (lines %): `components/EligibleTargetDialog.tsx` 99.3, `components/RefusalNotice.tsx` 100, `hooks/queries.ts` 94.2, `lib/api/errors.ts` 93.2, `lib/events/invalidation.ts` 99.09, `router.tsx` 100, `routes/FollowUpsView.tsx` 99.04, `routes/GroupQueueView.tsx` 99.06, `routes/OverdueView.tsx` 100, `routes/OversightView.tsx` 95.86, `routes/ProjectDetailView.tsx` 96.4, `routes/QueueView.tsx` 96.81, `routes/RootLayout.tsx` 98.41 — every changed file ≥ 80%. No manifest or lockfile changed. |
+| `packages/api-clients` | **n/a** (generated type-only output) | 22 codegen assertions pass (`npm --prefix packages/api-clients test`); codegen re-run is idempotent (empty diff); regenerated clients are declarations, no executable lines. |
+| `infra` | **n/a** (TypeScript stack tests) | Full Jest suite 848 tests in 36 suites pass (`npm --prefix infra test -- --runInBand`), including the affected Cedar count 20 and exact statements, the identity-access exact-ARN SSM grant and env var, Studio `/tmf-api/event/*` forwarding, portal runtime config/CSP/ADV-4, no publishing key, and the migration bundle parity. No Jest coverage threshold configured for stacks. |
 
 ## Operational evidence
 
@@ -422,6 +448,39 @@ audit row, key reusable); 503 → nothing deleted, key reusable; 409 emits exact
 (`PORTAL-E2E::A backend change appears without a reload through the configured live channel`)
 — no deployed-environment evidence was collected here.
 
+## Cycle-2 re-test on the final files (HEAD `f75c5d13`)
+
+The final commit `f75c5d13` carries the ADR-0055 renumber, the D-1 backend fix, the D-2/D-4
+test corrections and the portal coverage record. Re-ran every task-verify suite on that
+checkout:
+
+- **D-1 / D-2 / D-3 / D-4 remain fixed and verified** (details in the cycle-1 section below):
+  integration `test_assign_through_groups.py` 9/9 and `test_pm_assignment_target_coverage.py`
+  13/13 (combined 22/22), project-management unit 1427/1427, PM contract (Schemathesis)
+  326/326, identity-access contract (Schemathesis) 43/43, user-group contract/security +
+  ATG contract 70/70, affected PM integration/security suites 88 passed / 1 skipped, portal
+  Vitest 290/290 at **89.3%** lines with every changed portal file ≥ 80%, py-common 738/738
+  at 95%, identity-access 433/433 at 93% (with user-group suites), project-management at 92%.
+- **D-5 (minor, test-engineer — found and fixed in cycle 2, verified).** The new
+  `tests/security/test_assign_through_groups.py` module fixture did not pin
+  `IDEMPOTENCY_TABLE_NAME`, so its first idempotent router call bound the shared
+  `IdempotencyGateway` persistence layer to the table `identity_wsgi`'s import-time
+  `setdefault` published (`galaxy-idempotency-contract`); the next module's moto mock created
+  only `galaxy-idempotency-pm-contract`, giving 8 `ResourceNotFoundException` 500s in
+  `test_pm_assignment_policy.py` when both files ran in one pytest session. Fixed by wrapping
+  the module fixture's `mock_aws()` in the already-imported `idempotency_table_env()` (no
+  assertion changed). Verified: each file alone (21 and 13 pass) and the combined command
+  (34 pass).
+- **ADR-0055 renumber review threads (m-5972, m-5974, m-5990).** Migration parity suite
+  13/13 passed; the packaged `0022` SQL is byte-identical to the service copy and no
+  `0053` remains in any migration SQL; `packages/api-clients` codegen re-run is idempotent
+  with empty diff and 22/22 tests pass; the renumber-affected py-common/PM/identity tests
+  pass (738 / 1427 / 27).
+- **No regressions**: infra stack suite 848/848 (36 suites), api-clients 22/22, Playwright
+  e2e 21 passed / 10 gated skips against the built preview (31 gated skips without
+  `GALAXY_PORTAL_BASE_URL`), `npx openspec validate assign-projects-through-user-groups
+  --strict` valid, traceability matrix 136 rows / 0 unmapped / 0 bad test refs.
+
 ## Re-test cycle (D-1, D-2, D-3, D-4)
 
 - **D-1 (blocker, backend-developer, board m-5932 — fixed, verified and closed by the
@@ -458,6 +517,7 @@ open. Kept for the record:
 | D-2 | major | Matching rule assigns the owner at creation / Rule change takes effect for the next project (delivered integration regression) | `uv run pytest tests/integration/test_pm_assignment_target_coverage.py -q` | 13 passed; rule-mode `actor_user_id == str(rule["id"])` per design | 1 failed (`'r0000000-0000-4000-8000-000000000001' == 'pm-contract-sub'` at line 472) | `tests/integration/test_pm_assignment_target_coverage.py:472` vs intended behaviour `domain/assignment.py:905/918` | The delivered test asserted the old rule-mode actor; row 33 `Writes` now includes the file and line 472 asserts the seeded rule id exactly | delivery-planner (reservation) / test-engineer (assertion) | fixed & verified (board m-5935 closed; 13/13 passed, one-line diff) |
 | D-3 | minor | Coverage of changed package `apps/project-portal` (process gap) | `npm --prefix apps/project-portal test -- --coverage` (or the ephemeral run in Suites) | Line coverage ≥ 80% recorded under Coverage | `@vitest/coverage-v8` absent from the lockfile so the in-repo command reports `MISSING DEPENDENCY` | `apps/project-portal/package.json` / `vitest.config.ts` (no coverage provider) | Measured with the ephemeral npm-exec-cache provider and a temp out-of-repo config; 89.3% overall lines, every changed file ≥ 80%; manifests untouched | test-engineer | resolved by measurement |
 | D-4 | minor | A group assignment moves the project to the group's queue; A project manager claims a project waiting in their group's queue; Group admin assigns a queued project to a member; A rule targeting a user group assigns the project to the group's queue (test-side assertions) | `uv run pytest tests/integration/test_assign_through_groups.py -q` | 9 passed; outbox count exact and group ids compared correctly | 4 assertion failures after the D-1 fix: outbox count 2 vs 1 (line 599) and `UUID(...)` vs `str` at lines 633, 712, 828 | `tests/integration/test_assign_through_groups.py` | The seeded project is inserted directly (no create outbox event) so count is 1; psycopg returns `uuid.UUID` for uuid columns, so the history group ids are compared through `str(...)`; assertions kept exact | test-engineer | fixed & verified (9/9 passed) |
+| D-5 | minor | Real-Cedar router decisions in `tests/security/test_pm_assignment_policy.py` when run in the same pytest session after `tests/security/test_assign_through_groups.py` | `uv run --with cedarpy pytest tests/security/test_assign_through_groups.py tests/security/test_pm_assignment_policy.py -q` | 34 passed | 8 failed with 500 `InternalServerError` caused by `ResourceNotFoundException` on DynamoDB `PutItem` (missing table) | `tests/security/test_assign_through_groups.py` module fixture `_moto_idempotency_tables` | `identity_wsgi` sets `IDEMPOTENCY_TABLE_NAME=galaxy-idempotency-contract` at import; the shared `IdempotencyGateway` caches its persistence layer on first use, so the ATG module bound it to that table while the next module's mock created only the project-management table. Fixed by wrapping the module fixture in `idempotency_table_env()` (already imported) so the shared table is created and used consistently. | test-engineer | fixed & verified (21 + 13 alone, 34 combined) |
 
 No open defects. The delivered 204 delete assertions in
 `tests/contract/test_user_groups.py::test_admin_deletes_user_group` and

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T17:21:38.540Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: test PASS from test-engineer",
+  "body": "Re-test cycle resolved D-2 (tests/integration/test_pm_assignment_target_coverage.py line 472 only: rule-mode actor now the seeded rule id r0000000-0000-4000-8000-000000000001, 13/13 pass), D-4 (four exact assertions corrected in tests/integration/test_assign_through_groups.py: outbox count 1 at line 599, str() around psycopg UUIDs at lines 633/712/828, 9/9 pass), and D-3 (portal line coverage measured ephemerally with @vitest/coverage-v8@3.2.7 via out-of-repo temp config; 89.3% overall lines, every changed portal source file >= 80%, manifests untouched). D-1 verified fixed (integration legs pass, no 500/UUID serialization errors) and board threads m-5932/m-5935 verified and closed as raiser; m-5939 answered. Fresh evidence: integration 22 passed, PM unit 1427 passed, PM contract 326 passed, ATG contract 15 passed, ATG security 13 passed, affected PM suites 88 passed/1 skipped, openspec strict valid, traceability 136 scenarios 0 unmapped. Report updated at openspec/changes/assign-projects-through-user-groups/factory/test-report.md (verdict PASS, digest 3772993a0c9a65da525ef42f3be4ffb8e308f2968d370953f52bb8739cdcca4e). Remaining risk: task 10.1/11.1 hosted live-channel/Studio e2e and deploy-stage live evidence still pending; @vitest/coverage-v8 remains absent from the repo manifest (residual tooling note, not a blocker).",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "d6c37f01-51cb-4c58-bf88-031bc5f30ec9",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6016"
+}

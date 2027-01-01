@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T17:36:51.701Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5974",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test-stage verification of the ADR-0055 renumber in the nine listed files on the final checkout (f75c5d13): fresh runs pass - packages/py-common/tests 738 passed (test_directory 49), services/project-management/tests 1427 passed (test_repository/test_assignment_domain/test_creation_path/test_events 180), services/identity-access/tests/test_identity_access_migrations.py 27 passed; no 0053 remains in any migration SQL; migration parity suite 13 passed. Commit f75c5d13 carries only the comment/docstring/test-text ADR-0053 -> ADR-0055 edits in those files plus their copies; no behavioural drift observed in the test suites. Code-review judgement remains with code-reviewer.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6024"
+}
