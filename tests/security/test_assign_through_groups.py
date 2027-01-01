@@ -50,6 +50,7 @@ Run (from the repository root)::
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -962,11 +963,17 @@ class _RaisingPolicyClient:
         raise RuntimeError("VP timeout")
 
 
+#: The identity-access harness's idempotency table (also created by this
+#: module's moto fixture for the deletion-guard leg; see
+#: ``_identity_idempotency_env``).
+IDENTITY_IDEMPOTENCY_TABLE = "galaxy-idempotency-contract"
+
+
 def _clear_idempotency_tables() -> None:
     import boto3
 
     client = boto3.client("dynamodb", region_name="us-east-2")
-    for table in (IDEMPOTENCY_TABLE, "galaxy-idempotency-contract"):
+    for table in (IDEMPOTENCY_TABLE, IDENTITY_IDEMPOTENCY_TABLE):
         desc = client.describe_table(TableName=table)["Table"]
         key_attrs = [k["AttributeName"] for k in desc["KeySchema"]]
         start_key: dict | None = None
@@ -984,6 +991,31 @@ def _clear_idempotency_tables() -> None:
                 break
 
 
+@contextlib.contextmanager
+def _identity_idempotency_env() -> Iterator[None]:
+    """Point ``IDEMPOTENCY_TABLE_NAME`` at the identity-access table while the
+    deletion-guard leg drives the identity-access handler.
+
+    The identity-access handler's shared ``IdempotencyGateway`` caches its
+    persistence layer on first use process-wide; under this module's
+    project-management env it would bind to ``galaxy-idempotency-pm-contract``
+    and leave ``tests/security/test_user_groups.py`` (whose moto mock creates
+    only ``galaxy-idempotency-contract``) hitting a missing table (F-1,
+    m-6066). The identity-access table is created in this module's moto fixture
+    too, so the guard leg still runs against a real table and the handler's
+    cached binding matches the other identity-access modules afterwards.
+    """
+    previous = os.environ.get("IDEMPOTENCY_TABLE_NAME")
+    os.environ["IDEMPOTENCY_TABLE_NAME"] = IDENTITY_IDEMPOTENCY_TABLE
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop("IDEMPOTENCY_TABLE_NAME", None)
+        else:
+            os.environ["IDEMPOTENCY_TABLE_NAME"] = previous
+
+
 @pytest.fixture(scope="module", autouse=True)
 def _moto_idempotency_tables() -> Iterator[None]:
     import boto3
@@ -994,10 +1026,12 @@ def _moto_idempotency_tables() -> Iterator[None]:
     # IdempotencyGateway caches its persistence layer on first use, so
     # binding it while another harness's env value is active (identity_wsgi's
     # ``galaxy-idempotency-contract``, set at its import) would point the
-    # gateway at a table the next module's moto mock does not create.
+    # gateway at a table the next module's moto mock does not create. The
+    # identity-access leg of the deletion-guard test overrides the env to its
+    # own table (``_identity_idempotency_env``), which is created here too.
     with idempotency_table_env(), mock_aws():
         client = boto3.client("dynamodb", region_name="us-east-2")
-        for table in (IDEMPOTENCY_TABLE, "galaxy-idempotency-contract"):
+        for table in (IDEMPOTENCY_TABLE, IDENTITY_IDEMPOTENCY_TABLE):
             client.create_table(
                 TableName=table,
                 KeySchema=[{"AttributeName": "id", "KeyType": "HASH"}],
@@ -1867,7 +1901,11 @@ def test_security__deletion_guard_409_503_nothing_deleted_and_ssm_base_url_valid
 
     identity_reset_harness()
     _clear_idempotency_tables()
-    with identity_caller_injection():
+    # The identity-access handler's cached IdempotencyGateway must bind to the
+    # identity-access table, not this module's project-management table (F-1,
+    # m-6066): a later tests/security/test_user_groups.py creates only
+    # galaxy-idempotency-contract.
+    with _identity_idempotency_env(), identity_caller_injection():
         # Non-admin refused before any guard request.
         group_id = identity_seed_group(
             "Connectivity PMs", admins=["group-admin-contract-sub"]

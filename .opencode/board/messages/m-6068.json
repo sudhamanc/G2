@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T18:32:13.259Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: advisory nit — _current_correlation_id raw-header fallback in the deletion guard",
+  "body": "Advisory nit (non-actionable). services/identity-access/src/identity_access/groups.py:702-707 falls back to the raw request header request.headers.get('x-correlation-id') when get_correlation() is None. In production tmf_handler always binds the validated/substituted correlation id via use_correlation before the core runs (packages/py-common/src/galaxy_common/handler.py:245-254), so the fallback is effectively dead there; and the guard client rejects control characters in outbound headers (project_management_client.py:317-339). No secret or PII risk. Optional hardening: have the fallback run resolve_correlation_id (the delivered substitution) instead of returning the raw header, so the value can never be echoed unvalidated if a future caller invokes the handler outside tmf_handler.",
+  "refs": [
+    "services/identity-access/src/identity_access/groups.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "nit",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6068"
+}

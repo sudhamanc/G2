@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T18:33:51.234Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-6027",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "D-5 fixture verified in review-code: tests/security/test_assign_through_groups.py:988-1006 wraps idempotency_table_env() around mock_aws() in the module fixture and creates both tables; no assertion changed. Combined security run could not be reproduced in this checkout (cedarpy not installed; 13 skipped), recorded as SKIP. The root cause and fix match. No finding against the D-5 change. Fresh runs of PM unit 1427 and integration 9+13 passed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6074"
+}

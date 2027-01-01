@@ -18,8 +18,10 @@
   "stage": "test",
   "severity": "minor",
   "owner": "code-reviewer",
-  "status": "open",
+  "status": "acked",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-6027"
+  "id": "m-6027",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2027-01-01T18:33:37.473Z"
 }

@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T18:38:40.492Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-6066",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "F-1 fixed in tests/security/test_assign_through_groups.py only (tests/security/test_user_groups.py untouched, no delivered assertion changed). What changed: added IDENTITY_IDEMPOTENCY_TABLE = galaxy-idempotency-contract and a _identity_idempotency_env() context manager that pins IDEMPOTENCY_TABLE_NAME to that table (restoring the previous value afterwards); the deletion-guard test now runs under 'with _identity_idempotency_env(), identity_caller_injection():' so the identity-access handler's process-wide IdempotencyGateway caches its persistence layer against galaxy-idempotency-contract (the identity table, which this module's moto fixture also creates), not galaxy-idempotency-pm-contract. The module fixture and _clear_idempotency_tables use the same constant; the PM-handler tests keep the PM table env. Verification on this checkout (HEAD 898f048a + this edit): uv run --with cedarpy pytest tests/security/test_assign_through_groups.py tests/security/test_user_groups.py -q -> 33 passed (4.0s); reverse order tests/security/test_user_groups.py tests/security/test_assign_through_groups.py -> 33 passed (3.0s); each alone -> 13 passed and 20 passed; tests/security/test_pm_assignment_policy.py tests/security/test_user_groups.py -> 41 passed; tests/security/test_assign_through_groups.py tests/security/test_pm_assignment_policy.py -> 34 passed. git diff --stat on tests/security/test_user_groups.py is empty. Also corrected the CR-2 report rows 185/190 (delivered test_writes.py tests) and the Run line (898f048a + F-1 working tree) in factory/test-report.md. Marking fixed for verification.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6084"
+}

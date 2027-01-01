@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T18:34:39.660Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-7/CR-8/CR-9 (nits): metrics dimension warning, targetGroupId canonicalisation, coverage SQL duplication",
+  "body": "CR-7: module-level _metrics with add_dimension before add_metric emits PowertoolsUserWarning 'Dimension ... has already been added' on every repeat (322 warnings in the PM unit run) and dimensions persist in a warm Lambda; values are overwritten before each metric so attribution stays correct today. Suggest clear_dimensions/clear_state, single_metric, or a per-emission Metrics. CR-8: assignment.py:628-635 / 800-806 and domain/assignment.py:625-626 validate targetGroupId as a UUID but return the raw spelling; an uppercase/braced UUID writes a non-canonical spelling into the history/event payload while the response and group lists are canonical — return str(uuid.UUID(...)) as _parse_group_queue_filter does. CR-9: repository.py:3473-3489 re-expands the coverage rule (EXISTS direct ∪ group) that galaxy_common.directory owns; only _DISPLAY_NAME_SQL is pinned equal to the directory constant — add a pin or a shared fragment. All nit-level, no behavioural defect observed.",
+  "refs": [
+    "services/project-management/src/project_management/assignment.py",
+    "services/project-management/src/project_management/domain/assignment.py",
+    "services/project-management/src/project_management/repository.py"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6078"
+}

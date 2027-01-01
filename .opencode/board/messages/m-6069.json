@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T18:33:44.540Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: review-security CHANGES_REQUESTED from security-reviewer",
+  "body": "All product security controls hold and threat-model hooks 1-15 are verified in the checkout with file/line and test evidence: 5 additive project-management Cedar permits (principal is User, no GroupTarget permit, count 20, m-5834 claim guard !(context has targetUserGroups)), row-derived claim/assign decisions with membership predicate in the claim UPDATE, group-queue non-disclosure and row filter, eligible-target admin-only group branch with shared escape_like and bound ILIKE %s ESCAPE '\\', deletion guard fail-closed 409/503 with SSM base-URL allowlist validation before any token is sent and one exact-ARN ssm:GetParameter (synthesized policy inspected), display-name batching and log hygiene, hosted Studio /tmf-api/event/* forwarding with no CORS and no publishing key, Portal CSP with exactly one wss:// host and ADV-4 synth assertion, no new IAM wildcard, parameterized SQL, cdk synth exit 0 cdk-nag clean, openspec validate valid, npm audit 0. Implementation digest 4e09652911158439292ce8ca65151920f18360b34b4a3c0ce5301447868bc58f matched before and after review. Blocking finding F-1 (major, test-engineer): the new tests/security/test_assign_through_groups.py pins the shared idempotency env and the identity-access handler caches a persistence layer bound to galaxy-idempotency-pm-contract, so tests/security/test_user_groups.py fails 14/20 (HTTP 500) when run after it (reverse order and standalone runs pass). Advisories: pillow 13.0.0 CVE-2026-137940 (no fix version, pre-existing, devops-engineer) and the raw x-correlation-id fallback in groups.py:702-707 (nit, backend-developer). Board m-6066 (tagged challenge) is the thread to forward; m-6065 is an untagged duplicate, m-6067 and m-6068 are the advisory messages. No product code, IAM, Cedar policy, contract or secret change required.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "6b544d0b-67c2-4e97-911d-aebde2a81382",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6069"
+}

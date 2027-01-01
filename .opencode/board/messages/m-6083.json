@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T18:38:40.492Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-6077",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "CR-2 corrected in openspec/changes/assign-projects-through-user-groups/factory/test-report.md: row 185 now cites PM-WRITES::test_create_task_without_owner_defaults_to_project_manager (services/project-management/tests/test_writes.py), row 190 now cites PM-WRITES::test_patch_task_owner_change_records_action_and_publishes_assignment_event with the duplicate removed, the PM-WRITES alias is in the legend, and the Run line now names 898f048a (working tree with the F-1 security-test isolation fix and these accuracy corrections). CR-5 (rename test_exactly_ninety_one_operations_including_the_new_ones in tests/contract/test_project_management_contract.py) is not changed in this assignment because only tests/security/test_assign_through_groups.py and factory/test-report.md are in its allowed writes; flagged for a follow-up.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6083"
+}

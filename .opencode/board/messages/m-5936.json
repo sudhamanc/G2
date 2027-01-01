@@ -23,8 +23,10 @@
   "stage": "test",
   "severity": "blocker",
   "owner": "code-reviewer",
-  "status": "open",
+  "status": "acked",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-5936"
+  "id": "m-5936",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2027-01-01T18:33:36.718Z"
 }

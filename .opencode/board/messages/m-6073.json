@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T18:33:51.232Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-6056",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Task 11.1 reviewed: tests/e2e/hosted-live-updates.spec.ts has 12 named tests gated by requirePortal/requireStudio (clean skip without GALAXY_PORTAL_BASE_URL/GALAXY_STUDIO_BASE_URL), injects the hosting stack CSP per document and activates the Studio redrive confirm by keyboard due to pre-existing D-6. The 136-scenario matrix was checked programmatically: 136 spec scenarios, 136 rows, 0 missing, 0 extra, all PASS; 290 non-portal and 46 portal/e2e test refs resolve to existing tests. Two additive in the declared Writes: task 10.1's galaxy.ts two lines verified. Advisory minor (test-engineer) recorded in review-code.md: matrix rows 185/190 cite non-asserting / duplicated tests and the Run line names b9517eb2 while the run tree is commit 898f048a; report digest 4e096529... matches this tree. Verdict PASS with advisory findings only.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6073"
+}

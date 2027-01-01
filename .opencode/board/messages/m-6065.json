@@ -1,0 +1,22 @@
+{
+  "ts": "2027-01-01T18:31:50.734Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@test-engineer: security test-order pollution breaks tests/security/test_user_groups.py when run after test_assign_through_groups.py",
+  "body": "Security review finding F-1 (major, test-engineer, not a product control defect).\n\nRepro (fresh, this checkout, HEAD 898f048a):\n- uv run --with cedarpy pytest tests/security/test_assign_through_groups.py tests/security/test_user_groups.py -q -> 14 failed, 19 passed (the 14 failures are in test_user_groups.py, HTTP 500 InternalServerError).\n- Reverse order: uv run --with cedarpy pytest tests/security/test_user_groups.py tests/security/test_assign_through_groups.py -q -> 33 passed.\n- Each file alone: 13 passed / 20 passed. test_assign_through_groups + test_pm_assignment_policy -> 41 passed.\n\nRoot cause: test_assign_through_groups.py's module autouse fixture (tests/security/test_assign_through_groups.py:989-1008) pins IDEMPOTENCY_TABLE_NAME to the project-management contract table (galaxy-idempotency-pm-contract) for the module scope. Its deletion-guard test (lines 1837-1953) drives the identity-access delete handler while that env is pinned, so that handler's IdempotencyGateway._ensure_decorated (packages/py-common/src/galaxy_common/idempotency.py:240-280) caches a DynamoDBPersistenceLayer bound to galaxy-idempotency-pm-contract for the rest of the pytest process. test_user_groups.py's module fixture (tests/security/test_user_groups.py:104-120) creates only galaxy-idempotency-contract under its mock_aws(), so its 14 idempotent calls hit a missing table (ResourceNotFoundException -> 500). The three deletion-guard security tests of test_user_groups are among them.\n\nFix guidance (test code only, no product change): run the identity-access leg of the deletion-guard test under IDEMPOTENCY_TABLE_NAME=galaxy-idempotency-contract (the identity-access table the fixture already creates), or pin/restore the identity-access handler's cached persistence layer between modules; alternatively have test_user_groups pin its own table in a fixture that also settles the binding. Verify both orders: assign+user_groups and user_groups+assign both green (13+20, 20+13), plus assign+policy (41).",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "change": null,
+  "run": null,
+  "assignment": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6065"
+}

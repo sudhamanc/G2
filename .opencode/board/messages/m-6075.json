@@ -1,0 +1,22 @@
+{
+  "ts": "2027-01-01T18:34:39.575Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-1 (minor): unreferenced TargetOwnerDialog.tsx still in the Portal",
+  "body": "CR-1 advisory (no action required for PASS): apps/project-portal/src/components/TargetOwnerDialog.tsx is no longer imported anywhere in apps/ or tests/ but still exists and accepts a typed user identifier. Task 5.2 said to delete it if no longer imported; the build log recorded it as a follow-up. Suggest deleting the file so the forbidden typed-id pattern cannot be reintroduced. Full text: openspec/changes/assign-projects-through-user-groups/factory/review-code.md.",
+  "refs": [
+    "apps/project-portal/src/components/TargetOwnerDialog.tsx"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6075"
+}

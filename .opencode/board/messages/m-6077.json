@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T18:34:39.660Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-2/CR-5 (minor/nit): traceability matrix rows and a stale contract-test name",
+  "body": "CR-2 advisory: (a) matrix row 185 'Task defaults to the project's project manager' cites tests that do not assert the defaulting; the proving delivered test is services/project-management/tests/test_writes.py::test_create_task_without_owner_defaults_to_project_manager. (b) row 190 lists the same test twice and misses test_patch_task_owner_change_records_action_and_publishes_assignment_event. (c) the Run line names b9517eb2 while the run tree includes tests/e2e/hosted-live-updates.spec.ts (commit 898f048a); the digest binds the tree correctly. CR-5 nit: tests/contract/test_project_management_contract.py:460 is named test_exactly_ninety_one_operations_including_the_new_ones but asserts 93. No behavioural impact; all 136 scenarios remain mapped and passing.",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/factory/test-report.md",
+    "tests/contract/test_project_management_contract.py"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6077"
+}

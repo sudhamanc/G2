@@ -1,21 +1,25 @@
 # Test report: assign-projects-through-user-groups
 
-Verdict: **PASS** — final test run on the post-10.1 tree (HEAD `b9517eb2`, containing task
-10.1 `a18bb009` and the `origin/main` merge): D-1, D-2, D-3, D-4 and D-5 remain fixed and
-verified, task 10.1's `infra/bin/galaxy.ts` wiring is recorded and checked, and task 11.1's
-`tests/e2e/hosted-live-updates.spec.ts` covers every listed hosted live-channel and Studio
-event-hub-forwarding scenario (12 named tests, 12/12 passed against the built previews and
-12/12 skipped cleanly without the base URLs). Every runnable suite is green on the final
-checkout, all 136 scenarios across the four spec deltas map to passing tests (0 unmapped,
-0 failing rows), and every changed package exceeds the 80% line threshold (py-common 95%,
-identity-access 93%, project-management 92%, portal 89.3% via the ephemeral provider). One
-pre-existing out-of-scope Studio styling defect (D-6, advisory minor, owner
+Verdict: **PASS** — final test run on the post-10.1 tree (HEAD `898f048a`, containing task
+10.1 `a18bb009`, the `origin/main` merge `b9517eb2` and task 11.1's hosted-live spec): D-1,
+D-2, D-3, D-4 and D-5 remain fixed and verified, task 10.1's `infra/bin/galaxy.ts` wiring is
+recorded and checked, task 11.1's `tests/e2e/hosted-live-updates.spec.ts` covers every listed
+hosted live-channel and Studio event-hub-forwarding scenario (12 named tests, 12/12 passed
+against the built previews and 12/12 skipped cleanly without the base URLs), and
+security-review finding F-1 (the new security tests polluted the shared idempotency table
+binding of `tests/security/test_user_groups.py`) is fixed in
+`tests/security/test_assign_through_groups.py` and verified in both module orders (33/33 and
+reverse 33/33; policy+user_groups 41/41; assign+policy 34/34). Every runnable suite is green
+on the final checkout, all 136 scenarios across the four spec deltas map to passing tests
+(0 unmapped, 0 failing rows), and every changed package exceeds the 80% line threshold
+(py-common 95%, identity-access 93%, project-management 92%, portal 89.3% via the ephemeral
+provider). One pre-existing out-of-scope Studio styling defect (D-6, advisory minor, owner
 frontend-developer) is recorded with a board red-flag; the live hosted run against the
 released dev environment belongs to deploy stage 13.2.
 
 Validation receipt: `0d1e1b97-2242-48bf-8040-3c7df2758404:1`
-Implementation digest: `4e09652911158439292ce8ca65151920f18360b34b4a3c0ce5301447868bc58f`
-Run: 2027-01-01T18:17:00Z · `b9517eb2` (branch `change/assign-projects-through-user-groups`; final checkout with task 10.1 and task 11.1's hosted-live spec)
+Implementation digest: `67a0344064a9ef7a4534293923ca404db038ac9dd17692d6e1efa1b847de1f33`
+Run: 2027-01-01T18:37:34Z · `898f048a` (branch `change/assign-projects-through-user-groups`; working tree with the F-1 security-test isolation fix and report accuracy corrections)
 
 ## Scope and changes under test
 
@@ -106,6 +110,7 @@ project-portal 38, studio 5 = 136 rows; scenario names verbatim). Module aliases
 - `PM-UNIT` = `services/project-management/tests/test_assignment_handlers.py`;
   `PM-DOMAIN` = `test_assignment_domain.py`; `PM-CREATE` = `test_creation_path.py`;
   `PM-READS` = `test_reads.py`; `PM-WORKSPACE` = `test_pm_workspace_handlers.py`;
+  `PM-WRITES` = `test_writes.py`;
   `PM-EVENTS` = `test_events.py`; `PM-REPO` = `test_repository.py`;
   `PM-POLICY` = `tests/security/test_pm_assignment_policy.py`;
   `PM-SEC` = `tests/security/test_project_management_security.py`.
@@ -182,12 +187,12 @@ also maps to `INT-TARGET::test_rule_with_valid_covering_target_assigns_owner_rem
 | project-management | Rule-based automatic assignment applies at project creation | A rule targeting a user group assigns the project to the group's queue | `PM-CREATE::test_rule_group_target_assigns_creation_to_group_queue`; `PM-DOMAIN::test_rule_group_target_assigns_project_to_group_queue`; `ATG-INT::test_group_target_rule_assigns_at_creation_and_deleted_group_leaves_unassigned` | PASS |
 | project-management | Rule-based automatic assignment applies at project creation | A rule whose target group was deleted leaves the project unassigned | `PM-CREATE::test_rule_group_target_missing_leaves_project_unassigned`; `PM-DOMAIN::test_rule_group_target_missing_skips_target_group_missing`; `ATG-INT::test_group_target_rule_assigns_at_creation_and_deleted_group_leaves_unassigned` | PASS |
 | project-management | Rule-based automatic assignment applies at project creation | A program manager cannot maintain a rule targeting a user group | `PM-UNIT::test_admin_creates_group_target_rule_and_pgm_is_403`; `PM-UNIT::test_pgm_cannot_patch_a_rule_to_a_group_target`; `ATG-SEC::test_router__rule_group_target_pgm_deny_admin_allow_and_task_owner_omitted_deny` | PASS |
-| project-management | Tasks default to the project's project manager and are reassignable | Task defaults to the project's project manager | `PM-WORKSPACE::test_follow_ups_contain_only_the_caller_entries`; `PM-WORKSPACE::test_task_transfer_to_active_user_shows_new_owner_by_name` | PASS |
+| project-management | Tasks default to the project's project manager and are reassignable | Task defaults to the project's project manager | `PM-WRITES::test_create_task_without_owner_defaults_to_project_manager` | PASS |
 | project-management | Tasks default to the project's project manager and are reassignable | Task on an unassigned project has no owner | `PM-WORKSPACE::test_follow_ups_drop_completed_bypassed_and_unassigned_tasks` | PASS |
 | project-management | Tasks default to the project's project manager and are reassignable | Task on a group-owned project has no owner | `PM-WORKSPACE::test_group_owned_project_task_default_owner_is_null`; `ATG-INT::test_task_created_on_group_owned_project_has_no_owner` | PASS |
 | project-management | Tasks default to the project's project manager and are reassignable | Task ownership cannot be given to a user group | `PM-WORKSPACE::test_task_transfer_to_user_group_is_refused_invalid_target`; `PM-UNIT::test_task_transfer_to_a_user_group_is_400_not_a_person`; `PM-DOMAIN::test_task_target_group_is_refused_before_the_active_user_check` | PASS |
 | project-management | Tasks default to the project's project manager and are reassignable | Program manager reassigns a task | `PM-WORKSPACE::test_task_transfer_to_active_user_shows_new_owner_by_name`; `PM-CONTRACT::test_assignment_to_invalid_or_uncovered_target_is_400_invalid_target` | PASS |
-| project-management | Tasks default to the project's project manager and are reassignable | Task reassignment to an active target is evented via the task update | `PM-WORKSPACE::test_task_transfer_to_active_user_shows_new_owner_by_name`; `PM-WORKSPACE::test_task_transfer_to_active_user_shows_new_owner_by_name` | PASS |
+| project-management | Tasks default to the project's project manager and are reassignable | Task reassignment to an active target is evented via the task update | `PM-WRITES::test_patch_task_owner_change_records_action_and_publishes_assignment_event` | PASS |
 | project-management | Tasks default to the project's project manager and are reassignable | Task reassignment to an inactive target is rejected | `PM-WORKSPACE::test_task_transfer_to_unknown_target_keeps_active_user_refusal`; `PM-DOMAIN::test_coverage_guard_rejects_inactive_user` | PASS |
 | project-management | Tasks default to the project's project manager and are reassignable | Unauthorized reassignment is refused | `PM-UNIT::test_non_owner_pm_assign_or_transfer_on_owned_project_still_403` | PASS |
 | project-management | Tasks default to the project's project manager and are reassignable | A group admin cannot reassign a task on a group-owned project | `ATG-SEC::test_router__rule_group_target_pgm_deny_admin_allow_and_task_owner_omitted_deny`; `PM-WORKSPACE::test_group_owned_project_task_default_owner_is_null` | PASS |
@@ -293,6 +298,11 @@ task 11.1 final run. Counts are the final observed values; every runnable suite 
 | `uv run pytest services/project-management/tests -q` | 1427 | 0 | 0 | 89.0s |
 | `uv run --with schemathesis pytest tests/contract/test_project_management_contract.py -q` | 326 | 0 | 0 | 505.6s |
 | `uv run --with cedarpy pytest tests/security/test_pm_assignment_policy.py tests/security/test_assign_through_groups.py -q` | 34 | 0 | 0 | 11.1s |
+| `uv run --with cedarpy pytest tests/security/test_assign_through_groups.py tests/security/test_user_groups.py -q` (F-1 verification order) | 33 | 0 | 0 | 4.7s |
+| `uv run --with cedarpy pytest tests/security/test_user_groups.py tests/security/test_assign_through_groups.py -q` (F-1 reverse order) | 33 | 0 | 0 | 4.9s |
+| `uv run --with cedarpy pytest tests/security/test_pm_assignment_policy.py tests/security/test_user_groups.py -q` (F-1) | 41 | 0 | 0 | 5.8s |
+| `uv run --with cedarpy pytest tests/security/test_assign_through_groups.py -q` (F-1 standalone) | 13 | 0 | 0 | 3.6s |
+| `uv run --with cedarpy pytest tests/security/test_user_groups.py -q` (F-1 standalone) | 20 | 0 | 0 | 2.6s |
 | `uv run pytest tests/integration/test_assign_through_groups.py -q` | 9 | 0 | 0 | 9.4s |
 | `uv run pytest tests/integration/test_pm_assignment_target_coverage.py -q` | 13 | 0 | 0 | 4.5s |
 | `uv run pytest tests/integration/test_assign_through_groups.py tests/integration/test_pm_assignment_target_coverage.py -q` | 22 | 0 | 0 | 16.6s |
@@ -502,6 +512,30 @@ audit row, key reusable); 503 → nothing deleted, key reusable; 409 emits exact
 (`PORTAL-E2E::A backend change appears without a reload through the configured live channel`)
 — no deployed-environment evidence was collected here.
 
+## Security-review finding F-1 — test-order isolation fixed (m-6066)
+
+- **F-1 (major, verification only, board challenge m-6066 — fixed, awaiting raiser
+  verification).** `uv run --with cedarpy pytest tests/security/test_assign_through_groups.py
+  tests/security/test_user_groups.py -q` failed 14 of 20 tests in `test_user_groups.py` with
+  HTTP 500: the new module's autouse fixture held `IDEMPOTENCY_TABLE_NAME=galaxy-idempotency-pm-contract`
+  for the module and its deletion-guard test drove the identity-access handler under that env,
+  so that handler's process-wide `IdempotencyGateway` cached a persistence layer bound to the
+  project-management table; `test_user_groups.py`'s moto mock creates only
+  `galaxy-idempotency-contract`, so its 14 idempotent calls hit a missing table
+  (`ResourceNotFoundException` -> 500). Fix (test code only in
+  `tests/security/test_assign_through_groups.py`; `tests/security/test_user_groups.py`
+  untouched, no delivered assertion changed): the deletion-guard leg now runs under
+  `_identity_idempotency_env()` pinning `IDEMPOTENCY_TABLE_NAME=galaxy-idempotency-contract`
+  (the table this module's moto fixture also creates), so the identity-access handler binds to
+  its own table for the rest of the process. Verified in both orders and alone: assign +
+  user_groups 33/33; user_groups + assign 33/33; 13/13 and 20/20 alone; policy + user_groups
+  41/41; assign + policy 34/34.
+- **CR-2 (advisory, review-code) — corrected in this report.** Row 185 now cites the delivered
+  `PM-WRITES::test_create_task_without_owner_defaults_to_project_manager`; row 190 cites the
+  delivered `PM-WRITES::test_patch_task_owner_change_records_action_and_publishes_assignment_event`
+  with the duplicate removed; the Run line names `898f048a` (the tree with task 11.1's
+  hosted-live spec) plus this working-tree fix, and the digest is the current tree's.
+
 ## Final run — task 10.1 and task 11.1 (HEAD `b9517eb2`)
 
 - **Task 10.1 recorded and verified (m-6035).** Commit `a18bb009` (merged with `origin/main`
@@ -594,9 +628,9 @@ checkout:
 
 ## Defects
 
-D-1 through D-5 are **fixed and verified**. D-6 is a pre-existing, out-of-scope Studio styling
-defect recorded as advisory minor (open, owner frontend-developer, board red-flag m-6050). All
-rows kept for the record:
+D-1 through D-5 and F-1 are **fixed and verified**. D-6 is a pre-existing, out-of-scope Studio
+styling defect recorded as advisory minor (open, owner frontend-developer, board red-flag
+m-6050). All rows kept for the record:
 
 | Id | Severity | Scenario | Repro command | Expected | Observed | Suspected file | Root-cause hypothesis | Owner | Status |
 |---|---|---|---|---|---|---|---|---|---|
@@ -606,6 +640,7 @@ rows kept for the record:
 | D-4 | minor | A group assignment moves the project to the group's queue; A project manager claims a project waiting in their group's queue; Group admin assigns a queued project to a member; A rule targeting a user group assigns the project to the group's queue (test-side assertions) | `uv run pytest tests/integration/test_assign_through_groups.py -q` | 9 passed; outbox count exact and group ids compared correctly | 4 assertion failures after the D-1 fix: outbox count 2 vs 1 (line 599) and `UUID(...)` vs `str` at lines 633, 712, 828 | `tests/integration/test_assign_through_groups.py` | The seeded project is inserted directly (no create outbox event) so count is 1; psycopg returns `uuid.UUID` for uuid columns, so the history group ids are compared through `str(...)`; assertions kept exact | test-engineer | fixed & verified (9/9 passed) |
 | D-5 | minor | Real-Cedar router decisions in `tests/security/test_pm_assignment_policy.py` when run in the same pytest session after `tests/security/test_assign_through_groups.py` | `uv run --with cedarpy pytest tests/security/test_assign_through_groups.py tests/security/test_pm_assignment_policy.py -q` | 34 passed | 8 failed with 500 `InternalServerError` caused by `ResourceNotFoundException` on DynamoDB `PutItem` (missing table) | `tests/security/test_assign_through_groups.py` module fixture `_moto_idempotency_tables` | `identity_wsgi` sets `IDEMPOTENCY_TABLE_NAME=galaxy-idempotency-contract` at import; the shared `IdempotencyGateway` caches its persistence layer on first use, so the ATG module bound it to that table while the next module's mock created only the project-management table. Fixed by wrapping the module fixture in `idempotency_table_env()` (already imported) so the shared table is created and used consistently. | test-engineer | fixed & verified (21 + 13 alone, 34 combined) |
 | D-6 | minor (advisory, pre-existing) | A redrive command submitted through the Studio address reaches the event hub (Studio dead-letter confirm dialog layout) | `npm --prefix apps/studio run build`; open `/operations/dead-letter` as `eventOperator` and click Redrive: the confirm button's bounding box is y=793 in a 1280x720 viewport (outside the viewport); the hosted-live e2e activates it with focus + Enter | A centred, pointer-usable confirmation dialog | Built Studio CSS lacks ui-kit Tailwind utilities (`left-1/2`, `top-1/2`, `-translate-x/y-1/2`, `z-50`, `p-5`, `inset-0`); the dialog is `position: fixed` at the bottom edge outside the viewport; keyboard focus + Enter works | `apps/studio/vite.config.ts` (Tailwind scan root `apps/studio`) / `packages/ui-kit/src/theme.css` (no `@source` for ui-kit) | Tailwind v4 auto-scans only the Vite root, so `packages/ui-kit` utilities are not generated in the Studio bundle (the Portal has them because its own `TargetOwnerDialog` repeats the same classes). Pre-existing from `5779f54c`; `apps/studio` is out of this change's writes. | frontend-developer (board red-flag m-6050) | open (advisory, pre-existing, out of scope) |
+| F-1 | major (verification only) | The user directory provides a display name and group memberships / A user group that owns projects cannot be deleted (security suites run together in one pytest session) | `uv run --with cedarpy pytest tests/security/test_assign_through_groups.py tests/security/test_user_groups.py -q` | 33 passed (13 + 20) in both module orders | 14 failed in `test_user_groups.py` with HTTP 500 `InternalServerError` (missing `galaxy-idempotency-contract` table) | `tests/security/test_assign_through_groups.py` module fixture and deletion-guard test | The ATG module fixture held `IDEMPOTENCY_TABLE_NAME` at the project-management table and the deletion-guard leg drove the identity-access handler under it, so that handler's process-wide `IdempotencyGateway` cached a persistence layer bound to the project-management table; `test_user_groups.py` creates only the identity-access table. Fixed by running the identity-access leg under `_identity_idempotency_env()` (`galaxy-idempotency-contract`), a table this module's fixture also creates. | test-engineer | fixed & verified (board m-6066; both orders 33/33, policy+user_groups 41/41, assign+policy 34/34) |
 
 No open defects in this change's scope. D-6 is a pre-existing out-of-scope Studio styling
 defect recorded as advisory minor (board red-flag m-6050, owner frontend-developer). The
