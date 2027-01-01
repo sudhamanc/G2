@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T10:12:40.004Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: dispatched hld to solution-architect",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "43f4f87f-ef20-4ef8-be87-6768dfdc409b",
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5433"
+}

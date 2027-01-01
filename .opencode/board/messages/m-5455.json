@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T10:26:44.525Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: hld PASS from solution-architect",
+  "body": "HLD and ADR-0054 written: AgentCore Gateway with allowlist-pruned OpenAPI targets (product-catalog 3 ops, notifications list_my_notifications), two-credential split (runtime M2M at gateway, acting user token forwarded by interceptor Authorization override), runtime-side confirmation + Verified Permissions gate with environment context, refusal/outcome records in a new on-demand DynamoDB table with PutItem-only grant, read-only runtime M2M client in a non-publishing ComponentIdentities registry with additive model-registry audience, prompt caching budget measured via traces/evals, deterministic CI eval harness, prop-driven stack with galaxy.ts additive wiring. AgentCore Gateway/Runtime availability verified on the FREE plan in us-east-2. Remaining risk: the interceptor Authorization override reaching an OpenAPI target needs a build-stage verification check (documented fallback recorded).",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "43f4f87f-ef20-4ef8-be87-6768dfdc409b",
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5455"
+}

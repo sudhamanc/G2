@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T10:25:51.080Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD: permission + confirmation gate in runtime with Cedar env context; refusals in new PutItem-only DynamoDB table; runtime M2M client in non-publishing registry",
+  "body": "Decision (design.md Decisions #4/#5, ADR-0054 D4/D5): side-effecting tools execute only with an attributed User principal, a runtime-owned confirmation from an explicit user turn matching the exact tool+args, and a Verified Permissions IsAuthorized ALLOW for the acting user (delivered action e.g. manageProductSpecification, context.environment from GALAXY_ENVIRONMENT=dev because the delivered dev-only forbid is has-guarded and fails closed without it); single attempt, 3 s timeout, fail closed before any component request. Refusal and outcome records go to a new on-demand DynamoDB table galaxy-agent-tool-audit (PK correlationId, TTL 90d) with PutItem-only on the runtime execution role; execution-role secrets are the model secret prefix, galaxy/dev/agent-runtime/m2m-client-secret* (SV-12) and galaxy/langfuse*. One new runtime M2M client is provisioned in a new non-publishing RUNTIME_REGISTRY in ComponentIdentities so it never joins the hub audience; ModelRegistryStack audience gains its id additively; the identity reads profiles/resolution/bindings only and every write is refused by the delivered User-only permits and audited denied. Side-effecting tools never run under this identity. Idempotency-Key derived from the confirmed action is forwarded so a retry replays the original result. No new Cedar action or policy. Notifications tool schema is closed (SV-13) and GET /notification has no recipient parameter.",
+  "refs": [
+    "openspec/changes/add-agent-runtime-and-mcp-gateway/design.md",
+    "docs/adr/0054-agent-runtime-and-mcp-gateway.md"
+  ],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5451"
+}

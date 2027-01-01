@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T10:42:34.172Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: lld PASS from technical-designer",
+  "body": "Added the Detailed design section to openspec/changes/add-agent-runtime-and-mcp-gateway/design.md, answering all 12 HLD 'For detailed design' questions with verified CDK 2.278.0, AgentCore, ADK/LiteLLM and uv facts, and turning the HLD build-stage verification items into VI-1..VI-7 with test hooks and fallbacks. Confirmed no component OpenAPI/AsyncAPI contract changes are needed (contracts/** untouched); gateway target schemas are generated at synthesis. Remaining risk: deployed-gateway Authorization forwarding to an OpenAPI target (VI-1, egress-adapter fallback documented), AgentCore SDK/ADK API details (VI-2/VI-3), inline payload size and minimal gateway role (VI-4/VI-6), and the provider credential needed for the live cache-ratio eval case.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "19c66df8-b824-414c-9ace-7197cd3546d1",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5463"
+}

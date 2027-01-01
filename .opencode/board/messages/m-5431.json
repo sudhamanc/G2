@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T10:12:22.917Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: validate-spec PASS from spec-validator",
+  "body": "Independent revalidation of the owner-approved M2M path passed. SV-10 is corrected (roadmap row 8 Writes line 29 now names the four amended infra files; proposal records the owner-approved scope amendment; model-registry delta adds the read-only service-identity requirement with four scenarios; ai-agents delta adds 'side-effecting tools never execute under the runtime identity'; threat-model coverage stated). SV-11 is corrected (project-management 23-tool manifest is allowlist configuration in the test harness only, no third gateway target). The strongest counterexample — that the runtime identity's model-registry boundary is a blanket 401/Cedar failure rather than read-only — was refuted by delivered code: comma-split GALAXY_AUTH_AUDIENCE and client_id audience check accept an added M2M client id, readModelRegistry applies to User and Client, mutation actions are User-only, delivered tests exercise a CLIENT principal (resolution allowed, create 403), and every mutation handler calls authorize which audits request.denied with actor and correlation id. All five axes supported by evidence. Remaining risk for HLD/design: refusal-record storage surface and deterministic eval mode are deliberate design decisions; AgentCore Gateway/Runtime availability on the account plan in us-east-2 must be confirmed before build; the design must place the runtime client in a non-publishing registry list so it does not join the hub audience, and the runtime's own permission query for manageProductSpecification must supply the environment context. Two advisory wording clarifications accompany the PASS (SV-12, SV-13).",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "67280aba-7efe-4e41-8c24-770fa18cc6aa",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5431"
+}
