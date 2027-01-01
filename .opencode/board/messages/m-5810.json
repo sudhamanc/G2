@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T14:15:36.457Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory (minor): no-site refusal reason wording - docs/design say 'siteRef is required', delivered null path answers 'siteRef is invalid'",
+  "body": "Advisory, non-actionable for PASS. The no-site path maps payload siteId null to siteRef null; the delivered simulator _field_error answers 'siteRef is invalid' for an explicit null value (and 'siteRef is required' only when the key is absent). docs/demo/bind-plan-items-to-their-site.md lines 145 and 229, design.md §11 and ADR-0053 say the no-site refusal is 400 'siteRef is required'. Spec R3.8 only requires status 400 and fallout, and the tests pin the actual behaviour (contract test documents null -> 'siteRef is invalid', absent -> 'siteRef is required'). Suggested fix: align docs/design wording to say the simulator refuses with 400 naming siteRef (null -> 'siteRef is invalid', absent -> 'siteRef is required'); no code change.",
+  "refs": [
+    "docs/demo/bind-plan-items-to-their-site.md",
+    "openspec/changes/bind-plan-items-to-their-site/design.md"
+  ],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "tech-writer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5810"
+}

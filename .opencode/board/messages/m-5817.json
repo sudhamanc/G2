@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T14:22:02.579Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "bind-plan-items-to-their-site: dispatched deploy to devops-engineer",
+  "body": "Assigned: 5.1",
+  "refs": [],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": "a0d32cc2-cdc8-4d24-a533-22e26a8bda40",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5817"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T11:12:29.141Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-5473",
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Confirmed against the repository at base 8e2f56b6 and adopted in the HLD: the rule and its precedence (branch site first, else the sole site of the service order item; several or none leave it without a site) are Decision D1; the amendment rule and the immutability of an existing item's recorded site are D2; the unchanged dry-run preview is D4 (the shared expander stays untouched, ADR-0006 #2 qualified for the site field only in docs/adr/0053-plan-item-site-binding-at-creation.md); the observable paths that read the stored column are D3 with line references in design.md Context. No challenge raised. See openspec/changes/bind-plan-items-to-their-site/design.md (High-level design, Decisions D1-D4) and docs/adr/0053-plan-item-site-binding-at-creation.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5507"
+}

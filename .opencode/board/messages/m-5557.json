@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T11:37:02.009Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "bind-plan-items-to-their-site: threat-model PASS from security-reviewer",
+  "body": "Threat model written at openspec/changes/bind-plan-items-to-their-site/factory/threat-model.md. Verdict PASS: every required mitigation for the site-binding change is present in the design and the delivered code; no blocker or major open risk. The change adds no entry point, trust boundary, credential, IAM permission, schema or outbound host; the single new data flow (upstream service.place -> stored column -> reads/events/manual task/outbound payload) is gated by the expander regex whitelist, bound-parameter SQL, the fail-closed viewOrchestrationData/orchestrationCommand Cedar gates (PM excluded), the hub SSRF guard with quote(), the full-envelope assert_no_secrets guard and the data-only JSONata mapping. Verified write-once (no UPDATE names site_id in repository.py) and description-only contract edits. Residual risks R-1..R-7 accepted and bounded (no site_id index at showcase scale; by-design fallout noise for multi-site/no-site items; site in durable step results as order data not secret/PII; fail-closed edge on a secret-shaped site id; role-level orchestration read). Advisories ADV-1..3 posted as non-actionable board message m-5554 to technical-designer. Verification items V-1..V-12 carried to test/build/review.",
+  "refs": [],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": "3d94bc16-d943-4ad2-908a-3943d62b61de",
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5557"
+}

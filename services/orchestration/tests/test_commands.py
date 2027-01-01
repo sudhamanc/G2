@@ -15,6 +15,7 @@ post-PONR-reported) and the auth gates.
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -27,7 +28,7 @@ from galaxy_common.scheduling_config import (
 )
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
-from orchestration import commands, coordinator, deps, domain, repository
+from orchestration import commands, coordinator, deps, domain, plan_builder, repository
 from orchestration.hub_client import ResolutionOutcome
 
 from .conftest import (
@@ -2842,3 +2843,464 @@ def test_amendment_fixed_system_addition_makes_no_resolution_call(
         assert item["resolved_operation"] is None
         assert item["resolved_completion_mode"] is None
         assert item["resolved_at"] is None
+
+
+# ==========================================================================
+# bind-plan-items-to-their-site — an amendment-added item records its site
+# ==========================================================================
+
+SITE_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+
+def _seed_site_bound_plan(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    *,
+    existing: list[tuple[str, str]],
+    added: list[dict[str, Any]],
+) -> None:
+    """A running plan with one waiting item per ``(soi_id, site)`` existing
+    pair — each recording ``site`` and matching its service order item's
+    fingerprint (unchanged in the diff) — and the post-revision service order
+    that adds ``added``."""
+    _seed_plan_snapshot(dsql)
+    existing_sois = [
+        service_order_item(item_id=soi_id, spec_id=SPEC_ID, sites=[site])
+        for soi_id, site in existing
+    ]
+    for index, (soi_id, site) in enumerate(existing):
+        seed_item(
+            dsql,
+            item_id=f"pi-{index + 1}",
+            service_order_item_id=soi_id,
+            site_id=site,
+            state="waiting",
+            step_id="design-connectivity",
+            input_fingerprint=plan_fingerprint(existing_sois[index]),
+        )
+    catalog.spec_refs[SPEC_ID] = PATTERN_ID
+    catalog.patterns[PATTERN_ID] = resolved_pattern(version=1, steps=default_steps())
+    product_ordering.orders[PRODUCT_ORDER_ID] = _product_order()
+    upstream.orders[SERVICE_ORDER_ID] = service_order(items=[*existing_sois, *added])
+
+
+def test_orchestration__amendment_added_item_records_site__amendment_adds_items_that_record_their_site(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    publisher: Any,
+    capability_hub: _FakeCapabilityHub,
+    moto_table: Any,
+) -> None:
+    """Spec scenario "An amendment adds items that record their site" (R2.1):
+    the items added for ``soi-9`` record ``site-d``; the existing
+    ``site-a``/``site-b``/``site-c`` items keep their recorded sites; the plan
+    generation is incremented and no hub call is made."""
+    _seed_site_bound_plan(
+        dsql,
+        upstream,
+        catalog,
+        product_ordering,
+        existing=[("soi-1", "site-a"), ("soi-2", "site-b"), ("soi-3", "site-c")],
+        added=[service_order_item(item_id="soi-9", spec_id=SPEC_ID, sites=["site-d"])],
+    )
+    result = _amend("amend-site-1")
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert body["generation"] == 2
+    assert body["lastAppliedRevisionRef"] == "rev-2"
+
+    plan = db.transaction(
+        lambda conn: repository.load_plan(conn, PLAN_ID),
+        provider=deps.get_provider(),
+    )
+    assert plan is not None
+    assert plan["generation"] == 2
+
+    items = _load_items()
+    assert len(items) == 6
+    added_items = [item for item in items if item["service_order_item_id"] == "soi-9"]
+    assert len(added_items) == 3
+    assert {item["site_id"] for item in added_items} == {"site-d"}
+    assert {item["step_id"] for item in added_items} == {
+        "design-connectivity",
+        "activate-security",
+        "start-billing",
+    }
+    existing_sites = {
+        item["service_order_item_id"]: item["site_id"]
+        for item in items
+        if item["service_order_item_id"] != "soi-9"
+    }
+    assert existing_sites == {"soi-1": "site-a", "soi-2": "site-b", "soi-3": "site-c"}
+    assert capability_hub.calls == []
+
+
+def test_orchestration__amendment_added_item_records_site__one_revision_transaction_and_no_extra_calls(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    capability_hub: _FakeCapabilityHub,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """NFR: the binding adds no SQL statement, network call or transaction —
+    the amendment keeps its load read plus one revision write transaction and
+    calls only the service order, product order and pattern reads it already
+    made."""
+    _seed_site_bound_plan(
+        dsql,
+        upstream,
+        catalog,
+        product_ordering,
+        existing=[("soi-1", "site-a")],
+        added=[service_order_item(item_id="soi-9", spec_id=SPEC_ID, sites=["site-d"])],
+    )
+    transactions: list[str] = []
+    real_transaction = db.transaction
+
+    def counting_transaction(work: Any, **kwargs: Any) -> Any:
+        transactions.append("transaction")
+        return real_transaction(work, **kwargs)
+
+    monkeypatch.setattr(commands.db, "transaction", counting_transaction)
+    outcome = commands.apply_amendment(PLAN_ID, "rev-2", correlation_id="corr-nfr")
+    transaction_count = len(transactions)
+    monkeypatch.setattr(commands.db, "transaction", real_transaction)
+
+    assert outcome.status == "applied"
+    # The load read + the one revision write transaction — nothing per item.
+    assert transaction_count == 2
+    revision_inserts = [
+        sql
+        for sql, _params in dsql.executed
+        if "INSERT INTO orchestration_plan_revision" in sql
+    ]
+    assert len(revision_inserts) == 1
+    assert upstream.calls == [SERVICE_ORDER_ID]
+    assert product_ordering.calls == [PRODUCT_ORDER_ID]
+    assert catalog.spec_calls == [SPEC_ID]
+    assert capability_hub.calls == []
+    added_items = [
+        item for item in _load_items() if item["service_order_item_id"] == "soi-9"
+    ]
+    assert {item["site_id"] for item in added_items} == {"site-d"}
+
+
+def test_orchestration__amendment_added_item_records_site__added_item_for_several_sites_stays_without_a_site(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    capability_hub: _FakeCapabilityHub,
+    moto_table: Any,
+) -> None:
+    """Spec scenario "An amendment-added item for several sites stays without
+    a site" (R2.2): the added items of an ``soi-9`` naming ``site-d`` and
+    ``site-e`` record no site; nothing is chosen from the two."""
+    _seed_site_bound_plan(
+        dsql,
+        upstream,
+        catalog,
+        product_ordering,
+        existing=[("soi-1", "site-a"), ("soi-2", "site-b")],
+        added=[
+            service_order_item(
+                item_id="soi-9", spec_id=SPEC_ID, sites=["site-d", "site-e"]
+            )
+        ],
+    )
+    result = _amend("amend-site-2")
+    assert result["statusCode"] == 200
+    assert _body(result)["generation"] == 2
+    items = _load_items()
+    added_items = [item for item in items if item["service_order_item_id"] == "soi-9"]
+    assert len(added_items) == 3
+    assert {item["site_id"] for item in added_items} == {None}
+    assert {
+        item["service_order_item_id"]: item["site_id"]
+        for item in items
+        if item["service_order_item_id"] != "soi-9"
+    } == {"soi-1": "site-a", "soi-2": "site-b"}
+
+
+def test_orchestration__amendment_added_item_records_site__amendment_does_not_rewrite_the_recorded_site_of_an_existing_item(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    lambda_client: Any,
+    moto_table: Any,
+) -> None:
+    """Spec scenario "An amendment does not rewrite the recorded site of an
+    existing item" (R2.3): ``pi-1`` is stored without a site because its
+    service order item named three sites; a revision that changes its place
+    amends it in place — it still records no site, the amend leg refreshes
+    only its build inputs, and the ``revisionAmended`` audit carries
+    ``site_of(old soi)`` → ``site_of(new soi)`` in old/new ``siteId``."""
+    _seed_plan_snapshot(dsql)
+    old_soi = service_order_item(
+        item_id="soi-1", spec_id=SPEC_ID, sites=["site-a", "site-b", "site-c"]
+    )
+    seed_item(
+        dsql,
+        item_id="pi-1",
+        service_order_item_id="soi-1",
+        site_id=None,
+        state="waiting",
+        step_id="design-connectivity",
+        callback_id="cb-1",
+        input_fingerprint=plan_fingerprint(old_soi),
+    )
+    _set_item_fields(dsql, "pi-1", input_values=plan_builder.input_values(old_soi))
+    catalog.spec_refs[SPEC_ID] = PATTERN_ID
+    catalog.patterns[PATTERN_ID] = resolved_pattern(version=1, steps=default_steps())
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[service_order_item(item_id="soi-1", spec_id=SPEC_ID, sites=["site-z"])]
+    )
+
+    result = _amend("amend-site-3")
+    assert result["statusCode"] == 200
+    assert _body(result)["generation"] == 2
+
+    item = _item_row(dsql, "pi-1")
+    assert item["site_id"] is None
+    # The amendment command neither sets nor clears the recorded site and
+    # leaves the build inputs to the execution's refresh-input-fingerprint
+    # step (task 1.4) — only that step refreshes them.
+    assert item["input_fingerprint"] == plan_fingerprint(old_soi)
+    assert item["input_values"] == plan_builder.input_values(old_soi)
+    assert len(lambda_client.callbacks) == 1
+    assert lambda_client.callbacks[0]["CallbackId"] == "cb-1"
+    assert json.loads(lambda_client.callbacks[0]["Result"]) == {
+        "kind": "control",
+        "command": "amend",
+    }
+
+    amended = _audit_entries(dsql, "revisionAmended")
+    assert len(amended) == 1
+    assert amended[0]["entity_id"] == "pi-1"
+    assert amended[0]["old_values"] == {"siteId": "site-a"}
+    assert amended[0]["new_values"] == {"siteId": "site-z"}
+    assert amended[0]["context"]["generation"] == 2
+    assert amended[0]["context"]["revisionRef"] == "rev-2"
+    assert "oldValuesRecorded" not in amended[0]["context"]
+
+
+def test_orchestration__amendment_added_item_records_site__duplicate_revision_notification_leaves_added_items_sites_unchanged(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    publisher: Any,
+    capability_hub: _FakeCapabilityHub,
+    moto_table: Any,
+) -> None:
+    """Spec scenario "A duplicate revision notification leaves the added
+    items' sites unchanged" (R2.4): the redelivered revision notification and
+    the repeated synchronous amendment hit the revision-already-applied
+    guard, the added items keep ``site-d`` and no further item is added."""
+    _seed_site_bound_plan(
+        dsql,
+        upstream,
+        catalog,
+        product_ordering,
+        existing=[("soi-1", "site-a"), ("soi-2", "site-b"), ("soi-3", "site-c")],
+        added=[service_order_item(item_id="soi-9", spec_id=SPEC_ID, sites=["site-d"])],
+    )
+    first = commands.apply_amendment(PLAN_ID, "rev-2", correlation_id="corr-first")
+    assert first.status == "applied"
+
+    # The same revision notification delivered again (the event-driven path).
+    replay = commands.apply_amendment(PLAN_ID, "rev-2", correlation_id="corr-replay")
+    assert replay.status == "already-applied"
+
+    # The synchronous amendment command for the same revision, submitted with
+    # a fresh Idempotency-Key so it reaches the revision guard rather than an
+    # idempotent replay.
+    duplicate = _amend("amend-site-dup")
+    assert duplicate["statusCode"] == 200
+    body = _body(duplicate)
+    assert body["generation"] == 2
+    assert body["lastAppliedRevisionRef"] == "rev-2"
+
+    items = _load_items()
+    assert len(items) == 6
+    added_items = [item for item in items if item["service_order_item_id"] == "soi-9"]
+    assert len(added_items) == 3
+    assert {item["site_id"] for item in added_items} == {"site-d"}
+    assert {
+        item["service_order_item_id"]: item["site_id"]
+        for item in items
+        if item["service_order_item_id"] != "soi-9"
+    } == {"soi-1": "site-a", "soi-2": "site-b", "soi-3": "site-c"}
+    revisions = db.transaction(
+        lambda conn: repository.load_revisions_for_plan(conn, PLAN_ID),
+        provider=deps.get_provider(),
+    )
+    assert len(revisions) == 1
+    assert len(dsql.tables.get("orchestration_outbox", [])) == 1
+    assert len(publisher.published) == 1
+    assert product_ordering.calls == [PRODUCT_ORDER_ID]
+    assert upstream.calls == [SERVICE_ORDER_ID]
+    assert catalog.spec_calls == [SPEC_ID]
+    assert capability_hub.calls == []
+
+
+def test_orchestration__amendment_added_item_records_site__stored_site_comes_from_the_validated_expanded_sample(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    capability_hub: _FakeCapabilityHub,
+    moto_table: Any,
+) -> None:
+    """V-3: every site the amendment stores came from an expanded, validated
+    sample — the stored value is either an element of the service order
+    item's ``sites_of(soi)`` or none, never a value outside it, and every
+    non-null stored site matches ``^[A-Za-z0-9._-]{1,64}$``."""
+    _seed_site_bound_plan(
+        dsql,
+        upstream,
+        catalog,
+        product_ordering,
+        existing=[("soi-1", "site-a"), ("soi-2", "site-b")],
+        added=[
+            service_order_item(item_id="soi-9", spec_id=SPEC_ID, sites=["site-d"]),
+            service_order_item(
+                item_id="soi-10", spec_id=SPEC_ID, sites=["site-d", "site-e"]
+            ),
+        ],
+    )
+    result = _amend("amend-v3")
+    assert result["statusCode"] == 200
+    items = _load_items()
+    soi_by_id = {
+        soi["id"]: soi for soi in upstream.orders[SERVICE_ORDER_ID]["serviceOrderItem"]
+    }
+    for item in items:
+        site = item["site_id"]
+        if site is None:
+            continue
+        soi = soi_by_id[item["service_order_item_id"]]
+        assert site in plan_builder.sites_of(soi)
+        assert SITE_RE.match(site) is not None
+    for item in items:
+        if item["service_order_item_id"] == "soi-9":
+            assert item["site_id"] == "site-d"
+            assert item["site_id"] == plan_builder.sites_of(soi_by_id["soi-9"])[0]
+        if item["service_order_item_id"] == "soi-10":
+            assert item["site_id"] is None
+
+
+def test_orchestration__amendment_added_item_records_site__no_update_names_site_id_across_the_amendment_paths(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    capability_hub: _FakeCapabilityHub,
+    moto_table: Any,
+) -> None:
+    """V-9: across an amendment that amends an item in place and adds bound
+    items, its duplicate revision notification and the repeated synchronous
+    amendment, the fake DSQL records no ``UPDATE`` whose text names
+    ``site_id``; the existing item keeps the site it was created with."""
+    _seed_plan_snapshot(dsql)
+    old_soi = service_order_item(
+        item_id="soi-1",
+        spec_id=SPEC_ID,
+        sites=["site-a"],
+        characteristics={"bandwidthMbps": 100},
+    )
+    seed_item(
+        dsql,
+        item_id="pi-1",
+        service_order_item_id="soi-1",
+        site_id="site-a",
+        state="waiting",
+        step_id="design-connectivity",
+        input_fingerprint=plan_fingerprint(old_soi),
+    )
+    _set_item_fields(dsql, "pi-1", input_values=plan_builder.input_values(old_soi))
+    catalog.spec_refs[SPEC_ID] = PATTERN_ID
+    catalog.patterns[PATTERN_ID] = resolved_pattern(version=1, steps=default_steps())
+    product_ordering.orders[PRODUCT_ORDER_ID] = _product_order()
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[
+            service_order_item(
+                item_id="soi-1",
+                spec_id=SPEC_ID,
+                sites=["site-a"],
+                characteristics={"bandwidthMbps": 200},
+            ),
+            service_order_item(item_id="soi-9", spec_id=SPEC_ID, sites=["site-d"]),
+        ]
+    )
+    result = _amend("amend-v9")
+    assert result["statusCode"] == 200
+    replay = commands.apply_amendment(PLAN_ID, "rev-2")
+    assert replay.status == "already-applied"
+    duplicate = _amend("amend-v9-dup")
+    assert duplicate["statusCode"] == 200
+
+    updates = [
+        sql
+        for sql, _params in dsql.executed
+        if sql.lstrip().upper().startswith("UPDATE") and "site_id" in sql.lower()
+    ]
+    assert updates == []
+    items = _load_items()
+    pi1 = next(item for item in items if item["id"] == "pi-1")
+    assert pi1["site_id"] == "site-a"
+    added_items = [item for item in items if item["service_order_item_id"] == "soi-9"]
+    assert len(added_items) == 3
+    assert {item["site_id"] for item in added_items} == {"site-d"}
+
+
+def test_orchestration__amendment_added_item_records_site__invalid_added_site_is_400_invalid_sample_with_no_rows(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    publisher: Any,
+    moto_table: Any,
+) -> None:
+    """``validate_sample`` still runs before binding (design §1, threat-model
+    V-2): a hostile site in an added service order item fails 400
+    ``InvalidSample`` with zero plan/item/revision/outbox writes, and the
+    hostile text never reaches the recorded SQL."""
+    hostile = "x'; DROP TABLE orchestration_plan; --"
+    _seed_site_bound_plan(
+        dsql,
+        upstream,
+        catalog,
+        product_ordering,
+        existing=[("soi-1", "site-a")],
+        added=[service_order_item(item_id="soi-9", spec_id=SPEC_ID, sites=[hostile])],
+    )
+    before_items = len(_load_items())
+    result = _amend("amend-invalid")
+    assert result["statusCode"] == 400
+    body = _body(result)
+    assert body["code"] == "400"
+    assert body["reason"] == "InvalidSample"
+    assert body["message"]
+
+    assert len(_load_items()) == before_items
+    revisions = db.transaction(
+        lambda conn: repository.load_revisions_for_plan(conn, PLAN_ID),
+        provider=deps.get_provider(),
+    )
+    assert revisions == []
+    assert dsql.tables.get("orchestration_outbox", []) == []
+    assert publisher.published == []
+    plan = db.transaction(
+        lambda conn: repository.load_plan(conn, PLAN_ID),
+        provider=deps.get_provider(),
+    )
+    assert plan is not None
+    assert plan["generation"] == 1
+    assert plan["last_applied_revision_ref"] is None
+    assert not any(hostile in sql for sql, _params in dsql.executed)

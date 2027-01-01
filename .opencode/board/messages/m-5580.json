@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T11:52:47.736Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "bind-plan-items-to-their-site: plan PASS from delivery-planner",
+  "body": "Wrote openspec/changes/bind-plan-items-to-their-site/tasks.md: 5 groups, 14 tasks — backend-developer 4 (1.1-1.4 orchestration site binding + unit tests), devops-engineer 2 (2.1 demo script plan check, 5.1 deploy), tech-writer 3 (3.1-3.3 docs/demo/bind-plan-items-to-their-site.md, wire-walking-skeleton-demo.md, runbooks/walking-skeleton-demo.md), test-engineer 5 (4.1-4.4 contract/integration/security/demo tests, 4.5 factory/test-report.md). Groups 1 and 2 are (parallel) on disjoint folders (services/** and scripts/**); 1.1 [after: -] and 2.1 [after: -] start immediately, 1.2 [after: 1.1], 1.3/1.4 [after: 1.1, 1.2]; then docs (3), test (4), deploy (5). Longest dependent chain: 1.1 -> 1.2 -> 1.3/1.4 -> 4.1/4.2 -> 4.5 -> 5.1. Review focus pinned: duplicate place entries (1.1, 4.2); in-place amend with changed place keeps the recorded site and audit old/new siteId (1.2, 4.2); single-site item under a fan-out pattern join records the site while the dry run stays null (1.1, 4.1); hostile/over-long site value 400 InvalidSample and bound siteId filter (4.2, 4.3); no-site item at Cosmos/OSO with operator retry/compensate (1.4, 4.2). Threat-model V-1..V-12 and ADV-1..ADV-3 mapped to tasks 1.1-1.4, 2.1, 3.1, 4.1-4.4, 5.1. Scope recorded: description-only contracts already in tree are not edited (checks in 4.1 verify); generated client orchestration.ts out of row 10 (A7); CHANGELOG.md/docs/architecture/** with row 24 (A8, release notes supplied); tests/contract/test_manual_task_contract.py, test_orchestration_asyncapi.py and tests/security/test_orchestration_security.py are outside row 10 Writes so they run read-only and the new manual-task/AsyncAPI/hostile-filter/mass-assignment assertions live in the three test_plan_item_sites.py files. Deploy group 5.1 uses only the pre-approved node scripts/release.mjs apply --target=dev plus node scripts/smoke-test.mjs, writes factory/deploy-report.md, records operator-gated demo and --legs 5,perf as pass or pending, and notes the human keep/cleanup decision; no infra/synth task because infra/ has no diff. Remaining risk: stale generated-client comments (A7) and operator-gated live evidence pending until deploy. Release notes for the CHANGELOG.md owner: feat(orchestration) every plan item records the site its work is for — fan-out branch site first, else the single site of its service order item, else no site; amendment-added items follow the same rule, existing items keep the site recorded at creation (no rewrite, no back-fill); job reads, the siteId filter, the four site-declaring item events, manual tasks and the outbound siteId->siteRef work request carry it; a no-site item becomes vendor-400 fallout; the dry-run preview is unchanged and the walking-skeleton demo no longer expects the optional processFlowSpecification.",
+  "refs": [],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": "b8c764d9-55cc-4e36-af41-f216bffec721",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5580"
+}

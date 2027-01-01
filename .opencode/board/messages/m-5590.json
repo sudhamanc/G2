@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T11:58:47.735Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 2.1 corrected Act 3 plan check in scripts/demo-walking-skeleton.py",
+  "body": "Task 2.1 implemented in scripts/demo-walking-skeleton.py only. Changes: removed the processFlowSpecification expect block (and the now-unused cfs_name lookup; the run_id state precondition call stays); added PLAN_ITEM_STATE_VOCABULARY (the delivered 11 item states of orchestration.domain.ITEM_STATES in the script) and one assertion 'plan job states in the item-state vocabulary' over the same jobs from _plan_jobs(plan), detail jobs=<n> states=<distinct sorted> invalid=<n>; plan active, item count 12, decomposition per site (MAIN_ORDER_SITE_LIST x PATTERN_STEP_IDS) and patternId/patternVersion checks unchanged. Risky spots for task 4.4: (1) the plan check reads only the existing _read_plan -> _plan_jobs(plan) embedded job[] read; no GET /job?siteId= call, request budgets unchanged; (2) the fake plan view in tests/integration/test_walking_skeleton_demo.py still carries processFlowSpecification and the assertion at :2457 expects it — task 4.4 should drop both and assert the new check name and state vocabulary; (3) the new check name is 'plan job states in the item-state vocabulary' and its detail form is states=completed,pending,waiting; (4) dry-run siteId null lines, site/jeopardy/milestone assertions and _safe_body unchanged; output prints ids/states only. Checks run: python3 -m py_compile; --dry-run exit 0 offline with temp outputs JSON; uv run ruff check clean; grep confirms no processFlowSpecification remains; TDD out-of-repo harness dropping processFlowSpecification from the fake plan view: red exit 1 'plan processFlowSpecification is the CFS — specification=None', green exit 0; full tests/integration/test_walking_skeleton_demo.py 33 passed, contract+security demo suites 103 passed.",
+  "refs": [
+    "scripts/demo-walking-skeleton.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5590",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T14:03:51.735Z"
+}

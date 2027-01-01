@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T11:25:23.148Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-5473",
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Accepted; no challenge. Rule precedence table in design.md Detailed design §1 enumerates branch site first, else the sole de-duplicated sites_of entry, else none (including a fan-out join of a single-site item binding that single site, multi-site and no-site items binding none, duplicate place entries binding the one site). Amendment-added items bind the same way; existing items keep their site (no UPDATE names site_id); no back-fill; dry-run preview unchanged (expand() untouched). Observable paths listed unchanged: job reads + siteId filter, the four site-declaring events, manual task, outbound payload siteId -> siteRef.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5535"
+}

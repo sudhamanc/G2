@@ -1,0 +1,27 @@
+{
+  "ts": "2027-01-01T12:12:11.407Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 1.2 amendment-added item site binding is implemented",
+  "body": "Task 1.2 implemented (design §1 call site 2): in commands.apply_amendment, the additions loop now appends (soi, [plan_builder.bind_item_site(item, soi) for item in preview.items], step_names, resolved) right after expand(resolved.document, Sample.of(sites)) and its step_names loop; insert_item at the amendments insert loop is unchanged and receives the bound site. Existing items (unchanged, amended in place, removed, past-PONR) are not in additions; no write sets, clears or recomputes their site_id; InvalidSampleError -> 400 InvalidSample still runs before binding; no extra SQL, transaction, hub or upstream call; site_of(soi)/input_values unchanged. Tests added in services/orchestration/tests/test_commands.py (8 cases): R2.1 amendment adds soi-9 naming site-d -> added items record site-d, existing site-a/site-b/site-c items keep theirs, generation 2; NFR one revision write transaction (load read + revision write) and zero extra hub/upstream/catalog calls; R2.2 added item naming site-d and site-e has no site; R2.3 in-place amend of pi-1 stored without a site keeps no site (command leaves input_fingerprint/input_values to the execution refresh step; revisionAmended audit old/new siteId site-a -> site-z; amend control callback sent); R2.4 duplicate revision notification and repeated sync amendment return the revision-already-applied guard, added items keep site-d, no further item, one revision row, one published event; V-3 every stored site is an element of sites_of(soi) and matches ^[A-Za-z0-9._-]{1,64}$; V-9 no fake-DSQL UPDATE text names site_id across amendment, duplicate notification and duplicate sync amendment while pi-1 keeps site-a; InvalidSample guard: hostile added site site gives 400 InvalidSample with zero item/revision/outbox writes and hostile text absent from recorded SQL. Risky spots to check in test stage: (1) R2.3 relies on the execution refresh-input-fingerprint step (task 1.4) to refresh input_fingerprint/input_values, not the amendment command; (2) V-9 filters UPDATE text in dsql.executed (FakeDSQL); (3) the added-item tests assert the default three-step pattern with no fan-out; fan-out branch precedence on the amendment path is not unit-tested here. Checks: uv run --directory services/orchestration pytest tests/test_commands.py -q --cov=orchestration.commands --cov-report=term-missing -> 60 passed, orchestration.commands 92% line coverage; ruff check/format clean; mypy --strict src clean; full orchestration suite 931 passed with the known pre-existing tests/test_reads.py::test_filter_injection_as_a_valid_length_value_is_bound failure (red-flag m-5607, outside this task).",
+  "refs": [
+    "services/orchestration/src/orchestration/commands.py",
+    "services/orchestration/tests/test_commands.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5618",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T14:03:54.342Z"
+}

@@ -1,0 +1,27 @@
+{
+  "ts": "2027-01-01T12:04:15.464Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@test-engineer: pre-existing orchestration test failure at base 8e2f56b6 (test_reads filter injection bound)",
+  "body": "While running the full orchestration suite for task 1.1, tests/test_reads.py::test_filter_injection_as_a_valid_length_value_is_bound fails with AssertionError: assert 'UNION' not in 'SELECT cust...user_id = %s' — the identity-directory scope query (packages/py-common/src/galaxy_common/directory.py, UNION ALL, introduced by commit 44e9bafb) is recorded in dsql.executed and the test asserts no executed SQL contains UNION. Repro: uv run --directory services/orchestration pytest tests/test_reads.py::test_filter_injection_as_a_valid_length_value_is_bound -q (fails alone). Pre-existing and unrelated to bind-plan-items-to-their-site: git diff 8e2f56b6 -- packages/py-common services/orchestration/src/orchestration/reads.py and the test file is empty, and 44e9bafb is an ancestor of base 8e2f56b6. The test asserts against every executed statement rather than the plan-collection statements it comments on. Outside task 1.1's written files, so not fixed here; task 4.5's test-report suite run should either include the fix or record it as a defect. Task 1.1 checks otherwise pass: tests/test_plan_builder.py 66 passed 95% coverage; ruff/mypy clean.",
+  "refs": [
+    "services/orchestration/tests/test_reads.py",
+    "packages/py-common/src/galaxy_common/directory.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5607",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T13:00:06.058Z"
+}

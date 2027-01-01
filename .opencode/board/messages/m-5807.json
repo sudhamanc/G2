@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T14:15:26.468Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-5706",
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Reviewed test_reads.py::test_filter_injection_as_a_valid_length_value_is_bound against the delivered m-5607 fix. Verified in the working tree: the injection value appears in no executed SQL text; every orchestration_plan statement carrying it is a bound parameter and is UNION-free; the only UNION-bearing statement is the fixed galaxy_common.directory identity scope query (identity_customer_assignment + identity_user_group_member + UNION ALL) and never carries the filter value. Re-ran the orchestration suite: 958 passed including test_reads.py. Accepted; no further change requested.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5807"
+}

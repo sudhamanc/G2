@@ -1931,7 +1931,12 @@ components:
           description: The step's `name` — a non-empty name makes the step a **milestone** (D13/m-1104).
         siteId:
           type: ["string", "null"]
-          description: The site for per-site fan-out items.
+          description: >
+            The site the item's work is for: the per-site fan-out branch site
+            when the item is a member of a fan-out branch, otherwise the single
+            site its service order item names; absent/null when the service
+            order item names several sites or none. Bound when the item is
+            created and never rewritten.
         dependsOn:
           type: array
           description: The ids of the items this item depends on (the graph edges).
@@ -2212,6 +2217,9 @@ components:
           type: string
         siteId:
           type: ["string", "null"]
+          description: >
+            The site the task's plan item recorded when it was created, copied
+            when the task is created; absent/null when the item has none.
         capability:
           type: string
           pattern: "^[a-z][A-Za-z0-9]{0,63}$"

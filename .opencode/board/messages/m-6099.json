@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T19:51:17.892Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "bind-plan-items-to-their-site: test PASS from test-engineer",
+  "body": "Read-only retest on HEAD ff927feb after the origin/main merge (docs/roadmap/order-walking-skeleton.md one line). All suites re-run green: orchestration 958 passed (plan_builder 95%, commands 92%), combined change target 202 passed / 2 ephemeral schemathesis skips, contract with --with schemathesis 130 passed, security combined 75 passed / 1 optional cedarpy skip, demo suites 140 passed; ruff check, ruff format --check and mypy --strict clean; Redocly OpenAPI valid and AsyncAPI valid (6 pre-existing warnings, 0 errors). npx openspec validate bind-plan-items-to-their-site --strict does not resolve the archived id, so npx openspec validate --specs was run: 24 passed, 0 failed (1 pre-existing product-ordering warning). evidence digest before and after is 0e54a7d563c05ae219abc81dd653c75890199af337325b3b8e7cea3370eb3e87, unchanged. No file was changed, no board message posted; git status shows no modified files (only the pre-existing untracked .opencode/board/messages/m-6098.json). The archived test report at openspec/changes/archive/2027-01-01-bind-plan-items-to-their-site/factory/test-report.md is unchanged. The validation check CLI subcommand is denied to test-engineer by role permissions, so the assigned key is echoed from the handoff.",
+  "refs": [],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": "58d67589-9c85-4137-a4df-3ffaeba00626",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6099"
+}

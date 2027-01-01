@@ -1069,7 +1069,19 @@ def apply_amendment(
             if isinstance(step, dict) and step.get("id"):
                 name = step.get("name")
                 step_names[str(step["id"])] = str(name) if name else None
-        additions.append((soi, list(preview.items), step_names, resolved))
+        # bind-plan-items-to-their-site (design §1 call site 2, ADR-0053 D1):
+        # the added items record their site by the same rule as the plan
+        # builder. `expand()` above ran `validate_sample` on `sites_of(soi)`,
+        # so the bound site is a validated sample site (threat-model ADV-2);
+        # existing items are not in `additions` and keep their recorded site.
+        additions.append(
+            (
+                soi,
+                [plan_builder.bind_item_site(item, soi) for item in preview.items],
+                step_names,
+                resolved,
+            )
+        )
 
     amendment_now = _now()
 

@@ -28,6 +28,8 @@ from __future__ import annotations
 import functools
 import json
 import logging
+import os
+import re
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -36,23 +38,32 @@ from typing import Any
 import pytest
 import yaml  # type: ignore[import-untyped]
 
-from galaxy_common import db
+from galaxy_common import db, scheduling_config
 from galaxy_common.events import HubPublishError, build_envelope
 from galaxy_common.observability import use_correlation
-from galaxy_common.secrets import SecretLeakError
+from galaxy_common.scheduling_config import (
+    SchedulingDefaults,
+    parse_scheduling_defaults,
+)
+from galaxy_common.secrets import SecretLeakError, assert_no_secrets
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
-from orchestration import commands, deps, events, repository
+from orchestration import commands, deps, events, plan_builder, repository
 
 from .conftest import (
     ITEM_ID,
+    PATTERN_ID,
     PLAN_ID,
     PRODUCT_ORDER_ID,
     SERVICE_ORDER_ID,
+    SPEC_ID,
     TASK_ID,
+    resolved_pattern,
     seed_fallout_task,
     seed_item,
     seed_plan,
+    service_order,
+    service_order_item,
 )
 from .fakedb import FakeDSQL, FakeDSQLProvider
 from .principals import ORDER_OPERATIONS, PM
@@ -1453,3 +1464,284 @@ def test_publish_rows_empty_is_a_no_op(dsql: Any, publisher: Any) -> None:
     published (D12: exactly one event per effect, zero for rejections)."""
     events.publish_rows([], provider=FakeDSQLProvider(dsql))
     assert publisher.published == []
+
+
+# ==========================================================================
+# Site on the event surface (bind-plan-items-to-their-site task 1.3)
+# ==========================================================================
+
+
+def _site_declaring_cases() -> list[tuple[str, Any]]:
+    """The four events that declare ``siteId``, each built from an item
+    recording ``site-a``."""
+    return [
+        (
+            "PlanItemStateChangeEvent",
+            events.item_state_change_spec(
+                item_row(site_id="site-a", state="running"),
+                previous_state="pending",
+            ),
+        ),
+        (
+            "PlanItemDateChangeEvent",
+            events.item_date_change_spec(_new_date_item()),
+        ),
+        (
+            "PlanItemAtRiskRaisedEvent",
+            events.item_at_risk_raised_spec(
+                _new_date_item(), reason="forecast-past-basis"
+            ),
+        ),
+        (
+            "PlanItemAtRiskClearedEvent",
+            events.item_at_risk_cleared_spec(
+                _new_date_item(), reason="committed-date-extended"
+            ),
+        ),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("event_type", "spec"),
+    _site_declaring_cases(),
+    ids=[event_type for event_type, _spec in _site_declaring_cases()],
+)
+def test_orchestration__reads_events_manual_tasks_carry_site__site_declaring_events_carry_the_recorded_site(
+    event_type: str, spec: Any, dsql: Any
+) -> None:
+    """R3.4: the four site-declaring events for an item recording ``site-a``
+    carry ``siteId`` ``site-a`` at ``data.event.planItem.siteId`` with
+    subject the item id and the extensions ``orderid``/``correlationid``
+    populated."""
+    envelope = write(spec, dsql)
+    assert_envelope_invariants(envelope, event_type=event_type, subject=ITEM_ID)
+    plan_item = envelope["data"]["event"]["planItem"]
+    assert plan_item["siteId"] == "site-a"
+    assert envelope["subject"] == ITEM_ID
+    assert envelope["orderid"] == PRODUCT_ORDER_ID
+    assert envelope["correlationid"] == CORR
+    assert_matches_contract(envelope, event_type)
+
+
+def test_orchestration__reads_events_manual_tasks_carry_site__item_without_site_publishes_completed_event_without_site(
+    dsql: Any,
+) -> None:
+    """R3.5: an item stored without a site completes and publishes exactly
+    one ``PlanItemStateChangeEvent`` with subject the item, state
+    ``completed`` and no ``siteId`` attribute (extensions populated)."""
+    spec = events.item_state_change_spec(
+        item_row(state="completed", site_id=None), previous_state="waiting"
+    )
+    row = events.write_outbox(dsql, spec, correlation_id=CORR)
+    outbox = dsql.tables["orchestration_outbox"]
+    assert len(outbox) == 1
+    assert outbox[0]["event_type"] == "PlanItemStateChangeEvent"
+    assert outbox[0]["id"] == row.id
+
+    envelope = row.envelope
+    assert_envelope_invariants(
+        envelope, event_type="PlanItemStateChangeEvent", subject=ITEM_ID
+    )
+    plan_item = envelope["data"]["event"]["planItem"]
+    assert plan_item["state"] == "completed"
+    assert "siteId" not in plan_item
+    assert envelope["orderid"] == PRODUCT_ORDER_ID
+    assert envelope["correlationid"] == CORR
+    assert_matches_contract(envelope, "PlanItemStateChangeEvent")
+
+
+def test_orchestration__event_payload_discipline__non_site_events_never_carry_site_id(
+    dsql: Any,
+) -> None:
+    """V-10: ``PlanItemFalloutEvent``, the jeopardy events, the milestone
+    event and the plan-level events never carry ``siteId`` even for an item
+    recording one, and every envelope passes ``assert_no_secrets``."""
+    specs = [
+        (
+            "PlanItemFalloutEvent",
+            events.item_fallout_spec(
+                item_row(site_id="site-a", state="fallout"), fallout_task_row()
+            ),
+        ),
+        (
+            "PlanJeopardyRaisedEvent",
+            events.jeopardy_raised_spec(
+                item_row(site_id="site-a", jeopardy=True), reason="wait-timeout"
+            ),
+        ),
+        (
+            "PlanJeopardyClearedEvent",
+            events.jeopardy_cleared_spec(
+                item_row(site_id="site-a"), reason="completed-within-due-date"
+            ),
+        ),
+        (
+            "PlanMilestoneReachedEvent",
+            events.milestone_reached_spec(
+                item_row(site_id="site-a", step_name="Service live")
+            ),
+        ),
+        ("OrchestrationPlanCreateEvent", events.plan_create_spec(plan_row())),
+        (
+            "OrchestrationPlanStateChangeEvent",
+            events.plan_state_change_spec(
+                plan_row(state="completed"), previous_state="active"
+            ),
+        ),
+    ]
+    for event_type, spec in specs:
+        envelope = write(spec, dsql)
+        assert_envelope_invariants(
+            envelope, event_type=event_type, subject=spec.subject
+        )
+        assert "siteId" not in json.dumps(envelope["data"]["event"])
+        assert_no_secrets(envelope, context="event envelope")
+
+
+#: The structured-log shapes a site value or a credential must never bring.
+_FORBIDDEN_LOG_SHAPES = (
+    re.compile(r"(?<![A-Z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}"),
+    re.compile(r"arn:aws", re.IGNORECASE),
+    re.compile(r"m2m-client-secret"),
+    re.compile(r"(?:password|secret|token|api[_-]?key)\s*[:=]", re.IGNORECASE),
+)
+
+#: A syntactically valid site id (matches the expander grammar) used to prove
+#: the site value never reaches a log record.
+SENTINEL_SITE = "SITE-SENTINEL-9f3a2b"
+
+
+def _record_text(record: logging.LogRecord) -> str:
+    """The record's rendered message plus every structured extra, serialized
+    so an assertion can inspect both."""
+    extras = {
+        key: value
+        for key, value in record.__dict__.items()
+        if key not in {"args", "msg", "exc_info", "exc_text", "stack_info"}
+    }
+    return f"{record.getMessage()}\n{json.dumps(extras, default=str)}"
+
+
+def _assert_no_site_or_secret_in_records(
+    records: list[logging.LogRecord],
+) -> None:
+    for record in records:
+        text = _record_text(record)
+        assert SENTINEL_SITE not in text
+        for pattern in _FORBIDDEN_LOG_SHAPES:
+            assert not pattern.search(text), record.getMessage()
+        for key, value in os.environ.items():
+            if ("SECRET" in key or "PASSWORD" in key) and len(value) >= 6:
+                assert value not in text, key
+
+
+def _minimal_product_order() -> dict[str, Any]:
+    return {
+        "id": PRODUCT_ORDER_ID,
+        "href": (
+            f"/tmf-api/productOrderingManagement/v5/productOrder/{PRODUCT_ORDER_ID}"
+        ),
+        "@type": "ProductOrder",
+        "state": "inProgress",
+        "creationDate": "2027-01-15T00:00:00Z",
+        "requestedCompletionDate": "2027-03-31T00:00:00Z",
+        "productOrderItem": [
+            {
+                "id": "1",
+                "action": "add",
+                "product": {
+                    "@type": "Product",
+                    "productSpecification": {"id": SPEC_ID},
+                },
+            }
+        ],
+    }
+
+
+class _FixedSchedulingDefaults:
+    """A scheduling-defaults provider with fixed shipped values, so the build
+    path never reaches SSM or ambient AWS credentials."""
+
+    def __init__(self) -> None:
+        self._defaults = parse_scheduling_defaults(
+            json.dumps(
+                {
+                    "defaultLeadTimeDays": 14,
+                    "atRiskWindowDays": 0,
+                }
+            )
+        )
+
+    def get(self) -> SchedulingDefaults:
+        return self._defaults
+
+
+@pytest.fixture
+def _scheduling_defaults() -> Any:
+    reader = _FixedSchedulingDefaults()
+    scheduling_config.set_scheduling_defaults_reader(reader)
+    yield reader
+    scheduling_config.reset_scheduling_defaults_reader()
+
+
+def test_orchestration__site_value_log_hygiene__build_and_event_paths_log_no_site_or_secret(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    publisher: Any,
+    product_ordering: Any,
+    caplog: Any,
+    _scheduling_defaults: Any,
+) -> None:
+    """V-5: structured log records captured during the build and event paths
+    carry no sentinel site string in message or extra, and no M2M secret,
+    ARN or AWS key."""
+    caplog.set_level(logging.DEBUG)
+
+    # Build path: the plan builder records the sentinel site on its items and
+    # emits no log record carrying it.
+    product_ordering.orders[PRODUCT_ORDER_ID] = _minimal_product_order()
+    catalog.spec_refs[SPEC_ID] = PATTERN_ID
+    catalog.patterns[PATTERN_ID] = resolved_pattern()
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[service_order_item(spec_id=SPEC_ID, sites=[SENTINEL_SITE])]
+    )
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-v5"
+    )
+    assert result.created is True
+    assert {item["site_id"] for item in result.items} == {SENTINEL_SITE}
+    _assert_no_site_or_secret_in_records(list(caplog.records))
+
+    # Event path: a site-declaring event carries the site in the envelope and
+    # a publish failure emits a structured warning — neither logs the site.
+    caplog.clear()
+    spec = events.item_state_change_spec(
+        item_row(site_id=SENTINEL_SITE, state="completed"),
+        previous_state="waiting",
+    )
+    row = events.write_outbox(dsql, spec, correlation_id=CORR)
+    publisher.raises = HubPublishError(503, "hub unavailable")
+    events.publish_rows([row], provider=FakeDSQLProvider(dsql))  # must not raise
+    assert _logged_event_ids(caplog) == {row.id}
+    assert caplog.records
+    _assert_no_site_or_secret_in_records(list(caplog.records))
+    assert SENTINEL_SITE not in caplog.text
+
+
+def test_orchestration__secret_shaped_site_id_fails_closed__site_id_matching_aws_key_shape_trips_guard(
+    dsql: Any,
+) -> None:
+    """ADV-1 (R-2, optional): a secret-shaped synthetic site id (``AKIA…``
+    shape) is valid for the site grammar but trips ``assert_no_secrets`` on
+    the event envelope, and the outbox write fails closed with no row — the
+    documented availability edge, no code change."""
+    secret_shaped_site = "AKIAABCDEFGHIJKLMNOP"
+    spec = events.item_state_change_spec(
+        item_row(site_id=secret_shaped_site, state="completed"),
+        previous_state="waiting",
+    )
+    assert spec.event["planItem"]["siteId"] == secret_shaped_site
+    with pytest.raises(SecretLeakError):
+        events.write_outbox(dsql, spec, correlation_id=CORR)
+    assert dsql.tables.get("orchestration_outbox", []) == []

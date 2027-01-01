@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T19:42:06.608Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review the deploy report for bind-plan-items-to-their-site",
+  "body": "Stage deploy released commit 9102778c to dev via the single pre-approved command (exit 0) and the shared smoke passed (exit 0). Changed file: openspec/changes/bind-plan-items-to-their-site/factory/deploy-report.md. Risky spots to check: the report states all 29 stacks received in-place updates (Lambda code/version, description text, AppSync API key expiry, orchestration PlanItemFunction version/alias roll) with no add/remove/replace and no standing charge, that git diff 8e2f56b6 -- infra is empty, and that the live demo, leg 5/perf and the pattern dry run are recorded PENDING with exact commands and were not run.",
+  "refs": [
+    "openspec/changes/bind-plan-items-to-their-site/factory/deploy-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "stage": "deploy",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6095"
+}

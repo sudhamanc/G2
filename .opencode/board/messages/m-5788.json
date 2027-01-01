@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T14:03:53.662Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5606",
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified at test stage (task 4.1/4.2): task 1.1 site binding verified end-to-end — unit cases green, full orchestration suite 958 passed with orchestration.plan_builder 95% lines; integration tests in tests/integration/test_plan_item_sites.py prove R1.1 (12 items, 4 per site), R1.2 (coordinator async build + sync trigger same sites, one plan/one event), R1.3 fan-out precedence/multi-site join none, R1.4/R1.5 multi-site/no-site none, and duplicate place entries bind site-a once; contract tests prove the read/filter/event/plan-read shapes; V-3 purity/grammar and V-9 no UPDATE names site_id covered. No defect found; ruff/format/mypy clean.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5788"
+}

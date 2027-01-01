@@ -20,16 +20,19 @@ import pytest
 
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
-from orchestration import router
+from orchestration import item_execution, repository, router
 
 from .conftest import (
     ITEM_ID,
+    PATTERN_ID,
     PLAN_ID,
     PRODUCT_ORDER_ID,
     SERVICE_ORDER_ID,
     SERVICE_ORDER_ITEM_ID,
+    resolved_pattern,
     seed_item,
     seed_plan,
+    service_order,
 )
 from .principals import ADMIN, ORDER_OPERATIONS, PM
 
@@ -1218,3 +1221,126 @@ def test_F5_secret_shaped_characteristic_after_commit_keeps_state_and_one_event(
     )
     assert read["statusCode"] == 200
     assert _body(read)["state"] == "completed"
+
+
+# ==========================================================================
+# Site on the manual-task surface (bind-plan-items-to-their-site task 1.3)
+# ==========================================================================
+
+
+def _seed_manual_creation_item(dsql: Any, *, site_id: str | None) -> None:
+    """A plan with one running manual-adapter item (no open task yet)
+    recording ``site_id`` — the state ``create-manual-task`` transitions."""
+    seed_plan(dsql)
+    seed_item(dsql, item_id=ITEM_ID, state="running", site_id=site_id)
+    dsql.tables["orchestration_plan_item"][-1].update(
+        {**MANUAL_ROUTING, "capability_name": "provisionDevice", "manual_task_id": None}
+    )
+
+
+def _load_manual_context(
+    upstream: Any, catalog: Any, *, attempt: int = 1
+) -> dict[str, Any]:
+    """Run the delivered ``load-context`` step for the seeded manual item so
+    the context carries the stored site, as the durable execution does."""
+    upstream.orders[SERVICE_ORDER_ID] = service_order()
+    catalog.patterns[PATTERN_ID] = resolved_pattern()
+    return item_execution._make_load_context(
+        ITEM_ID,
+        1,
+        attempt,
+        f"plan-item-g1-a{attempt}",
+        "arn:aws:lambda:us-east-2:123456789012:function:galaxy-dev-orchestration-plan-item:live",
+    )(None)
+
+
+def test_orchestration__manual_task_carries_site__manual_task_created_for_item_recording_site_reports_it(
+    dsql: Any, upstream: Any, catalog: Any
+) -> None:
+    """R3.6: a manual task created for an item recording ``site-a`` exists
+    ``open`` and reports ``siteId`` ``site-a`` with the plan-item, order and
+    service-order-item references."""
+    _seed_manual_creation_item(dsql, site_id="site-a")
+    ctx = _load_manual_context(upstream, catalog, attempt=1)
+    assert ctx["site_id"] == "site-a"
+    created = item_execution._make_create_manual_task(ctx)(None)
+    assert created["created"] is True
+    task_id = str(created["task_id"])
+
+    result = router.handler(
+        make_api_event(method="GET", path=f"{BASE}/manualTask/{task_id}"), None
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert body["id"] == task_id
+    assert body["state"] == "open"
+    assert body["siteId"] == "site-a"
+    assert body["planItemId"] == ITEM_ID
+    assert body["planId"] == PLAN_ID
+    assert body["productOrderId"] == PRODUCT_ORDER_ID
+    assert body["serviceOrderId"] == SERVICE_ORDER_ID
+    assert body["serviceOrderItemId"] == SERVICE_ORDER_ITEM_ID
+
+
+def test_orchestration__manual_task_carries_site__retry_creates_a_fresh_task_with_the_same_site(
+    dsql: Any, upstream: Any, catalog: Any
+) -> None:
+    """R3.6: after a fallout cancels the open task, the retry re-runs
+    ``create-manual-task`` for the next attempt and creates a fresh open task
+    carrying the same recorded site."""
+    _seed_manual_creation_item(dsql, site_id="site-a")
+    ctx = _load_manual_context(upstream, catalog, attempt=1)
+    first = item_execution._make_create_manual_task(ctx)(None)
+    assert first["created"] is True
+    first_task_id = str(first["task_id"])
+
+    assert repository.cancel_open_manual_task_for_item(dsql, ITEM_ID)
+    dsql.tables["orchestration_plan_item"][-1]["state"] = "fallout"
+    assert repository.retry_item(dsql, ITEM_ID, attempt=2, clear_execution_stamp=False)
+    ctx2 = _load_manual_context(upstream, catalog, attempt=2)
+    assert ctx2["site_id"] == "site-a"
+    second = item_execution._make_create_manual_task(ctx2)(None)
+    assert second["created"] is True
+    second_task_id = str(second["task_id"])
+    assert second_task_id != first_task_id
+
+    old = repository.load_manual_task(dsql, first_task_id)
+    assert old is not None and old["state"] == "cancelled"
+    new = repository.load_manual_task(dsql, second_task_id)
+    assert new is not None and new["state"] == "open"
+    open_tasks = [
+        task
+        for task in dsql.tables["orchestration_manual_task"]
+        if task["state"] == "open"
+    ]
+    assert len(open_tasks) == 1
+
+    result = router.handler(
+        make_api_event(method="GET", path=f"{BASE}/manualTask/{second_task_id}"), None
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert body["state"] == "open"
+    assert body["siteId"] == "site-a"
+
+
+def test_orchestration__manual_task_carries_site__item_without_a_site_yields_a_task_with_no_site_id(
+    dsql: Any, upstream: Any, catalog: Any
+) -> None:
+    """R3.6: an item stored without a site yields an open manual task that
+    reports no ``siteId`` attribute."""
+    _seed_manual_creation_item(dsql, site_id=None)
+    ctx = _load_manual_context(upstream, catalog, attempt=1)
+    assert ctx["site_id"] is None
+    created = item_execution._make_create_manual_task(ctx)(None)
+    assert created["created"] is True
+    task_id = str(created["task_id"])
+
+    result = router.handler(
+        make_api_event(method="GET", path=f"{BASE}/manualTask/{task_id}"), None
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert body["id"] == task_id
+    assert body["state"] == "open"
+    assert "siteId" not in body

@@ -1,0 +1,31 @@
+{
+  "ts": "2027-01-01T19:14:05.571Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: stage-9 re-test PASS on merged tree bd315427 (digest 384e02b6)",
+  "body": "Stage 9 re-test repeated on the newly merged tree HEAD bd315427 (second origin/main merge, 3 docs/roadmap-only commits f3e3ffb6/756ff658/11353c24; diff 41d5ec79..bd315427 touches only docs/roadmap, the change factory log/report and board messages). No test file was modified; only the report header/digest/durations were refreshed. All suites re-run green: orchestration 958 passed (plan_builder 95%, commands 92%, orchestration 92%), combined change target 202 passed 2 ephemeral schemathesis skips, --with schemathesis contract 130 passed, demo suites 140 passed, security combined 75 passed 1 optional cedarpy skip, ruff/format/mypy clean, openspec validate --strict valid, Redocly OpenAPI valid 0 warnings, AsyncAPI valid 6 pre-existing warnings. Digest after last edit: 384e02b68708184bf633f81b46196f965ac8ff06a4747fabe2b92af36c2a7991 (unchanged). Report: openspec/changes/bind-plan-items-to-their-site/factory/test-report.md. Re-review the accepted report against the merged tree.",
+  "refs": [
+    "openspec/changes/bind-plan-items-to-their-site/factory/test-report.md",
+    "tests/contract/test_plan_item_sites.py",
+    "tests/contract/test_orchestration_contract.py",
+    "tests/integration/test_plan_item_sites.py",
+    "tests/security/test_plan_item_sites.py",
+    "tests/contract/test_walking_skeleton_demo.py",
+    "tests/integration/test_walking_skeleton_demo.py",
+    "tests/security/test_walking_skeleton_demo.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "bind-plan-items-to-their-site",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6092"
+}

@@ -26,18 +26,23 @@ from galaxy_common.scheduling_config import (
     parse_scheduling_defaults,
 )
 from galaxy_common.testing import make_api_event
-from orchestration import reads, repository
+from orchestration import manual_tasks, plan_builder, reads, repository
 
 from .conftest import (
     ITEM_ID,
+    PATTERN_ID,
     PLAN_ID,
     PRODUCT_ORDER_ID,
     SERVICE_ORDER_ID,
     SERVICE_ORDER_ITEM_ID,
+    SPEC_ID,
+    resolved_pattern,
     seed_fallout_task,
     seed_item,
     seed_order_status,
     seed_plan,
+    service_order,
+    service_order_item,
 )
 from .principals import ORDER_OPERATIONS, PM
 
@@ -465,16 +470,33 @@ def test_filter_injection_as_a_valid_length_value_is_bound(dsql: Any) -> None:
     )
     assert result["statusCode"] == 200
     assert _body(result) == []
-    # The value reached the query as a bound parameter (never in the SQL
-    # text); the plan-collection statements are the ones carrying it.
-    bound = False
-    for sql, params in dsql.executed:
-        assert "UNION" not in sql
+    # No caller value is ever spliced into SQL text: the injection string
+    # appears in no executed statement.
+    for sql, _params in dsql.executed:
         assert injection not in sql
-        if "orchestration_plan" in sql and params:
-            assert any(injection == str(param) for param in params)
-            bound = True
-    assert bound
+    # The value reached the plan-collection statements as a bound parameter
+    # (never in the SQL text), and those statements are UNION-free — the
+    # filter cannot alter their shape.
+    plan_statements = [
+        (sql, params)
+        for sql, params in dsql.executed
+        if "orchestration_plan" in sql and params
+    ]
+    assert plan_statements
+    for sql, params in plan_statements:
+        assert "UNION" not in sql
+        assert any(injection == str(param) for param in params)
+    # The read path's only UNION-bearing statement is the fixed
+    # identity-directory scope query the Cedar gate runs (effective customer
+    # coverage, galaxy_common.directory). It is not caller-controlled, carries
+    # none of the filter's value, and is the sole statement allowed to contain
+    # UNION ALL.
+    for sql, params in dsql.executed:
+        if "UNION" in sql:
+            assert "identity_customer_assignment" in sql
+            assert "identity_user_group_member" in sql
+            assert "UNION ALL" in sql
+            assert injection not in [str(param) for param in params]
 
 
 def test_unknown_fields_attribute_is_400(dsql: Any) -> None:
@@ -1616,3 +1638,393 @@ def test_fakedb_applies_manual_task_ddl_defaults(dsql: Any) -> None:
     assert loaded is not None
     assert loaded["state"] == "open"
     assert loaded["characteristics"] == []
+
+
+# ==========================================================================
+# Site on the read surface (bind-plan-items-to-their-site task 1.3)
+# ==========================================================================
+
+_SITE_RETRY: dict[str, Any] = {
+    "maxAttempts": 3,
+    "initialInterval": "PT30S",
+    "backoffCoefficient": 2.0,
+    "maxInterval": "PT15M",
+}
+
+
+def _four_step_non_fan_out_steps() -> list[dict[str, Any]]:
+    """The spec's four-step pattern (R1.1) with no per-site fan-out group."""
+    return [
+        {
+            "id": "pilot-check",
+            "kind": "manualTask",
+            "assigneeRole": "orderOperations",
+            "taskType": "pilotCheck",
+            "dependsOn": [],
+            "retryPolicy": _SITE_RETRY,
+            "timeout": "P3D",
+            "ponr": False,
+        },
+        {
+            "id": "cosmos-activate",
+            "kind": "callSystem",
+            "system": "cosmos",
+            "operation": "activateService",
+            "completionMode": "callback",
+            "dependsOn": ["pilot-check"],
+            "retryPolicy": _SITE_RETRY,
+            "timeout": "P10D",
+            "ponr": False,
+        },
+        {
+            "id": "oso-activate",
+            "kind": "callSystem",
+            "system": "oso",
+            "operation": "activateService",
+            "completionMode": "callback",
+            "dependsOn": ["pilot-check"],
+            "retryPolicy": _SITE_RETRY,
+            "timeout": "P10D",
+            "ponr": False,
+        },
+        {
+            "id": "service-live",
+            "kind": "callSystem",
+            "system": "nrm",
+            "operation": "startCharging",
+            "completionMode": "sync",
+            "dependsOn": ["oso-activate"],
+            "retryPolicy": _SITE_RETRY,
+            "timeout": "P3D",
+            "ponr": True,
+        },
+    ]
+
+
+def _product_order() -> dict[str, Any]:
+    """The minimal product-ordering read the plan builder consumes (anchors
+    and one item, no dependency edges)."""
+    return {
+        "id": PRODUCT_ORDER_ID,
+        "href": f"/tmf-api/productOrderingManagement/v5/productOrder/{PRODUCT_ORDER_ID}",
+        "@type": "ProductOrder",
+        "state": "inProgress",
+        "creationDate": "2027-01-15T00:00:00Z",
+        "requestedCompletionDate": "2027-03-31T00:00:00Z",
+        "productOrderItem": [
+            {
+                "id": "1",
+                "action": "add",
+                "product": {
+                    "@type": "Product",
+                    "productSpecification": {"id": SPEC_ID},
+                },
+            }
+        ],
+    }
+
+
+def _build_three_site_plan(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    publisher: Any,
+    product_ordering: Any,
+) -> tuple[str, list[dict[str, Any]]]:
+    """Build the 12-item three-site plan through the real builder, so the
+    read surface is pinned against a plan whose items actually carry their
+    recorded site (task 1.1's binding)."""
+    product_ordering.orders[PRODUCT_ORDER_ID] = _product_order()
+    catalog.spec_refs[SPEC_ID] = PATTERN_ID
+    catalog.patterns[PATTERN_ID] = resolved_pattern(
+        version=1, steps=_four_step_non_fan_out_steps()
+    )
+    upstream.orders[SERVICE_ORDER_ID] = service_order(
+        items=[
+            service_order_item(item_id="soi-a", spec_id=SPEC_ID, sites=["site-a"]),
+            service_order_item(item_id="soi-b", spec_id=SPEC_ID, sites=["site-b"]),
+            service_order_item(item_id="soi-c", spec_id=SPEC_ID, sites=["site-c"]),
+        ]
+    )
+    result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-site-reads"
+    )
+    assert result.created is True
+    assert len(result.items) == 12
+    return str(result.plan["id"]), result.items
+
+
+def test_orchestration__reads_events_manual_tasks_carry_site__reading_a_plan_item_reports_its_recorded_site(
+    dsql: Any,
+) -> None:
+    """R3.1: ``job_to_resource`` and ``GET /job/{id}`` report ``siteId``
+    ``site-a`` for an item recording ``site-a``."""
+    seed_plan(dsql)
+    seed_item(dsql, item_id=ITEM_ID, site_id="site-a", state="running")
+    item = repository.load_item(dsql, ITEM_ID)
+    assert item is not None
+    assert reads.job_to_resource(item)["siteId"] == "site-a"
+
+    result = reads.retrieve_job_handler(
+        make_api_event(method="GET", path=f"{BASE}/job/{ITEM_ID}"), None
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert body["id"] == ITEM_ID
+    assert body["siteId"] == "site-a"
+
+
+def test_orchestration__reads_events_manual_tasks_carry_site__plan_items_are_filterable_by_site(
+    dsql: Any, upstream: Any, catalog: Any, publisher: Any, product_ordering: Any
+) -> None:
+    """R3.2: filtering the 12-item three-site plan by ``siteId`` ``site-a``
+    returns exactly the ``pilot-check``, ``cosmos-activate``,
+    ``oso-activate`` and ``service-live`` items of ``site-a`` with
+    ``X-Total-Count`` 4 and ``X-Result-Count`` 4, over the existing bound
+    ``site_id = %s`` predicate."""
+    plan_id, items = _build_three_site_plan(
+        dsql, upstream, catalog, publisher, product_ordering
+    )
+    assert {item["site_id"] for item in items} == {"site-a", "site-b", "site-c"}
+    expected_steps = {
+        "pilot-check",
+        "cosmos-activate",
+        "oso-activate",
+        "service-live",
+    }
+    dsql.executed.clear()
+
+    result = reads.list_job_handler(
+        make_api_event(method="GET", path=f"{BASE}/job", query_string="siteId=site-a"),
+        None,
+    )
+    assert result["statusCode"] == 200
+    headers = {key.lower(): value for key, value in result["headers"].items()}
+    assert headers["x-total-count"] == "4"
+    assert headers["x-result-count"] == "4"
+    body = _body(result)
+    assert len(body) == 4
+    assert {job["stepId"] for job in body} == expected_steps
+    assert {job["siteId"] for job in body} == {"site-a"}
+    assert {job["serviceOrderItemId"] for job in body} == {"soi-a"}
+
+    subresource = reads.list_process_flow_job_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/processFlow/{plan_id}/job",
+            query_string="siteId=site-a",
+        ),
+        None,
+    )
+    assert subresource["statusCode"] == 200
+    sub_headers = {key.lower(): value for key, value in subresource["headers"].items()}
+    assert sub_headers["x-total-count"] == "4"
+    assert sub_headers["x-result-count"] == "4"
+    sub_body = _body(subresource)
+    assert {job["stepId"] for job in sub_body} == expected_steps
+    assert {job["siteId"] for job in sub_body} == {"site-a"}
+
+    # The existing bound predicate: the site value is a parameter and never
+    # appears in the SQL text.
+    site_predicates = [
+        (sql, params) for sql, params in dsql.executed if "site_id = %s" in sql
+    ]
+    assert site_predicates
+    for sql, params in site_predicates:
+        assert "site-a" not in sql
+        assert params is not None
+        assert "site-a" in params
+    assert all("site-a" not in sql for sql, _params in dsql.executed)
+
+
+def test_orchestration__reads_events_manual_tasks_carry_site__stored_without_site_plan_filter_matches_nothing(
+    dsql: Any,
+) -> None:
+    """R3.2 edge: a plan stored without sites filtered by ``siteId`` matches
+    zero items (``X-Total-Count`` 0, ``X-Result-Count`` 0)."""
+    seed_plan(dsql)
+    seed_item(dsql, item_id="pi-1", service_order_item_id="soi-a", site_id=None)
+    seed_item(dsql, item_id="pi-2", service_order_item_id="soi-b", site_id=None)
+
+    across_plans = reads.list_job_handler(
+        make_api_event(method="GET", path=f"{BASE}/job", query_string="siteId=site-a"),
+        None,
+    )
+    assert across_plans["statusCode"] == 200
+    assert _body(across_plans) == []
+    headers = {key.lower(): value for key, value in across_plans["headers"].items()}
+    assert headers["x-total-count"] == "0"
+    assert headers["x-result-count"] == "0"
+
+    subresource = reads.list_process_flow_job_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/processFlow/{PLAN_ID}/job",
+            query_string="siteId=site-a",
+        ),
+        None,
+    )
+    assert subresource["statusCode"] == 200
+    assert _body(subresource) == []
+    sub_headers = {key.lower(): value for key, value in subresource["headers"].items()}
+    assert sub_headers["x-total-count"] == "0"
+    assert sub_headers["x-result-count"] == "0"
+
+
+def test_orchestration__reads_events_manual_tasks_carry_site__item_without_site_reports_no_site(
+    dsql: Any,
+) -> None:
+    """R3.3: an item stored without a site reports no ``siteId`` attribute —
+    on the job read and on the embedded jobs of the plan read."""
+    seed_plan(dsql)
+    seed_item(dsql, item_id=ITEM_ID, site_id=None)
+    result = reads.retrieve_job_handler(
+        make_api_event(method="GET", path=f"{BASE}/job/{ITEM_ID}"), None
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert body["id"] == ITEM_ID
+    assert "siteId" not in body
+
+    plan = reads.retrieve_process_flow_handler(
+        make_api_event(method="GET", path=f"{BASE}/processFlow/{PLAN_ID}"), None
+    )
+    assert plan["statusCode"] == 200
+    jobs = _body(plan)["job"]
+    assert len(jobs) == 1
+    assert all("siteId" not in job for job in jobs)
+
+
+def test_orchestration__stored_plans_are_not_rewritten__stored_without_site_plan_reads_back_unchanged(
+    dsql: Any,
+) -> None:
+    """R4.1: a stored-without-site plan reads back unchanged — every item
+    still reports no site, the item count is unchanged, and nothing is
+    written."""
+    seed_plan(dsql)
+    seed_item(
+        dsql,
+        item_id="pi-1",
+        service_order_item_id="soi-a",
+        site_id=None,
+        step_id="pilot-check",
+    )
+    seed_item(
+        dsql,
+        item_id="pi-2",
+        service_order_item_id="soi-b",
+        site_id=None,
+        step_id="pilot-check",
+    )
+    before = {row["id"]: dict(row) for row in dsql.tables["orchestration_plan_item"]}
+    dsql.executed.clear()
+
+    plan_result = reads.retrieve_process_flow_handler(
+        make_api_event(method="GET", path=f"{BASE}/processFlow/{PLAN_ID}"), None
+    )
+    assert plan_result["statusCode"] == 200
+    plan_body = _body(plan_result)
+    assert len(plan_body["job"]) == 2
+    assert all("siteId" not in job for job in plan_body["job"])
+
+    jobs_result = reads.list_process_flow_job_handler(
+        make_api_event(method="GET", path=f"{BASE}/processFlow/{PLAN_ID}/job"), None
+    )
+    assert jobs_result["statusCode"] == 200
+    jobs_body = _body(jobs_result)
+    assert len(jobs_body) == 2
+    assert all("siteId" not in job for job in jobs_body)
+
+    assert len(dsql.tables["orchestration_plan_item"]) == 2
+    after = {row["id"]: dict(row) for row in dsql.tables["orchestration_plan_item"]}
+    assert after == before
+    for sql, _params in dsql.executed:
+        assert sql.lstrip().upper().startswith(("SELECT", "WITH"))
+
+
+def test_orchestration__plan_read_reports_attributes_and_omits_process_flow_specification__reading_a_plan_reports_no_process_flow_specification(
+    dsql: Any,
+) -> None:
+    """R5.1: the plan read reports its identity, state, service order,
+    product order, generation, jeopardy and embedded items and carries no
+    ``processFlowSpecification``."""
+    seed_plan(dsql, state="active", generation=2, jeopardy=True)
+    seed_item(dsql, item_id=ITEM_ID, site_id="site-a")
+    result = reads.retrieve_process_flow_handler(
+        make_api_event(method="GET", path=f"{BASE}/processFlow/{PLAN_ID}"), None
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    for attribute in (
+        "id",
+        "href",
+        "@type",
+        "state",
+        "serviceOrderId",
+        "productOrderId",
+        "generation",
+        "jeopardy",
+    ):
+        assert attribute in body, attribute
+    assert body["id"] == PLAN_ID
+    assert body["href"] == f"{BASE}/processFlow/{PLAN_ID}"
+    assert body["@type"] == "ProcessFlow"
+    assert body["state"] == "active"
+    assert body["serviceOrderId"] == SERVICE_ORDER_ID
+    assert body["productOrderId"] == PRODUCT_ORDER_ID
+    assert body["generation"] == 2
+    assert body["jeopardy"] is True
+    assert len(body["job"]) == 1
+    assert body["job"][0]["id"] == ITEM_ID
+    assert "processFlowSpecification" not in body
+
+
+def test_orchestration__plan_read_reports_attributes_and_omits_process_flow_specification__selecting_optional_attribute_returns_no_value(
+    dsql: Any,
+) -> None:
+    """R5.2: ``fields=processFlowSpecification`` returns 200 with the plan's
+    identity attributes and no ``processFlowSpecification`` value."""
+    seed_plan(dsql)
+    seed_item(dsql)
+    result = reads.retrieve_process_flow_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/processFlow/{PLAN_ID}",
+            query_string="fields=processFlowSpecification",
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert set(body) == {"id", "href", "@type", "state"}
+    assert "processFlowSpecification" not in body
+
+
+def test_orchestration__reads_events_manual_tasks_carry_site__site_id_stays_in_fields_allow_lists(
+    dsql: Any,
+) -> None:
+    """``siteId`` stays in ``_JOB_FIELDS`` and ``_MANUAL_TASK_FIELDS`` and
+    selects the recorded site on a job read."""
+    assert "siteId" in reads._JOB_FIELDS
+    assert "siteId" in manual_tasks._MANUAL_TASK_FIELDS
+    seed_plan(dsql)
+    seed_item(dsql, item_id=ITEM_ID, site_id="site-a")
+    result = reads.retrieve_job_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/job/{ITEM_ID}",
+            query_string="fields=siteId",
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert set(body) == {
+        "id",
+        "href",
+        "@type",
+        "state",
+        "processFlowId",
+        "siteId",
+    }
+    assert body["siteId"] == "site-a"

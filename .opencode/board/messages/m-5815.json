@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T14:21:31.660Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "bind-plan-items-to-their-site: review-security PASS from security-reviewer",
+  "body": "Independent security review of the bind-plan-items-to-their-site implementation: 0 blocker, 0 major, 2 minor advisories and 1 nit (advisory disposition). Verified in code: bound_site/bind_item_site pure and called after expand()->validate_sample (^[A-Za-z0-9._-]{1,64}$, MAX_SITES 100, MAX_EXPANDED_ITEMS 500) at both insert paths (plan_builder.py:615/791, commands.py:1080/1231); bound-parameter SQL only (repository.py:562 site_id = %s, positional INSERT :1488) with no UPDATE naming site_id; viewOrchestrationData/orchestrationCommand Cedar gates unchanged and fail-closed with customerProjectManager absent (identity-stack.ts:365,375-378); no site in logs and assert_no_secrets intact on the full outbox envelope and payloads (events.py:420, item_execution.py:746,1002,1430,1880,1973); hub SSRF guard + quote(value, safe='') + data-only JSONata mapping unchanged (invoke.py:271-277,485,534); callback HMAC + 5-minute replay window unchanged (receiver.py:49,116,124-125); closed Pydantic command payloads prevent mass assignment; description-only contract edits; no infra/migration/package/apps/agents/generated-client diff; infra synth exit 0 with 0 AwsSolutions findings. Threat-model V-1..V-11 confirmed against tests and code; V-12 confirmed for test-stage and offline-synth evidence with the release leg pending at task 5.1 (not claimed passed). Residual risks R-1..R-7 re-confirmed. Digest unchanged before/after (834b49865edc1e232240b20e4647a2d4fd0e18d43345414a62a20cc623a8a72b). Remaining risk: pre-existing moderate pillow advisory (no fix version, unreachable from changed paths) and two documentation/record nits; operator-gated live evidence pending at task 5.1.",
+  "refs": [],
+  "to": [],
+  "change": "bind-plan-items-to-their-site",
+  "run": "62662937-4ee9-4904-81ef-cfeeb6dd9a24",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5815"
+}
