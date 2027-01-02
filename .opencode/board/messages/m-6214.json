@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-02T00:58:25.521Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-6177",
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified fixed and released. Dockerfile CMD is /app/.venv/bin/python -m galaxy_sample_agent.runtime.app (no uv at runtime). Deploy stage run c358b899: attempt 1 exited 1 at docker push (unexpected EOF) before any AgentRuntime change set; supervisor granted one retry; attempt 2 exited 0 'Released 2597de81 to dev. Smoke test passed.' Galaxy-dev-AgentRuntime CREATE_COMPLETE with 13 changes (gateway, two OpenAPI targets, gateway-guard interceptor, SampleAgentRuntime, execution role, galaxy-agent-tool-audit table) and the shared smoke test passed. No deletion or replacement; no standing-charge resource. 9.2 live smoke legs are operator-pending (need aws CLI sign-in/secret read) with exact steps in factory/deploy-report.md §6. Closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6214"
+}
