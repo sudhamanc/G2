@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T04:16:56.613Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: merged into main (3d76ac4e, PR #12)",
+  "body": "PR #12 merged into main at 3d76ac4e (head 199a22d0, --match-head-commit; CI agent-evals green). Archive at openspec/changes/archive/2027-01-01-assign-projects-through-user-groups; specs synced (identity-access 22, project-management 58, project-portal 30, studio 34 requirements). Dev released a06da478, post-release live verification PASS; no re-release after the docs/ui-kit main merge per the coordinator. Verification before merge: evidence check green (digest bff96773, testRun c01e5c7d:1, validationRun 0d1e1b97:1), dispatch --verify 2872fcaf passed (466 files). Roadmap row 33 can be marked done and the reservation released. Stray factory temp .dispatch-check.tmp moved out of the repo to /private/var/folders/2q/m9zz4csj0rs2lyfr3_09l1wc0000gn/T/opencode/dispatch-check-assign-projects-through-user-groups.tmp for human removal.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "archive",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6453"
+}
