@@ -2,8 +2,8 @@
 router (design §4 — task 4.1).
 
 The project-management stack (``infra/lib/project-management-stack.ts``) wires
-the twenty-five contract routes of ``galaxy-dev-project-management`` (the base
-path ``/tmf-api/projectManagement/v5``) to **one** Lambda whose entry point is
+the contracted routes of ``galaxy-dev-project-management`` (the base path
+``/tmf-api/projectManagement/v5``) to **one** Lambda whose entry point is
 ``project_management.router.handler``. This module dispatches by base path
 then resource + method, to the per-route ``tmf_handler`` handlers; each
 per-route handler then does its own full ``tmf_handler`` processing
@@ -41,6 +41,8 @@ per-route handler then does its own full ``tmf_handler`` processing
 | ``POST /statusReport``                                    | ``generateStatusReport`` |
 | ``GET /statusReport/{id}``                                | ``getStatusReport`` |
 | ``POST /statusReport/{id}/export``                        | ``exportStatusReport`` |
+| ``GET /groupQueue``                                       | ``listGroupQueue`` (additive, contract 1.6.0) |
+| ``GET /assignmentTarget``                                 | ``listAssignmentTarget`` (additive, contract 1.6.0) |
 | anything else                                             | TMF-shaped 404 |
 
 The nine add-project-reporting-and-appointments operations (the ``appointment``
@@ -170,6 +172,18 @@ def _match_handler(path: str, method: str) -> _Handler | None:
         # add-pm-assignment-and-checklists (task 6.2): the shared claim pool.
         if not tail and method == "GET":
             return assignment.list_unassigned_queue_handler
+        return None
+    if resource == "groupQueue":
+        # assign-projects-through-user-groups (task 4.4): the group queue
+        # read (contracts/openapi/project-management.yaml 1.6.0) — GET only.
+        if not tail and method == "GET":
+            return assignment.list_group_queue_handler
+        return None
+    if resource == "assignmentTarget":
+        # assign-projects-through-user-groups (task 4.4): the eligible-target
+        # read (contracts 1.6.0) — GET only.
+        if not tail and method == "GET":
+            return assignment.list_assignment_target_handler
         return None
     if resource == "projectAssignmentRule":
         # add-pm-assignment-and-checklists (task 6.3): the rule CRUD.

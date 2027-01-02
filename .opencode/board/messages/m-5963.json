@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T16:55:01.919Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: dispatched hld to solution-architect",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "04059ebd-c109-4f5e-bbe2-432d63087a78",
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5963"
+}

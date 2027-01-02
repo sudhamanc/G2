@@ -34,11 +34,11 @@ const PM2 = { sub: 'pm-2', groups: [ROLES.customerProjectManager] };
 function followUpsFixture(overrides: Partial<FollowUpsAggregate> = {}): FollowUpsAggregate {
   return {
     projects: [
-      { id: 'proj-1', name: 'Acme enterprise rollout', customerExternalId: 'ext-cust-9', state: 'active', executionReadiness: 'pending' },
+      { id: 'proj-1', name: 'Acme enterprise rollout', customerExternalId: 'ext-cust-9', state: 'active', executionReadiness: 'pending', ownerDisplayName: 'pm-1@example.internal' },
     ],
     tasks: [
-      { id: 't-1', title: 'Confirm Site A access window', customerProjectId: 'proj-1', status: 'open', dueDate: '2026-12-20T00:00:00Z', overdue: false },
-      { id: 't-2', title: 'Collect final drawings', customerProjectId: 'proj-1', status: 'inProgress', dueDate: '2026-12-01T00:00:00Z', overdue: true },
+      { id: 't-1', title: 'Confirm Site A access window', customerProjectId: 'proj-1', status: 'open', dueDate: '2026-12-20T00:00:00Z', overdue: false, ownerDisplayName: 'pm-1@example.internal' },
+      { id: 't-2', title: 'Collect final drawings', customerProjectId: 'proj-1', status: 'inProgress', dueDate: '2026-12-01T00:00:00Z', overdue: true, ownerDisplayName: 'pm-1@example.internal' },
     ],
     ...overrides,
   };
@@ -174,5 +174,33 @@ describe('/follow-ups (task 10.8 revised spec)', () => {
 
   it('keeps the fallback poll at 30000 ms', () => {
     expect(FALLBACK_POLL_MS).toBe(30_000);
+  });
+
+  it('shows owners by display name on follow-up projects and tasks', async () => {
+    await renderRoute('/follow-ups', { user: PM1, pm: followUpsClient().pm });
+    // Both panels render the owner from the response's ownerDisplayName field.
+    expect(await screen.findByTestId('followup-project-owner-proj-1')).toHaveTextContent('pm-1@example.internal');
+    expect(screen.getByTestId('followup-task-owner-t-1')).toHaveTextContent('pm-1@example.internal');
+    expect(screen.getByTestId('followup-task-owner-t-2')).toHaveTextContent('pm-1@example.internal');
+  });
+
+  it('shows an identifier-only owner as its identifier and a missing label as unassigned', async () => {
+    const fixture = followUpsClient(() => ({
+      projects: [
+        { id: 'proj-1', name: 'Acme enterprise rollout', customerExternalId: 'ext-cust-9', state: 'active', ownerDisplayName: 'pm-noemail' },
+        { id: 'proj-2', name: 'Globex rollout', customerExternalId: 'ext-cust-4', state: 'active' },
+      ],
+      tasks: [
+        { id: 't-1', title: 'Confirm Site A access window', customerProjectId: 'proj-1', status: 'open', overdue: false, ownerDisplayName: 'pm-noemail' },
+        { id: 't-2', title: 'Collect final drawings', customerProjectId: 'proj-1', status: 'open', overdue: false },
+      ],
+    }));
+    await renderRoute('/follow-ups', { user: PM1, pm: fixture.pm });
+    // Neither a name nor an email is recorded: the identifier is the display name.
+    expect(await screen.findByTestId('followup-project-owner-proj-1')).toHaveTextContent('pm-noemail');
+    expect(screen.getByTestId('followup-task-owner-t-1')).toHaveTextContent('pm-noemail');
+    // A missing label is never fabricated from another field.
+    expect(screen.getByTestId('followup-task-owner-t-2')).toHaveTextContent('unassigned');
+    expect(screen.getByTestId('followup-task-owner-t-2')).not.toHaveTextContent('pm-noemail');
   });
 });

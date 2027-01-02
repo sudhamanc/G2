@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T02:24:26.194Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: test PASS from test-engineer",
+  "body": "Reconciled the three main-merged test guards under the coordinator grant on HEAD 2f2a4f62. M-1 (tests/contract/test_studio_shell_and_admin.py, 10/10): identity-access contract digest updated to current merged 1.4.0 digest; the no-contract-delta proof moved to the Studio admin change's fixed range constants (STUDIO_CHANGE_BASE=896ec001, STUDIO_CHANGE_HEAD=9ee9e47d, git diff over contracts empty) with current-tree untracked-contracts guard, CONTRACT_FILE_COUNT=36, model-registry/asyncapi digests and generated-client sync unchanged. M-2 (tests/security/test_studio_shell_and_admin.py, 15/15): the fixed-range _added_lines Studio-admin proof unchanged and not widened; stale literal positives replaced with live current-tree checks for exact connect-src construction, only one literal connect array (Studio [signIn]), Portal portalConnect from [signIn, documents] plus exactly one guarded wss:// live host and no wildcard, exact Studio/Portal API picks and runtime-config VITE_ keys, apiKey/APPSYNC_API_KEY/events-api-key/SecretValue absent, no IAM/secret/SSM/SQS/Lambda construct beyond WebApp with one each of s3.Bucket/CloudFront Distribution/ResponseHeadersPolicy/Function and WAF PolicyStatement. M-3 (tests/integration/test_plan_item_sites.py, 31 alone): env snapshot before harness imports, harness-default delta captured after SimulatorHarness setup and process env restored immediately so collection mutates nothing; module-scoped autouse _harness_environment fixture re-applies the delta only for this module's tests and restores afterwards; import-time AWS credential pop loop removed; no test/assertion changed and test_agent_runtime_and_mcp_gateway.py git diff empty. Verification on final tree: studio contract 10/10, studio security 15/15, plan+agent both orders 70 passed/1 skipped, all three integration files 79 passed/1 skipped, all three contract files 47, all three security files 61; change suites fresh: py-common 738, identity 433, PM 1427, Schemathesis identity 43 and PM 326, user-group/ATG contracts 70, Cedarpy 33/33 both orders + 41 + 34, integration 22, affected PM 100, migrations 17+13, api-clients 22, ui-kit 147, portal 290, Studio 766, infra 902 (37 suites), Playwright 21 + 12; openspec strict valid; matrix 136 rows all PASS. factory/test-report.md updated to PASS with merged digest d38eb0a34f033bd28b1c30dbc12184ec6261f5d6d47ce9492dd1559fa5eaa802, Run line 2f2a4f62, a Merged-tree reconciliation section listing every moved assertion and why, M-1/M-2/M-3 fixed and verified, no live security check removed or weakened (both reviews to confirm). Only the three granted test files and the report changed.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "c0efe8e3-fd6e-478a-a738-7f1434dd5935",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6323"
+}

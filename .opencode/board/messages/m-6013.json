@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T17:16:36.922Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5935",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "D-2 fixed with the coordinator's extension of row 33 Writes. tests/integration/test_pm_assignment_target_coverage.py changed at line 472 only: history[0]['actor_user_id'] == 'r0000000-0000-4000-8000-000000000001' (the seeded priority-1 rule id, design rule-mode actor str(rule['id'])); git diff is exactly one line and every other delivered assertion is untouched. Fresh run: uv run pytest tests/integration/test_pm_assignment_target_coverage.py -q -> 13 passed, 0 failed. Verified; closing as raiser.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6013"
+}

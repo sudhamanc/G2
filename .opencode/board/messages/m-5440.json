@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T10:23:47.796Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Project ownership shape: owner_group_id beside owner_user_id, one owner at a time",
+  "body": "Project ownership: project_customer_project gains nullable owner_group_id uuid beside the delivered owner_user_id; CHECK at most one non-null; conditional UPDATE matches the previous owner in either column and clears the other; shared unassigned queue re-keyed to both NULL; new partial index (owner_group_id, created_at). History and the assignment event carry the group owner (ownerGroupId/previousOwnerGroupId, person fields nullable); the delivered bridge skips null owners so routing is unchanged (group assignment reaches /projects/{projectId} only; a claim reaches the project channel and the claimant's follow-ups). Refs ADR-0053 decisions 1-2, design.md D1/D2/D14. Alternatives rejected: owner kind+id pair (loses typed uuid, changes every delivered owner read); separate ownership table (join, second OCC point, second partial index); owner object in jsonb (not indexable in DSQL); two owners at once (m-5231).",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/design.md",
+    "docs/adr/0053-project-assignment-to-user-groups.md"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5440"
+}

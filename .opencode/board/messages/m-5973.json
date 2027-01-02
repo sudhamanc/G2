@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T16:58:38.407Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: dispatched validate-spec to spec-validator",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "0d1e1b97-2242-48bf-8040-3c7df2758404",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5973"
+}

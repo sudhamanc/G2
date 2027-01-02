@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T17:05:11.720Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review request ADR-0055-client — regenerated identity-access client descriptions",
+  "body": "Regenerated packages/api-clients after the contract ADR-0053 -> ADR-0055 renumbering. Changed file: packages/api-clients/src/generated/identity-access.ts (2 JSDoc @description lines, ADR-0053 -> ADR-0055 only); project-management.ts and tests/codegen-output.test.mjs needed no change (no ADR-0053 text in project-management.ts, no ADR assertion in the test). No type or operation change. Checks: npm --prefix packages/api-clients run codegen idempotent (2/2 diff unchanged on second run), grep -n 0053 returns nothing, lint/typecheck/test PASS (22/22). Please confirm idempotent codegen and that no generated client outside the targets changed.",
+  "refs": [
+    "packages/api-clients/src/generated/identity-access.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5990",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T17:36:51.699Z"
+}

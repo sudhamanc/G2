@@ -1,0 +1,27 @@
+{
+  "ts": "2027-01-01T13:19:49.753Z",
+  "author": "backend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: group-target rule CRUD context — extra_context targetGroup is a reserved key",
+  "body": "design.md:2047-2051 tells _authorize_rule_values to pass extra_context={\"targetGroup\": target_group_id} for a group-target rule. galaxy_common.policy._RESERVED_CONTEXT_KEYS (policy.py:113-124) includes targetGroup, so authorize() raises ValueError before any VP call or audit write (task 1.2 reserved it deliberately). The dedicated parameter target_group=target_group_id is valid and yields context[\"targetGroup\"] without the ValueError. Task 1.5's FakePolicyClient models the targetUserId has-guard and records targetGroup from the dedicated parameter; task 4.x/3.x rule CRUD should pass target_group=, not extra_context. Ask: correct the design wording (or confirm the intended call shape).",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/design.md",
+    "packages/py-common/src/galaxy_common/policy.py"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5733",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2027-01-01T13:31:02.566Z"
+}

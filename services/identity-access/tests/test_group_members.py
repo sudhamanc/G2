@@ -192,6 +192,7 @@ def test_group_admin_adds_existing_user_201_location_and_read_back(
         "href": f"{BASE}/user/pm-2",
         "@type": "User",
     }
+    assert body["displayName"] == "pm-2@example.internal"
     assert body["addedAt"]
     assert body["href"] == f"{BASE}/userGroupMember/{body['id']}"
     assert resp.headers["Location"] == body["href"]
@@ -282,6 +283,7 @@ def test_admin_adds_and_removes_member_of_any_group_with_audit_correlation(
     assert added["statusCode"] == 201
     body = json.loads(added["body"])
     assert added["headers"]["location"] == body["href"]
+    assert body["displayName"] == "pm-2@example.internal"
     assert len(_member_rows(dsql)) == 1
 
     removed = handler(
@@ -949,5 +951,111 @@ def test_missing_idempotency_key_is_400(
     body = json.loads(result["body"])
     assert body["code"]
     assert body["reason"] == "MissingIdempotencyKey"
+    assert _member_rows(dsql) == []
+    assert _audit_rows(dsql) == []
+
+
+# ---------------------------------------------------------------------------
+# Member display names on POST /userGroupMember
+# (assign-projects-through-user-groups 3.2)
+# ---------------------------------------------------------------------------
+
+
+class _FailingConn:
+    """Delegates to a FakeDSQL but raises on the named SQL fragments."""
+
+    def __init__(self, conn: FakeDSQL, fail_fragments: tuple[str, ...]) -> None:
+        self._conn = conn
+        self._fail_fragments = fail_fragments
+
+    def execute(self, sql: str, params: Any = None) -> Any:
+        if any(fragment in sql for fragment in self._fail_fragments):
+            raise RuntimeError("DSQL unavailable")
+        return self._conn.execute(sql, params)
+
+    def transaction(self) -> Any:
+        return self._conn.transaction()
+
+
+class _FailingProvider:
+    """Provider whose connection fails on the given SQL fragments."""
+
+    def __init__(self, conn: FakeDSQL, fail_fragments: tuple[str, ...]) -> None:
+        self._conn = _FailingConn(conn, fail_fragments)
+
+    def connect(self) -> _FailingConn:
+        return self._conn
+
+    def invalidate(self, conn: Any) -> None:
+        pass
+
+
+def test_added_member_carries_display_name_precedence(
+    dsql: FakeDSQL, group_policy: GroupPolicyClient
+) -> None:
+    """``POST /userGroupMember`` returns a ``UserGroupMember`` carrying the
+    directory-resolved ``displayName`` (recorded name, else email, else
+    identifier), each in one batched ``identity_user`` read."""
+    dsql.seed_user(
+        "sub-pm-name", email="ignored@example.internal", display_name="  Ann  "
+    )
+    dsql.seed_user("sub-pm-2", email="pm-2@example.internal")
+    dsql.seed_user("sub-pm-noemail", email=None)
+    group_id = _seed_group(dsql)
+
+    expected = {
+        "sub-pm-name": "Ann",
+        "sub-pm-2": "pm-2@example.internal",
+        "sub-pm-noemail": "sub-pm-noemail",
+    }
+    with use_caller(GROUP_ADMIN):
+        for user_id, label in expected.items():
+            resp = create_user_group_member(
+                _request(
+                    "POST",
+                    MEMBER_PATH,
+                    body={"group": {"id": str(group_id)}, "user": {"id": user_id}},
+                )
+            )
+            assert resp.status == 201
+            assert resp.body["displayName"] == label
+            assert resp.body["user"]["id"] == user_id
+            assert set(resp.body) == {
+                "id",
+                "href",
+                "@type",
+                "group",
+                "user",
+                "displayName",
+                "addedAt",
+            }
+
+    executed = dsql.sql_for("AS display_name")
+    assert len(executed) == 3
+    for sql, params in executed:
+        assert "FROM identity_user u WHERE u.user_id = ANY(%s)" in sql
+        assert len(params[0]) == 1
+
+
+def test_add_member_directory_failure_is_503_and_rolls_back(
+    moto_table: str, dsql: FakeDSQL, group_policy: GroupPolicyClient
+) -> None:
+    """A directory failure while resolving the added member's display name
+    fails closed 503 ``ServiceUnavailable`` and rolls the membership and its
+    audit row back."""
+    _seed_active_user(dsql, "pm-2")
+    group_id = _seed_group(dsql)
+    deps.set_provider(_FailingProvider(dsql, ("AS display_name",)))
+    with use_caller(GROUP_ADMIN), pytest.raises(TmfApiError) as exc_info:
+        create_user_group_member(
+            _request(
+                "POST",
+                MEMBER_PATH,
+                body={"group": {"id": str(group_id)}, "user": {"id": "pm-2"}},
+            )
+        )
+    assert exc_info.value.kind is TmfErrorKind.DOWNSTREAM_UNAVAILABLE
+    assert exc_info.value.reason == "ServiceUnavailable"
+    assert exc_info.value.message == "The identity directory is unreachable"
     assert _member_rows(dsql) == []
     assert _audit_rows(dsql) == []

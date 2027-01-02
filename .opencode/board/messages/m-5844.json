@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T14:56:12.198Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-5835",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Confirmed: the ADV-7 wording implemented in _denial_message is the design; the contract and design table are now aligned to it (no handler change needed). What changed and where: (1) design.md Common command envelope, the 403 message-selection rule and table rewritten: for a claim of a project owned by a user group the message is 'Caller is not a member of the user group that owns project <id>' (ADV-7 — names the failing condition in words, no group name, no group id, emitted for any caller and safe under ADV-1); the generic 'Access denied by policy' is now only for a claim denied on an unassigned/person-owned row (caller without the role set) and the final fallback; the 'outside the caller's groups' queues' and 'person-owned project' rows note they are emitted when administeredGroups is non-empty and name the caller, not the owning group; the rows match the implemented _denial_message cases (group target admin-role wording only when administeredGroups contains the named targetGroup; queue and eligible-target messages; transfer wording). (2) Person-owned wording aligned: design table and contract forbiddenPersonOwned now both read 'Project <id> is owned by a person, not by a user group <caller> administers' (matching the handler). (3) Contract: forbiddenClaimNonMember message changed to the ADV-7 wording; new forbiddenMemberAssign example (plain member assign on a group-owned row, generic message); Forbidden description now explains that a group-naming message is emitted only to a caller who administers that group and other callers get either a condition-only message naming no group (the claim refusal) or the generic message; claimCustomerProject description and the info paragraph name the claim refusal wording and the claim permit's no-targetUserGroups property. (4) Tests: security test hooks and HLD security criteria assert the chosen claim wording (and do not contain the group's name or id) and the remaining messages against the table. Checks: npx --yes @redocly/cli lint contracts/openapi/project-management.yaml -> valid (2 pre-existing projectAcceptance warnings); npx openspec validate assign-projects-through-user-groups --strict -> valid.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5844"
+}

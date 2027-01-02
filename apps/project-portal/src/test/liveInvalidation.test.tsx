@@ -188,6 +188,7 @@ describe('existing mapping regression', () => {
     );
     expectKeys(keys, [
       ['project', 'proj-1'],
+      ['groupQueue'],
       ['queue'],
       ['oversight'],
       ['followUps', 'pm-3'],
@@ -312,6 +313,125 @@ describe('existing mapping regression', () => {
         PROJECT_CTX,
       ),
     ).toEqual([]);
+  });
+});
+
+describe('assignment event with user-group ownership (task 5.1)', () => {
+  /** Assignment payload with every owner field present (nulls explicit, per the asyncapi contract). */
+  function groupAssignmentEvent(assignment: Record<string, unknown>): LiveEvent {
+    return {
+      type: EVENT_TYPES.projectAssignmentChange,
+      subject: 'proj-1',
+      data: { customerProjectId: 'proj-1', assignment },
+    };
+  }
+
+  it('a group assignment event invalidates project, queue, groupQueue and oversight, never a group follow-ups key', () => {
+    const event = groupAssignmentEvent({
+      previousOwnerUserId: null,
+      previousOwnerGroupId: null,
+      ownerUserId: null,
+      ownerGroupId: 'g-1',
+      mode: 'assign',
+      actorUserId: 'galaxy-admin',
+    });
+    const keys = queryKeysForEvent(event, USER_CTX);
+
+    expectKeys(keys, [
+      ['project', 'proj-1'],
+      ['groupQueue'],
+      ['queue'],
+      ['oversight'],
+      ['followUps', 'galaxy-admin'],
+    ]);
+    // A group id never becomes a follow-ups key: there is no /users/{groupId}/followups channel.
+    expect(keys.some((key) => key[0] === 'followUps' && key[1] === 'g-1')).toBe(false);
+    expect(keys.flat()).not.toContain('g-1');
+  });
+
+  it('a group-to-group transfer invalidates groupQueue, queue and project and neither group follow-ups', () => {
+    const event = groupAssignmentEvent({
+      previousOwnerUserId: null,
+      previousOwnerGroupId: 'g-1',
+      ownerUserId: null,
+      ownerGroupId: 'g-2',
+      mode: 'transfer',
+      actorUserId: 'galaxy-admin',
+    });
+    const keys = queryKeysForEvent(event, PROJECT_CTX);
+
+    expectKeys(keys, [
+      ['project', 'proj-1'],
+      ['groupQueue'],
+      ['queue'],
+      ['oversight'],
+      ['followUps', 'galaxy-admin'],
+    ]);
+    expect(keys.flat()).not.toContain('g-1');
+    expect(keys.flat()).not.toContain('g-2');
+  });
+
+  it('a claim from a group queue skips null owner ids and keeps the claimant follow-ups', () => {
+    const event = groupAssignmentEvent({
+      previousOwnerUserId: null,
+      previousOwnerGroupId: 'g-1',
+      ownerUserId: 'pm-2',
+      ownerGroupId: null,
+      mode: 'claim',
+      actorUserId: 'pm-3',
+    });
+    const keys = queryKeysForEvent(event, USER_CTX);
+
+    expectKeys(keys, [
+      ['project', 'proj-1'],
+      ['groupQueue'],
+      ['queue'],
+      ['oversight'],
+      ['followUps', 'pm-3'],
+      ['followUps', 'pm-2'],
+    ]);
+    expect(keys.flat()).not.toContain('g-1');
+    // Null owner fields are skipped: every key segment is a non-empty string.
+    expect(keys.every((key) => key.every((segment) => typeof segment === 'string' && segment.length > 0))).toBe(true);
+  });
+
+  it('applyEventToCache invalidates groupQueue, queue and project for a group assignment and patches nothing', () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(['groupQueue'], [{ id: 'proj-1', ownerGroupId: 'g-1' }]);
+    queryClient.setQueryData(['queue'], []);
+    queryClient.setQueryData(['project', 'proj-1'], { id: 'proj-1', ownerGroupId: 'g-1' });
+    const setQueryData = vi.spyOn(queryClient, 'setQueryData');
+    const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries');
+
+    applyEventToCache(
+      groupAssignmentEvent({
+        previousOwnerUserId: null,
+        previousOwnerGroupId: null,
+        ownerUserId: null,
+        ownerGroupId: 'g-1',
+        mode: 'assign',
+        actorUserId: 'galaxy-admin',
+      }),
+      queryClient,
+      USER_CTX,
+    );
+
+    expect(setQueryData).not.toHaveBeenCalled();
+    const keys = invalidateQueries.mock.calls.map(
+      (call) => (call[0] as { queryKey?: string[] }).queryKey,
+    ) as string[][];
+    expectKeys(keys, [
+      ['project', 'proj-1'],
+      ['groupQueue'],
+      ['queue'],
+      ['oversight'],
+      ['followUps', 'galaxy-admin'],
+    ]);
+    expect(keys).toContainEqual(['groupQueue']);
+    expect(keys).toContainEqual(['queue']);
+    expect(keys).toContainEqual(['project', 'proj-1']);
+    expect(keys.some((key) => key[0] === 'followUps' && key[1] === 'g-1')).toBe(false);
+    expect(queryClient.getQueryState(['groupQueue'])?.isInvalidated).toBe(true);
   });
 });
 

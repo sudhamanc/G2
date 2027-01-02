@@ -15,9 +15,14 @@
  * - 403/404/503 `ApiError`s from any read are rethrown unchanged.
  */
 import type { ReactElement } from 'react';
-import { QueryClient, QueryClientProvider, type UseQueryResult } from '@tanstack/react-query';
-import { render, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import {
+  QueryClient,
+  QueryClientProvider,
+  type UseMutationResult,
+  type UseQueryResult,
+} from '@tanstack/react-query';
+import { act, render, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import type { components } from '@galaxy/api-clients/generated/project-management';
 import { FALLBACK_POLL_MS } from '@/lib/events/invalidation';
 import { ApiError, parseTmfError } from '@/lib/api/errors';
@@ -32,15 +37,29 @@ import {
   type FakeClient,
 } from '@/test/helpers';
 import {
+  ASSIGNMENT_TARGET_SEARCH_DEBOUNCE_MS,
+  useAssignmentTargets,
+  useAssignProject,
+  useClaimProject,
+  useGroupQueue,
   useProject,
   useProjectMilestones,
   useProjectSites,
+  useTransferProject,
+  useTransferTask,
+  useUnassignedQueue,
+  type AssignmentTargetScope,
+  type ProjectAssignmentVariables,
   type ProjectionListResult,
 } from '@/hooks/queries';
 
 type CustomerProject = components['schemas']['CustomerProject'];
 type ProjectSite = components['schemas']['ProjectSite'];
 type Milestone = components['schemas']['Milestone'];
+type ProjectTask = components['schemas']['ProjectTask'];
+type GroupQueueEntry = components['schemas']['GroupQueueEntry'];
+type AssignmentTargetEntry = components['schemas']['AssignmentTargetEntry'];
+type UnassignedQueueEntry = components['schemas']['UnassignedQueueEntry'];
 
 const PROJ1 = projectFixture({ id: 'proj-1', name: 'Acme rollout', customerExternalId: 'ext-cust-9', state: 'active' });
 const SITE_A = siteFixture({ id: 'site-a' });
@@ -50,6 +69,41 @@ const MS2 = milestoneFixture({ id: 'ms-2' });
 const CUSTOMER_PROJECT_PATH = '/tmf-api/projectManagement/v5/customerProject/{id}';
 const SITES_PATH = '/tmf-api/projectManagement/v5/projectSite';
 const MILESTONE_PATH = '/tmf-api/projectManagement/v5/milestone';
+const GROUP_QUEUE_PATH = '/tmf-api/projectManagement/v5/groupQueue';
+const ASSIGNMENT_TARGET_PATH = '/tmf-api/projectManagement/v5/assignmentTarget';
+const CLAIM_PATH = '/tmf-api/projectManagement/v5/customerProject/{id}/claim';
+const ASSIGN_PATH = '/tmf-api/projectManagement/v5/customerProject/{id}/assign';
+const TRANSFER_PATH = '/tmf-api/projectManagement/v5/customerProject/{id}/transfer';
+const TASK_TRANSFER_PATH = '/tmf-api/projectManagement/v5/projectTask/{id}/transfer';
+
+const GROUP_QUEUE_ENTRY: GroupQueueEntry = {
+  id: 'proj-1',
+  href: '/tmf-api/projectManagement/v5/customerProject/proj-1',
+  '@type': 'GroupQueueEntry',
+  name: 'Acme rollout',
+  description: 'Enterprise rollout for Acme',
+  customerExternalId: 'ext-cust-9',
+  state: 'active',
+  executionReadiness: 'pending',
+  ownerGroupId: 'g-1',
+  ownerGroupName: 'Connectivity PMs',
+  ownerDisplayName: 'Connectivity PMs',
+  createdDate: '2026-12-01T10:00:00Z',
+  lastUpdated: '2026-12-02T10:00:00Z',
+};
+
+const PERSON_TARGET: AssignmentTargetEntry = {
+  id: 'pm-2',
+  kind: 'person',
+  displayName: 'pm-2@example.internal',
+  userGroups: [{ id: 'g-1', name: 'Connectivity PMs' }],
+};
+
+const GROUP_TARGET: AssignmentTargetEntry = {
+  id: 'g-1',
+  kind: 'group',
+  displayName: 'Connectivity PMs',
+};
 
 /** A generated-client GET response shape with a raw header value. */
 function responseWithHeader<T>(data: T[], headerValue: string | null): { data: T[]; response: Response } {
@@ -108,6 +162,117 @@ function renderQueryHook<T>(
   pm: FakeClient,
 ): CapturedHandle<T> {
   return renderHookTree<T>(pm.client, element, undefined, pm.calls);
+}
+
+/** Like `renderHookTree`, but exposes `rerender` for prop transitions (debounce). */
+function renderHookTreeWithRerender<T>(
+  client: ProjectManagementClient,
+  element: (capture: (value: T) => void) => ReactElement,
+  options: { calls?: FakeCall[]; queryClient?: QueryClient } = {},
+): CapturedHandle<T> & { rerender: (next: (capture: (value: T) => void) => ReactElement) => void } {
+  let latest: T | undefined;
+  const queryClient =
+    options.queryClient ??
+    new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const makeTree = (renderElement: (capture: (value: T) => void) => ReactElement) => (
+    <QueryClientProvider client={queryClient}>
+      <ClientsProvider clients={{ pm: client, identity: fakeIdentityClient() } satisfies GalaxyClients}>
+        {renderElement((value) => {
+          latest = value;
+        })}
+      </ClientsProvider>
+    </QueryClientProvider>
+  );
+  const rendered = render(makeTree(element));
+  return {
+    latest: () => latest,
+    calls: options.calls ?? [],
+    queryClient,
+    rerender: (next) => {
+      rendered.rerender(makeTree(next));
+    },
+  };
+}
+
+/** Flush pending microtasks while fake timers are installed. */
+async function flushMicrotasks(): Promise<void> {
+  await act(async () => {
+    for (let i = 0; i < 6; i += 1) await Promise.resolve();
+  });
+}
+
+/** Order-independent exact comparison of invalidated query keys. */
+function expectKeySet(actual: string[][], expected: string[][]): void {
+  const normalize = (keys: string[][]): string[] => keys.map((key) => JSON.stringify(key)).sort();
+  expect(normalize(actual)).toEqual(normalize(expected));
+}
+
+interface RecordedCommand {
+  path: string;
+  body: unknown;
+  idempotencyKey: string | undefined;
+}
+
+/** A client that records command bodies and the `Idempotency-Key` header. */
+function recordingCommandClient(
+  handler: (path: string, body?: unknown) => Promise<{ data?: unknown; error?: unknown }> = async () => ({ data: PROJ1 }),
+): { client: ProjectManagementClient; commands: RecordedCommand[] } {
+  const commands: RecordedCommand[] = [];
+  const client = {
+    GET: async () => ({ data: [] }),
+    POST: async (
+      path: string,
+      request?: {
+        body?: unknown;
+        params?: { path?: Record<string, unknown>; header?: Record<string, unknown> };
+      },
+    ) => {
+      const header = request?.params?.header;
+      const key = header && typeof header['Idempotency-Key'] === 'string' ? header['Idempotency-Key'] : undefined;
+      commands.push({ path, body: request?.body, idempotencyKey: key });
+      return handler(path, request?.body);
+    },
+    PATCH: async () => ({ data: PROJ1 }),
+    DELETE: async () => ({ data: undefined }),
+  };
+  return { client: client as unknown as ProjectManagementClient, commands };
+}
+
+/** A client whose POST resolves `{ error: ApiError }` (openapi-fetch error result shape). */
+function resolvingPostErrorClient(error: ApiError): ProjectManagementClient {
+  return {
+    GET: async () => ({ data: [] }),
+    POST: async () => ({ data: undefined, error }),
+    PATCH: async () => ({ data: PROJ1 }),
+    DELETE: async () => ({ data: undefined }),
+  } as unknown as ProjectManagementClient;
+}
+
+/** Invalidated keys recorded on a `queryClient.invalidateQueries` spy. */
+function invalidatedKeys(spy: { mock: { calls: unknown[][] } }): string[][] {
+  return spy.mock.calls
+    .map((call) => (call[0] as { queryKey?: unknown })?.queryKey)
+    .filter((key): key is string[] => Array.isArray(key));
+}
+
+const OWNERSHIP_KEYS: string[][] = [
+  ['groupQueue'],
+  ['queue'],
+  ['followUps'],
+  ['oversight'],
+  ['overdue'],
+  ['project', 'proj-1'],
+];
+
+/** Seed every query family an ownership command invalidates, plus an unrelated project. */
+function seedOwnershipCache(queryClient: QueryClient): void {
+  queryClient.setQueryData(['groupQueue'], [GROUP_QUEUE_ENTRY]);
+  queryClient.setQueryData(['queue'], []);
+  queryClient.setQueryData(['followUps', 'pm-1'], { projects: [], tasks: [] });
+  queryClient.setQueryData(['oversight'], []);
+  queryClient.setQueryData(['overdue'], []);
+  queryClient.setQueryData(['project', 'proj-1'], PROJ1);
+  queryClient.setQueryData(['project', 'proj-2'], projectFixture({ id: 'proj-2' }));
 }
 
 /** Build an `ApiError` carrying the TMF fields (status, reason, correlation id). */
@@ -215,6 +380,84 @@ function BothListsProbe({
   const sites = useProjectSites(projectId, true);
   const milestones = useProjectMilestones(projectId, true);
   capture({ sites, milestones });
+  return null;
+}
+
+function GroupQueueProbe({
+  groupId,
+  capture,
+}: {
+  groupId?: string;
+  capture: (result: UseQueryResult<GroupQueueEntry[]>) => void;
+}) {
+  capture(useGroupQueue(groupId));
+  return null;
+}
+
+function AssignmentTargetsProbe({
+  scope,
+  capture,
+}: {
+  scope: AssignmentTargetScope;
+  capture: (result: UseQueryResult<AssignmentTargetEntry[]>) => void;
+}) {
+  capture(useAssignmentTargets(scope));
+  return null;
+}
+
+function QueuePollsProbe({
+  capture,
+}: {
+  capture: (result: {
+    queue: UseQueryResult<UnassignedQueueEntry[]>;
+    groupQueue: UseQueryResult<GroupQueueEntry[]>;
+  }) => void;
+}) {
+  const queue = useUnassignedQueue();
+  const groupQueue = useGroupQueue();
+  capture({ queue, groupQueue });
+  return null;
+}
+
+function ClaimProbe({
+  capture,
+}: {
+  capture: (mutation: UseMutationResult<CustomerProject, Error, string>) => void;
+}) {
+  capture(useClaimProject());
+  return null;
+}
+
+function AssignProbe({
+  capture,
+}: {
+  capture: (mutation: UseMutationResult<CustomerProject, Error, ProjectAssignmentVariables>) => void;
+}) {
+  capture(useAssignProject());
+  return null;
+}
+
+function TransferProbe({
+  capture,
+}: {
+  capture: (mutation: UseMutationResult<CustomerProject, Error, ProjectAssignmentVariables>) => void;
+}) {
+  capture(useTransferProject());
+  return null;
+}
+
+interface TaskTransferVariables {
+  taskId: string;
+  projectId: string;
+  extra?: string;
+}
+
+function TransferTaskProbe({
+  capture,
+}: {
+  capture: (mutation: UseMutationResult<ProjectTask, Error, TaskTransferVariables>) => void;
+}) {
+  capture(useTransferTask());
   return null;
 }
 
@@ -596,5 +839,502 @@ describe('portal__project_queries__list_error_results', () => {
     expect(handle.latest()?.milestones.error).toBeInstanceOf(Error);
     expect(handle.latest()?.milestones.error).not.toBeInstanceOf(ApiError);
     expect(handle.latest()?.milestones.error?.message).toBe('listMilestone failed');
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* useGroupQueue (task 5.1)                                                   */
+/* -------------------------------------------------------------------------- */
+
+describe('portal__project_queries__use_group_queue', () => {
+  it('lists groupQueue with { limit: 100 }, the [groupQueue] key and the 30 s fallback poll', async () => {
+    const pm = fakePmClient({
+      GET: async (path) => (path === GROUP_QUEUE_PATH ? { data: [GROUP_QUEUE_ENTRY] } : { data: [] }),
+    });
+    const handle = renderQueryHook<UseQueryResult<GroupQueueEntry[]>>(
+      (capture) => <GroupQueueProbe capture={capture} />,
+      pm,
+    );
+
+    await waitFor(() => expect(handle.latest()?.isSuccess).toBe(true));
+
+    expect(handle.calls).toHaveLength(1);
+    expect(handle.calls[0]?.method).toBe('GET');
+    expect(handle.calls[0]?.path).toBe(GROUP_QUEUE_PATH);
+    expect(handle.calls[0]?.query).toEqual({ limit: 100 });
+    expect(handle.latest()?.data).toEqual([GROUP_QUEUE_ENTRY]);
+
+    const query = handle.queryClient.getQueryCache().find({ queryKey: ['groupQueue'], exact: true });
+    expect(query?.queryKey).toEqual(['groupQueue']);
+    expectFallbackPoll(handle.queryClient, ['groupQueue']);
+  });
+
+  it('filters one group with groupId under the [groupQueue] family and keeps the fallback poll', async () => {
+    const pm = fakePmClient({
+      GET: async (path) => (path === GROUP_QUEUE_PATH ? { data: [GROUP_QUEUE_ENTRY] } : { data: [] }),
+    });
+    const handle = renderQueryHook<UseQueryResult<GroupQueueEntry[]>>(
+      (capture) => <GroupQueueProbe groupId="g-1" capture={capture} />,
+      pm,
+    );
+
+    await waitFor(() => expect(handle.latest()?.isSuccess).toBe(true));
+
+    expect(handle.calls).toHaveLength(1);
+    expect(handle.calls[0]?.path).toBe(GROUP_QUEUE_PATH);
+    expect(handle.calls[0]?.query).toEqual({ limit: 100, groupId: 'g-1' });
+    expect(handle.latest()?.data).toEqual([GROUP_QUEUE_ENTRY]);
+
+    const query = handle.queryClient.getQueryCache().find({ queryKey: ['groupQueue', 'g-1'], exact: true });
+    expect(query?.queryKey).toEqual(['groupQueue', 'g-1']);
+    expectFallbackPoll(handle.queryClient, ['groupQueue', 'g-1']);
+  });
+
+  it.each(listErrorCases)(
+    'rethrows a %i ApiError unchanged with its status, reason and correlation id',
+    async (status, reason, correlationId) => {
+      const pm = fakePmClient({
+        GET: async (path) => (path === GROUP_QUEUE_PATH ? tmfError(status, reason, correlationId) : { data: [] }),
+      });
+      const handle = renderQueryHook<UseQueryResult<GroupQueueEntry[]>>(
+        (capture) => <GroupQueueProbe capture={capture} />,
+        pm,
+      );
+
+      await waitFor(() => expect(handle.latest()?.isError).toBe(true));
+      const error = asApiError(handle.latest()?.error);
+      expect(error.status).toBe(status);
+      expect(error.reason).toBe(reason);
+      expect(error.parsed.correlationId).toBe(correlationId);
+      expect(error.isAccessRefused).toBe(status === 403);
+      expect(handle.latest()?.data).toBeUndefined();
+    },
+  );
+});
+
+/* -------------------------------------------------------------------------- */
+/* useAssignmentTargets (task 5.1)                                            */
+/* -------------------------------------------------------------------------- */
+
+describe('portal__project_queries__use_assignment_targets', () => {
+  it('searches eligible people for a project with customerProjectId, kind and limit=50, omitting a blank search', async () => {
+    const pm = fakePmClient({
+      GET: async (path) => (path === ASSIGNMENT_TARGET_PATH ? { data: [PERSON_TARGET] } : { data: [] }),
+    });
+    const handle = renderQueryHook<UseQueryResult<AssignmentTargetEntry[]>>(
+      (capture) => <AssignmentTargetsProbe scope={{ customerProjectId: 'proj-1', kind: 'person' }} capture={capture} />,
+      pm,
+    );
+
+    await waitFor(() => expect(handle.latest()?.isSuccess).toBe(true));
+
+    expect(handle.calls).toHaveLength(1);
+    expect(handle.calls[0]?.method).toBe('GET');
+    expect(handle.calls[0]?.path).toBe(ASSIGNMENT_TARGET_PATH);
+    expect(handle.calls[0]?.query).toEqual({ customerProjectId: 'proj-1', kind: 'person', limit: 50 });
+    expect(handle.calls[0]?.query).not.toHaveProperty('search');
+    expect(handle.latest()?.data).toEqual([PERSON_TARGET]);
+
+    const query = handle.queryClient
+      .getQueryCache()
+      .find({ queryKey: ['assignmentTargets', 'proj-1', 'person', ''], exact: true });
+    expect(query?.queryKey).toEqual(['assignmentTargets', 'proj-1', 'person', '']);
+  });
+
+  it('lists eligible user groups with kind=group for a project', async () => {
+    const pm = fakePmClient({
+      GET: async (path) => (path === ASSIGNMENT_TARGET_PATH ? { data: [GROUP_TARGET] } : { data: [] }),
+    });
+    const handle = renderQueryHook<UseQueryResult<AssignmentTargetEntry[]>>(
+      (capture) => <AssignmentTargetsProbe scope={{ customerProjectId: 'proj-1', kind: 'group' }} capture={capture} />,
+      pm,
+    );
+
+    await waitFor(() => expect(handle.latest()?.isSuccess).toBe(true));
+
+    expect(handle.calls).toHaveLength(1);
+    expect(handle.calls[0]?.path).toBe(ASSIGNMENT_TARGET_PATH);
+    expect(handle.calls[0]?.query).toEqual({ customerProjectId: 'proj-1', kind: 'group', limit: 50 });
+    expect(handle.latest()?.data).toEqual([GROUP_TARGET]);
+
+    const query = handle.queryClient
+      .getQueryCache()
+      .find({ queryKey: ['assignmentTargets', 'proj-1', 'group', ''], exact: true });
+    expect(query?.queryKey).toEqual(['assignmentTargets', 'proj-1', 'group', '']);
+  });
+
+  it('targets a task with projectTaskId and kind=person', async () => {
+    const pm = fakePmClient({
+      GET: async (path) => (path === ASSIGNMENT_TARGET_PATH ? { data: [PERSON_TARGET] } : { data: [] }),
+    });
+    const handle = renderQueryHook<UseQueryResult<AssignmentTargetEntry[]>>(
+      (capture) => <AssignmentTargetsProbe scope={{ projectTaskId: 't-1', kind: 'person' }} capture={capture} />,
+      pm,
+    );
+
+    await waitFor(() => expect(handle.latest()?.isSuccess).toBe(true));
+
+    expect(handle.calls).toHaveLength(1);
+    expect(handle.calls[0]?.path).toBe(ASSIGNMENT_TARGET_PATH);
+    expect(handle.calls[0]?.query).toEqual({ projectTaskId: 't-1', kind: 'person', limit: 50 });
+    expect(handle.calls[0]?.query).not.toHaveProperty('customerProjectId');
+    expect(handle.latest()?.data).toEqual([PERSON_TARGET]);
+
+    const query = handle.queryClient
+      .getQueryCache()
+      .find({ queryKey: ['assignmentTargets', 't-1', 'person', ''], exact: true });
+    expect(query?.queryKey).toEqual(['assignmentTargets', 't-1', 'person', '']);
+  });
+
+  it('is disabled without a scope and issues no request', async () => {
+    const pm = fakePmClient({ GET: async () => ({ data: [PERSON_TARGET] }) });
+    const handle = renderQueryHook<UseQueryResult<AssignmentTargetEntry[]>>(
+      (capture) => <AssignmentTargetsProbe scope={{ kind: 'person' }} capture={capture} />,
+      pm,
+    );
+
+    await waitFor(() => expect(handle.latest()?.fetchStatus).toBe('idle'));
+    expect(handle.calls).toHaveLength(0);
+    expect(handle.latest()?.isPending).toBe(true);
+  });
+
+  it.each([
+    ['both scopes', { customerProjectId: 'proj-1', projectTaskId: 't-1' }],
+    ['kind=group for a task', { projectTaskId: 't-1', kind: 'group' }],
+  ] as Array<[string, AssignmentTargetScope]>)('is disabled for %s and issues no request', async (_label, scope) => {
+    const pm = fakePmClient({ GET: async () => ({ data: [PERSON_TARGET] }) });
+    const handle = renderQueryHook<UseQueryResult<AssignmentTargetEntry[]>>(
+      (capture) => <AssignmentTargetsProbe scope={scope} capture={capture} />,
+      pm,
+    );
+
+    await waitFor(() => expect(handle.latest()?.fetchStatus).toBe('idle'));
+    expect(handle.calls).toHaveLength(0);
+    expect(handle.latest()?.isPending).toBe(true);
+  });
+
+  it('omits a whitespace-only search instead of sending an empty search parameter', async () => {
+    const pm = fakePmClient({
+      GET: async (path) => (path === ASSIGNMENT_TARGET_PATH ? { data: [PERSON_TARGET] } : { data: [] }),
+    });
+    const handle = renderQueryHook<UseQueryResult<AssignmentTargetEntry[]>>(
+      (capture) =>
+        <AssignmentTargetsProbe scope={{ customerProjectId: 'proj-1', kind: 'person', search: '   ' }} capture={capture} />,
+      pm,
+    );
+
+    await waitFor(() => expect(handle.latest()?.isSuccess).toBe(true));
+    expect(handle.calls).toHaveLength(1);
+    expect(handle.calls[0]?.query).toEqual({ customerProjectId: 'proj-1', kind: 'person', limit: 50 });
+    expect(handle.calls[0]?.query).not.toHaveProperty('search');
+  });
+
+  it('debounces the server search: types coalesce to one request with the final text, kind and limit=50', async () => {
+    vi.useFakeTimers();
+    try {
+      const pm = fakePmClient({
+        GET: async (path) => (path === ASSIGNMENT_TARGET_PATH ? { data: [PERSON_TARGET] } : { data: [] }),
+      });
+      const handle = renderHookTreeWithRerender<UseQueryResult<AssignmentTargetEntry[]>>(
+        pm.client,
+        (capture) => <AssignmentTargetsProbe scope={{ customerProjectId: 'proj-1', kind: 'person', search: '' }} capture={capture} />,
+        { calls: pm.calls },
+      );
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(handle.calls).toHaveLength(1);
+      expect(handle.calls[0]?.query).toEqual({ customerProjectId: 'proj-1', kind: 'person', limit: 50 });
+
+      // First keystroke: the debounce timer starts; nothing is sent yet.
+      handle.rerender((capture) =>
+        <AssignmentTargetsProbe scope={{ customerProjectId: 'proj-1', kind: 'person', search: 'p' }} capture={capture} />,
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ASSIGNMENT_TARGET_SEARCH_DEBOUNCE_MS - 10);
+      });
+      expect(handle.calls).toHaveLength(1);
+
+      // Second keystroke before the timer fires: only the settled text is queried.
+      handle.rerender((capture) =>
+        <AssignmentTargetsProbe scope={{ customerProjectId: 'proj-1', kind: 'person', search: 'pm' }} capture={capture} />,
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ASSIGNMENT_TARGET_SEARCH_DEBOUNCE_MS);
+      });
+      await flushMicrotasks();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      await flushMicrotasks();
+
+      expect(handle.calls).toHaveLength(2);
+      expect(handle.calls[1]?.path).toBe(ASSIGNMENT_TARGET_PATH);
+      expect(handle.calls[1]?.query).toEqual({
+        customerProjectId: 'proj-1',
+        kind: 'person',
+        limit: 50,
+        search: 'pm',
+      });
+      expect(handle.latest()?.data).toEqual([PERSON_TARGET]);
+
+      // The search read carries no fallback poll: waiting adds no further request.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(FALLBACK_POLL_MS);
+      });
+      expect(handle.calls).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('rethrows a 403 ApiError unchanged with its status, reason and correlation id', async () => {
+    const pm = fakePmClient({
+      GET: async (path) => (path === ASSIGNMENT_TARGET_PATH ? tmfError(403, 'Forbidden', 'corr-7') : { data: [] }),
+    });
+    const handle = renderQueryHook<UseQueryResult<AssignmentTargetEntry[]>>(
+      (capture) => <AssignmentTargetsProbe scope={{ customerProjectId: 'proj-1' }} capture={capture} />,
+      pm,
+    );
+
+    await waitFor(() => expect(handle.latest()?.isError).toBe(true));
+    const error = asApiError(handle.latest()?.error);
+    expect(error.status).toBe(403);
+    expect(error.reason).toBe('Forbidden');
+    expect(error.parsed.correlationId).toBe('corr-7');
+    expect(error.isAccessRefused).toBe(true);
+    expect(handle.latest()?.data).toBeUndefined();
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Ownership commands (task 5.1)                                              */
+/* -------------------------------------------------------------------------- */
+
+describe('portal__project_queries__ownership_commands', () => {
+  it('claim sends a fresh Idempotency-Key per invocation and invalidates the ownership keys', async () => {
+    const recorder = recordingCommandClient(async () => ({ data: PROJ1 }));
+    const handle = renderHookTree<UseMutationResult<CustomerProject, Error, string>>(
+      recorder.client,
+      (capture) => <ClaimProbe capture={capture} />,
+    );
+    seedOwnershipCache(handle.queryClient);
+    const invalidateSpy = vi.spyOn(handle.queryClient, 'invalidateQueries');
+    const claim = handle.latest();
+    expect(claim).toBeDefined();
+
+    await act(async () => {
+      await claim!.mutateAsync('proj-1');
+    });
+    await act(async () => {
+      await claim!.mutateAsync('proj-1');
+    });
+
+    expect(recorder.commands).toHaveLength(2);
+    expect(recorder.commands.every((command) => command.path === CLAIM_PATH)).toBe(true);
+    expect(recorder.commands.every((command) => command.body === undefined)).toBe(true);
+
+    const keys = recorder.commands.map((command) => command.idempotencyKey);
+    expect(keys.every((key) => typeof key === 'string' && key.length > 0)).toBe(true);
+    expect(keys[0]).not.toBe(keys[1]);
+
+    const invalidated = invalidatedKeys(invalidateSpy);
+    expect(invalidated).toHaveLength(12);
+    expectKeySet(invalidated.slice(0, 6), OWNERSHIP_KEYS);
+    expectKeySet(invalidated.slice(6), OWNERSHIP_KEYS);
+    expect(invalidated).toContainEqual(['project', 'proj-1']);
+    expect(invalidated).not.toContainEqual(['project', 'proj-2']);
+  });
+
+  it('assign sends targetOwner for a person and targetGroupId for a group with a distinct Idempotency-Key per call', async () => {
+    const recorder = recordingCommandClient(async () => ({ data: PROJ1 }));
+    const handle = renderHookTree<UseMutationResult<CustomerProject, Error, ProjectAssignmentVariables>>(
+      recorder.client,
+      (capture) => <AssignProbe capture={capture} />,
+    );
+    seedOwnershipCache(handle.queryClient);
+    const invalidateSpy = vi.spyOn(handle.queryClient, 'invalidateQueries');
+    const assign = handle.latest();
+    expect(assign).toBeDefined();
+
+    await act(async () => {
+      await assign!.mutateAsync({ projectId: 'proj-1', targetOwner: 'pm-2' });
+    });
+    await act(async () => {
+      await assign!.mutateAsync({ projectId: 'proj-1', targetGroupId: 'g-1' });
+    });
+
+    expect(recorder.commands).toHaveLength(2);
+    expect(recorder.commands[0]?.path).toBe(ASSIGN_PATH);
+    expect(recorder.commands[1]?.path).toBe(ASSIGN_PATH);
+    expect(recorder.commands[0]?.body).toStrictEqual({ targetOwner: 'pm-2' });
+    expect(recorder.commands[1]?.body).toStrictEqual({ targetGroupId: 'g-1' });
+
+    const keys = recorder.commands.map((command) => command.idempotencyKey);
+    expect(keys.every((key) => typeof key === 'string' && key.length > 0)).toBe(true);
+    expect(keys[0]).not.toBe(keys[1]);
+
+    const invalidated = invalidatedKeys(invalidateSpy);
+    expect(invalidated).toHaveLength(12);
+    expectKeySet(invalidated.slice(0, 6), OWNERSHIP_KEYS);
+    expectKeySet(invalidated.slice(6), OWNERSHIP_KEYS);
+    expect(invalidated).not.toContainEqual(['project', 'proj-2']);
+  });
+
+  it('transfer sends targetOwner for a person and targetGroupId for a group with distinct Idempotency-Keys', async () => {
+    const recorder = recordingCommandClient(async () => ({ data: PROJ1 }));
+    const handle = renderHookTree<UseMutationResult<CustomerProject, Error, ProjectAssignmentVariables>>(
+      recorder.client,
+      (capture) => <TransferProbe capture={capture} />,
+    );
+    const invalidateSpy = vi.spyOn(handle.queryClient, 'invalidateQueries');
+    const transfer = handle.latest();
+    expect(transfer).toBeDefined();
+
+    await act(async () => {
+      await transfer!.mutateAsync({ projectId: 'proj-1', targetOwner: 'pm-2' });
+    });
+    await act(async () => {
+      await transfer!.mutateAsync({ projectId: 'proj-1', targetGroupId: 'g-1' });
+    });
+
+    expect(recorder.commands).toHaveLength(2);
+    expect(recorder.commands.every((command) => command.path === TRANSFER_PATH)).toBe(true);
+    expect(recorder.commands[0]?.body).toStrictEqual({ targetOwner: 'pm-2' });
+    expect(recorder.commands[1]?.body).toStrictEqual({ targetGroupId: 'g-1' });
+
+    const keys = recorder.commands.map((command) => command.idempotencyKey);
+    expect(keys.every((key) => typeof key === 'string' && key.length > 0)).toBe(true);
+    expect(keys[0]).not.toBe(keys[1]);
+
+    const invalidated = invalidatedKeys(invalidateSpy);
+    expect(invalidated).toHaveLength(12);
+    expectKeySet(invalidated.slice(0, 6), OWNERSHIP_KEYS);
+    expectKeySet(invalidated.slice(6), OWNERSHIP_KEYS);
+  });
+
+  it('rejects a target carrying both or neither field without sending a request', async () => {
+    const cases = [
+      { projectId: 'proj-1', targetOwner: 'pm-2', targetGroupId: 'g-1' },
+      { projectId: 'proj-1' },
+    ] as unknown as ProjectAssignmentVariables[];
+
+    for (const variables of cases) {
+      const recorder = recordingCommandClient(async () => ({ data: PROJ1 }));
+      const handle = renderHookTree<UseMutationResult<CustomerProject, Error, ProjectAssignmentVariables>>(
+        recorder.client,
+        (capture) => <AssignProbe capture={capture} />,
+      );
+      const assign = handle.latest();
+      expect(assign).toBeDefined();
+      let caught: unknown;
+      await act(async () => {
+        try {
+          await assign!.mutateAsync(variables);
+        } catch (err) {
+          caught = err;
+        }
+      });
+      expect(caught).toBeInstanceOf(Error);
+      expect((caught as Error).message).toBe('Exactly one of targetOwner or targetGroupId is required');
+      expect(recorder.commands).toHaveLength(0);
+    }
+  });
+
+  it('rethrows an assignment ApiError refusal unchanged (message, reason and correlation id)', async () => {
+    const original = apiErrorOf(403, 'Forbidden', 'corr-5');
+    const handle = renderHookTree<UseMutationResult<CustomerProject, Error, ProjectAssignmentVariables>>(
+      resolvingPostErrorClient(original),
+      (capture) => <AssignProbe capture={capture} />,
+    );
+    const assign = handle.latest();
+    expect(assign).toBeDefined();
+
+    let caught: unknown;
+    await act(async () => {
+      try {
+        await assign!.mutateAsync({ projectId: 'proj-1', targetOwner: 'pm-2' });
+      } catch (err) {
+        caught = err;
+      }
+    });
+    expect(caught).toBe(original);
+    const error = asApiError(caught);
+    expect(error.status).toBe(403);
+    expect(error.reason).toBe('Forbidden');
+    expect(error.parsed.correlationId).toBe('corr-5');
+    expect(error.isAccessRefused).toBe(true);
+    expect(error.message).toBe('Forbidden from project-management');
+  });
+
+  it('task transfer sends targetOwner with a fresh Idempotency-Key per invocation', async () => {
+    const recorder = recordingCommandClient(async () => ({ data: {} }));
+    const handle = renderHookTree<UseMutationResult<ProjectTask, Error, TaskTransferVariables>>(
+      recorder.client,
+      (capture) => <TransferTaskProbe capture={capture} />,
+    );
+    const transfer = handle.latest();
+    expect(transfer).toBeDefined();
+
+    await act(async () => {
+      await transfer!.mutateAsync({ taskId: 't-1', projectId: 'proj-1', extra: 'pm-2' });
+    });
+    await act(async () => {
+      await transfer!.mutateAsync({ taskId: 't-2', projectId: 'proj-1', extra: 'pm-3' });
+    });
+
+    expect(recorder.commands).toHaveLength(2);
+    expect(recorder.commands.every((command) => command.path === TASK_TRANSFER_PATH)).toBe(true);
+    expect(recorder.commands[0]?.body).toStrictEqual({ targetOwner: 'pm-2' });
+    expect(recorder.commands[1]?.body).toStrictEqual({ targetOwner: 'pm-3' });
+    const keys = recorder.commands.map((command) => command.idempotencyKey);
+    expect(keys.every((key) => typeof key === 'string' && key.length > 0)).toBe(true);
+    expect(keys[0]).not.toBe(keys[1]);
+  });
+
+  it('task transfer rethrows an ApiError refusal unchanged (message, reason and correlation id)', async () => {
+    const original = apiErrorOf(400, 'InvalidTarget', 'corr-8');
+    const handle = renderHookTree<UseMutationResult<ProjectTask, Error, TaskTransferVariables>>(
+      resolvingPostErrorClient(original),
+      (capture) => <TransferTaskProbe capture={capture} />,
+    );
+    const transfer = handle.latest();
+    expect(transfer).toBeDefined();
+
+    let caught: unknown;
+    await act(async () => {
+      try {
+        await transfer!.mutateAsync({ taskId: 't-1', projectId: 'proj-1', extra: 'g-1' });
+      } catch (err) {
+        caught = err;
+      }
+    });
+    expect(caught).toBe(original);
+    const error = asApiError(caught);
+    expect(error.status).toBe(400);
+    expect(error.reason).toBe('InvalidTarget');
+    expect(error.parsed.correlationId).toBe('corr-8');
+    expect(error.message).toBe('InvalidTarget from project-management');
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Fallback poll parity (task 5.1)                                            */
+/* -------------------------------------------------------------------------- */
+
+describe('portal__project_queries__fallback_poll_parity', () => {
+  it('keeps the unassigned queue and the group queue on the ≥ 30 s fallback poll', async () => {
+    const pm = fakePmClient({ GET: async () => ({ data: [] }) });
+    const handle = renderQueryHook<{
+      queue: UseQueryResult<UnassignedQueueEntry[]>;
+      groupQueue: UseQueryResult<GroupQueueEntry[]>;
+    }>((capture) => <QueuePollsProbe capture={capture} />, pm);
+
+    await waitFor(() => expect(handle.latest()?.queue.isSuccess && handle.latest()?.groupQueue.isSuccess).toBe(true));
+
+    expectFallbackPoll(handle.queryClient, ['queue']);
+    expectFallbackPoll(handle.queryClient, ['groupQueue']);
+    expect(FALLBACK_POLL_MS).toBeGreaterThanOrEqual(30_000);
   });
 });

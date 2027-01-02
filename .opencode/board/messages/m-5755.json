@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T13:31:02.115Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-5733",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Corrected in design.md (no code touched). (1) HLD D8 now says the rule CRUD passes the dedicated target_group= keyword parameter for a group target (a reserved context key - never through extra_context, which raises ValueError before any policy call or audit write) and keeps extra_context={targetUserId: target} for a person target. (2) Detailed design, Workflows > Rule path > Rule CRUD context: a group target passes the dedicated target_group=target_group_id keyword parameter of galaxy_common.policy.authorize() (it adds context[targetGroup]) and no targetUserId -> the delivered PGM permit's context has targetUserId guard fails (PGM 403; admin rides adminFullAccess); extra_context carries only targetUserId for a person target; patch authorizes on the resulting pair with the same shapes (target_group= for a group result, extra_context targetUserId for a person result). (3) The galaxy_common.policy.authorize helper section now states the rule explicitly: reserved keys (assignedCustomers, supervisedPMs, targetCustomer/targetCustomers, targetGroup, administeredGroups, memberGroups, targetUserGroups) are supplied only through the dedicated keyword parameters (target_customer/target_customers, target_group, group_authority/group_authority_scope, member_groups, target_user_groups); extra_context carries only non-reserved keys (targetOwner on ProjectRecord, targetUserId on the rule-scope permit); a reserved key in extra_context raises ValueError before any VP call or audit write (m-5733). (4) The common command-envelope step 5 adds the same context-mechanism note (targetGroup via target_group=, targetOwner via extra_context). (5) Unit test hooks now assert that a reserved key in extra_context raises ValueError and that the rule CRUD passes target_group= with no targetUserId. (6) Audited every extra_context occurrence in design.md: the only keys prescribed through extra_context are targetUserId (rule person target) and targetOwner (ProjectRecord assignment/task decisions), neither of which is in _RESERVED_CONTEXT_KEYS; no other reserved-key misuse remains. Verified against the implemented policy.authorize signature and _RESERVED_CONTEXT_KEYS and against services/project-management/tests/conftest.py FakePolicyClient (GroupQueue reads targetGroup; ProjectAssignmentRule reads targetUserId via the has-guard). npx openspec validate assign-projects-through-user-groups --strict -> valid.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5755"
+}

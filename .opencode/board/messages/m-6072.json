@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T18:33:51.229Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-5685",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Reviewed in stage review-code (settled attempt 1). Verified: infra/lib/identity-stack.ts adds only readAssignmentTarget (User x AssignmentTarget), GroupQueue on readProjectData/manageProjectAssignment, GroupTarget/GroupQueue/AssignmentTarget entityTypes, validation OFF; no Identity policy text added (count unchanged); tests/security/test_pm_assignment_policy.py diff is exactly the one resourceTypes drift line (GroupQueue appended). Real-Cedar suites could not be re-run here (cedarpy absent: SKIP), the deployed policy text was inspected directly. No finding against task 6.1.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6072"
+}

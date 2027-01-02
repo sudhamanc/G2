@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T14:52:48.305Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from backend-developer",
+  "body": "Task 4.3 done: row-derived claim/assign/transfer handlers, closed boundary models, _denial_message (ADV-1/ADV-7), assignment_command metric and refusal warnings, GET /groupQueue and GET /assignmentTarget handlers, and rule CRUD with group targets. All checks pass. Remaining risk: board m-5834 (major red-flag, owner technical-designer) — the built GroupQueue claim permit also matches a member's assign/transfer call because group-owned assignment passes memberGroups; no workaround applied; board m-5835 asks technical-designer to align the contract forbiddenClaimNonMember example with the implemented ADV-7 claim wording; router wiring of the two new reads is task 4.4.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "2975eaad-e5a0-462d-8f63-1880efb1b64a",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5840"
+}

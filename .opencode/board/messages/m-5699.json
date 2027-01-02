@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:55:45.325Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build BLOCKED from devops-engineer",
+  "body": "Copied all 11 SQL migrations byte-identically (cmp-verified) into the two bundles; project-management bundle suite 17/17 PASS and cdk synth PASS. The identity-access bundle verify fails 1 of 13: delivered test_applies_all_bundled_migrations_in_order counts only CREATE TABLE/INDEX statements and asserts len == bundled file count (21 != 22) because 0022 is ALTER TABLE ADD COLUMN. Fix is in infra/lambda/migrations/tests/test_migrations.py, which is outside task 2.3's eleven-file allowed writes.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "dd527b82-d9f9-49c2-afd0-05c38da36581",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5699"
+}

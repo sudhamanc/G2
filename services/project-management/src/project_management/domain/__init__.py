@@ -37,6 +37,8 @@ from galaxy_common.tmf import TmfApiError, TmfErrorKind
 __all__ = [
     "APPOINTMENT_FIELDS",
     "APPOINTMENT_REQUIRED",
+    "ASSIGNMENT_TARGET_FIELDS",
+    "ASSIGNMENT_TARGET_REQUIRED",
     "CUSTOMER_PROJECT_FIELDS",
     "CUSTOMER_PROJECT_PATCHABLE",
     "CUSTOMER_PROJECT_REQUIRED",
@@ -46,6 +48,8 @@ __all__ = [
     "DOCUMENT_REQUIREMENT_REQUIRED",
     "DOCUMENT_VERSION_FIELDS",
     "DOCUMENT_VERSION_REQUIRED",
+    "GROUP_QUEUE_ENTRY_FIELDS",
+    "GROUP_QUEUE_ENTRY_REQUIRED",
     "MILESTONE_FIELDS",
     "MILESTONE_REQUIRED",
     "NOTE_FIELDS",
@@ -78,9 +82,11 @@ __all__ = [
     "UNASSIGNED_QUEUE_ENTRY_FIELDS",
     "UNASSIGNED_QUEUE_ENTRY_REQUIRED",
     "JeopardySignal",
+    "assignment_target_entry_to_resource",
     "file_too_large",
     "forbidden_note_delete",
     "forbidden_requirement_config",
+    "group_queue_entry_to_resource",
     "is_permanent",
     "milestone_achievable",
     "milestone_jeopardy",
@@ -157,6 +163,12 @@ CUSTOMER_PROJECT_FIELDS = frozenset(
         # add-pm-assignment-and-checklists (M01; contract ›
         # CustomerProjectFields): the ownership + readiness attributes.
         "ownerUserId",
+        # assign-projects-through-user-groups (task 4.1; contract ›
+        # CustomerProjectFields 1.6.0): the group owner and the resolved owner
+        # label (the label is a read-time directory value, never stored).
+        "ownerGroupId",
+        "ownerGroupName",
+        "ownerDisplayName",
         "executionReadiness",
         "createdDate",
         "lastUpdated",
@@ -228,6 +240,9 @@ PROJECT_TASK_FIELDS = frozenset(
         "title",
         "description",
         "owner",
+        # assign-projects-through-user-groups (task 4.1; contract ›
+        # ProjectTaskFields 1.6.0): the resolved owner display label.
+        "ownerDisplayName",
         "status",
         "dueDate",
         "transitions",
@@ -422,11 +437,16 @@ PROJECT_ASSIGNMENT_RULE_FIELDS = frozenset(
         "priority",
         "customerExternalId",
         "targetUserId",
+        # assign-projects-through-user-groups (task 4.1; contract ›
+        # ProjectAssignmentRuleFields 1.6.0): the group target column.
+        "targetGroupId",
         "active",
     }
 )
+#: ``targetUserId`` is nullable and no longer required (contract ›
+#: ProjectAssignmentRule 1.6.0: exactly one of the two target columns is set).
 PROJECT_ASSIGNMENT_RULE_REQUIRED = frozenset(
-    {"priority", "customerExternalId", "targetUserId", "active"}
+    {"priority", "customerExternalId", "active"}
 )
 PROJECT_CHECKLIST_TEMPLATE_FIELDS = frozenset(
     {
@@ -501,6 +521,9 @@ OVERDUE_TASK_FIELDS = frozenset(
         "title",
         "status",
         "owner",
+        # assign-projects-through-user-groups (task 4.1; contract ›
+        # OverdueTaskFields 1.6.0): the resolved owner display label.
+        "ownerDisplayName",
         "customerProjectId",
         "customerExternalId",
         "dueDate",
@@ -510,6 +533,41 @@ OVERDUE_TASK_FIELDS = frozenset(
 OVERDUE_TASK_REQUIRED = frozenset(
     {"title", "status", "customerProjectId", "dueDate", "daysPastDue"}
 )
+
+#: assign-projects-through-user-groups (task 4.1; contract ›
+#: GroupQueueEntryFields / AssignmentTargetFields 1.6.0): the two new reads'
+#: ``fields=`` allow-lists and contract ``required`` attributes (the REQUIRED
+#: sets exclude the identity fields — ``apply_fields`` always keeps
+#: ``id``/``href``/``@type``).
+GROUP_QUEUE_ENTRY_FIELDS = frozenset(
+    {
+        "id",
+        "href",
+        "@type",
+        "name",
+        "description",
+        "customerExternalId",
+        "state",
+        "executionReadiness",
+        "ownerGroupId",
+        "ownerGroupName",
+        "ownerDisplayName",
+        "createdDate",
+        "lastUpdated",
+    }
+)
+GROUP_QUEUE_ENTRY_REQUIRED = frozenset(
+    {
+        "name",
+        "customerExternalId",
+        "state",
+        "ownerGroupId",
+        "ownerGroupName",
+        "createdDate",
+    }
+)
+ASSIGNMENT_TARGET_FIELDS = frozenset({"id", "kind", "displayName", "userGroups"})
+ASSIGNMENT_TARGET_REQUIRED = frozenset({"id", "kind", "displayName"})
 
 #: The order states that are cancelled (excluded from the active roll-up —
 #: the spec's cancellation scenario).
@@ -751,6 +809,74 @@ def iso(value: Any) -> str | None:
     if isinstance(value, datetime):
         return value.isoformat()
     return str(value)
+
+
+# --------------------------------------------------------------------------
+# assign-projects-through-user-groups (task 4.1): the GroupQueueEntry and
+# AssignmentTargetEntry resource builders (contract › project-management.yaml
+# 1.6.0). Pure mappings: the owner label is resolved by the caller from the
+# identity directory and passed in (a missing directory row falls back to the
+# identifier — RR-1).
+# --------------------------------------------------------------------------
+
+
+def group_queue_entry_to_resource(
+    row: dict[str, Any],
+    base_path: str,
+    *,
+    owner_group_name: str | None = None,
+) -> dict[str, Any]:
+    """The ``GroupQueueEntry`` resource (contract › GroupQueueEntry) — the
+    summary-only entry of a user group's queue: project id, name, description,
+    customer reference, state, readiness, the owning group's id and name (the
+    label ``ownerDisplayName`` equals the group's name; a missing directory row
+    falls back to the group id) and timestamps, with **no sites, tasks or
+    other project detail**."""
+    resource_id = str(row["id"])
+    group_id = str(row["owner_group_id"])
+    label = owner_group_name or group_id
+    return without_none(
+        {
+            "id": resource_id,
+            "href": f"{base_path}/customerProject/{resource_id}",
+            "@type": "GroupQueueEntry",
+            "name": row["name"],
+            "description": row.get("description"),
+            "customerExternalId": row["customer_external_id"],
+            "state": row["state"],
+            "executionReadiness": row.get("execution_readiness") or "pending",
+            "ownerGroupId": group_id,
+            "ownerGroupName": label,
+            "ownerDisplayName": label,
+            "createdDate": iso(row.get("created_at")),
+            "lastUpdated": iso(row.get("updated_at")),
+        }
+    )
+
+
+def assignment_target_entry_to_resource(
+    *,
+    target_id: str,
+    kind: str,
+    display_name: str,
+    user_groups: Sequence[tuple[str, str]] = (),
+) -> dict[str, Any]:
+    """The ``AssignmentTargetEntry`` resource (contract › AssignmentTargetEntry).
+
+    ``kind`` is ``person`` (``target_id`` = the user identifier sent as
+    ``targetOwner``; ``user_groups`` = the ``(id, name)`` pairs of the groups
+    the person belongs to, omitted when empty) or ``group`` (``target_id`` =
+    the user group id sent as ``targetGroupId``; no ``userGroups``)."""
+    resource: dict[str, Any] = {
+        "id": target_id,
+        "kind": kind,
+        "displayName": display_name,
+    }
+    if user_groups:
+        resource["userGroups"] = [
+            {"id": group_id, "name": group_name} for group_id, group_name in user_groups
+        ]
+    return resource
 
 
 # --------------------------------------------------------------------------

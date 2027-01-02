@@ -1,0 +1,27 @@
+{
+  "ts": "2027-01-01T13:21:24.962Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 1.5 review: project-management fakes extended for assignment SQL, group Cedar permits and directory stub",
+  "body": "Files: services/project-management/tests/fakedb.py, services/project-management/tests/conftest.py (only these). FakeDSQL answers the new SQL vocabulary: DISPLAY_NAME_SQL projection (btrim/NULLIF/COALESCE), = ANY(%s) incl. empty list, nested parenthesized AND/OR conditional ownership updates, owner_group_id/target_group_id columns, batched display_names/group_names/group_names_for_users, group_exists/group_exists_in, UNION ALL authority scope, eligible-target count/page with EXISTS subqueries and ILIKE %s ESCAPE '\\'. FakePolicyClient evaluates/records GroupQueue (claim + assignment), GroupTarget (admin only), readAssignmentTarget on AssignmentTarget, readProjectData GroupQueue permits, has-guards on omitted targetOwner/targetUserId, Client denied group context; FakeDirectory stub records group_queries and can raise; self-checks run once per session detached. Risky spots: _compare NULL comparisons now non-matching (SQL semantics); _split_top_level parenthesis nesting; eligible-target regexes pin the design constant shapes; design m-5733 challenge raised (extra_context targetGroup is reserved; use target_group=). Checks: pytest services/project-management/tests 1215 passed; ruff check/format clean; mypy --strict src clean; mypy on the two test files shows only the 3 baseline errors.",
+  "refs": [
+    "services/project-management/tests/fakedb.py",
+    "services/project-management/tests/conftest.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5735",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T16:30:07.052Z"
+}

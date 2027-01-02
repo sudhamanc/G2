@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T13:05:15.686Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from backend-developer",
+  "body": "Task 1.4 done: FakeDSQL now answers the new directory reads (DISPLAY_NAME_SQL expression projection with btrim/NULLIF/COALESCE precedence, literal 'member'/'admin' discriminator projection for the UNION ALL authority scope, LIKE/ILIKE %s ESCAPE over columns and expressions, group_names_for_users join ordering, group/member/exists reads, empty ANY(%s) lists) and seed_user seeds identity_user.display_name; conftest FakePolicyClient records the memberGroups/targetUserGroups/targetGroup/administeredGroups context keys (including an empty memberGroups set) and with evaluate=True evaluates the GroupQueue assign/claim permits, GroupTarget (admin only), AssignmentTarget and the GroupQueue named/collection reads, keeping scripted deny/raise and the ALLOW default. Only the two target files changed. Remaining risk: the fake evaluator supports only the listed SQL shapes; mypy --strict on the tests tree has pre-existing errors in unmodified test modules (package gate mypy --strict src is clean).",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "f4840640-10de-468e-97b4-6fdd3e280456",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5721"
+}

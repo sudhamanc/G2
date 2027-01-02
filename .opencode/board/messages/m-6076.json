@@ -1,0 +1,22 @@
+{
+  "ts": "2027-01-01T18:34:39.575Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-6 (nit): deactivateUser response omits additive userGroups",
+  "body": "CR-6 advisory: services/identity-access/src/identity_access/users.py:400-404 returns displayName but passes groups=None, so userGroups is omitted from the deactivate response while getUser/listUser/search include it (the contract leaves it optional). Suggest either including the groups or documenting the omission.",
+  "refs": [
+    "services/identity-access/src/identity_access/users.py"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6076"
+}

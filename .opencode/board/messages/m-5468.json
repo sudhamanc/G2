@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T10:49:36.135Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD authorization, deletion guard and hosting: Cedar GroupQueue/GroupTarget/readAssignmentTarget permits, forwarded-token guard via SSM, WebHostingStack props + last galaxy.ts task",
+  "body": "Cedar: reference schema adds GroupQueue/GroupTarget/AssignmentTarget types, readAssignmentTarget action, and GroupQueue on readProjectData/manageProjectAssignment; project-management stack adds 4 policies (GroupQueue assign administeredGroups.contains(targetGroup) AND targetUserGroups.contains(targetGroup); GroupQueue read group-named and collection forms with the documented !isEmpty() -> containsAny() fallback; readAssignmentTarget for the owning group's admin), GroupTarget deliberately has no permit (admin blanket only), and the delivered ProjectRecord assignment and PGM rule permits gain context has targetOwner / context has targetUserId guards so omitted keys deny rather than error. Claim stays on the delivered role-only UnassignedQueue permit (DEPLOY-09) so a concurrent loser reaches its 409 AlreadyClaimed. The 403 message is chosen from already-resolved context after the Cedar deny (record_denial stays the policy helper's). Deletion guard: identity-access reads GET {pm}/customerProject?ownerGroupId=<id>&fields=id,name&limit=10 with the caller's forwarded token, X-Correlation-Id and traceparent, fixed base from SSM /galaxy/<env>/project-management/api-endpoint (env GALAXY_PM_API_ENDPOINT_PARAMETER, exact-ARN ssm:GetParameter, cached per execution environment), 1s connect / 10s total / 256KiB cap / no redirects / no retries; non-empty -> 409 GroupOwnsProjects bounded message; unreachable -> 503 nothing deleted; empty -> delivered delete. Hosting: WebHostingStackProps gains eventHubApiEndpoint (Studio /tmf-api/event/* behavior, Authorization forwarded, uncached, no CORS) and optional portalLiveChannelUrl (Portal runtime VITE_APPSYNC_EVENTS_URL + exactly one wss host in connect-src; absent keeps banner and <=30s fallback); Studio runtime carries VITE_EVENT_HUB_API_BASE_URL '/'. infra/bin/galaxy.ts is NOT in declared Writes: the two additive prop lines (eventHub.apiEndpoint, portalEvents.eventsRealtimeEndpoint) are the change's own LAST infra task, taken only on the coordinator's turn, nothing reformatted. Alternatives rejected: reading project tables directly, a new M2M client, an identity-access ownership projection, hard-coded addresses, SSM at synth.",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/design.md",
+    "docs/adr/0053-project-assignment-to-user-groups.md",
+    "infra/lib/web-hosting-stack.ts",
+    "infra/lib/identity-stack.ts",
+    "infra/lib/project-management-stack.ts"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5468"
+}

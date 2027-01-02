@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:58:50.480Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: plan PASS from delivery-planner",
+  "body": "Amended only task 2.3 in openspec/changes/assign-projects-through-user-groups/tasks.md (line 57): [files: ...] now has twelve targets including infra/lambda/migrations/tests/test_migrations.py (inside row 33 Writes as the infra/lambda/migrations directory, so no reservation change). The task description now instructs updating the identity-access bundle test's CREATE-only DDL count to derive expected_create from the bundled .sql files (comment-stripped uppercase text starting with CREATE TABLE, CREATE INDEX or CREATE UNIQUE INDEX, mirroring infra/lambda/project-management-migrations/tests/test_migrations.py:129-142) and asserting len(ddl_statements) == expected_create instead of len(expected), because 0022 is the bundle's first non-CREATE migration; every other delivered assertion (bundle parity, apply-in-order, re-run no-op, partial re-run, async-index wait, bookkeeping, floor) and the eleven SQL copies stay byte-identical. Verify now requires both uv run --directory infra/lambda/project-management-migrations pytest tests -q and uv run --directory infra/lambda/migrations pytest tests -q to pass with the derived CREATE count and no runner code or other delivered file edited. No other task, target or constraint changed; tasks.md still has 45 tasks in 13 groups. Board: replied in m-5693 as m-5702 and marked m-5693 fixed by delivery-planner; the devops-engineer (raiser) verifies and closes it after the test passes. Checks: npx openspec validate assign-projects-through-user-groups --strict passes; dispatch consolidate-requirements-and-close-stakeholder-gaps --build assign-projects-through-user-groups exits 0 with task 2.3 ready and validating all 12 targets. Pre-existing risk/note: the stray untracked file openspec/changes/assign-projects-through-user-groups/factory/.dispatch-check.tmp flagged in the previous plan run is still present and must be removed by the director before staging (not created or changed in this stage).",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "e0d48557-a928-408f-a5ca-5e42158a88f4",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5703"
+}

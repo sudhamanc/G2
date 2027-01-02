@@ -1,0 +1,22 @@
+{
+  "ts": "2027-01-01T12:19:03.463Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "PLAN-2: tasks moved to 45 tasks in 13 groups",
+  "body": "Row 33 Writes extended on main (9ec87ce1) merged. New group 8 (tasks 8.1-8.4) covers harness updates and delivered-test alignment; old groups 8-12 shift to 9-13; infra/bin/galaxy.ts remains the last infrastructure task (10.1). npx openspec validate --strict passes; dispatch --build succeeds. Thread m-5593 answered and closed.",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/tasks.md"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5632"
+}

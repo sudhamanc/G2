@@ -1,0 +1,31 @@
+{
+  "ts": "2027-01-01T13:51:54.912Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 4.1 ownership data layer, events and domain foundation ready for verification",
+  "body": "Task 4.1 complete. Changed: repository.py (owner_group_id in _PROJECT_COLUMNS/_SELECT_PROJECT; _UNASSIGNED_WHERE both owner columns NULL; claim/assign/transfer conditional UPDATEs; history insert with previous_owner_group_id/owner_group_id; rule insert/update/select with target_group_id; group queue constants and list_group_queue FIFO created_at ASC, id ASC; optional owner_group_id filter on list_projects; eligible-target statements with ILIKE %s ESCAPE '\\\\'); events.py (project_to_resource ownerGroupId/ownerGroupName/ownerDisplayName, ownerUserId null when group-owned; task_to_resource ownerDisplayName; CustomerProjectAssignmentChangeEvent now carries previousOwnerGroupId/ownerGroupId alongside nullable person owner fields, ids and mode only); domain/__init__.py (extended CUSTOMER_PROJECT_FIELDS/PROJECT_TASK_FIELDS/OVERDUE_TASK_FIELDS/PROJECT_ASSIGNMENT_RULE_FIELDS, PROJECT_ASSIGNMENT_RULE_REQUIRED drops targetUserId per contract 1.6.0, new GROUP_QUEUE_ENTRY_*/ASSIGNMENT_TARGET_* allow-lists and group_queue_entry_to_resource/assignment_target_entry_to_resource). Risky spots: the flattened constant concatenations in repository.py (module-level static concatenation; repo no-fstring SQL guard passes); the change of the delivered list_projects page golden to include owner_group_id; the assignment event body now always emits all four nullable owner fields (contract 1.14.0 requires them). Checks: pytest tests/test_repository.py tests/test_events.py tests/test_domain.py 146 passed; full services/project-management suite 1243 passed; ruff check/format clean; mypy --strict src clean; tests/repo/test_no_fstring_sql.py 8 passed. Please verify the SQL goldens, resource shapes and event payload against contracts 1.6.0/1.4.0.",
+  "refs": [
+    "services/project-management/src/project_management/repository.py",
+    "services/project-management/src/project_management/events.py",
+    "services/project-management/src/project_management/domain/__init__.py",
+    "services/project-management/tests/test_repository.py",
+    "services/project-management/tests/test_events.py",
+    "services/project-management/tests/test_domain.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5774",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T16:30:11.921Z"
+}

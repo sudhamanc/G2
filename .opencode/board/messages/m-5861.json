@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T15:11:17.804Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 5.1: Portal group queue, eligible-target search hooks and live invalidation ready for review",
+  "body": "Changed: apps/project-portal/src/hooks/queries.ts (useGroupQueue key [groupQueue] / [groupQueue,groupId] + FALLBACK_POLL_MS; useAssignmentTargets server-mode customerProjectId xor projectTaskId, kind, limit=50, 250ms debounced trimmed/capped search, disabled on empty/invalid scope; claim/assign/transfer send fresh Idempotency-Key and targetOwner xor targetGroupId, rethrow ApiError; ownership commands invalidate groupQueue, queue, followUps, oversight, overdue, project scoped to the affected id; useTaskMutation rethrows ApiError); apps/project-portal/src/lib/events/invalidation.ts (assignment event also invalidates groupQueue and queue; group owner ids never become followUps keys, no new channel); apps/project-portal/src/test/portalQueries.test.tsx and liveInvalidation.test.tsx. Ran: lint PASS, typecheck PASS, targeted tests 75 passed (portalQueries 47, liveInvalidation 28), full portal suite 250 passed across 20 files, build PASS. Risky spots: useAssignmentTargets omits search when blank/whitespace and caps at 100 chars; debounce constant ASSIGNMENT_TARGET_SEARCH_DEBOUNCE_MS=250 exported; useGroupQueue filtered read is keyed [groupQueue, groupId] within the [groupQueue] prefix; liveInvalidation regression expectation now includes [groupQueue]. Please check: hook paths/keys/poll, debounced server search, single Idempotency-Key per command, targetGroupId/targetOwner bodies, group-assignment invalidation without a group follow-ups key, and that delivered assertions remain green.",
+  "refs": [
+    "apps/project-portal/src/hooks/queries.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5861",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T16:30:16.862Z"
+}

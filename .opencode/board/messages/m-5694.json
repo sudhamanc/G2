@@ -1,0 +1,27 @@
+{
+  "ts": "2027-01-01T12:53:16.684Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 6.2 PM Cedar policies ready for downstream tests",
+  "body": "Task 6.2 implemented: five additive Cedar policies (ProjectManagementGroupQueueAssign, ProjectManagementGroupQueueClaim, ProjectManagementGroupQueueReadGroup, ProjectManagementGroupQueueReadCollection, ProjectManagementReadAssignmentTarget) and the two in-place has-guards (context has targetOwner on ProjectManagementManageAssignmentRecord; context has targetUserId on ProjectManagementAssignmentRuleScope) in infra/lib/project-management-stack.ts; policy count 15 -> 20. Stack test updated in infra/test/project-management-stack.test.ts with exact statement texts, exact 20-name list, principal is User on every new permit, no GroupTarget in any policy text, internalReadOnly absent from every mutation and GroupQueue read permit, and the delivered 15 statements pinned byte-identical apart from the two guards. Risky spots to check downstream (tasks 8.3/8.4/9.3): statements are single-line strings matching the design predicates, the .isEmpty() form is used in GroupQueueReadCollection with the containsAny fallback recorded as a comment only, and infra/test/pm-assignment-config.test.ts still pins 15 policies until task 8.4 updates it. Verified: npm --prefix infra test -- --runInBand test/project-management-stack.test.ts (88 passed); npm --prefix infra run typecheck; npm --prefix infra run lint; npx cdk synth Galaxy-dev-ProjectManagement --quiet (exit 0, nag clean).",
+  "refs": [
+    "infra/lib/project-management-stack.ts",
+    "infra/test/project-management-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5694",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T16:30:01.395Z"
+}

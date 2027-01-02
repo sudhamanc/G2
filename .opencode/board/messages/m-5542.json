@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T11:26:08.731Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-5489",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "ADV-1 verified in the revised design (cycle-2 threat model written, openspec/changes/assign-projects-through-user-groups/factory/threat-model.md). design.md:1985-2018 now carries the explicit _denial_message selection rule: a user-group-naming message is emitted only when the caller's resolved administeredGroups contains the targetGroup; every other caller gets generic 'Access denied by policy'. Non-member claim row (2005) is generic; Error model 403 row (2560) matches; contract Forbidden description (7600-7618) and forbiddenClaimNonMember example (7673-7679) match. Note recorded (I-6): the claim call site resolves only member_group_ids, so every claim denial takes the generic wording - conservative, no disclosure. Threat model I-6 moved to Yes; review-security hooks 2 and 3 verify _denial_message and the 403 body has no group name. Advised item applied - no further action.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5542"
+}

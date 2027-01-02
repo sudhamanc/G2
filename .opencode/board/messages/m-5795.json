@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T14:06:58.583Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from backend-developer",
+  "body": "Implemented task 4.5 in reads.py and workspace.py: batched directory display_names/group_names owner labels (fallback to identifier, 503 on directory failure) on get/list customerProject, list/get projectTask, listOverdueTask and listMyFollowUps; UUID-validated ownerGroupId filter on listCustomerProject; transfer_project_task refuses a target resolving to a user group with 400 InvalidTarget and the exact person-only message before the active-user check. All required checks pass. Residual risk: the owner-label read for task-action responses happens after the domain/workspace transaction commits (domain/workspace.py is outside this task's write scope), so a directory failure there maps to 503 without rollback.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "9aa6d133-40ca-4127-862a-eaabcb36552a",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5795"
+}

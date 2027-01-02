@@ -110,9 +110,24 @@ def test_applies_all_bundled_migrations_in_order() -> None:
         s
         for s in conn.statements
         if s != SCHEMA_MIGRATIONS_DDL
-        and _strip_sql_comments(s).upper().startswith(("CREATE TABLE", "CREATE INDEX"))
+        and _strip_sql_comments(s)
+        .upper()
+        .startswith(("CREATE TABLE", "CREATE INDEX", "CREATE UNIQUE INDEX"))
     ]
-    assert len(ddl_statements) == len(expected)  # one DDL per migration
+    # The CREATE statements only — migration 0022 is the identity-access
+    # bundle's first non-CREATE migration (``ALTER TABLE … ADD COLUMN``, which
+    # is a DDL statement but not a CREATE statement), so the DDL count is
+    # below the migration count. The expected count is derived from the
+    # bundled files (the project-management bundle test precedent), so it can
+    # never drift silently.
+    expected_create = sum(
+        1
+        for p in BUNDLED_SQL_DIR.glob("*.sql")
+        if _strip_sql_comments(p.read_text(encoding="utf-8"))
+        .upper()
+        .startswith(("CREATE TABLE", "CREATE INDEX", "CREATE UNIQUE INDEX"))
+    )
+    assert len(ddl_statements) == expected_create  # one CREATE DDL per CREATE migration
     assert conn.applied == set(expected)
     # Never nested: each statement commits in its own transaction.
     assert conn.max_transaction_depth == 1

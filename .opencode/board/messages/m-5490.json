@@ -1,0 +1,25 @@
+{
+  "ts": "2027-01-01T11:07:02.852Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "ADV-2 (minor, advisory) — state the shared escape_like helper and the ESCAPE clause for the eligible-target search",
+  "body": "Threat-model advisory ADV-2 (minor, non-blocking; owner technical-designer). design.md:226-227, 1504-1505, 1664-1679 requires escape_like in project-management's eligible-target SQL, but neither project-management nor packages/py-common has such a helper today (the only copy is local to services/identity-access/src/identity_access/users.py:138-146). State where the shared helper lives (e.g. galaxy_common) and that the SQL constant carries ILIKE %s ESCAPE '\\' with the escaped pattern bound as a parameter, so both components share one escaping rule and the pattern is never composed into SQL text. Verify test_no_fstring_sql.py and the escape behavior at review-security.",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/design.md",
+    "services/identity-access/src/identity_access/users.py"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5490"
+}

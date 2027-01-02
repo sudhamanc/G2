@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T02:57:21.534Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: test PASS from test-engineer",
+  "body": "Stage 9 re-run on HEAD 87695195 (merge of docs-only origin/main c4c716df on top of reconciled 6851193a; git diff 6851193a..87695195 = docs/roadmap/full-platform.md, factory records, board only). All suites green: py-common 738, identity-access 433, project-management 1427, user-group/ATG contracts 70, Cedarpy both orders 33/33 + 41 + 34, Schemathesis identity 43 and PM 326, integration 22, affected PM 100, migration parity 17+13, reconciled studio contract 10 and security 15, plan-item-sites+agent-runtime 70 passed/1 skipped both orders, main-merged contract 47 and security 61, api-clients 22, ui-kit 147, Portal 290, Studio 766, infra 902 (37 suites), Playwright 21 + 12. Openspec valid; traceability 136 rows all PASS, 0 missing/extra. Report updated: Run line 87695195, digest bba2b8b2913dfcb9d5d4c2270a3ec711ddaf5fd53566d298f5095a7aaaf5d1e9 (CR-10 fixed). Only factory/test-report.md changed. Residuals: D-6 advisory, secret_scan_gate SKIP, deploy 13.1-13.2.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "240ab21f-c018-445f-9710-28d4866dc9a1",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6377"
+}

@@ -21,6 +21,7 @@
 import { useEffect, useState } from 'react';
 import { ConfirmAction, DataTable, EmptyState, ErrorState, Skeleton, StatusBadge, type ColumnDef } from '@galaxy/ui-kit';
 import {
+  useAssignmentTargets,
   useProject,
   useProjectChecklists,
   useProjectTasks,
@@ -30,6 +31,7 @@ import {
   useRecallTask,
   useBypassTask,
   useTransferTask,
+  type CustomerProject,
   type ProjectChecklistItem,
   type ProjectTask,
 } from '@/hooks/queries';
@@ -39,6 +41,8 @@ import { useLiveEvents } from '@/lib/events/LiveEventsProvider';
 import { ApiError, errorMessage } from '@/lib/api/errors';
 import { readOnlyHidden } from '@/lib/readOnlyHidden';
 import { AgentChatPanel } from '@galaxy/ui-kit';
+import { EligibleTargetDialog } from '@/components/EligibleTargetDialog';
+import { RefusalNotice } from '@/components/RefusalNotice';
 import { NotesPanel } from '@/components/notes/NotesPanel';
 import { HierarchyPanel, UmbrellaRollupPanel } from '@/components/hierarchy/HierarchyPanel';
 import { ProjectSitesPanel } from '@/components/hierarchy/SiteReleaseColumns';
@@ -50,6 +54,16 @@ function formatTimestamp(value?: string | null): string {
   } catch {
     return value;
   }
+}
+
+/** Render the project's owner from the response's display-name fields; never from the identifier. */
+function OwnerLabel({ project }: { project: CustomerProject }) {
+  const label = project.ownerGroupId
+    ? (project.ownerGroupName ?? project.ownerDisplayName)
+    : project.ownerDisplayName;
+  if (label) return <>{label}</>;
+  if (project.ownerUserId) return <>—</>;
+  return <em className="text-muted-foreground">unassigned</em>;
 }
 
 // ------------------------------------------------------------- gate banner
@@ -248,13 +262,38 @@ function TaskPanel({ projectId, tasks }: { projectId: string; tasks: ProjectTask
   const bypass = useBypassTask();
   const transfer = useTransferTask();
   const [transferTarget, setTransferTarget] = useState<ProjectTask | null>(null);
-  const [targetOwner, setTargetOwner] = useState('');
+  const [transferSearch, setTransferSearch] = useState('');
+  // Task transfer is people-only: the eligible people for this task (the
+  // current owner is excluded server-side).
+  const targets = useAssignmentTargets({
+    projectTaskId: transferTarget?.id,
+    kind: 'person',
+    search: transferSearch,
+  });
 
-  const error = recall.error ?? bypass.error ?? transfer.error;
+  // While the transfer dialog is open a refusal renders inside it; once it
+  // closes the view-level notice takes over (never two notices at once).
+  const error = recall.error ?? bypass.error ?? (transferTarget ? null : transfer.error);
 
   const columns: ColumnDef<ProjectTask>[] = [
     { header: 'Task', render: (t) => t.title },
-    { header: 'Owner', render: (t) => t.owner ?? <em className="text-muted-foreground">unassigned</em> },
+    {
+      header: 'Owner',
+      render: (t) => {
+        if (t.ownerDisplayName) {
+          return <span data-testid={`task-owner-${t.id}`}>{t.ownerDisplayName}</span>;
+        }
+        if (t.owner) {
+          // The identifier is never shown in place of a missing display name.
+          return <span data-testid={`task-owner-${t.id}`}>—</span>;
+        }
+        return (
+          <span data-testid={`task-owner-${t.id}`}>
+            <em className="text-muted-foreground">unassigned</em>
+          </span>
+        );
+      },
+    },
     { header: 'Status', render: (t) => <StatusBadge status={t.status} testId={`task-status-${t.id}`} /> },
     { header: 'Due', render: (t) => (t.dueDate ? formatTimestamp(t.dueDate) : '—') },
     {
@@ -299,7 +338,7 @@ function TaskPanel({ projectId, tasks }: { projectId: string; tasks: ProjectTask
               <button
                 type="button"
                 data-testid={`task-transfer-${t.id}`}
-                onClick={() => { setTransferTarget(t); setTargetOwner(''); }}
+                onClick={() => { setTransferTarget(t); setTransferSearch(''); }}
                 className="rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted"
               >
                 Transfer
@@ -314,11 +353,7 @@ function TaskPanel({ projectId, tasks }: { projectId: string; tasks: ProjectTask
   return (
     <section aria-labelledby="tasks-heading" data-testid="tasks-panel" className="flex flex-col gap-2">
       <h3 id="tasks-heading" className="text-sm font-semibold text-foreground">Tasks</h3>
-      {error ? (
-        <p role="alert" data-testid="tasks-error" className="text-sm text-danger">
-          {errorMessage(error)}
-        </p>
-      ) : null}
+      {error ? <RefusalNotice error={error} testId="tasks-error" /> : null}
       <DataTable
         caption="Project tasks"
         columns={columns}
@@ -328,40 +363,34 @@ function TaskPanel({ projectId, tasks }: { projectId: string; tasks: ProjectTask
         empty={<EmptyState title="No tasks" description="Tasks created on this project will appear here." />}
       />
       {transferTarget ? (
-        <div data-testid="task-transfer-dialog" className="rounded-md border border-border bg-card p-4">
-          <p className="text-sm font-semibold text-foreground">Transfer "{transferTarget.title}"</p>
-          <label className="mt-2 block text-sm">
-            <span className="font-medium">Target user (active user id)</span>
-            <input
-              data-testid="task-transfer-target"
-              value={targetOwner}
-              onChange={(e) => setTargetOwner(e.target.value)}
-              className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm"
-            />
-          </label>
-          <div className="mt-3 flex gap-2">
-            <button
-              type="button"
-              data-testid="task-transfer-confirm"
-              disabled={!targetOwner.trim()}
-              onClick={async () => {
-                await transfer.mutateAsync({ taskId: transferTarget.id, projectId, extra: targetOwner.trim() });
-                setTransferTarget(null);
-              }}
-              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
-            >
-              Transfer
-            </button>
-            <button
-              type="button"
-              data-testid="task-transfer-cancel"
-              onClick={() => setTransferTarget(null)}
-              className="rounded-md border border-border px-3 py-1.5 text-sm"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
+        <EligibleTargetDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) {
+              setTransferTarget(null);
+              setTransferSearch('');
+            }
+          }}
+          title={`Transfer "${transferTarget.title}"`}
+          description="Choose an active user to own this task. The task's current owner is not offered."
+          confirmLabel="Transfer"
+          testIdPrefix="task-transfer"
+          entries={targets.data ?? []}
+          onSearchChange={(_kind, search) => setTransferSearch(search)}
+          isLoading={targets.isLoading}
+          error={targets.error}
+          onRetry={() => void targets.refetch()}
+          onSubmit={async (target) => {
+            if (!('targetOwner' in target)) {
+              throw new Error('A task can only be assigned to a person');
+            }
+            await transfer.mutateAsync({
+              taskId: transferTarget.id,
+              projectId,
+              extra: target.targetOwner,
+            });
+          }}
+        />
       ) : null}
     </section>
   );
@@ -414,6 +443,9 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
         </h2>
         <p className="text-sm text-muted-foreground" data-testid="project-customer">
           Customer: {proj.customerExternalId} · Source: {proj.source}
+        </p>
+        <p className="text-sm text-muted-foreground" data-testid="project-owner">
+          Owner: <OwnerLabel project={proj} />
         </p>
         <div className="flex flex-wrap gap-2">
           <StatusBadge status={proj.state} testId="project-state" />

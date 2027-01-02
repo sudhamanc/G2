@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T06:10:22.355Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: requirements PASS from product-analyst",
+  "body": "Wrote proposal.md and spec deltas for project-management (3 modified, 6 added requirements), project-portal (1 modified, 6 added), identity-access (1 added), quoting roadmap row 33 verbatim and covering every clause: admin assignment to any group or eligible person including self, group-admin assignment to group members, the group queue until claimed or assigned, searchable eligible lists with names and groups replacing the user id box, owners by name everywhere, refusals naming what is wrong, rules targeting a group, and the hosted Portal learning its live channel address. npx openspec status reports proposal and specs done and npx openspec validate --strict passes with zero issues. Remaining risk: the design stage must fix the ownership field shape, display-name source, and how hosting passes the channel address (recorded as Assumptions and board decisions m-5231 to m-5233).",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "3dada500-f55c-434c-a83e-0ddc6ffc8be5",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5234"
+}

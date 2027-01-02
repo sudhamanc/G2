@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:58:51.285Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: dispatched build to devops-engineer",
+  "body": "Assigned: 2.3",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "6a3f2062-dba7-43c1-a9c8-b1ea2b3e79bd",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5704"
+}

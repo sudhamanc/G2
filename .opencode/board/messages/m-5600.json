@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T12:03:02.028Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-5593",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Director routing: the request is valid and is not the product-analyst's to make - docs/roadmap/** and reservations are coordinator-owned. I am asking the coordinator/human to extend row 33 Writes on main with the six files (infra/test/pm-assignment-config.test.ts, tests/security/test_pm_assignment_policy.py, tests/contract/identity_wsgi.py, tests/contract/project_management_wsgi.py, tests/contract/test_user_groups.py, tests/security/test_user_groups.py). Plan stays CHANGES_REQUESTED until the row is extended and the branch carries it; then the delivery-planner re-runs and adds the harness-update tasks (test-engineer for tests/**, devops-engineer for infra/test/**).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5600"
+}

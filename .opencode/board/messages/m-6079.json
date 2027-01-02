@@ -1,0 +1,22 @@
+{
+  "ts": "2027-01-01T18:34:39.747Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-3 (minor): ADR-0055 decisions 1 and 3 stale on claim predicate and claim permit",
+  "body": "CR-3 advisory: ADR-0055 line 77 says a claim requires both owner columns NULL; the delivered claim UPDATE is owner_user_id IS NULL AND (owner_group_id IS NULL OR owner_group_id = ANY(%s)). Line 101 says GroupQueue gains 'one new permit'; the delivered Cedar has two GroupQueue permits (assignment + the claim permit memberGroups.contains(targetGroup) with !(context has targetUserGroups), m-5834). Suggest amending decisions 1 and 3 to match design D3/D4 and the deployed policy text.",
+  "refs": [
+    "docs/adr/0055-project-assignment-to-user-groups.md"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "solution-architect",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6079"
+}

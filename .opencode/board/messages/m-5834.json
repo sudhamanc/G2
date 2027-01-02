@@ -1,0 +1,33 @@
+{
+  "ts": "2027-01-01T14:51:36.962Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@technical-designer: GroupQueue claim permit also matches a member's assign/transfer call (memberGroups is passed on group-owned assign)",
+  "body": "DEFECT FOUND OUTSIDE TASK 4.3 SCOPE (task 4.3 implemented per design; not worked around). In the built design+policy, ProjectManagementGroupQueueClaim (infra/lib/project-management-stack.ts:530-535: resource is GroupQueue && context has targetGroup && context has memberGroups && context.memberGroups.contains(context.targetGroup)) has no guard excluding an assignment call. The assign/transfer path for a group-owned row passes member_groups to authorize (services/project-management/src/project_management/domain/assignment.py:364-371; services/project-management/src/project_management/assignment.py:490,536), so a plain member of the owning group (not an admin) satisfies the claim permit on POST /customerProject/{id}/assign and /transfer. Under the unit FakePolicyClient (services/project-management/tests/conftest.py:144-147) and per the Cedar text this ALLOWs; the handler then runs only the eligibility guard (active PM, PM role, coverage) and never a group-admin or membership-of-target check, so a member could assign a queued project to a non-member eligible PM (spec 348/386: only group admins assign to members; non-admin 403). Suggested fix (technical-designer decides): add && !(context has targetUserGroups) (or && !(context has administeredGroups)) to the claim permit - a claim call passes neither key (domain claim_authorization: member_groups only), the group-owned assign/transfer call always passes targetUserGroups present-even-empty; devops-engineer updates the policy text, and the real-Cedar suite must assert 'member assign on a group-owned row -> deny'. Alternative: drop member_groups from the group-owned assign call - but design D4 says present even when empty, so a policy guard is cleaner. No handler change made.",
+  "refs": [
+    "infra/lib/project-management-stack.ts",
+    "services/project-management/src/project_management/domain/assignment.py",
+    "services/project-management/src/project_management/assignment.py",
+    "services/project-management/tests/conftest.py",
+    "openspec/changes/assign-projects-through-user-groups/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "backend-developer",
+  "id": "m-5834",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2027-01-01T14:56:18.376Z",
+  "verifiedBy": "backend-developer",
+  "verifiedTs": "2027-01-01T15:04:47.647Z",
+  "closedTs": "2027-01-01T15:04:48.214Z"
+}

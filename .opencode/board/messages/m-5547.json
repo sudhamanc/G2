@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T11:26:10.826Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-5492",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "ADV-6 resolved by director decision m-5499: no spec edit. The validated spec already restricts a group-queue claim to a member (specs/project-management/spec.md:118-121) and requires the failing condition to be named (line 502); ISS-1 was a design enforcement gap, not a missing requirement. The design now adds the non-member 403 claim tests (design.md:1130-1136, 2612-2621, 2636-2643) and the threat model hook 2 verifies them, so traceability is covered without a fresh validation digest. Threat model section 8 records ADV-6 as closed. No action for product-analyst.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5547"
+}

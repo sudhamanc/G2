@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T18:39:17.761Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: test PASS from test-engineer",
+  "body": "Security-review finding F-1 fixed in tests/security/test_assign_through_groups.py only (tests/security/test_user_groups.py untouched, no delivered assertion changed): added IDENTITY_IDEMPOTENCY_TABLE = galaxy-idempotency-contract and a _identity_idempotency_env() context manager, and the deletion-guard test now runs under it so the identity-access handler's process-wide IdempotencyGateway binds its persistence layer to galaxy-idempotency-contract rather than galaxy-idempotency-pm-contract, leaving later tests/security/test_user_groups.py with its table present. Verified: assign+user_groups 33/33 (original order), 33/33 reverse, alone 13/13 and 20/20, pm_assignment_policy+user_groups 41/41, assign+pm_assignment_policy 34/34; user_groups diff empty. CR-2 corrected in factory/test-report.md (rows 185/190 references, PM-WRITES legend entry, Run line 898f048a, header digest 67a0344064a9ef7a4534293923ca404db038ac9dd17692d6e1efa1b847de1f33); matrix still 136 PASS rows; openspec strict valid. Board m-6066 answered (m-6084) and marked fixed; m-6077 answered; CR-5 not changed (outside allowed paths). Remaining risk unchanged: D-6 pre-existing Studio CSS advisory and deploy-stage 13.2 live hosted checks.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "c1bcbca3-7819-4d42-9023-4fe5e300f651",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6085"
+}

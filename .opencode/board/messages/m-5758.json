@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T13:33:28.087Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from backend-developer",
+  "body": "Task 3.3 implemented: project_management_client.py provides the injectable-transport deletion-guard read (default stdlib urllib.request, no redirects, 1 s connect / 10 s total, 256 KiB bounded read, closed parsing of id/name/X-Total-Count, bounded GroupOwnsProjects message, module seam get_client/set_client/list_group_owned_projects); config.py adds GALAXY_PM_API_ENDPOINT_PARAMETER reader; test_project_management_client.py has 103 passing tests covering every SSM shape, 503 mappings, redirect/timeout/oversize/malformed cases, cache and token-hygiene assertions. Only the three assigned files changed; DELETE /userGroup/{id} wiring remains task 3.4. Remaining risk: groups.py/task 3.4 must pass the full inbound Authorization header value and correlation id/traceparent into the client.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "3f74bb82-404e-49c5-b1a8-6e6014cbed92",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5758"
+}

@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T13:02:26.822Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 6.4 live-channel endpoint pinned as public identifier (portal-events stack)",
+  "body": "Task 6.4 changed only infra/lib/portal-events-stack.ts (JSDoc + inline comment on eventsRealtimeEndpoint; no behavior, routing, channel, authorizer or publish-key change) and infra/test/portal-events-stack.test.ts (added PORTAL_EVENTS_STACK_SOURCE and one new describe block). New assertions: the property JSDoc documents the wss://<host>/event/realtime public-identifier contract; the EventsApiRealtimeEndpoint output Value is Fn::Join of 'wss://' + the Events API Dns.Realtime GetAtt + '/event/realtime' (matches ^wss://[^/]+/event/realtime$, single GetAtt, no key/secret/token/query/fragment/userinfo in output); resource histogram and the three outputs unchanged. All 19 delivered tests untouched and passing (21 passed total). Checks: npm --prefix infra test -- --runInBand test/portal-events-stack.test.ts (21 passed), infra typecheck 0, infra lint 0, AwsSolutionsChecks + RegionConfinement + RequiredTags on PortalEventsStack synth 0 findings. Risky spots: the new JSDoc-contract test reads the stack source text (same pattern as existing source pins); the shape assertion pins the Fn::Join decomposition, so a future endpoint change must update the contract test. Note: test/pm-assignment-config.test.ts currently fails on the pre-existing 15->20 policy count from sibling task 6.2 (task 8.4 updates that pinned value), unrelated to these files.",
+  "refs": [
+    "infra/lib/portal-events-stack.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5712",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T16:30:03.701Z"
+}

@@ -2908,6 +2908,278 @@ their new nullable columns, which the rolled-back code ignores):
 | Smoke fails at leg 10 (AppSync) | The PortalEvents stack (Events API + authorizer) is not deployed, or the events URL output is missing | Deploy `Galaxy-dev-PortalEvents`; pass `--events-url wss://<api-id>.appsync-realtime-api.us-east-2.amazonaws.com/event/realtime` |
 | Operator asks whether table grants were applied | Task 11.3 is closed as not applicable (2026-12-29 project owner decision, m-4484 / decision m-3540): the shared admin DSQL login is kept (ICA-12), no per-component DSQL roles, no stack change | Record "not applied / not applicable"; do not claim grants; do not hand-write grants |
 
+## 3v. Assignment through user groups — release gate (assign-projects-through-user-groups)
+
+This change ships through the **one pre-approved dev release** — the exact
+command `node scripts/release.mjs apply --target=dev`, run by
+`devops-engineer` **once** after the evidence check and the code and security
+reviews are PASS. No other deployment command form is used (AGENTS.md §4.4);
+dev teardown is human-only. This section records the preconditions, the
+preflight, the stack release order, the exit-code handling, the post-release
+dev checks and the rollback guidance; the results go in
+`openspec/changes/assign-projects-through-user-groups/factory/deploy-report.md`.
+
+### Preconditions
+
+1. Task **10.1** has taken the coordinator's turn and `infra/bin/galaxy.ts`
+   contains the **two additive property lines** inside the existing
+   `new WebHostingStack(...)` call, nothing reformatted:
+
+   ```ts
+     eventHubApiEndpoint: eventHub.apiEndpoint,
+     portalLiveChannelUrl: portalEvents.eventsRealtimeEndpoint,
+   ```
+
+   `eventHubApiEndpoint` is a **required** `WebHostingStackProps` prop, so the
+   whole-app synth/deploy succeeds only after those two lines exist. Every
+   other stack change builds and tests with the stack tests passing the props
+   directly.
+2. The evidence check passes and the code and security reviews are both PASS
+   on the current files (AGENTS.md §4.3).
+3. The deploy stage is assigned by the director; the release runs **once**.
+4. Valid AWS credentials (`aws sts get-caller-identity --profile aws-toolkit`)
+   in `us-east-2` — if the session is expired the human runs
+   `aws login --profile aws-toolkit` and the release is blocked until then.
+
+### Preflight (not deployment)
+
+**Deploy-stage operator gate:** run by `devops-engineer` at the deploy stage,
+after task 10.1 has taken the coordinator's turn; it is a check, not a
+deployment, and it cannot succeed before the two `infra/bin/galaxy.ts` lines
+exist (`eventHubApiEndpoint` is a required prop). From the repo root:
+
+```bash
+npm --prefix infra run synth
+```
+
+**Expected:** synth completes with **zero `cdk-nag` findings beyond the
+delivered baseline** and no `DependencyCycle` (no new stack, queue, table,
+Lambda, secret or hourly-charged resource; idle cost stays ≈ $0). Synth is a
+check, not a deployment. The migration bundles can be parity-checked offline
+before the release (these run at the docs/build stage and were measured
+2027-01-01: 17 and 13 passed):
+
+```bash
+uv run --directory infra/lambda/project-management-migrations pytest tests -q
+uv run --directory infra/lambda/migrations pytest tests -q
+```
+
+**Expected:** both bundle parity tests pass (project-management bundle pins
+`0160`–`0169`; identity bundle pins `0022`; copies byte-identical to the
+service migrations).
+
+### Release order
+
+`node scripts/release.mjs apply --target=dev` deploys the changed stacks in
+dependency order; the operator verifies the order and the outcomes recorded in
+the deploy report:
+
+1. **`Galaxy-dev-Identity`** — the Cedar **reference schema** additions
+   (`GroupQueue`, `GroupTarget`, `AssignmentTarget`; the action
+   `readAssignmentTarget`; `GroupQueue` in `readProjectData.appliesTo`;
+   `GroupQueue` and `GroupTarget` in `manageProjectAssignment.appliesTo` —
+   schema-only, validation stays `OFF`, no policy count change) and the
+   identity migration bundle including **`0022_identity_user_display_name.sql`**
+   (`identity_user.display_name text`, nullable).
+2. **`Galaxy-dev-ProjectManagement`** — the migrations bundle
+   **`0160`–`0169`** (owner-group column, one-owner two-column `CHECK` NOT
+   VALID + `ALTER TABLE ASYNC … VALIDATE CONSTRAINT`, group-queue and
+   `unassigned_v2` partial indexes, `DROP INDEX` of the superseded unassigned
+   index, history group columns + nullable `owner_user_id`, rule `target_group_id`
+   + nullable `target_user_id` and the exactly-one `CHECK`), and the **five
+   additive Cedar policies** in the policy store (project-management policy
+   count **15 → 20**): `ProjectManagementGroupQueueAssign`,
+   `ProjectManagementGroupQueueClaim` (with `&& !(context has targetUserGroups)`),
+   `ProjectManagementGroupQueueReadGroup`,
+   `ProjectManagementGroupQueueReadCollection` and
+   `ProjectManagementReadAssignmentTarget`; the two in-place `has`-guards on
+   the delivered `ProjectManagementManageAssignmentRecord` (`context has
+   targetOwner`) and `ProjectManagementAssignmentRuleScope` (`context has
+   targetUserId`). The new `GET /groupQueue` and `GET /assignmentTarget` routes
+   attach to the delivered router Lambda — **no new IAM statement**.
+3. **`Galaxy-dev-IdentityAccess`** — exactly one new IAM statement
+   `ssm:GetParameter` on the **exact ARN**
+   `arn:aws:ssm:us-east-2:<account>:parameter/galaxy/dev/project-management/api-endpoint`
+   (no wildcard, no `GetParameters`, no `DescribeParameters`, no new egress
+   grant) and the new environment variable **`GALAXY_PM_API_ENDPOINT_PARAMETER`**
+   naming `/galaxy/dev/project-management/api-endpoint` for the
+   group-deletion guard.
+4. **`Galaxy-dev-WebHosting`** — the two new props wired by the two
+   `infra/bin/galaxy.ts` lines (`eventHubApiEndpoint` required,
+   `portalLiveChannelUrl` optional); the Studio distribution gains the
+   **`/tmf-api/event/*`** behavior forwarding to the event hub (uncached,
+   `ALL_VIEWER_EXCEPT_HOST_HEADER`, `HTTPS_ONLY`; the Portal distribution gets
+   no event-hub behavior); the Studio runtime config carries
+   **`VITE_EVENT_HUB_API_BASE_URL: '/'`**; the Portal runtime config carries
+   **`VITE_APPSYNC_EVENTS_URL`** as `wss://<host>/event/realtime` and its CSP
+   `connect-src` adds exactly that `wss://<host>` host (ADV-4 synth-time shape
+   assertion; no publishing key or secret enters either config or bundle).
+
+### The release command and exit-code handling
+
+From the repo root:
+
+```bash
+node scripts/release.mjs apply --target=dev
+```
+
+Run exactly this command **once**, by `devops-engineer`, after the
+preconditions above. Handle the exit code per AGENTS.md §4.4:
+
+- **Exit 0:** released and smoke-tested. Run this change's own post-release
+  checks below, write `factory/deploy-report.md` and archive.
+- **Exit 1:** the deploy or the release smoke test failed. Record the failed
+  stage and route the cause to its owner; do not re-run blindly.
+- **Exit 3:** a safety check stopped it. If it asks for a commit or for `main`,
+  do that, repeat the test and reviews, then release again. If it names a
+  deletion, a replacement, a standing charge or an expired AWS session,
+  escalate to the human. Never work around a stop.
+
+No other deployment command form (`cdk deploy`, `cdk destroy`, etc.) is used;
+teardown of dev is human-only and needs a person in a terminal.
+
+### Post-release live checks (operator gate)
+
+**Dev operational rules:** one live suite at a time, sequential; never during
+a release; dev Lambda concurrency is **10**; **never** run
+`tests/integration/test_project_management_dev.py` against dev; no leg of this
+change's smoke submits an order (no CPQ simulator call); the smoke script
+never deploys or destroys anything. Confirm `GALAXY_POLICY_FORCE_FAIL` is not
+set on any deployed function.
+
+From the repo root, after the release exits 0:
+
+```bash
+# Offline self-checks (no network, no AWS — can run before or after the release):
+.venv/bin/python scripts/seed_pm_assignment_and_checklists.py --self-check
+.venv/bin/python scripts/smoke_assign_through_groups.py --self-check
+# Live seed, once (idempotent; resolves API URLs from infra/cdk-outputs.dev.json
+# and signs in as galaxy-admin):
+AWS_PROFILE=aws-toolkit .venv/bin/python scripts/seed_pm_assignment_and_checklists.py
+# Live smoke, once (sequential; temporary group created and always deleted in a
+# finally block; no order submitted):
+AWS_PROFILE=aws-toolkit .venv/bin/python scripts/smoke_assign_through_groups.py
+```
+
+**Expected:** both self-checks end `PASS` (seed prints `seed self-check PASS`;
+smoke prints `smoke self-check PASS`, exit 0); the live seed prints `seed
+complete: creates=<N> by_kind={…} deactivated=…` with the group-assignment
+fixtures — user groups **"Connectivity PMs"** (admin `pm-1`, members `pm-2`
+and `pm-noemail`, covering `customer-b`) and **"Field Services"** (admin
+`pm-3`, member `pm-2`, covering `customer-a`), projects "Demo project 1 -
+unassigned", "Demo project 2 - group queue" (waiting in Connectivity PMs's
+queue), "Demo project 3 - owned by pm-1", "Demo project 4 - closed", the
+overdue task, and the display-name/eligibility fixtures (`pm-noemail` by
+identifier, `ops-1` only `orderOperations`, `u-9` deactivated); a second run
+would report `creates=0` — the live seed is run **once** here. The live smoke
+prints every leg `PASS`, ending `smoke checks PASS`, exit 0, and exits 1 on
+any failed check (2 on usage/config error):
+
+1. **setup** — admin creates a temporary user group "Smoke assign through
+   groups PMs" (administrator `pm-1`, members `pm-2` and `pm-noemail`, covered
+   customer `customer-b`) and one manual project for `customer-a` (unassigned).
+2. **admin group assignment** — `POST /customerProject/{id}/assign` with
+   `targetGroupId` → `200` with `ownerGroupId`/`ownerGroupName`/`ownerDisplayName`;
+   the project leaves the shared unassigned queue and appears in
+   `GET /groupQueue` as a summary entry carrying the owning group's name.
+3. **group queue reads** — a member (`pm-2`) reads the queue; a member who
+   does not cover the project's customer (`pm-noemail`) reads the summary but
+   its direct project read stays `403`; `GET /groupQueue` for a non-member
+   (`ops-1`) is `403` with no data.
+4. **refusals** — non-member claim (`pm-3`) → `403` with the message naming
+   the failing condition and no group name/id; member not covering the
+   customer (`pm-noemail`) → `400 InvalidTarget` naming the customer; group
+   admin naming a non-member target → `403`; non-admin naming a group target
+   → `403`; every refusal changes no owner and echoes `X-Correlation-Id`.
+5. **deletion guard** — `DELETE /userGroup/{id}` of the group owning the
+   project → `409 GroupOwnsProjects` naming the project, group and project
+   intact.
+6. **eligible-target list** — the group admin's `GET /assignmentTarget` person
+   list offers only the eligible member; `search` escapes `%` and `_`
+   literally and never matches a labeled user's identifier; `kind=group` is
+   admin-only.
+7. **group-admin assignment** — the group admin picks `pm-2` from that list
+   and assigns the queued project → `200`; `pm-2` sees the project in
+   `GET /myFollowUps`.
+8. **deletion guard after reassignment** — `DELETE /userGroup/{id}` → `204`
+   and the group is gone (`404`).
+9. **hosted Portal live channel** — the deployed Portal's
+   `/runtime-config.js` carries `VITE_APPSYNC_EVENTS_URL` as
+   `wss://<host>/event/realtime` with no publishing key (the "Live updates are
+   not configured" banner branch is not taken), and the page loads
+   `/runtime-config.js` and opens the live connection.
+
+The smoke's temporary group is always deleted in its `finally` block
+(reassigned first if an earlier leg failed); the smoke project has no delete
+API and stays assigned to `pm-2`. The deploy stage also records the **real
+Verified Permissions** results for the five new project-management policies
+against the deployed store — including whether `.isEmpty()` is accepted or the
+recorded `containsAny` fallback must be routed to `backend-developer` (never
+worked around) — the deletion-guard `409`/`503`/`204` results, and the dev
+cluster results for the two-column `CHECK` constraints and the `DROP INDEX`.
+
+### DSQL build-stage verifications and recorded fallbacks
+
+- **Two-column `CHECK` constraints** (`ck_project_customer_project_one_owner`
+  from `0161`/`0162`; `ck_project_assignment_rule_one_target` from
+  `0168`/`0169`): confirm on the dev cluster that the `NOT VALID` +
+  `ALTER TABLE ASYNC … VALIDATE CONSTRAINT` form applied. If DSQL refuses a
+  two-column `CHECK`, the recorded fallback is to enforce the invariant inside
+  the single conditional `UPDATE` (whose `WHERE` clause is already the
+  invariant) plus a validation read in the same transaction, keeping the
+  column pair — recorded as a build-stage check, not a spec change.
+- **`DROP INDEX idx_project_customer_project_unassigned`** (`0165`): confirm
+  the form applied. If the runner or the local subset refuses the drop, the
+  delivered index stays and is harmless (the `_v2` index is the efficient one;
+  the new unassigned query's predicate is a subset of its rows).
+- **Cedar `.isEmpty()` / `containsAny`:** record in `factory/deploy-report.md`
+  whether the deployed Verified Permissions engine accepts
+  `!context.administeredGroups.isEmpty()` / `!context.memberGroups.isEmpty()`
+  in `ProjectManagementGroupQueueReadCollection` (the delivered
+  `add-user-groups` report records accepted). If not accepted, the recorded
+  semantically identical fallback is the policy-text-only
+  `context.administeredGroups.containsAny(context.administeredGroups)` /
+  `context.memberGroups.containsAny(context.memberGroups)`, routed to
+  `backend-developer`; a predicate failure denies (fail closed), never
+  allows. Never widen a permit.
+
+### Rollback, cost and teardown
+
+- **Rollback:** redeploy the previous stack versions
+  (`Galaxy-dev-Identity`, `Galaxy-dev-ProjectManagement`,
+  `Galaxy-dev-IdentityAccess`, `Galaxy-dev-WebHosting`). The additive columns,
+  constraints and indexes stay and are harmless to the previous code
+  (`owner_group_id` stays null); the additive Cedar policies are removed with
+  the stack version; the hosting revert removes the `/tmf-api/event/*`
+  behavior and the runtime-config keys, so the Portal returns to the
+  "Live updates are not configured" banner and the ≤ 30 s fallback and the
+  Studio dead-letter path through its own address returns `404` (no screen
+  uses it yet). The seed is untouched and idempotent; re-seed with the same
+  command (`creates=0`). The two `infra/bin/galaxy.ts` lines are reverted with
+  the next holder's coordinator turn (do not edit the file outside the turn
+  rule). There are no table grants to revert (shared admin DSQL login, ICA-12);
+  do not drop tables to roll back without an explicit human decision.
+- **Cost:** no new queue, secret, table, Lambda, distribution, WAF rule or
+  hourly-charged resource; idle cost ≈ $0.
+- **Teardown:** human-only, in a terminal (AGENTS.md §4.4); do not run
+  `cdk destroy` from the factory.
+
+### Common failures
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| Preflight synth fails at `infra/bin/galaxy.ts` (`eventHubApiEndpoint` missing) | Task 10.1's two additive `infra/bin/galaxy.ts` lines have not been taken in the coordinator's turn | Wait for the turn and add exactly the two property lines; do not edit `infra/bin/galaxy.ts` outside it |
+| Preflight synth fails with a new `cdk-nag` finding | A resource/statement without the required suppression or least-privilege shape | Fix in the owning infra stack; never suppress without a written reason; route to `devops-engineer` |
+| Release exit 1 at a migration custom resource | A migration was refused by DSQL (e.g. the two-column `CHECK` or `DROP INDEX`) | Check `describe-stack-events` and the migration function log; apply the recorded fallback above (or route the refusal to `backend-developer`); do not re-run blindly |
+| Group delete returns `503 The policy configuration is unavailable` after release | `GALAXY_PM_API_ENDPOINT_PARAMETER` missing/renamed or the SSM parameter value is malformed/non-`https://` | Confirm the identity-access env var and exact-ARN `ssm:GetParameter` grant and the project-management SSM parameter value; no request/token was sent |
+| Hosted Portal still shows the not-configured banner | The two `infra/bin/galaxy.ts` lines or `Galaxy-dev-WebHosting` were not deployed, or `portalLiveChannelUrl` was omitted | Confirm the wired props and redeploy `Galaxy-dev-WebHosting`; check `/runtime-config.js` carries `VITE_APPSYNC_EVENTS_URL` |
+| Studio `/tmf-api/event/*` returns `404` | `Galaxy-dev-WebHosting` not redeployed with `eventHubApiEndpoint`, or the path is requested on the Portal address (the Portal has no event-hub behavior) | Redeploy `Galaxy-dev-WebHosting`; use the Studio address |
+| Live seed reports `creates > 0` on a re-run | A row was deleted or a user missing between runs | The seed is get-or-create; inspect `by_kind`, re-run once and confirm `creates=0` (on the release gate, the live seed is run once) |
+| Live smoke fails a leg with an unexpected `403` for an eligible member | The deployed project-management or identity-access bundle is stale (Cedar permit or the `!(context has targetUserGroups)` claim guard missing) | Confirm the release deployed `Galaxy-dev-ProjectManagement` and `Galaxy-dev-IdentityAccess`; re-run the release through the operator gate and record the failure in the deploy report |
+| Real-VP check shows a predicate error instead of deny on an omitted key | A delivered permit dereferences `targetOwner`/`targetUserId` without its `context has …` guard | The two `has`-guards on the delivered statements and the five new policies must be in the deployed policy set; route to `backend-developer`/`devops-engineer` and fix the policy text |
+
+---
+
 ## 4. Smoke test, then idempotency re-run
 
 From the repo root, run the smoke test (it reads the URL from

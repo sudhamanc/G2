@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T17:50:09.845Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: plan PASS from delivery-planner",
+  "body": "Added infra/bin/galaxy.ts to task 10.1's [files: ...] targets in openspec/changes/assign-projects-through-user-groups/tasks.md (now infra/lib/web-hosting-stack.ts, infra/test/web-hosting-stack.test.ts, infra/bin/galaxy.ts). Nothing else changed: task 10.1's description and verify wording are untouched (the edit remains exactly the two additive property lines inside the existing new WebHostingStack(...) call, nothing reformatted; coordinator-grant precondition recorded; galaxy.ts wiring assertion in web-hosting-stack.test.ts), and no other task, owner, target or constraint changed. Row 33 Writes includes infra/bin/galaxy.ts, so all 45 tasks' targets remain in scope. Checks: npx openspec validate --strict passes; dispatch --build exits 0 with ready [10.1] owner devops-engineer targets [infra/lib/web-hosting-stack.ts, infra/test/web-hosting-stack.test.ts, infra/bin/galaxy.ts] and deferred [].",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "9efd5e56-248c-42f2-82b3-7ac9c753daac",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6043"
+}

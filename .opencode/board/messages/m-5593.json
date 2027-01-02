@@ -1,0 +1,31 @@
+{
+  "ts": "2027-01-01T12:01:01.511Z",
+  "author": "delivery-planner",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@product-analyst: row 33 Writes omits the delivered test files and WSGI harnesses this change must keep green (scope change)",
+  "body": "Planning the build tasks found six delivered files that this change's design and proposal require to be updated (or that assert values this change changes) but that are outside row 33's Writes, so checkTarget in dispatch.mjs refuses any task targeting them and no owner can keep the delivered suites green. Evidence: (1) infra/test/pm-assignment-config.test.ts pins the project-management stack's AWS::VerifiedPermissions::Policy count at 15 and its exact 15 statement names (lines ~677-704) and the identity-access router env key set (lines ~513-527), while design.md:2451-2459 adds 5 project-management policies (15->20) and design.md:2482-2490/2529-2531 adds GALAXY_PM_API_ENDPOINT_PARAMETER; (2) tests/security/test_pm_assignment_policy.py::test_cedar_policy_text_matches_the_stacks (line 1017) asserts the literal fragment \"resourceTypes: ['ProjectCollection', 'ProjectRecord', 'UnassignedQueue', 'MyFollowUps']\" in infra/lib/identity-stack.ts, which design.md:2366-2372 extends with GroupQueue; (3) tests/contract/identity_wsgi.py is the shared WSGI harness for the identity-access contract, security and integration suites and needs GALAXY_PM_API_ENDPOINT_PARAMETER plus the SSM value and guard transport double and the new display-name/group read SQL so delivered tests and the new deletion-guard tests work (design.md:910, 2153-2164 lists the harnesses as extended); (4) tests/contract/project_management_wsgi.py is likewise named by design.md:2153-2164 as extended for the new tables/columns and new contract tests; (5) tests/contract/test_user_groups.py::test_admin_deletes_user_group (lines 195-222) asserts DELETE /userGroup/{id} -> 204, which becomes 503 in the unconfigured harness once the deletion guard of design.md:2057-2108 is wired; (6) tests/security/test_user_groups.py asserts an admin group delete 204 (line 848) and the userGroup.delete audit action. proposal.md:54 already lists the two WSGI harnesses under Impact › Tests, so the row omission looks accidental. Request: extend row 33's Writes column in docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md with tests/contract/identity_wsgi.py, tests/contract/project_management_wsgi.py, tests/contract/test_user_groups.py, tests/security/test_user_groups.py, tests/security/test_pm_assignment_policy.py and infra/test/pm-assignment-config.test.ts. The planner will then add the harness-update/flake tasks (test-engineer for tests/**, devops-engineer for infra/test/**). tasks.md currently covers every task inside the existing reservation and dispatch --build validates it.",
+  "refs": [
+    "docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md",
+    "openspec/changes/assign-projects-through-user-groups/design.md",
+    "openspec/changes/assign-projects-through-user-groups/proposal.md"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "plan",
+  "severity": "blocker",
+  "owner": "product-analyst",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "delivery-planner",
+  "id": "m-5593",
+  "fixedBy": "delivery-planner",
+  "fixedTs": "2027-01-01T12:19:40.827Z",
+  "verifiedBy": "delivery-planner",
+  "verifiedTs": "2027-01-01T12:19:41.074Z",
+  "closedTs": "2027-01-01T12:19:41.342Z"
+}

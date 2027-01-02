@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T18:35:38.568Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: review-code PASS from code-reviewer",
+  "body": "PASS with 9 advisory minors/nits and no blocker or major finding. Implementation matches the 136 validated scenarios, design D1-D14, ADR-0055 intent, and the three contracts (project-management 1.6.0, identity-access 1.4.0, asyncapi 1.4.0): row-derived claim/assign/transfer Cedar decisions with the m-5834 claim permit separation (memberGroups.contains(targetGroup) and !(context has targetUserGroups)) and GroupTarget admin-only, conditional ownership UPDATEs with history and outbox in one OCC transaction and UUID stringification at every boundary, group queue and eligible-target SQL parameterized and batched, one shared display-name resolution on every owner surface, bounded forwarded-token deletion guard with SSM base-URL allowlist validation, searchable Portal pickers with no live typed-id field, owners by name, refusals with reason/message/correlation id, Portal live-channel config+CSP without a publishing key, and Studio /tmf-api/event/* forwarding with VITE_EVENT_HUB_API_BASE_URL='/'. Verified on this tree: evidence digest before and after review = 4e09652911158439292ce8ca65151920f18360b34b4a3c0ce5301447868bc58f (matches director), testRun 1a48afc7-531d-4df2-84bc-1e350f7447a7:1 and validation receipt 0d1e1b97-2242-48bf-8040-3c7df2758404:1; openspec strict valid; fresh local runs PM unit 1427 passed, identity 433, py-common 738, contract ATG 15, user-group contract/security 55, integration 9 (real PostgreSQL with migrations 0160-0169/0022), target coverage 13, migration bundles 17+13, smoke and seed self-checks PASS, traceability 136/136 scenarios mapped verbatim with all 290 non-portal and 46 portal/e2e test references resolving. SKIPs recorded for cedarpy-real-Cedar suites and Schemathesis (packages not installed here), Node/Playwright suites (no node_modules in this checkout) and secret_scan_gate (AWS session). Advisory findings: CR-1 dead TargetOwnerDialog.tsx (frontend-developer); CR-2 test-report matrix rows 185/190 and Run SHA label (test-engineer); CR-3 ADR-0055 decisions 1/3 stale on claim predicate and missing claim permit (solution-architect); CR-4 design D2 claim SQL stale vs D3/tasks/code (technical-designer); CR-5 stale contract-test name (test-engineer); CR-6 deactivate response omits userGroups (backend-developer); CR-7 Powertools dimension warnings/warm-env persistence (backend-developer); CR-8 targetGroupId not canonicalised in event payload (backend-developer); CR-9 duplicated coverage SQL in eligible-target predicate (backend-developer). Residual risk: deploy tasks 13.1/13.2 pending. D-6 remains a pre-existing out-of-scope Studio CSS defect (advisory, apps/studio untouched).",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "6e0f2298-ddcf-4050-b495-ec9c771a4539",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6081"
+}

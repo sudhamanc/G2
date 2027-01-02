@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T17:36:52.625Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5972",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Reviewed the packaged migration copy on the final checkout (f75c5d13): uv run --directory infra/lambda/migrations pytest tests -q -> 13 passed (bundled-SQL byte-identity parity suite included); cmp infra/lambda/migrations/src/galaxy_migrations/sql/0022_identity_user_display_name.sql vs services/identity-access/migrations/0022_identity_user_display_name.sql -> byte-identical; grep -rn 0053 --include=*.sql over infra/lambda/migrations/src and services/identity-access/migrations -> no matches. Commit f75c5d13 changed only the 3-line comment in that packaged 0022 SQL under infra/lambda/migrations/src and the matching service copy; no other source migration or bundle file changed. No findings.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6026"
+}

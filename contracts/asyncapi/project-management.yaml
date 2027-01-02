@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Galaxy Project Management — project, milestone, RAID and task events
-  version: 1.3.0
+  version: 1.4.0
   description: |
     The `project-management` component's event contract. It emits exactly
     twenty event types and consumes the product-ordering events (including
@@ -34,9 +34,14 @@ info:
       status transition (confirmed / completed / failed / cancelled); a
       reschedule (no state change) and a rejected patch publish nothing;
     - `CustomerProjectAssignmentChangeEvent` (PM-workspace change) — exactly
-      one per project ownership change (claim / assign / transfer /
-      rule-based assign), carrying the new owner, the previous owner (null
-      when unassigned), the mode and the actor;
+      one per project ownership change (claim / assign / transfer / rule-based
+      assign), carrying the new owner (**a person or a user group**), the
+      previous owner (a person, a user group, or null when unassigned), the
+      mode and the actor. One owner at a time: a group assignment carries
+      `ownerGroupId` with `ownerUserId: null`; a claim from a group's queue
+      carries `ownerUserId` and `previousOwnerGroupId` (the group); a rule
+      assignment carries the rule id as `actorUserId` and mode `rule` (ADR-0055
+      decision 2/7); a rejected command publishes nothing;
     - `ProjectTaskAssignmentChangeEvent` (PM-workspace change) — exactly one
       per task owner change (assign / reassign / transfer) **and** per task
       recall (the recall payload carries the task as open and unassigned; a
@@ -288,8 +293,16 @@ channels:
     title: Project assignment changes
     description: |
       One message per customer-project ownership change (claim / assign /
-      transfer / rule-based assign). Consumers read the EventBridge event
-      JSON whose `detail` is exactly the CloudEvents envelope below and
+      transfer / rule-based assign), whether the new owner is a person or a
+      user group. The payload carries both owner kinds: `ownerUserId` /
+      `previousOwnerUserId` (nullable — null when the owner is a group or the
+      project was unassigned) and `ownerGroupId` / `previousOwnerGroupId`
+      (nullable — null when the owner is a person). The delivered bridge routes
+      the event from `customerProjectId` and skips null owner ids, so a group
+      assignment reaches the project channel only and a claim reaches the
+      project channel and the claimant's follow-ups with no routing change and
+      no new event type, channel or listener. Consumers read the EventBridge
+      event JSON whose `detail` is exactly the CloudEvents envelope below and
       deduplicate on `detail.data.eventId`. A rejected command (400/403/409)
       publishes nothing.
     messages:
@@ -720,14 +733,16 @@ operations:
     summary: project-management publishes one envelope per project ownership change
     description: |
       Called after the assignment transaction commits (claim / assign /
-      transfer / rule-based assign): the outbox row (written in the same
-      transaction as the conditional owner update + history row) is published
-      through `galaxy_common.events.HubPublisher` to the hub-boundary publish
-      endpoint with the component's dedicated M2M token (ADR-0003). On publish
-      failure the API response is unaffected — the change already committed —
-      and the hub outbox sweeper republishes the row; at-least-once delivery,
-      consumers deduplicate on `data.eventId`. A rejected command (400/403/409)
-      publishes nothing.
+      transfer / rule-based assign, to a person or a user group): the outbox
+      row (written in the same transaction as the conditional owner update +
+      history row) is published through `galaxy_common.events.HubPublisher` to
+      the hub-boundary publish endpoint with the component's dedicated M2M
+      token (ADR-0003). The payload carries the user-group owner
+      (`ownerGroupId` / `previousOwnerGroupId`, nullable) beside the nullable
+      person owner fields. On publish failure the API response is unaffected —
+      the change already committed — and the hub outbox sweeper republishes the
+      row; at-least-once delivery, consumers deduplicate on `data.eventId`. A
+      rejected command (400/403/409) publishes nothing.
     messages:
       - $ref: "#/channels/customerProjectAssignmentChange/messages/CustomerProjectAssignmentChangeEvent"
     security:
@@ -1532,11 +1547,14 @@ components:
       contentType: application/json
       description: |
         One customer-project ownership change (claim / assign / transfer /
-        rule-based assign). The envelope is the platform contract
-        (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries the
-        project, its new and previous owners, the assignment mode and the
-        actor. The `orderid` extension is present where the project's
-        originating order is known (optional; delivered precedent).
+        rule-based assign), to a person or a user group. The envelope is the
+        platform contract (`event-hub.yaml` › CloudEventsEnvelope);
+        `data.event` carries the project, its new and previous owners (a
+        person or a user group — the nullable `ownerUserId` / `ownerGroupId`
+        pair), the assignment mode and the actor (a Cognito `sub`, or the
+        rule's id for a rule-based assignment). The `orderid` extension is
+        present where the project's originating order is known (optional;
+        delivered precedent).
       payload:
         type: object
         required:
@@ -1611,10 +1629,64 @@ components:
                   customerExternalId: "ext-cust-9"
                   assignment:
                     previousOwnerUserId: null
+                    previousOwnerGroupId: null
                     ownerUserId: "pm-1"
+                    ownerGroupId: null
                     mode: "claim"
                     actorUserId: "pm-1"
                     assignedAt: "2026-12-14T09:00:00Z"
+          - name: groupAssigned
+            summary: A platform admin assigned the project to the user group "Connectivity PMs"
+            payload:
+              specversion: "1.0"
+              id: "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e"
+              source: "urn:galaxy:project-management"
+              type: "galaxy.project-management.CustomerProjectAssignmentChangeEvent"
+              subject: "b1c2d3e4-0000-4000-8000-000000000004"
+              datacontenttype: "application/json"
+              correlationid: "corr-assign-group-001"
+              data:
+                eventId: "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e"
+                eventTime: "2026-12-15T08:05:00Z"
+                eventType: "CustomerProjectAssignmentChangeEvent"
+                correlationId: "corr-assign-group-001"
+                event:
+                  customerProjectId: "b1c2d3e4-0000-4000-8000-000000000004"
+                  customerExternalId: "ext-cust-9"
+                  assignment:
+                    previousOwnerUserId: "pm-1"
+                    previousOwnerGroupId: null
+                    ownerUserId: null
+                    ownerGroupId: "5f5b1f42-0000-4000-8000-000000000101"
+                    mode: "assign"
+                    actorUserId: "galaxy-admin"
+                    assignedAt: "2026-12-15T08:05:00Z"
+          - name: claimedFromGroupQueue
+            summary: pm-2 claimed a project waiting in the queue of the group "Connectivity PMs"
+            payload:
+              specversion: "1.0"
+              id: "2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f"
+              source: "urn:galaxy:project-management"
+              type: "galaxy.project-management.CustomerProjectAssignmentChangeEvent"
+              subject: "b1c2d3e4-0000-4000-8000-000000000004"
+              datacontenttype: "application/json"
+              correlationid: "corr-claim-group-001"
+              data:
+                eventId: "2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f"
+                eventTime: "2026-12-15T09:10:00Z"
+                eventType: "CustomerProjectAssignmentChangeEvent"
+                correlationId: "corr-claim-group-001"
+                event:
+                  customerProjectId: "b1c2d3e4-0000-4000-8000-000000000004"
+                  customerExternalId: "ext-cust-9"
+                  assignment:
+                    previousOwnerUserId: null
+                    previousOwnerGroupId: "5f5b1f42-0000-4000-8000-000000000101"
+                    ownerUserId: "pm-2"
+                    ownerGroupId: null
+                    mode: "claim"
+                    actorUserId: "pm-2"
+                    assignedAt: "2026-12-15T09:10:00Z"
     ProjectTaskAssignmentChangeEvent:
       name: ProjectTaskAssignmentChangeEvent
       title: Project task assignment change (CloudEvents 1.0)
@@ -2954,24 +3026,50 @@ components:
         assignment:
           type: object
           required:
+            - previousOwnerUserId
+            - previousOwnerGroupId
             - ownerUserId
+            - ownerGroupId
             - mode
             - actorUserId
             - assignedAt
           properties:
             previousOwnerUserId:
               type: [string, "null"]
-              description: The previous owner (Cognito `sub`), null when the project was unassigned.
+              description: >
+                The previous owner when it was a person (Cognito `sub`); null
+                when the project was unassigned or owned by a user group.
+            previousOwnerGroupId:
+              type: [string, "null"]
+              description: >
+                The previous owner when it was a user group (the group's id);
+                null when the project was unassigned or owned by a person.
             ownerUserId:
               type: [string, "null"]
-              description: The new owner (Cognito `sub`); every mode sets one.
+              description: >
+                The new owner when it is a person (Cognito `sub`); null when
+                the new owner is a user group (and on no mode is it omitted —
+                one owner at a time, exactly one of `ownerUserId` /
+                `ownerGroupId` is set).
+            ownerGroupId:
+              type: [string, "null"]
+              description: >
+                The new owner when it is a user group (the group's id); null
+                when the new owner is a person. Exactly one of `ownerUserId` /
+                `ownerGroupId` is set.
             mode:
               type: string
               enum: [claim, assign, transfer, rule]
-              description: How the ownership changed.
+              description: >
+                How the ownership changed: `claim` (the caller claimed an
+                unassigned project or a project in a group's queue), `assign`,
+                `transfer`, or `rule` (automatic assignment at project
+                creation).
             actorUserId:
               type: string
-              description: The acting user (Cognito `sub`).
+              description: >
+                The acting user (Cognito `sub`), or the assignment rule's id
+                for a rule-based assignment (`mode: rule`).
             assignedAt:
               type: string
               format: date-time

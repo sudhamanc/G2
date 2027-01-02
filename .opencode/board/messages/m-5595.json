@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T12:01:20.377Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Row 33 plan: single CHANGELOG writer, docs and deploy split, no apps/studio task, ADV-4/ADV-7 folded into build verifies",
+  "body": "Decisions recorded in tasks.md: (1) CHANGELOG.md is written once by tech-writer in task 11.4 (single integration writer); docs/runbooks/deploy-dev.md, docs/runbooks/pm-assignment-and-checklists.md and docs/demo/assign-projects-through-user-groups.md are tech-writer tasks 11.1-11.3; docs/demo and the runbooks reference the deploy-stage operator gate but add no executable deploy command in build tasks. (2) Deploy is a separate devops-engineer group '## 12. Deploy' targeting openspec/changes/assign-projects-through-user-groups/factory/deploy-report.md: 12.1 the single pre-approved node scripts/release.mjs apply --target=dev after the evidence check and code/security PASS with exit 0/1/3 handling; 12.2 post-release verification recorded in the same report (real-VP 5-policy Cedar matrix and .isEmpty()/containsAny result, DSQL two-column CHECK and DROP INDEX verification, deletion-guard 409/503 and SSM URL validation, seed --self-check + live seed, smoke script live once, hosted Portal banner gone). (3) apps/studio, the dead-letter screen and the hosted-live-updates spec beyond the two configs are not planned as Studio UI work; no apps/studio task exists and no agent/MCP/simulator task exists. (4) ADV-4 is folded into the web-hosting stack task 6.5 verify (synth-time assertion on the wss://<host>/event/realtime prop shape plus exact connect-src entries in infra/test/web-hosting-stack.test.ts); ADV-7 is a verification item on task 4.3 (the claim refusal names the failing condition in words where it can do so without naming or disclosing the owning group, keeping ADV-1; the chosen wording is recorded in the contract example and tests/security/test_assign_through_groups.py). (5) Every build task changes behaviour through a test-first red->green cycle; the global constraints require the tdd record per build task. (6) The final test run task 10.1 is the only test task after 9.1; test tasks 8.1-8.5 carry no [after] and follow the build groups in document order.",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/tasks.md",
+    "openspec/changes/assign-projects-through-user-groups/design.md",
+    "openspec/changes/assign-projects-through-user-groups/factory/threat-model.md"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5595"
+}

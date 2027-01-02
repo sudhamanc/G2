@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:52:37.224Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from devops-engineer",
+  "body": "Implemented task 6.1 additive Cedar reference-schema entries in infra/lib/identity-stack.ts (readAssignmentTarget action User x AssignmentTarget; readProjectData gains GroupQueue; manageProjectAssignment gains GroupQueue and GroupTarget; entity types GroupQueue, GroupTarget, AssignmentTarget; validation OFF; Identity policy count stays 23; delivered entries and policies unchanged) with matching assertions in infra/test/identity-stack.test.ts. Remaining risk: tests/security/test_pm_assignment_policy.py pins the old resourceTypes fragment until task 8.3 updates it (outside this task's writes). No file outside the two targets changed.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "ae2b76f4-7964-4376-8865-aa1006e2a4c8",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5691"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T17:02:13.701Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: plan PASS from delivery-planner",
+  "body": "tasks.md updated: both ADR references now read ADR-0055 / docs/adr/0055-project-assignment-to-user-groups.md (line 5 and task 12.4); grep 0053 returns nothing. Task 9.2 now lists tests/integration/test_pm_assignment_target_coverage.py (inside updated row 33 Writes) and requires updating only its line-472 rule-mode history assertion to expect the seeded rule id r0000000-0000-4000-8000-000000000001 instead of PM_CALLER.subject, keeping every other delivered assertion exact; 9.2 verify also requires uv run pytest tests/integration/test_pm_assignment_target_coverage.py -q to pass. No other task, owner, target or constraint changed. The earlier spec-validation gate is resolved by the fresh validate-spec PASS (run 0d1e1b97-2242-48bf-8040-3c7df2758404). Checks: validate --strict valid; dispatch --build succeeds (ready [10.1], deferred []). No files edited after the accepted tasks.md update.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "0e8b852a-9ad6-45da-99ed-1bd87c084567",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5979"
+}

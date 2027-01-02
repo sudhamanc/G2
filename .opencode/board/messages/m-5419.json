@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T09:59:30.096Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: requirements PASS from product-analyst",
+  "body": "VAL-5 fixed to the project owner's authorized rule. The normative sentence of the ADDED project-management requirement 'Group admins assign their groups' projects to group members' now states one rule matching its own scenarios: a target who is not a member of the group returns 403; an ineligible member (not active, without the project-manager role, not covering the project's customer) returns 400 InvalidTarget; assigning outside the group's queue or a project owned by a person is 403; Idempotency-Key and idempotent repeat unchanged. No scenario, no other requirement and no other behavior changed; the proposal assumption 'Refusal detail (proposal)' gained one clarifying parenthetical naming the non-member 403 case so it agrees with the rule. npx openspec validate --strict passes (exit 0) and status still reports proposal and specs done. Thread m-5267 replied (m-5418) and marked fixed; the spec-validator verifies and closes. specDigest must be recomputed over proposal.md and specs/project-management/spec.md.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "967dd00a-95ae-4d4c-80ff-8801eccef6fd",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5419"
+}

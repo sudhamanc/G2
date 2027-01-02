@@ -1,0 +1,25 @@
+{
+  "ts": "2027-01-01T11:07:09.751Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "ADV-4 (minor, advisory) — derive the Portal CSP host from the live-channel URL with a shape assertion",
+  "body": "Threat-model advisory ADV-4 (minor, non-blocking; owner devops-engineer). design.md:2142-2145 computes the Portal CSP host as Fn.select(2, Fn.split('/', portalLiveChannelUrl)). On a malformed value this silently yields a wrong or empty host. Add a synth-time assertion that the prop is wss://<host>/event/realtime (or parse the host explicitly) and assert the exact connect-src entries in infra/test/web-hosting-stack.test.ts (design.md:2159-2166).",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/design.md",
+    "infra/lib/web-hosting-stack.ts"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5494"
+}

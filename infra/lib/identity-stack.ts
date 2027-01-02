@@ -1039,11 +1039,28 @@ function buildCedarSchema(): Record<string, unknown> {
         // the role-free own-follow-ups permit ProjectManagementOwnFollowUpsRead
         // (ProjectManagement stack) authorizes readProjectData on MyFollowUps
         // for every signed-in User. Reference-only (validation is OFF).
+        // assign-projects-through-user-groups (task 6.1; design › Security and
+        // IAM › Cedar reference schema): GroupQueue joins readProjectData's
+        // resourceTypes — the project-management GroupQueue read permits
+        // (task 6.2) authorize readProjectData on the owning group's queue.
+        // Reference-only (validation is OFF).
         readProjectData: {
           appliesTo: {
             principalTypes: ['User', 'Client'],
-            resourceTypes: ['ProjectCollection', 'ProjectRecord', 'UnassignedQueue', 'MyFollowUps'],
+            resourceTypes: ['ProjectCollection', 'ProjectRecord', 'UnassignedQueue', 'MyFollowUps', 'GroupQueue'],
           },
+        },
+        // assign-projects-through-user-groups (task 6.1; design › Security and
+        // IAM › Cedar reference schema): the assignment-target read action —
+        // gates the eligible-target list (listAssignmentTarget, GET
+        // /assignmentTarget). User principals only (an M2M client never lists
+        // eligible assignment targets); the only permit is the project-management
+        // stack's ProjectManagementReadAssignmentTarget (task 6.2) for a group
+        // admin of the owning group, and admins ride the delivered adminFullAccess
+        // blanket. Reference-only (validation is OFF); the resource type matches
+        // the handler's Cedar `resource="AssignmentTarget"` decision.
+        readAssignmentTarget: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['AssignmentTarget'] },
         },
         // add-pm-assignment-and-checklists (task 11.2; design › Security and
         // IAM › Cedar; ADR-0024 decision 4): the single ownership-sensitive
@@ -1057,7 +1074,13 @@ function buildCedarSchema(): Record<string, unknown> {
         // - ProjectChecklistTemplate — admin + programManager template CRUD;
         // - UnassignedQueue — the handler picks UnassignedQueue for an
         //   unassigned project (claim + first assign authorize here).
-        // Reference-only (validation is OFF).
+        // assign-projects-through-user-groups (task 6.1; design › Security and
+        // IAM › Cedar reference schema): GroupQueue joins the resourceTypes —
+        // the handler picks GroupQueue for a group-owned row (claim and
+        // assign/transfer on the owning group's queue, task 6.2 permits) — and
+        // GroupTarget joins it for the any-row group-target decision (targetGroupId
+        // on any row) where only the delivered adminFullAccess blanket permits it
+        // (no GroupTarget permit exists). Reference-only (validation is OFF).
         manageProjectAssignment: {
           appliesTo: {
             principalTypes: ['User'],
@@ -1066,6 +1089,8 @@ function buildCedarSchema(): Record<string, unknown> {
               'ProjectAssignmentRule',
               'ProjectChecklistTemplate',
               'UnassignedQueue',
+              'GroupQueue',
+              'GroupTarget',
             ],
           },
         },
@@ -1440,6 +1465,17 @@ function buildCedarSchema(): Record<string, unknown> {
         // follow-ups read against it; M2M Client principals are excluded by
         // `principal is User`. Reference-only (validation is OFF).
         MyFollowUps: entityType(),
+        // assign-projects-through-user-groups (task 6.1; design › Security and
+        // IAM › Cedar reference schema): the three new group-assignment decision
+        // resources — GroupQueue (the group-owned queue: readProjectData and the
+        // group-owned claim/assign manageProjectAssignment decisions),
+        // GroupTarget (the any-row targetGroupId decision, no permit beyond
+        // adminFullAccess) and AssignmentTarget (the readAssignmentTarget
+        // eligible-target list). Empty attribute records, reference-only
+        // (validation is OFF).
+        GroupQueue: entityType(),
+        GroupTarget: entityType(),
+        AssignmentTarget: entityType(),
         // add-nrm-simulator-and-billing-bridge (task 8.1; design › D10): the
         // billing-instruction decision resource (the delivered service passes
         // `resource="BillingInstruction"` for the submit/manage decisions).

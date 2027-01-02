@@ -39,17 +39,24 @@ export function gateRefusalKind(err: ParsedTmfError): GateRefusalKind {
   return err.openItems.length > 0 ? 'open-items' : 'other';
 }
 
-/** Plain wording for refusals a user can act on. The API sends a reason but often no message. */
+/** Plain wording for refusals a user can act on. Used only when the API sends no message. */
 const REASON_MESSAGES: Record<string, string> = {
   InvalidTarget: "That user is not an active project manager for this project's customer.",
   AlreadyClaimed: 'Someone else has already claimed this project.',
   ProjectClosed: 'This project is closed, so its owner can no longer change.',
+  Forbidden: 'Access denied by policy.',
+  StateConflict: 'The assignment changed concurrently; please try again.',
+  GroupOwnsProjects: 'This user group owns projects and cannot be deleted.',
 };
 
 function refusalMessage(status: number, err: Partial<TmfError>): string {
-  if (typeof err.message === 'string' && err.message.length > 0) return err.message;
+  // Prefer the API's message (it names the target and the failing condition);
+  // a blank or absent message falls back to the reason wording.
+  const message = typeof err.message === 'string' ? err.message.trim() : '';
+  if (message.length > 0) return message;
   const reason = typeof err.reason === 'string' ? err.reason : '';
-  return REASON_MESSAGES[reason] ?? (reason ? `Request failed (${status}: ${reason}).` : `Request failed (${status}).`);
+  const fallback = Object.hasOwn(REASON_MESSAGES, reason) ? REASON_MESSAGES[reason] : undefined;
+  return fallback ?? (reason ? `Request failed (${status}: ${reason}).` : `Request failed (${status}).`);
 }
 
 export function parseTmfError(status: number, body: unknown, correlationIdHeader: string | null): ParsedTmfError {
@@ -62,6 +69,54 @@ export function parseTmfError(status: number, body: unknown, correlationIdHeader
     correlationId: correlationIdHeader,
     openItems: Array.isArray((err as GateConflictError).openItems) ? (err as GateConflictError).openItems! : [],
   };
+}
+
+/** A refusal normalized for rendering: status, message, reason and correlation id. */
+export interface Refusal {
+  status: number | null;
+  message: string;
+  reason: string | null;
+  correlationId: string | null;
+  /** True for a 403 (Cedar deny) — renders as the access-refused variant. */
+  accessRefused: boolean;
+}
+
+/** Normalize any thrown command error into the fields a refusal notice renders. */
+export function toRefusal(err: unknown): Refusal | null {
+  if (err === null || err === undefined) return null;
+  if (err instanceof ApiError) {
+    const parsed = err.parsed;
+    return {
+      status: parsed.status,
+      message: parsed.message,
+      reason: parsed.reason,
+      correlationId: parsed.correlationId,
+      accessRefused: parsed.status === 403,
+    };
+  }
+  if (err instanceof Error) {
+    const message = err.message.trim().length > 0 ? err.message : 'An unexpected error occurred.';
+    return { status: null, message, reason: null, correlationId: null, accessRefused: false };
+  }
+  if (typeof err === 'object') {
+    const record = err as Record<string, unknown>;
+    const numericStatus =
+      typeof record.status === 'number'
+        ? record.status
+        : typeof record.status === 'string' && Number.isFinite(Number(record.status))
+          ? Number(record.status)
+          : null;
+    const message =
+      typeof record.message === 'string' && record.message.trim().length > 0
+        ? record.message
+        : 'An unexpected error occurred.';
+    const reason = typeof record.reason === 'string' && record.reason.length > 0 ? record.reason : null;
+    const correlationId =
+      typeof record.correlationId === 'string' && record.correlationId.length > 0 ? record.correlationId : null;
+    return { status: numericStatus, message, reason, correlationId, accessRefused: numericStatus === 403 };
+  }
+  const message = typeof err === 'string' && err.trim().length > 0 ? err : 'An unexpected error occurred.';
+  return { status: null, message, reason: null, correlationId: null, accessRefused: false };
 }
 
 /** An error the UI can render: TMF-shaped when the API sent one, generic otherwise. */

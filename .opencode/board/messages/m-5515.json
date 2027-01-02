@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T11:15:10.993Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-5491",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "ADV-3 applied in design.md: Deletion-guard flow step 4 now validates the SSM-resolved base URL before any token is sent - it must be https:// on the expected project-management execute-api host pattern ^https://[0-9a-z]{10}\\.execute-api\\.us-east-2\\.amazonaws\\.com/?$ with no userinfo, port, path (beyond an optional trailing slash), query or fragment; anything else is 503 ServiceUnavailable ('The policy configuration is unavailable'), nothing deleted, no request made, the admin's bearer token never sent, one error log without the value, and the value is not cached. Trust-boundary table row, Integration edge and guard-client double hooks updated (http://, wrong host, port/userinfo/path/query, non-URL each -> 503, no request, no token).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5515"
+}

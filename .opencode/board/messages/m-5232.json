@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T06:09:06.919Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Group-admin assignment authority, rule targets and display names",
+  "body": "Builds on ADR-0051/ADR-0052. A group admin assigns only projects waiting in the queue of a group they administer, only to members of that same group, never a project owned by a person, never to a user outside the group (403, message names the failing condition); an admin who is also a member may assign to themselves when eligible. Assignment rules may target a user group, maintained by a platform admin only (program manager refused 403, as group oversight is not an oversight scope). Owner names come from the identity directory display name: recorded name, else email address, else identifier; project and task responses carry the display name so owners are shown by name everywhere without granting project managers a directory read. Alternatives rejected: a Cognito group-admin role (cannot express per-group authority); letting group admins change group customers; a new directory lookup right for PMs.",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/specs/project-management/spec.md",
+    "openspec/changes/assign-projects-through-user-groups/specs/identity-access/spec.md"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5232"
+}

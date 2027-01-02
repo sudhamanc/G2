@@ -14,9 +14,12 @@ with no audit on refused 400/404/409.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import uuid
 from typing import Any
+
+import pytest
 
 # Powertools Metrics shares one metric set across handler modules and flushes
 # at 100 entries; the identity-access suite does not set a namespace, so the
@@ -38,12 +41,18 @@ from identity_access_principals import (
 )
 
 from identity_access import deps, groups
+from identity_access import project_management_client as pmc
 
 BASE = "/tmf-api/identityAccessManagement/v1"
 GROUP_PATH = f"{BASE}/userGroup"
 
 #: A second admin principal (independent principal-scoped idempotency record).
 ADMIN_2 = Caller(kind="user", subject="admin-2-sub", roles=("admin",))
+
+#: The healthy guard-default forwarded token (the as_caller seam bypasses JWT
+#: verification, so the handler tests supply a bearer header for the guard).
+_DEFAULT_TOKEN_VALUE = "forwarded-admin-token-do-not-leak"
+_DEFAULT_AUTHORIZATION = f"Bearer {_DEFAULT_TOKEN_VALUE}"
 
 
 class FakeLambdaContext:
@@ -98,6 +107,8 @@ def _send(
     deps.set_vp_client(vp_client or GroupPolicyClient())
     as_caller(caller)
     request_headers = dict(headers or {})
+    if not any(name.lower() == "authorization" for name in request_headers):
+        request_headers["Authorization"] = _DEFAULT_AUTHORIZATION
     if key is not None:
         request_headers["Idempotency-Key"] = key
     event = make_api_event(
@@ -1357,3 +1368,692 @@ def test_create_direct_call_returns_tmf_response_with_location(
     assert response.status == 201
     assert response.headers["Location"] == response.body["href"]  # type: ignore[index]
     assert _audit(dsql)[0]["action"] == "userGroup.create"
+
+
+# ---------------------------------------------------------------------------
+# Member display names on group reads (assign-projects-through-user-groups 3.2)
+# ---------------------------------------------------------------------------
+
+
+def test_group_read_shows_members_by_display_name(
+    dsql: FakeDSQL, as_caller: Any
+) -> None:
+    """``GET /userGroup/{id}`` resolves member display names at read time: the
+    trimmed recorded name precedes the email address, which precedes the
+    identifier; the member's identifier stays beside the label and the whole
+    member set costs one batched ``identity_user`` read (spec › A user group
+    read shows its members by display name)."""
+    dsql.seed_user("sub-pm-2", email="pm-2@example.internal")
+    dsql.seed_user(
+        "sub-pm-name", email="ignored@example.internal", display_name="  Ann  "
+    )
+    dsql.seed_user("sub-pm-noemail", email=None)
+    dsql.seed_user("sub-pm-blank", email="blank@example.internal", display_name="   ")
+    group_id = dsql.seed_user_group(
+        "Connectivity PMs",
+        admins=["admin-sub"],
+        members=["sub-pm-2", "sub-pm-name", "sub-pm-noemail", "sub-pm-blank"],
+    )
+    result = _send(as_caller, ADMIN, "GET", f"{GROUP_PATH}/{group_id}")
+    assert result["statusCode"] == 200
+    body = _json(result)
+    members = {member["user"]["id"]: member for member in body["members"]}
+    assert members["sub-pm-2"]["displayName"] == "pm-2@example.internal"
+    assert members["sub-pm-2"]["user"]["id"] == "sub-pm-2"
+    assert members["sub-pm-name"]["displayName"] == "Ann"
+    assert members["sub-pm-noemail"]["displayName"] == "sub-pm-noemail"
+    assert members["sub-pm-blank"]["displayName"] == "blank@example.internal"
+    assert all("roles" not in member for member in body["members"])
+    assert all("customerAssignments" not in member for member in body["members"])
+
+    executed = dsql.sql_for("AS display_name")
+    assert len(executed) == 1
+    sql, params = executed[0]
+    assert "FROM identity_user u WHERE u.user_id = ANY(%s)" in sql
+    assert set(params[0]) == {
+        "sub-pm-2",
+        "sub-pm-name",
+        "sub-pm-noemail",
+        "sub-pm-blank",
+    }
+
+
+def test_group_list_members_display_name_is_one_batched_query_per_page(
+    dsql: FakeDSQL, as_caller: Any
+) -> None:
+    """``GET /userGroup`` resolves every member display name of a page in one
+    batched ``identity_user`` query; a page with no members issues none."""
+    dsql.seed_user("pm-1", email="pm-1@example.internal")
+    dsql.seed_user("pm-2", email="pm-2@example.internal")
+    dsql.seed_user("pm-3", email="pm-3@example.internal")
+    dsql.seed_user_group("Alpha PMs", admins=["admin-sub"], members=["pm-1", "pm-2"])
+    dsql.seed_user_group("Beta PMs", admins=["admin-sub"], members=["pm-3"])
+    dsql.seed_user_group("Gamma PMs", admins=["admin-sub"])
+
+    dsql.executed.clear()
+    result = _send(as_caller, ADMIN, "GET", GROUP_PATH, query_string="limit=2")
+    assert result["statusCode"] == 200
+    items = _json(result)
+    assert [item["name"] for item in items] == ["Alpha PMs", "Beta PMs"]
+    labels = {
+        member["user"]["id"]: member["displayName"]
+        for item in items
+        for member in item["members"]
+    }
+    assert labels == {
+        "pm-1": "pm-1@example.internal",
+        "pm-2": "pm-2@example.internal",
+        "pm-3": "pm-3@example.internal",
+    }
+    executed = dsql.sql_for("AS display_name")
+    assert len(executed) == 1
+    assert set(executed[0][1][0]) == {"pm-1", "pm-2", "pm-3"}
+
+    # A page with no members issues no directory query at all.
+    dsql.executed.clear()
+    second = _send(as_caller, ADMIN, "GET", GROUP_PATH, query_string="limit=1&offset=2")
+    assert second["statusCode"] == 200
+    assert _json(second)[0]["members"] == []
+    assert dsql.sql_for("AS display_name") == []
+
+
+def test_group_read_with_no_members_makes_no_directory_query(
+    dsql: FakeDSQL, as_caller: Any
+) -> None:
+    """A group read with an empty member set performs zero directory reads."""
+    group_id = dsql.seed_user_group("Connectivity PMs", admins=["pm-1"])
+    dsql.executed.clear()
+    result = _send(as_caller, ADMIN, "GET", f"{GROUP_PATH}/{group_id}")
+    assert result["statusCode"] == 200
+    assert _json(result)["members"] == []
+    assert dsql.sql_for("AS display_name") == []
+
+
+def test_group_read_directory_failure_is_503_service_unavailable(
+    dsql: FakeDSQL, as_caller: Any
+) -> None:
+    """A directory failure while resolving member display names fails closed
+    503 ``ServiceUnavailable`` on both the item and the collection read, with
+    no group data disclosed."""
+    dsql.seed_user("pm-2", email="pm-2@example.internal")
+    group_id = dsql.seed_user_group(
+        "Connectivity PMs", admins=["pm-1"], members=["pm-2"]
+    )
+    deps.set_provider(_FailingProvider(dsql, ("AS display_name",)))
+    read = _send(as_caller, ADMIN, "GET", f"{GROUP_PATH}/{group_id}")
+    assert read["statusCode"] == 503
+    body = _json(read)
+    assert body["code"] == "503"
+    assert body["reason"] == "ServiceUnavailable"
+    assert body["message"] == "The identity directory is unreachable"
+    assert "members" not in body
+
+    listed = _send(as_caller, ADMIN, "GET", GROUP_PATH)
+    assert listed["statusCode"] == 503
+    assert _json(listed)["reason"] == "ServiceUnavailable"
+    assert "members" not in _json(listed)
+
+
+def test_create_group_directory_failure_rolls_back_503(
+    moto_table: str, dsql: FakeDSQL, as_caller: Any
+) -> None:
+    """A directory failure during a command's response label read fails closed
+    503 ``ServiceUnavailable`` and rolls the whole write back (no group row,
+    no child row, no audit row)."""
+    dsql.seed_user("pm-1", email="pm-1@example.internal")
+    dsql.seed_user("pm-2", email="pm-2@example.internal")
+    deps.set_provider(_FailingProvider(dsql, ("AS display_name",)))
+    result = _send(
+        as_caller,
+        ADMIN,
+        "POST",
+        GROUP_PATH,
+        body={
+            "name": "Connectivity PMs",
+            "administrators": [{"id": "pm-1"}],
+            "members": [{"id": "pm-2"}],
+        },
+        key="key-dir-fail-1",
+    )
+    assert result["statusCode"] == 503
+    assert _json(result)["reason"] == "ServiceUnavailable"
+    assert dsql.tables["identity_user_group"] == []
+    assert dsql.tables["identity_user_group_admin"] == []
+    assert dsql.tables["identity_user_group_member"] == []
+    assert _audit(dsql) == []
+
+
+# ---------------------------------------------------------------------------
+# Group-deletion guard (assign-projects-through-user-groups 3.4)
+# ---------------------------------------------------------------------------
+
+_GUARD_PARAMETER_ENV = "GALAXY_PM_API_ENDPOINT_PARAMETER"
+_GUARD_PARAMETER_NAME = "/galaxy/dev/project-management/api-endpoint"
+_GUARD_API_ID = "a1b2c3d4e5"
+_GUARD_VALID_BASE = f"https://{_GUARD_API_ID}.execute-api.us-east-2.amazonaws.com"
+_GUARD_COLLECTION_PATH = "/tmf-api/projectManagement/v5/customerProject"
+_GUARD_UNREACHABLE = (
+    "The project-management service is unreachable; the user group was not deleted"
+)
+_GUARD_POLICY_CONFIGURATION_UNAVAILABLE = "The policy configuration is unavailable"
+
+
+class _GuardResolver:
+    """Records SSM parameter-name lookups; returns a scripted value or raises."""
+
+    def __init__(
+        self, value: Any = _GUARD_VALID_BASE, raises: BaseException | None = None
+    ) -> None:
+        self.value = value
+        self.raises = raises
+        self.calls: list[str] = []
+
+    def __call__(self, parameter_name: str) -> Any:
+        self.calls.append(parameter_name)
+        if self.raises is not None:
+            raise self.raises
+        return self.value
+
+
+class _GuardTransport:
+    """Records the guard's outbound GET; returns a scripted response or raises."""
+
+    def __init__(
+        self, response: Any = None, raises: BaseException | None = None
+    ) -> None:
+        if response is not None:
+            self.response = response
+        else:
+            self.response = pmc.HttpResponse(
+                status=200, headers={"X-Total-Count": "0"}, body=b"[]"
+            )
+        self.raises = raises
+        self.calls: list[dict[str, Any]] = []
+
+    def get(self, *, url: str, headers: dict[str, str]) -> Any:
+        self.calls.append({"url": url, "headers": dict(headers)})
+        if self.raises is not None:
+            raise self.raises
+        return self.response
+
+
+class _RecordingMetrics:
+    """Records Powertools ``add_metric`` calls made by the handler module."""
+
+    def __init__(self) -> None:
+        self.records: list[tuple[str, str, float]] = []
+
+    def add_metric(self, name: str, unit: str, value: float) -> None:
+        self.records.append((name, unit, value))
+
+    def count(self, name: str) -> float:
+        return sum(value for metric, _unit, value in self.records if metric == name)
+
+
+def _install_guard(
+    *,
+    response: Any = None,
+    raises: BaseException | None = None,
+    ssm_value: Any = _GUARD_VALID_BASE,
+    ssm_raises: BaseException | None = None,
+) -> tuple[_GuardResolver, _GuardTransport]:
+    """Install a scripted guard client through the project-management seam."""
+    resolver = _GuardResolver(ssm_value, ssm_raises)
+    transport = _GuardTransport(response, raises)
+    pmc.reset_endpoint_cache()
+    pmc.set_client(
+        pmc.ProjectManagementClient(
+            parameter_resolver=resolver,
+            transport=transport,
+        )
+    )
+    return resolver, transport
+
+
+def _guard_collection(items: list[dict[str, Any]], total: int | None = None) -> Any:
+    """A 200 project-management collection response with ``X-Total-Count``."""
+    count = len(items) if total is None else total
+    return pmc.HttpResponse(
+        status=200,
+        headers={"X-Total-Count": str(count)},
+        body=json.dumps(items).encode("utf-8"),
+    )
+
+
+@pytest.fixture(autouse=True)
+def _healthy_guard(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The healthy guard default for the delivered group tests: a validated
+    SSM base URL and a project-management double answering 200 with
+    ``X-Total-Count: 0``."""
+    monkeypatch.setenv(_GUARD_PARAMETER_ENV, _GUARD_PARAMETER_NAME)
+    pmc.reset_endpoint_cache()
+    pmc.set_client(
+        pmc.ProjectManagementClient(
+            parameter_resolver=_GuardResolver(),
+            transport=_GuardTransport(),
+        )
+    )
+    yield
+    pmc.set_client(None)
+    pmc.reset_endpoint_cache()
+
+
+@pytest.fixture
+def metrics(monkeypatch: pytest.MonkeyPatch) -> _RecordingMetrics:
+    fake = _RecordingMetrics()
+    monkeypatch.setattr(groups, "_metrics", fake, raising=False)
+    return fake
+
+
+def test_delete_group_owning_projects_is_409_group_owns_projects_nothing_deleted(
+    moto_table: str,
+    dsql: FakeDSQL,
+    as_caller: Any,
+    metrics: _RecordingMetrics,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Deleting a group that owns a project is refused 409 ``GroupOwnsProjects``
+    with a TMF ``Error`` naming the project and the group; the group and all
+    its child rows stay intact, no audit row is written, one warning log
+    carries the group id, count and correlation id, and the
+    ``group_deletion_blocked`` metric is emitted; the guard read forwards the
+    caller's own bearer token, ``X-Correlation-Id`` and ``traceparent``."""
+    _seed_directory(dsql)
+    group_id = dsql.seed_user_group(
+        "Connectivity PMs",
+        admins=["pm-1"],
+        members=["pm-2"],
+        covered_customers=["customer-b"],
+    )
+    _resolver, transport = _install_guard(
+        response=_guard_collection([{"id": "proj-1", "name": "Acme Phase 3"}], total=1)
+    )
+    traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+    with caplog.at_level(logging.WARNING):
+        result = _send(
+            as_caller,
+            ADMIN,
+            "DELETE",
+            f"{GROUP_PATH}/{group_id}",
+            key="key-guard-409",
+            headers={
+                "X-Correlation-Id": "corr-guard-409",
+                "traceparent": traceparent,
+            },
+        )
+    assert result["statusCode"] == 409
+    body = _json(result)
+    assert body["code"] == "409"
+    assert body["reason"] == "GroupOwnsProjects"
+    assert body["status"] == "409"
+    assert body["message"] == (
+        "User group 'Connectivity PMs' owns projects: proj-1 (Acme Phase 3)"
+    )
+    assert result["headers"]["x-correlation-id"] == "corr-guard-409"
+
+    # One forwarded-token guard read with the caller's own headers.
+    assert len(transport.calls) == 1
+    call = transport.calls[0]
+    assert call["url"] == (
+        f"{_GUARD_VALID_BASE}{_GUARD_COLLECTION_PATH}"
+        f"?ownerGroupId={group_id}&fields=id,name&limit=10"
+    )
+    assert call["headers"]["Authorization"] == _DEFAULT_AUTHORIZATION
+    assert call["headers"]["X-Correlation-Id"] == "corr-guard-409"
+    assert call["headers"]["traceparent"] == traceparent
+
+    # Nothing deleted: the group and every child row stay intact, no audit row.
+    assert [row["name"] for row in dsql.tables["identity_user_group"]] == [
+        "Connectivity PMs"
+    ]
+    assert [row["user_id"] for row in dsql.tables["identity_user_group_admin"]] == [
+        "pm-1"
+    ]
+    assert [row["user_id"] for row in dsql.tables["identity_user_group_member"]] == [
+        "pm-2"
+    ]
+    assert [
+        row["customer_key"] for row in dsql.tables["identity_user_group_customer"]
+    ] == ["customer-b"]
+    assert _audit(dsql) == []
+
+    # One warning log with group id, count and correlation id; block metric.
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    record = warnings[0]
+    assert record.group_id == str(group_id)
+    assert record.count == 1
+    assert record.correlation_id == "corr-guard-409"
+    assert _DEFAULT_TOKEN_VALUE not in caplog.text
+    assert _DEFAULT_TOKEN_VALUE not in result["body"]
+    assert metrics.count("group_deletion_blocked") == 1
+
+
+def test_delete_group_after_reassignment_is_204_and_the_blocked_key_is_reusable(
+    moto_table: str,
+    dsql: FakeDSQL,
+    as_caller: Any,
+) -> None:
+    """A blocked delete (409) does not consume its ``Idempotency-Key``: after
+    the owning project is reassigned the guard reports an empty collection and
+    the retry with the same key runs the delivered delete transaction (204)."""
+    _seed_directory(dsql)
+    group_id = dsql.seed_user_group(
+        "Connectivity PMs",
+        admins=["pm-1"],
+        members=["pm-2"],
+        covered_customers=["customer-b"],
+    )
+    _install_guard(
+        response=_guard_collection([{"id": "proj-1", "name": "Acme Phase 3"}], total=1)
+    )
+    blocked = _send(
+        as_caller,
+        ADMIN,
+        "DELETE",
+        f"{GROUP_PATH}/{group_id}",
+        key="key-guard-reassigned",
+    )
+    assert blocked["statusCode"] == 409
+    assert len(dsql.tables["identity_user_group"]) == 1
+    assert _audit(dsql) == []
+
+    # The admin reassigns proj-1: the guard read now reports no owned project.
+    _resolver, transport = _install_guard(response=_guard_collection([], total=0))
+    deleted = _send(
+        as_caller,
+        ADMIN,
+        "DELETE",
+        f"{GROUP_PATH}/{group_id}",
+        key="key-guard-reassigned",
+    )
+    assert deleted["statusCode"] == 204
+    assert deleted["body"] == ""
+    assert len(transport.calls) == 1
+    assert dsql.tables["identity_user_group"] == []
+    assert dsql.tables["identity_user_group_admin"] == []
+    assert dsql.tables["identity_user_group_member"] == []
+    assert dsql.tables["identity_user_group_customer"] == []
+    audits = _audit(dsql)
+    assert [a["action"] for a in audits] == ["userGroup.delete"]
+    assert audits[0]["target"] == str(group_id)
+
+
+def test_delete_group_owning_no_projects_runs_guard_then_delivered_204(
+    moto_table: str,
+    dsql: FakeDSQL,
+    as_caller: Any,
+) -> None:
+    """A group that owns no project calls the guard once and then runs the
+    delivered delete transaction: 204, children and group gone, one
+    ``userGroup.delete`` audit row."""
+    _seed_directory(dsql)
+    group_id = dsql.seed_user_group(
+        "Connectivity PMs",
+        admins=["pm-1"],
+        members=["pm-2"],
+        covered_customers=["customer-b"],
+    )
+    _resolver, transport = _install_guard(response=_guard_collection([], total=0))
+    result = _send(
+        as_caller,
+        ADMIN,
+        "DELETE",
+        f"{GROUP_PATH}/{group_id}",
+        key="key-guard-empty-204",
+        headers={"X-Correlation-Id": "corr-guard-empty-204"},
+    )
+    assert result["statusCode"] == 204
+    assert result["body"] == ""
+    assert len(transport.calls) == 1
+    assert transport.calls[0]["url"] == (
+        f"{_GUARD_VALID_BASE}{_GUARD_COLLECTION_PATH}"
+        f"?ownerGroupId={group_id}&fields=id,name&limit=10"
+    )
+    assert transport.calls[0]["headers"]["Authorization"] == _DEFAULT_AUTHORIZATION
+    assert transport.calls[0]["headers"]["X-Correlation-Id"] == "corr-guard-empty-204"
+    assert dsql.tables["identity_user_group"] == []
+    assert dsql.tables["identity_user_group_admin"] == []
+    assert dsql.tables["identity_user_group_member"] == []
+    assert dsql.tables["identity_user_group_customer"] == []
+    audits = _audit(dsql)
+    assert [a["action"] for a in audits] == ["userGroup.delete"]
+
+
+@pytest.mark.parametrize(
+    "guard_failure",
+    [
+        {"response": pmc.HttpResponse(status=500, headers={}, body=b"")},
+        {"raises": TimeoutError()},
+    ],
+    ids=["upstream-500", "timeout"],
+)
+def test_delete_group_guard_unreachable_is_503_nothing_deleted_and_key_reusable(
+    moto_table: str,
+    dsql: FakeDSQL,
+    as_caller: Any,
+    guard_failure: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A project-management guard read that is unreachable fails closed 503
+    ``ServiceUnavailable`` with the exact unreachable message, deletes nothing
+    and writes no audit row; the idempotency key is not consumed, so a retry
+    after recovery deletes the group with the same key."""
+    _seed_directory(dsql)
+    group_id = dsql.seed_user_group(
+        "Connectivity PMs",
+        admins=["pm-1"],
+        members=["pm-2"],
+        covered_customers=["customer-b"],
+    )
+    _install_guard(**guard_failure)
+    with caplog.at_level(logging.WARNING):
+        failed = _send(
+            as_caller,
+            ADMIN,
+            "DELETE",
+            f"{GROUP_PATH}/{group_id}",
+            key="key-guard-503",
+            headers={"X-Correlation-Id": "corr-guard-503"},
+        )
+    assert failed["statusCode"] == 503
+    body = _json(failed)
+    assert body["code"] == "503"
+    assert body["reason"] == "ServiceUnavailable"
+    assert body["status"] == "503"
+    assert body["message"] == _GUARD_UNREACHABLE
+    assert failed["headers"]["x-correlation-id"] == "corr-guard-503"
+    assert _DEFAULT_TOKEN_VALUE not in caplog.text
+    assert _DEFAULT_TOKEN_VALUE not in failed["body"]
+    assert [row["name"] for row in dsql.tables["identity_user_group"]] == [
+        "Connectivity PMs"
+    ]
+    assert [row["user_id"] for row in dsql.tables["identity_user_group_admin"]] == [
+        "pm-1"
+    ]
+    assert [row["user_id"] for row in dsql.tables["identity_user_group_member"]] == [
+        "pm-2"
+    ]
+    assert [
+        row["customer_key"] for row in dsql.tables["identity_user_group_customer"]
+    ] == ["customer-b"]
+    assert _audit(dsql) == []
+
+    # Recovery: the failed command did not consume its key.
+    _install_guard(response=_guard_collection([], total=0))
+    retried = _send(
+        as_caller,
+        ADMIN,
+        "DELETE",
+        f"{GROUP_PATH}/{group_id}",
+        key="key-guard-503",
+        headers={"X-Correlation-Id": "corr-guard-503-retry"},
+    )
+    assert retried["statusCode"] == 204
+    assert dsql.tables["identity_user_group"] == []
+    assert [a["action"] for a in _audit(dsql)] == ["userGroup.delete"]
+
+
+def test_delete_group_guard_malformed_ssm_value_is_503_no_request_no_token(
+    moto_table: str,
+    dsql: FakeDSQL,
+    as_caller: Any,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A malformed SSM base URL is refused 503 ``The policy configuration is
+    unavailable`` before any request: the SSM value is read but no token is
+    sent, nothing is deleted, no audit row is written and the value is not
+    logged."""
+    _seed_directory(dsql)
+    group_id = dsql.seed_user_group(
+        "Connectivity PMs",
+        admins=["pm-1"],
+        members=["pm-2"],
+        covered_customers=["customer-b"],
+    )
+    resolver, transport = _install_guard(ssm_value="https://evil.example")
+    with caplog.at_level(logging.ERROR):
+        result = _send(
+            as_caller,
+            ADMIN,
+            "DELETE",
+            f"{GROUP_PATH}/{group_id}",
+            key="key-guard-ssm",
+            headers={"X-Correlation-Id": "corr-guard-ssm"},
+        )
+    assert result["statusCode"] == 503
+    body = _json(result)
+    assert body["code"] == "503"
+    assert body["reason"] == "ServiceUnavailable"
+    assert body["message"] == _GUARD_POLICY_CONFIGURATION_UNAVAILABLE
+    assert resolver.calls == [_GUARD_PARAMETER_NAME]
+    assert transport.calls == []
+    assert _DEFAULT_TOKEN_VALUE not in caplog.text
+    assert "evil.example" not in caplog.text
+    assert _DEFAULT_TOKEN_VALUE not in result["body"]
+    assert len(dsql.tables["identity_user_group"]) == 1
+    assert _audit(dsql) == []
+
+
+def test_delete_group_guard_missing_env_var_is_503_without_ssm_read_or_request(
+    moto_table: str,
+    dsql: FakeDSQL,
+    as_caller: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A missing ``GALAXY_PM_API_ENDPOINT_PARAMETER`` fails closed 503 ``The
+    policy configuration is unavailable`` with no SSM read, no request and no
+    token sent; nothing is deleted."""
+    _seed_directory(dsql)
+    group_id = dsql.seed_user_group("Connectivity PMs", admins=["pm-1"])
+    monkeypatch.delenv(_GUARD_PARAMETER_ENV, raising=False)
+    resolver, transport = _install_guard()
+    result = _send(
+        as_caller,
+        ADMIN,
+        "DELETE",
+        f"{GROUP_PATH}/{group_id}",
+        key="key-guard-env",
+    )
+    assert result["statusCode"] == 503
+    assert _json(result)["reason"] == "ServiceUnavailable"
+    assert _json(result)["message"] == _GUARD_POLICY_CONFIGURATION_UNAVAILABLE
+    assert resolver.calls == []
+    assert transport.calls == []
+    assert len(dsql.tables["identity_user_group"]) == 1
+    assert _audit(dsql) == []
+
+
+@pytest.mark.parametrize(
+    "caller",
+    [GROUP_ADMIN, USER],
+    ids=["group-admin", "no-authority"],
+)
+def test_delete_group_non_admin_is_403_before_any_guard_call(
+    moto_table: str,
+    dsql: FakeDSQL,
+    as_caller: Any,
+    caller: Caller,
+) -> None:
+    """A non-admin is refused 403 before any guard call: no SSM read, no guard
+    request, no token sent, group intact and a ``request.denied`` audit row."""
+    _seed_directory(dsql)
+    group_id = dsql.seed_user_group(
+        "Connectivity PMs",
+        admins=[GROUP_ADMIN.subject],
+        members=["pm-2"],
+        covered_customers=["customer-b"],
+    )
+    resolver, transport = _install_guard()
+    result = _send(
+        as_caller,
+        caller,
+        "DELETE",
+        f"{GROUP_PATH}/{group_id}",
+        key="key-guard-403",
+    )
+    assert result["statusCode"] == 403
+    assert _json(result)["reason"] == "Forbidden"
+    assert resolver.calls == []
+    assert transport.calls == []
+    assert len(dsql.tables["identity_user_group"]) == 1
+    audits = _audit(dsql)
+    assert [a["action"] for a in audits] == ["request.denied"]
+    assert audits[0]["outcome"] == "denied"
+
+
+def test_delete_group_admin_unknown_group_is_404_before_any_guard_call(
+    moto_table: str,
+    dsql: FakeDSQL,
+    as_caller: Any,
+) -> None:
+    """An admin deleting an unknown or malformed group id gets 404 before the
+    guard: no SSM read, no guard request and no audit row."""
+    resolver, transport = _install_guard()
+    unknown = uuid.uuid4()
+    for index, path in enumerate(
+        (f"{GROUP_PATH}/{unknown}", f"{GROUP_PATH}/not-a-uuid")
+    ):
+        result = _send(as_caller, ADMIN, "DELETE", path, key=f"key-guard-404-{index}")
+        assert result["statusCode"] == 404
+        assert _json(result)["reason"] == "NotFound"
+    assert resolver.calls == []
+    assert transport.calls == []
+    assert _audit(dsql) == []
+
+
+def test_delete_group_blocked_message_bounds_names_and_reports_remaining(
+    moto_table: str,
+    dsql: FakeDSQL,
+    as_caller: Any,
+    metrics: _RecordingMetrics,
+) -> None:
+    """The 409 message lists at most the returned projects with names truncated
+    to 120 characters and ``N = total − listed`` from ``X-Total-Count``."""
+    _seed_directory(dsql)
+    group_id = dsql.seed_user_group("Connectivity PMs", admins=["pm-1"])
+    long_name = "A" * 200
+    _install_guard(
+        response=_guard_collection(
+            [
+                {"id": "proj-1", "name": long_name},
+                {"id": "proj-2", "name": "Beta"},
+            ],
+            total=12,
+        )
+    )
+    result = _send(
+        as_caller,
+        ADMIN,
+        "DELETE",
+        f"{GROUP_PATH}/{group_id}",
+        key="key-guard-bound",
+    )
+    assert result["statusCode"] == 409
+    message = _json(result)["message"]
+    assert message == (
+        f"User group 'Connectivity PMs' owns projects: "
+        f"proj-1 ({'A' * 120}), proj-2 (Beta), and 10 more"
+    )
+    assert "A" * 121 not in message
+    assert metrics.count("group_deletion_blocked") == 1

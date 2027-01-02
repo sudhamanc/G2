@@ -223,6 +223,7 @@ const DELIVERED_ENV_KEYS: Record<string, string[]> = {
     'GALAXY_DSQL_HOST',
     'GALAXY_DSQL_REGION',
     'GALAXY_DSQL_USER',
+    'GALAXY_PM_API_ENDPOINT_PARAMETER',
     'GALAXY_VP_POLICY_STORE_ID',
     'IDEMPOTENCY_TABLE_NAME',
     'POWERTOOLS_METRICS_NAMESPACE',
@@ -515,6 +516,7 @@ describe('Delivered routers — no new queues, schedulers, SSM parameters, secre
       'GALAXY_DSQL_HOST',
       'GALAXY_DSQL_REGION',
       'GALAXY_DSQL_USER',
+      'GALAXY_PM_API_ENDPOINT_PARAMETER',
       'GALAXY_VP_POLICY_STORE_ID',
       'IDEMPOTENCY_TABLE_NAME',
       'POWERTOOLS_METRICS_NAMESPACE',
@@ -677,7 +679,7 @@ describe('Rules/templates are DSQL data; roles are Cognito/VP data', () => {
     // ProjectManagement: 15 policies (8 delivered + 7 additive pm-assignment
     // permits of 11.2/11.8), all attached to the EXISTING policy store.
     const pmPolicies = resourcesOf(projectManagementTemplate, 'AWS::VerifiedPermissions::Policy');
-    expect(Object.keys(pmPolicies)).toHaveLength(15);
+    expect(Object.keys(pmPolicies)).toHaveLength(20);
     expect(
       Object.keys(resourcesOf(projectManagementTemplate, 'AWS::VerifiedPermissions::PolicyStore')),
     ).toHaveLength(0);
@@ -688,6 +690,10 @@ describe('Rules/templates are DSQL data; roles are Cognito/VP data', () => {
       'name/projectManagementAssignmentRuleRead',
       'name/projectManagementAssignmentRuleScope',
       'name/projectManagementChecklistTemplateManage',
+      'name/projectManagementGroupQueueAssign',
+      'name/projectManagementGroupQueueClaim',
+      'name/projectManagementGroupQueueReadCollection',
+      'name/projectManagementGroupQueueReadGroup',
       'name/projectManagementInternalReadOnlyRead',
       'name/projectManagementManageAssignmentRecord',
       'name/projectManagementManageRecord',
@@ -696,6 +702,7 @@ describe('Rules/templates are DSQL data; roles are Cognito/VP data', () => {
       'name/projectManagementOwnFollowUpsRead',
       'name/projectManagementPublishBinding',
       'name/projectManagementReadAssignedRecord',
+      'name/projectManagementReadAssignmentTarget',
       'name/projectManagementReadCollection',
       'name/projectManagementReadProjectReleaseView',
       'name/projectManagementRegisterHub',

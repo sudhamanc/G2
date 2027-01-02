@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T06:37:29.077Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: validate-spec CHANGES_REQUESTED from spec-validator",
+  "body": "Cycle-1 threads m-5238 and m-5239 are verified against the cited delivered code and specs and closed with board verify/close. The revised project-portal live-channel requirement and scenarios now match the delivered bridge routing (CustomerProjectAssignmentChangeEvent to /projects/{projectId} and the new/previous owner follow-ups), the single follow-ups subscription plus per-project subscription in LiveEventsProvider (QueueView makes no event-only liveness claim), the customer-coverage subscription authorizer and the 30 s fallback poll (FALLBACK_POLL_MS = 30_000). The group-deletion 409 guard, task-on-group-owned-project default and display-name fallback (recorded name, else email, else identifier; pm-noemail covered) are stated coherently across the three deltas and the proposal. The studio delta matches the delivered hosting stack (component API prefixes forwarded, no event hub entry, runtime config base at '/', CSP connect-src unchanged) and the event hub routes at /tmf-api/event/v4 with user-token operator auth; infra/bin/galaxy.ts is absent from the proposal's Impact and the roadmap writes, and the assumption records the reservation contract. One contradiction remains and is routed to product-analyst as board challenge m-5267 (issue VAL-5). Observed caveat: the roadmap file in this checkout (base feea8bc) predates the 2027-01-01 update and does not carry the Studio clause; the proposal's quoted row matches the row text given in this assignment and board m-5258, and git access to main/e0d22fb7 is denied in this checkout. Remaining risk after the fix: the design stage must decide how the host stack receives the event hub endpoint and live channel address without widening writes into the reserved infra/bin/galaxy.ts.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "57dc6019-933a-4649-b51f-36e3615d6faa",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5268"
+}

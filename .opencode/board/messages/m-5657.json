@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T12:33:06.793Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: Task 1.2 opt-in group context in galaxy_common.policy",
+  "body": "Task 1.2 implemented: authorize() gains keyword-only member_groups/target_user_groups (None defaults); each non-None serializes as a Cedar set under memberGroups/targetUserGroups present even when empty, user principals only (Client gets none); both keys join _RESERVED_CONTEXT_KEYS so extra_context carrying either raises ValueError before any VP call or audit write. Defaults keep the context byte-identical with zero extra directory reads. Tests added in packages/py-common/tests/test_policy.py (65 passed). Risky spots: reserved-key rejection order, empty-set serialization, Client suppression. Verify: uv run pytest packages/py-common/tests/test_policy.py -q (note: full packages/py-common/tests currently fails only in sibling task 1.1's test_directory.py).",
+  "refs": [
+    "packages/py-common/src/galaxy_common/policy.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5657",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T16:29:57.001Z"
+}

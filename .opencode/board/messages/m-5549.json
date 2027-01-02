@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T11:26:16.899Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "ADV-7 (minor, advisory) — claim refusal for a non-member uses the bare generic message; name the condition without the group identity",
+  "body": "Threat-model cycle-2 advisory ADV-7 (minor, non-blocking; owner technical-designer). The revised _denial_message table gives the bare generic 'Access denied by policy' for a non-member claiming a project waiting in a group's queue (design.md:2005), and the contract example forbiddenClaimNonMember (contracts/openapi/project-management.yaml:7673-7679) matches. Meanwhile the validated spec 'Assignment refusals name the failing condition' (specs/project-management/spec.md:502) requires a refused claim's message to name the target and the condition in words, director decision m-5499 cites that rule for the non-member claim, and design.md D13 (419-423) states every refusal's message names the target and the condition in words. The security boundary is held (403, owner unchanged, no history/outbox/event, no group name disclosed) and the generic message discloses nothing, so this is a wording/spec-conformance gap, not a vulnerability. Suggested fix keeping ADV-1 intact: name the condition without identifying the group, e.g. 'Caller is not a member of the user group that owns project <id>' (safe under the design's own rule at design.md:1995-1997: messages naming only the caller or the project id already loaded are safe for any caller), and update the contract example; alternatively the product owner records the generic wording as intentional for this case. No spec edit is required and this is not a PASS condition; the threat model records it as a minor advisory (section 8). Verify _denial_message wording at review-security.",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/design.md",
+    "contracts/openapi/project-management.yaml"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5549"
+}

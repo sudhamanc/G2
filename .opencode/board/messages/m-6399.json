@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T03:40:12.151Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: dispatched build to devops-engineer",
+  "body": "Assigned: D-SMOKE-1,D-SMOKE-2",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "f3c51cf6-a55e-4621-8928-b85f54fc8b02",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6399"
+}

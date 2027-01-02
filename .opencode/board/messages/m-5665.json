@@ -1,0 +1,36 @@
+{
+  "ts": "2027-01-01T12:36:39.197Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 2.1 migration 0160-0169 ready for review",
+  "body": "Task 2.1 complete: ten additive project-management migrations 0160-0169 (owner_group_id, two-column one-owner CHECK NOT VALID + ASYNC VALIDATE, partial group-queue and unassigned-v2 indexes, DROP of superseded unassigned index, assignment-history group columns and nullable person owner, assignment-rule target_group_id and nullable target_user_id, exactly-one target CHECK NOT VALID + ASYNC VALIDATE) plus extended tests/test_migrations.py. Risky spots: two-column CHECK forms verified against current DSQL ALTER TABLE docs (not valid + async validate); DROP INDEX form has recorded fallback (keep index is harmless); EXPECTED_ASYNC_INDEXES raised 51 -> 53; 0165 drops idx_project_customer_project_unassigned. Checks run: pytest tests/test_migrations.py (69 passed), ruff check/format, mypy --strict src, full package pytest (1215 passed). Task 2.3 will copy the ten files byte-identically into infra/lambda/project-management-migrations.",
+  "refs": [
+    "services/project-management/migrations/0160_project_customer_project_owner_group_id.sql",
+    "services/project-management/migrations/0161_ck_project_customer_project_one_owner.sql",
+    "services/project-management/migrations/0162_validate_ck_project_customer_project_one_owner.sql",
+    "services/project-management/migrations/0163_idx_project_customer_project_group_queue.sql",
+    "services/project-management/migrations/0164_idx_project_customer_project_unassigned_v2.sql",
+    "services/project-management/migrations/0165_drop_idx_project_customer_project_unassigned.sql",
+    "services/project-management/migrations/0166_project_assignment_history_group_owner.sql",
+    "services/project-management/migrations/0167_project_assignment_rule_target_group.sql",
+    "services/project-management/migrations/0168_ck_project_assignment_rule_one_target.sql",
+    "services/project-management/migrations/0169_validate_ck_project_assignment_rule_one_target.sql",
+    "services/project-management/tests/test_migrations.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5665",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T16:29:59.521Z"
+}

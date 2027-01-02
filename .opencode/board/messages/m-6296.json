@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T02:00:09.396Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: test FAIL from test-engineer",
+  "body": "Merged-tree re-test at HEAD 5db599db (merge of origin/main 751ad4cc; conflicts resolved with both features kept; full infra Jest 902/902 in 37 suites). This change's suites are green: PM unit 1427, identity 433, py-common 738 (94%), Schemathesis PM 326 and identity 43, user-group/ATG contracts 55+15, Cedarpy security 13+21+20 (orders 33/33, 41, 34), integration 22, affected PM suites 100, migration parity 17+13, api-clients 22, ui-kit 147, portal 290 + ephemeral coverage 89.3%, merged Studio Vitest 766, Playwright 21 + hosted-live-updates 12; openspec strict valid; traceability 136 rows all PASS / 0 unmapped. Merged digest 9530d4246cf1caf52cbe4e1e6e2caac3f6ce5411bb90026f5eaa9ec2e8e58e4c; validation receipt 0d1e1b97-2242-48bf-8040-3c7df2758404:1. Verdict FAIL because three findings in main-merged test files outside this assignment's allowed writes remain open: M-1 (major) main studio contract digest guard fails against this branch's additive identity-access 1.4.0/project-management 1.6.0 contracts; M-2 (major) main studio security infra source guard pins pre-merge web-hosting-stack literals and a modelRegistry-only additive allow-list; M-3 (minor) agent-runtime + plan-item-sites integration fail 22 agent-runtime tests when run in one pytest process due to plan-item-sites collection-time env mutation. All reported to owner test-engineer in issues. Only factory/test-report.md changed. secret_scan_gate.py SKIP (exit 2, AWS login required). No live dev suite, no cloud call; no board threads.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "a831cca0-01d8-43c3-af1b-6484f2334b8b",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6296"
+}

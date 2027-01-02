@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T04:08:50.710Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: test PASS from test-engineer",
+  "body": "Repeat Stage 9 on merged tree bef0e482 (checkout advanced only by board commits to eed31516; digest bff96773 unchanged) with no files edited. Suites re-ran green: smoke self-check 23, seed self-check 45; py-common 738, identity 433, PM 1427; user-group 55, assign contract 15; Schemathesis identity 43/PM 326; Cedarpy 13/21/20, 33/33 both orders, 41, 34; integration 9+13+22, PM affected 100; migrations 17+13; repo dsql/no-fstring 9; studio guards 10/15; plan+agent 70/1 both orders; api-clients 22; ui-kit build exit 0 + 147; Portal FULL 292 (incl. 2 builtStyles); Studio FULL 768 (incl. 2 builtStyles); infra Jest 902; Playwright 21/10 + 12. Archived report traceability 136/136; openspec validate not applicable to archived change. No failures; no file changed.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "c01e5c7d-895b-4701-9f74-9e575c235c81",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6445"
+}

@@ -1,0 +1,22 @@
+{
+  "ts": "2027-01-01T18:34:39.822Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-4 (minor): design D2 claim SQL stale vs D3/tasks/code",
+  "body": "CR-4 advisory: design.md D2 (lines 145-149) states the claim UPDATE as ... owner_user_id IS NULL AND owner_group_id IS NULL, while D3 (164-180), tasks.md and repository._CLAIM_UPDATE use owner_user_id IS NULL AND (owner_group_id IS NULL OR owner_group_id = ANY(%s)). Suggest restating D2 so the document is self-consistent.",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/design.md"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6080"
+}

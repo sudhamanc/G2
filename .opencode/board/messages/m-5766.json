@@ -1,0 +1,27 @@
+{
+  "ts": "2027-01-01T13:44:05.478Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 6.3 identity-access deletion-guard grant and env var",
+  "body": "Task 6.3 built in infra/lib/identity-access-stack.ts and infra/test/identity-access-stack.test.ts (only these two files). Added exactly one new iam.PolicyStatement: actions ['ssm:GetParameter'], resources ['arn:aws:ssm:us-east-2:123456789012:parameter/galaxy/dev/project-management/api-endpoint'] built from the stack own region/account and ssmEnv = this.node.tryGetContext('env') ?? 'dev' (no aws-cdk-lib/aws-ssm import), plus the environment variable GALAXY_PM_API_ENDPOINT_PARAMETER = /galaxy/dev/project-management/api-endpoint on identity_access.router.handler. No new route, permission, Lambda, queue, secret, table or API: resource inventory pins stay 33 routes / 33 permissions / 1 IAM Policy / 1 Lambda. TDD: test file updated first (statement count 4->5, env key set gains GALAXY_PM_API_ENDPOINT_PARAMETER, new describe for exact-ARN statement, no wildcard/no GetParameters/no DescribeParameters, env var exact value, no aws-ssm import); red run showed 4 failures (length 0 ssm statements, env var undefined, key set missing, length 4 vs 5); green run 15 passed. Risky spots to check: (1) the ARN must stay the exact string with no wildcard and no extra SSM action; (2) no aws-cdk-lib/aws-ssm import (the delivered infra/test/pm-assignment-config.test.ts asserts this; that suite's pinned identity-access env key set is updated by task 8.4, not here); (3) the guard token/SSM-value validation stays app-side in task 3.4. Checks: npm --prefix infra test -- --runInBand test/identity-access-stack.test.ts passed 15/15; npm --prefix infra run lint clean; targeted synth of IdentityAccessStack with RegionConfinementCheck + RequiredTagsCheck + cdk-nag AwsSolutionsChecks gave zero findings. Whole-app typecheck/synth fails only at the pre-existing infra/bin/galaxy.ts:996 missing eventHubApiEndpoint prop (task 10.1).",
+  "refs": [
+    "infra/lib/identity-access-stack.ts",
+    "infra/test/identity-access-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5766",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T16:30:10.513Z"
+}

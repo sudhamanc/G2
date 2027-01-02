@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T03:49:32.333Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: review-code PASS from code-reviewer",
+  "body": "PASS on HEAD 30cb56bf after the deploy-finding fix: diff a06da478..HEAD changes only scripts/smoke_assign_through_groups.py (37+/12-); no product, contract, test or infra change since round-4. D-SMOKE-1: the delivered API omits the optional TMF message on bare 403 and 404; the script now sets require_message=False at exactly those three legs while tmf_error_problems still asserts status, TMF keys, code, reason, no count headers and correlation echo; fake returns the live shape. D-SMOKE-2: non-member claim expects the documented ADV-7 wording with message_excludes=(TEMP_GROUP_NAME,) kept; fake returns it and its group-naming negative control still fails the self-check. No leg/assertion removed; docstring updated. Fresh: self-check 23 PASS; openspec valid; traceability 136/136; studio guards 25; ATG+user_groups security 33. Report updated for digest aeee478d and Run line 30cb56bf. Advisories CR-1/3/4/5/6/7/8/9 stand; CR-11 nit (deploy-report 13.2 header still pre-fix; update when 13.2 closes). Deploy context: 13.1 PASS; 13.2 CHANGES_REQUESTED on D-SMOKE only; all other live results stand (VP 34/34 with .isEmpty() accepted, DSQL CHECKs/DROP INDEX confirmed, deletion guard 409/204, hosted Portal live channel 12/12); post-fix live smoke 30 PASS exit 0 recorded in log. Digest matched before and after; testRun 303321bc:1; validation 0d1e1b97:1.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "70f72e8d-9144-42d7-b481-059721bb1023",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6408"
+}

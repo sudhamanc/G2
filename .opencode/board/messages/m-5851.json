@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T15:02:12.734Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-5834",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Unit-test side of the m-5834 fix implemented (run bbef741b, task m-5834b). Changed: services/project-management/tests/conftest.py — FakePolicyClient._evaluate_group_queue_assignment now models the ProjectManagementGroupQueueClaim guard `!(context has targetUserGroups)`: the claim leg matches only when targetGroups is absent, so a group-owned assign/transfer (which always supplies targetUserGroups present-even-empty) cannot use it; the assignment leg still requires administeredGroups and targetUserGroups containing targetGroup. Added the self-check case in _assert_fake_policy_group_context (memberGroups contains targetGroup + targetUserGroups present + administeredGroups empty -> deny). Changed: services/project-management/tests/test_assignment_handlers.py — new test test_group_member_who_is_not_admin_assign_or_transfer_is_403_generic[assign|transfer]: plain member of the owning group assigns/transfers a group-owned row to an eligible non-member PM -> 403 generic 'Access denied by policy', GroupQueue decision with targetUserGroups present-even-empty, owner unchanged, no history row, no outbox row, no event. Red observed first (DID NOT RAISE, fake claim permit allowed it), green after the evaluator fix. Existing tests already cover member claim 200, group admin assign-to-member 200, non-member group-admin claim 403 with the ADV-7 wording 'Caller is not a member of the user group that owns project <id>', and platform admin via adminFullAccess. Checks: pytest tests/test_assignment_handlers.py -q -> 114 passed; pytest tests -q -> 1418 passed; ruff check/format and mypy --strict src clean. The production Cedar policy text in infra/lib/project-management-stack.ts remains for devops-engineer (run 9333e781); no handler change was needed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5851"
+}

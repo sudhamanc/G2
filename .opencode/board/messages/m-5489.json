@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T11:07:02.852Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "ADV-1 (minor, advisory) — 403 denial message must not name the owning group to a caller who does not administer it",
+  "body": "Threat-model advisory ADV-1 (minor, non-blocking; owner technical-designer). design.md:1875-1888 lists the message 'User <target> is not a member of user group <group name>' for the case 'group admin names a person who is not a member of the owning group'. Make the message-selection rule explicit in the LLD: the owning group's name (and any group-scoped wording) is emitted only when the caller's resolved authority contains that group (administeredGroups contains targetGroup); every other caller gets the generic 'Access denied by policy' message, so a non-admin PM probing a group-owned project does not learn the group's name. Verify in _denial_message at review-security.",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5489"
+}

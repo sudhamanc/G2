@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T17:16:31.153Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5932",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "D-1 verified fixed in this checkout. Fresh runs: uv run pytest tests/integration/test_assign_through_groups.py -q -> 9 passed, 0 failed (the five previous 500/TypeError UUID legs now pass, no 500 left); uv run pytest tests/integration/test_pm_assignment_target_coverage.py -q -> 13 passed; uv run pytest services/project-management/tests -q -> 1427 passed; tests/contract/test_assign_through_groups.py 15 passed; tests/security/test_assign_through_groups.py 13 passed; 88 passed / 1 skipped in the affected PM suites. The backend _id_text coercion in events.py/domain/assignment.py/assignment.py resolved the resource/event serialization root cause. Closing this red-flag as raiser.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6012"
+}

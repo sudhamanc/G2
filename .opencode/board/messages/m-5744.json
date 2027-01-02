@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T13:26:33.065Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 7.1 seed group scenario self-check",
+  "body": "Extended scripts/seed_pm_assignment_and_checklists.py for the assign-projects-through-user-groups dev seed (task 7.1): groups Connectivity PMs (admin pm-1, members pm-2 + pm-noemail, covers customer-b) and Field Services (admin pm-3, member pm-2, covers customer-a) via POST /userGroup + POST /userGroupMember; projects proj-1 unassigned, proj-2 assigned to g-1 via targetGroupId, proj-3 owned by pm-1 via targetOwner, a closed project (closure checklist completed + customer acceptance captured, then state closed) and an overdue task on proj-3; fixtures pm-noemail (no name/email), ops-1 (only orderOperations), u-9 deactivated. In-process FakeApi extended for userGroup/userGroupMember/customerProject/assign targetGroupId/projectTask/overdueTask/checklists/projectAcceptance. Verify run: uv run python scripts/seed_pm_assignment_and_checklists.py --self-check exits 0 with 45 PASS and a second run issuing no creates or writes; ruff check + ruff format --check pass. Risky spots: live closure gate path on PATCH state closed, member reconciliation PATCH on pre-existing groups, live provision for pm-noemail/authored role assignments. Please review the seed logic and self-check coverage.",
+  "refs": [
+    "scripts/seed_pm_assignment_and_checklists.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5744",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T16:30:08.534Z"
+}

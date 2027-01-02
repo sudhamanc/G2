@@ -30,8 +30,15 @@ from ``group_authority_scope`` when supplied (already resolved by
 ``directory.resolve_scope`` — one read per request), otherwise for a
 ``group_authority=True`` user principal from
 ``directory.administered_group_ids``. A client principal gets no group context.
-With the new parameters at their defaults the context is byte-identical to the
-delivered helper and zero extra queries run.
+
+**Group context (assign-projects-through-user-groups task 1.2; design › D4):**
+``member_groups`` and ``target_user_groups`` are additive opt-in parameters
+(``None`` by default) that serialize as the Cedar sets ``context["memberGroups"]``
+and ``context["targetUserGroups"]``, present even when empty, for user principals
+only. The ids arrive already resolved from the call site through
+``galaxy_common.directory`` (no read runs here); both keys are reserved. With the
+new parameters at their defaults the context is byte-identical to the delivered
+helper and zero extra queries run.
 
 **Directory provider (board m-2674; ADR-0034):** a component that owns a
 **dedicated** DSQL cluster passes ``directory_provider`` (a provider for the
@@ -99,7 +106,10 @@ _COLLECTION_RESOURCE_ID = "collection"
 #: assigned-customers; add-user-groups task 1.2): a call site may not supply
 #: them through ``extra_context`` — the dedicated parameters are authoritative.
 #: ``administeredGroups`` and ``targetGroup`` are the opt-in group-authority
-#: keys (ADR-0051).
+#: keys (ADR-0051). ``memberGroups`` and ``targetUserGroups`` are the opt-in
+#: group-context keys (assign-projects-through-user-groups task 1.2; S-3):
+#: the values come only from directory lookups for the verified caller subject
+#: (and the named target), never from input.
 _RESERVED_CONTEXT_KEYS = frozenset(
     {
         "assignedCustomers",
@@ -108,6 +118,8 @@ _RESERVED_CONTEXT_KEYS = frozenset(
         "targetCustomers",
         "administeredGroups",
         "targetGroup",
+        "memberGroups",
+        "targetUserGroups",
     }
 )
 
@@ -304,6 +316,8 @@ def authorize(
     group_authority: bool = False,
     target_group: str | None = None,
     group_authority_scope: Sequence[str] | None = None,
+    member_groups: Sequence[str] | None = None,
+    target_user_groups: Sequence[str] | None = None,
 ) -> None:
     """Decide one request; return only on an explicit ALLOW, else raise.
 
@@ -361,6 +375,18 @@ def authorize(
     ``context["targetGroup"]``. ``administeredGroups`` and ``targetGroup`` are
     reserved keys like the delivered ones. A client principal gets no group
     context. Defaults leave the context byte-identical with zero extra queries.
+
+    Group context (assign-projects-through-user-groups task 1.2; design › D4) —
+    opt-in, user principals only: ``member_groups`` and ``target_user_groups``,
+    when not ``None``, each become a Cedar set (``{"set": [{"string": …}, …]}``)
+    under ``context["memberGroups"]`` / ``context["targetUserGroups"]`` —
+    present even when empty. The ids are supplied already resolved by the call
+    site through :mod:`galaxy_common.directory` (one read per request, reused as
+    the SQL bind by the claim path), so this helper runs **no** directory read
+    for them; at the defaults (``None``) the context is byte-identical to the
+    delivered helper with zero extra queries. Both keys are reserved (a call
+    site may not supply them through ``extra_context``). A client principal
+    gets no group context.
     """
     # 1. The verified caller (the handler authenticated first).
     caller = current_caller()
@@ -494,6 +520,16 @@ def authorize(
         context["administeredGroups"] = _to_cedar_value(administered_groups)
     if caller.kind == "user" and target_group is not None:
         context["targetGroup"] = _to_cedar_value(target_group)
+    # Opt-in group context (assign-projects-through-user-groups task 1.2;
+    # design › D4, Shared helper API › galaxy_common.policy): user principals
+    # only (a Client gets none). Each key is present even when the set is
+    # empty — the permits test contains/!isEmpty. The ids arrive already
+    # resolved from the directory, so no directory read runs here; at the
+    # defaults (None) the context stays byte-identical.
+    if caller.kind == "user" and member_groups is not None:
+        context["memberGroups"] = _to_cedar_value(list(member_groups))
+    if caller.kind == "user" and target_user_groups is not None:
+        context["targetUserGroups"] = _to_cedar_value(list(target_user_groups))
 
     # TM-01 defense-in-depth (add-catalog-effective-dates-and-promotion): an
     # authoring evaluation must carry the environment key. A call site that

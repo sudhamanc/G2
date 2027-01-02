@@ -162,6 +162,30 @@ INTERNAL_READ_ONLY_CALLER = Caller(
     kind="user", subject=INTERNAL_READ_ONLY_SUB, roles=("internalReadOnly",)
 )
 
+#: assign-projects-through-user-groups (task 8.2 / design › Test doubles): the
+#: user-group directory fixtures — a group admin and a group member (both
+#: active project managers, neither with a direct customer assignment by
+#: default), a user with neither a recorded name nor an email
+#: (``pm-noemail``), a user with a recorded display name and a deactivated
+#: user. The two groups exist in the seed; their admins, members and covered
+#: customers are seeded per test through :func:`seed_group`.
+GROUP_ADMIN_SUB = "group-admin-contract-sub"
+GROUP_MEMBER_SUB = "group-member-contract-sub"
+PM_NOEMAIL_SUB = "pm-noemail"
+PM_RECORDED_SUB = "pm-recorded"
+DISABLED_SUB = "u-9"
+GROUP_ADMIN_CALLER = Caller(
+    kind="user", subject=GROUP_ADMIN_SUB, roles=("customerProjectManager",)
+)
+GROUP_MEMBER_CALLER = Caller(
+    kind="user", subject=GROUP_MEMBER_SUB, roles=("customerProjectManager",)
+)
+#: The two user groups the contract examples name.
+GROUP_G1_ID = uuid.UUID("5f5b1f42-0000-4000-8000-000000000101")
+GROUP_G2_ID = uuid.UUID("5f5b1f42-0000-4000-8000-000000000102")
+GROUP_G1_NAME = "Connectivity PMs"
+GROUP_G2_NAME = "Field Services"
+
 #: The project-management M2M publisher client (the named-Client publish
 #: binding — T8).
 PM_M2M_CALLER = Caller(kind="client", subject="client-project-management-m2m", roles=())
@@ -194,19 +218,144 @@ SEED_TS = datetime(2026, 12, 6, 18, 0, 0, tzinfo=UTC)
 DUE_TS = datetime(2027, 3, 31, 0, 0, 0, tzinfo=UTC)
 
 
+#: The additive group-related (action, resource) decisions the store-independent
+#: stand-in evaluates (design › Security and IAM › Cedar policies): the five
+#: new project-management permits and the no-permit ``GroupTarget`` resource.
+_GROUP_DECISIONS = frozenset(
+    {
+        ("manageProjectAssignment", "GroupQueue"),
+        ("manageProjectAssignment", "GroupTarget"),
+        ("readProjectData", "GroupQueue"),
+        ("readAssignmentTarget", "AssignmentTarget"),
+    }
+)
+
+
+def _roles_of(record: dict[str, Any]) -> list[str]:
+    """The principal's roles as the inline Cedar entity carries them."""
+    entities = record.get("entities") or []
+    principal = record.get("principal") or {}
+    for entity in entities:
+        identifier = entity.get("identifier") or {}
+        if (
+            identifier.get("entityType") == "User"
+            and identifier.get("entityId") == principal.get("entityId")
+        ):
+            roles = (entity.get("attributes") or {}).get("roles") or {}
+            return [
+                str(item.get("string"))
+                for item in roles.get("set") or []
+                if isinstance(item, dict) and "string" in item
+            ]
+    return []
+
+
+def _cedar_set(record: dict[str, Any], key: str) -> list[str]:
+    value = (record.get("context") or {}).get(key) or {}
+    return [
+        str(item.get("string"))
+        for item in value.get("set") or []
+        if isinstance(item, dict) and "string" in item
+    ]
+
+
+def _cedar_string(record: dict[str, Any], key: str) -> str | None:
+    value = (record.get("context") or {}).get(key)
+    if isinstance(value, dict) and "string" in value:
+        return str(value["string"])
+    return None
+
+
 class _ScriptedPolicyClient:
     """Policy client with a scriptable decision (healthy harness: ALLOW).
 
     ``set_policy(decision=...)`` scripts an ``EXPLICIT_DENY`` (→ 403) and
     ``set_policy(raises=...)`` scripts an unavailable policy service (→ 503
-    fail closed). The default is an explicit ALLOW. The real-Cedar evaluation
-    of the deployed policy set lives in the security suite, not here.
+    fail closed). The default is an explicit ALLOW.
+
+    For the five additive group-related decisions (task 8.2) the default
+    ALLOW is replaced by a **store-independent stand-in for the deployed
+    Cedar permits** (assign-projects-through-user-groups, task 6.2): admin via
+    ``adminFullAccess``; a plain User only when the matching permit's context
+    conditions hold (``GroupQueue`` claim/assign, ``GroupQueue`` named and
+    collection read, ``AssignmentTarget`` read); ``GroupTarget`` has no permit
+    so only the admin blanket allows it; any Client is denied by ``principal
+    is User``. Every delivered decision stays ALLOW as before.
+
+    ``set_policy(on_call=callback)`` installs a per-call hook invoked with the
+    recorded call and the 1-based call number before the decision is produced:
+    it can count calls, raise (policy outage → 503) or return a decision
+    string (``"ALLOW"``/``"EXPLICIT_DENY"``).
     """
 
     def __init__(self) -> None:
         self.decision = "ALLOW"
         self.raises: Exception | None = None
+        self.on_call: Callable[[dict[str, Any], int], Any] | None = None
         self.calls: list[dict[str, Any]] = []
+
+    def _evaluate_group_decision(self, record: dict[str, Any]) -> str:
+        """The store-independent stand-in for the five new Cedar permits."""
+        principal = record.get("principal") or {}
+        if principal.get("entityType") != "User":
+            return "IMPLICIT_DENY"
+        if "admin" in _roles_of(record):
+            # adminFullAccess (principal is User && roles contains "admin").
+            return "ALLOW"
+        action = (record.get("action") or {}).get("actionId")
+        resource = (record.get("resource") or {}).get("entityType")
+        target_group = _cedar_string(record, "targetGroup")
+        has_target_group = "targetGroup" in (record.get("context") or {})
+        context = record.get("context") or {}
+        administered = _cedar_set(record, "administeredGroups")
+        members = _cedar_set(record, "memberGroups")
+        target_users = _cedar_set(record, "targetUserGroups")
+        if action == "manageProjectAssignment" and resource == "GroupQueue":
+            # Claim permit: memberGroups contains targetGroup and no
+            # targetUserGroups key (m-5834 claim/assignment separation).
+            if (
+                "targetGroup" in context
+                and "memberGroups" in context
+                and "targetUserGroups" not in context
+                and target_group is not None
+                and target_group in members
+            ):
+                return "ALLOW"
+            # Assign permit: administeredGroups and targetUserGroups both
+            # contain targetGroup.
+            if (
+                "targetGroup" in context
+                and "administeredGroups" in context
+                and "targetUserGroups" in context
+                and target_group is not None
+                and target_group in administered
+                and target_group in target_users
+            ):
+                return "ALLOW"
+            return "IMPLICIT_DENY"
+        if action == "manageProjectAssignment" and resource == "GroupTarget":
+            # No permit names GroupTarget — only the admin blanket allows.
+            return "IMPLICIT_DENY"
+        if action == "readProjectData" and resource == "GroupQueue":
+            if has_target_group:
+                return (
+                    "ALLOW"
+                    if target_group is not None
+                    and (target_group in administered or target_group in members)
+                    else "IMPLICIT_DENY"
+                )
+            # Collection form: at least one membership or administration
+            # (`!isEmpty()` guarded by `context has`).
+            return "ALLOW" if (administered or members) else "IMPLICIT_DENY"
+        if action == "readAssignmentTarget" and resource == "AssignmentTarget":
+            return (
+                "ALLOW"
+                if has_target_group
+                and target_group is not None
+                and target_group in administered
+                else "IMPLICIT_DENY"
+            )
+        return "IMPLICIT_DENY"
 
     def is_authorized(
         self,
@@ -218,18 +367,27 @@ class _ScriptedPolicyClient:
         context: dict[str, Any],
         entities: list[dict[str, Any]] | None,
     ) -> IsAuthorizedResult:
-        self.calls.append(
-            {
-                "policy_store_id": policy_store_id,
-                "principal": principal,
-                "action": action,
-                "resource": resource,
-                "context": context,
-                "entities": entities,
-            }
-        )
+        record = {
+            "policy_store_id": policy_store_id,
+            "principal": principal,
+            "action": action,
+            "resource": resource,
+            "context": context,
+            "entities": entities,
+        }
+        self.calls.append(record)
+        if self.on_call is not None:
+            outcome = self.on_call(record, len(self.calls))
+            if isinstance(outcome, str):
+                return IsAuthorizedResult(decision=outcome)
         if self.raises is not None:
             raise self.raises
+        key = (
+            (action or {}).get("actionId"),
+            (resource or {}).get("entityType"),
+        )
+        if self.decision == "ALLOW" and key in _GROUP_DECISIONS:
+            return IsAuthorizedResult(decision=self._evaluate_group_decision(record))
         return IsAuthorizedResult(decision=self.decision)
 
 
@@ -447,13 +605,84 @@ def _seed(conn: Any) -> None:
     conn.seed(
         "identity_user",
         [
-            {"user_id": ADMIN_CALLER.subject, "status": "active"},
-            {"user_id": PM_CALLER.subject, "status": "active"},
-            {"user_id": ORDER_OPERATIONS_CALLER.subject, "status": "active"},
-            {"user_id": NO_ROLE_CALLER.subject, "status": "active"},
-            {"user_id": PM_SECOND_SUB, "status": "active"},
-            {"user_id": PGM_SUB, "status": "active"},
-            {"user_id": INTERNAL_READ_ONLY_SUB, "status": "active"},
+            {
+                "user_id": ADMIN_CALLER.subject,
+                "email": "admin@example.com",
+                "display_name": None,
+                "status": "active",
+            },
+            {
+                "user_id": PM_CALLER.subject,
+                "email": "pm@example.com",
+                "display_name": None,
+                "status": "active",
+            },
+            {
+                "user_id": ORDER_OPERATIONS_CALLER.subject,
+                "email": "ops@example.com",
+                "display_name": None,
+                "status": "active",
+            },
+            {
+                "user_id": NO_ROLE_CALLER.subject,
+                "email": "plain@example.com",
+                "display_name": None,
+                "status": "active",
+            },
+            {
+                "user_id": PM_SECOND_SUB,
+                "email": "pm-second@example.com",
+                "display_name": None,
+                "status": "active",
+            },
+            {
+                "user_id": PGM_SUB,
+                "email": "pgm@example.com",
+                "display_name": None,
+                "status": "active",
+            },
+            {
+                "user_id": INTERNAL_READ_ONLY_SUB,
+                "email": "ro@example.com",
+                "display_name": None,
+                "status": "active",
+            },
+            # assign-projects-through-user-groups (task 8.2): the group
+            # fixtures — a group admin and a group member (active project
+            # managers with no direct assignment), a user with neither a
+            # recorded name nor an email (display: identifier), a user with a
+            # recorded display name (display: recorded name over the email),
+            # and a deactivated project manager.
+            {
+                "user_id": GROUP_ADMIN_SUB,
+                "email": "group-admin@example.com",
+                "display_name": None,
+                "status": "active",
+            },
+            {
+                "user_id": GROUP_MEMBER_SUB,
+                "email": "group-member@example.com",
+                "display_name": None,
+                "status": "active",
+            },
+            {
+                "user_id": PM_NOEMAIL_SUB,
+                "email": None,
+                "display_name": None,
+                "status": "active",
+            },
+            {
+                "user_id": PM_RECORDED_SUB,
+                "email": "recorded@example.com",
+                "display_name": "Recorded Name",
+                "status": "active",
+            },
+            {
+                "user_id": DISABLED_SUB,
+                "email": "u-9@example.com",
+                "display_name": None,
+                "status": "disabled",
+            },
         ],
     )
     conn.seed(
@@ -464,6 +693,30 @@ def _seed(conn: Any) -> None:
             {"user_id": PGM_SUB, "role_id": "role-pgm"},
             {"user_id": INTERNAL_READ_ONLY_SUB, "role_id": "role-ro"},
             {"user_id": ORDER_OPERATIONS_CALLER.subject, "role_id": "role-ops"},
+            {"user_id": GROUP_ADMIN_SUB, "role_id": "role-pm"},
+            {"user_id": GROUP_MEMBER_SUB, "role_id": "role-pm"},
+            {"user_id": PM_NOEMAIL_SUB, "role_id": "role-pm"},
+            {"user_id": PM_RECORDED_SUB, "role_id": "role-pm"},
+            {"user_id": DISABLED_SUB, "role_id": "role-pm"},
+        ],
+    )
+    # The two user groups the contract examples name ("Connectivity PMs" and
+    # "Field Services"); their admins, members and covered customers are seeded
+    # per test through :func:`seed_group` so no delivered seed's coverage or
+    # counts change.
+    conn.seed(
+        "identity_user_group",
+        [
+            {
+                "id": GROUP_G1_ID,
+                "name": GROUP_G1_NAME,
+                "name_normalized": GROUP_G1_NAME.casefold(),
+            },
+            {
+                "id": GROUP_G2_ID,
+                "name": GROUP_G2_NAME,
+                "name_normalized": GROUP_G2_NAME.casefold(),
+            },
         ],
     )
     conn.seed(
@@ -755,18 +1008,27 @@ def reset_harness() -> None:
     _install_fakes()
 
 
-def set_policy(decision: str | None = None, raises: Exception | None = None) -> None:
+def set_policy(
+    decision: str | None = None,
+    raises: Exception | None = None,
+    on_call: Callable[[dict[str, Any], int], Any] | None = None,
+) -> None:
     """Script the policy fake's next decisions (contract shape tests).
 
     ``decision="EXPLICIT_DENY"`` → the operation answers a TMF 403;
     ``raises=<exception>`` → the policy service is unavailable → TMF 503
-    (fail closed). ``reset_harness()`` restores the default ALLOW.
+    (fail closed). ``on_call`` installs a per-call hook invoked with the
+    recorded call and the 1-based call number before the decision is produced
+    (it can count calls, raise or return a decision string).
+    ``reset_harness()`` restores the default ALLOW.
     """
     assert _policy is not None
     if decision is not None:
         _policy.decision = decision
     if raises is not None:
         _policy.raises = raises
+    if on_call is not None:
+        _policy.on_call = on_call
 
 
 def set_caller(caller: Caller) -> None:
@@ -870,6 +1132,134 @@ def remove_group_member(group_id: str, user_id: str) -> None:
     """Remove one membership row (the revocation leg, add-user-groups)."""
     assert _conn is not None
     _conn.remove_user_group_member(group_id, user_id)
+
+
+def seed_group(
+    name: str = GROUP_G1_NAME,
+    *,
+    admins: Iterable[str] = (),
+    members: Iterable[str] = (),
+    covered_customers: Iterable[str] = (),
+    group_id: uuid.UUID | str | None = None,
+) -> uuid.UUID:
+    """Seed one user group with its admins, members and covered customers.
+
+    The two contract example groups already exist in the seed (their row is
+    reused when the same id is passed); a new name/id creates a new group.
+    Returns the group id.
+    """
+    assert _conn is not None
+    gid = str(group_id or uuid.uuid4())
+    existing = [
+        row
+        for row in _conn.tables.get("identity_user_group", [])
+        if str(row.get("id")) == gid
+    ]
+    if not existing:
+        _conn.seed_user_group(gid, name)
+    for admin in admins:
+        _conn.seed_user_group_admin(gid, admin)
+    for member in members:
+        _conn.seed_user_group_member(gid, member)
+    for customer in covered_customers:
+        _conn.seed_user_group_customer(gid, customer)
+    return uuid.UUID(gid)
+
+
+#: The role name → role-id map the directory fake's role check reads.
+_ROLE_IDS = {
+    "admin": "role-admin",
+    "customerProjectManager": "role-pm",
+    "programManager": "role-pgm",
+    "internalReadOnly": "role-ro",
+    "orderOperations": "role-ops",
+}
+
+
+def seed_directory_user(
+    user_id: str,
+    *,
+    email: str | None = None,
+    display_name: str | None = None,
+    status: str = "active",
+    roles: Iterable[str] = (),
+    covers: Iterable[str] = (),
+) -> None:
+    """Add one directory user with its roles and direct customer assignments
+    (the display-name precedence and eligibility legs)."""
+    assert _conn is not None
+    _conn.seed_identity_user(
+        user_id, email=email, display_name=display_name, status=status
+    )
+    for role in roles:
+        _conn.seed(
+            "identity_user_role",
+            [{"user_id": user_id, "role_id": _ROLE_IDS.get(role, f"role-{role}")}],
+        )
+    for customer in covers:
+        _conn.seed(
+            "identity_customer_assignment",
+            [{"user_id": user_id, "customer_key": customer}],
+        )
+
+
+def seed_project(
+    project_id: uuid.UUID | str | None = None,
+    *,
+    customer: str = CUSTOMER_A,
+    name: str = "Seeded project",
+    description: str | None = None,
+    state: str = "active",
+    owner_user_id: str | None = None,
+    owner_group_id: uuid.UUID | str | None = None,
+    execution_readiness: str = "pending",
+) -> uuid.UUID:
+    """Seed one customer project with an optional person or group owner (the
+    one-owner invariant: at most one of the two is set)."""
+    assert _conn is not None
+    if owner_user_id is not None and owner_group_id is not None:
+        raise ValueError("one owner only: owner_user_id xor owner_group_id")
+    pid = str(project_id or uuid.uuid4())
+    _conn.seed(
+        "project_customer_project",
+        [
+            {
+                "id": pid,
+                "customer_external_id": customer,
+                "name": name,
+                "description": description,
+                "state": state,
+                "source": "orderFeed",
+                "owner_user_id": owner_user_id,
+                "owner_group_id": (
+                    str(owner_group_id) if owner_group_id is not None else None
+                ),
+                "execution_readiness": execution_readiness,
+                "created_at": SEED_TS,
+                "updated_at": SEED_TS,
+            }
+        ],
+    )
+    return uuid.UUID(pid)
+
+
+def seed_group_project(
+    group_id: uuid.UUID | str,
+    *,
+    project_id: uuid.UUID | str | None = None,
+    customer: str = CUSTOMER_A,
+    name: str = "Group queue project",
+    state: str = "active",
+) -> uuid.UUID:
+    """Seed a project waiting in ``group_id``'s queue (``owner_group_id`` set,
+    ``owner_user_id`` null) — the group queue read and group assignment legs."""
+    return seed_project(
+        project_id,
+        customer=customer,
+        name=name,
+        state=state,
+        owner_group_id=group_id,
+    )
 
 
 def table_rows(table: str) -> list[dict[str, Any]]:

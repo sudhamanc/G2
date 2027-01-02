@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T14:23:30.833Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from backend-developer",
+  "body": "Implemented assignment domain task 4.2 in the three assigned files: row-derived Cedar inputs (claim/assignment/group-read helpers; memberships resolved once for Cedar and the claim SQL bind; group_authority_scope + target_user_group_ids only for group-owned assignment; zero group queries for non-opt-in), claim/assign/transfer with the membership-predicate claim UPDATE, pre/in-transaction group existence, six owner transitions plus 409s, in-transaction response labels rolling back to 503, exact eligibility messages and task-target group refusal, fail-safe rule path with group targets (existence only, targetGroupMissing metric + one warning log, actor = rule id, publish contained), rule CRUD exactly-one-target validation and merged-pair validation, authorize_rule_scope using target_group= (never extra_context, no targetUserId), list_group_queue and list_eligible_targets (eligibility SQL, escape_like, kind=group admin-only, one group_names_for_users per page, zero for empty page). Remaining risk: task 4.3 handlers must map the returned row's owner_display_name/owner_group_name keys and call authorize_rule_scope; the delivered previous_owner alias and claim member_group_ids=None resolution are kept so current handlers/tests stay green.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "5699c642-48fd-41de-949a-abe1fef8eb4e",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5818"
+}

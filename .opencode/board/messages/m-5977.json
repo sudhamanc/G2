@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T17:01:57.395Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: threat-model PASS from security-reviewer",
+  "body": "Renumbered every ADR-0053 reference to ADR-0055 in openspec/changes/assign-projects-through-user-groups/factory/threat-model.md: the inputs path now reads docs/adr/0055-project-assignment-to-user-groups.md (line 7) and the five mentions (command-surface line 17, T-1 line 146, RR-1 line 253, RR-4 line 256, RR-10 line 262) now read ADR-0055. grep -n \"0053\" on the file returns nothing; no finding, residual, hook or other content changed; no other file was written. Observation outside this assignment's write scope (not a finding, no action taken): design.md (8 occurrences), proposal.md (1) and factory/log.md (3) still cite ADR-0053 and belong to technical-designer, product-analyst and the director respectively.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "fd39ae6e-e4e5-4296-b209-be4b8a2d799b",
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5977"
+}

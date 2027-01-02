@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T17:01:32.434Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: validate-spec PASS from spec-validator",
+  "body": "PASS on re-validation after the one-line ADR path renumbering. Digests match the assignment before and after review (specDigest e42c50cd73225ed952710db9a15335b3f4292e02e4b5a30d02a767d628613b26, sourceDigest 9c1750dbd85f7c85b63fe9030b0c159ee837dfa2c64d9653ab8edaff7782a676); intake check confirmed=true (2026-12-25), stale=false. proposal.md line 55 is the only ADR path and now names docs/adr/0055-project-assignment-to-user-groups.md (file exists); no 0053 remains in the proposal; ADR-0048/0051/0052 refs resolve to existing ADRs. Every passage the predecessor PASS and threat-model cycle 2 cited in the four spec deltas is at the same line number with the same content, and the combined digest change from 5cad0eda is explained by the proposal edit; no requirement or scenario change is identifiable. Roadmap row 33 in this checkout now carries the hosted-Studio clause, names docs/adr/0055-project-assignment-to-user-groups.md and includes tests/integration/test_pm_assignment_target_coverage.py; the proposal quote matches the row. All five challenge axes are supported. Checks not run: npx openspec validate --strict and git diff/status SKIP (shell permission denied in this checkout), so the byte-level diff is not proven; stability rests on line-level content comparison against the predecessor record. Remaining risk: design-stage hosting wiring (event hub endpoint and live-channel address into WebHostingStack) and the delivered test/harness alignment already tracked in the plan.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "0d1e1b97-2242-48bf-8040-3c7df2758404",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5975"
+}

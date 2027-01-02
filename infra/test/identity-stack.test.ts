@@ -510,11 +510,18 @@ describe('IdentityStack — Cedar reference schema (add-service-catalog 6.3, TM-
     // m-3527): MyFollowUps joins readProjectData's resourceTypes — the
     // role-free own-follow-ups permit authorizes readProjectData on it for
     // every signed-in User.
+    // assign-projects-through-user-groups (task 6.1; design › Security and
+    // IAM › Cedar reference schema): GroupQueue joins readProjectData's
+    // resourceTypes — the project-management GroupQueue read permits
+    // authorize readProjectData on it, appended after MyFollowUps keeping the
+    // delivered order (the pinned drift fragment in
+    // tests/security/test_pm_assignment_policy.py matches this array).
     expect(action.appliesTo.resourceTypes).toEqual([
       'ProjectCollection',
       'ProjectRecord',
       'UnassignedQueue',
       'MyFollowUps',
+      'GroupQueue',
     ]);
     for (const r of action.appliesTo.resourceTypes) {
       expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
@@ -988,11 +995,18 @@ describe('IdentityStack — entity-audit-trail Cedar grant (add-entity-audit-tra
     const action = schema.GalaxyIdentity.actions.manageProjectAssignment;
     expect(action).toBeDefined();
     expect(action.appliesTo.principalTypes).toEqual(['User']);
+    // assign-projects-through-user-groups (task 6.1; design › Security and
+    // IAM › Cedar reference schema): manageProjectAssignment also applies to
+    // GroupQueue (the group-owned row claim/assign decision) and GroupTarget
+    // (the any-row group-target decision; no permit beyond adminFullAccess),
+    // appended after UnassignedQueue keeping the delivered order.
     expect(action.appliesTo.resourceTypes).toEqual([
       'ProjectRecord',
       'ProjectAssignmentRule',
       'ProjectChecklistTemplate',
       'UnassignedQueue',
+      'GroupQueue',
+      'GroupTarget',
     ]);
     for (const r of action.appliesTo.resourceTypes) {
       expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
@@ -1311,9 +1325,10 @@ describe('IdentityStack — hierarchy Cedar schema (add-project-hierarchy-model 
     // delivered ones (48 delivered + 3, plus one from
     // add-pm-assignment-and-checklists = 52; plus the two order-read actions
     // from scope-order-reads-to-assigned-customers 5.1 = 54; plus the five
-    // user-group actions from add-user-groups 5.1 = 59).
+    // user-group actions from add-user-groups 5.1 = 59; plus readAssignmentTarget
+    // from assign-projects-through-user-groups 6.1 = 60).
     const actionNames = Object.keys(schema.GalaxyIdentity.actions);
-    expect(actionNames).toHaveLength(59);
+    expect(actionNames).toHaveLength(60);
     for (const [name] of expected) {
       expect(actionNames).toContain(name);
     }
@@ -1619,6 +1634,107 @@ describe('IdentityStack — user-group Cedar actions and policies (add-user-grou
     // the unchanged adminFullAccess blanket; no policy mentions the action.
     for (const [, statement] of Object.entries(statements)) {
       expect(statement).not.toContain('manageUserGroup');
+    }
+  });
+});
+
+describe('IdentityStack — group-assignment Cedar reference schema (assign-projects-through-user-groups 6.1)', () => {
+  function cedarSchema(): {
+    GalaxyIdentity: {
+      actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+      entityTypes: Record<string, { shape?: { type?: string; attributes?: Record<string, unknown> } }>;
+    };
+  } {
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as { Schema?: { CedarJson?: string } };
+    return JSON.parse(store.Schema?.CedarJson ?? '{}');
+  }
+
+  function policyStatements(): Record<string, string> {
+    const policies = synthIdentity().findResources('AWS::VerifiedPermissions::Policy');
+    const out: Record<string, string> = {};
+    for (const policy of Object.values(policies)) {
+      const name = (policy.Properties as { Name?: string }).Name ?? '';
+      out[name] =
+        (policy.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition
+          ?.Static?.Statement ?? '';
+    }
+    return out;
+  }
+
+  test('registers GalaxyIdentity::Action readAssignmentTarget (User principals only)', () => {
+    // design › Security and IAM › Cedar reference schema: readAssignmentTarget
+    // applies to User principals only (an M2M client never lists eligible
+    // assignment targets) against the AssignmentTarget resource type. No permit
+    // is added to the Identity stack (the project-management stack's
+    // ProjectManagementReadAssignmentTarget permit is task 6.2).
+    const schema = cedarSchema();
+    const action = schema.GalaxyIdentity.actions.readAssignmentTarget;
+    expect(action).toBeDefined();
+    expect(action.appliesTo.principalTypes).toEqual(['User']);
+    expect(action.appliesTo.resourceTypes).toEqual(['AssignmentTarget']);
+    expect(schema.GalaxyIdentity.entityTypes).toHaveProperty('AssignmentTarget');
+  });
+
+  test('declares the GroupQueue, GroupTarget and AssignmentTarget entity types (empty records)', () => {
+    // design › Security and IAM › Cedar reference schema: the three new
+    // decision resources are declared entity types; GroupQueue and GroupTarget
+    // join the actions' appliesTo below. Reference-only (validation OFF).
+    const schema = cedarSchema();
+    for (const entity of ['GroupQueue', 'GroupTarget', 'AssignmentTarget']) {
+      const declaration = schema.GalaxyIdentity.entityTypes[entity];
+      expect(declaration).toBeDefined();
+      expect(declaration?.shape?.type).toBe('Record');
+      expect(Object.keys(declaration?.shape?.attributes ?? {})).toHaveLength(0);
+    }
+  });
+
+  test('readProjectData applies to GroupQueue and manageProjectAssignment to GroupQueue and GroupTarget', () => {
+    // design › Security and IAM › Cedar reference schema: readProjectData's
+    // resourceTypes gains GroupQueue; manageProjectAssignment's resourceTypes
+    // gain GroupQueue and GroupTarget; every delivered entry and its order is
+    // preserved (principalTypes unchanged).
+    const schema = cedarSchema();
+    const read = schema.GalaxyIdentity.actions.readProjectData;
+    expect(read.appliesTo.principalTypes).toEqual(['User', 'Client']);
+    expect(read.appliesTo.resourceTypes).toEqual([
+      'ProjectCollection',
+      'ProjectRecord',
+      'UnassignedQueue',
+      'MyFollowUps',
+      'GroupQueue',
+    ]);
+    const manage = schema.GalaxyIdentity.actions.manageProjectAssignment;
+    expect(manage.appliesTo.principalTypes).toEqual(['User']);
+    expect(manage.appliesTo.resourceTypes).toEqual([
+      'ProjectRecord',
+      'ProjectAssignmentRule',
+      'ProjectChecklistTemplate',
+      'UnassignedQueue',
+      'GroupQueue',
+      'GroupTarget',
+    ]);
+    for (const r of [...read.appliesTo.resourceTypes, ...manage.appliesTo.resourceTypes]) {
+      expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
+    }
+  });
+
+  test('validation stays OFF, the Identity policy count stays 23 and no policy mentions the new resources', () => {
+    // task 6.1: additive reference-schema entries only — no policy is added to
+    // the Identity stack; every delivered statement stays byte-identical and no
+    // policy text references the new group-assignment action or resource types.
+    const template = synthIdentity();
+    template.hasResourceProperties('AWS::VerifiedPermissions::PolicyStore', {
+      ValidationSettings: { Mode: 'OFF' },
+    });
+    const policies = template.findResources('AWS::VerifiedPermissions::Policy');
+    expect(Object.keys(policies)).toHaveLength(23);
+    const statements = Object.values(policyStatements());
+    for (const statement of statements) {
+      expect(statement).not.toContain('readAssignmentTarget');
+      expect(statement).not.toContain('GroupQueue');
+      expect(statement).not.toContain('GroupTarget');
+      expect(statement).not.toContain('AssignmentTarget');
     }
   });
 });

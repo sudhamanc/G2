@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T06:20:53.356Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: validate-spec CHANGES_REQUESTED from spec-validator",
+  "body": "Hashes matched the assignment before and after the review (specDigest 303778b45461c82d07a255aec8761a7747fc27eb2bf9d7c4d16f782a80b3e921, sourceDigest 9c1750dbd85f7c85b63fe9030b0c159ee837dfa2c64d9653ab8edaff7782a676); intake check is confirmed=true, stale=false. The proposal and all three spec deltas cover every clause of roadmap row 33 and agree with the source baseline's assignment requirements (OM-PM-01 admin unrestricted reassignment, OM-PM-02 unassigned queue, OM-PM-03 claim/assign/rules/transfer, OM-PM-04 tasks, OM-PM-05 read-only visibility, OM-PM-98 scoping, OM-SEC-02); the baseline predates user groups and does not mention them, so group ownership rests on road map row 33. The counterexample succeeded: the ADDED project-portal scenario 'A claim made in another browser updates an open queue' cannot pass with the change as scoped, because the delivered bridge routes the assignment event only to /projects/{projectId} and the new/previous owner's follow-ups channel, QueueView subscribes to no project channel and its O-1 design note disclaims event-only queue liveness, the authorizer denies /projects/{projectId} to a viewer not covering the customer, and the queue falls back to the 30 s poll. Three further reachable cases are undefined: a deleted group that owns projects, the default owner of a task on a group-owned project, and the identifier display-name fallback versus the 'MUST NOT show a raw user identifier as the owner label' clauses. Checks not run: npx openspec validate and git checks (shell permission denied in this checkout). Remaining risk beyond these: design stage still owns ownership field shape, display-name source and how hosting passes the channel address.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "d77c8302-ee62-49ed-9aca-5f1a5361a0cc",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5249"
+}

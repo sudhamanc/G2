@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T02:08:06.369Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: dispatched test to test-engineer",
+  "body": "Assigned: M-1,M-2,M-3",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "c0efe8e3-fd6e-478a-a738-7f1434dd5935",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6304"
+}

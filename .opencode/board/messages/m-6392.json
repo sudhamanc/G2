@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T03:24:23.296Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: deploy PASS from devops-engineer",
+  "body": "Task 13.1 PASS. Preflight synth exit 0 (31 stacks, cdk-nag clean, no new suppression); parity 17+13 passed; branch 0 behind origin/main; Docker 29.10.2. `node scripts/release.mjs apply --target=dev` ran once without pipes or redirects and exited 0: 'Released a06da478 to dev. Smoke test passed.' (health 200 ok, three 401 probes, Studio/Portal deep links, headers, config, API passthrough, all add-intake-routing-and-agreement checks). 30 stacks updated, 392 changes total; outputs refreshed for 31 stacks (Studio https://d3ilccxboutahx.cloudfront.net, Portal https://d1c89ifg7dyng9.cloudfront.net, live channel wss://cdcdne52kbe4rhf6fw35ug77je.appsync-realtime-api.us-east-2.amazonaws.com/event/realtime). Earlier exit 3 stop kept in report for audit. No new queue/secret/table/Lambda/hourly resource; idle ~$0. Report written with release order, cost note, rollback guidance. Remaining: 13.2 live verification pending.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "05f06b48-4b51-4a27-b7e1-419f1db0fa47",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6392"
+}

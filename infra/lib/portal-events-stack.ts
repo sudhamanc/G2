@@ -137,8 +137,19 @@ export class PortalEventsStack extends cdk.Stack {
   /** The AppSync Events HTTP publish endpoint (`https://<httpDns>/event`) — the
    * bridge Lambda's fixed publish target. */
   public readonly eventsHttpEndpoint: string;
-  /** The AppSync Events WebSocket endpoint (`wss://<realtimeDns>/event/realtime`) —
-   * the portal's subscription URL (authorized by the task 11.5 authorizer). */
+  /**
+   * The AppSync Events realtime endpoint — the portal's subscription URL
+   * (`wss://<host>/event/realtime`, always matching `^wss://[^/]+/event/realtime$`).
+   *
+   * Documented contract (task 6.4; design › D11 and Hosting; threat-model
+   * RR-7, I-12): this address is a **public identifier**. It carries no key, secret or token
+   * — no query, fragment or userinfo — and is safe to publish in the portal's
+   * public runtime config (`VITE_APPSYNC_EVENTS_URL`) and to derive the single
+   * `wss://<host>` `connect-src` entry from (`Fn.select(2, Fn.split('/', url))`,
+   * task 6.5). The publish-side API key stays in Secrets Manager for the bridge
+   * Lambda only; every connect and subscribe is authorized per request by the
+   * Lambda authorizer (task 11.5, result caching disabled).
+   */
   public readonly eventsRealtimeEndpoint: string;
 
   constructor(scope: Construct, id: string, props: PortalEventsStackProps) {
@@ -406,6 +417,9 @@ export class PortalEventsStack extends cdk.Stack {
 
     // ---------------------------------------------------------------- outputs
     this.eventsHttpEndpoint = `https://${eventsApi.httpDns}/event`;
+    // Public identifier contract (task 6.4; design › D11 and Hosting; RR-7):
+    // fixed `wss://` + the Events API realtime DNS host + `/event/realtime`;
+    // no key, secret, token, query or fragment ever enters this value.
     this.eventsRealtimeEndpoint = `wss://${eventsApi.realtimeDns}/event/realtime`;
     new CfnOutput(this, 'EventsApiHttpEndpoint', {
       value: this.eventsHttpEndpoint,

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T13:31:35.539Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: lld PASS from technical-designer",
+  "body": "Corrected design.md so the group-target rule CRUD passes the dedicated target_group= keyword parameter of galaxy_common.policy.authorize() (not extra_context, since targetGroup is a reserved context key that raises ValueError before any VP call or audit write) and no targetUserId (PGM 403 via the has-guard; admin rides the blanket); person-target rules keep extra_context={targetUserId: target}; the authorize helper section, command-envelope context-mechanism note and unit test hooks now state that reserved keys are supplied only through dedicated keyword parameters and only non-reserved targetOwner/targetUserId go via extra_context. Audited all extra_context occurrences in design.md: no reserved-key misuse remains. Check: npx openspec validate assign-projects-through-user-groups --strict -> valid. Board: m-5733 replied (m-5755) and marked fixed; backend-developer verifies and closes. Contracts and code untouched; no open threads addressed to technical-designer.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "fd348da8-7829-47f1-9bd0-cafdbd0f1b55",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5756"
+}

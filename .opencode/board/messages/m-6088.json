@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T18:42:10.516Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: review-security PASS from security-reviewer",
+  "body": "F-1 fixed and verified: tests/security/test_assign_through_groups.py adds IDENTITY_IDEMPOTENCY_TABLE=galaxy-idempotency-contract and _identity_idempotency_env() around the deletion-guard identity-access leg so the handler's process-wide IdempotencyGateway binds the contract table; tests/security/test_user_groups.py untouched. Fresh runs (HEAD 6905e3f4): assign+user_groups 33, reverse 33, standalone 13/20, assign+pm_assignment_policy 34, pm_assignment_policy+user_groups 41, three-module 54. git diff 898f048a..HEAD shows no change under infra, services, packages, apps, contracts or scripts, so the first review's threat-model hooks 1-15 and every critical control still hold; contract suites 50, SQL guard 8, changed infra stack suites 221, openspec validate strict valid. Evidence digest 67a0344064a9ef7a4534293923ca404db038ac9dd17692d6e1efa1b847de1f33 matched before and after review; test report receipt c1bcbca3-7819-4d42-9023-4fe5e300f651:1 and digest match. Thread m-6066 verified and closed. Remaining risk: accepted residuals RR-1..RR-11 and deploy-stage items (real-VP smoke, live hosted checks, secret_scan_gate.py, dev release task 13.x); advisories A-1 (m-6067) and A-2 (m-6068) remain non-blocking follow-ups.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "4b609c73-6779-4e09-882d-59625da224a7",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6088"
+}

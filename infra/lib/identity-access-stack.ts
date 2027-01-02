@@ -89,6 +89,17 @@ export class IdentityAccessStack extends cdk.Stack {
     const region = this.region;
     const account = this.account;
 
+    // Group-deletion guard (task 6.3; design › Security and IAM ›
+    // Least-privilege permissions per function and Configuration): the SSM
+    // parameter NAME (`/galaxy/<env>/project-management/api-endpoint`) and its
+    // EXACT ARN, composed from this stack's own account and region context —
+    // never a reference to the project-management stack (no dependency cycle,
+    // deploy order unchanged) and never a wildcard. No aws-ssm construct import:
+    // the grant is a plain IAM statement on the exact ARN string.
+    const ssmEnv = this.node.tryGetContext('env') ?? 'dev';
+    const pmApiEndpointParameterName = `/galaxy/${ssmEnv}/project-management/api-endpoint`;
+    const pmApiEndpointParameterArn = `arn:aws:ssm:${region}:${account}:parameter/galaxy/${ssmEnv}/project-management/api-endpoint`;
+
     // ------------------------------------------------ identity-access HTTP API
     // The authorizer seam is deliberately UNSET (design › Authentication:
     // handler-side JWT auth via `tmf_handler(auth=AuthConfig(...))`, not a
@@ -130,6 +141,11 @@ export class IdentityAccessStack extends cdk.Stack {
         // because this stack deploys after ComponentIdentities).
         GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${props.m2mClientId},${props.notificationsM2mClientId}`,
         IDEMPOTENCY_TABLE_NAME: props.idempotencyTableName,
+        // Group-deletion guard (task 6.3; design › Configuration): the SSM
+        // parameter NAME the guard reads at invocation. The project-management
+        // stack is the parameter's sole writer; the guard shape-validates the
+        // resolved value before sending any token (ADV-3).
+        GALAXY_PM_API_ENDPOINT_PARAMETER: pmApiEndpointParameterName,
         // GALAXY_POLICY_FORCE_FAIL is NEVER set here (test-only toggle, TM-20).
       },
       policyStatements: [
@@ -179,6 +195,16 @@ export class IdentityAccessStack extends cdk.Stack {
             'cognito-idp:DeleteGroup',
           ],
           resources: [props.userPoolArn],
+        }),
+        new iam.PolicyStatement({
+          // Group-deletion guard (task 6.3; design › Security and IAM ›
+          // Least-privilege permissions per function; threat-model RR-3, E-10,
+          // ADV-3): read-only on the EXACT parameter ARN — no wildcard, no
+          // ssm:GetParameters, no ssm:DescribeParameters, no write verb and no
+          // new egress grant. Composed from this stack's own region/account;
+          // the project-management stack remains the parameter's sole writer.
+          actions: ['ssm:GetParameter'],
+          resources: [pmApiEndpointParameterArn],
         }),
       ],
     });

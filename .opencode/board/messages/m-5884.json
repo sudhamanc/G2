@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T15:22:49.109Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review request task 5.4 — Portal views use EligibleTargetDialog and owners by name",
+  "body": "Task 5.4 is built and verified. Changed files: apps/project-portal/src/routes/QueueView.tsx, OversightView.tsx, ProjectDetailView.tsx, FollowUpsView.tsx, OverdueView.tsx and the four test files queue.test.tsx, projectDetail.test.tsx, oversightOverdue.test.tsx, followups.test.tsx. Risky spots: (1) QueueView/OversightView/ProjectDetailView now wire EligibleTargetDialog to useAssignmentTargets with server-debounced search (250 ms) and no typed identifier input; refusals render inside the dialog via RefusalNotice and move to the view-level notice (testId queue-action-error / oversight-error / tasks-error) after the dialog closes to avoid duplicate refusal-* ids. (2) Owner rendering: OversightView/ProjectDetailView render ownerDisplayName (ownerGroupName for a group-owned project) and show an em dash for an owned row with a missing label instead of ownerUserId/owner; OverdueView and task lists show ownerDisplayName or unassigned; FollowUpsView gained an Owner column on both panels. (3) r/s and styling left unchanged. Checks run: portal lint, typecheck, build PASS; task 5.4 test command 50/50 PASS; full portal suite 269/269 PASS. TargetOwnerDialog.tsx is now unused (out of write scope, left in place). Please check e2e flows for /queue assign, /oversight transfer, task transfer and owners-by-name, plus keyboard selection through the picker.",
+  "refs": [
+    "apps/project-portal/src/routes/QueueView.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5884",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T16:30:17.591Z"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T16:36:00.891Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: test FAIL from test-engineer",
+  "body": "Tasks 8.1-8.3 and 9.1-9.5 implemented; report and 136-scenario traceability matrix written (0 unmapped). Verdict FAIL: D-1 blocker (backend-developer) - psycopg returns uuid.UUID for group-owner columns; events.project_to_resource/ownerGroupId, project_assignment_change_spec previousOwnerGroupId/ownerGroupId and rule targetGroupId are not stringified, so 5 legs of tests/integration/test_assign_through_groups.py return 500 (TypeError: Object of type UUID is not JSON serializable) although unit/contract suites pass via fakedb strings. D-2 major (delivery-planner/test-engineer) - delivered tests/integration/test_pm_assignment_target_coverage.py:472 asserts the old rule-mode actor (pm-contract-sub) instead of the rule id required by the change's design; the file is outside the reserved Writes so it was not updated; one test fails. D-3 minor (test-engineer/devops) - apps/project-portal parity 290/290 Vitest tests pass but line coverage is unmeasurable because @vitest/coverage-v8 is not installed. All other suites green: PM contract 326 passed; identity contract 43 passed; identity-access units 433 + 55 group contract/security; project-management units 1418 @92%; py-common 738 @95%; identity-access @93%; ATG contract 15; ATG security 13 (cedarpy); PM policy 21 (cedarpy); other affected suites 152; portal Vitest 290; api-clients 22; infra 237; Playwright project-assignment 21 passed against a built preview and cleanly skipped without GALAXY_PORTAL_BASE_URL (31 skipped); openspec strict valid. secret_scan_gate.py SKIP (exit 2: AWS/Langfuse session required). No live dev/cloud calls made. Implementation digest 00be79ef... unchanged before/after final suite run.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "413da984-e0d4-4aeb-bc19-e6cf36521094",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5937"
+}

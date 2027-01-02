@@ -30,13 +30,42 @@ from identity_access import deps
 
 
 class FakePolicyClient:
-    """Records decisions; returns a scripted decision or raises."""
+    """Records decisions; returns a scripted decision, evaluates the new
+    assignment permits, or raises.
+
+    Every call is recorded with its full context — including the opt-in group
+    context keys ``memberGroups``, ``targetUserGroups``, ``targetGroup`` and
+    ``administeredGroups`` (assign-projects-through-user-groups task 1.4).
+
+    - ``decision`` scripts the raw result (default ``"ALLOW"`` for the
+      delivered handler tests); ``raises`` raises a specific exception.
+    - With ``evaluate=True`` the fake instead evaluates the Cedar permits of
+      the new ``GroupQueue``, ``GroupTarget`` and ``AssignmentTarget``
+      resource types from the recorded context (design › Security › Cedar
+      permits): ``manageProjectAssignment`` on ``GroupQueue`` (the claim
+      permit ``memberGroups.contains(targetGroup)`` and the group-admin assign
+      permit ``administeredGroups.contains(targetGroup) &&
+      targetUserGroups.contains(targetGroup)``, each key guarded by a
+      presence check), ``manageProjectAssignment`` on ``GroupTarget`` (admin
+      only), ``readAssignmentTarget`` on ``AssignmentTarget`` (admin of the
+      named group) and ``readProjectData`` on ``GroupQueue`` (named group
+      member/admin, or the collection form with a non-empty membership or
+      administration set). The ``admin`` role passes every action (the
+      delivered ``adminFullAccess`` blanket) and a ``Client`` principal holds
+      no permit (``principal is User``); every other case is
+      ``IMPLICIT_DENY``.
+    """
 
     def __init__(
-        self, decision: str = "ALLOW", raises: Exception | None = None
+        self,
+        decision: str = "ALLOW",
+        raises: Exception | None = None,
+        *,
+        evaluate: bool = False,
     ) -> None:
         self.decision = decision
         self.raises = raises
+        self.evaluate = evaluate
         self.calls: list[dict[str, Any]] = []
 
     def is_authorized(
@@ -61,7 +90,111 @@ class FakePolicyClient:
         )
         if self.raises is not None:
             raise self.raises
+        if self.evaluate:
+            return IsAuthorizedResult(
+                decision=self._decide(principal, action, resource, context, entities)
+            )
         return IsAuthorizedResult(decision=self.decision)
+
+    @staticmethod
+    def _roles(entities: list[dict[str, Any]] | None) -> set[str]:
+        if not entities:
+            return set()
+        attributes = entities[0].get("attributes", {})
+        raw_roles = attributes.get("roles", {}).get("set", [])
+        return {
+            str(item["string"])
+            for item in raw_roles
+            if isinstance(item, dict) and item.get("string") is not None
+        }
+
+    @staticmethod
+    def _cedar_string_set(value: Any) -> set[str]:
+        """Read a Cedar set (``{"set": [{"string": …}]}``) or a plain list."""
+        if isinstance(value, dict):
+            raw = value.get("set", [])
+            return {
+                str(item["string"])
+                for item in raw
+                if isinstance(item, dict) and item.get("string") is not None
+            }
+        if isinstance(value, (list, tuple, set)):
+            return {str(item) for item in value}
+        return set()
+
+    @staticmethod
+    def _cedar_string(value: Any) -> str | None:
+        """Read a Cedar string (``{"string": …}``) or a plain string."""
+        if isinstance(value, dict):
+            raw = value.get("string")
+            return str(raw) if raw is not None else None
+        if isinstance(value, str):
+            return value
+        return None
+
+    @classmethod
+    def _has_contains(cls, context: dict[str, Any], key: str, item: str | None) -> bool:
+        """``context has <key> && context.<key>.contains(item)``."""
+        return (
+            key in context
+            and item is not None
+            and item in cls._cedar_string_set(context.get(key))
+        )
+
+    @classmethod
+    def _has_non_empty(cls, context: dict[str, Any], key: str) -> bool:
+        """``context has <key> && !context.<key>.isEmpty()``."""
+        return key in context and bool(cls._cedar_string_set(context.get(key)))
+
+    def _decide(
+        self,
+        principal: dict[str, Any],
+        action: dict[str, Any],
+        resource: dict[str, Any],
+        context: dict[str, Any],
+        entities: list[dict[str, Any]] | None,
+    ) -> str:
+        if principal.get("entityType") == "Client":
+            return "IMPLICIT_DENY"
+        if "admin" in self._roles(entities):
+            return "ALLOW"
+        action_id = action.get("actionId")
+        resource_type = resource.get("entityType")
+        target = self._cedar_string(context.get("targetGroup"))
+        if action_id == "manageProjectAssignment":
+            if resource_type == "GroupQueue":
+                # Group-admin assign to a member of the same group.
+                if self._has_contains(
+                    context, "administeredGroups", target
+                ) and self._has_contains(context, "targetUserGroups", target):
+                    return "ALLOW"
+                # A member claims a project waiting in that group's queue.
+                if self._has_contains(context, "memberGroups", target):
+                    return "ALLOW"
+                return "IMPLICIT_DENY"
+            # GroupTarget has no permit except the admin blanket above.
+            return "IMPLICIT_DENY"
+        if action_id == "readAssignmentTarget":
+            if resource_type == "AssignmentTarget" and self._has_contains(
+                context, "administeredGroups", target
+            ):
+                return "ALLOW"
+            return "IMPLICIT_DENY"
+        if action_id == "readProjectData":
+            if resource_type == "GroupQueue":
+                if "targetGroup" in context:
+                    if self._has_contains(
+                        context, "administeredGroups", target
+                    ) or self._has_contains(context, "memberGroups", target):
+                        return "ALLOW"
+                    return "IMPLICIT_DENY"
+                if self._has_non_empty(
+                    context, "administeredGroups"
+                ) or self._has_non_empty(context, "memberGroups"):
+                    return "ALLOW"
+                return "IMPLICIT_DENY"
+            return "IMPLICIT_DENY"
+        return "IMPLICIT_DENY"
 
 
 class FakeCognito:

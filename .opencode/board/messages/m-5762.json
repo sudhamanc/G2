@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T13:35:41.826Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from devops-engineer",
+  "body": "Task 7.2 done: added only scripts/smoke_assign_through_groups.py with the specified legs (admin group assignment via targetGroupId leaving the unassigned queue into groupQueue; group-admin assignment from assignmentTarget into myFollowUps; the four refusal legs; groupQueue 403 for a non-member and no direct project access; escaped search and admin-only group list; deletion guard 409 then 204 after reassignment; hosted Portal runtime-config live channel check) plus --self-check against an in-process fake API with 14 negative controls, serial-run/order/no-shell static checks and a no-secret/token/email print scan. Fresh checks: py_compile exit 0, ruff check/format clean, --self-check exit 0 (23 PASS, 0 FAIL), --help exit 0. Remaining risk: the live dev run belongs to the deploy stage and needs the dev seed run (fixture users pm-1/pm-2/pm-3/pm-noemail/ops-1 and pm-2 covering customer-a) plus the PortalUrl output; the smoke creates one temporary group (always deleted in finally) and one manual project that stays owned by pm-2 (no delete API); the 409 GroupOwnsProjects message check accepts quoted or unquoted group name and the 403/400 messages follow the contract wording.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "e456cd45-d0fc-440a-b71b-4af971abf720",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5762"
+}

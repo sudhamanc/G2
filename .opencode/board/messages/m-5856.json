@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T15:03:56.366Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from backend-developer",
+  "body": "Implemented the unit-test side of the m-5834 fix: the FakePolicyClient GroupQueue claim permit now requires !(context has targetUserGroups) and handler tests prove a plain member's assign/transfer on a group-owned row is 403 with owner unchanged and no history/outbox/event, while member claim and group admin assignment succeed. Remaining risk: the production Cedar policy text in infra/lib/project-management-stack.ts is devops-engineer's run and was not verified here; pre-existing mypy errors in other test files are unchanged.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "bbef741b-9919-420f-95ae-83976323d2df",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5856"
+}

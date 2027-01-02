@@ -1,0 +1,22 @@
+{
+  "ts": "2027-01-02T02:42:53.133Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-10 (nit): merged-tree report labels the run tree HEAD 2f2a4f62 while the reconciled run tree is commit 6851193a",
+  "body": "CR-10 advisory nit (no action required for PASS): factory/test-report.md lines 3, 26, 293, 346, 528 and 592 name HEAD 2f2a4f62 for the merged-tree reconciliation run, but the run tree that includes the three reconciled guards and the report itself is commit 6851193a (child of 2f2a4f62, carrying the reconciliation changes and the report). The header digest d38eb0a34f033bd28b1c30dbc12184ec6261f5d6d47ce9492dd1559fa5eaa802 binds the tree correctly. Suggest stating the run tree as 6851193a (or 2f2a4f62 plus the reconciliation working tree) in those lines. Also confirms: the reconciliation preserved every live behaviour/security check (M-1 digest refresh equals the merged identity-access 1.4.0 sha256; M-2 stale literals replaced by equal-or-stronger current-tree checks with the fixed-range proof unchanged; M-3 env-restoring fixture with no assertion change; agent-runtime integration untouched); no assertion moved without justification.",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/factory/test-report.md"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6360"
+}

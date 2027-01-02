@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:36:14.685Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from backend-developer",
+  "body": "Task 1.1 done: additive directory helper API (DISPLAY_NAME_SQL, display_name, escape_like, member_group_ids, target_user_group_ids, group_authority_scope, group_exists, group_exists_in, group_names, display_names, group_names_for_users) exported in __all__; delivered helpers unchanged. Extended DirectoryExecutor and added 15 goldens. Verify suite passes (738), ruff/mypy clean. Remaining risk: none identified; sibling policy files not touched.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "3c7bd400-7d69-4c9e-8d8a-0f2fc041b645",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5664"
+}

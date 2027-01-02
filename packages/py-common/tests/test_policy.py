@@ -844,6 +844,8 @@ _RESERVED_CONTEXT_KEYS = (
     "targetCustomers",
     "administeredGroups",
     "targetGroup",
+    "memberGroups",
+    "targetUserGroups",
 )
 
 
@@ -1346,4 +1348,204 @@ def test_client_principal_gets_no_group_context_keys() -> None:
     context = vp.calls[0]["context"]
     assert "administeredGroups" not in context
     assert "targetGroup" not in context
+    assert _group_admin_reads(conn) == []
+
+
+# --------------------------------------------------------------------------
+# Opt-in member/target group context (assign-projects-through-user-groups
+# task 1.2; design › D4, Shared helper API › galaxy_common.policy):
+# memberGroups / targetUserGroups reserved keys for user principals only.
+# --------------------------------------------------------------------------
+
+_MEMBER_GROUP_QUERY_PREFIX = "SELECT group_id FROM identity_user_group_member"
+
+
+class MemberGroupExecutor(GroupAuthorityExecutor):
+    """FakeExecutor answering the member-group read (``member_group_ids``) and
+    recording it, so the no-extra-query guard can assert policy runs none of
+    it."""
+
+    def __init__(self, *, members: list[str] | None = None, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._members = members or []
+
+    def execute(self, sql: str, params: Any = None) -> FakeResult:
+        if sql.startswith(_MEMBER_GROUP_QUERY_PREFIX):
+            self.executed.append((sql, params))
+            return FakeResult([(group_id,) for group_id in self._members])
+        return super().execute(sql, params)
+
+
+def _member_group_reads(conn: FakeExecutor) -> list[Any]:
+    return [
+        sql for sql, _ in conn.executed if sql.startswith(_MEMBER_GROUP_QUERY_PREFIX)
+    ]
+
+
+def test_member_groups_defaults_keep_context_byte_identical_and_zero_extra_queries() -> (
+    None
+):
+    """With ``member_groups``/``target_user_groups`` at their defaults (None)
+    the context is byte-identical to the delivered helper and no member/target
+    group read runs — only the delivered effective-coverage read."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = MemberGroupExecutor(
+        assignments=["customer-a"],
+        administered=["g-should-not-be-read"],
+        members=["g-should-not-be-read"],
+    )
+    with use_caller(_user(roles=("customerProjectManager",))):
+        authorize(
+            action="readDemoCollection",
+            resource="DemoCollection",
+            member_groups=None,
+            target_user_groups=None,
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    context = vp.calls[0]["context"]
+    assert context == {"assignedCustomers": {"set": [{"string": "customer-a"}]}}
+    assert "memberGroups" not in context
+    assert "targetUserGroups" not in context
+    assert _member_group_reads(conn) == []
+    assert _group_admin_reads(conn) == []
+    # Exactly the delivered coverage read ran (zero extra queries).
+    assert len(conn.executed) == 1
+    assert conn.executed[0][0].startswith(
+        "SELECT customer_key FROM identity_customer_assignment"
+    )
+
+
+def test_member_groups_true_adds_member_groups_set() -> None:
+    """``member_groups=["g-1"]`` becomes the Cedar set context["memberGroups"]
+    and targetUserGroups stays absent."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = MemberGroupExecutor(assignments=["customer-a"])
+    with use_caller(_user(roles=("customerProjectManager",))):
+        authorize(
+            action="manageProjectAssignment",
+            resource="GroupQueue",
+            resource_id="project-1",
+            target_group="g-1",
+            member_groups=["g-1"],
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    context = vp.calls[0]["context"]
+    assert context["memberGroups"] == {"set": [{"string": "g-1"}]}
+    assert "targetUserGroups" not in context
+    assert context["targetGroup"] == {"string": "g-1"}
+    assert _member_group_reads(conn) == []
+
+
+def test_member_groups_empty_presents_key_with_empty_set() -> None:
+    """``member_groups=[]`` still presents the key as an empty Cedar set — the
+    permits test ``contains`` and a missing key would deny."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = MemberGroupExecutor(assignments=["customer-a"])
+    with use_caller(_user(roles=("customerProjectManager",))):
+        authorize(
+            action="manageProjectAssignment",
+            resource="GroupQueue",
+            resource_id="project-1",
+            target_group="g-1",
+            member_groups=[],
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    context = vp.calls[0]["context"]
+    assert "memberGroups" in context
+    assert context["memberGroups"] == {"set": []}
+
+
+def test_target_user_groups_adds_target_user_groups_set() -> None:
+    """``target_user_groups=["g-2"]`` becomes context["targetUserGroups"] and
+    memberGroups stays absent."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = MemberGroupExecutor(assignments=["customer-a"])
+    with use_caller(_user(roles=("customerProjectManager",))):
+        authorize(
+            action="manageProjectAssignment",
+            resource="GroupQueue",
+            resource_id="project-1",
+            target_group="g-2",
+            target_user_groups=["g-2"],
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    context = vp.calls[0]["context"]
+    assert context["targetUserGroups"] == {"set": [{"string": "g-2"}]}
+    assert "memberGroups" not in context
+
+
+def test_target_user_groups_empty_presents_key_with_empty_set() -> None:
+    """``target_user_groups=[]`` still presents the key as an empty Cedar set."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = MemberGroupExecutor(assignments=["customer-a"])
+    with use_caller(_user(roles=("customerProjectManager",))):
+        authorize(
+            action="manageProjectAssignment",
+            resource="GroupQueue",
+            resource_id="project-1",
+            target_group="g-2",
+            target_user_groups=[],
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    context = vp.calls[0]["context"]
+    assert "targetUserGroups" in context
+    assert context["targetUserGroups"] == {"set": []}
+
+
+def test_member_and_target_user_groups_together_keep_delivered_context() -> None:
+    """Both opt-in sets ride beside the delivered context keys unchanged."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = MemberGroupExecutor(assignments=["customer-a"])
+    with use_caller(_user(roles=("customerProjectManager",))):
+        authorize(
+            action="manageProjectAssignment",
+            resource="GroupQueue",
+            resource_id="project-1",
+            target_customer="customer-a",
+            target_group="g-1",
+            member_groups=["g-1"],
+            target_user_groups=["g-1", "g-2"],
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    context = vp.calls[0]["context"]
+    assert context["assignedCustomers"] == {"set": [{"string": "customer-a"}]}
+    assert context["targetCustomer"] == {"string": "customer-a"}
+    assert context["memberGroups"] == {"set": [{"string": "g-1"}]}
+    assert context["targetUserGroups"] == {
+        "set": [{"string": "g-1"}, {"string": "g-2"}]
+    }
+    assert context["targetGroup"] == {"string": "g-1"}
+
+
+def test_client_principal_gets_no_member_or_target_user_group_keys() -> None:
+    """A Client (M2M) principal gets no memberGroups/targetUserGroups context
+    even when the call site supplies them, and no group reads run."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = MemberGroupExecutor(
+        assignments=["should-not-be-read"],
+        administered=["g-should-not-be-read"],
+        members=["g-should-not-be-read"],
+    )
+    with use_caller(_client()):
+        authorize(
+            action="manageProjectAssignment",
+            resource="GroupQueue",
+            resource_id="project-1",
+            target_group="g-1",
+            member_groups=["g-1"],
+            target_user_groups=["g-2"],
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    context = vp.calls[0]["context"]
+    assert "memberGroups" not in context
+    assert "targetUserGroups" not in context
+    assert "targetGroup" not in context
+    assert _member_group_reads(conn) == []
     assert _group_admin_reads(conn) == []

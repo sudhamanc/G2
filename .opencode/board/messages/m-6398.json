@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T03:40:11.499Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: deploy CHANGES_REQUESTED from devops-engineer",
+  "body": "Live verification ran sequentially on dev (released a06da478, 30 stacks): seed self-check and smoke self-check PASS; live seed once exit 0 (creates=19, groups=2, projects=4); real Verified Permissions 34/34 cases matched with errors=[] and .isEmpty() ACCEPTED (fallback not needed), five new permits present; DSQL ck_project_assignment_rule_one_target and ck_project_customer_project_one_owner present and validated, idx_project_customer_project_unassigned dropped with _v2 present, display_name text nullable; deletion guard live 409 GroupOwnsProjects naming the project PASS and post-reassignment DELETE 204 PASS; hosted Portal runtime config carries wss://.../event/realtime with no publishing key and hosted-live-updates.spec.ts 12 passed against deployed CloudFront; GALAXY_POLICY_FORCE_FAIL absent in all 147 functions. BLOCKER: live smoke exited 1 with 26 PASS and 4 FAIL, all stale expectations in scripts/smoke_assign_through_groups.py (D-SMOKE-1: require_message on bare 403/404 where the API legitimately omits optional message; D-SMOKE-2: expects generic 'Access denied by policy' for the non-member claim while the deployed handler returns the documented ADV-7 wording) - routed to devops-engineer. Malformed/non-https SSM 503 leg not exercised live per supervisor instruction (covered offline); secret_scan_gate exit 1 with known scanner defects (no real secret, nothing from this change). Report in factory/deploy-report.md.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "00b34f2d-f3a1-437a-8133-2be14ab0c107",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6398"
+}

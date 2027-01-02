@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T13:21:48.353Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from devops-engineer",
+  "body": "Task 6.5 implemented test-first in infra/lib/web-hosting-stack.ts and infra/test/web-hosting-stack.test.ts: required eventHubApiEndpoint and optional portalLiveChannelUrl; WebHostingApis.eventHub with PREFIX '/tmf-api/event/*'; Studio forwards the event hub uncached with Authorization passthrough, Portal has no event-hub behavior; Studio runtime config VITE_EVENT_HUB_API_BASE_URL '/', Portal runtime config/connect-src add VITE_APPSYNC_EVENTS_URL and exactly wss://<host> only when the prop is passed; malformed prop throws at synth (ADV-4); no key/secret in either config. Stack tests 29 passed (22 delivered + 7 new), lint clean, cdk-nag AwsSolutionsChecks synth clean. Known state: whole-app infra typecheck reports exactly one error at infra/bin/galaxy.ts:996 (missing required prop, reserved for task 10.1); zero diagnostics in the changed files. Typing note: WebHostingStackProps.apis is Omit<WebHostingApis,'eventHub'> since eventHub arrives via eventHubApiEndpoint, matching design's pick({...props.apis, eventHub: props.eventHubApiEndpoint}).",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "0e40c73e-cac3-4274-8394-73d1a1d166fe",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5736"
+}

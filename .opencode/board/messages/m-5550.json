@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T11:27:50.770Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: threat-model PASS from security-reviewer",
+  "body": "Threat model re-run for cycle 2 against the revised design. No required mitigation is missing. ISS-1 is fixed and verified line by line in design.md and contracts/openapi/project-management.yaml: the claim decision is chosen from the loaded row (group-owned -> manageProjectAssignment on GroupQueue with targetGroup = owner_group_id and memberGroups via the new ProjectManagementGroupQueueClaim permit context.memberGroups.contains(context.targetGroup); unassigned/person-owned keep the delivered role-only UnassignedQueue decision so a staggered race loser still gets 409 AlreadyClaimed); the claim UPDATE binds owner_group_id = ANY(%s) with the caller's member ids resolved once by member_group_ids; a non-member and a non-member group admin are 403 with owner unchanged, no history, no outbox, no event; tests, handler table, error model (403 row), contract claim description and forbiddenClaimNonMember example match; the claim call passes no targetUserGroups so it cannot match the GroupQueue assignment permit; policy count is 5. ADV-1 (_denial_message selection rule), ADV-2 (one shared galaxy_common.directory.escape_like with ILIKE %s ESCAPE '\\\\'), ADV-3 (SSM base URL validated against ^https://[0-9a-z]{10}\\.execute-api\\.us-east-2\\.amazonaws\\.com/?$ before any token is sent, else 503 no request/no token), ADV-5 (oversight wording corrected; OversightView renders ownerDisplayName) are applied; ADV-6 closed by director decision m-5499 (spec unchanged, digest 5cad0eda unchanged). factory/threat-model.md rewritten with verified citations (154 design refs, 0 out of range), updated STRIDE rows (T-3/E-3 now covered, I-6 yes), residuals RR-1..RR-11 and hooks 1-15. Board: m-5488 verified and closed by security-reviewer; answers posted on m-5489, m-5490, m-5491, m-5492, m-5493 (m-5542..m-5547); new non-blocking advisory ADV-7 posted as m-5549 (owner technical-designer): the non-member claim refusal is the bare generic 'Access denied by policy' while spec line 502, director decision m-5499 and design D13 require the message to name the target and condition in words; suggested wording names the condition without the group's identity; security boundary is held and this is not a PASS condition. Remaining risk: the recorded residuals RR-1..RR-11 (sub-second assignment-vs-group-delete write skew; Cedar !isEmpty() real-VP verification at build; forwarded-token guard availability and host trust; display-name/coverage disclosure scope; group-queue summary boundary; Studio event-hub forwarding; live-channel address as public identifier; delivered residuals; claim resolves memberships on every claim) plus ADV-4 still open for the build stage (devops-engineer: synth-time assertion on the Portal CSP host shape). This is cycle 2 of 2; no new major or blocking threat remains, and no further design round is needed for security.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "cc5adfe7-58e8-4c9b-94c2-868f8c536f1f",
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5550"
+}

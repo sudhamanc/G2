@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T04:13:06.973Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: review-security PASS from security-reviewer",
+  "body": "Repeat security review on merged tree HEAD eed31516 (= merge bef0e482 + board commits), no file edited. git diff 30cb56bf..HEAD shows archive move, openspec/specs sync (15 added, 5 modified requirements; four specs validate strict), roadmap docs, and main's approved shared-dialog-styles change: packages/ui-kit/src/theme.css adds only two Tailwind @source lines plus a comment, and apps/project-portal/src/test/builtStyles.test.ts and apps/studio/src/test/builtStyles.test.ts are new add-only node-env vitest tests (in-memory vite build write:false). No services/contracts/infra/scripts/delivered-test change, no package/lock change, no CSP/CORS change, no secret, no assertion weakened. Fresh: security suites 54; F-1 both orders 33/33; M-2 15; M-1 10; builtStyles 2/2 each. Threat-model hooks 1-15 stand; no live security check lost; archive sync preserves validated requirements. F-1 resolved; advisories A-1 (m-6067) and A-2 (m-6068) stand; D-6 addressed by main fix. Digest bff96773 matched before and after; testRun c01e5c7d:1; validationRun 0d1e1b97:1. Archived reports describe pre-merge tree (m-6444). Remaining risk: RR-1..RR-11, known scanner profile.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "79fb580a-559f-4398-bb98-a0c4fb269e50",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6450"
+}

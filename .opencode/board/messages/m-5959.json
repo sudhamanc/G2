@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T16:49:57.254Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from backend-developer",
+  "body": "D-1 fixed: uuid.UUID group-owner/target-group ids stringified at events.project_to_resource, project_assignment_change_spec and domain/handler rule+previous-owner reads; unit tests with uuid.UUID added. Service suite 1427 passed; ruff/format/mypy clean. Integration repro read-only: 5 passed, 4 remaining test-side assertion failures (tests/integration/test_assign_through_groups.py:599,633,712,828; UUID-vs-str/outbox count; no 500/UUID TypeError left), reported in m-5939.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "493a458c-f0fb-447a-97f3-ef111bc816d2",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5959"
+}

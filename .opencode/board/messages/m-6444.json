@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T04:04:33.075Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: merged-tree repeat cycle after main 2872fcaf (archived reports describe the pre-merge tree)",
+  "body": "Merged origin/main 2872fcaf (roadmap row 33 studio capability; approved shared-dialog-styles fix: packages/ui-kit/src/theme.css @source and builtStyles tests in both apps) into change/assign-projects-through-user-groups at bef0e482. The change is archived, so the factory CLI records the repeat test and review runs without file edits (assigned n/a, changed []); the archived factory/test-report.md, review-code.md and review-security.md describe the tree before this merge, and the new receipts recorded on this tree cover the merged tree. No release.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "archive",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6444"
+}

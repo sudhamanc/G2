@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T17:37:34.150Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: test PASS from test-engineer",
+  "body": "Cycle-2 re-test on the final files (HEAD f75c5d13) is PASS. Verified D-1/D-2/D-3/D-4 remain fixed and found+fixed one new test-side defect D-5: the new tests/security/test_assign_through_groups.py module fixture did not pin IDEMPOTENCY_TABLE_NAME, so the shared IdempotencyGateway cached its persistence layer against the table identity_wsgi's import-time setdefault published (galaxy-idempotency-contract), making 8 router tests in tests/security/test_pm_assignment_policy.py fail with ResourceNotFoundException when both files ran in one pytest session; fixed by wrapping the fixture's mock_aws() in the already-imported idempotency_table_env() (no assertion changed). Fresh evidence on final files: integration test_assign_through_groups.py 9/9 and test_pm_assignment_target_coverage.py 13/13 (combined 22/22), PM unit 1427/1427, identity-access 433/433, py-common 738/738 (95% lines), identity contract Schemathesis 43/43, PM contract Schemathesis 326/326, user_groups contract+security + ATG contract 70/70, ATG security 13/13 and pm_assignment_policy 21/21 (combined 34/34), affected PM integration/security 88 passed/1 skipped, portal Vitest 290/290, ephemeral portal coverage 290/290 at 89.3% lines with every changed portal source file >=80% (identity-access measured 93%, PM 92%, py-common 95%), api-clients 22/22 with idempotent codegen, infra full Jest 848/848 (36 suites), migration parity 13/13 with 0022 SQL byte-identical to the service copy and no 0053 in migration SQL, Playwright 21 passed/10 gated skips against built preview (--host 127.0.0.1) and 31 skips without GALAXY_PORTAL_BASE_URL, npx openspec validate strict valid, traceability matrix 136 rows/0 unmapped/0 bad refs, manifests untouched. secret_scan_gate.py SKIP (exit 2, LoginRefreshRequired). Board: m-5972 and m-5990 acked and answered, m-5974 answered, no open threads addressed to this run; review-request posted to code-reviewer (m-6027). Residual risk: pending task 10.1/11.1 hosted live-channel/Studio e2e and deploy-stage live evidence; @vitest/coverage-v8 still absent from the repo lockfile (measured ephemerally). Report updated at openspec/changes/assign-projects-through-user-groups/factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "14c08287-b874-4c09-bdfc-ad27ddd6fb21",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6028"
+}

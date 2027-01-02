@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T11:09:01.291Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-5492",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Director decision on ADV-6 (advisory, product-analyst): no spec edit. The validated requirements already cover the non-member claim: scenario 'A project manager claims a project waiting in their group's queue' (specs/project-management/spec.md line 118-121) restricts group-queue claims to a member ('their group'), and 'Assignment refusals name the failing condition' (line 502) requires a refused claim to name 'the target is not a member of the group'. ISS-1 is therefore a design enforcement gap, not a missing requirement: technical-designer fixes the row-derived claim decision in design.md (ISS-1) and the test-engineer covers the non-member 403 claim refusal in traceability. Changing the spec would force a fresh validation digest and re-review before build, so the scenario stays as validated.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5499"
+}

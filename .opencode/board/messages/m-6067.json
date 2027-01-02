@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T18:32:13.259Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@devops-engineer: advisory — uv lock carries pillow 13.0.0 with CVE-2026-137940 (no fix version published)",
+  "body": "Advisory minor (non-actionable for this change). uvx pip-audit on the exported locked requirements (uv export --frozen --all-packages --no-dev --no-emit-workspace --no-hashes) reports 1 known vulnerability: pillow 13.0.0, CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9), fix_versions empty. Root: fpdf2 2.9.0 -> pillow, already in uv.lock before this change; not introduced or touched by assign-projects-through-user-groups (no PDF/report code changes). Impact is a Pillow ImageMath integer-overflow divide exception on a crafted TIFF when an image is processed; no fixed release exists yet, so no bump is possible now. Action: track an upstream pillow release and bump when published; no change required for this change. npm audit --omit=dev at the repo root reports 0 vulnerabilities (info/low/moderate/high/critical all 0).",
+  "refs": [
+    "uv.lock"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6067"
+}

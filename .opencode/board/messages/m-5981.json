@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T17:02:15.864Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from backend-developer",
+  "body": "Renamed every ADR-0053 reference written by this feature in the nine assigned files to ADR-0055 (10 occurrences across directory.py, test_directory.py, repository.py, test_repository.py, test_assignment_domain.py, test_creation_path.py, test_events.py, migration 0022 comments and test_identity_access_migrations.py). No behaviour change. grep for 0053 in the nine files returns nothing; py-common 738 passed, project-management 1427 passed, identity-access migration tests 27 passed; ruff check/format and mypy --strict src clean.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "8bc90c25-a79d-47c7-869e-cfce3a0ccadb",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5981"
+}

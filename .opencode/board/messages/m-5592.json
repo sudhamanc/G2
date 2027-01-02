@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T12:01:01.510Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Row 33 plan: scripts/seed and scripts/smoke belong to devops-engineer (role scope)",
+  "body": "scripts/seed_pm_assignment_and_checklists.py and scripts/smoke_assign_through_groups.py are planned as devops-engineer tasks (7.1, 7.2). The configured role scope for scripts/** is devops-engineer only; backend-developer's scope (services/**, packages/py-common/**, ...) does not cover scripts/**, so checkTarget would refuse a backend task there. Both scripts are verified by --self-check (in-process fake API, no network/AWS). Rejected: assigning them to backend-developer as the dispatch brief suggested — that would fail dispatch validation (Outside backend-developer scope).",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/tasks.md",
+    "openspec/changes/assign-projects-through-user-groups/design.md"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5592"
+}

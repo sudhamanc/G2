@@ -1,0 +1,27 @@
+{
+  "ts": "2027-01-01T14:51:47.190Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review request for task 4.3 assignment handlers (services/project-management/src/project_management/assignment.py)",
+  "body": "Task 4.3 implemented and verified locally: uv run --directory services/project-management pytest tests/test_assignment_handlers.py -q -> 112 passed; full services/project-management/tests -> 1389 passed; ruff check . clean; ruff format --check . clean; mypy --strict src clean. Changed files: services/project-management/src/project_management/assignment.py, services/project-management/tests/test_assignment_handlers.py. What is new: closed Pydantic boundary models (assign/transfer targetOwner xor targetGroupId + UUID, assignmentTarget query scope/kind/search), row-derived Cedar decisions (claim on UnassignedQueue or GroupQueue with targetGroup+memberGroups; assign/transfer on UnassignedQueue/ProjectRecord/GroupQueue/GroupTarget), _denial_message with ADV-1 selection rule and ADV-7 claim wording, assignment_command metric + structured refusal warnings, GET /groupQueue and GET /assignmentTarget handlers (no Idempotency-Key), rule CRUD group-target support via domain validate_rule_target_pair/merge_rule_target/authorize_rule_scope. Risky spots to check: (1) _denial_message wording for non-member claim is 'Caller is not a member of the user group that owns project <id>' (ADV-7; no group name) - board m-5835 asks technical-designer to align the contract example forbiddenClaimNonMember which still shows 'Access denied by policy'; (2) I raised board m-5834 (major red-flag, owner technical-designer): the built GroupQueue claim permit (memberGroups.contains(targetGroup)) also matches a member's assign/transfer call because group-owned assignment passes memberGroups, so a plain member can assign to a non-member under Cedar - no handler workaround applied, awaiting design decision; (3) handler relies on domain.assignment group helpers (4.2) and router wiring of listGroupQueue/listAssignmentTarget is task 4.4 (not yet wired in router.py); (4) idempotency handler tests use moto and assert a 403 refusal leaves the key reusable.",
+  "refs": [
+    "services/project-management/src/project_management/assignment.py",
+    "services/project-management/tests/test_assignment_handlers.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5836",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T16:30:14.091Z"
+}

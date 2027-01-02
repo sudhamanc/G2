@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T12:44:23.373Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 2.2 identity migration 0022 and its test",
+  "body": "Task 2.2 delivered: services/identity-access/migrations/0022_identity_user_display_name.sql (one plain nullable ADD COLUMN display_name text on identity_user, after 0021, additive only, no NOT NULL/DEFAULT/inline constraint) and services/identity-access/tests/test_identity_access_migrations.py (four new assertions: exact statement shape/nullability, version order after 0021, delivered CREATE TABLE identity_user unchanged, idempotent apply through galaxy_common.db.migrate plus re-run no-op). Risky spots: DSQL ADD COLUMN syntax (verified supported without NOT NULL/DEFAULT/constraint) and idempotency relying on the runner's schema_migrations bookkeeping. Checks: uv run pytest services/identity-access/tests/test_identity_access_migrations.py -q (27 passed), full identity-access suite (298 passed), ruff check/format clean, mypy --strict src clean. Check statement form, nullable rule, version placement and that no delivered assertion changed.",
+  "refs": [
+    "services/identity-access/migrations/0022_identity_user_display_name.sql"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5680",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T16:30:00.464Z"
+}

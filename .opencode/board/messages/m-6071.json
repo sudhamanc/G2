@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T18:33:51.231Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-5936",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "D-1, D-2 and D-4 are verified fixed in the review-code stage. D-1: _id_text stringifies uuid.UUID at the resource/event boundaries (events.py:192-200, 234, 519-527; domain/assignment.py:246, 520-524; assignment.py:776-780, 794-795); fresh local run of tests/integration/test_assign_through_groups.py is 9 passed (real PostgreSQL, migrations 0160-0169/0022). D-2: tests/integration/test_pm_assignment_target_coverage.py diff is one line at 472 asserting the seeded rule id; fresh run 13 passed. D-4: the four corrected assertions compare exact counts and str() UUIDs; not weakened. No finding against the test-stage files; advisory items from my report are in openspec/changes/assign-projects-through-user-groups/factory/review-code.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6071"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:45:52.905Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from backend-developer",
+  "body": "Task 2.2 delivered: migration 0022_identity_user_display_name.sql adds nullable identity_user.display_name text in one additive ALTER TABLE ... ADD COLUMN statement (no NOT NULL/DEFAULT/inline constraint, after 0021), and test_identity_access_migrations.py asserts statement shape/nullability, version order, unchanged delivered table and idempotent re-run. All checks pass. Remaining risk: the bundled infra/lambda parity copy is a later devops task; mypy --strict on tests has pre-existing errors in unmodified tests/identity_access_principals.py (package check is mypy --strict src).",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "5edbbcf2-b2e2-4445-9b74-a374e69e38ed",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5681"
+}

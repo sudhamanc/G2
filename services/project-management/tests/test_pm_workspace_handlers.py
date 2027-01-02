@@ -14,6 +14,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from galaxy_common import db
 from galaxy_common.auth import Caller, use_caller
 from galaxy_common.handler import TmfRequest, parse_request
 from galaxy_common.policy import IsAuthorizedResult
@@ -29,11 +30,13 @@ from project_management.checklists import (
     patch_project_acceptance,
 )
 from project_management.config import BASE_PATH
+from project_management.domain import workspace as workspace_domain
 from project_management.workspace import (
     bypass_project_task,
     list_my_follow_ups,
     list_overdue_task,
     recall_project_task,
+    transfer_project_task,
 )
 
 NOW = datetime(2026, 12, 14, 9, 0, 0, tzinfo=UTC)
@@ -612,3 +615,168 @@ def test_follow_ups_overdue_flag_is_set_within_the_first_day_past_due(
     by_id = {t["id"]: t for t in resp.body["tasks"]}
     assert by_id["just-past-task"]["overdue"] is True
     assert by_id["future-task"]["overdue"] is False
+
+
+# --------------------------------------------------------------------------
+# assign-projects-through-user-groups (task 4.5): owner labels on overdue /
+# follow-ups, the task-transfer person-only rule and the group-owned task.
+# --------------------------------------------------------------------------
+
+_OWNER_GROUP_ID = "5f5b1f42-0000-4000-8000-000000000101"
+
+
+def test_follow_ups_carry_owner_display_name(dsql: Any) -> None:
+    """Spec: Queue, follow-up and overdue entries carry owner display names."""
+    dsql.seed_identity_user("user-pm", email="pm-1@example.internal")
+    dsql.seed("project_customer_project", [_project(owner="user-pm")])
+    dsql.seed("project_task", [_task(owner="user-pm", status="open")])
+    _install_follow_ups_policy()
+    dsql.executed.clear()
+    with use_caller(PM):
+        resp = list_my_follow_ups(_request("GET", f"{BASE_PATH}/myFollowUps"))
+    assert resp.status == 200
+    assert resp.body["projects"][0]["ownerDisplayName"] == "pm-1@example.internal"
+    assert resp.body["tasks"][0]["ownerDisplayName"] == "pm-1@example.internal"
+    assert len(dsql.sql_for("FROM identity_user u WHERE u.user_id = ANY(%s)")) == 1
+
+
+def test_follow_ups_empty_performs_no_name_query(dsql: Any) -> None:
+    """An empty follow-up aggregate issues no directory label query."""
+    _install_follow_ups_policy()
+    dsql.executed.clear()
+    with use_caller(PM):
+        resp = list_my_follow_ups(_request("GET", f"{BASE_PATH}/myFollowUps"))
+    assert resp.status == 200
+    assert resp.body == {"projects": [], "tasks": []}
+    assert dsql.sql_for("FROM identity_user u WHERE u.user_id = ANY(%s)") == []
+
+
+def test_overdue_task_carries_owner_display_name(dsql: Any, vp: Any) -> None:
+    """Spec: overdue entries carry the owner's display name."""
+    past_due = datetime.now(UTC) - timedelta(days=2)
+    dsql.seed_identity_user("user-pm", email="pm-1@example.internal")
+    dsql.seed("project_customer_project", [_project(owner="user-pm")])
+    dsql.seed(
+        "project_task",
+        [_task(task_id="task-a", owner="user-pm", due_date=past_due)],
+    )
+    dsql.executed.clear()
+    with use_caller(ADMIN):
+        resp = list_overdue_task(_request("GET", f"{BASE_PATH}/overdueTask"))
+    assert resp.status == 200
+    assert resp.body[0]["owner"] == "user-pm"
+    assert resp.body[0]["ownerDisplayName"] == "pm-1@example.internal"
+    assert len(dsql.sql_for("FROM identity_user u WHERE u.user_id = ANY(%s)")) == 1
+
+
+def test_follow_ups_directory_failure_is_503(dsql: Any) -> None:
+    """A directory failure while resolving a label is a fail-closed 503."""
+    dsql.seed_identity_user("user-pm", email="pm-1@example.internal")
+    dsql.seed("project_customer_project", [_project(owner="user-pm")])
+    _install_follow_ups_policy()
+    dsql._fail_on = "FROM identity_user u"
+    with use_caller(PM), pytest.raises(TmfApiError) as exc_info:
+        list_my_follow_ups(_request("GET", f"{BASE_PATH}/myFollowUps"))
+    assert exc_info.value.kind.value == 503
+    assert exc_info.value.reason == "ServiceUnavailable"
+    assert exc_info.value.message == "The identity directory is unreachable"
+
+
+def test_task_transfer_to_user_group_is_refused_invalid_target(
+    dsql: Any, vp: Any
+) -> None:
+    """Spec: a task can only be assigned to a person — a value that resolves
+    to a user group is 400 InvalidTarget with the exact message, checked
+    before the active-user guard."""
+    dsql.seed_user_group(_OWNER_GROUP_ID, "Connectivity PMs")
+    dsql.seed("project_customer_project", [_project(owner="user-pm")])
+    dsql.seed("project_task", [_task(owner="user-pm")])
+    with use_caller(ADMIN), pytest.raises(TmfApiError) as exc_info:
+        transfer_project_task(
+            _request(
+                "POST",
+                f"{BASE_PATH}/projectTask/{TASK_ID}/transfer",
+                body={"targetOwner": _OWNER_GROUP_ID},
+            )
+        )
+    exc = exc_info.value
+    assert exc.kind.value == 400
+    assert exc.reason == "InvalidTarget"
+    assert exc.message == (
+        f"User group '{_OWNER_GROUP_ID}' is not a person; "
+        "a task can only be assigned to a person"
+    )
+    assert dsql.tables["project_task"][0]["owner"] == "user-pm"
+
+
+def test_task_transfer_to_active_user_shows_new_owner_by_name(
+    dsql: Any, vp: Any, publisher: Any
+) -> None:
+    """A transfer to an active user succeeds and the response reports the new
+    owner by display name."""
+    dsql.seed_identity_user("user-target", email="pm-2@example.internal")
+    dsql.seed("project_customer_project", [_project(owner="user-pm")])
+    dsql.seed("project_task", [_task(owner="user-pm")])
+    with use_caller(ADMIN):
+        resp = transfer_project_task(
+            _request(
+                "POST",
+                f"{BASE_PATH}/projectTask/{TASK_ID}/transfer",
+                body={"targetOwner": "user-target"},
+            )
+        )
+    assert resp.status == 200
+    assert resp.body["owner"] == "user-target"
+    assert resp.body["ownerDisplayName"] == "pm-2@example.internal"
+    assert dsql.tables["project_task"][0]["owner"] == "user-target"
+    assert len(publisher.published) == 1
+
+
+def test_task_transfer_to_unknown_target_keeps_active_user_refusal(
+    dsql: Any, vp: Any
+) -> None:
+    """The delivered active-user check still refuses a non-user, non-group
+    target with 400 InvalidTarget."""
+    dsql.seed("project_customer_project", [_project(owner="user-pm")])
+    dsql.seed("project_task", [_task(owner="user-pm")])
+    with use_caller(ADMIN), pytest.raises(TmfApiError) as exc_info:
+        transfer_project_task(
+            _request(
+                "POST",
+                f"{BASE_PATH}/projectTask/{TASK_ID}/transfer",
+                body={"targetOwner": "ghost-user"},
+            )
+        )
+    exc = exc_info.value
+    assert exc.kind.value == 400
+    assert exc.reason == "InvalidTarget"
+    assert exc.message == "User 'ghost-user' is not an active user"
+
+
+def test_group_owned_project_task_default_owner_is_null(dsql: Any) -> None:
+    """D10: a task created on a group-owned project has no owner (task
+    ownership is always a person) and the group-owned project is absent from
+    the caller's follow-ups."""
+    dsql.seed_user_group(_OWNER_GROUP_ID, "Connectivity PMs")
+    dsql.seed(
+        "project_customer_project",
+        [
+            {
+                **_project(),
+                "owner_user_id": None,
+                "owner_group_id": _OWNER_GROUP_ID,
+            }
+        ],
+    )
+    result = db.transaction(
+        lambda conn: workspace_domain.default_task_owner(conn, PROJECT_ID),
+        provider=deps.get_provider(),
+    )
+    assert result is None
+    _install_follow_ups_policy()
+    dsql.executed.clear()
+    with use_caller(PM):
+        resp = list_my_follow_ups(_request("GET", f"{BASE_PATH}/myFollowUps"))
+    assert resp.status == 200
+    assert resp.body["projects"] == []
+    assert dsql.sql_for("FROM identity_user u WHERE u.user_id = ANY(%s)") == []

@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-01T17:00:05.857Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "ADR-0055-code review: renumber ADR-0053 references to ADR-0055 in the nine residual files",
+  "body": "Changed only comment/docstring/test-text ADR references (10 occurrences of ADR-0053 -> ADR-0055) in the nine assigned files: packages/py-common/src/galaxy_common/directory.py (2), packages/py-common/tests/test_directory.py, services/project-management/src/project_management/repository.py, services/project-management/tests/test_repository.py, services/project-management/tests/test_assignment_domain.py, services/project-management/tests/test_creation_path.py, services/project-management/tests/test_events.py, services/identity-access/migrations/0022_identity_user_display_name.sql, services/identity-access/tests/test_identity_access_migrations.py. No behaviour change. Checks: grep -rn '0053' on the nine files returns nothing; packages/py-common tests 738 passed; services/project-management tests 1427 passed; services/identity-access/tests/test_identity_access_migrations.py 27 passed; ruff check/format and mypy --strict src clean for all three packages. Risky spot: the infra migration copy is owned by ADR-0055-infra and must receive the same comment change to stay byte-identical; not edited here.",
+  "refs": [
+    "packages/py-common/src/galaxy_common/directory.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5974"
+}

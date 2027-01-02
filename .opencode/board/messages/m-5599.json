@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:02:47.810Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: plan CHANGES_REQUESTED from delivery-planner",
+  "body": "tasks.md written and dispatch-validated for everything inside the current row-33 Writes: 41 tasks, 12 groups, owners backend-developer 15 (1.1, 1.2, 1.4, 1.5, 2.1, 2.2, 3.1-3.4, 4.1-4.5), devops-engineer 11 (2.3, 6.1-6.5, 7.1, 7.2, 9.1, 12.1, 12.2), test-engineer 6 (8.1-8.5, 10.1), frontend-developer 5 (1.3, 5.1-5.4), tech-writer 4 (11.1-11.4). Parallel opportunities: ready with [after: -] are 1.1, 1.2, 1.3, 2.1, 2.2, 6.1, 6.2, 6.4, 7.1, 7.2; [after: ...] tasks start as soon as their named predecessors finish: 1.4 (1.1), 1.5 (1.1,1.2), 2.3 (2.1,2.2), 3.1/3.2 (1.1,1.4,2.2), 3.3 (1.4), 3.4 (3.2,3.3), 4.1 (1.1,1.5,2.1), 4.2 (4.1,1.2), 4.3 (4.2), 4.4 (4.3), 4.5 (4.1,1.1), 5.1 (1.3,4.4), 5.2 (1.3), 5.3/5.4 (5.1,5.2), 6.3 (3.3), 6.5 (6.4). Longest dependent build chain (8 tasks): 1.1 -> 1.5 -> 4.1 -> 4.2 -> 4.3 -> 4.4 -> 5.1 -> 5.3. Stage ordering after build: 8.1-8.5 first test pass and traceability -> 9.1 final infra task (the two additive lines in infra/bin/galaxy.ts, coordinator turn granted, last infrastructure task before the final test run, tested with a galaxy.ts wiring assertion in infra/test/web-hosting-stack.test.ts) -> 10.1 final test run (tests/e2e/hosted-live-updates.spec.ts plus full suites and final factory/test-report.md) -> 11.1-11.4 docs and single CHANGELOG entry -> 12.1-12.2 deploy operator gate and post-release verification in factory/deploy-report.md. Global constraints carry the exact binding values (ownership invariant and conditional UPDATEs, row-derived claim decision ISS-1, the 5 new project-management Cedar policies 15->20 with the two has-guards, directory helpers and escape_like, display-name precedence, refusal statuses/reasons/messages with the ADV-1 rule and ADV-7 wording, the deletion-guard SSM URL validation and exact-ARN grant, hosting props and ADV-4 synth assertion, DSQL rules and fallbacks, tdd per build task, deploy command and exit handling, no agent/MCP/simulator change). Review focus pins: (1) assigning any project to a group whose members do not cover its customer -> tasks 4.3 and 8.3; (2) a refused command re-submitted with the same Idempotency-Key after the cause is fixed -> tasks 4.3 and 8.1; (3) a search term containing %, _ or \\ or an email fragment -> tasks 4.2 and 8.3; (4) a project whose owning group was deleted moments after assignment (RR-1) -> tasks 4.5, 11.1 and 11.3; (5) a task created on a group-owned project then transferred -> tasks 4.5 and 8.2. Remaining risk: the plan is incomplete until the Writes reservation is extended - six delivered files this change changes or is required to extend (infra/test/pm-assignment-config.test.ts, tests/security/test_pm_assignment_policy.py, tests/contract/identity_wsgi.py, tests/contract/project_management_wsgi.py, tests/contract/test_user_groups.py, tests/security/test_user_groups.py) are outside row 33 Writes, so the delivered infra/drift/delete tests cannot be kept green and the deletion-guard harness double cannot be added; the challenge is posted as m-5593 for routing to product-analyst.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "1cad2233-57c1-46dd-90b3-e5338492f732",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5599"
+}

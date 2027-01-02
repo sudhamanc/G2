@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T11:08:45.761Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: threat-model CHANGES_REQUESTED from security-reviewer",
+  "body": "Threat model written to openspec/changes/assign-projects-through-user-groups/factory/threat-model.md covering assets and classification, trust boundaries and entry points, STRIDE per category with severity and the control that stops each threat, common checks, accepted residual risks (RR-1 sub-second write skew; RR-2 Cedar !isEmpty() verification; RR-3 forwarded-token guard read; RR-4 display-name exposure; RR-5 group-queue non-disclosure; RR-6 hosted Studio /tmf-api/event/* forwarding; RR-7 Portal live-channel address as public identifier; RR-8 delivered residuals; RR-9 oversight wording; RR-10 display-name writer), findings and 15 review-security hooks. One required mitigation is missing: ISS-1 (major) - claim on a group-owned project decides on the delivered role-only UnassignedQueue permit and the coverage-only guard, so a PM who covers the customer but is not a member of the owning group can claim the project out of the group's queue (design.md 164-166, 1806-1809, 1846, 1541-1553; delivered assignment.py:155-195, 243-290; project-management-stack.ts:413-422, 355-359). Required: row-derived claim decision (group-owned -> Cedar permit requiring memberGroups.contains(targetGroup); unassigned/person-owned keep role-only so the staggered race loser still gets 409 AlreadyClaimed), one spec scenario and tests; alternatively the owner records that any coverage-holding manager may claim from any group queue and the proposal wording changes. Six minors posted as advisories (ADV-1 group name in 403 message; ADV-2 shared escape_like + ESCAPE clause; ADV-3 SSM URL validation before forwarding the token; ADV-4 CSP host derivation assertion; ADV-5 oversight/owner-column wording; ADV-6 spec scenario for the non-member claim refusal). Remaining risk after ISS-1: the accepted residuals above, none blocking once the claim control is designed. Implementation checks (tests, cdk synth, dependency audits, secret grep of code) were not run at this design stage and are held for review-security.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "be8f0772-3da2-4c38-9c8f-e867d4002756",
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5498"
+}

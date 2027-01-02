@@ -1,0 +1,30 @@
+{
+  "ts": "2027-01-01T18:32:08.738Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@test-engineer: security test-order pollution breaks tests/security/test_user_groups.py (14 failures) when run after test_assign_through_groups.py",
+  "body": "Security review finding F-1 (major, test-engineer; verification defect only, no product control is wrong). Supersedes the untagged duplicate m-6065.\n\nRepro (fresh, this checkout, HEAD 898f048a):\n- uv run --with cedarpy pytest tests/security/test_assign_through_groups.py tests/security/test_user_groups.py -q -> 14 failed, 19 passed (all 14 in test_user_groups.py, HTTP 500 InternalServerError).\n- Reverse order: uv run --with cedarpy pytest tests/security/test_user_groups.py tests/security/test_assign_through_groups.py -q -> 33 passed.\n- Each file alone: 13 passed / 20 passed. assign + test_pm_assignment_policy -> 41 passed.\n\nRoot cause: test_assign_through_groups.py module autouse fixture (tests/security/test_assign_through_groups.py:989-1008) pins IDEMPOTENCY_TABLE_NAME to galaxy-idempotency-pm-contract. Its deletion-guard test (lines 1837-1953) drives the identity-access delete handler under that env, so the identity-access handler IdempotencyGateway caches a DynamoDBPersistenceLayer bound to galaxy-idempotency-pm-contract for the rest of the pytest process (packages/py-common/src/galaxy_common/idempotency.py:240-280). test_user_groups.py module fixture (tests/security/test_user_groups.py:104-120) creates only galaxy-idempotency-contract under mock_aws, so its 14 idempotent calls hit a missing table (ResourceNotFoundException -> 500). The three deletion-guard security tests of test_user_groups are among the 14.\n\nFix guidance (test code only): run the identity-access leg of the deletion-guard test under IDEMPOTENCY_TABLE_NAME=galaxy-idempotency-contract (the table the fixture already creates), or settle the identity-access handler cached persistence layer between modules; or have test_user_groups pin its own table in a fixture that also settles the binding. Verify both orders green (assign+user_groups 13+20, user_groups+assign 20+13) plus assign+policy 41.",
+  "refs": [
+    "tests/security/test_assign_through_groups.py",
+    "tests/security/test_user_groups.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "major",
+  "owner": "test-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "security-reviewer",
+  "id": "m-6066",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2027-01-01T18:38:40.939Z",
+  "verifiedBy": "security-reviewer",
+  "verifiedTs": "2027-01-01T18:41:01.806Z",
+  "closedTs": "2027-01-01T18:41:02.668Z"
+}

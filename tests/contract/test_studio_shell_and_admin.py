@@ -76,16 +76,24 @@ IDEMPOTENCY_TABLE = os.environ.get(
     "IDEMPOTENCY_TABLE_NAME", "galaxy-idempotency-contract"
 )
 
-#: SHA-256 of the Studio-consumed contracts (the received identity-access and
-#: model-registry contracts are byte-unchanged; main's own merged contract
-#: changes, for example orchestration.yaml, are not this change's edits and
-#: are guarded separately by the no-contract-delta assertion against the
-#: branch base).
+#: SHA-256 of the Studio-consumed contracts on the current tree (identity-access
+#: 1.4.0 after the merged additive contract changes; model-registry unchanged).
+#: This is the current-tree sync guard: the contracts Studio drives match the
+#: digests pinned here. The Studio-admin-only no-delta proof below compares the
+#: change's own fixed commit range (896ec001..9ee9e47d), so later merged
+#: features cannot trip that proof.
 CONTRACT_DIGESTS = {
-    "openapi/identity-access.yaml": "d7dd017a3a1544eef99a9699e89a544325d10913658c2cf0ccb2759a881ecdb5",
+    "openapi/identity-access.yaml": "d3189f034565aedc3e8914a4074f92879a84149ae474ab50afe38eafe0e76322",
     "openapi/model-registry.yaml": "2bde49cd73ca11793cb31c97b72dda326515be3687f90d5513d93e59754b9ccf",
     "asyncapi/model-registry.yaml": "7a0abe10da8ff32707cfe85092a7a88ccd81d1deb5c04261ec8b045c6102076c",
 }
+#: The Studio change's own fixed commit range: its base on main (the parent of
+#: its first implementation commit 807656bb) and its archived head 9ee9e47d.
+#: The no-contract-delta proof describes what harden-studio-shell-and-admin
+#: itself did, so it compares these fixed commits rather than the current
+#: checkout against main; a later merged feature cannot trip it.
+STUDIO_CHANGE_BASE = "896ec0017d05ceee7f60ddf1c86564b61a8a8dd5"
+STUDIO_CHANGE_HEAD = "9ee9e47d970d2c37acf68de07376f616123b5f04"
 #: The contract and AsyncAPI file count (no file added or removed).
 CONTRACT_FILE_COUNT = 36
 
@@ -950,30 +958,30 @@ def _git(*args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def _branch_base() -> str:
-    """The commit this change branched from: merge-base of HEAD with main.
+def _studio_change_range() -> tuple[str, str]:
+    """The Studio change's own fixed commit range: base on main -> archived head.
 
-    Comparing against the branch base (rather than a fixed commit) keeps the
-    no-contract-delta assertion scoped to this change when main's own changes
-    (for example the orchestration contract edit) are merged in.
+    The no-contract-delta proof describes what ``harden-studio-shell-and-admin``
+    itself altered, so it compares its base on main (``896ec001``, the parent of
+    its first implementation commit ``807656bb``) with its archived head
+    ``9ee9e47d``. A later feature merged into main therefore cannot trip it.
     """
-    for ref in ("origin/main", "main"):
-        if (
-            _git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").returncode
-            != 0
-        ):
-            continue
-        merge = _git("merge-base", "HEAD", ref)
-        if merge.returncode == 0 and merge.stdout.strip():
-            return merge.stdout.strip()
-    return "HEAD"
+    resolved: list[str] = []
+    for ref in (STUDIO_CHANGE_BASE, STUDIO_CHANGE_HEAD):
+        result = _git("rev-parse", "--verify", f"{ref}^{{commit}}")
+        assert result.returncode == 0, (
+            f"unknown Studio change commit {ref}: {result.stderr}"
+        )
+        resolved.append(result.stdout.strip())
+    return resolved[0], resolved[1]
 
 
 def test_studio_contract__contracts__digest_guard_unchanged() -> None:
-    """The Studio-consumed contracts are byte-identical to the received ones,
-    and this change adds no contract or AsyncAPI delta relative to the branch
-    base (every other contracts/openapi/* and contracts/asyncapi/* file is
-    unchanged by this change)."""
+    """The Studio-consumed contracts match the current tree's digests
+    (identity-access 1.4.0 after the merged additive changes; model-registry
+    unchanged), and the Studio shell/admin change itself added no contract or
+    AsyncAPI delta: its own fixed commit range 896ec001..9ee9e47d is unchanged
+    for contracts/** (so a later merged feature cannot trip the proof)."""
     contract_root = ROOT / "contracts"
     files = sorted(
         [p for p in (contract_root / "openapi").rglob("*.yaml")]
@@ -989,17 +997,17 @@ def test_studio_contract__contracts__digest_guard_unchanged() -> None:
     for rel, expected in CONTRACT_DIGESTS.items():
         assert rel in digests, f"contract missing: {rel}"
         assert digests[rel] == expected, f"contract changed: {rel}"
-    # No contract or AsyncAPI file was changed or added by this change: the
-    # working tree equals the branch base for contracts/**.
-    base = _branch_base()
+    # Studio-admin-only proof: its own fixed commit range changed no contract or
+    # AsyncAPI file (later merged features cannot trip this).
+    base, head = _studio_change_range()
     changed = [
         line.strip()
         for line in _git(
-            "diff", "--name-only", base, "--", "contracts"
+            "diff", "--name-only", base, head, "--", "contracts"
         ).stdout.splitlines()
         if line.strip()
     ]
-    assert changed == [], f"contracts changed by this change: {changed}"
+    assert changed == [], f"contracts changed by the Studio admin change: {changed}"
     untracked = [
         line.strip()
         for line in _git(
@@ -1007,7 +1015,7 @@ def test_studio_contract__contracts__digest_guard_unchanged() -> None:
         ).stdout.splitlines()
         if line.strip()
     ]
-    assert untracked == [], f"new contracts added by this change: {untracked}"
+    assert untracked == [], f"untracked contracts in the working tree: {untracked}"
 
 
 def _openapi_typescript_bin() -> Path:

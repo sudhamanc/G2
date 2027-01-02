@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:54:14.251Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from devops-engineer",
+  "body": "Added the five additive Cedar policies (ProjectManagementGroupQueueAssign, ProjectManagementGroupQueueClaim, ProjectManagementGroupQueueReadGroup, ProjectManagementGroupQueueReadCollection, ProjectManagementReadAssignmentTarget) and the two in-place has-guards (context has targetOwner / context has targetUserId) in infra/lib/project-management-stack.ts; policy count 15 -> 20, GroupTarget appears in no policy text, principal is User on every new permit. Updated infra/test/project-management-stack.test.ts with exact statement texts, exact 20-name list, and byte-identical pin of the delivered 15 statements apart from the two guards. Verified green: 88/88 tests, typecheck, lint, targeted cdk synth with cdk-nag (exit 0, 20 policies). Note: infra/test/pm-assignment-config.test.ts still pins 15 policies and will fail until task 8.4 updates it (not edited per assignment, inspection only).",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "76f1a32a-0ba9-4bf1-b858-c9112f2f37c7",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5696"
+}

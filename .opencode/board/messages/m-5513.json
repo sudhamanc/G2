@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T11:15:10.420Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-5488",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "ISS-1 fixed in design.md and contracts/openapi/project-management.yaml (working tree, uncommitted). What changed and where: (1) HLD D3 claim bullet and D4 now state the row-derived claim decision and the GroupQueue claim permit (memberGroups.contains(targetGroup), target_group = owner_group_id); (2) Detailed design command-envelope step 5 claim bullet: unassigned or person-owned row keeps the delivered role-only UnassignedQueue decision (a staggered race loser still reaches the conditional UPDATE and its 409 AlreadyClaimed, DEPLOY-09 preserved); a group-owned row authorizes manageProjectAssignment on GroupQueue with target_group = owner_group_id and member_groups = the caller's memberships (set present even when empty) via the claim permit -> non-member (and a group admin who is not a member) is 403 by absence: owner unchanged, no history row, no outbox row, no event; admin rides adminFullAccess (authority not narrowed); the role/coverage eligibility guard stays the handler 400 InvalidTarget after Cedar (step 8 restated); (3) claim SQL now binds membership: UPDATE project_customer_project SET owner_user_id=%s, owner_group_id=NULL, updated_at=now() WHERE id=%s AND owner_user_id IS NULL AND (owner_group_id IS NULL OR owner_group_id = ANY(%s)), with galaxy_common.directory.member_group_ids(caller) resolved once per request and reused as the Cedar memberGroups context; a reassignment to another group or another claim makes rowcount 0 -> 409 AlreadyClaimed; (4) Cedar section adds the ProjectManagementGroupQueueClaim permit statement and the real-Cedar smoke assertions (member claim ALLOW, non-member covering PM deny, non-member group admin deny, claim call not matching the assignment permit); policy count 4 -> 5; (5) handler table claim row and the Error model 403 row restated; (6) tests added to HLD test criteria and Test design hooks: non-member covering PM claim on a group-owned project -> 403 with owner unchanged, no history row, no outbox row, no event; member -> 200 with owner_group_id cleared; two members concurrently -> one 200, one 409; unassigned claim unchanged; claim on a person-owned project -> 409 AlreadyClaimed; removed member -> 403 on next request; PGM non-member cannot claim; (7) contracts/openapi/project-management.yaml claimCustomerProject description, info paragraph and Forbidden description/example (forbiddenClaimNonMember, generic message, group not named) match the design. Checks: npx --yes @redocly/cli lint contracts/openapi/project-management.yaml -> valid, 2 pre-existing projectAcceptance warnings; npx openspec validate assign-projects-through-user-groups --strict -> valid.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5513"
+}

@@ -30,7 +30,19 @@ supervised PMs. Coverage queries use ``UNION ALL`` only (Aurora DSQL) and
 deduplicate in Python preserving order (``dict.fromkeys``). A directory
 failure is never swallowed — it propagates so the caller fails closed.
 
-No secrets, no PII beyond user ids (Cognito subs) and customer keys.
+**Display names and group reads** (assign-projects-through-user-groups,
+design › D7, Shared helper API, ADR-0055) have one shared resolution here:
+the SQL expression :data:`DISPLAY_NAME_SQL` and its Python mirror
+:func:`display_name` (trimmed recorded name → trimmed email → identifier),
+the group membership and authority reads (:func:`member_group_ids`,
+:func:`target_user_group_ids`, :func:`group_authority_scope`), group
+existence (:func:`group_exists`, :func:`group_exists_in`), the batched
+:func:`group_names`, :func:`display_names` and
+:func:`group_names_for_users` reads and the one shared ``LIKE`` escaping
+helper :func:`escape_like`.
+
+No secrets, no PII beyond user ids (Cognito subs), customer keys and the
+display labels the authorised surfaces report.
 """
 
 from __future__ import annotations
@@ -41,6 +53,7 @@ from dataclasses import dataclass
 from galaxy_common.db import ConnectionProvider, Executor, _rows_of, transaction
 
 __all__ = [
+    "DISPLAY_NAME_SQL",
     "PROGRAM_MANAGER_ROLE",
     "DirectoryScope",
     "administered_group_ids",
@@ -48,10 +61,20 @@ __all__ = [
     "covers_customer",
     "customer_scope",
     "customers_for_users",
+    "display_name",
+    "display_names",
+    "escape_like",
+    "group_authority_scope",
+    "group_exists",
+    "group_exists_in",
+    "group_names",
+    "group_names_for_users",
     "is_active_project_manager",
     "is_active_user",
+    "member_group_ids",
     "resolve_scope",
     "supervised_pm_ids",
+    "target_user_group_ids",
 ]
 
 #: The project-manager role name (the Cognito group, 1:1 with the TMF672
@@ -105,6 +128,39 @@ _SELECT_SUPERVISED_PMS = (
 )
 _SELECT_ADMINISTERED_GROUPS = (
     "SELECT group_id FROM identity_user_group_admin WHERE user_id = %s"
+)
+
+#: The single shared display-name SQL expression
+#: (assign-projects-through-user-groups, design › D7, Shared helper API).
+#: **Alias convention: the ``identity_user`` row is aliased ``u``** in every
+#: query that embeds this constant. Precedence: trimmed non-blank recorded
+#: name, else trimmed non-blank email, else the user identifier — never a
+#: fabricated email.
+DISPLAY_NAME_SQL = (
+    "COALESCE(NULLIF(btrim(u.display_name), ''), NULLIF(u.email, ''), u.user_id)"
+)
+_SELECT_MEMBER_GROUP_IDS = (
+    "SELECT group_id FROM identity_user_group_member WHERE user_id = %s"
+)
+#: Group authority scope in one ``UNION ALL`` query (Aurora DSQL supports no
+#: plain ``UNION``): a literal kind discriminator splits member and admin rows.
+_SELECT_GROUP_AUTHORITY_SCOPE = (
+    "SELECT group_id, 'member' FROM identity_user_group_member "
+    "WHERE user_id = %s "
+    "UNION ALL "
+    "SELECT group_id, 'admin' FROM identity_user_group_admin WHERE user_id = %s"
+)
+_SELECT_GROUP_EXISTS = "SELECT 1 FROM identity_user_group WHERE id = %s"
+_SELECT_GROUP_NAMES = "SELECT id, name FROM identity_user_group WHERE id = ANY(%s)"
+_SELECT_DISPLAY_NAMES = (
+    "SELECT u.user_id, " + DISPLAY_NAME_SQL + " AS display_name "
+    "FROM identity_user u WHERE u.user_id = ANY(%s)"
+)
+_SELECT_GROUP_NAMES_FOR_USERS = (
+    "SELECT m.user_id, g.id, g.name FROM identity_user_group_member m "
+    "JOIN identity_user_group g ON g.id = m.group_id "
+    "WHERE m.user_id = ANY(%s) "
+    "ORDER BY m.user_id, g.name_normalized ASC, g.id ASC"
 )
 
 
@@ -345,5 +401,179 @@ def supervised_pm_ids(
     def work(conn: Executor) -> list[str]:
         rows = _rows_of(conn.execute(_SELECT_SUPERVISED_PMS, (user_id,)))
         return [str(row[0]) for row in rows]
+
+    return transaction(work, provider=provider)
+
+
+# --------------------------------------------------------------------------
+# Group membership, group existence, display names and LIKE escaping
+# (assign-projects-through-user-groups, task 1.1; design › Shared helper API,
+# D7; ADR-0055). Additive: every helper is a small parameterized read in its
+# own transaction; a missing row is omitted (the caller falls back to the
+# identifier); an infrastructure error propagates so the caller fails closed.
+# --------------------------------------------------------------------------
+
+
+def display_name(recorded: str | None, email: str | None, user_id: str) -> str:
+    """The Python mirror of :data:`DISPLAY_NAME_SQL` (design › D7).
+
+    Trimmed non-blank recorded name, else trimmed non-blank email, else the
+    user identifier. A user with neither name nor email gets its identifier
+    as the label — no email is ever fabricated."""
+    name = (recorded or "").strip()
+    if name:
+        return name
+    mail = (email or "").strip()
+    if mail:
+        return mail
+    return user_id
+
+
+def escape_like(value: str) -> str:
+    """Escape the LIKE metacharacters ``\\``, ``%`` and ``_`` (ADV-2).
+
+    The one shared escaping rule: a search term is never interpolated into
+    SQL — the caller binds ``%{escape_like(search)}%`` as a parameter to a
+    constant ``ILIKE %s ESCAPE '\\'`` predicate so every wildcard in the term
+    matches literally. ``identity-access``'s user search imports this helper
+    instead of keeping a local copy."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def member_group_ids(
+    user_id: str, provider: ConnectionProvider | None = None
+) -> list[str]:
+    """The user group ids the user is a member of
+    (``identity_user_group_member`` rows, in query order). One read in its
+    own transaction; the claim path resolves it once per request and reuses
+    the list for the Cedar ``memberGroups`` set and the SQL ``ANY(%s)`` bind.
+    A user with no membership gets an empty list; every failure propagates."""
+
+    def work(conn: Executor) -> list[str]:
+        rows = _rows_of(conn.execute(_SELECT_MEMBER_GROUP_IDS, (user_id,)))
+        return [str(row[0]) for row in rows]
+
+    return transaction(work, provider=provider)
+
+
+def target_user_group_ids(
+    user_id: str, provider: ConnectionProvider | None = None
+) -> list[str]:
+    """The user group ids a **target** user belongs to — a documented alias
+    over the one member-group query so no second SQL implementation exists
+    (used for the Cedar ``targetUserGroups`` context set)."""
+    return member_group_ids(user_id, provider=provider)
+
+
+def group_authority_scope(
+    user_id: str, provider: ConnectionProvider | None = None
+) -> tuple[list[str], list[str]]:
+    """The user's group authority in one ``UNION ALL`` read:
+    ``(member_ids, admin_ids)``.
+
+    The SQL carries a literal kind discriminator (``'member'`` / ``'admin'``)
+    so both scopes come from one query; ids keep query order. Being an admin
+    alone grants no membership and no customer coverage (ADR-0051). A user
+    with neither gets two empty lists; every failure propagates."""
+
+    def work(conn: Executor) -> tuple[list[str], list[str]]:
+        rows = _rows_of(conn.execute(_SELECT_GROUP_AUTHORITY_SCOPE, (user_id, user_id)))
+        members: list[str] = []
+        admins: list[str] = []
+        for row in rows:
+            group_id = str(row[0])
+            kind = str(row[1])
+            if kind == "member":
+                members.append(group_id)
+            elif kind == "admin":
+                admins.append(group_id)
+        return members, admins
+
+    return transaction(work, provider=provider)
+
+
+def group_exists_in(conn: Executor, group_id: str) -> bool:
+    """True when ``identity_user_group`` carries the group, read on the
+    **caller's open connection** (the in-transaction re-check of a group
+    target; ``SELECT 1 FROM identity_user_group WHERE id = %s``). No
+    transaction of its own and no exception swallowing."""
+    rows = _rows_of(conn.execute(_SELECT_GROUP_EXISTS, (group_id,)))
+    return bool(rows)
+
+
+def group_exists(group_id: str, provider: ConnectionProvider | None = None) -> bool:
+    """True when ``identity_user_group`` carries the group (the
+    pre-transaction existence check of a group target or assignment rule).
+    One read in its own transaction; a missing group is False (the caller
+    refuses with 400 ``InvalidTarget`` or skips the rule)."""
+
+    def work(conn: Executor) -> bool:
+        return group_exists_in(conn, group_id)
+
+    return transaction(work, provider=provider)
+
+
+def group_names(
+    group_ids: Sequence[str], provider: ConnectionProvider | None = None
+) -> dict[str, str]:
+    """The ``{group_id: name}`` mapping for a batch of group ids
+    (``SELECT id, name FROM identity_user_group WHERE id = ANY(%s)``).
+
+    One query for the whole batch; an empty input is ``{}`` with **no
+    query**; a missing group row is omitted so the caller falls back to the
+    identifier as the label. Every failure propagates."""
+    if not group_ids:
+        return {}
+
+    def work(conn: Executor) -> dict[str, str]:
+        ids = list(group_ids)
+        rows = _rows_of(conn.execute(_SELECT_GROUP_NAMES, (ids,)))
+        return {str(row[0]): str(row[1]) for row in rows}
+
+    return transaction(work, provider=provider)
+
+
+def display_names(
+    user_ids: Sequence[str], provider: ConnectionProvider | None = None
+) -> dict[str, str]:
+    """The ``{user_id: display_name}`` mapping for a batch of user ids.
+
+    One query for the whole page (``u.user_id = ANY(%s)``) using the single
+    shared :data:`DISPLAY_NAME_SQL` expression; an empty input is ``{}`` with
+    **no query**; a missing directory row is omitted so the caller falls back
+    to the identifier. Every failure propagates (mapped to 503)."""
+    if not user_ids:
+        return {}
+
+    def work(conn: Executor) -> dict[str, str]:
+        ids = list(user_ids)
+        rows = _rows_of(conn.execute(_SELECT_DISPLAY_NAMES, (ids,)))
+        return {str(row[0]): str(row[1]) for row in rows}
+
+    return transaction(work, provider=provider)
+
+
+def group_names_for_users(
+    user_ids: Sequence[str], provider: ConnectionProvider | None = None
+) -> dict[str, list[tuple[str, str]]]:
+    """The ``{user_id: [(group_id, group_name), …]}`` mapping for a batch of
+    user ids — the eligible-target page's batched group-name read.
+
+    One query (``identity_user_group_member`` ⋈ ``identity_user_group``,
+    ``m.user_id = ANY(%s)``, ordered by user, group name and id); an empty
+    input is ``{}`` with **no query**; a user with no groups is omitted. Each
+    user's pairs are ordered by group name (``name_normalized``) then id.
+    Every failure propagates."""
+    if not user_ids:
+        return {}
+
+    def work(conn: Executor) -> dict[str, list[tuple[str, str]]]:
+        ids = list(user_ids)
+        rows = _rows_of(conn.execute(_SELECT_GROUP_NAMES_FOR_USERS, (ids,)))
+        result: dict[str, list[tuple[str, str]]] = {}
+        for row in rows:
+            user_id = str(row[0])
+            result.setdefault(user_id, []).append((str(row[1]), str(row[2])))
+        return result
 
     return transaction(work, provider=provider)

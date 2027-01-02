@@ -1009,6 +1009,8 @@ new WebHostingStack(app, 'Galaxy-dev-WebHosting', {
     serviceCatalog: serviceCatalog.apiEndpoint,
     modelRegistry: modelRegistry.apiEndpoint,
   },
+  eventHubApiEndpoint: eventHub.apiEndpoint,
+  portalLiveChannelUrl: portalEvents.eventsRealtimeEndpoint,
   webClientClientId: identity.webClientClientId,
   documentsBucketName: DOCUMENTS_BUCKET,
   studioDist: builtApp('studio'),

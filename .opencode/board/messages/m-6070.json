@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T18:33:51.229Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-6015",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Cycle-1 fixes verified in review-code: D-2 line-472 single-line diff, D-4 assertions exact (outbox count 1 at 599; str() at 633/712/828), D-3 measured ephemerally with manifests untouched (git diff on package.json/package-lock/apps/project-portal/package.json is empty), validation receipt 0d1e1b97-2242-48bf-8040-3c7df2758404:1 and digest 4e09652911158439292ce8ca65151920f18360b34b4a3c0ce5301447868bc58f unchanged before/after this review. Fresh local runs: integration 9, target coverage 13, PM unit 1427, identity 433, py-64 common 738, contract ATG 15, user-group contract/security 55. Advisory minor on the report matrix rows (test-engineer) is in review-code.md; not blocking.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6070"
+}

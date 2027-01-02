@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T17:02:45.889Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: dispatched build to frontend-developer",
+  "body": "Assigned: ADR-0055-client",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "7458eccb-bd38-4945-ab22-7a610417420b",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5984"
+}

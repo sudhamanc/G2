@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T10:49:00.690Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "test",
+  "body": "test",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5467"
+}

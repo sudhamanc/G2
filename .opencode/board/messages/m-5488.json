@@ -1,0 +1,31 @@
+{
+  "ts": "2027-01-01T11:06:53.693Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: ISS-1 (major) — claim on a group-owned project is not restricted to members of the owning group",
+  "body": "Threat-model ISS-1 (major, blocking verdict CHANGES_REQUESTED). A project manager who covers the project's customer but is not a member of the owning group can claim the project out of that group's queue.\n\nDesign evidence: design.md D3 (lines 164-166, 'a member of the group owning the project can claim it'); command envelope step 5 (lines 1806-1809: claim decides on the delivered role-only UnassignedQueue permit, whatever the loaded row's owner); step 8 (line 1846: claim guard is active, customerProjectManager role, coverage of the caller); claim SQL (lines 1541-1553: WHERE id = %s AND owner_user_id IS NULL AND (owner_group_id IS NULL OR owner_group_id = %s) with the loaded group, no membership predicate); handler table (line 1981); test criteria (lines 1099-1108, 2446-2454) list no non-member-claim test.\n\nDelivered code reused: services/project-management/src/project_management/assignment.py:155-195 (_authorize_assignment authorizes claim on the role-only permit whatever the row's owner) and assignment.py:243-290 (claim validates only the caller's coverage); infra/lib/project-management-stack.ts:413-422 (UnassignedQueue permit is role-only); project-management-stack.ts:355-359 (ProjectCollection read is customer-scoped, so a covering PM sees the project id).\n\nAbuse path: pm-3 is an active customerProjectManager covering c-1 and is NOT a member of g-1, which owns proj-1 (customer c-1). pm-3 lists c-1 projects (sees proj-1), then POSTs /customerProject/proj-1/claim with an Idempotency-Key: Cedar allows (role-only permit), the eligibility guard passes (active, role, coverage), the conditional UPDATE clears owner_group_id -> 200. proj-1 leaves g-1's queue and is owned by pm-3, with no group admin or platform admin acting. The group-queue read restriction is neutralized as a write path and a non-member overrides the admin's deliberate group assignment.\n\nRequired change: decide the claim from the loaded row, as D4 already does for assign/transfer. Group-owned row: authorize on a Cedar permit requiring the caller's membership of the owning group (recommended: reuse GroupQueue with a claim permit when resource is GroupQueue && context has targetGroup && context has memberGroups && context.memberGroups.contains(context.targetGroup); target_group = owner_group_id; member_groups = the caller's memberships, set present even when empty) -> non-member 403, owner unchanged, no history row, no event; the role/coverage eligibility guard stays the handler's 400 InvalidTarget after Cedar. Unassigned row: keep the delivered role-only UnassignedQueue decision. Person-owned row: keep the role-only decision so a staggered race loser still reaches the conditional UPDATE and its 409 AlreadyClaimed (DEPLOY-09 preserved). Add the spec scenario (product-analyst, ADV-6) and tests: non-member covering PM claims a group-owned project -> 403, owner unchanged, no event; member -> 200; concurrent members -> one 200, one 409; unassigned claim unchanged; claim on a person-owned project -> 409.\n\nAlternative: if the owner intends any coverage-holding project manager to be able to claim from any group queue (the queue controlling visibility only), change the proposal/design wording ('waits in that group's queue until a member claims it') and record the risk as accepted with the owner's decision — not left implicit.\n\nVerification hooks: factory/threat-model.md section 9 hook 2. Full report: openspec/changes/assign-projects-through-user-groups/factory/threat-model.md section 8.",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/design.md",
+    "services/project-management/src/project_management/assignment.py",
+    "infra/lib/project-management-stack.ts"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "security-reviewer",
+  "id": "m-5488",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2027-01-01T11:15:15.701Z",
+  "verifiedBy": "security-reviewer",
+  "verifiedTs": "2027-01-01T11:25:50.902Z",
+  "closedTs": "2027-01-01T11:25:51.356Z"
+}

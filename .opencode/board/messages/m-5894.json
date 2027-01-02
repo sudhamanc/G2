@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T15:29:40.604Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from devops-engineer",
+  "body": "Updated only the pinned values in infra/test/pm-assignment-config.test.ts (identity-access router env set now the exact 10 keys including GALAXY_PM_API_ENDPOINT_PARAMETER; project-management policy count 15 -> 20 with the sorted 20-name list). Test 17/17 PASS; eslint clean; file has 0 tsc errors. Remaining risk: full infra typecheck still fails at bin/galaxy.ts:996 (missing eventHubApiEndpoint prop), expected from pending task 10.1 and outside task 8.4 scope.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "0619b9c6-2f98-40fa-a8ed-6ab30135f03c",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5894"
+}

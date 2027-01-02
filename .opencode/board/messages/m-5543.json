@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T11:26:09.102Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-5490",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "ADV-2 verified in the revised design: galaxy_common.directory.escape_like (escapes backslash, percent, underscore; exported in __all__) is the one shared helper (design.md:1746-1753, 1814) and identity-access/users.py imports it instead of the local copy; eligible-target SQL constants carry ILIKE %s ESCAPE '\\' with %{escape_like(search)}% bound as a parameter (1731-1735, 1769-1773). Threat model T-8 and the injection common check updated; review-security hooks 5 and 11 verify the helper, the ESCAPE clause, test_no_fstring_sql.py and an escape-behaviour test. Advised item applied - no further action.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5543"
+}

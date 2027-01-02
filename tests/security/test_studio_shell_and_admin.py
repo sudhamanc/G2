@@ -1270,27 +1270,103 @@ def test_studio_security__source__role_profile_and_binding_form_invariants() -> 
 def test_studio_security__source__infra_additive_lines_only_and_no_new_csp_origin_iam_secret_or_resource() -> (
     None
 ):
-    """The deferred hosting lines are additive only: no new CSP origin, no new
-    IAM role/secret/resource; the granted seed/infra diffs add only the
-    declared model-registry and admin-system-role lines (V-14, V-17, T7)."""
+    """The Studio-admin-only infra additions (fixed range 896ec001..9ee9e47d)
+    are additive only (model-registry and admin-system-role lines), and the
+    live current-tree security invariants hold: the exact connect-src
+    construction, Studio connect [signIn], Portal connect [signIn, documents]
+    plus at most one guarded wss:// live host, the exact API pick lists and
+    runtime config keys, no publishing key and no IAM/secret/resource construct
+    beyond the WebApp itself (V-14, V-17, T7)."""
     hosting = _source(ROOT / "infra" / "lib" / "web-hosting-stack.ts")
-    # CSP stays `connect-src 'self' <connect list>` with Studio connect [signIn].
+    studio_block = hosting.split("const studio = new WebApp", 1)[1].split(
+        "const portalConnect", 1
+    )[0]
+    portal_block = hosting.split("const portal = new WebApp", 1)[1].split(
+        "new cdk.CfnOutput", 1
+    )[0]
+    # CSP stays exactly `connect-src 'self' <connect list>`.
     assert "`connect-src 'self' ${props.connect.join(' ')}`" in hosting
     assert "connect: [signIn]" in hosting
-    assert "connect: [signIn, documents]" in hosting
     assert "connect: [signIn, modelRegistry]" not in hosting
-    # The model-registry prefix, Studio API pick and runtime config value.
+    # One literal connect array only (Studio); Portal uses portalConnect, built
+    # from [signIn, documents] plus at most one guarded wss:// live-channel
+    # host (exactly one wss:// host, no other origin or wildcard).
+    assert re.findall(r"connect:\s*\[[^\]]*\]", hosting) == ["connect: [signIn]"]
+    assert "connect: portalConnect" in portal_block
+    assert "const portalConnect = [signIn, documents];" in hosting
+    assert hosting.count("portalConnect.push(") == 1
+    assert (
+        "if (liveChannelUrl !== undefined) portalConnect.push(`wss://${Fn.select(2, Fn.split('/', liveChannelUrl))}`);"
+        in hosting
+    )
+    assert "'*'" not in hosting.split("const portalConnect", 1)[1].split(
+        "const portal", 1
+    )[0]
+    # The model-registry and merged event-hub prefixes; exact Studio and Portal
+    # API pick lists on the current tree (no other API origin is forwarded).
     assert "modelRegistry: '/tmf-api/modelRegistryManagement/*'" in hosting
-    assert "VITE_MODEL_REGISTRY_API_BASE_URL: '/'" in hosting
-    assert (
-        "apis: pick(props.apis, ['identityAccess', 'orchestration', 'productOrdering', 'productCatalog', 'serviceCatalog', 'modelRegistry'])"
-        in hosting
+    assert "eventHub: '/tmf-api/event/*'" in hosting
+    studio_pick = re.search(
+        r"apis: pick\(\s*\{ \.\.\.props\.apis, eventHub: props\.eventHubApiEndpoint \},\s*\[([^\]]+)\]",
+        studio_block,
     )
-    assert (
-        "apis: pick(props.apis, ['projectManagement', 'identityAccess', 'productOrdering'])"
-        in hosting
+    assert studio_pick is not None
+    assert re.findall(r"'([^']+)'", studio_pick.group(1)) == [
+        "identityAccess",
+        "orchestration",
+        "productOrdering",
+        "productCatalog",
+        "serviceCatalog",
+        "eventHub",
+        "modelRegistry",
+    ]
+    portal_pick = re.search(
+        r"apis: pick\(\s*\{ \.\.\.props\.apis, eventHub: props\.eventHubApiEndpoint \},\s*\[([^\]]+)\]",
+        portal_block,
     )
-    assert "runtimeConfig(baseConfig), webAclArn" in hosting
+    assert portal_pick is not None
+    assert re.findall(r"'([^']+)'", portal_pick.group(1)) == [
+        "projectManagement",
+        "identityAccess",
+        "productOrdering",
+    ]
+    # Runtime configs carry public identifiers only: Studio has the fixed
+    # same-origin keys and no live socket; Portal has baseConfig plus exactly
+    # the guarded live-channel address; no publishing key or secret.
+    assert "VITE_MODEL_REGISTRY_API_BASE_URL: '/'" in studio_block
+    assert "VITE_EVENT_HUB_API_BASE_URL: '/'" in studio_block
+    assert "VITE_IDENTITY_ACCESS_API_BASE_URL: '/'" in studio_block
+    assert sorted(re.findall(r"VITE_[A-Z0-9_]+", studio_block)) == [
+        "VITE_EVENT_HUB_API_BASE_URL",
+        "VITE_IDENTITY_ACCESS_API_BASE_URL",
+        "VITE_MODEL_REGISTRY_API_BASE_URL",
+    ]
+    assert "VITE_APPSYNC_EVENTS_URL" not in studio_block
+    assert (
+        "...baseConfig," in portal_block
+        and "...(liveChannelUrl !== undefined ? { VITE_APPSYNC_EVENTS_URL: liveChannelUrl } : {}),"
+        in portal_block
+    )
+    assert sorted(re.findall(r"VITE_[A-Z0-9_]+", portal_block)) == [
+        "VITE_APPSYNC_EVENTS_URL"
+    ]
+    assert "apiKey" not in hosting
+    assert "APPSYNC_API_KEY" not in hosting
+    assert "events-api-key" not in hosting
+    assert "SecretValue" not in hosting
+    # No IAM/secret/resource construct beyond the WebApp itself (two apps share
+    # the construct class) and the WAF ACL policy statements.
+    assert "new iam.PolicyStatement" in hosting
+    assert "new iam.Role" not in hosting
+    assert "new iam.User" not in hosting
+    assert "new secretsmanager." not in hosting
+    assert "new ssm." not in hosting
+    assert "new sqs." not in hosting
+    assert "new lambda." not in hosting
+    assert hosting.count("new s3.Bucket(") == 1
+    assert hosting.count("new cloudfront.Distribution(") == 1
+    assert hosting.count("new cloudfront.ResponseHeadersPolicy(") == 1
+    assert hosting.count("new cloudfront.Function(") == 1
 
     hosting_added = _added_lines("infra/lib/web-hosting-stack.ts")
     for line in hosting_added:

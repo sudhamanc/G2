@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T13:45:17.121Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from devops-engineer",
+  "body": "Task 6.3: added exactly one IAM statement ssm:GetParameter on the exact ARN arn:aws:ssm:${region}:${account}:parameter/galaxy/${ssmEnv}/project-management/api-endpoint (ssmEnv from context env, default dev; no wildcard, no ssm:GetParameters/DescribeParameters, no aws-cdk-lib/aws-ssm import) plus GALAXY_PM_API_ENDPOINT_PARAMETER=/galaxy/${ssmEnv}/project-management/api-endpoint on identity_access.router.handler; no new route, permission, Lambda, queue, secret, table or API (resource inventory 33 routes/33 permissions/IAM Policy 1 unchanged). TDD red->green in the stack test; 15/15 pass, lint clean, targeted IdentityAccess synth with RegionConfinementCheck + RequiredTagsCheck + cdk-nag AwsSolutionsChecks zero findings. Pre-existing, not caused by 6.3 and outside scope: whole-app infra typecheck/synth fails at infra/bin/galaxy.ts:996 (missing eventHubApiEndpoint prop from the task 6.5 WebHosting change; fixed by task 10.1). infra/test/pm-assignment-config.test.ts pinned identity-access env key set still expects 9 keys until task 8.4 updates it (not edited here). Residual: guard token handling and SSM value validation are app-side in task 3.4. No file outside the two targets changed.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "abb5a3d9-f399-4df9-aced-6f0b26af05bd",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5769"
+}

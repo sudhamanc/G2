@@ -436,3 +436,85 @@ def test_user_group_indexes_are_async() -> None:
         "on identity_user_group_customer (customer_key)" in s
         for s in indexes
     )
+
+
+# ---------------------------------------------------------------------------
+# assign-projects-through-user-groups (task 2.2): identity_user.display_name
+# via 0022, after 0021.
+# ---------------------------------------------------------------------------
+
+DISPLAY_NAME_MIGRATION = "0022_identity_user_display_name.sql"
+
+
+def _statement_for_file(name: str) -> str:
+    path = MIGRATIONS_DIR / name
+    assert path.exists(), f"{name}: migration file missing"
+    return _strip_comments(path.read_text(encoding="utf-8"))
+
+
+def test_display_name_migration_is_one_plain_add_column_statement() -> None:
+    """Task 2.2 / design › Data model › DSQL migrations — identity-access:
+    ``ALTER TABLE identity_user ADD COLUMN display_name text;`` — one DDL
+    statement, nullable, with no inline constraint (DSQL rejects NOT NULL,
+    DEFAULT and inline constraints on ADD COLUMN with SQLSTATE 0A000). The
+    column has no writer in this change (ADR-0055 decision 6)."""
+    stmt = _statement_for_file(DISPLAY_NAME_MIGRATION)
+    normalized = " ".join(stmt.lower().split())
+    assert normalized == "alter table identity_user add column display_name text;"
+    assert normalized.count(";") == 1
+    assert "not null" not in normalized, "display_name must stay nullable"
+    assert "default" not in normalized, "ADD COLUMN must not carry a DEFAULT"
+    assert "constraint" not in normalized
+    assert "references" not in normalized
+    assert "unique" not in normalized
+    assert "check" not in normalized
+
+
+def test_display_name_migration_applies_after_0021() -> None:
+    """Task 2.2 verify: 0022 is the next version after 0021 and is applied in
+    ascending version order by the runner."""
+    names = [path.name for path in _migration_files()]
+    assert DISPLAY_NAME_MIGRATION in names
+    position = names.index(DISPLAY_NAME_MIGRATION)
+    assert names[position - 1] == "0021_idx_identity_user_group_customer_customer.sql"
+    assert position == len(names) - 1, "0022 is the latest migration"
+    versions = [Path(name).stem for name in names]
+    assert versions == sorted(versions)
+
+
+def test_display_name_migration_adds_the_column_without_changing_the_table() -> None:
+    """Task 2.2 verify: the delivered ``identity_user`` CREATE TABLE stays
+    unchanged (display_name is added by the additive ALTER, not in 0003)."""
+    create = " ".join(_table_statement("identity_user").lower().split())
+    assert "display_name" not in create
+    alter = " ".join(_statement_for_file(DISPLAY_NAME_MIGRATION).lower().split())
+    assert "alter table identity_user add column display_name text" in alter
+
+
+def test_display_name_migration_applies_once_and_rerun_is_a_noop() -> None:
+    """Task 2.2 verify: 0022 is idempotent on re-run — the runner applies the
+    ALTER exactly once, records the version, and a second run executes no
+    statement at all."""
+    conn = FakeExecutor(index_job_ids=[f"job-{i}" for i in range(9)])
+    applied = migrate(conn, MIGRATIONS_DIR)
+    version = Path(DISPLAY_NAME_MIGRATION).stem
+    assert version in applied
+    assert applied.count(version) == 1
+    alters = [
+        sql
+        for sql, _ in conn.executed
+        if "alter table identity_user add column display_name" in sql.lower()
+    ]
+    assert len(alters) == 1, "the ALTER must run exactly once"
+    assert conn.rolled_back == []
+    executed_after_first = len(conn.executed)
+    assert migrate(conn, MIGRATIONS_DIR) == []
+    # The re-run only reads the bookkeeping table (and re-runs its idempotent
+    # CREATE TABLE IF NOT EXISTS): no migration statement is executed again.
+    rerun = [
+        sql
+        for sql, _ in conn.executed[executed_after_first:]
+        if sql.strip().lower().startswith("alter table")
+        or sql.strip().lower().startswith("insert into schema_migrations")
+    ]
+    assert rerun == []

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T03:49:07.589Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: review-security PASS from security-reviewer",
+  "body": "Review on HEAD 30cb56bf (parent a06da478): diff lists only scripts/smoke_assign_through_groups.py (37+/12-), factory records, tasks 13.1 checkbox and board messages; infra/services/packages/apps/contracts/tests empty, so threat-model hooks 1-15, hosting/CSP/IAM/Cedar controls and the M-1/M-2/M-3 audit stand; no live security check lost. D-SMOKE fix audit: the three bare 403/404 legs set require_message=False only while tmf_error_problems still asserts status, TMF Error body/keys, code, reason, no count headers and correlation echo; the non-member claim asserts the documented ADV-7 wording exactly with message_excludes=(TEMP_GROUP_NAME,) so no group name/id leaks; the fake returns the live shape; negative controls (missing correlation id, non-TMF body, claim refusal naming the group) remain; print hygiene token_leaks=0 email_like_lines=0 and no token print added. Fresh: self-check exit 0 23 PASS; security suites 54; M-2 15; M-1 10. F-1 fixed; m-6066 closed; advisories A-1/A-2 stand; D-6 out of scope. Non-security note: deploy-report 13.2 header awaits devops update after the live smoke re-run. Digest aeee478d matched before and after; testRun 303321bc:1; validation 0d1e1b97:1. Remaining risk: RR-1..RR-11, known scanner profile, deploy-report 13.2 record.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "802b9568-2b0e-4d38-b760-6ec04f61af4e",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6406"
+}

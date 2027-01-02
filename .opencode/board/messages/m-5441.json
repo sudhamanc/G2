@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T10:23:54.320Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Owner display names come from the identity directory mirror at read time (recorded name, else email, else user id)",
+  "body": "identity_user gains a nullable display_name column; galaxy_common.directory owns one resolution: recorded name, else email, else the user identifier (pm-noemail displays as its identifier, no email fabricated). Owner names are not stored on the project: every owner-reporting read resolves the person display name or the group name in one batched parameterized query per page in the same DSQL connection; a directory failure is 503. Project, task, queue, oversight, follow-ups and overdue carry an own display-name field (ownerDisplayName; ownerGroupName for the owning group) beside the identifier; identity-access user reads/searches gain displayName and userGroups and the group read members gain displayName; search matches recorded name or email, never the user id, and still discloses no roles or direct customer assignments. No write path records a name in this change (account lifecycle out of scope); seeded users keep showing by email, which matches every spec scenario. Alternatives rejected: storing the display name on the project (stale copy, second source of truth); resolving names in the Portal (needs a new directory read).",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/design.md",
+    "docs/adr/0053-project-assignment-to-user-groups.md"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5441"
+}

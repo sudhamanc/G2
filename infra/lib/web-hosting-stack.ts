@@ -15,6 +15,9 @@ import { USER_POOL_DOMAIN } from './identity-stack';
 
 const WEB_ACL_NAME = 'galaxy-dev-web';
 
+/** The AppSync Events realtime address shape: `wss://<host>/event/realtime` (ADV-4). */
+const LIVE_CHANNEL_URL_PATTERN = /^wss:\/\/[^/]+\/event\/realtime$/;
+
 /** API path prefixes, each served by the component API that owns it. */
 export interface WebHostingApis {
   readonly projectManagement: string;
@@ -23,6 +26,7 @@ export interface WebHostingApis {
   readonly orchestration: string;
   readonly productCatalog: string;
   readonly serviceCatalog: string;
+  readonly eventHub: string;
   readonly modelRegistry: string;
 }
 
@@ -33,18 +37,35 @@ const PREFIX: Record<keyof WebHostingApis, string> = {
   orchestration: '/tmf-api/processFlowManagement/*',
   productCatalog: '/tmf-api/productCatalogManagement/*',
   serviceCatalog: '/tmf-api/serviceCatalogManagement/*',
+  eventHub: '/tmf-api/event/*',
   modelRegistry: '/tmf-api/modelRegistryManagement/*',
 };
 
 export interface WebHostingStackProps extends cdk.StackProps {
-  /** Endpoints (`https://…`) of the APIs the two apps call. */
-  readonly apis: WebHostingApis;
+  /**
+   * Endpoints (`https://…`) of the APIs the two apps call. The event hub
+   * endpoint arrives as `eventHubApiEndpoint`, so it is not repeated here.
+   */
+  readonly apis: Omit<WebHostingApis, 'eventHub'>;
   readonly webClientClientId: string;
   /** Bucket the portal uploads documents to with presigned requests. */
   readonly documentsBucketName: string;
   /** Built app folders (`npm run build`). */
   readonly studioDist: string;
   readonly portalDist: string;
+  /**
+   * Event hub HTTP API endpoint (`eventHub.apiEndpoint`). Studio forwards
+   * `/tmf-api/event/*` to it on its own origin; the Portal does not.
+   */
+  readonly eventHubApiEndpoint: string;
+  /**
+   * AppSync Events realtime endpoint (`wss://<host>/event/realtime`, the
+   * `eventsRealtimeEndpoint` public identifier). When present the Portal's
+   * runtime config carries `VITE_APPSYNC_EVENTS_URL` and its CSP `connect-src`
+   * allows exactly `wss://<host>`; when absent the delivered banner and the
+   * ≤ 30 s fallback stand.
+   */
+  readonly portalLiveChannelUrl?: string;
 }
 
 /**
@@ -62,6 +83,13 @@ export class WebHostingStack extends cdk.Stack {
     const webAclArn = this.webAcl();
     const signIn = `https://${USER_POOL_DOMAIN}.auth.${this.region}.amazoncognito.com`;
     const documents = `https://${props.documentsBucketName}.s3.${this.region}.amazonaws.com`;
+    const liveChannelUrl = props.portalLiveChannelUrl;
+    if (liveChannelUrl !== undefined && !LIVE_CHANNEL_URL_PATTERN.test(liveChannelUrl)) {
+      // ADV-4: the host is derived by splitting the address, so its shape is checked at synth.
+      throw new Error(
+        'WebHostingStack: portalLiveChannelUrl must be the AppSync Events realtime address of the shape wss://<host>/event/realtime.',
+      );
+    }
 
     // The apps read this before they start. It holds public identifiers only.
     // "/" means the API paths are on the app's own origin.
@@ -75,16 +103,44 @@ export class WebHostingStack extends cdk.Stack {
 
     const studio = new WebApp(this, 'Studio', {
       dist: props.studioDist,
-      // Studio reaches identity-access same-origin through its own distribution (ADR-0048).
-      runtimeConfig: runtimeConfig({ ...baseConfig, VITE_IDENTITY_ACCESS_API_BASE_URL: '/', VITE_MODEL_REGISTRY_API_BASE_URL: '/' }),
+      // Studio reaches identity-access, the event hub and the model registry same-origin through its own
+      // distribution (ADR-0048).
+      runtimeConfig: runtimeConfig({
+        ...baseConfig,
+        VITE_IDENTITY_ACCESS_API_BASE_URL: '/',
+        VITE_EVENT_HUB_API_BASE_URL: '/',
+        VITE_MODEL_REGISTRY_API_BASE_URL: '/',
+      }),
       webAclArn,
       connect: [signIn],
-      apis: pick(props.apis, ['identityAccess', 'orchestration', 'productOrdering', 'productCatalog', 'serviceCatalog', 'modelRegistry']),
+      apis: pick(
+        { ...props.apis, eventHub: props.eventHubApiEndpoint },
+        [
+          'identityAccess',
+          'orchestration',
+          'productOrdering',
+          'productCatalog',
+          'serviceCatalog',
+          'eventHub',
+          'modelRegistry',
+        ],
+      ),
     });
+    // No CORS: the Portal talks to the event hub only through its own live socket.
+    const portalConnect = [signIn, documents];
+    if (liveChannelUrl !== undefined) portalConnect.push(`wss://${Fn.select(2, Fn.split('/', liveChannelUrl))}`);
     const portal = new WebApp(this, 'Portal', {
-      dist: props.portalDist, runtimeConfig: runtimeConfig(baseConfig), webAclArn,
-      connect: [signIn, documents],
-      apis: pick(props.apis, ['projectManagement', 'identityAccess', 'productOrdering']),
+      dist: props.portalDist,
+      runtimeConfig: runtimeConfig({
+        ...baseConfig,
+        ...(liveChannelUrl !== undefined ? { VITE_APPSYNC_EVENTS_URL: liveChannelUrl } : {}),
+      }),
+      webAclArn,
+      connect: portalConnect,
+      apis: pick(
+        { ...props.apis, eventHub: props.eventHubApiEndpoint },
+        ['projectManagement', 'identityAccess', 'productOrdering'],
+      ),
     });
 
     new cdk.CfnOutput(this, 'StudioUrl', { value: studio.url, description: 'Galaxy Studio' });

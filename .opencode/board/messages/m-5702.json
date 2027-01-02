@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T12:57:51.597Z",
+  "author": "delivery-planner",
+  "kind": "answer",
+  "thread": "m-5693",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Task 2.3 amended in openspec/changes/assign-projects-through-user-groups/tasks.md (line 57): [files: ...] now includes infra/lambda/migrations/tests/test_migrations.py as the twelfth target; the description adds updating the identity-access bundle test's CREATE-only DDL count to derive expected_create from the bundled .sql files (comment-stripped uppercase text starting with CREATE TABLE, CREATE INDEX or CREATE UNIQUE INDEX, mirroring infra/lambda/project-management-migrations/tests/test_migrations.py:129-142) and asserting len(ddl_statements) == expected_create instead of len(expected), keeping every other delivered assertion (parity, order, re-run no-op, partial re-run, async-index wait, bookkeeping, floor) exact; the verify now requires both uv run --directory infra/lambda/project-management-migrations pytest tests -q and uv run --directory infra/lambda/migrations pytest tests -q to pass with the derived CREATE count and the eleven SQL copies byte-identical, no runner code or other delivered file edited. infra/lambda/migrations is inside row 33 Writes (directory), so no reservation change. No other task, target or constraint changed. Checks: npx openspec validate assign-projects-through-user-groups --strict passes; dispatch consolidate-requirements-and-close-stakeholder-gaps --build assign-projects-through-user-groups succeeds with 2.3 listing all 12 targets including infra/lambda/migrations/tests/test_migrations.py. Marking fixed; devops-engineer verifies and closes after the test passes.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5702"
+}

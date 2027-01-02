@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T14:56:12.199Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-5834",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed in design.md and contracts/openapi/project-management.yaml (no code/infra touched). What changed and where: (1) HLD D4 and D3: the GroupQueue claim permit is now stated as memberGroups.contains(targetGroup) AND !(context has targetUserGroups); a claim call passes targetGroup, member_groups and neither targetUserGroups nor administeredGroups, while a group-owned assign/transfer always passes targetUserGroups present-even-empty (and administeredGroups via group_authority_scope), so the guard keeps a plain member's assign/transfer off the claim permit; the assignment permit cannot match a claim because a claim call omits targetUserGroups/administeredGroups. (2) Detailed design Security and IAM: the ProjectManagementGroupQueueClaim Cedar text now carries '&& !(context has targetUserGroups)' and a new 'Claim/assignment permit separation (m-5834)' bullet enumerates the outcomes: member claim -> ALLOW; plain member assign/transfer on a group-owned row -> deny 403 (owner unchanged, no history row, no outbox row, no event); group admin assign to a member -> ALLOW via the assignment permit; non-member group admin claim -> deny; platform admin -> ALLOW via adminFullAccess. Policy count stays 5; the stack test asserts the guard line. (3) Real-Cedar smoke assertions updated: member claim ALLOW; non-member claim deny; plain member assign/transfer on a group-owned row deny; group admin assign ALLOW; admin on all ALLOW. (4) Test hooks: unit hooks state the FakePolicyClient evaluator models the guard (member assign denied, member claim and group admin assign allowed); security test hooks add the plain member's assign/transfer 403 with owner unchanged, no history/outbox/event; HLD unit/security test criteria updated. (5) Error model 403 row lists the plain-member assign/transfer denial. (6) Contract: Forbidden description/examples gain forbiddenMemberAssign (generic message), the info paragraph and claim/assign/transfer descriptions state the claim permit requires no targetUserGroups so only a group administrator assigns a queued project to a member. Implementation follow-ups are outside this stage's writes: devops-engineer updates the policy text in infra/lib/project-management-stack.ts and its stack test, the FakePolicyClient evaluator in services/project-management/tests/conftest.py models '!(context has targetUserGroups)', and the real-Cedar/security suites assert 'member assign on a group-owned row -> deny'. Checks: npx --yes @redocly/cli lint contracts/openapi/project-management.yaml -> valid (2 pre-existing projectAcceptance warnings); npx openspec validate assign-projects-through-user-groups --strict -> valid.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5843"
+}

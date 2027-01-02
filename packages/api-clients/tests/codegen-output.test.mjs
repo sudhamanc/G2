@@ -1,6 +1,6 @@
 // Smoke test for the codegen output (add-project-reporting-and-appointments task
 // 1.2; revised-spec regeneration add-pm-assignment-and-checklists task 10.7;
-// add-user-groups task 1.3).
+// add-user-groups task 1.3; assign-projects-through-user-groups task 1.3).
 // Guards that the generated clients track the contract: the new appointment /
 // jeopardy-summary / status-report schemas and operations must be present in
 // the generated types, the revised project-management 1.5.0 and identity-access
@@ -8,8 +8,12 @@
 // without checklist items, closure gate 409 reasons and closure-template
 // invariant, explicit-template selection, camelCase role identifiers), the
 // identity-access 1.3.0 user-group operations/schemas and `GET /user` search
-// parameter and the party-account 1.0.1 coverage-basis JSDoc refresh must be
-// reflected, and every contract must have a client factory.
+// parameter, the party-account 1.0.1 coverage-basis JSDoc refresh, and the
+// assign-projects-through-user-groups 1.6.0 project-management / 1.4.0
+// identity-access shapes (group queue, eligible assignment targets, owner
+// display names, group-target assignment commands and rules, the `ownerGroupId`
+// filter, the user display name and group memberships, the `deleteUserGroup`
+// 409) must be reflected; every contract must have a client factory.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -41,6 +45,14 @@ function schemaBlock(source, schema) {
   const rest = source.slice(start + 1);
   const next = rest.search(/\n        [A-Za-z][A-Za-z0-9]*: /);
   return next === -1 ? rest : rest.slice(0, next);
+}
+
+/** Extract one single-line generated parameter type from the `components.parameters` interface. */
+function parameterBlock(source, parameter) {
+  const start = source.indexOf(`        ${parameter}:`);
+  assert.ok(start !== -1, `expected parameter ${parameter} in generated output`);
+  const end = source.indexOf('\n', start);
+  return source.slice(start, end === -1 ? undefined : end);
 }
 
 /** Extract the JSDoc description emitted above a path operation's `operations["..."]` link. */
@@ -291,8 +303,265 @@ test('generated identity-access listUser exposes the search query parameter', ()
     'expected the status query parameter to remain on listUser',
   );
   assert.ok(
-    listUser.includes("Case-insensitive substring of the user's email"),
-    'expected search to document the email substring matching rule',
+    listUser.includes("Case-insensitive substring of the user's recorded name or email"),
+    'expected search to document the recorded-name-or-email substring matching rule',
+  );
+  assert.ok(
+    listUser.includes('never matches the user identifier'),
+    'expected search to document that the user identifier is never matched',
+  );
+});
+
+test('generated project-management types include the 1.6.0 group queue and assignment target schemas', () => {
+  for (const schema of [
+    'GroupQueueEntry:',
+    'GroupQueueEntryCollection:',
+    'AssignmentTargetEntry:',
+    'AssignmentTargetEntryCollection:',
+    'UserGroupNameRef:',
+  ]) {
+    assert.ok(pm.includes(schema), `expected schema ${schema.replace(/:$/, '')} in generated project-management types`);
+  }
+  const entry = schemaBlock(pm, 'GroupQueueEntry');
+  assert.ok(entry.includes('ownerGroupId: string;'), 'expected GroupQueueEntry.ownerGroupId');
+  assert.ok(entry.includes('ownerGroupName: string;'), 'expected GroupQueueEntry.ownerGroupName');
+  assert.ok(entry.includes('ownerDisplayName?: string;'), 'expected GroupQueueEntry.ownerDisplayName');
+  assert.ok(entry.includes('customerExternalId: string;'), 'expected GroupQueueEntry.customerExternalId');
+  assert.ok(!/\bsites\??:/.test(entry), 'expected no sites member on GroupQueueEntry');
+  assert.ok(!/\btasks\??:/.test(entry), 'expected no tasks member on GroupQueueEntry');
+  const target = schemaBlock(pm, 'AssignmentTargetEntry');
+  assert.ok(target.includes('id: string;'), 'expected AssignmentTargetEntry.id');
+  assert.ok(target.includes('kind: "person" | "group";'), 'expected AssignmentTargetEntry.kind person|group');
+  assert.ok(target.includes('displayName: string;'), 'expected AssignmentTargetEntry.displayName');
+  assert.ok(
+    target.includes('userGroups?: components["schemas"]["UserGroupNameRef"][]'),
+    'expected AssignmentTargetEntry.userGroups to be an array of UserGroupNameRef',
+  );
+  const groupRef = schemaBlock(pm, 'UserGroupNameRef');
+  assert.ok(groupRef.includes('id: string;'), 'expected UserGroupNameRef.id');
+  assert.ok(groupRef.includes('name: string;'), 'expected UserGroupNameRef.name');
+});
+
+test('generated project-management types carry the 1.6.0 owner display fields', () => {
+  const project = schemaBlock(pm, 'CustomerProject');
+  assert.ok(
+    project.includes('readonly ownerGroupId?: string | null;'),
+    'expected CustomerProject.ownerGroupId readOnly',
+  );
+  assert.ok(
+    project.includes('readonly ownerGroupName?: string | null;'),
+    'expected CustomerProject.ownerGroupName readOnly',
+  );
+  assert.ok(
+    project.includes('readonly ownerDisplayName?: string | null;'),
+    'expected CustomerProject.ownerDisplayName readOnly',
+  );
+  const task = schemaBlock(pm, 'ProjectTask');
+  assert.ok(
+    task.includes('readonly ownerDisplayName?: string | null;'),
+    'expected ProjectTask.ownerDisplayName readOnly',
+  );
+  for (const schema of ['OverdueTask', 'MyFollowUpProject', 'MyFollowUpTask']) {
+    const block = schemaBlock(pm, schema);
+    assert.ok(
+      block.includes('readonly ownerDisplayName?: string | null;'),
+      `expected ${schema}.ownerDisplayName readOnly`,
+    );
+  }
+});
+
+test('generated project-management types include the 1.6.0 group queue and assignment target operations', () => {
+  for (const op of ['listGroupQueue', 'listAssignmentTarget']) {
+    assert.ok(pm.includes(`    ${op}: {`), `expected operation ${op} in generated project-management types`);
+  }
+  const groupQueue = operationBlock(pm, 'listGroupQueue');
+  assert.ok(
+    groupQueue.includes('components["schemas"]["GroupQueueEntryCollection"]'),
+    'expected listGroupQueue to return GroupQueueEntryCollection',
+  );
+  assert.ok(
+    groupQueue.includes('components["parameters"]["GroupQueueIdFilter"]'),
+    'expected listGroupQueue to take the GroupQueueIdFilter parameter',
+  );
+  assert.ok(
+    groupQueue.includes('components["parameters"]["GroupQueueEntryFields"]'),
+    'expected listGroupQueue to take the GroupQueueEntryFields parameter',
+  );
+  assert.ok(
+    groupQueue.includes('403: components["responses"]["Forbidden"]'),
+    'expected listGroupQueue to declare the 403 Forbidden response',
+  );
+  assert.ok(
+    groupQueue.includes('503: components["responses"]["ServiceUnavailable"]'),
+    'expected listGroupQueue to declare the 503 ServiceUnavailable response',
+  );
+  assert.ok(
+    operationDescription(pm, 'listGroupQueue').includes('readProjectData'),
+    'expected listGroupQueue to document the readProjectData policy action on GroupQueue',
+  );
+  const targets = operationBlock(pm, 'listAssignmentTarget');
+  assert.ok(
+    targets.includes('components["schemas"]["AssignmentTargetEntryCollection"]'),
+    'expected listAssignmentTarget to return AssignmentTargetEntryCollection',
+  );
+  for (const parameter of [
+    'CustomerProjectIdFilter',
+    'ProjectTaskIdFilter',
+    'AssignmentTargetKindFilter',
+    'AssignmentTargetSearch',
+    'AssignmentTargetFields',
+  ]) {
+    assert.ok(
+      targets.includes(`components["parameters"]["${parameter}"]`),
+      `expected listAssignmentTarget to take the ${parameter} parameter`,
+    );
+  }
+  assert.ok(
+    targets.includes('404: components["responses"]["NotFound"]'),
+    'expected listAssignmentTarget to declare the 404 NotFound response',
+  );
+  assert.ok(
+    targets.includes('503: components["responses"]["ServiceUnavailable"]'),
+    'expected listAssignmentTarget to declare the 503 ServiceUnavailable response',
+  );
+  assert.ok(
+    operationDescription(pm, 'listAssignmentTarget').includes('readAssignmentTarget'),
+    'expected listAssignmentTarget to document the readAssignmentTarget policy action',
+  );
+});
+
+test('generated project-management assignment parameters, filters and field allow-lists are extended', () => {
+  assert.ok(
+    parameterBlock(pm, 'OwnerGroupIdFilter').includes('string'),
+    'expected OwnerGroupIdFilter parameter type in generated project-management types',
+  );
+  assert.ok(
+    parameterBlock(pm, 'GroupQueueIdFilter').includes('string'),
+    'expected GroupQueueIdFilter parameter type in generated project-management types',
+  );
+  assert.ok(
+    parameterBlock(pm, 'ProjectTaskIdFilter').includes('string'),
+    'expected ProjectTaskIdFilter parameter type in generated project-management types',
+  );
+  const kind = parameterBlock(pm, 'AssignmentTargetKindFilter');
+  assert.ok(
+    kind.includes('"person"') && kind.includes('"group"'),
+    'expected AssignmentTargetKindFilter to expose person and group',
+  );
+  assert.ok(
+    parameterBlock(pm, 'AssignmentTargetSearch').includes('string'),
+    'expected AssignmentTargetSearch parameter type in generated project-management types',
+  );
+  const projectFields = parameterBlock(pm, 'CustomerProjectFields');
+  for (const field of ['"ownerGroupId"', '"ownerGroupName"', '"ownerDisplayName"']) {
+    assert.ok(projectFields.includes(field), `expected CustomerProjectFields to include ${field}`);
+  }
+  assert.ok(
+    parameterBlock(pm, 'ProjectTaskFields').includes('"ownerDisplayName"'),
+    'expected ProjectTaskFields to include "ownerDisplayName"',
+  );
+  assert.ok(
+    parameterBlock(pm, 'OverdueTaskFields').includes('"ownerDisplayName"'),
+    'expected OverdueTaskFields to include "ownerDisplayName"',
+  );
+  assert.ok(
+    parameterBlock(pm, 'ProjectAssignmentRuleFields').includes('"targetGroupId"'),
+    'expected ProjectAssignmentRuleFields to include "targetGroupId"',
+  );
+  const queueFields = parameterBlock(pm, 'GroupQueueEntryFields');
+  assert.ok(queueFields.includes('"ownerGroupName"'), 'expected GroupQueueEntryFields to include "ownerGroupName"');
+  assert.ok(
+    queueFields.includes('"ownerDisplayName"'),
+    'expected GroupQueueEntryFields to include "ownerDisplayName"',
+  );
+  const targetFields = parameterBlock(pm, 'AssignmentTargetFields');
+  assert.ok(targetFields.includes('"displayName"'), 'expected AssignmentTargetFields to include "displayName"');
+  assert.ok(targetFields.includes('"userGroups"'), 'expected AssignmentTargetFields to include "userGroups"');
+  const unassignedFields = parameterBlock(pm, 'UnassignedQueueEntryFields');
+  assert.ok(
+    !unassignedFields.includes('"ownerGroupId"') && !unassignedFields.includes('"ownerDisplayName"'),
+    'expected UnassignedQueueEntryFields to stay unchanged',
+  );
+  const listProjects = operationBlock(pm, 'listCustomerProject');
+  assert.ok(
+    listProjects.includes('ownerGroupId?: components["parameters"]["OwnerGroupIdFilter"]'),
+    'expected listCustomerProject to take the ownerGroupId filter parameter',
+  );
+  const groupQueue = operationBlock(pm, 'listGroupQueue');
+  assert.ok(
+    groupQueue.includes('groupId?: components["parameters"]["GroupQueueIdFilter"]'),
+    'expected listGroupQueue to take the groupId filter parameter',
+  );
+  const targets = operationBlock(pm, 'listAssignmentTarget');
+  assert.ok(
+    targets.includes('customerProjectId?: components["parameters"]["CustomerProjectIdFilter"]'),
+    'expected listAssignmentTarget to take the customerProjectId query parameter',
+  );
+  assert.ok(
+    targets.includes('projectTaskId?: components["parameters"]["ProjectTaskIdFilter"]'),
+    'expected listAssignmentTarget to take the projectTaskId query parameter',
+  );
+  assert.ok(
+    targets.includes('kind?: components["parameters"]["AssignmentTargetKindFilter"]'),
+    'expected listAssignmentTarget to take the kind query parameter',
+  );
+  assert.ok(
+    targets.includes('search?: components["parameters"]["AssignmentTargetSearch"]'),
+    'expected listAssignmentTarget to take the search query parameter',
+  );
+});
+
+test('generated project-management assignment commands and rules carry the group target', () => {
+  const command = schemaBlock(pm, 'ProjectAssignmentCommand');
+  assert.ok(command.includes('targetOwner?: string;'), 'expected ProjectAssignmentCommand.targetOwner optional');
+  assert.ok(command.includes('targetGroupId?: string;'), 'expected ProjectAssignmentCommand.targetGroupId optional');
+  const rule = schemaBlock(pm, 'ProjectAssignmentRule');
+  assert.ok(rule.includes('targetUserId?: string | null;'), 'expected ProjectAssignmentRule.targetUserId nullable');
+  assert.ok(rule.includes('targetGroupId?: string | null;'), 'expected ProjectAssignmentRule.targetGroupId nullable');
+  const create = schemaBlock(pm, 'ProjectAssignmentRuleCreate');
+  assert.ok(create.includes('targetUserId?: string;'), 'expected ProjectAssignmentRuleCreate.targetUserId optional');
+  assert.ok(create.includes('targetGroupId?: string;'), 'expected ProjectAssignmentRuleCreate.targetGroupId optional');
+  const patch = schemaBlock(pm, 'ProjectAssignmentRulePatch');
+  assert.ok(patch.includes('targetUserId?: string | null;'), 'expected ProjectAssignmentRulePatch.targetUserId nullable');
+  assert.ok(patch.includes('targetGroupId?: string | null;'), 'expected ProjectAssignmentRulePatch.targetGroupId nullable');
+});
+
+test('generated identity-access 1.4.0 user shapes carry the display name and group memberships', () => {
+  assert.ok(identity.includes('UserGroupNameRef:'), 'expected UserGroupNameRef schema in generated identity-access types');
+  const groupRef = schemaBlock(identity, 'UserGroupNameRef');
+  assert.ok(groupRef.includes('id: string;'), 'expected UserGroupNameRef.id');
+  assert.ok(groupRef.includes('name: string;'), 'expected UserGroupNameRef.name');
+  const user = schemaBlock(identity, 'User');
+  assert.ok(user.includes('readonly displayName?: string;'), 'expected User.displayName readOnly');
+  assert.ok(
+    user.includes('userGroups?: components["schemas"]["UserGroupNameRef"][]'),
+    'expected User.userGroups to be an array of UserGroupNameRef',
+  );
+  const memberRef = schemaBlock(identity, 'UserGroupMemberRef');
+  assert.ok(memberRef.includes('readonly displayName?: string;'), 'expected UserGroupMemberRef.displayName readOnly');
+  const member = schemaBlock(identity, 'UserGroupMember');
+  assert.ok(member.includes('readonly displayName?: string;'), 'expected UserGroupMember.displayName readOnly');
+  assert.ok(
+    operationDescription(identity, 'getUser').includes('displayName'),
+    'expected getUser to document the resolved displayName',
+  );
+  assert.ok(
+    operationDescription(identity, 'getUser').includes('userGroups'),
+    'expected getUser to document the userGroups memberships',
+  );
+});
+
+test('generated identity-access deleteUserGroup declares the GroupOwnsProjects 409', () => {
+  const deleteGroup = operationBlock(identity, 'deleteUserGroup');
+  assert.ok(deleteGroup.includes('409: {'), 'expected deleteUserGroup to declare the 409 response');
+  assert.ok(deleteGroup.includes('GroupOwnsProjects'), 'expected deleteUserGroup 409 to name GroupOwnsProjects');
+  assert.ok(
+    deleteGroup.includes('components["schemas"]["Error"]'),
+    'expected deleteUserGroup 409 to return the TMF Error schema',
+  );
+  assert.ok(
+    identity.includes('deleting a user group that owns a project'),
+    'expected the shared Conflict response description to cover GroupOwnsProjects',
   );
 });
 

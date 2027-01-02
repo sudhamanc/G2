@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T10:24:30.914Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: hld PASS from solution-architect",
+  "body": "HLD written for the validated requirements: ownership field shape (owner_group_id beside owner_user_id, one owner at a time), group-admin assignment authority in Cedar (GroupQueue/GroupTarget, opt-in memberGroups/targetUserGroups context), group queue and eligible-target lists served by project-management from the directory mirror, owner display names resolved at read time (recorded name, else email, else identifier), rules targeting a group (admin only), the 409 group-deletion guard via a forwarded-token read of the existing project-management API using the existing SSM endpoint parameter, the task default, refusal statuses, and the hosting wiring (WebHostingStack props; Studio /tmf-api/event/* and event hub base '/'; Portal live-channel key and CSP; the two additive galaxy.ts lines as the change's own LAST infra task under the coordinator's turn rule). ADV-2 answered: the read-only orderId filter on listMilestone is NOT needed and is left out. ADR-0053 records the architectural decisions. Remaining risk: the galaxy.ts turn for the last infra task and the sub-second concurrent assignment-vs-group-delete write skew (accepted, flagged for the threat model).",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "6c070344-96e3-491f-b4b2-da8585aa2beb",
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5446"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T03:52:05.311Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: archived; verify blocked on roadmap row 33 studio capability",
+  "body": "",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "archive",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6411"
+}

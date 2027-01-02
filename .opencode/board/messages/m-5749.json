@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T13:27:29.571Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from devops-engineer",
+  "body": "Extended the dev seed script for the group scenario: Connectivity PMs (admin pm-1, members pm-2 and pm-noemail, covers customer-b) and Field Services (admin pm-3, member pm-2, covers customer-a) created with POST /userGroup and memberships with POST /userGroupMember; projects proj-1 unassigned, proj-2 assigned to g-1 via targetGroupId, proj-3 assigned to pm-1 via targetOwner, a closed project (mandatory closure items completed, customer acceptance captured, state closed) and an overdue task on proj-3; fixtures pm-noemail (no name/email), ops-1 (only orderOperations) and u-9 deactivated. In-process FakeApi/FakeDirectory extended for the new endpoints and display names; --self-check asserts every seeded row and that a second run issues no creates or writes. Remaining risk: the live path (closure gate, targetGroupId assign, userGroup routes, Cognito provisioning of pm-noemail/u-9) is exercised only against the fake until the deploy-stage release.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "a0fa481d-74f7-4529-b1e6-72248933a7a8",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5749"
+}

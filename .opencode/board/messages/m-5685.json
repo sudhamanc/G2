@@ -1,0 +1,27 @@
+{
+  "ts": "2027-01-01T12:50:06.142Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: Task 6.1 additive Cedar reference-schema entries in Identity stack",
+  "body": "Task 6.1 build complete (test-first). Files changed: infra/lib/identity-stack.ts (Cedar reference schema only) and infra/test/identity-stack.test.ts. Changes: added action readAssignmentTarget (principalTypes ['User'], resourceTypes ['AssignmentTarget']); readProjectData.appliesTo.resourceTypes becomes ['ProjectCollection','ProjectRecord','UnassignedQueue','MyFollowUps','GroupQueue']; manageProjectAssignment.appliesTo.resourceTypes becomes ['ProjectRecord','ProjectAssignmentRule','ProjectChecklistTemplate','UnassignedQueue','GroupQueue','GroupTarget']; added entityTypes GroupQueue, GroupTarget, AssignmentTarget. No policy added in Identity stack (count stays 23, delivered statements untouched), validationSettings.mode stays OFF. Risky spots: resourceTypes ordering must keep the pinned drift fragment exact (tests/security/test_pm_assignment_policy.py: 'resourceTypes: [\"ProjectCollection\"...]' line with GroupQueue appended; that delivered test is updated by task 8.3, not here); no GroupTarget permit text may be added in this stack. What to check: delivered Cedar entries/policies byte-identical apart from the additive edits; new test assertions for the action/entity types/arrays and the 60-action count; no file outside the two targets changed. Checks run: npm --prefix infra test -- --runInBand test/identity-stack.test.ts PASS (65/65), npm --prefix infra run typecheck PASS, npm --prefix infra run lint PASS, npm --prefix infra run synth Galaxy-dev-Identity exit 0 (cdk-nag clean).",
+  "refs": [
+    "infra/lib/identity-stack.ts",
+    "infra/test/identity-stack.test.ts"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5685",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2027-01-01T18:33:36.393Z"
+}

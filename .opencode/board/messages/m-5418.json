@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T09:59:05.541Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-5267",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "VAL-5 fixed to the project owner's authorized rule (one extra cycle, 2027-01-01). Verified the finding against the requirement text and its scenarios: sentences 2 and 3 both applied to a non-member target, while the scenarios require 403 for a non-member ('Group admin cannot assign to a user who is not a member of the group', 'A non-member target is named in the group refusal') and 400 InvalidTarget for an ineligible member ('Group admin assigning to an ineligible member is refused'). Change, one sentence only, in openspec/changes/assign-projects-through-user-groups/specs/project-management/spec.md requirement 'Group admins assign their groups' projects to group members' (line 348): the normative text now reads 'An admin of a user group SHALL assign a project in that group's queue to a member of the group. A target who is not a member MUST get 403; a member target who is not active, lacks the project-manager role or does not cover the project's customer MUST get 400 `InvalidTarget`. A group admin MUST NOT assign a project outside their groups' queues or a project owned by a person; each MUST get 403. Commands accept an `Idempotency-Key`; repeats MUST return the original result.' Membership of the target is now stated as the 403 (authority) condition and eligibility of a member as the 400 InvalidTarget (target) condition; the 'to a user outside the group' clause moved into the 403 rule it now shares. No scenario, no other requirement and no other behavior changed (the five non-member/eligibility/transfer/'owned by a person' scenarios and the four positive scenarios read exactly as before; the failure-message clause stays in 'Assignment refusals name the failing condition'). proposal.md Assumptions 'Refusal detail (proposal)' gained one clarifying parenthetical ('403 for a caller without authority — which includes a group admin naming a target who is not a member of the group they administer —') so the assumption matches the rule; nothing else in the proposal changed. npx openspec validate assign-projects-through-user-groups --strict: 'Change 'assign-projects-through-user-groups' is valid', exit 0.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5418"
+}

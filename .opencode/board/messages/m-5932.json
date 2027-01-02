@@ -1,0 +1,32 @@
+{
+  "ts": "2027-01-01T16:09:23.764Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: psycopg uuid.UUID leaks into group-owner resources and events -> 500 on assign/claim/rule",
+  "body": "Integration suite tests/integration/test_assign_through_groups.py runs the real project_management router over a local PostgreSQL cluster with the real migrations (0160-0169, 0022) via a PgProvider (same psycopg path as DSQL). 5 legs 500 with TypeError: Object of type UUID is not JSON serializable: (1) POST assign to targetGroupId / POST claim from a group queue / read of a group-owned project: services/project-management/src/project_management/events.py:242 project_to_resource puts the raw owner_group_id (uuid.UUID from psycopg) into ownerGroupId; handler.py response json.dumps(default=json_default) raises. (2) claim of a group-owned project (and group->group assign/transfer): domain/assignment.py:505-528 passes previous_owner_group_id = row.get('owner_group_id') (uuid.UUID) into events.write_project_assignment_change_event -> project_assignment_change_spec:511 -> galaxy_common.events.build_envelope json.dumps raises inside the transaction (services/project-management/src/project_management/domain/assignment.py:517). The same raw-UUID path covers rule target_group_id: assignment.py:787 _rule_resource targetGroupId and the rule assignment event (target_group_id from project_assignment_rule row) as well as group->group previous owner. Fakedb service tests return strings, so unit tests miss it; the delivered local PG harness never exercised owner_group_id. Fix: coerce uuid.UUID to str at the resource/event boundary (ownerGroupId, ownerGroupName fallback, previousOwnerGroupId, targetGroupId, and row owner_group_id reads in domain/assignment.py), or register a text cast. Repro: uv run pytest tests/integration/test_assign_through_groups.py -q (5 failed, 4 passed). Delivered tests/integration/test_pm_assignment_local.py stays green (8 passed).",
+  "refs": [
+    "services/project-management/src/project_management/events.py",
+    "services/project-management/src/project_management/domain/assignment.py",
+    "services/project-management/src/project_management/assignment.py",
+    "tests/integration/test_assign_through_groups.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "blocker",
+  "owner": "backend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-5932",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2027-01-01T16:43:11.679Z",
+  "verifiedBy": "test-engineer",
+  "verifiedTs": "2027-01-01T17:16:32.258Z",
+  "closedTs": "2027-01-01T17:16:33.182Z"
+}

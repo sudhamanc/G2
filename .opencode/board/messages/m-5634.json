@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T12:19:26.442Z",
+  "author": "delivery-planner",
+  "kind": "answer",
+  "thread": "m-5593",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Row 33 Writes extended on main (9ec87ce1) is merged into this branch. tasks.md now has 45 tasks in 13 groups: new group 8 (Harness updates and delivered-test alignment) adds 8.1 [test-engineer] tests/contract/identity_wsgi.py + tests/contract/test_user_groups.py + tests/security/test_user_groups.py (healthy deletion-guard default: GALAXY_PM_API_ENDPOINT_PARAMETER, validated SSM value, project-management double 200 X-Total-Count 0; delivered 204 assertions verbatim; 409 GroupOwnsProjects and fail-closed 503 in NEW separate tests), 8.2 [test-engineer] tests/contract/project_management_wsgi.py (new tables/columns, display names, group rows, opt-in group context, groupQueue and assignmentTarget reads), 8.3 [test-engineer] tests/security/test_pm_assignment_policy.py (only the pinned readProjectData.appliesTo.resourceTypes drift fragment to include GroupQueue), 8.4 [devops-engineer] infra/test/pm-assignment-config.test.ts (only policy count 15->20 with the five exact names and GALAXY_PM_API_ENDPOINT_PARAMETER in the 10-key identity-access router env set). Existing groups 8-12 shifted to 9-13; infra/bin/galaxy.ts stays the last infrastructure task (now 10.1), docs 12.1-12.4, deploy 13.1-13.2. apps/studio, tests/conftest.py and the walking-skeleton demo stay out of scope. Checks: npx openspec validate assign-projects-through-user-groups --strict passes; dispatch consolidate-requirements-and-close-stakeholder-gaps --build assign-projects-through-user-groups succeeds; every task owner, literal files inside the updated Writes, verify and req present. Decisions posted as m-5632 and m-5633.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5634"
+}

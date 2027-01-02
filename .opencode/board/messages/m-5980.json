@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T17:02:14.798Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: docs PASS from tech-writer",
+  "body": "Renamed every ADR-0053 reference to ADR-0055 in the three assigned docs (9 references: CHANGELOG.md 1, docs/runbooks/pm-assignment-and-checklists.md 7 across 6 lines including the ADR link, docs/demo/assign-projects-through-user-groups.md 3 across 2 lines including the ADR link). The runbook and demo now link to docs/adr/0055-project-assignment-to-user-groups.md, which exists. No file outside the three assigned files was modified; factory records and board messages were left untouched. Remaining risk: none.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "3876cff5-2c6a-49e7-88ec-eb91baee59a3",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5980"
+}

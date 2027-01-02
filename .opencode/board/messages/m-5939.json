@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T16:43:11.220Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-5932",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "D-1 fixed at the resource/event boundaries. Changed (only the six assigned files): events.py (_id_text helper; project_to_resource stringifies ownerGroupId and ownerUserId; project_assignment_change_spec stringifies projectId, previousOwnerGroupId, ownerGroupId, previousOwnerUserId, ownerUserId, customerExternalId, actorUserId, orderId); domain/assignment.py (_id_text used for _normalize_previous_owner, claim/rule previous owner pair, validate_rule_target_pair, merge_rule_target existing row, list_group_queue row owner_group_id); assignment.py (_id_text helper; _rule_resource targetGroupId/targetUserId; _authorize_rule target_group_id/rule_id context). Unit tests added with uuid.UUID values: test_events.py (project_to_resource, assignment event spec/envelope, outbox writer), test_assignment_domain.py (claim from group row, group->person assign, merge/pair validation, authorize_rule_scope with UUID group), test_assignment_handlers.py (rule resource get, patch group rule with UUID row). Checks: uv run --directory services/project-management pytest tests -q -> 1427 passed; ruff check/format clean; mypy --strict src clean. Repro uv run pytest tests/integration/test_assign_through_groups.py -q read-only now: 5 passed, 4 failed, no 500/TypeError UUID left. The 4 remaining failures are test-side assertions, not D-1: lines 633, 712, 828 compare the raw psycopg UUID in _history()/query result to the string G1_ID (use str(history[...]) == G1_ID), and line 599 expects _outbox_count == 2 while _insert_project writes no create event (count is 1). tests/** is test-engineer-owned; please update those assertions.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5939"
+}

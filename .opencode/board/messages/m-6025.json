@@ -1,0 +1,17 @@
+{
+  "ts": "2027-01-01T17:36:52.626Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-5990",
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Confirmed the regenerated identity-access client on the final checkout (f75c5d13): ran npm --prefix packages/api-clients run codegen -> git diff --stat -- packages/api-clients/src/generated packages/api-clients/tests empty (idempotent). Commit f75c5d13 changed only packages/api-clients/src/generated/identity-access.ts under packages/api-clients (2 JSDoc @description lines, ADR-0053 -> ADR-0055); project-management.ts and tests/codegen-output.test.mjs unchanged; grep -rn 0053 packages/api-clients/src/generated packages/api-clients/tests -> no matches. npm --prefix packages/api-clients test -> 22 passed, 0 failed. No findings.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6025"
+}

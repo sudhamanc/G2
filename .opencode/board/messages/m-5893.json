@@ -1,0 +1,26 @@
+{
+  "ts": "2027-01-01T15:28:57.932Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 8.4 pinned-value update in infra/test/pm-assignment-config.test.ts",
+  "body": "Task 8.4 updated only the pinned values in infra/test/pm-assignment-config.test.ts: DELIVERED_ENV_KEYS['identity_access.router.handler'] and the explicit envKeysOfHandler expectation gain GALAXY_PM_API_ENDPOINT_PARAMETER (exact 10-key sorted set); project-management Verified Permissions policy count 15 -> 20 and the sorted policyNames list gains projectManagementGroupQueueAssign, GroupQueueClaim, GroupQueueReadCollection, GroupQueueReadGroup, ReadAssignmentTarget. Risky spots: list sort order and exactness; verify the diff touches only those literals (8 insertions, 1 deletion). Checks run: npm --prefix infra test -- --runInBand test/pm-assignment-config.test.ts -> 17/17 PASS; eslint on the file exit 0; tsc --noEmit shows zero errors for this file (existing bin/galaxy.ts:996 eventHubApiEndpoint error belongs to pending task 10.1).",
+  "refs": [
+    "infra/test/pm-assignment-config.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5893",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2027-01-01T16:30:19.093Z"
+}

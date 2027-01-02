@@ -1,0 +1,25 @@
+{
+  "ts": "2027-01-01T10:49:36.137Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD contracts: additive project-management 1.6.0, identity-access 1.4.0, asyncapi 1.4.0",
+  "body": "Contracts are additive and version-bumped: project-management 1.5.0->1.6.0 adds CustomerProject ownerGroupId/ownerGroupName/ownerDisplayName, ProjectTask/OverdueTask/MyFollowUp ownerDisplayName, GroupQueueEntry (+ GET /groupQueue), AssignmentTargetEntry (+ GET /assignmentTarget with customerProjectId xor projectTaskId, kind person|group, search 1-100), ProjectAssignmentCommand targetOwner xor targetGroupId (both optional in schema, exactly-one enforced at the Pydantic boundary so existing targetOwner callers and the generated client are unchanged), ProjectAssignmentRule targetUserId nullable + targetGroupId nullable (exactly-one), the ownerGroupId filter on listCustomerProject, and extended shared BadRequest/Forbidden/Conflict/ServiceUnavailable examples naming the failing condition. identity-access 1.3.0->1.4.0 adds User displayName/userGroups, member displayName, search matching recorded name or email (never the user identifier), and the DELETE /userGroup/{id} 409 GroupOwnsProjects. asyncapi/project-management 1.3.0->1.4.0 adds ownerGroupId/previousOwnerGroupId (required-nullable) and nullable person owner fields to CustomerProjectAssignmentChangeEventBody.assignment; no new event type, channel or consumer; ADV-2 honoured - no orderId filter on listMilestone. Alternatives rejected: oneOf on the command body (makes targetOwner optional in the generated client and breaks existing callers); a separate group-assign route (two envelopes to keep in sync); new event types (bridge unchanged). Lint: redocly valid (PM: 2 pre-existing projectAcceptance warnings; IA: clean), asyncapi valid (1 pre-existing info), openspec validate --strict valid.",
+  "refs": [
+    "contracts/openapi/project-management.yaml",
+    "contracts/openapi/identity-access.yaml",
+    "contracts/asyncapi/project-management.yaml",
+    "openspec/changes/assign-projects-through-user-groups/design.md"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5470"
+}

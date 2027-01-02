@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T17:05:31.277Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from frontend-developer",
+  "body": "ADR-0055-client done: regenerated packages/api-clients from the updated contracts; only packages/api-clients/src/generated/identity-access.ts changed (2 JSDoc @description lines, ADR-0053 -> ADR-0055, no type or operation change). project-management.ts and codegen-output.test.mjs were unchanged (no 0053 text / no ADR assertion). Codegen is idempotent on a second run; grep 0053 returns nothing; api-clients lint, typecheck and 22/22 tests pass; no file outside the three targets changed.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "7458eccb-bd38-4945-ab22-7a610417420b",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5991"
+}

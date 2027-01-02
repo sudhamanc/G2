@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T12:35:25.170Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from backend-developer",
+  "body": "Task 1.2: authorize() gains keyword-only member_groups/target_user_groups (Cedar sets present even when empty, user principals only, both added to _RESERVED_CONTEXT_KEYS, defaults byte-identical with zero extra queries). Tests added to test_policy.py; full py-common suite 738 passed, ruff check/format and mypy --strict src clean. Remaining risk: none identified; sibling 1.1 files untouched.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "f37d94e6-86bb-4001-85b2-409306e94704",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5659"
+}

@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-02T04:12:37.597Z",
+  "author": "security-reviewer",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: repeat security review PASS on merged tree bef0e482/eed31516 (digest bff96773)",
+  "body": "Repeat review on HEAD eed31516 (= merge bef0e482 of origin/main 2872fcaf + board commits). Diff 30cb56bf..HEAD (non-board): archive move to openspec/changes/archive/2027-01-01-assign-projects-through-user-groups, openspec/specs sync for identity-access/project-management/project-portal/studio (15 added, 5 modified requirements; the four specs validate strict), roadmap docs, main's approved shared-dialog-styles change (packages/ui-kit/src/theme.css two @source lines; apps/project-portal/src/test/builtStyles.test.ts and apps/studio/src/test/builtStyles.test.ts). No services/contracts/infra/scripts/delivered-test change, no lock/package change, no CSP/CORS change; new files carry no secret (only the words 'design tokens' in a theme.css comment) and no assertion was weakened (test files only added). Fresh on this tree: security suites 54 passed; F-1 both orders 33/33; M-2 Studio security guard 15 passed; M-1 Studio contract guard 10 passed; both builtStyles tests 2/2 passed. Evidence digest bff96773721811adabf4b38212e4a5f77c7383603b700362b5776b027b7358b3 matched before and after; testRun c01e5c7d-895b-4701-9f74-9e575c235c81:1; validationRun 0d1e1b97-2242-48bf-8040-3c7df2758404:1. Threat-model hooks 1-15 stand; no live security check lost; F-1 resolved, m-6066 closed; advisories A-1 (m-6067) and A-2 (m-6068) stand. The archived factory/review-security.md stays as the pre-merge record (not edited).",
+  "refs": [
+    "packages/ui-kit/src/theme.css",
+    "apps/project-portal/src/test/builtStyles.test.ts",
+    "apps/studio/src/test/builtStyles.test.ts"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "security-reviewer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6449"
+}

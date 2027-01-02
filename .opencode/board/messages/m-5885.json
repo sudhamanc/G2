@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-01T15:23:23.221Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from frontend-developer",
+  "body": "Task 5.4 done: QueueView/OversightView/ProjectDetailView use EligibleTargetDialog (people picker with names and group names, admin group tab, no typed identifier input); refusals render via RefusalNotice with message/reason/correlation id and 403 access-refused; OversightView, OverdueView, FollowUpsView and project detail task lists render ownerDisplayName (ownerGroupName for group-owned, never ownerUserId/owner); read-only sees no mutating control. TargetOwnerDialog.tsx is now unused in apps/project-portal/src but left in place (out of write scope); thread m-5709 answered (m-5883). All 9 assigned files changed; no other file modified.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "7cf46e52-a745-437b-bd68-9ac15c22ec48",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5885"
+}

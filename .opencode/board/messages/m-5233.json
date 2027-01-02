@@ -1,0 +1,23 @@
+{
+  "ts": "2027-01-01T06:09:06.919Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Hosted Portal is given the live channel address; the address is a public identifier",
+  "body": "The hosted Project Portal learns the live event channel address from its deployment configuration at load, opens the live connection after sign-in, shows the live indicator instead of the 'Live updates are not configured' banner, and updates within seconds without a reload. The address is a public identifier only: no publishing key or secret enters the app configuration, bundle or logs. A deployment with no address keeps the delivered banner and 30-second refresh. Scope is the Project Portal only; Galaxy Studio's live configuration is not changed. Alternatives rejected: hard-coding the address in the bundle (breaks the no-deploy configuration rule); leaving the not-configured banner (the owner asked for live updates).",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/specs/project-portal/spec.md",
+    "openspec/changes/assign-projects-through-user-groups/proposal.md"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5233"
+}

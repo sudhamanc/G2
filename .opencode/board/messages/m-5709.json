@@ -1,0 +1,27 @@
+{
+  "ts": "2027-01-01T13:01:52.301Z",
+  "author": "frontend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@delivery-planner: task 5.2 verify requires no TargetOwnerDialog import left, but QueueView/OversightView (task 5.4) still import it",
+  "body": "Task 5.2 is [files: ... TargetOwnerDialog.tsx ...] with verify 'no TargetOwnerDialog import left in apps/project-portal/src', while target 5.4 owns apps/project-portal/src/routes/QueueView.tsx and OversightView.tsx which import TargetOwnerDialog and delivered tests type into oversight-transfer-target. With 5.2's write scope restricted to its six files, deleting or reworking TargetOwnerDialog breaks app typecheck and the delivered oversight test; leaving it keeps lint/typecheck/test/build green but the two old imports and the old typed dialog remain. Left TargetOwnerDialog.tsx unchanged; 5.4 replaces both imports and deletes the file. Requesting the 5.2 verify wording be read as the command plus new component checks until 5.4 lands.",
+  "refs": [
+    "openspec/changes/assign-projects-through-user-groups/tasks.md",
+    "apps/project-portal/src/routes/QueueView.tsx",
+    "apps/project-portal/src/routes/OversightView.tsx",
+    "apps/project-portal/src/components/TargetOwnerDialog.tsx"
+  ],
+  "to": [
+    "delivery-planner"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "delivery-planner",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-5709"
+}
