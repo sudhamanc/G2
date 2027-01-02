@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-02T03:42:07.911Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "D-SMOKE-1/D-SMOKE-2: smoke script expectations aligned to delivered error shapes",
+  "body": "Changed only scripts/smoke_assign_through_groups.py. D-SMOKE-1: require_message=False at the three bare-error checks — direct project read 403 (line 2925, expected_message dropped), group read 404 after deletion-guard delete (3322), cleanup delete 404 (2658). D-SMOKE-2: non-member claim now expects the ADV-7 wording \"Caller is not a member of the user group that owns project '<id>'\" (2974) with message_excludes=(TEMP_GROUP_NAME,) kept, docstring lines 20-24 updated. Fake API mirrors the live shape: bare 404 NotFound on identity-access group get/delete and fallback (1781/1807/1686/1664), bare 403 on the direct project read (1951), ADV-7 wording on the non-member claim (2337-2343) while the group_name_in_claim_refusal negative control still names the group. Verified: self-check red before the expectation fix (exit 1 with the fake in live shape), green after (exit 0, 23 PASS, 0 FAIL, 'smoke self-check PASS'); ruff check and ruff format --check clean; live smoke AWS_PROFILE=aws-toolkit .venv/bin/python scripts/smoke_assign_through_groups.py run once -> exit 0, 30 PASS, 0 FAIL, 'smoke checks PASS'. Risky spot: the fake's message-less 403/404 must stay aligned if the delivered error model changes; the negative controls still prove a group-naming claim refusal, missing correlation id and non-TMF body fail the run. Check: run the self-check and confirm the diff is one file (37+/12-).",
+  "refs": [
+    "scripts/smoke_assign_through_groups.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6400"
+}

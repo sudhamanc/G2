@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T03:42:21.522Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from devops-engineer",
+  "body": "Fixed both deploy-13.2 smoke-script findings in scripts/smoke_assign_through_groups.py only (37+/12-). D-SMOKE-1: require_message=False at the three bare-error checks (direct project read 403, group read 404 after deletion-guard delete, cleanup delete 404). D-SMOKE-2: non-member claim expects the documented ADV-7 wording \"Caller is not a member of the user group that owns project '<id>'\" with message_excludes=(TEMP_GROUP_NAME,) kept; docstring updated. The fake now returns the live shape (bare 403/404 without message; ADV-7 wording), red observed before the expectation fix (self-check exit 1) then green: --self-check 23 PASS, ruff clean. Live smoke once against dev a06da478: exit 0, 30 PASS, 0 FAIL ('smoke checks PASS').",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "f3c51cf6-a55e-4621-8928-b85f54fc8b02",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6401"
+}

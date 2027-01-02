@@ -17,8 +17,10 @@ offline ``--self-check`` against an in-process fake API (no network, no AWS):
    not cover the project's customer (``pm-noemail``) reads the queue entry but
    its direct project read stays 403 (the queue read grants no direct project
    access); ``GET /groupQueue`` for a non-member (``ops-1``) is 403;
-4. refusal legs: a non-member claim (``pm-3``) -> 403 with the generic message
-   naming no group; a member not covering the customer (``pm-noemail``) -> 400
+4. refusal legs: a non-member claim (``pm-3``) -> 403 naming the failing
+   condition in words without the group's identity (``Caller is not a member of
+   the user group that owns project '<id>'``, ADV-7; a group name or id never
+   appears); a member not covering the customer (``pm-noemail``) -> 400
    whose message names the customer; a group admin naming a non-member target
    -> 403; a non-admin naming a group target -> 403; every refusal changes no
    owner; each command sends an ``Idempotency-Key`` and every refusal is a TMF
@@ -1662,7 +1664,7 @@ class FakeSmokeApi:
             return self._project_management(
                 sub, method, segments, query, body, idempotency_key, corr
             )
-        return self._error(404, "NotFound", corr, "Resource not found")
+        return self._error(404, "NotFound", corr)
 
     # -- identity-access ------------------------------------------------
 
@@ -1684,7 +1686,7 @@ class FakeSmokeApi:
                 return self._get_group(sub, segments[1], corr)
             if method == "DELETE":
                 return self._delete_group(sub, segments[1], idempotency_key, corr)
-        return self._error(404, "NotFound", corr, "Resource not found")
+        return self._error(404, "NotFound", corr)
 
     def _create_group(
         self,
@@ -1779,7 +1781,9 @@ class FakeSmokeApi:
         group = self.groups.get(group_id)
         if "admin" in self._roles(sub):
             if group is None:
-                return self._error(404, "NotFound", corr, "Resource not found")
+                # The delivered identity-access 404 NotFound is a bare TMF Error
+                # (message omitted): mirror the live shape here.
+                return self._error(404, "NotFound", corr)
             return self._response(200, self._group_resource(group), corr)
         if group is not None and sub in group["admins"]:
             return self._response(200, self._group_resource(group), corr)
@@ -1803,7 +1807,9 @@ class FakeSmokeApi:
             )
         group = self.groups.get(group_id)
         if group is None:
-            return self._error(404, "NotFound", corr, "Resource not found")
+            # The delivered identity-access 404 NotFound is a bare TMF Error
+            # (message omitted): mirror the live shape here.
+            return self._error(404, "NotFound", corr)
         owned = sorted(
             (
                 project
@@ -1945,7 +1951,10 @@ class FakeSmokeApi:
                 if group and any(m["user"] == sub for m in group["members"]):
                     allowed = True
         if not allowed:
-            return self._error(403, "Forbidden", corr, GENERIC_DENIAL)
+            # A bare Cedar deny from galaxy_common.policy.authorize(): the
+            # delivered TMF Error carries code/reason only (the optional message
+            # is omitted). Mirror the live shape here.
+            return self._error(403, "Forbidden", corr)
         return self._response(200, self._project_resource(project), corr)
 
     def _paged(
@@ -2325,7 +2334,12 @@ class FakeSmokeApi:
                 member["user"] == sub for member in group["members"]
             )
             if not is_member and "admin" not in roles:
-                message = GENERIC_DENIAL
+                # ADV-7 (design.md:2070): the delivered claim refusal names the
+                # failing condition in words without the group's identity.
+                message = (
+                    "Caller is not a member of the user group that owns project "
+                    f"'{project_id}'"
+                )
                 if self.group_name_in_claim_refusal and group is not None:
                     message = f"Caller is not a member of user group '{group['name']}'"
                 return self._error(403, "Forbidden", corr, message)
@@ -2640,6 +2654,8 @@ def _cleanup(
             expected_status=404,
             expected_reason="NotFound",
             expected_correlation=corr,
+            # The delivered identity-access 404 NotFound is a bare TMF Error.
+            require_message=False,
         )
         if not_found:
             problems.append(
@@ -2904,7 +2920,9 @@ def run_smoke(
             expected_status=403,
             expected_reason="Forbidden",
             expected_correlation=corr,
-            expected_message=GENERIC_DENIAL,
+            # A bare Cedar deny from galaxy_common.policy.authorize(): the
+            # delivered TMF Error omits the optional message.
+            require_message=False,
         )
         verdict(
             "group queue: a member who does not cover the customer reads the "
@@ -2943,14 +2961,19 @@ def run_smoke(
             correlation_id=corr,
         )
         verdict(
-            "refusal: a non-member claim of a group-owned project is 403 with "
-            "the generic message naming no group (ADV-1)",
+            "refusal: a non-member claim of a group-owned project is 403 naming "
+            "the failing condition and no group (ADV-7/ADV-1)",
             tmf_error_problems(
                 response,
                 expected_status=403,
                 expected_reason="Forbidden",
                 expected_correlation=corr,
-                expected_message=GENERIC_DENIAL,
+                # ADV-7 (design.md:2070): the delivered claim refusal names the
+                # failing condition in words without the group's identity.
+                expected_message=(
+                    "Caller is not a member of the user group that owns project "
+                    f"'{project_id}'"
+                ),
                 message_excludes=(TEMP_GROUP_NAME,),
             ),
         )
@@ -3295,6 +3318,8 @@ def run_smoke(
             expected_status=404,
             expected_reason="NotFound",
             expected_correlation=corr,
+            # The delivered identity-access 404 NotFound is a bare TMF Error.
+            require_message=False,
         )
         verdict(
             "deletion guard: after reassignment the group owns no project and "
