@@ -103,8 +103,7 @@ mappings are **planned** per the [full-platform roadmap](docs/roadmap/full-platf
 
 Two views of the same system: **what it does** (functional) and **what it runs
 on** (technical). In both, solid boxes are built and running in dev, and dashed
-boxes are planned or still being released
-([full platform](docs/roadmap/full-platform.md)). Every external system is a
+boxes are planned ([full platform](docs/roadmap/full-platform.md)). Every external system is a
 simulator today.
 
 ### Functional view
@@ -279,7 +278,7 @@ flowchart TB
 
   subgraph agents["AI agents"]
     direction LR
-    RUNTIME["<b>Bedrock AgentCore Runtime</b><br/>Google ADK agents, Python"]
+    RUNTIME["<b>Bedrock AgentCore Runtime</b><br/>Google ADK, Python;<br/>a sample agent today"]
     GW["<b>AgentCore Gateway</b><br/>component APIs as MCP tools"]
     LLM["<b>LiteLLM</b><br/>model chosen in the model registry"]
     PROVIDER["<b>Any model provider</b>"]
@@ -303,15 +302,15 @@ flowchart TB
   BUS --> SQS
   COORD -->|start, signal| DUR
   DUR -->|call system| HUB
-  RUNTIME -.-> GW
-  RUNTIME -.-> LLM
-  LLM -.-> PROVIDER
+  RUNTIME --> GW
+  RUNTIME --> LLM
+  LLM --> PROVIDER
 
   clients -->|"pages, API calls and live updates"| edge
   clients -->|sign in| access
   edge -->|API calls with a JWT| api
   CPQ -->|product orders| api
-  agents -.->|approved tools only| api
+  agents -->|approved tools only| api
   api --> compute
   compute -->|check every request| access
   compute <-->|"publish and consume events"| messaging
@@ -324,10 +323,9 @@ flowchart TB
   classDef ext fill:#f3e5f5,stroke:#7b1fa2,color:#2a0a33
   classDef planned fill:#eceff1,stroke:#607d8b,color:#263238,stroke-dasharray:5 5
   class STUDIO,PORTAL client
-  class CPQ,EXT1,EXT2,EXT3,EXT4 ext
-  class CF,APPSYNC,COG,AVP,APIGW,FN,COORD,DUR,HUB,BUS,SQS,SCHED,CDK,OBS,LF aws
+  class CPQ,EXT1,EXT2,EXT3,EXT4,PROVIDER ext
+  class CF,APPSYNC,COG,AVP,APIGW,FN,COORD,DUR,HUB,BUS,SQS,SCHED,CDK,OBS,LF,RUNTIME,GW,LLM aws
   class SITE,DSQL,DDB,S3,SM store
-  class RUNTIME,GW,LLM,PROVIDER planned
   classDef layer fill:#fafafa,stroke:#b0bec5,color:#263238
   class clients,edge,access,api,compute,messaging,data,agents,external,operate layer
 ```
@@ -606,7 +604,8 @@ Status as of 2026-12-28, from the [roadmaps](docs/roadmap/),
 | Order operations, umbrella cockpit and project status screens (Studio and Portal) | **Deployed.** Open [Studio](https://d3ilccxboutahx.cloudfront.net) or the [Project Portal](https://d1c89ifg7dyng9.cloudfront.net) and sign in with a Galaxy account |
 | PM assignment queue, handoff and closure checklists | **Deployed, archived** |
 | Order reads limited to a project manager's assigned customers | **Deployed, archived** |
-| ADK agents, AgentCore Gateway, the rest of Studio and Portal, bulk operations and the other stakeholder gaps | **Planned** ([full platform](docs/roadmap/full-platform.md), [stakeholder gaps](docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md)) |
+| Agent runtime and AgentCore Gateway, with a sample agent | **Deployed, archived.** The live end-to-end agent checks are still to be run |
+| Component agents and the copilot, the rest of Studio and Portal, bulk operations and the other stakeholder gaps | **Planned** ([full platform](docs/roadmap/full-platform.md), [stakeholder gaps](docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md)) |
 
 ---
 
