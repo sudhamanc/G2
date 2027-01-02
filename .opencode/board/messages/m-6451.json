@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-02T04:13:56.187Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-12/CR-13 (nit): archived report headers bind the pre-merge tree 30cb56bf/aeee478d; merged-tree receipts bff96773/c01e5c7d cover HEAD eed31516",
+  "body": "Advisory nit (no action; archived reports are frozen per m-6444): the archived factory/review-code.md, review-security.md and test-report.md headers name the pre-merge tree (30cb56bf / digest aeee478d / testRun 303321bc), while the merged tree after origin/main 2872fcaf is bef0e482 (HEAD eed31516 board-only) with digest bff96773721811adabf4b38212e4a5f77c7383603b700362b5776b027b7358b3 and testRun c01e5c7d-895b-4701-9f74-9e575c235c81:1. The new receipts recorded on this tree cover it (m-6444). Verified in the repeat review: diff 30cb56bf..HEAD outside board/changes is only main's approved changes (packages/ui-kit/src/theme.css @source lines, the two apps builtStyles tests, the two roadmap docs) plus the archive move and the openspec/specs sync (15 added + 5 modified requirements; counts identity-access 22, project-management 58, project-portal 30, studio 34; all 136 delta scenarios present; no delta headers; four specs validate individually; archived change validates with 45/45 tasks checked); both builtStyles tests pass fresh 2/2 in each app; ui-kit build exit 0 and 147 tests pass; prior verdict, conflict reconciliation and advisories stand. CR-11 is resolved (deploy-report now records 13.2 PASS and post-fix live smoke 30 PASS exit 0, test-report cross-reference aligned). D-6 is resolved by main's approved fix (d86ea777/e2b6eeb1).",
+  "refs": [
+    "openspec/changes/archive/2027-01-01-assign-projects-through-user-groups/factory/review-code.md",
+    "openspec/changes/archive/2027-01-01-assign-projects-through-user-groups/factory/test-report.md",
+    "openspec/changes/archive/2027-01-01-assign-projects-through-user-groups/factory/review-security.md"
+  ],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6451"
+}
