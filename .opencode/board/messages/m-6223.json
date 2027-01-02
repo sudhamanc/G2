@@ -1,0 +1,25 @@
+{
+  "ts": "2027-01-02T01:12:24.035Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: post-archive test stage revalidation PASS — roadmap-only merge, digest 270ab2e6, all required suites green",
+  "body": "Post-archive test-stage revalidation PASS on tree HEAD 8671b480 (main merged at fe19ffe1 one-line roadmap change: row 8 Capabilities adds model-registry; change already archived and specs synced). Validation receipt 8955a15b-2e1f-4355-bdd0-c6a0eeac0573:1 confirmed; implementation digest 270ab2e608d3ef4cff05a3322a3eaebbb470bb6e792da20984994cfb53c6399c stable before and after all runs. No project files were edited by this stage; archived test-report.md is read-only and unchanged (it records the prior digest 2abb00c2 from the DOCKER-CMD run; the handoff carries the current digest 270ab2e6 and the CLI resolves the archive path). Fresh required suites on this exact tree: contract 23; integration 39 + 1 cloud skipped; security 30; combined integration+security 69 + 1 skipped both orders; combined contract+integration+security 92 + 1 skipped; sample-agent 810 passed 0 warnings at 94% lines; agent-tracing 98 passed at 97%; deterministic evals 6 passed/1 pending exit 0; infra full Jest 37 suites/876 passed; Studio security 15; plan-item-sites 61 (14+31+16, 39 unrelated idempotency UserWarnings); Studio contract 10/integration 9/Vitest 766 passed; Studio e2e 3 skipped env-gated; sample-agent ruff/format/mypy, agent-tracing ruff/mypy, infra/Studio lint and typecheck clean; openspec strict validation valid for synced ai-agents and model-registry specs and the archived change passes archived validation. Traceability check against archived report/specs: 58 scenarios (39 ai-agents + 19 model-registry) all present with 0 missing and RF-1..RF-5 present. What to check: digest change is attributable to the roadmap merge only; no code/test/report file changed; suite counts and traceability intact.",
+  "refs": [
+    "openspec/changes/add-agent-runtime-and-mcp-gateway/factory/test-report.md",
+    "openspec/changes/archive/2027-01-01-add-agent-runtime-and-mcp-gateway/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6223"
+}

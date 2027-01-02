@@ -107,7 +107,7 @@ The only deployment command form used: `node scripts/release.mjs apply --target=
 failed with `Galaxy-dev-AgentRuntime` `CREATE_FAILED` (runtime process exited
 unexpectedly; Dockerfile `CMD` used `uv run`), was fixed by `cbd5cb23`, re-tested
 and re-reviewed (code and security PASS). The empty `ROLLBACK_COMPLETE` stack
-was deleted by a person with the user's approval (`DELETE_COMPLETE` confirmed);
+was deleted by the supervising session, with the user's approval (`DELETE_COMPLETE` confirmed);
 this release created the stack cleanly. Board red flag **m-6177** raised by
 `devops-engineer` is answered and verified.
 
