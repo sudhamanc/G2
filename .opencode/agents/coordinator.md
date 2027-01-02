@@ -35,6 +35,9 @@ permissions:
     resource: "openspec/specs/*"
     effect: deny
   - action: "edit"
+    resource: "docs/roadmap/*.md"
+    effect: allow
+  - action: "edit"
     resource: ".factory"
     effect: deny
   - action: "edit"

@@ -92,9 +92,6 @@ permissions:
     resource: "openspec/specs/*"
     effect: deny
   - action: "edit"
-    resource: "openspec/changes/assign-projects-through-user-groups/factory/test-report.md"
-    effect: allow
-  - action: "edit"
     resource: ".factory"
     effect: deny
   - action: "edit"
@@ -394,9 +391,6 @@ permissions:
   - action: "shell"
     resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs dispatch *--release*"
     effect: deny
-  - action: "shell"
-    resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs validation check assign-projects-through-user-groups"
-    effect: allow
   - action: "shell"
     resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs evidence digest *"
     effect: allow
