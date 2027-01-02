@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T02:59:09.675Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: review-security PASS from security-reviewer",
+  "body": "Merged tree at HEAD 87695195 (docs-only merge of origin/main c4c716df) re-confirmed: git diff 6851193a..87695195 --name-status lists only docs/roadmap/full-platform.md (one Writes line adding docs/adr/0057), factory records and board messages; diff over infra services packages apps contracts scripts tests is empty, so the cycle-3 merged-tree PASS stands verbatim (hooks 1-15, additive hosting merge resolution with eventHub + modelRegistry prefixes/picks, Studio connect [signIn], Portal connect [signIn, documents] plus at most one guarded wss:// host, ADV-4 check, no CORS; synthesis inspection; reconciliation audit M-1/M-2/M-3). NO live security check was lost; the merge is additive. Fresh runs on 87695195: security suites 54 passed; F-1 both orders 33/33; M-2 Studio security guard 15; M-1 contract guard 10; contract 50; openspec valid. F-1 fixed, m-6066 closed; advisories A-1 (m-6067) and A-2 (m-6068) stand; D-6 out of scope. Digest bba2b8b2 matched before and after; testRun 240ab21f:1; validation 0d1e1b97:1. Remaining risk: RR-1..RR-11 and deploy 13.1-13.2 live items.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "a1eef669-8816-4ea5-ad15-69221130caa5",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6380"
+}

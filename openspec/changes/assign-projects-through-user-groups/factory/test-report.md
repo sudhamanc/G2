@@ -1,7 +1,8 @@
 # Test report: assign-projects-through-user-groups
 
-Verdict: **PASS** — merged-tree reconciliation run on HEAD `2f2a4f62` (merge of `origin/main`;
-the only commits beyond `5db599db` are the roadmap write-grant docs): this change's own suites
+Verdict: **PASS** — merged-tree reconciliation re-run on HEAD `87695195` (merge of
+`origin/main` `c4c716df`, a docs-only roadmap line, on top of the reconciled tree `6851193a`;
+no product, test, contract or infra file differs from `6851193a`): this change's own suites
 are all green (D-1..D-5 and F-1 remain fixed; task 10.1/11.1 verified; 136/136 traceability rows
 PASS, 0 unmapped), every changed package still exceeds the 80% line threshold (py-common 94%,
 identity-access 93%, project-management 92%, project-portal 89.3%), and the three main-merged
@@ -22,8 +23,8 @@ frontend-developer) remains open; the live hosted run against the released dev e
 belongs to deploy stage 13.2.
 
 Validation receipt: `0d1e1b97-2242-48bf-8040-3c7df2758404:1`
-Implementation digest: `d38eb0a34f033bd28b1c30dbc12184ec6261f5d6d47ce9492dd1559fa5eaa802`
-Run: 2027-01-02T02:15:05Z · `2f2a4f62` (branch `change/assign-projects-through-user-groups`; merged tree with the three reconciled main-merged test guards)
+Implementation digest: `bba2b8b2913dfcb9d5d4c2270a3ec711ddaf5fd53566d298f5095a7aaaf5d1e9`
+Run: 2027-01-02T02:56:17Z · `87695195` (branch `change/assign-projects-through-user-groups`; merged tree with the three reconciled main-merged test guards, plus origin/main `c4c716df` docs-only merge)
 
 ## Scope and changes under test
 
@@ -290,10 +291,10 @@ also maps to `INT-TARGET::test_rule_with_valid_covering_target_assigns_owner_rem
 
 ## Suites
 
-All commands run from the checkout root on the final merged tree (HEAD `2f2a4f62`, merge of
-`origin/main`; only roadmap write-grant docs beyond `5db599db`). Counts are the final observed
-values; every suite, including the reconciled main-merged guards and combined module orders,
-is green.
+All commands run from the checkout root on the final merged tree (HEAD `87695195`, merge of
+`origin/main` `c4c716df` docs-only on top of the reconciled tree `6851193a`). Counts are the
+final observed values; every suite, including the reconciled main-merged guards and combined
+module orders, is green.
 
 | Suite | Passed | Failed | Skipped | Duration |
 |---|---|---|---|---|
@@ -525,7 +526,7 @@ audit row, key reusable); 503 → nothing deleted, key reusable; 409 emits exact
 (`PORTAL-E2E::A backend change appears without a reload through the configured live channel`)
 — no deployed-environment evidence was collected here.
 
-## Merged-tree reconciliation (M-1, M-2, M-3) — final tree HEAD `2f2a4f62`
+## Merged-tree reconciliation (M-1, M-2, M-3) — verified on HEAD `2f2a4f62`, re-verified on HEAD `87695195`
 
 Under the coordinator's grant (roadmap row 33 `Writes` on main: the three main-merged test
 files plus this report; `tests/integration/test_agent_runtime_and_mcp_gateway.py` not granted),
@@ -605,6 +606,21 @@ and why:
   12 passed; `npx openspec validate ... --strict` valid; matrix 136 rows all PASS, 0 unmapped,
   0 bad test refs. M-1/M-2/M-3 are fixed and verified; no live security check was removed or
   weakened (both reviews to confirm); D-6 advisory remains open; deploy 13.1–13.2 pending.
+- **Re-run on HEAD `87695195` (merge of origin/main `c4c716df`).** `git diff --name-only
+  6851193a 87695195` lists only `docs/roadmap/full-platform.md`, the factory records
+  (`deploy-report.md`, `log.md`, `review-code.md`, `review-security.md`) and board messages —
+  no product, test, contract or infra file differs, so M-1/M-2/M-3 remain fixed. Fresh counts
+  on this tree: py-common 738, identity-access 433, project-management 1427, user-group/ATG
+  contracts 70, Cedarpy 33/33 both orders + 41 + 34, Schemathesis identity 43 and PM 326,
+  integration 22, affected PM suites 100, migration parity 17 + 13, Studio shell/admin
+  contract 10 and security 15, plan-item-sites + agent-runtime 70 passed / 1 skipped in both
+  orders (all three integration files 79 passed / 1 skipped), all three contract files 47
+  passed, all three security files 61 passed, api-clients 22, ui-kit 147, Portal 290, Studio
+  766, infra Jest 902 (37 suites), Playwright project-assignment 21 passed / 10 skipped and
+  hosted-live-updates 12 passed; `npx openspec validate ... --strict` valid; matrix 136 rows
+  all PASS, 0 unmapped, 0 bad test refs. Implementation digest
+  `bba2b8b2913dfcb9d5d4c2270a3ec711ddaf5fd53566d298f5095a7aaaf5d1e9`; Run line now names
+  `87695195` (CR-10 nit corrected).
 
 ## Security-review finding F-1 — test-order isolation fixed (m-6066)
 

@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T03:00:52.548Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: review-code PASS from code-reviewer",
+  "body": "Post-merge confirmation PASS on HEAD 87695195: diff 6851193a..87695195 lists only docs/roadmap/full-platform.md (one ADR-0057 Writes line), factory records and board messages; product/test/contract/infra trees byte-identical to the round-3 PASS at 6851193a. Prior verdict, conflict resolution and reconciliation conclusions stand; every live behaviour/security check preserved, no assertion moved without justification. Report updated for digest bba2b8b2, Run line 87695195, Re-run section (CR-10 resolved); traceability 136/136 PASS. Fresh runs: studio contract+security 25, plan+agent 70 passed/1 skipped, PM 1427, identity 433, py-common 738, security 33/21, contract 50, integration 22, migration bundles 17+13; openspec valid. Advisories CR-1/3/4/5/6/7/8/9 remain; CR-2/CR-10 resolved. Digest bba2b8b2 matched before and after; testRun 240ab21f:1; validation 0d1e1b97:1. SKIP: Schemathesis, Node/Playwright, secret_scan_gate, deploy 13.1/13.2.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "881d36b1-6718-428d-a2e6-46a163aefd64",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6382"
+}
