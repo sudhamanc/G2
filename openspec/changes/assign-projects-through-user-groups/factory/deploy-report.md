@@ -1,24 +1,32 @@
 # Deploy report: `assign-projects-through-user-groups`
 
 - **Stage:** deploy — task 13.1 (operator release gate) **PASS**, and task 13.2
-  (post-release dev verification) **CHANGES_REQUESTED**: the live smoke exits 1
-  because four message expectations in `scripts/smoke_assign_through_groups.py`
-  are stale/stricter than the delivered error model (details in §7); every other
-  13.2 item passed.
+  (post-release dev verification) **PASS**. The first 13.2 pass was
+  CHANGES_REQUESTED on two smoke-script expectation defects (D-SMOKE-1,
+  D-SMOKE-2); both were fixed in `scripts/smoke_assign_through_groups.py` at
+  commit `30cb56bf` and the live smoke was re-run once: **exit 0, 30 legs PASS,
+  0 FAIL, `smoke checks PASS`**. The pre-fix run (26 PASS / 4 FAIL, exit 1) is
+  retained in §7.5 for audit.
 - **Target:** `dev` — profile `aws-toolkit`, region `us-east-2`, account
   `203407759531`.
-- **Checkout:** `change/assign-projects-through-user-groups` at `a06da478` (merge
-  commit `87695195` brought `origin/main` `c4c716df` in, docs-only; post-merge
-  Stage 9 rerun `testRun 240ab21f:1` and both reviews repeated PASS, digest
-  `bba2b8b2`, `validationRun 0d1e1b97:1`; evidence check green). `origin/main` is
-  `c4c716df`, branch 0 behind / 16 ahead.
-- **Verdict:** **PASS for 13.1** — `node scripts/release.mjs apply --target=dev`
-  exited **0** on attempt 2 (run `05f06b48`); 30 stacks released (392 changes
-  applied), the shared smoke test passed, final line
-  `Released a06da478 to dev. Smoke test passed.` **13.2: all live checks ran; the
-  live smoke itself exits 1 on smoke-script expectations (defects D-SMOKE-1/2
-  below), not on deployed behaviour.**
-- **Recorded at:** 2027-01-01
+- **Checkout:** `change/assign-projects-through-user-groups`; dev runs against
+  the release at `a06da478` (merge commit `87695195` brought `origin/main`
+  `c4c716df` in, docs-only; post-merge Stage 9 rerun `testRun 240ab21f:1` and
+  both reviews repeated PASS, digest `bba2b8b2`, `validationRun 0d1e1b97:1`).
+  Closing run at HEAD `30cb56bf` (only the D-SMOKE smoke-script alignment since
+  `a06da478`; Stage 9 rerun `testRun 303321bc:1`, both reviews PASS, digest
+  `aeee478d`, `validationRun 0d1e1b97:1`; evidence check green).
+  `origin/main` is `c4c716df`, branch 0 behind / 17 ahead.
+- **Verdict:** **PASS for 13.1 and 13.2** — `node scripts/release.mjs apply
+  --target=dev` exited **0** on attempt 2 (run `05f06b48`); 30 stacks released
+  (392 changes applied), the shared smoke test passed, final line
+  `Released a06da478 to dev. Smoke test passed.` All 13.2 live checks passed:
+  real Verified Permissions 34/34 with `.isEmpty()` accepted, DSQL `CHECK`s
+  validated and `DROP INDEX` applied, deletion guard 409/204, hosted Portal live
+  channel and hosted e2e 12/12, `GALAXY_POLICY_FORCE_FAIL` absent, post-fix live
+  smoke 30 PASS exit 0.
+- **Recorded at:** 2027-01-01 (13.1 and first 13.2 run); closing update after the
+  D-SMOKE-1/D-SMOKE-2 fix and the post-fix live smoke at `30cb56bf`
 - No secret value was read or recorded; only identifiers, counts, URLs, counts
   and the printed messages appear below.
 
@@ -182,17 +190,17 @@ submitted an order.
 
 | 13.2 item | Result |
 |---|---|
-| Offline self-checks (`seed_pm_assignment_and_checklists.py --self-check`, `smoke_assign_through_groups.py --self-check`) | **PASS** — `seed self-check PASS` (exit 0), `smoke self-check PASS` (exit 0) |
+| Offline self-checks (`seed_pm_assignment_and_checklists.py --self-check`, `smoke_assign_through_groups.py --self-check`) | **PASS** — `seed self-check PASS` (exit 0), `smoke self-check PASS` (exit 0); after the D-SMOKE fix the smoke self-check is 23 PASS / 0 FAIL (exit 0) on `30cb56bf` |
 | Live seed once | **PASS** — exit 0, `seed complete: creates=19 by_kind={'roles': 0, 'users': 1, 'user_roles': 3, 'customer_assignments': 0, 'supervision': 0, 'templates': 0, 'rules': 0, 'groups': 2, 'group_members': 3, 'projects': 4, 'project_assignments': 2, 'project_closures': 3, 'tasks': 1} deactivated=1` (two groups, four projects, `pm-noemail`/`ops-1`/`u-9` fixtures) |
 | Real Verified Permissions (`IsAuthorized` against store `BjbiNEaHgmrgYgNCMyegvf`) | **PASS** — 34/34 cases matched, every response `errors: []`; `.isEmpty()` **accepted** (fallback not needed). §7.1 |
 | DSQL two-column `CHECK`s and `DROP INDEX` on the dev cluster | **PASS** — both constraints present and valid (`convalidated = true`), `idx_project_customer_project_unassigned` absent, `…_unassigned_v2` and `…_group_queue` present; no fallback needed. §7.2 |
 | Deletion guard live (409 / 204 / 503) | **PASS for 409 and 204**; the malformed/non-`https://` SSM → 503 leg was **not exercised live** (supervisor instruction: do not change the live SSM parameter; covered by `tests/integration/test_assign_through_groups.py:1043-1068` and `tests/security/test_assign_through_groups.py` Part C). §7.3 |
 | Hosted Portal live channel | **PASS** — smoke leg 9 passed (runtime config carries `wss://…/event/realtime`, no publishing key, page loads it; the not-configured banner is absent) and `tests/e2e/hosted-live-updates.spec.ts` ran 12/12 passed against the deployed addresses. §7.4 |
 | `GALAXY_POLICY_FORCE_FAIL` | **PASS** — absent from the environment of all 147 deployed Lambda functions. |
-| Live smoke (`scripts/smoke_assign_through_groups.py` live once) | **FAIL (exit 1)** — 26 legs PASS, 4 legs FAIL; all four are smoke-script expectation defects D-SMOKE-1 / D-SMOKE-2, not deployed behaviour. §7.5 |
+| Live smoke (`scripts/smoke_assign_through_groups.py`) | **PASS after the D-SMOKE fix** — pre-fix run exit 1 with 26 PASS / 4 FAIL (smoke-script expectation defects D-SMOKE-1/D-SMOKE-2, kept in §7.5 for audit); post-fix run at `30cb56bf` **exit 0, 30 PASS, 0 FAIL, `smoke checks PASS`**. §7.5 |
 | `tests/security/secret_scan_gate.py` (live) | **FAIL (exit 1) — known scanner findings, not this change** — 281 unaccepted hits over 52,125 project-wide observations under the same scanner-defect profile already recorded and human-accepted for `add-user-groups` (no real secret; §7.6) |
 
-### Routed defects
+### Routed defects (both resolved — see "Resolution of the routed defects" below)
 
 - **D-SMOKE-1 — major — owner `devops-engineer` (build fix in
   `scripts/smoke_assign_through_groups.py`).** `tmf_error_problems` defaults
@@ -220,7 +228,39 @@ submitted an order.
   security and e2e suites). Fix: expect that wording and keep
   `message_excludes=(TEMP_GROUP_NAME,)` so no group name leaks.
 
-Re-run the live smoke once after the fix; all other 13.2 results stand.
+### Resolution of the routed defects
+
+Both findings are **RESOLVED** and closed (fix commit `30cb56bf`, only
+`scripts/smoke_assign_through_groups.py` changed, 37+/12-; Stage 9 rerun and
+both reviews PASS on that commit, digest `aeee478d`, `testRun 303321bc:1`):
+
+- **D-SMOKE-1 — resolved.** `require_message=False` at the three bare-error
+  checks (direct project read 403, group read 404 after the deletion-guard
+  delete, cleanup delete 404; `expected_message` dropped on the read 403). The
+  fake API now returns the live shape (bare 403/404 without `message`), so the
+  self-check fails if the script's expectations drift back. Fix run `f3c51cf6`.
+- **D-SMOKE-2 — resolved.** The non-member claim expects the documented ADV-7
+  wording `Caller is not a member of the user group that owns project '<id>'`
+  with `message_excludes=(TEMP_GROUP_NAME,)` kept so no group name/id leaks;
+  docstring updated; the fake returns the ADV-7 wording and the
+  `group_name_in_claim_refusal` negative control still fails the self-check.
+  Fix run `f3c51cf6`.
+- **Post-fix live smoke — PASS.** `AWS_PROFILE=aws-toolkit .venv/bin/python
+  scripts/smoke_assign_through_groups.py` run once against dev `a06da478` →
+  **exit 0, 30 legs PASS, 0 FAIL, `smoke checks PASS`** (§7.5). All other 13.2
+  results stand.
+
+**CR-11 closed.** The earlier sections of this report showed the pre-fix 13.2
+CHANGES_REQUESTED verdict and the 26 PASS / 4 FAIL smoke; this header, the §6
+table, the resolution block above and §7.5 now record the post-fix live smoke
+(30 PASS, exit 0). The test-report cross-reference is aligned:
+`factory/test-report.md` (Run line `30cb56bf`, digest `aeee478d`) states that
+the live smoke 30 PASS exit 0 against dev `a06da478` is evidence in this
+`deploy-report.md` and not re-run in the test stage — the run is recorded in
+§7.5 below, so the pointer resolves. (`factory/test-report.md` is owned by
+`test-engineer` and is not edited here; its historical "deploy 13.1–13.2
+pending" wording at lines 645 and 884 predates this closing record and is
+superseded by this report and `factory/log.md` entries 506–533.)
 
 ## 7. Task 13.2 — live evidence in detail
 
@@ -324,7 +364,9 @@ response returned `errors: []`:
   dead-letter and redrive answered by the event hub on the Studio address,
   unsigned 401 and other-origin refusal.
 
-### 7.5 Live smoke — 26 PASS, 4 FAIL (exit 1)
+### 7.5 Live smoke — pre-fix run 26 PASS / 4 FAIL (exit 1, kept for audit), post-fix run 30 PASS / 0 FAIL (exit 0)
+
+#### Pre-fix run (D-SMOKE-1 / D-SMOKE-2, retained for audit)
 
 All 26 other legs **PASS**, including: setup (temporary group with `pm-1`
 admin, `pm-2` and `pm-noemail` members, `customer-b`; manual project in
@@ -363,6 +405,34 @@ and never live-run before 13.2; its in-process fake API returns a `message`
 for the denied read/404 responses, so `--self-check` passed while the deployed
 services (whose TMF errors omit the optional `message` on a bare Cedar deny and
 on `NotFound`) produced no `message`.
+
+#### Post-fix run — exit 0, 30 PASS, 0 FAIL (closes D-SMOKE-1 / D-SMOKE-2)
+
+Run once, sequentially, after the fix commit `30cb56bf` (self-check red with the
+fake in live shape → green after the expectation fix: 23 PASS / 0 FAIL, exit 0;
+`ruff check` and `ruff format --check` clean):
+
+- **Command:** `AWS_PROFILE=aws-toolkit .venv/bin/python scripts/smoke_assign_through_groups.py`
+- **Exit code:** `0`
+- **Result:** `30 PASS`, `0 FAIL`, final line `smoke checks PASS`.
+- **All four previously failing legs now PASS:** the non-covering member's
+  direct project read 403 (TMF Error asserted for status, keys, code, reason,
+  correlation echo and no count headers, with the optional message not
+  required), the non-member claim 403 naming the failing condition with no
+  group name or id, the group read 404 after the deletion-guard delete, and the
+  cleanup delete 404.
+- **All 26 other legs PASS** as in the pre-fix run: setup, admin group
+  assignment → 200 with owner group name and the project in `GET /groupQueue`,
+  member queue read, non-member queue 403, the 403/400 refusals with no owner
+  change, deletion guard 409 naming the project, eligible-target list (only
+  `pm-2`, escaped `search`, admin-only group list), group-admin assignment →
+  200 and `pm-2` sees the project in `GET /myFollowUps`, post-reassignment
+  DELETE 204 then 404, hosted Portal runtime config with `wss://<host>/event/realtime`
+  and no publishing key (banner absent), cleanup deleted the temporary group,
+  static guards (no deploy/destroy, no shell, no concurrency import, no order
+  submission).
+- No order was submitted; dev state left as documented (temporary group
+  deleted, smoke project assigned to `pm-2`).
 
 ### 7.6 `secret_scan_gate.py` (live, project-wide)
 

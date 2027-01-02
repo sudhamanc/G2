@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T03:46:41.244Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: test PASS from test-engineer",
+  "body": "Stage 9 re-run on HEAD 30cb56bf (reconciled merged tree plus D-SMOKE smoke-script alignment; diff a06da478..HEAD = scripts/smoke_assign_through_groups.py, factory records, board only). Smoke self-check 23 PASS and seed self-check 45 PASS exit 0. Suites green: py-common 738, identity 433, PM 1427, user-group/ATG contracts 70, Cedarpy 33/33 both orders + 41 + 34, Schemathesis identity 43 and PM 326, integration 22, PM affected 100, migration parity 17+13, studio guards 10+15, plan+agent 70/1 both orders, main-merged contract 47 and security 61, api-clients 22, ui-kit 147, Portal 290, Studio 766, infra 902. Openspec valid; traceability 136 rows all PASS. Report updated: digest aeee478df93ad16848a72f70025c5361b961167be7675fd50c6697e000c7619c, Run line 30cb56bf, D-SMOKE re-run note. Only factory/test-report.md changed.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "303321bc-7eed-4e92-aeea-1e9fe495b591",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6403"
+}

@@ -1,9 +1,13 @@
 # Test report: assign-projects-through-user-groups
 
-Verdict: **PASS** — merged-tree reconciliation re-run on HEAD `87695195` (merge of
-`origin/main` `c4c716df`, a docs-only roadmap line, on top of the reconciled tree `6851193a`;
-no product, test, contract or infra file differs from `6851193a`): this change's own suites
-are all green (D-1..D-5 and F-1 remain fixed; task 10.1/11.1 verified; 136/136 traceability rows
+Verdict: **PASS** — merged-tree reconciliation re-run on HEAD `30cb56bf` (merge of
+`origin/main` `c4c716df` docs-only on top of the reconciled tree `6851193a`; the only code
+change since `a06da478`/`87695195` is `scripts/smoke_assign_through_groups.py`, the
+D-SMOKE-1/D-SMOKE-2 smoke-script alignment — no product, contract, infra or test file differs):
+this change's own suites are all green; `scripts/smoke_assign_through_groups.py --self-check`
+passes 23/23 and `scripts/seed_pm_assignment_and_checklists.py --self-check` passes 45/45 (both
+exit 0; the live smoke 30 PASS exit 0 on dev belongs to the deploy report, not re-run here).
+D-1..D-5 and F-1 remain fixed; task 10.1/11.1 verified; 136/136 traceability rows
 PASS, 0 unmapped), every changed package still exceeds the 80% line threshold (py-common 94%,
 identity-access 93%, project-management 92%, project-portal 89.3%), and the three main-merged
 findings M-1, M-2 and M-3 are reconciled and verified under the coordinator's grant. M-1: the
@@ -23,8 +27,8 @@ frontend-developer) remains open; the live hosted run against the released dev e
 belongs to deploy stage 13.2.
 
 Validation receipt: `0d1e1b97-2242-48bf-8040-3c7df2758404:1`
-Implementation digest: `bba2b8b2913dfcb9d5d4c2270a3ec711ddaf5fd53566d298f5095a7aaaf5d1e9`
-Run: 2027-01-02T02:56:17Z · `87695195` (branch `change/assign-projects-through-user-groups`; merged tree with the three reconciled main-merged test guards, plus origin/main `c4c716df` docs-only merge)
+Implementation digest: `aeee478df93ad16848a72f70025c5361b961167be7675fd50c6697e000c7619c`
+Run: 2027-01-02T03:46:05Z · `30cb56bf` (branch `change/assign-projects-through-user-groups`; merged tree with the three reconciled main-merged test guards, origin/main `c4c716df` docs-only merge, and the D-SMOKE smoke-script alignment)
 
 ## Scope and changes under test
 
@@ -291,10 +295,10 @@ also maps to `INT-TARGET::test_rule_with_valid_covering_target_assigns_owner_rem
 
 ## Suites
 
-All commands run from the checkout root on the final merged tree (HEAD `87695195`, merge of
-`origin/main` `c4c716df` docs-only on top of the reconciled tree `6851193a`). Counts are the
-final observed values; every suite, including the reconciled main-merged guards and combined
-module orders, is green.
+All commands run from the checkout root on the final tree (HEAD `30cb56bf`, the reconciled
+merged tree plus the D-SMOKE smoke-script alignment; no product, contract, infra or test file
+differs from `87695195`). Counts are the final observed values; every suite, including the
+reconciled main-merged guards and combined module orders, is green.
 
 | Suite | Passed | Failed | Skipped | Duration |
 |---|---|---|---|---|
@@ -621,6 +625,24 @@ and why:
   all PASS, 0 unmapped, 0 bad test refs. Implementation digest
   `bba2b8b2913dfcb9d5d4c2270a3ec711ddaf5fd53566d298f5095a7aaaf5d1e9`; Run line now names
   `87695195` (CR-10 nit corrected).
+- **Re-run on HEAD `30cb56bf` (D-SMOKE-1/D-SMOKE-2 fix).** `git diff --name-only
+  a06da478..HEAD` lists only `scripts/smoke_assign_through_groups.py`, the factory records
+  (`deploy-report.md`, `log.md`, `tasks.md`) and new board messages — no product, contract,
+  test or infra file differs, so all prior fixes and M-1/M-2/M-3 remain valid. Offline
+  self-checks on this tree: `uv run python scripts/smoke_assign_through_groups.py --self-check`
+  23 PASS exit 0; `uv run python scripts/seed_pm_assignment_and_checklists.py --self-check`
+  45 PASS exit 0 (the live smoke 30 PASS exit 0 against dev `a06da478` is evidence in
+  `deploy-report.md`, not re-run here). Fresh counts: py-common 738, identity-access 433,
+  project-management 1427, user-group/ATG contracts 70, Cedarpy 33/33 both orders + 41 + 34,
+  Schemathesis identity 43 and PM 326, integration 22, affected PM suites 100, migration
+  parity 17 + 13, Studio shell/admin contract 10 and security 15, plan-item-sites +
+  agent-runtime 70 passed / 1 skipped in both orders (all three integration files 79 passed /
+  1 skipped; all three contract files 47 passed; all three security files 61 passed),
+  api-clients 22, ui-kit 147, Portal 290, Studio 766, infra Jest 902 (37 suites);
+  `npx openspec validate ... --strict` valid; matrix 136 rows all PASS, 0 unmapped, 0 bad
+  test refs. Implementation digest
+  `aeee478df93ad16848a72f70025c5361b961167be7675fd50c6697e000c7619c`; Run line names
+  `30cb56bf`. No defects changed; D-6 advisory remains, deploy 13.1–13.2 pending.
 
 ## Security-review finding F-1 — test-order isolation fixed (m-6066)
 

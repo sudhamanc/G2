@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T03:50:40.315Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: deploy PASS from devops-engineer",
+  "body": "Task 13.2 closed. Only factory/deploy-report.md edited (91+/21-). Header and verdict now PASS for 13.1 and 13.2; dev at release a06da478, closing run at HEAD 30cb56bf (testRun 303321bc:1, digest aeee478d, validationRun 0d1e1b97:1). Recorded results: offline self-checks PASS (smoke self-check 23 PASS); live seed exit 0 creates=19; real Verified Permissions 34/34 with errors=[] and .isEmpty() ACCEPTED (no containsAny fallback needed), five new permits present; DSQL ck_project_assignment_rule_one_target and ck_project_customer_project_one_owner validated, idx_project_customer_project_unassigned absent with _v2 present; deletion guard live 409 GroupOwnsProjects naming the project and post-reassignment 204; malformed/non-https SSM 503 offline-only per supervisor instruction; hosted Portal live channel and hosted-live-updates.spec.ts 12 passed on deployed URLs; GALAXY_POLICY_FORCE_FAIL absent from 147 functions; post-fix live smoke exit 0, 30 PASS, 0 FAIL ('smoke checks PASS'), pre-fix 26 PASS/4 FAIL retained in section 7.5 for audit with D-SMOKE-1/D-SMOKE-2; secret_scan_gate exit 1 known scanner-defect profile (no real secret, nothing from this change). D-SMOKE-1/2 marked RESOLVED via 30cb56bf (run f3c51cf6); CR-11 closed; test-report cross-reference aligned. No new live check in this closing run (recorded post-fix smoke judged sufficient).",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "bd867275-43a6-4d94-95ef-dd4d3cf9c873",
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6410"
+}
