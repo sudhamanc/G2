@@ -565,6 +565,32 @@ class FakeBackend:
             "lastAction": last_action,
         }
 
+    def _jeopardy_audit(self, order_id: str) -> list[dict[str, Any]]:
+        """The ``jeopardyRaised`` entries of the order's timed-out waits."""
+        order = self.orders.get(order_id)
+        plan = order.get("plan") if order is not None else None
+        if plan is None or self.clock.now - plan["t0"] < JEOPARDY_AT:
+            return []
+        return [
+            {
+                "id": f"audit-{job['id']}",
+                "@type": "AuditRecord",
+                "entityType": "planItem",
+                "entityId": job["id"],
+                "orderId": order_id,
+                "action": "jeopardyRaised",
+                "oldValues": {"jeopardy": False},
+                "newValues": {"jeopardy": True},
+                "context": {
+                    "reason": "wait-timeout",
+                    "stepId": job["stepId"],
+                    "waitSeconds": JEOPARDY_AT,
+                },
+            }
+            for job in self._jobs(order_id)
+            if job["stepId"] in ("cosmos-activate", "oso-activate")
+        ]
+
     def _fallout_visible(self, order_id: str) -> bool:
         order = self.orders[order_id]
         plan = order.get("plan")
@@ -652,8 +678,10 @@ class FakeBackend:
         if elapsed >= FALLOUT_AT:
             return ("fallout" if failing else "completed"), False, 1
         if elapsed >= JEOPARDY_AT:
-            return "waiting", True, 1
-        return "waiting", False, 1
+            return "running", True, 1
+        # As delivered: an item waiting for a callback stays `running`; only
+        # manual tasks are `waiting`.
+        return "running", False, 1
 
     def _probe_job_state(
         self, step: str, elapsed: float, now: float, compensate_at: float | None
@@ -666,7 +694,7 @@ class FakeBackend:
             return "fallout", False, 1
         if elapsed >= FALLOUT_AT:
             return "fallout", False, 1
-        return "waiting", False, 1
+        return "running", False, 1
 
     def _plan_view(self, order_id: str) -> dict[str, Any]:
         plan = self._order_plan(order_id)
@@ -1286,6 +1314,11 @@ class FakeBackend:
             if owner is None:
                 return self._error(404, "NotFound", "process flow not found")
             return self._json(200, self._plan_view(owner))
+        if path == f"{base}/auditRecord" and method == "GET":
+            params = _parse_query(query)
+            assert params.get("entityType") == "planItem"
+            assert params.get("action") == "jeopardyRaised"
+            return self._json(200, self._jeopardy_audit(params.get("orderId") or ""))
         if path == f"{base}/falloutTask" and method == "GET":
             params = _parse_query(query)
             order_id = params.get("orderId")
@@ -2538,6 +2571,7 @@ def test_walking_skeleton_demo__main_order_leg__jeopardy_fallout_retry_and_compl
 
     # Assertions recorded by the script itself.
     assert checks["jeopardy raised"] is True
+    assert checks["site-c item passed through jeopardy"] is True
     assert checks["exactly one open fallout task"] is True
     assert checks["fallout from the polling fallback"] is True
     assert checks["site-c cosmos-activate item in fallout"] is True

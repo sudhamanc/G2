@@ -214,7 +214,7 @@ POLL_INTERVAL_S = 3.0
 #: Per-wait poll cadences sized to each stage deadline (design › NFRs › Demo
 #: request budget and the timing budgets): a slower cadence cuts projection
 #: reads while worst-case detection stays inside the pinned budgets
-#: (jeopardy raise <= 20 s at PT18S; fallout and completion <= 60 s; retry
+#: (jeopardy raised on all six <= 60 s at PT18S; fallout and completion <= 60 s; retry
 #: <= 90 s; probe fallout <= 60 s; probe partial <= 30 s). Every wait still
 #: sleeps through ``Runtime.sleep`` so the overall ``--timeout`` applies.
 JEOPARDY_POLL_INTERVAL_S = 6.0
@@ -225,7 +225,11 @@ PROBE_POLL_INTERVAL_S = 6.0
 PROBE_FALLOUT_POLL_INTERVAL_S = 12.0
 PROBE_PARTIAL_POLL_INTERVAL_S = POLL_INTERVAL_S
 PLAN_BUILT_TIMEOUT_S = 60.0
-JEOPARDY_RAISE_TIMEOUT_S = 20.0
+#: Budget for every activate job's wait timer to fire: the coordinator starts
+#: them over several seconds, then each waits ``PT18S``.
+JEOPARDY_RAISE_TIMEOUT_S = 60.0
+JEOPARDY_WAIT_REASON = "wait-timeout"
+JEOPARDY_WAIT_S = 18
 FALLOUT_READY_TIMEOUT_S = 60.0
 RETRY_COMPLETE_TIMEOUT_S = 90.0
 ORDER_COMPLETION_TIMEOUT_S = 60.0
@@ -3006,77 +3010,71 @@ def act3_main_order(
         for site in MAIN_ORDER_SITE_LIST
         for step in MAIN_ORDER_ACTIVATE_STEPS
     }
-    latest_plan: dict[str, Any] = {}
 
     def fetch_plan_summary() -> dict[str, Any]:
-        latest_plan["plan"] = _read_plan(rt, cfg, admin, plan_id)
-        return _plan_summary(latest_plan["plan"])
+        return _plan_summary(_read_plan(rt, cfg, admin, plan_id))
 
-    # -- first waiting observation starts the jeopardy raise budget ---------
-    # The plan just read is a fresh observation: reuse it when an activate job
-    # is already waiting, and poll only when the coordinator has not started
-    # the waiting steps yet.
-    wait_observation: dict[str, Any] = {"first_waiting_at": None}
-    seen_jeopardy: dict[tuple[str, str], bool] = {}
-
-    def note_waiting(summary: Mapping[str, Any]) -> bool:
-        for job in summary["jobs"]:
-            key = (str(job["siteId"]), str(job["stepId"]))
-            if key in activate_keys and job["state"] == "waiting":
-                if wait_observation["first_waiting_at"] is None:
-                    wait_observation["first_waiting_at"] = rt.monotonic()
-                return True
-        return False
-
-    def note_jeopardy(summary: Mapping[str, Any]) -> None:
-        for job in summary["jobs"]:
-            key = (str(job["siteId"]), str(job["stepId"]))
-            if (
-                key in activate_keys
-                and job["state"] == "waiting"
-                and job["jeopardy"] is True
-            ):
-                seen_jeopardy[key] = True
-
-    observed = _plan_summary(plan)
-    if not note_waiting(observed):
-        observed = _poll_until(
-            rt,
-            state,
-            fetch_plan_summary,
-            note_waiting,
-            PLAN_BUILT_TIMEOUT_S,
-            "activate jobs waiting observed",
-            "design D10",
-            initial=observed,
-        )
-    first_waiting_at = float(wait_observation["first_waiting_at"])
-
-    # -- jeopardy raised on every activate job within 20 s of first waiting --
+    # -- jeopardy raised on every activate job -------------------------------
+    # Read from the audit trail, not from the job view: an item that waits for
+    # a callback stays `running` (only manual tasks are `waiting`), and its
+    # jeopardy clears as soon as the poll confirms completion, often within a
+    # second, so polling the job view can miss it.
+    activate_started_at = rt.monotonic()
+    activate_ids = {
+        str(job.get("id")): (str(job.get("siteId")), str(job.get("stepId")))
+        for job in jobs
+        if (str(job.get("siteId")), str(job.get("stepId"))) in activate_keys
+    }
+    jeopardy_query = urllib.parse.urlencode(
+        {
+            "orderId": order_id,
+            "entityType": "planItem",
+            "action": "jeopardyRaised",
+            "limit": 100,
+        }
+    )
+    jeopardy_url = f"{cfg.orchestration_url}/auditRecord?{jeopardy_query}"
 
     def fetch_jeopardy() -> dict[str, Any]:
-        summary = fetch_plan_summary()
-        note_jeopardy(summary)
-        return summary
+        status, body = _api_call(rt, "GET", jeopardy_url, token=admin)
+        if status != 200:
+            expect(
+                False,
+                "jeopardy audit entries listed",
+                f"HTTP {status} — {_safe_body(body)}",
+                "design D10",
+            )
+        raised: dict[str, Any] = {}
+        for row in _collection_rows(body, "auditRecord"):
+            context = row.get("context")
+            item_id = str(row.get("entityId"))
+            if (
+                item_id in activate_ids
+                and isinstance(context, Mapping)
+                and context.get("reason") == JEOPARDY_WAIT_REASON
+            ):
+                raised[item_id] = context.get("waitSeconds")
+        return {"waitSecondsByItem": raised}
 
-    note_jeopardy(observed)
-    _poll_until(
+    jeopardy_view = _poll_until(
         rt,
         state,
         fetch_jeopardy,
-        lambda summary: all(seen_jeopardy.get(key) for key in activate_keys),
+        lambda value: set(value["waitSecondsByItem"]) == set(activate_ids),
         JEOPARDY_RAISE_TIMEOUT_S,
         "jeopardy raised on activate jobs",
         "design D10",
         interval_s=JEOPARDY_POLL_INTERVAL_S,
-        start_at=first_waiting_at,
-        initial=observed,
+        start_at=activate_started_at,
     )
-    check(
+    raised_waits = jeopardy_view["waitSecondsByItem"]
+    expect(
+        len(raised_waits) == len(activate_keys)
+        and all(wait == JEOPARDY_WAIT_S for wait in raised_waits.values()),
         "jeopardy raised",
-        True,
-        f"activateJobs={len(activate_keys)} observed waiting with jeopardy true "
-        f"within {JEOPARDY_RAISE_TIMEOUT_S:g}s of first waiting",
+        f"activateJobs={len(activate_keys)} raised={len(raised_waits)} "
+        f"waitSeconds={sorted({str(wait) for wait in raised_waits.values()})} "
+        f"expected={JEOPARDY_WAIT_S}",
         "design D10",
     )
 
@@ -3124,7 +3122,7 @@ def act3_main_order(
         "fallout task readable",
         "design D9",
         interval_s=FALLOUT_POLL_INTERVAL_S,
-        start_at=first_waiting_at,
+        start_at=activate_started_at,
         initial={"tasks": []},
     )
     open_tasks = [
@@ -3182,7 +3180,7 @@ def act3_main_order(
         "design D9",
     )
 
-    # -- the site-c item is in fallout (after waiting + jeopardy) ------------
+    # -- the site-c item is in fallout (after its wait timed out) ------------
     plan = _read_plan(rt, cfg, admin, plan_id)
     pre_retry_summary = _plan_summary(plan)
     failing_now = _job_at(
@@ -3199,10 +3197,9 @@ def act3_main_order(
         "design D9(a)",
     )
     expect(
-        seen_jeopardy.get((MAIN_ORDER_FAILING_SITE, MAIN_ORDER_FAILING_STEP)) is True,
-        "site-c item passed through waiting + jeopardy",
-        f"itemId={site_c_item_id} observedWaitingJeopardy="
-        f"{seen_jeopardy.get((MAIN_ORDER_FAILING_SITE, MAIN_ORDER_FAILING_STEP)) is True}",
+        site_c_item_id in raised_waits,
+        "site-c item passed through jeopardy",
+        f"itemId={site_c_item_id} waitSeconds={raised_waits.get(site_c_item_id)}",
         "design D10",
     )
 
