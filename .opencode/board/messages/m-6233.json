@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T01:29:17.635Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: dispatched build to devops-engineer",
+  "body": "Assigned: MERGE-1",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "d0183f4e-105c-4889-b900-9b0fbf88182d",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6233"
+}

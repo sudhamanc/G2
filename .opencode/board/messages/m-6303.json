@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T02:08:05.960Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: plan PASS from delivery-planner",
+  "body": "Added the three coordinator-granted main-merged test files to the matching group 9 targets and recorded the reconciliation requirements without weakening intent: 9.1 now lists tests/contract/test_studio_shell_and_admin.py and records M-1 (compare Studio-admin's own fixed commit range 896ec001..9ee9e47d rather than refreshing the digest; keep checks on current behaviour; list moved assertions in the report; both reviews confirm no live security check lost); 9.2 now lists tests/integration/test_plan_item_sites.py and records M-3 (fix at cause with an environment-restoring fixture; test_agent_runtime_and_mcp_gateway.py NOT granted and never edited); 9.3 now lists tests/security/test_studio_shell_and_admin.py and records M-2 (no literal widening; Studio-admin-only checks compare the fixed range 896ec001..9ee9e47d; keep live connect-src/no-new-origin/IAM/secret/resource checks on the current tree); 9.5 records the reconciliation list of moved assertions and both reviews' confirmation. Verify conditions extended for each file. No other task, owner or constraint changed; all targets inside row 33 Writes. Checks: validate --strict valid; dispatch --build exits 0 (ready [], deferred []).",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "b04a63c6-4090-4210-9e9e-b339d6400ace",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6303"
+}

@@ -62,6 +62,14 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "contract"))
 sys.path.insert(0, str(ROOT / "services" / "integration-hub" / "src"))
 
+# Snapshot the shared process environment before importing the contract
+# harnesses: their module-level os.environ.setdefault calls and the
+# SimulatorHarness constructor set defaults for this module alone. The module
+# restores this snapshot immediately after its harness setup and re-applies the
+# captured delta only inside this module's autouse fixture, so collecting this
+# file cannot leak env into other test modules (M-3, run a831cca0).
+_ENV_BEFORE_HARNESS_IMPORTS = dict(os.environ)
+
 import orchestration_wsgi as orch
 import service_catalog_wsgi as svc
 from aws_durable_execution_sdk_python_testing import (
@@ -118,14 +126,13 @@ SIM_SPEC = ROOT / "contracts" / "openapi" / "simulators" / "cosmos.yaml"
 SC_IDEMPOTENCY_TABLE = "galaxy-idempotency-sc-contract"
 
 # ---------------------------------------------------------------------------
-# AWS credential hygiene (the contract harnesses set fake credentials via
-# os.environ.setdefault at import; scope them to this module's moto context)
+# AWS credential hygiene and harness environment scoping
+# (the contract harnesses set fake credentials/environment via
+# os.environ.setdefault at import; scope them to this module's fixtures so
+# collection and other test modules see the unchanged process environment)
 # ---------------------------------------------------------------------------
 
 _AWS_ENV_KEYS = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN")
-for _key in _AWS_ENV_KEYS:
-    if os.environ.get(_key) == "testing":
-        os.environ.pop(_key, None)
 
 sim = SimulatorHarness(
     system_id="cosmos",
@@ -133,6 +140,42 @@ sim = SimulatorHarness(
     spec_path=SIM_SPEC,
     table_name=SIM_TABLE,
 )
+
+# The harness defaults delta (imports + the SimulatorHarness constructor) is
+# re-applied only inside this module's autouse fixture.
+_HARNESS_ENV: dict[str, str | None] = {
+    key: os.environ.get(key)
+    for key in set(os.environ) | set(_ENV_BEFORE_HARNESS_IMPORTS)
+    if os.environ.get(key) != _ENV_BEFORE_HARNESS_IMPORTS.get(key)
+}
+# Restore the shared process environment immediately; module collection must
+# not mutate it (M-3).
+for _key in set(os.environ) | set(_ENV_BEFORE_HARNESS_IMPORTS):
+    if _key in _ENV_BEFORE_HARNESS_IMPORTS:
+        os.environ[_key] = _ENV_BEFORE_HARNESS_IMPORTS[_key]
+    else:
+        os.environ.pop(_key, None)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _harness_environment() -> Iterator[None]:
+    """Re-apply the harness-default environment for this module's tests and
+    restore the caller's environment afterwards (so collection and later test
+    modules keep their environment unchanged; M-3)."""
+    previous = {key: os.environ.get(key) for key in _HARNESS_ENV}
+    for key, value in _HARNESS_ENV.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+    try:
+        yield
+    finally:
+        for key, value in previous.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
 
 
 class _FixedSchedulingDefaults:
@@ -148,9 +191,10 @@ class _FixedSchedulingDefaults:
 
 
 @pytest.fixture(scope="module", autouse=True)
-def _moto_tables_and_credentials() -> Iterator[None]:
+def _moto_tables_and_credentials(_harness_environment: None) -> Iterator[None]:
     """The orchestration / service-catalog idempotency tables and the
-    simulator state table under one moto backend."""
+    simulator state table under one moto backend; the harness-default
+    environment is applied and restored by ``_harness_environment``."""
     import boto3
     from moto import mock_aws
 

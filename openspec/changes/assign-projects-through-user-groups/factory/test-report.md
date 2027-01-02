@@ -1,25 +1,29 @@
 # Test report: assign-projects-through-user-groups
 
-Verdict: **PASS** — final test run on the post-10.1 tree (HEAD `898f048a`, containing task
-10.1 `a18bb009`, the `origin/main` merge `b9517eb2` and task 11.1's hosted-live spec): D-1,
-D-2, D-3, D-4 and D-5 remain fixed and verified, task 10.1's `infra/bin/galaxy.ts` wiring is
-recorded and checked, task 11.1's `tests/e2e/hosted-live-updates.spec.ts` covers every listed
-hosted live-channel and Studio event-hub-forwarding scenario (12 named tests, 12/12 passed
-against the built previews and 12/12 skipped cleanly without the base URLs), and
-security-review finding F-1 (the new security tests polluted the shared idempotency table
-binding of `tests/security/test_user_groups.py`) is fixed in
-`tests/security/test_assign_through_groups.py` and verified in both module orders (33/33 and
-reverse 33/33; policy+user_groups 41/41; assign+policy 34/34). Every runnable suite is green
-on the final checkout, all 136 scenarios across the four spec deltas map to passing tests
-(0 unmapped, 0 failing rows), and every changed package exceeds the 80% line threshold
-(py-common 95%, identity-access 93%, project-management 92%, portal 89.3% via the ephemeral
-provider). One pre-existing out-of-scope Studio styling defect (D-6, advisory minor, owner
-frontend-developer) is recorded with a board red-flag; the live hosted run against the
-released dev environment belongs to deploy stage 13.2.
+Verdict: **PASS** — merged-tree reconciliation run on HEAD `2f2a4f62` (merge of `origin/main`;
+the only commits beyond `5db599db` are the roadmap write-grant docs): this change's own suites
+are all green (D-1..D-5 and F-1 remain fixed; task 10.1/11.1 verified; 136/136 traceability rows
+PASS, 0 unmapped), every changed package still exceeds the 80% line threshold (py-common 94%,
+identity-access 93%, project-management 92%, project-portal 89.3%), and the three main-merged
+findings M-1, M-2 and M-3 are reconciled and verified under the coordinator's grant. M-1: the
+Studio shell/admin contract digest guard passes 10/10 with the Studio-admin-only no-delta proof
+comparing its fixed commit range `896ec001..9ee9e47d` and the current-tree digests kept current
+(identity-access 1.4.0). M-2: the Studio security infra source guard passes 15/15 with the
+fixed-range `_added_lines` proof unchanged (not widened) and live current-tree checks for the
+exact connect-src, one `wss://` host, exact API pick/runtime-config keys, no extra
+origin/IAM/secret/resource construct and no publishing key. M-3: `test_plan_item_sites.py` no
+longer mutates shared process env at collection/import (environment snapshot restored after
+harness setup; module-scoped env-restoring fixture re-applies the harness defaults only for
+its tests), so plan-item-sites + agent-runtime pass together in both orders (70 passed /
+1 skipped each; 79 passed / 1 skipped with studio integration; each alone 31 and 39/1 skipped)
+with `test_agent_runtime_and_mcp_gateway.py` untouched. All moved assertions and why are listed
+under "Merged-tree reconciliation". Pre-existing D-6 (advisory minor, Studio styling, owner
+frontend-developer) remains open; the live hosted run against the released dev environment
+belongs to deploy stage 13.2.
 
 Validation receipt: `0d1e1b97-2242-48bf-8040-3c7df2758404:1`
-Implementation digest: `67a0344064a9ef7a4534293923ca404db038ac9dd17692d6e1efa1b847de1f33`
-Run: 2027-01-01T18:37:34Z · `898f048a` (branch `change/assign-projects-through-user-groups`; working tree with the F-1 security-test isolation fix and report accuracy corrections)
+Implementation digest: `d38eb0a34f033bd28b1c30dbc12184ec6261f5d6d47ce9492dd1559fa5eaa802`
+Run: 2027-01-02T02:15:05Z · `2f2a4f62` (branch `change/assign-projects-through-user-groups`; merged tree with the three reconciled main-merged test guards)
 
 ## Scope and changes under test
 
@@ -286,112 +290,121 @@ also maps to `INT-TARGET::test_rule_with_valid_covering_target_assigns_owner_rem
 
 ## Suites
 
-All commands run from the checkout root on the final post-10.1 files (HEAD `b9517eb2`) for the
-task 11.1 final run. Counts are the final observed values; every runnable suite is green.
+All commands run from the checkout root on the final merged tree (HEAD `2f2a4f62`, merge of
+`origin/main`; only roadmap write-grant docs beyond `5db599db`). Counts are the final observed
+values; every suite, including the reconciled main-merged guards and combined module orders,
+is green.
 
 | Suite | Passed | Failed | Skipped | Duration |
 |---|---|---|---|---|
-| `uv run pytest packages/py-common/tests -q --cov=packages/py-common/src/galaxy_common` | 738 | 0 | 0 | 49.8s |
-| `uv run pytest services/identity-access/tests -q` | 433 | 0 | 0 | 8.0s |
-| `uv run pytest tests/contract/test_user_groups.py tests/security/test_user_groups.py tests/contract/test_assign_through_groups.py -q` | 70 | 0 | 0 | 13.6s |
-| `uv run --with schemathesis pytest tests/contract/test_identity_access_contract.py -q` | 43 | 0 | 0 | 176.4s |
-| `uv run pytest services/project-management/tests -q` | 1427 | 0 | 0 | 89.0s |
-| `uv run --with schemathesis pytest tests/contract/test_project_management_contract.py -q` | 326 | 0 | 0 | 505.6s |
-| `uv run --with cedarpy pytest tests/security/test_pm_assignment_policy.py tests/security/test_assign_through_groups.py -q` | 34 | 0 | 0 | 11.1s |
-| `uv run --with cedarpy pytest tests/security/test_assign_through_groups.py tests/security/test_user_groups.py -q` (F-1 verification order) | 33 | 0 | 0 | 4.7s |
-| `uv run --with cedarpy pytest tests/security/test_user_groups.py tests/security/test_assign_through_groups.py -q` (F-1 reverse order) | 33 | 0 | 0 | 4.9s |
-| `uv run --with cedarpy pytest tests/security/test_pm_assignment_policy.py tests/security/test_user_groups.py -q` (F-1) | 41 | 0 | 0 | 5.8s |
-| `uv run --with cedarpy pytest tests/security/test_assign_through_groups.py -q` (F-1 standalone) | 13 | 0 | 0 | 3.6s |
-| `uv run --with cedarpy pytest tests/security/test_user_groups.py -q` (F-1 standalone) | 20 | 0 | 0 | 2.6s |
-| `uv run pytest tests/integration/test_assign_through_groups.py -q` | 9 | 0 | 0 | 9.4s |
-| `uv run pytest tests/integration/test_pm_assignment_target_coverage.py -q` | 13 | 0 | 0 | 4.5s |
-| `uv run pytest tests/integration/test_assign_through_groups.py tests/integration/test_pm_assignment_target_coverage.py -q` | 22 | 0 | 0 | 16.6s |
-| `uv run pytest tests/integration/test_pm_assignment_local.py tests/integration/test_pm_assignment_bridge_routing.py tests/security/test_pm_assignment_gates.py tests/security/test_project_management_security.py tests/security/test_project_reporting_security.py -q` (affected PM integration/security suites) | 88 | 0 | 1 | 48.6s |
-| `uv run --directory infra/lambda/migrations pytest tests -q` (migration parity, m-5972) | 13 | 0 | 0 | 0.1s |
-| `npm --prefix apps/project-portal test` (Vitest) | 290 (21 files) | 0 | 0 | 31.0s |
-| `node ~/.npm/_npx/34237da36fc121f3/node_modules/vitest/vitest.mjs run --config <out-of-repo temp config> --coverage --maxWorkers=1` (ephemeral `@vitest/coverage-v8@3.2.7`; D-3) | 290 (21 files) | 0 | 0 | 95.4s |
-| `npm --prefix packages/api-clients test` (node --test codegen) | 22 | 0 | 0 | 0.3s |
-| `npm --prefix packages/ui-kit test` (Vitest) | 147 (14 files) | 0 | 0 | 18.0s |
-| `npm --prefix infra test -- --runInBand` (full stack suite; includes the task 10.1 wiring test) | 849 (36 suites) | 0 | 0 | 94.5s |
-| `npm --prefix infra test -- --runInBand test/web-hosting-stack.test.ts test/portal-events-stack.test.ts` (task 10.1 targeted; m-6035) | 51 (2 suites) | 0 | 0 | 14.3s |
-| `npm --prefix infra run typecheck` (m-6035) | clean (exit 0) | — | — | — |
-| `npm --prefix infra run synth` (m-6035; cdk-nag clean, no new suppression) | successful | — | — | — |
-| `GALAXY_PORTAL_BASE_URL=http://127.0.0.1:4173 GALAXY_STUDIO_BASE_URL=http://127.0.0.1:4174 npx playwright test tests/e2e/hosted-live-updates.spec.ts` (built portal + Studio previews, `--host 127.0.0.1`) | 12 | 0 | 0 | 35.5s |
-| `npx playwright test tests/e2e/hosted-live-updates.spec.ts` (no base URLs) | 0 | 0 | 12 | — |
-| `GALAXY_PORTAL_BASE_URL=http://127.0.0.1:4173 npx playwright test tests/e2e/project-assignment.spec.ts tests/e2e/project-portal-pm-workspace.spec.ts` (built portal preview) | 21 | 0 | 10 | 14.2s |
-| `npx playwright test tests/e2e/project-assignment.spec.ts tests/e2e/project-portal-pm-workspace.spec.ts` (no `GALAXY_PORTAL_BASE_URL`) | 0 | 0 | 31 | — |
+| `uv run pytest packages/py-common/tests -q --cov=packages/py-common/src/galaxy_common` | 738 | 0 | 0 | 18.9s |
+| `uv run pytest services/identity-access/tests -q` | 433 | 0 | 0 | 2.8s |
+| `uv run pytest tests/contract/test_user_groups.py tests/security/test_user_groups.py -q` | 55 | 0 | 0 | 1.6s |
+| `uv run pytest tests/contract/test_assign_through_groups.py -q` | 15 | 0 | 0 | 1.3s |
+| `uv run --with schemathesis pytest tests/contract/test_identity_access_contract.py -q` | 43 | 0 | 0 | 71.3s |
+| `uv run pytest services/project-management/tests -q` | 1427 | 0 | 0 | 52.3s |
+| `uv run --with schemathesis pytest tests/contract/test_project_management_contract.py -q` | 326 | 0 | 0 | 175.6s |
+| `uv run --with cedarpy pytest tests/security/test_assign_through_groups.py -q` (alone) | 13 | 0 | 0 | 1.2s |
+| `uv run --with cedarpy pytest tests/security/test_pm_assignment_policy.py -q` (alone) | 21 | 0 | 0 | 2.7s |
+| `uv run --with cedarpy pytest tests/security/test_user_groups.py -q` (alone) | 20 | 0 | 0 | 2.8s |
+| `uv run --with cedarpy pytest tests/security/test_assign_through_groups.py tests/security/test_user_groups.py -q` (both module orders) | 33 | 0 | 0 | 7.9s / 4.2s |
+| `uv run --with cedarpy pytest tests/security/test_pm_assignment_policy.py tests/security/test_user_groups.py -q` | 41 | 0 | 0 | 3.6s |
+| `uv run --with cedarpy pytest tests/security/test_assign_through_groups.py tests/security/test_pm_assignment_policy.py -q` | 34 | 0 | 0 | 3.2s |
+| `uv run pytest tests/integration/test_assign_through_groups.py -q` | 9 | 0 | 0 | 3.6s |
+| `uv run pytest tests/integration/test_pm_assignment_target_coverage.py -q` | 13 | 0 | 0 | 1.4s |
+| `uv run pytest tests/integration/test_assign_through_groups.py tests/integration/test_pm_assignment_target_coverage.py -q` | 22 | 0 | 0 | 6.7s |
+| `uv run pytest tests/security/test_pm_assignment_appsync_auth.py tests/security/test_pm_assignment_gates.py tests/security/test_project_management_security.py tests/security/test_project_reporting_security.py tests/integration/test_pm_assignment_bridge_routing.py tests/integration/test_pm_assignment_local.py -q` (affected PM suites) | 100 | 0 | 0 | 19.1s |
+| `uv run --directory infra/lambda/project-management-migrations pytest tests -q` (migration parity) | 17 | 0 | 0 | 0.1s |
+| `uv run --directory infra/lambda/migrations pytest tests -q` (migration parity) | 13 | 0 | 0 | 0.1s |
+| `uv run pytest tests/repo/test_dsql_migrations.py tests/repo/test_no_fstring_sql.py -q` | 9 | 0 | 0 | 2.9s |
+| `npm --prefix packages/api-clients test` (node --test codegen) | 22 | 0 | 0 | 0.1s |
+| `npm --prefix packages/ui-kit test` (Vitest) | 147 (14 files) | 0 | 0 | 3.0s |
+| `npm --prefix apps/project-portal test` (Vitest) | 290 (21 files) | 0 | 0 | 9.0s |
+| `node ~/.npm/_npx/34237da36fc121f3/node_modules/vitest/vitest.mjs run --config <out-of-repo temp config> --coverage --maxWorkers=1` (ephemeral `@vitest/coverage-v8@3.2.7`; D-3) | 290 (21 files) | 0 | 0 | 54.9s |
+| `npm --prefix apps/studio test` (Vitest, merged Studio) | 766 (33 files) | 0 | 0 | 16.6s |
+| `npm --prefix infra test -- --runInBand` (full stack suite, merged conflicts resolved) | 902 (37 suites) | 0 | 0 | 42.6s |
+| `GALAXY_PORTAL_BASE_URL=http://127.0.0.1:4173 npx playwright test tests/e2e/project-assignment.spec.ts tests/e2e/project-portal-pm-workspace.spec.ts` (built portal preview) | 21 | 0 | 10 | 8.3s |
+| `GALAXY_PORTAL_BASE_URL=http://127.0.0.1:4173 GALAXY_STUDIO_BASE_URL=http://127.0.0.1:4174 npx playwright test tests/e2e/hosted-live-updates.spec.ts` (built portal + Studio previews) | 12 | 0 | 0 | 33.2s |
+| `uv run --with schemathesis pytest tests/contract/test_agent_runtime_and_mcp_gateway.py -q` (main-merged) | 23 | 0 | 0 | 4.7s |
+| `uv run pytest tests/contract/test_studio_shell_and_admin.py -q` (main-merged, M-1 reconciled) | 10 | 0 | 0 | 1.8s |
+| `uv run pytest tests/contract/test_plan_item_sites.py -q` (main-merged) | 14 | 0 | 0 | 3.1s |
+| `uv run pytest tests/security/test_agent_runtime_and_mcp_gateway.py -q` (main-merged) | 30 | 0 | 0 | 17.5s |
+| `uv run pytest tests/security/test_studio_shell_and_admin.py -q` (main-merged, M-2 reconciled) | 15 | 0 | 0 | 1.2s |
+| `uv run pytest tests/security/test_plan_item_sites.py -q` (main-merged) | 16 | 0 | 0 | 1.0s |
+| `uv run --all-packages pytest tests/integration/test_agent_runtime_and_mcp_gateway.py -q` (main-merged) | 39 | 0 | 1 | 7.7s |
+| `uv run pytest tests/integration/test_studio_shell_and_admin.py -q` (main-merged) | 9 | 0 | 0 | 1.2s |
+| `uv run --all-packages pytest tests/integration/test_plan_item_sites.py -q` (main-merged) | 31 | 0 | 0 | 4.4s |
+| `uv run --all-packages pytest tests/integration/test_plan_item_sites.py tests/integration/test_agent_runtime_and_mcp_gateway.py -q` (M-3, forward order) | 70 | 0 | 1 | 10.8s |
+| `uv run --all-packages pytest tests/integration/test_agent_runtime_and_mcp_gateway.py tests/integration/test_plan_item_sites.py -q` (M-3, reverse order) | 70 | 0 | 1 | 9.3s |
+| `uv run --all-packages pytest tests/integration/test_agent_runtime_and_mcp_gateway.py tests/integration/test_studio_shell_and_admin.py tests/integration/test_plan_item_sites.py -q` (all three, both orders) | 79 | 0 | 1 | 10.2s / 17.9s |
+| `uv run --with schemathesis pytest tests/contract/test_agent_runtime_and_mcp_gateway.py tests/contract/test_studio_shell_and_admin.py tests/contract/test_plan_item_sites.py -q` (all three) | 47 | 0 | 0 | 6.2s |
+| `uv run pytest tests/security/test_agent_runtime_and_mcp_gateway.py tests/security/test_studio_shell_and_admin.py tests/security/test_plan_item_sites.py -q` (all three) | 61 | 0 | 0 | 11.8s |
 | `uv run python tests/security/secret_scan_gate.py` | SKIP | — | — | — |
 | `npx openspec validate assign-projects-through-user-groups --strict` | valid | — | — | — |
 
 Notes:
-- **Task 10.1 verification (m-6035, acked and answered).** Commit `a18bb009` (merged into
-  `b9517eb2`) changes exactly `infra/bin/galaxy.ts` (+2: the two additive `WebHostingStack`
-  prop lines, nothing else in the diff) and `infra/test/web-hosting-stack.test.ts` (+15: the
-  test that reads `infra/bin/galaxy.ts` and pins both lines inside the `new WebHostingStack`
-  call). `npm --prefix infra test -- --runInBand test/web-hosting-stack.test.ts
-  test/portal-events-stack.test.ts` → 51 passed; `npm --prefix infra run typecheck` exit 0;
-  `npm --prefix infra run synth` synthesized cleanly with cdk-nag and no new suppression;
-  full infra Jest → 849 passed (36 suites, +1 test from the new wiring assertion).
-- **Task 11.1 hosted-live e2e (`tests/e2e/hosted-live-updates.spec.ts`, 12 tests).** The 7
-  Portal tests (live indicator/no banner and channel subscription; backend change without
-  reload; claimant's open follow-ups live; covered viewer's open project shows the new owner
-  live; third-party queue row removed only by the ≤ 30 s fallback poll; config and loaded
-  scripts carry no publishing key; no-channel deployment keeps the banner, opens no socket and
-  re-reads at the fallback) and the 5 Studio tests (dead-letter request answered by the event
-  hub on the Studio origin with the token and unchanged status/body; config event-hub base is
-  `/` with no secret; unsigned request refused with the event hub's 401 error; another
-  event-hub origin blocked by the hosted CSP connect-src; redrive POST with `Idempotency-Key`
-  reaching the event hub and a same-key repeat returning the original result) all pass against
-  the built previews. Mocked PKCE sign-in redirects from a tiny page rather than a fulfilled
-  302 so the final app document keeps the injected hosted CSP; the Studio redrive confirmation
-  is activated by keyboard focus + Enter because of pre-existing D-6 (see Defects).
-- The 10 skipped in the delivered Playwright run are the credential-gated
-  `tests/e2e/project-portal-pm-workspace.spec.ts` tests (suite-gated on `GALAXY_E2E_USERNAME`
-  / `GALAXY_E2E_PASSWORD`, deploy-stage operator gate; the two additive tests in that file are
-  gated the same way). All 21 `tests/e2e/project-assignment.spec.ts` tests pass against a
-  production build (`npm --prefix apps/project-portal run build` + `vite preview --host
-  127.0.0.1`), where React's StrictMode double-effect does not break the mocked PKCE code
-  exchange; on the Vite dev server the delivered `AuthProvider` double-effect consumes the
-  PKCE verifier twice and the mocked sign-in never completes (an existing dev-mode artifact,
-  not asserted here). Plain `vite preview` binds `localhost` only on this machine and refuses
-  `127.0.0.1`; the `--host 127.0.0.1` binding was used for both previews (Portal 4173, Studio
-  4174).
+- **Merged tree.** HEAD `2f2a4f62` merges `origin/main`; the only commits beyond `5db599db`
+  are the roadmap write-grant docs. `5db599db` merged `origin/main` `751ad4cc`
+  (bind-plan-items-to-their-site, harden-studio-shell-and-admin, publish-step-events fix,
+  add-agent-runtime-and-mcp-gateway), resolving the two conflicts in
+  `infra/lib/web-hosting-stack.ts` and `infra/test/web-hosting-stack.test.ts` keeping both
+  features (`eventHub` and `modelRegistry` prefix/pick/runtime keys, the Portal live-channel
+  props/CSP host, `eventHubApiEndpoint`/`portalLiveChannelUrl`), and `infra/bin/galaxy.ts`
+  carries modelRegistry + eventHubApiEndpoint + portalLiveChannelUrl + AgentRuntimeStack. The
+  three test files reconciled in this run are `tests/contract/test_studio_shell_and_admin.py`,
+  `tests/security/test_studio_shell_and_admin.py` and
+  `tests/integration/test_plan_item_sites.py` (plus this report); `git diff` for
+  `tests/integration/test_agent_runtime_and_mcp_gateway.py` is empty.
+  `npm --prefix infra test -- --runInBand` is 902/902 in 37 suites.
+- **This change's suites.** All green on the merged tree: py-common 738 (94%), identity-access
+  433 (93%), project-management 1427 (92%), Schemathesis identity 43 and PM 326,
+  user-group/ATG contracts 55 + 15, Cedarpy security 13 + 21 + 20 (both orders 33/33,
+  policy+user_groups 41, assign+policy 34), integration 9 + 13 + combined 22, affected PM
+  suites 100, migration parity 17 + 13, api-clients 22, ui-kit 147, portal Vitest 290 with
+  ephemeral coverage 290 at 89.3%, merged Studio Vitest 766, infra Jest 902, Playwright
+  project-assignment 21 passed / 10 gated skips and hosted-live-updates 12 passed.
+  `npx openspec validate ... --strict` valid; the 136-row traceability matrix is unchanged
+  (0 unmapped, 0 failing rows, 0 bad test refs; regenerated against the current spec deltas).
+- **Main-merged suites reconciled (M-1, M-2, M-3 fixed and verified).** Studio shell/admin
+  contract 10/10 and security 15/15 pass; plan-item-sites and agent-runtime integration pass
+  together in both orders (70 passed / 1 skipped; all three with studio integration 79 passed
+  / 1 skipped), each alone (plan 31; agent 39 passed / 1 skipped), all three contract suites
+  together 47 passed, all three security suites together 61 passed. Full moves and why are
+  listed under "Merged-tree reconciliation"; no live security check was removed or weakened.
+- `uv run --all-packages` is required for `tests/integration/test_plan_item_sites.py` (and
+  `test_manual_task_local.py`) to resolve `aws-durable-execution-sdk-python-testing`, a dev
+  dependency of the `orchestration` workspace member; the documented `uv run pytest` command
+  alone cannot import it in the root venv. Recorded as an invocation note, not a failure of
+  the suite.
 - `uv run python tests/security/secret_scan_gate.py` exits **2** with
   `could not load the Langfuse secret: LoginRefreshRequired` (needs an active `aws-toolkit`
   session and Langfuse reachability). Recorded as **SKIP**; the local static no-publishing-key
   check is in `tests/security/test_assign_through_groups.py`, the infra hosting tests, and the
-  new e2e's scan of the Portal runtime config and loaded scripts.
-- D-5 remains fixed and verified: each security file alone (21 and 13 pass) and the combined
-  command (34 pass) are green.
-- The delivered local PG harness `tests/integration/test_pm_assignment_local.py` stays green
-  (8 passed); the group-owner paths covered in this change are exercised by
-  `tests/integration/test_assign_through_groups.py` (9/9 green).
-- Portal coverage (D-3): the provider `@vitest/coverage-v8@3.2.7` was loaded from the npm exec
-  cache (matching the installed vitest 3.2.7) through a temporary out-of-repo Vitest config
-  with a repo-`node_modules` symlink and a jsdom symlink in the npx cache; no `package.json`,
-  `package-lock.json`, app manifest or source file outside the declared writes was touched
-  (`git diff --stat -- package.json package-lock.json apps/project-portal/package.json` is
-  empty). The provider is still absent from the repo lockfile, so a future tooling task should
-  add it.
+  hosted-live e2e's scan of the Portal runtime config and loaded scripts.
+- Playwright runs used the built previews (`vite preview --host 127.0.0.1`: Portal 4173,
+  Studio 4174); the 10 skipped in the delivered run are the credential-gated
+  `tests/e2e/project-portal-pm-workspace.spec.ts` tests (deploy-stage operator gate).
+- Portal coverage (D-3): provider `@vitest/coverage-v8@3.2.7` loaded from the npm exec cache
+  through a temporary out-of-repo Vitest config; no manifest or lockfile was touched.
 - No test submitted a product order; no live dev suite or cloud-marked test was run; no AWS
-  call was made from the local suites. `uv run pytest tests/integration/test_project_management_dev.py`
+  call was made from the local suites; `uv run pytest tests/integration/test_project_management_dev.py`
   was never run.
 
 ## Coverage
 
-Line coverage on changed packages (threshold ≥ 80% lines). Python figures are from
-`pytest --cov=<package>` over the package's unit suite plus the contract/security/integration
-suites that exercise it (measured on the final post-10.1 files).
+Line coverage on changed packages (threshold ≥ 80% lines), re-measured on the merged tree.
+Python figures are from `pytest --cov=<package>` over the package's unit suite plus the
+contract/security/integration suites that exercise it.
 
 | Package | Lines % | Notes |
 |---|---|---|
-| `packages/py-common` | **95%** (2086 stmts, 104 miss) | 738 passed in 49.8s; `directory.py` 100% (shared helper API, display-name precedence, zero-query empty, escape_like), `policy.py` 91% (opt-in `memberGroups`/`targetUserGroups`, reserved keys, fail-closed). |
+| `packages/py-common` | **94%** (4049 stmts, 243 miss) | 738 passed in 18.9s; `directory.py` 100% (shared helper API, display-name precedence, zero-query empty, escape_like), `policy.py` 91% (opt-in `memberGroups`/`targetUserGroups`, reserved keys, fail-closed); merged main added source modules, lowering the package total from 95% to 94% but still ≥ 80%. |
 | `services/identity-access` | **93%** (1963 stmts, 139 miss; 92% unit only) | 433 unit + 55 user-group contract/security tests: `groups.py` 97% (409 guard, bounded message, warning log, metric), `project_management_client.py` 92% (SSM allowlist, bounded read, closed parsing), `config.py` 100%, `users.py` 89% (displayName/userGroups), `group_members.py` 96%, `group_authority.py` 97%. |
 | `services/project-management` | **92%** (9051 stmts, 734 miss) | 1427 unit + 22 integration: `assignment.py` 89%, `domain/assignment.py` 93%, `domain/__init__.py` 98%, `events.py` 100% (the D-1 fix fully exercised), `reads.py` 93%, `repository.py` 93%, `workspace.py` 81%, `writes.py` 87%, `router.py` 77% on this subset (82% when the Schemathesis contract suite is included); package total 92% ≥ 80%. |
-| `apps/project-portal` | **89.3%** (lines; 81.55% branches, 90.18% functions) | Measured with the ephemeral `@vitest/coverage-v8@3.2.7` (v8, `--maxWorkers=1`; 290/290 tests, 95.4s). Changed source files (lines %): `components/EligibleTargetDialog.tsx` 99.3, `components/RefusalNotice.tsx` 100, `hooks/queries.ts` 94.2, `lib/api/errors.ts` 93.2, `lib/events/invalidation.ts` 99.09, `router.tsx` 100, `routes/FollowUpsView.tsx` 99.04, `routes/GroupQueueView.tsx` 99.06, `routes/OverdueView.tsx` 100, `routes/OversightView.tsx` 95.86, `routes/ProjectDetailView.tsx` 96.4, `routes/QueueView.tsx` 96.81, `routes/RootLayout.tsx` 98.41 — every changed file ≥ 80%. No manifest or lockfile changed. |
+| `apps/project-portal` | **89.3%** (lines; 81.55% branches, 90.18% functions) | Measured with the ephemeral `@vitest/coverage-v8@3.2.7` (v8, `--maxWorkers=1`; 290/290 tests, 54.9s). Changed source files (lines %): `components/EligibleTargetDialog.tsx` 99.3, `components/RefusalNotice.tsx` 100, `hooks/queries.ts` 94.2, `lib/api/errors.ts` 93.2, `lib/events/invalidation.ts` 99.09, `router.tsx` 100, `routes/FollowUpsView.tsx` 99.04, `routes/GroupQueueView.tsx` 99.06, `routes/OverdueView.tsx` 100, `routes/OversightView.tsx` 95.86, `routes/ProjectDetailView.tsx` 96.4, `routes/QueueView.tsx` 96.81, `routes/RootLayout.tsx` 98.41 — every changed file ≥ 80%. No manifest or lockfile changed. |
 | `packages/api-clients` | **n/a** (generated type-only output) | 22 codegen assertions pass (`npm --prefix packages/api-clients test`); regenerated clients are declarations, no executable lines. |
-| `packages/ui-kit` | **n/a** (unchanged package) | 147 Vitest tests pass (14 files, 18.0s); no coverage threshold configured for the shared library run. |
-| `infra` | **n/a** (TypeScript stack tests) | Full Jest suite 849 tests in 36 suites pass (`npm --prefix infra test -- --runInBand`), including the task 10.1 galaxy.ts wiring assertion, Cedar count 20 and exact statements, the identity-access exact-ARN SSM grant and env var, Studio `/tmf-api/event/*` forwarding with caching disabled and `Authorization` forwarded, Portal runtime config/CSP/ADV-4 with and without the live prop, no publishing key, and the migration bundle parity. No Jest coverage threshold configured for stacks. |
+| `packages/ui-kit` | **n/a** (unchanged package) | 147 Vitest tests pass (14 files, 3.0s); no coverage threshold configured for the shared library run. |
+| `apps/studio` | **n/a** (changed by main merge, not by this change) | Merged Studio Vitest 766/766 (33 files, 16.6s); full infra Jest 902/902 (37 suites, 42.6s) covers the hosting/CSP/ADV-4 assertions after conflict resolution. No coverage threshold configured for stacks. |
 
 ## Operational evidence
 
@@ -512,6 +525,87 @@ audit row, key reusable); 503 → nothing deleted, key reusable; 409 emits exact
 (`PORTAL-E2E::A backend change appears without a reload through the configured live channel`)
 — no deployed-environment evidence was collected here.
 
+## Merged-tree reconciliation (M-1, M-2, M-3) — final tree HEAD `2f2a4f62`
+
+Under the coordinator's grant (roadmap row 33 `Writes` on main: the three main-merged test
+files plus this report; `tests/integration/test_agent_runtime_and_mcp_gateway.py` not granted),
+the three main-merged guards were reconciled to the merged tree. Every moved/changed assertion
+and why:
+
+- **M-1 — `tests/contract/test_studio_shell_and_admin.py` (contract digest guard; 10/10 pass).**
+  * `CONTRACT_DIGESTS["openapi/identity-access.yaml"]` moved from `d7dd017a…` (pre-merge main)
+    to `d3189f03…` (current merged identity-access 1.4.0). Why: the digest map is the
+    current-tree sync check for the Studio-consumed contracts; after the merge this branch's
+    additive contract 1.4.0 is the current tree. The model-registry and
+    `asyncapi/model-registry.yaml` digests are unchanged.
+  * `_branch_base()` (merge-base of HEAD with origin/main) was replaced by the Studio change's
+    fixed range `STUDIO_CHANGE_BASE = 896ec001…` / `STUDIO_CHANGE_HEAD = 9ee9e47d…` and
+    `_studio_change_range()`. The no-contract-delta assertion moved from
+    `git diff --name-only <branch-base> -- contracts` to `git diff --name-only <base> <head> --
+    contracts == []`. Why: comparing HEAD against origin/main wrongly charged this branch's
+    legitimate additive contracts to the Studio admin change; the fixed range proves what the
+    Studio admin change itself did and cannot be broken by later merged features (the pattern
+    the security file already uses). The current-tree untracked-contracts assertion is retained
+    (now worded "untracked contracts in the working tree"); `CONTRACT_FILE_COUNT == 36`, the
+    model-registry/asyncapi digest checks and the generated-clients sync test are unchanged.
+- **M-2 — `tests/security/test_studio_shell_and_admin.py` (infra source guard; 15/15 pass).**
+  * The Studio-admin-only proof `_added_lines(...)` (fixed range `896ec001..9ee9e47d`) is
+    unchanged and was not widened: web-hosting-stack additions must be modelRegistry/
+    `VITE_MODEL_REGISTRY_API_BASE_URL` lines (with the forbidden IAM/secret/resource/connect
+    regex), model-registry-stack only `apiEndpoint` lines, galaxy.ts only modelRegistry lines,
+    and seed only the admin-system-role additions with banned calls.
+  * The stale literal positives `connect: [signIn, documents]` and
+    `runtimeConfig(baseConfig), webAclArn`, and the two stale single-line `apis: pick(...)`
+    list assertions, were replaced by current-tree live checks: exact
+    `` `connect-src 'self' ${props.connect.join(' ')}` ``; only one literal connect array
+    (`connect: [signIn]`); Portal `connect: portalConnect` from
+    `const portalConnect = [signIn, documents];` with exactly one
+    `portalConnect.push(`wss://${Fn.select(2, Fn.split('/', liveChannelUrl))}`)` guarded by
+    `liveChannelUrl !== undefined` and no wildcard; exact Studio/Portal API pick lists
+    (Studio: identityAccess, orchestration, productOrdering, productCatalog, serviceCatalog,
+    eventHub, modelRegistry; Portal: projectManagement, identityAccess, productOrdering); and
+    exact runtime-config keys (Studio: VITE_EVENT_HUB_API_BASE_URL,
+    VITE_IDENTITY_ACCESS_API_BASE_URL, VITE_MODEL_REGISTRY_API_BASE_URL and no live-socket key;
+    Portal: baseConfig plus exactly the guarded VITE_APPSYNC_EVENTS_URL). Why: the merged
+    hosting stack now carries this change's live-channel/eventHub lines alongside the Studio
+    admin's modelRegistry lines; the checks keep proving exact connect-src, one `wss://` host,
+    no extra origin/IAM/secret/resource and no publishing key on the current tree.
+  * Added live current-tree negative assertions: `apiKey`, `APPSYNC_API_KEY`, `events-api-key`
+    and `SecretValue` absent from the hosting stack; no `iam.Role`/`iam.User`,
+    `secretsmanager`, `ssm`, `sqs` or `lambda` constructs; one each of `s3.Bucket`,
+    `cloudfront.Distribution`, `cloudfront.ResponseHeadersPolicy` and `cloudfront.Function`
+    (the shared WebApp construct), with only WAF `iam.PolicyStatement` statements.
+- **M-3 — `tests/integration/test_plan_item_sites.py` (collection-time env mutation).**
+  * Added `_ENV_BEFORE_HARNESS_IMPORTS = dict(os.environ)` before the harness imports; after
+    the harness imports and the `SimulatorHarness` constructor, captured the harness-default
+    delta `_HARNESS_ENV` and restored the shared process environment immediately, so collecting
+    this module mutates nothing process-wide. Previously the import popped
+    `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` when `"testing"` and left the
+    orchestration_wsgi/fulfillment_simulator_wsgi `setdefault` env in place, polluting the
+    agent-runtime suite (`AuthenticationError: InvalidToken`, 22 failures).
+  * Added a module-scoped autouse `_harness_environment` fixture that re-applies `_HARNESS_ENV`
+    for this module's tests and restores the caller's environment afterwards, and made
+    `_moto_tables_and_credentials` depend on it. Removed the import-time AWS credential pop
+    loop; the existing moto fixture keeps saving/setting/restoring AWS credentials for this
+    module's tests. No test or assertion changed;
+    `tests/integration/test_agent_runtime_and_mcp_gateway.py` has empty git diff.
+- **Verification on final HEAD `2f2a4f62`.** `uv run pytest
+  tests/contract/test_studio_shell_and_admin.py -q` -> 10 passed; `uv run pytest
+  tests/security/test_studio_shell_and_admin.py -q` -> 15 passed; `uv run --all-packages
+  pytest tests/integration/test_plan_item_sites.py tests/integration/test_agent_runtime_and_mcp_gateway.py -q`
+  -> 70 passed, 1 skipped and reverse order -> 70 passed, 1 skipped; each alone -> plan 31,
+  agent 39 passed / 1 skipped; all three integration files together in both orders -> 79
+  passed, 1 skipped; all three contract files (with Schemathesis on the agent-runtime suite)
+  -> 47 passed; all three security files -> 61 passed. This change's suites remain green:
+  py-common 738 (94%), identity-access 433 (93%), project-management 1427 (92%),
+  Schemathesis identity 43 and PM 326, user-group/ATG contracts 70, Cedarpy security 33/33
+  both orders + 41 + 34, integration 22, affected PM suites 100, migration parity 17 + 13,
+  api-clients 22, ui-kit 147, portal 290 (ephemeral coverage 89.3%), Studio 766, infra 902
+  (37 suites), Playwright project-assignment 21 passed / 10 skipped and hosted-live-updates
+  12 passed; `npx openspec validate ... --strict` valid; matrix 136 rows all PASS, 0 unmapped,
+  0 bad test refs. M-1/M-2/M-3 are fixed and verified; no live security check was removed or
+  weakened (both reviews to confirm); D-6 advisory remains open; deploy 13.1–13.2 pending.
+
 ## Security-review finding F-1 — test-order isolation fixed (m-6066)
 
 - **F-1 (major, verification only, board challenge m-6066 — fixed, awaiting raiser
@@ -628,9 +722,9 @@ checkout:
 
 ## Defects
 
-D-1 through D-5 and F-1 are **fixed and verified**. D-6 is a pre-existing, out-of-scope Studio
-styling defect recorded as advisory minor (open, owner frontend-developer, board red-flag
-m-6050). All rows kept for the record:
+D-1 through D-5, F-1 and the merged-tree findings M-1, M-2 and M-3 are **fixed and verified**.
+D-6 is a pre-existing, out-of-scope Studio styling defect recorded as advisory minor (open,
+owner frontend-developer, board red-flag m-6050). All rows kept for the record:
 
 | Id | Severity | Scenario | Repro command | Expected | Observed | Suspected file | Root-cause hypothesis | Owner | Status |
 |---|---|---|---|---|---|---|---|---|---|
@@ -641,10 +735,13 @@ m-6050). All rows kept for the record:
 | D-5 | minor | Real-Cedar router decisions in `tests/security/test_pm_assignment_policy.py` when run in the same pytest session after `tests/security/test_assign_through_groups.py` | `uv run --with cedarpy pytest tests/security/test_assign_through_groups.py tests/security/test_pm_assignment_policy.py -q` | 34 passed | 8 failed with 500 `InternalServerError` caused by `ResourceNotFoundException` on DynamoDB `PutItem` (missing table) | `tests/security/test_assign_through_groups.py` module fixture `_moto_idempotency_tables` | `identity_wsgi` sets `IDEMPOTENCY_TABLE_NAME=galaxy-idempotency-contract` at import; the shared `IdempotencyGateway` caches its persistence layer on first use, so the ATG module bound it to that table while the next module's mock created only the project-management table. Fixed by wrapping the module fixture in `idempotency_table_env()` (already imported) so the shared table is created and used consistently. | test-engineer | fixed & verified (21 + 13 alone, 34 combined) |
 | D-6 | minor (advisory, pre-existing) | A redrive command submitted through the Studio address reaches the event hub (Studio dead-letter confirm dialog layout) | `npm --prefix apps/studio run build`; open `/operations/dead-letter` as `eventOperator` and click Redrive: the confirm button's bounding box is y=793 in a 1280x720 viewport (outside the viewport); the hosted-live e2e activates it with focus + Enter | A centred, pointer-usable confirmation dialog | Built Studio CSS lacks ui-kit Tailwind utilities (`left-1/2`, `top-1/2`, `-translate-x/y-1/2`, `z-50`, `p-5`, `inset-0`); the dialog is `position: fixed` at the bottom edge outside the viewport; keyboard focus + Enter works | `apps/studio/vite.config.ts` (Tailwind scan root `apps/studio`) / `packages/ui-kit/src/theme.css` (no `@source` for ui-kit) | Tailwind v4 auto-scans only the Vite root, so `packages/ui-kit` utilities are not generated in the Studio bundle (the Portal has them because its own `TargetOwnerDialog` repeats the same classes). Pre-existing from `5779f54c`; `apps/studio` is out of this change's writes. | frontend-developer (board red-flag m-6050) | open (advisory, pre-existing, out of scope) |
 | F-1 | major (verification only) | The user directory provides a display name and group memberships / A user group that owns projects cannot be deleted (security suites run together in one pytest session) | `uv run --with cedarpy pytest tests/security/test_assign_through_groups.py tests/security/test_user_groups.py -q` | 33 passed (13 + 20) in both module orders | 14 failed in `test_user_groups.py` with HTTP 500 `InternalServerError` (missing `galaxy-idempotency-contract` table) | `tests/security/test_assign_through_groups.py` module fixture and deletion-guard test | The ATG module fixture held `IDEMPOTENCY_TABLE_NAME` at the project-management table and the deletion-guard leg drove the identity-access handler under it, so that handler's process-wide `IdempotencyGateway` cached a persistence layer bound to the project-management table; `test_user_groups.py` creates only the identity-access table. Fixed by running the identity-access leg under `_identity_idempotency_env()` (`galaxy-idempotency-contract`), a table this module's fixture also creates. | test-engineer | fixed & verified (board m-6066; both orders 33/33, policy+user_groups 41/41, assign+policy 34/34) |
+| M-1 | major (main-merged test stale on merged tree) | The Studio-consumed contracts are byte-identical to the received ones (main-merged `tests/contract/test_studio_shell_and_admin.py`) | `uv run pytest tests/contract/test_studio_shell_and_admin.py::test_studio_contract__contracts__digest_guard_unchanged -q` | Pass on the merged tree: the guard accounts for this branch's additive identity-access 1.4.0 / project-management 1.6.0 contract edits and pins the merged digests | 1 failed, 9 passed: pinned `openapi/identity-access.yaml` digest d7dd017a… != merged d3189f03…; the no-delta assertion against `origin/main` also includes this branch's contract edits | `tests/contract/test_studio_shell_and_admin.py` (`CONTRACT_DIGESTS`, `_branch_base`, line 991) | Main's Studio shell/admin change pinned contract digests on its own pre-merge branch; after merging origin/main into this change the merged contracts legitimately include this change's additive identity-access/project-management edits. Reconciled in this run under the coordinator grant: fixed-range 896ec001..9ee9e47d no-delta proof plus current-tree digest sync. | test-engineer | fixed & verified (reconciled in this run; contract 10/10 / security 15/15; fixed range 896ec001..9ee9e47d + current-tree checks) |
+| M-2 | major (main-merged test stale on merged tree) | Studio shell/admin security source assertions (main-merged `tests/security/test_studio_shell_and_admin.py`) | `uv run pytest tests/security/test_studio_shell_and_admin.py::test_studio_security__source__infra_additive_lines_only_and_no_new_csp_origin_iam_secret_or_resource -q` | Pass on the merged tree with the guard's intended invariants (no new CSP origin beyond sign-in/documents/live host, no new IAM/secret/resource, additive modelRegistry/eventHub/portal lines only) | 1 failed, 14 passed: `assert "connect: [signIn, documents]" in hosting` fails; merged `web-hosting-stack.ts` uses `portalConnect` (+ live-channel host) and `runtimeConfig({ ...baseConfig, ...(liveChannelUrl ...) })`, and `_added_lines` only allows modelRegistry lines while `galaxy.ts` also carries eventHub/portal props | `tests/security/test_studio_shell_and_admin.py:1280` and the `_added_lines`/`runtimeConfig(baseConfig)` assertions | The literal source assertions were written for main's pre-merge web-hosting-stack; this change's legitimate live-channel/eventHub hosting edits and galaxy.ts props were merged into it. Reconciled in this run under the coordinator grant: fixed-range Studio-admin proof unchanged; live current-tree connect-src/API-pick/runtime-config/no-key/no-resource checks. | test-engineer | fixed & verified (reconciled in this run; contract 10/10 / security 15/15; fixed range 896ec001..9ee9e47d + current-tree checks) |
+| M-3 | minor (main-merged test isolation) | Main-merged agent-runtime + plan-item-sites integration suites run together | `uv run --all-packages pytest tests/integration/test_agent_runtime_and_mcp_gateway.py tests/integration/test_plan_item_sites.py -q` | Both files pass together (agent 39 + 1 skipped, plan 31) | 22 failed, 48 passed, 1 skipped: agent-runtime tests fail with `AuthenticationError: InvalidToken`; each file alone passes (agent 39 + 1 skipped; plan 31) and agent+studio passes (48 + 1 skipped) | `tests/integration/test_plan_item_sites.py:120-129` (module import pops `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` and imports `orchestration_wsgi.py`, which sets `GALAXY_AUTH_JWKS_URL` at collection) and/or `tests/integration/test_agent_runtime_and_mcp_gateway.py:315-330` (`_environment` auth setup) | Shared-process environment pollution between the two main-merged integration modules: importing plan_item_sites mutates auth/AWS env before agent-runtime tests execute, breaking token verification. Reconciled in this run under the coordinator grant: env snapshot restored after harness setup and a module-scoped env-restoring fixture; agent-runtime file untouched. | test-engineer | fixed & verified (plan 31, agent 39+1 skip, both orders 70+1 skip, all three 79+1 skip; agent file untouched) |
 
-No open defects in this change's scope. D-6 is a pre-existing out-of-scope Studio styling
-defect recorded as advisory minor (board red-flag m-6050, owner frontend-developer). The
-delivered 204 delete assertions in
+No open defects in this change's own scope. D-6 (advisory minor, board red-flag m-6050, owner
+frontend-developer) remains open; M-1, M-2 and M-3 are fixed and verified (see Merged-tree
+reconciliation). The delivered 204 delete assertions in
 `tests/contract/test_user_groups.py::test_admin_deletes_user_group` and
 `tests/security/test_user_groups.py::test_successful_group_changes_write_expected_audit_actions_and_targets`
 remain unchanged (their bodies show no diff besides the additive `displayName`/`userGroups`
@@ -736,6 +833,16 @@ line 472 as instructed.
   without the base URLs. The real hosted run against the released dev deployment (real Cognito
   users, real CloudFront forwarding/CSP/AppSync) belongs to deploy stage 13.2, after this
   change's release.
+- **Merged-tree findings M-1/M-2/M-3 — fixed and verified under the coordinator grant.**
+  `tests/contract/test_studio_shell_and_admin.py` (M-1) and
+  `tests/security/test_studio_shell_and_admin.py` (M-2) are reconciled with fixed-range
+  `896ec001..9ee9e47d` Studio-admin proofs and live current-tree checks; all assertions that
+  moved and why are listed under Merged-tree reconciliation. `tests/integration/test_plan_item_sites.py`
+  (M-3) no longer mutates the process env at collection/import (env snapshot restored after
+  harness setup; module-scoped env-restoring fixture). Both integration module orders pass
+  (70 passed / 1 skipped), each alone passes, and
+  `tests/integration/test_agent_runtime_and_mcp_gateway.py` is unchanged. No production
+  behaviour changed.
 - **Deploy stage 13.1–13.2** — live dev release, real Verified Permissions `.isEmpty()` /
   `containsAny` result, DSQL two-column `CHECK` / `DROP INDEX` outcome, live deletion-guard
   probe, the live hosted-live-updates run and the live smoke legs; none ran in this test stage

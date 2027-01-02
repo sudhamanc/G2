@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T01:44:41.143Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "assign-projects-through-user-groups: build PASS from devops-engineer",
+  "body": "Resolved the four conflict hunks of the origin/main merge keeping both features' lines: infra/lib/web-hosting-stack.ts WebHostingApis keeps eventHub and modelRegistry; PREFIX keeps eventHub and modelRegistry; the Studio WebApp keeps this change's VITE_EVENT_HUB_API_BASE_URL '/', the { ...props.apis, eventHub: props.eventHubApiEndpoint } pick with the six-entry list including modelRegistry, plus main's VITE_MODEL_REGISTRY_API_BASE_URL '/' and modelRegistry pick; apis prop remains Omit<WebHostingApis, 'eventHub'>. infra/test/web-hosting-stack.test.ts PUBLIC_RUNTIME_CONFIG.Studio keeps both runtime keys. infra/bin/galaxy.ts auto-merged intact (modelRegistry: modelRegistry.apiEndpoint, eventHubApiEndpoint: eventHub.apiEndpoint, portalLiveChannelUrl: portalEvents.eventsRealtimeEndpoint; main's modelRegistry and AgentRuntimeStack lines intact). typecheck exit 0; full infra jest 37 suites / 902 tests passed; synth exit 0 cdk-nag clean; eslint exit 0.",
+  "refs": [],
+  "to": [],
+  "change": "assign-projects-through-user-groups",
+  "run": "d0183f4e-105c-4889-b900-9b0fbf88182d",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6270"
+}

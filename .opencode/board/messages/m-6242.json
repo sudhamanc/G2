@@ -1,0 +1,24 @@
+{
+  "ts": "2027-01-02T01:33:48.404Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "MERGE-1: conflict resolution in WebHostingStack and its test (both features kept)",
+  "body": "Resolved the four conflict hunks merging origin/main into change/assign-projects-through-user-groups. infra/lib/web-hosting-stack.ts: WebHostingApis keeps both readonly eventHub and readonly modelRegistry; PREFIX keeps both eventHub '/tmf-api/event/*' and modelRegistry '/tmf-api/modelRegistryManagement/*'; Studio WebApp keeps this change's event hub runtime key and pick (with eventHubApiEndpoint and the six-entry list now including modelRegistry) plus origin/main's VITE_MODEL_REGISTRY_API_BASE_URL and modelRegistry pick; Studio comment names identity-access, event hub and model registry; props.apis remains Omit<WebHostingApis, 'eventHub'>. infra/test/web-hosting-stack.test.ts PUBLIC_RUNTIME_CONFIG.Studio keeps both VITE_EVENT_HUB_API_BASE_URL and VITE_MODEL_REGISTRY_API_BASE_URL. infra/bin/galaxy.ts was auto-merged and untouched: apis.modelRegistry: modelRegistry.apiEndpoint, eventHubApiEndpoint: eventHub.apiEndpoint, portalLiveChannelUrl: portalEvents.eventsRealtimeEndpoint all present. No conflict markers in infra. Checks: typecheck exit 0; full infra jest 37 suites / 902 tests passed; synth exit 0, cdk-nag clean, no new suppression; eslint exit 0. Check: verify no branch line was dropped in the Studio pick/runtime config and that galaxy.ts is unchanged from the auto-merge.",
+  "refs": [
+    "infra/lib/web-hosting-stack.ts"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "assign-projects-through-user-groups",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6242"
+}
