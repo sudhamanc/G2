@@ -8,6 +8,14 @@
  */
 @import 'tailwindcss';
 
+/*
+ * Tailwind only scans the consuming app and skips node_modules, where this
+ * package is linked. Without this line, classes used only by shared components
+ * (dialog position, status colors) are missing from the built app.
+ */
+@source './**/*.{ts,tsx}';
+@source not './__tests__';
+
 :root {
   --background: oklch(0.99 0.002 250);
   --foreground: oklch(0.22 0.02 255);
