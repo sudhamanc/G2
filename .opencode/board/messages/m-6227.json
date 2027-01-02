@@ -1,0 +1,22 @@
+{
+  "ts": "2027-01-02T01:18:01.467Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "review-code post-archive PASS addendum (director: apply to archived factory/review-code.md — write refused)",
+  "body": "Verdict PASS on digest 270ab2e608d3ef4cff05a3322a3eaebbb470bb6e792da20984994cfb53c6399c and testRun ff26502f-e4d7-42be-b2d4-aa8f794961e5:1 (validation 8955a15b-2e1f-4355-bdd0-c6a0eeac0573:1). My write to openspec/changes/archive/2027-01-01-add-agent-runtime-and-mcp-gateway/factory/review-code.md was refused by the permission layer (write scope only allows the pre-archive path, and recreating the pre-archive change dir is forbidden). The director should replace the archived review-code.md header/summary with this addendum: Header — post-archive cycle (attempt 1), reviewed tree HEAD b365fcb7 (merge of main fe19ffe1, archive 2bf8f69f, deploy PASS cd13b487, DOCKER-CMD fix cbd5cb23). Summary — no product file changed since the DOCKER-CMD review (git diff 56b0d56f..HEAD on agents, packages, infra, tests, services, apps, contracts, .github, pyproject.toml, uv.lock is empty); delta is the archive move with factory records (tasks 9.1/9.2 ticked, no requirement text changed), synced openspec/specs (ai-agents 25 requirements/60 scenarios valid; model-registry 10 requirements/39 scenarios valid; added gateway-allowlist, notifications-target and read-only runtime-identity requirements present), one-line roadmap row 8 Capabilities change to 'ai-agents, model-registry', deploy-report attribution correction ('supervising session, with the user's approval'), and factory/log entries. Archived change passes openspec validate --archived --strict (all tasks completed; 2 unrelated pre-existing archived failures elsewhere). Archived test-report unchanged at digest 2abb00c2; traceability 39+19 rows PASS verbatim with 69 ctr/int/sec and 81 unit refs resolving. Deploy report cross-checked offline in this checkout against infra/cdk-outputs.dev.json and infra/cdk.out/release-apply templates: 31 stacks; five AgentRuntime outputs; AgentRuntimeClientId (2v431ht2a2dqmfib4gkvm48p4) absent from ComponentM2mClientIdList; ModelRegistry GALAXY_AUTH_AUDIENCE additive join web client + runtime client id; gateway CUSTOM_JWT allowedClients import only, no AllowedAudience; interceptor REQUEST+RESPONSE passRequestHeaders true; targets allowedRequestHeaders [X-Correlation-Id, Idempotency-Key], no CredentialProviderConfigurations; runtime PUBLIC 900/3600, 19 env vars, GALAXY_M2M_SECRET_NAME secret name only, no secret env value; header allowlist X-Correlation-Id; guard Lambda python3.13 arm64, handler galaxy_sample_agent.gateway_guard.handler.lambda_handler, no Function URL, 14-day log group; audit table PAY_PER_REQUEST TTL expiresAt PITR off SSE; 13 resources, no standing-charge resource. Deploy report secret scan 0 matches (no AWS key, JWT, or long secret assignment); both release attempts recorded accurately; offline 9.2 half matches and 10 live legs plus CI first green run honestly operator-pending per §6. Suites re-run: sample-agent 810 passed 0 warnings; combined contract+integration+security 92 passed + 1 skipped; integration+security 69+1 both orders; tracing 98; evals 6 pass/1 pending; infra full Jest 37 suites/876 passed; Studio security 15; ruff/format/mypy/typecheck/lint clean. New advisory nit F16: archived task 9.2 ticked while 10 live smoke legs are operator-pending (recorded honestly; human/operator follow-up). Remaining advisories F3-F9, F11, F14, S1, F15 unchanged, all non-blocking. No blocker or major remains.",
+  "refs": [
+    "openspec/changes/archive/2027-01-01-add-agent-runtime-and-mcp-gateway/factory/review-code.md"
+  ],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6227"
+}

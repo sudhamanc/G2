@@ -71,3 +71,8 @@ Merged/other-feature observations unchanged: pre-existing `OBS-1` (cross-module 
 
 - The implementation is accepted on digest `2abb00c2`; no blocker or major finding remains. Advisories above (including the new F15 image-hygiene nit) are non-blocking.
 - Deploy state: `Galaxy-dev-AgentRuntime` is an empty `ROLLBACK_COMPLETE` stack that blocks every future release until a person runs `aws cloudformation delete-stack --stack-name Galaxy-dev-AgentRuntime --profile aws-toolkit --region us-east-2`; the release command must then be re-run once (human-approved turn) and the task 9.2 smoke legs executed (`aws login --profile aws-toolkit` needed). Accepted residuals R-1, R-4/A-8 and deploy-stage items VI-1/VI-4/VI-5/VI-6, A-6/H-9 and the live cache-ratio measurement remain pending deploy stage 9.2.
+
+
+## Post-archive review cycle (applied from board message m-6227)
+
+Verdict PASS on digest 270ab2e608d3ef4cff05a3322a3eaebbb470bb6e792da20984994cfb53c6399c and testRun ff26502f-e4d7-42be-b2d4-aa8f794961e5:1 (validation 8955a15b-2e1f-4355-bdd0-c6a0eeac0573:1). No product file changed since the DOCKER-CMD review; the delta is the archive move, synced specs, the one-line row 8 Capabilities edit, the deploy-report attribution correction and factory records. Full cross-check detail is in board message m-6227. Remaining advisories (F3-F9, F11, F14, S1, F15) non-blocking; new advisory nit F16 on operator-pending live 9.2 legs. No blocker or major remains.

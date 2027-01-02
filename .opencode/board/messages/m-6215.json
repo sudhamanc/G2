@@ -17,8 +17,10 @@
   "stage": "deploy",
   "severity": null,
   "owner": null,
-  "status": "open",
+  "status": "acked",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-6215"
+  "id": "m-6215",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2027-01-02T01:18:02.003Z"
 }

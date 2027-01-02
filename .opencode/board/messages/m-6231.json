@@ -1,0 +1,20 @@
+{
+  "ts": "2027-01-02T01:19:49.264Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-agent-runtime-and-mcp-gateway: review-security PASS from security-reviewer",
+  "body": "Post-archive merge security re-review PASS on digest 270ab2e6. No product file changed since the DOCKER-CMD-fix PASS; delta is the archive move, synced specs carrying the same security requirements, the one-line roadmap Capabilities addition, the deploy-report attribution fix and records. Dockerfile byte-identical to the verified build; deploy record confirms released AgentRuntime CREATE_COMPLETE with secret names only and unauthenticated gateway/runtime 401s; ten live 9.2 security legs operator-pending with steps. Suites fresh green: security 30, contract 23, integration 39+1 cloud skip, combined 69+1 both orders and 92+1, sample-agent 810 at 94% 0 warnings, tracing 98, evals 6 pass 1 pending, infra 876, pip-audit 0, npm audit --omit=dev 0. Advisories ADV-1..4, ADV-6 open minor; ADV-5 addressed; code-review advisories remain.",
+  "refs": [],
+  "to": [],
+  "change": "add-agent-runtime-and-mcp-gateway",
+  "run": "cc84b036-cb32-49a6-99a4-a930e191cbd8",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-6231"
+}
